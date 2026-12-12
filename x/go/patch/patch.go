@@ -119,11 +119,7 @@ func (ins Insert) Apply(doc map[string]any) error {
 	}
 	key := keyOf(value)
 	if key == "" {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(ins.Path),
-		)
+		return noKey(ins.Path)
 	}
 	return update(doc, parent, true, func(container any) (any, error) {
 		c, ok := container.(map[string]any)
@@ -337,6 +333,14 @@ func notList(path []string) error {
 	return errors.Wrapf(
 		validate.ErrValidation,
 		"%s: the value is not a list",
+		format(path),
+	)
+}
+
+func noKey(path []string) error {
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"%s: the entry must be a string or an object with a string key",
 		format(path),
 	)
 }

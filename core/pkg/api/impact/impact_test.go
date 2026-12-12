@@ -17,14 +17,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -53,21 +51,7 @@ var _ = Describe("Routes", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:     layer.RBAC,
-			Impact:   layer.Impact,
-			Tree:     layer.Tree,
-			Channel:  layer.Channel,
-			Resource: layer.Resource,
-		}))
-		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			IdempotencySecret: []byte("secret"),
-			Holders:           layer.TaskHolders,
-			DB:                db,
-			RBAC:              layer.RBAC,
-			Held:              apiauth.HeldTables(),
-			Mirrors:           channel.MirrorTables(),
-		}))
+		svc, binder := openRoutes(db, layer)
 		plan = planOf(bind.Read(binder, svc.Plan))
 		apply = planOf(svc.ApplyHandler(binder))
 	})
@@ -107,16 +91,6 @@ var _ = Describe("Routes", Ordered, func() {
 		})).To(Succeed())
 		return tsk
 	}
-	createUser := func(ctx SpecContext) user.User {
-		GinkgoHelper()
-		return MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			user.User{Name: uuid.New().String()},
-		))
-	}
 	grant := func(
 		ctx SpecContext,
 		u user.User,
@@ -124,15 +98,7 @@ var _ = Describe("Routes", Ordered, func() {
 		objects ...resource.ID,
 	) {
 		GinkgoHelper()
-		MustSucceed(rbactestutil.Grant(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			u.Key,
-			actions,
-			objects...,
-		))
+		Grant(ctx, db, layer, u, actions, objects...)
 	}
 	deleteOf := func(keys ...channel.Key) apiimpact.Change {
 		return apiimpact.Change{
@@ -150,7 +116,7 @@ var _ = Describe("Routes", Ordered, func() {
 	It("Should list a record that the subject can retrieve", func(ctx SpecContext) {
 		ch := createChannel(ctx)
 		tsk := createTask(ctx, ch)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		grant(ctx, u, retrieve, channel.ResourceID(ch), task.ResourceID(tsk.Key))
 		p := MustSucceed(
 			plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: deleteOf(ch)}),
@@ -163,7 +129,7 @@ var _ = Describe("Routes", Ordered, func() {
 		ctx SpecContext,
 	) {
 		ch := createChannel(ctx)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: deleteOf(ch)})).
 			Error().To(MatchError(access.ErrDenied))
 	})
@@ -172,7 +138,7 @@ var _ = Describe("Routes", Ordered, func() {
 		func(ctx SpecContext, token string) {
 			ch := createChannel(ctx)
 			createTask(ctx, ch)
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, layer)
 			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 				Change: deleteOf(ch),
 				Token:  token,
@@ -218,7 +184,7 @@ var _ = Describe("Routes", Ordered, func() {
 			if resetHidden {
 				visible, hidden = input, reset
 			}
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, layer)
 			grant(
 				ctx,
 				u,
@@ -260,7 +226,7 @@ var _ = Describe("Routes", Ordered, func() {
 		ctx SpecContext,
 	) {
 		ch := createChannel(ctx)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{Change: deleteOf(ch)})).
 			Error().To(And(
 			MatchError(access.ErrDenied),
@@ -276,7 +242,7 @@ var _ = Describe("Routes", Ordered, func() {
 		func(ctx SpecContext, token string) {
 			ch := createChannel(ctx)
 			createTask(ctx, ch)
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, layer)
 			applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 				Change: deleteOf(ch),
 				Token:  token,
@@ -304,7 +270,7 @@ var _ = Describe("Routes", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx)
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, layer)
 			Expect(
 				plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: deleteOf(ch)}),
 			).
@@ -324,7 +290,7 @@ var _ = Describe("Routes", Ordered, func() {
 		ctx SpecContext,
 	) {
 		ch := createChannel(ctx)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		grant(
 			ctx,
 			u,
@@ -358,7 +324,7 @@ var _ = Describe("Routes", Ordered, func() {
 		ch := createChannel(ctx)
 		tsk := createTask(ctx, ch)
 		id := task.ResourceID(tsk.Key)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		// Every task and status is visible; the task delete cascades to its status.
 		grant(
 			ctx,
@@ -389,7 +355,7 @@ var _ = Describe("Routes", Ordered, func() {
 	) {
 		ch := createChannel(ctx)
 		tsk := createTask(ctx, createChannel(ctx))
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		grant(
 			ctx,
 			u,

@@ -19,14 +19,12 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -66,21 +64,7 @@ var _ = Describe(
 			node := testutil.NewNode(ctx)
 			db = node.DB
 			layer = MustOpenContext(svclayer.Open(ctx, node))
-			svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-				RBAC:     layer.RBAC,
-				Impact:   layer.Impact,
-				Tree:     layer.Tree,
-				Channel:  layer.Channel,
-				Resource: layer.Resource,
-			}))
-			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-				IdempotencySecret: []byte("secret"),
-				Holders:           layer.TaskHolders,
-				DB:                db,
-				RBAC:              layer.RBAC,
-				Held:              apiauth.HeldTables(),
-				Mirrors:           channel.MirrorTables(),
-			}))
+			svc, binder := openRoutes(db, layer)
 			plan = bind.Read(binder, svc.Plan)
 			apply = svc.ApplyHandler(binder)
 			proj = project.Project{Name: "answers"}
@@ -212,26 +196,12 @@ var _ = Describe(
 		// createUser creates a user that may retrieve, update, and delete objects.
 		createUser := func(ctx SpecContext, objects ...resource.ID) user.User {
 			GinkgoHelper()
-			u := MustSucceed(rbactestutil.CreateUser(
-				ctx,
-				db,
-				layer.RBAC,
-				layer.User,
-				user.User{Name: uuid.New().String()},
-			))
-			MustSucceed(rbactestutil.Grant(
-				ctx,
-				db,
-				layer.RBAC,
-				layer.User,
-				u.Key,
-				[]access.Action{
-					access.ActionRetrieve,
-					access.ActionUpdate,
-					access.ActionDelete,
-				},
-				objects...,
-			))
+			u := CreateUser(ctx, db, layer)
+			Grant(ctx, db, layer, u, []access.Action{
+				access.ActionRetrieve,
+				access.ActionUpdate,
+				access.ActionDelete,
+			}, objects...)
 			return u
 		}
 		// streamCommands sends each command written to the task command channel on
