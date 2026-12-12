@@ -1552,13 +1552,13 @@ var _ = Describe("Delete", func() {
 							f := MustSucceed(ReadUnary(ctx, db2, telem.TimeRangeMax))
 							Expect(f.Count()).To(Equal(2))
 							Expect(
-								f.SeriesAt(0),
+								SeriesAt(f, 0),
 							).To(MatchSeriesDataV[int64](10, 12, 14))
 							Expect(
-								f.SeriesAt(1),
+								SeriesAt(f, 1),
 							).To(MatchSeriesDataV[int64](22, 24, 26, 28, 30))
 							Expect(
-								f.SeriesAt(1).TimeRange.Start,
+								SeriesAt(f, 1).TimeRange.Start,
 							).To(Equal(22 * telem.SecondTS))
 						},
 					)
