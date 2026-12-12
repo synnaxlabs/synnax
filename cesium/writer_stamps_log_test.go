@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -112,7 +113,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 	segmentBytes := func(key cesium.ChannelKey) int64 {
 		GinkgoHelper()
 		var n int64
-		for _, info := range MustSucceed(fs.List(fmt.Sprint(key))) {
+		for _, info := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
 			if strings.HasSuffix(info.Name(), ".seg") {
 				n += info.Size()
 			}
@@ -338,8 +339,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(clock.Close()).To(Succeed())
 			Expect(w.Close()).To(Succeed())
 			Expect(reports).ToNot(Receive())
-			var stored []int64
-			for _, s := range read(ctx, data) {
+			series := read(ctx, data)
+			stored := make([]int64, 0, len(series))
+			for _, s := range series {
 				stored = append(stored, s.Unmarshal[int64]()...)
 			}
 			Expect(stored).To(Equal([]int64{1, 2, 3, 4}))
@@ -808,7 +810,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		}
 		Expect(stored).To(Equal(series(span(10, int64(last))...).Data))
 		segments := 0
-		for _, name := range entryNames(fs, fmt.Sprint(key)) {
+		for _, name := range entryNames(fs, strconv.FormatUint(uint64(key), 10)) {
 			if strings.HasSuffix(name, ".seg") {
 				segments++
 			}
