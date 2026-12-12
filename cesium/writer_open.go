@@ -152,7 +152,7 @@ func (db *DB) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
-	idx, err := openClockWriter(ctx, dbs, cfg, db.errorHandler)
+	idx, err := openClockWriter(ctx, dbs, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -226,15 +226,13 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 // openClockWriter opens the writers of the clock of cfg and of each channel of cfg that
 // it times. Alignment is not decided here: data channels resolve it from their clock on
 // every write, so a writer that joins an existing claim cannot end up in a different
-// alignment space than the clock it writes against. The writers send each error that a
-// write survives to warn.
+// alignment space than the clock it writes against.
 func openClockWriter(
 	ctx context.Context,
 	dbs channelDBs,
 	cfg WriterConfig,
-	warn func(error),
 ) (_ *idxWriter, err error) {
-	idx, err := openDomainIdxWriter(dbs.unary[cfg.Clock], cfg, warn)
+	idx, err := openDomainIdxWriter(dbs.unary[cfg.Clock], cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +287,6 @@ func openChannelWriter(
 func openDomainIdxWriter(
 	u unary.DB,
 	cfg WriterConfig,
-	warn func(error),
 ) (*idxWriter, error) {
 	if !u.Channel().IsIndex {
 		return nil, channel.Wrap(u.Channel().Key, errors.Wrap(
@@ -297,7 +294,7 @@ func openDomainIdxWriter(
 			"writer clock is not an index",
 		))
 	}
-	w := &idxWriter{internal: make(map[ChannelKey]*unaryWriterState), warn: warn}
+	w := &idxWriter{internal: make(map[ChannelKey]*unaryWriterState)}
 	w.idx.ch = u.Channel()
 	w.idx.Domain = u.Index()
 	w.idx.db = &u

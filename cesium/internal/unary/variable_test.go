@@ -330,12 +330,14 @@ var _ = Describe("Variable-length channel", func() {
 						}))
 						// First batch: enough length-prefixed bytes to push the data
 						// file past the 40-byte rollover threshold on the next commit.
-						MustSucceed2(iw.WriteUnless(telem.NewSeriesV(
+						MustSucceed2(iw.WriteUnless(ctx, telem.NewSeriesV(
 							"sampleA", "sampleB", "sampleC", "sampleD", "sampleE",
 						), nil))
 						MustSucceed(iw.Commit(ctx))
 						// Second batch lands in the second domain.
-						MustSucceed2(iw.WriteUnless(telem.NewSeriesV("sampleF"), nil))
+						MustSucceed2(
+							iw.WriteUnless(ctx, telem.NewSeriesV("sampleF"), nil),
+						)
 						MustSucceed(iw.Commit(ctx))
 						Expect(iw.Close()).To(Succeed())
 
@@ -387,13 +389,15 @@ var _ = Describe("Variable-length channel", func() {
 							Start: 1000 * telem.SecondTS,
 						}))
 						MustSucceed2(
-							iw.WriteUnless(telem.NewSeriesV("a", "b", "c"), nil),
+							iw.WriteUnless(ctx, telem.NewSeriesV("a", "b", "c"), nil),
 						)
 						MustSucceed(iw.Commit(ctx))
 						// Second commit on the same domain: publish should replace
 						// the cache entry rather than waiting for the next read to
 						// invalidate it via the size gate.
-						MustSucceed2(iw.WriteUnless(telem.NewSeriesV("d", "e"), nil))
+						MustSucceed2(
+							iw.WriteUnless(ctx, telem.NewSeriesV("d", "e"), nil),
+						)
 						MustSucceed(iw.Commit(ctx))
 						Expect(iw.Close()).To(Succeed())
 
@@ -438,7 +442,7 @@ var _ = Describe("Variable-length channel", func() {
 							Start: 600 * telem.SecondTS,
 						}))
 						MustSucceed2(
-							iw.WriteUnless(telem.NewSeriesV("a", "b", "c"), nil),
+							iw.WriteUnless(ctx, telem.NewSeriesV("a", "b", "c"), nil),
 						)
 						MustSucceed(iw.Commit(ctx))
 
@@ -455,7 +459,9 @@ var _ = Describe("Variable-length channel", func() {
 							To(Equal([]string{"a", "b", "c"}))
 
 						// Append two more samples against the same domain and commit.
-						MustSucceed2(iw.WriteUnless(telem.NewSeriesV("d", "e"), nil))
+						MustSucceed2(
+							iw.WriteUnless(ctx, telem.NewSeriesV("d", "e"), nil),
+						)
 						MustSucceed(iw.Commit(ctx))
 						Expect(iw.Close()).To(Succeed())
 
@@ -490,11 +496,11 @@ var _ = Describe("Variable-length channel", func() {
 							Start: 60 * telem.SecondTS,
 						}))
 						a1, _ := MustSucceed2(
-							w.WriteUnless(telem.NewSeriesV("a", "b"), nil),
+							w.WriteUnless(ctx, telem.NewSeriesV("a", "b"), nil),
 						)
 						Expect(a1.SampleIndex()).To(Equal(uint32(0)))
 						a2, _ := MustSucceed2(
-							w.WriteUnless(telem.NewSeriesV("c", "d", "e"), nil),
+							w.WriteUnless(ctx, telem.NewSeriesV("c", "d", "e"), nil),
 						)
 						Expect(a2.SampleIndex()).To(Equal(uint32(2)))
 						MustSucceed(w.Commit(ctx))
@@ -506,7 +512,7 @@ var _ = Describe("Variable-length channel", func() {
 						Start: 70 * telem.SecondTS,
 					}))
 					Expect(
-						w.WriteUnless(telem.NewSeriesV[int64](1, 2, 3), nil),
+						w.WriteUnless(ctx, telem.NewSeriesV[int64](1, 2, 3), nil),
 					).Error().
 						To(MatchError(validate.ErrValidation))
 					Expect(w.Close()).To(Succeed())
@@ -531,7 +537,7 @@ var _ = Describe("Variable-length channel", func() {
 							Start: 700 * telem.SecondTS,
 						}))
 						a1, _ := MustSucceed2(
-							w1.WriteUnless(telem.NewSeriesV("a", "b", "c"), nil),
+							w1.WriteUnless(ctx, telem.NewSeriesV("a", "b", "c"), nil),
 						)
 						Expect(a1.SampleIndex()).To(Equal(uint32(0)))
 						MustSucceed(w1.Commit(ctx))
@@ -544,7 +550,7 @@ var _ = Describe("Variable-length channel", func() {
 							Start: 700 * telem.SecondTS,
 						}))
 						a2, _ := MustSucceed2(
-							w2.WriteUnless(telem.NewSeriesV("d", "e"), nil),
+							w2.WriteUnless(ctx, telem.NewSeriesV("d", "e"), nil),
 						)
 						Expect(a2.SampleIndex()).To(Equal(uint32(3)))
 						MustSucceed(w2.Commit(ctx))
@@ -593,7 +599,9 @@ var _ = Describe("Variable-length channel", func() {
 						w1 := MustSucceed(data.OpenWriter(ctx, unary.WriterConfig{
 							Start: 800 * telem.SecondTS,
 						}))
-						MustSucceed2(w1.WriteUnless(telem.NewSeriesV("a", "b"), nil))
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeriesV("a", "b"), nil),
+						)
 
 						// Handoff happens before w1 commits. w2's first write must
 						// continue from w1's cumulative byte position so the on-
@@ -602,7 +610,7 @@ var _ = Describe("Variable-length channel", func() {
 							Start: 800 * telem.SecondTS,
 						}))
 						a, _ := MustSucceed2(
-							w2.WriteUnless(telem.NewSeriesV("c", "d"), nil),
+							w2.WriteUnless(ctx, telem.NewSeriesV("c", "d"), nil),
 						)
 						Expect(a.SampleIndex()).To(Equal(uint32(2)))
 						MustSucceed(w2.Commit(ctx))
@@ -639,13 +647,17 @@ var _ = Describe("Variable-length channel", func() {
 						w1 := MustSucceed(data.OpenWriter(ctx, unary.WriterConfig{
 							Start: 900 * telem.SecondTS,
 						}))
-						MustSucceed2(w1.WriteUnless(telem.NewSeriesV("a", "b"), nil))
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeriesV("a", "b"), nil),
+						)
 						MustSucceed(w1.Commit(ctx))
 
 						w2 := MustSucceed(data.OpenWriter(ctx, unary.WriterConfig{
 							Start: 900 * telem.SecondTS,
 						}))
-						MustSucceed2(w2.WriteUnless(telem.NewSeriesV("c", "d"), nil))
+						MustSucceed2(
+							w2.WriteUnless(ctx, telem.NewSeriesV("c", "d"), nil),
+						)
 						MustSucceed(w2.Commit(ctx))
 						Expect(w2.Close()).To(Succeed())
 
@@ -653,7 +665,7 @@ var _ = Describe("Variable-length channel", func() {
 						// the post-handoff cumulative count, not reset back to its
 						// own pre-handoff position.
 						a, _ := MustSucceed2(
-							w1.WriteUnless(telem.NewSeriesV("e", "f"), nil),
+							w1.WriteUnless(ctx, telem.NewSeriesV("e", "f"), nil),
 						)
 						Expect(a.SampleIndex()).To(Equal(uint32(4)))
 						MustSucceed(w1.Commit(ctx))

@@ -208,7 +208,7 @@ func (idx *index) insert(
 		} else if !idx.beforeFirst(p.End) {
 			i, overlap := idx.unprotectedSearch(p.TimeRange)
 			if overlap {
-				err := NewRangeWriteConflictError(
+				err := newRangeWriteConflictError(
 					p.TimeRange,
 					idx.mu.pointers[i].TimeRange,
 				)
@@ -355,11 +355,11 @@ func (idx *index) update(
 		ptrs[updateAt+1].OverlapsWith(p.TimeRange)
 	overlapsWithPrev := updateAt != 0 && ptrs[updateAt-1].OverlapsWith(p.TimeRange)
 	if overlapsWithPrev {
-		err := NewRangeWriteConflictError(p.TimeRange, ptrs[updateAt-1].TimeRange)
+		err := newRangeWriteConflictError(p.TimeRange, ptrs[updateAt-1].TimeRange)
 		idx.mu.Unlock()
 		return preparedWrite{}, span.Error(err)
 	} else if overlapsWithNext {
-		err := NewRangeWriteConflictError(p.TimeRange, ptrs[updateAt+1].TimeRange)
+		err := newRangeWriteConflictError(p.TimeRange, ptrs[updateAt+1].TimeRange)
 		idx.mu.Unlock()
 		return preparedWrite{}, span.Error(err)
 	}

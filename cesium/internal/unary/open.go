@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // Config is the configuration for opening a DB.
@@ -57,10 +58,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
-	// ErrorHandler receives each error that Open survives and does not return. See
-	// domain.Config.ErrorHandler.
+	// ErrorHandler receives each error that Open or a writer survives and does not
+	// return, such as samples that a writer drops. See domain.Config.ErrorHandler.
 	//
-	// [OPTIONAL]
+	// [OPTIONAL] Default: logs the error as a warning.
 	ErrorHandler func(error)
 	// Clock is the time of a writer that opens with no start, and times the
 	// AutoIndexPersistInterval of each writer. See domain.Config.Clock.
@@ -102,6 +103,11 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 	}, configs...)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.ErrorHandler == nil {
+		cfg.ErrorHandler = func(err error) {
+			cfg.L.Warn("channel storage error", zap.Error(err))
+		}
 	}
 	wrapError := channel.NewErrorWrapper(cfg.Channel)
 	domainDB, err := domain.Open(domain.Config{
