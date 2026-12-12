@@ -97,8 +97,7 @@ avg_pressure = client.calculations.create(
 )
 ```
 
-To put the new channel in a [group](/reference/channels#groups-and-paths), pass the key
-of the group as `group`.
+To put the new channel in a group, pass the key of the group as `group`.
 
   </Fragment>
 
@@ -122,8 +121,7 @@ const avgPressure = await client.calculations.create({
 });
 ```
 
-To put the new channel in a [group](/reference/channels#groups-and-paths), pass the key
-of the group as `group`.
+To put the new channel in a group, pass the key of the group as `group`.
 
   </Fragment>
 
@@ -261,21 +259,20 @@ The channels that an expression names are its inputs.
 
 ### Names and paths
 
-Refer to an input at the top level by its name, such as `tank_pressure`. Refer to an
-input in a group by its path, such as `stand_a.tank_pressure`. A name with no group
-reads only the channel at the top level. See
-[groups and paths](/reference/channels#groups-and-paths).
+Refer to an input by its name, such as `tank_pressure`, or by its path, such as
+`stand_a.tank_pressure`. A name finds the channel in any group. A path finds only the
+channel in that group.
 
 ### Rename, move, or delete an input
 
 A calculation keeps the text of its expression when its inputs change. Update the
 expression when you rename, move, or delete an input:
 
-| Change                                                  | Result                                                                                                                        |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Rename an input, or a group in its path                 | The calculation shows "Failed to compile calculation". Rename it back, or edit the expression.                                |
-| Move an input that the expression names without a group | The name no longer finds the input, and the calculation shows "Failed to compile calculation". Use its path.                  |
-| Delete an input                                         | The calculation stays and shows "Failed to compile calculation". A new channel at the same path takes the place of the input. |
+| Change                                                         | Result                                                                                                                                  |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Rename an input, or a group in a path that the expression uses | The calculation shows "Failed to compile calculation". Rename it back, or edit the expression.                                          |
+| Move an input that the expression names by its path            | The path no longer finds the input, and the calculation shows "Failed to compile calculation". Use its new path or its name.            |
+| Delete an input                                                | The calculation stays and shows "Failed to compile calculation". A new channel with the same name or path takes the place of the input. |
 
 ### Use inputs that share an index
 
