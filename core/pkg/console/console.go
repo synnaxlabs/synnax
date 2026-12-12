@@ -125,6 +125,12 @@ const hashedAssetDir = "assets"
 // manifest at /console/update/latest.json, and each file that the manifest names at
 // /console/update/<name>. The update routes answer 404 when the Core embeds no update.
 func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Fiber's adaptor can reuse the memory of the path while the handler still runs,
+	// and the gzip cache keeps names past the request.
+	u := *r.URL
+	u.Path = strings.Clone(u.Path)
+	r = r.WithContext(r.Context())
+	r.URL = &u
 	c.mux.ServeHTTP(&securityHeaderWriter{ResponseWriter: w}, r)
 }
 
