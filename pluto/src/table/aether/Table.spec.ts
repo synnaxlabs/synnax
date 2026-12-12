@@ -59,6 +59,46 @@ const mount = (
 };
 
 describe("aether Table", () => {
+  describe("priority", () => {
+    it.each([
+      ["data", "low"],
+      ["layout", "high"],
+    ] as const)(
+      "asks for a %s render from a child at %s priority",
+      (reason, priority) => {
+        const recorder = canvasTest.record();
+        const h = renderAether(table.Table, {
+          state: { region: REGION },
+          render: recorder,
+          registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+          children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+        });
+        recorder.clear();
+        h.setChildState("r", canvasTest.Requester.TYPE, { reason });
+        expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ priority, reason });
+      },
+    );
+
+    it("asks for a tool render at the low priority that a child asks for", () => {
+      const recorder = canvasTest.record();
+      const h = renderAether(table.Table, {
+        state: { region: REGION },
+        render: recorder,
+        registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+        children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+      });
+      recorder.clear();
+      h.setChildState("r", canvasTest.Requester.TYPE, {
+        reason: "tool",
+        priority: "low",
+      });
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+        priority: "low",
+        reason: "tool",
+      });
+    });
+  });
+
   describe("origin", () => {
     it("draws cells relative to the top left of the region", () => {
       const { draw, origin } = mount({ a: cell(0, 0) });

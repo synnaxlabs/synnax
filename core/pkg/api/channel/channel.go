@@ -195,6 +195,33 @@ func (r CreateResponse) Returned() []resource.ID {
 	})
 }
 
+// Replay reads back the channels of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, channel.Key] {
+	return bind.Replay[CreateResponse, channel.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []channel.Key {
+			return lo.Map(
+				res.Channels,
+				func(ch Channel, _ int) channel.Key { return ch.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[channel.Key],
+		) (CreateResponse, error) {
+			var channels []channel.Channel
+			if err := s.internal.NewRetrieve().
+				Where(channel.MatchKeys(rec.Keys...)).
+				Entries(&channels).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return s.respond(ctx, tx, channels)
+		},
+	}
+}
+
 // Create creates the channels of the request in tx. A create at the path of a deleted
 // channel moves the links of displays to the new channel, so it needs update on each
 // display.
@@ -211,6 +238,15 @@ func (s *Service) Create(
 	if err := s.internal.NewWriter(tx).CreateMany(ctx, &stored, opts...); err != nil {
 		return CreateResponse{}, err
 	}
+	return s.respond(ctx, tx, stored)
+}
+
+// respond returns the response to a create of stored.
+func (s *Service) respond(
+	ctx context.Context,
+	tx gorp.Tx,
+	stored []channel.Channel,
+) (CreateResponse, error) {
 	calcs, err := s.calculations.Outputs(ctx, tx, channel.VirtualKeys(stored)...)
 	if err != nil {
 		return CreateResponse{}, err
