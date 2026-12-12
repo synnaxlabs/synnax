@@ -326,14 +326,50 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		})
 	})
 
+	// readsOf returns the stored read list of the Arc id.
+	readsOf := func(ctx SpecContext, id resource.ID) func(Gomega) []channel.Key {
+		return func(g Gomega) []channel.Key {
+			var stored arc.Arc
+			g.Expect(layer.Arc.NewRetrieve().
+				Where(arc.MatchKeys(arcKey(id))).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			return stored.Base().Reads
+		}
+	}
+	// sum returns the text of an Arc function that returns body, a sum of f32 channels.
+	sum := func(body string) string {
+		return "func a() f32 {\n    return " + body + "\n}"
+	}
+	// keptBare creates a channel at the top and an Arc that names it bare twice, and
+	// moves the channel into a folder whose path Arc cannot read. Each bare name keeps
+	// its text and reads the channel through the read list of the Arc.
+	keptBare := func(ctx SpecContext) (channel.Channel, resource.ID) {
+		GinkgoHelper()
+		u := createFolder(ctx, "rig "+UniqueChannelName(), nil)
+		ch := createIn(ctx, nil)
+		a := createArc(ctx, sum(ch.Name+" + "+ch.Name))
+		Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.ApplyMove(
+				ctx,
+				tx,
+				[]channel.Key{ch.Key()},
+				&u.Key,
+				nil,
+				impact.ApplyOptions{},
+			)
+			return err
+		})).To(Succeed())
+		Expect(arcText(ctx, a)).To(Equal(sum(ch.Name + " + " + ch.Name)))
+		return ch, a
+	}
+
 	Describe("A rename and a move of one channel in one transaction", func() {
-		It("Should edit the bare name once and the path twice, rename first", func(
-			ctx SpecContext,
-		) {
-			f := createFolder(ctx, UniqueChannelName(), nil)
+		It("Should edit each bare name by the rename and then to the path of the "+
+			"move, rename first", func(ctx SpecContext) {
 			g := createFolder(ctx, UniqueChannelName(), nil)
-			ch := createIn(ctx, &f)
-			a := createArc(ctx, fn(ch.Name+" + "+f.Name+"."+ch.Name))
+			ch, a := keptBare(ctx)
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -352,16 +388,14 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				)
 				return err
 			})).To(Succeed())
-			Expect(arcText(ctx, a)).To(Equal(fn(name + " + " + g.Name + "." + name)))
+			path := g.Name + "." + name
+			Expect(arcText(ctx, a)).To(Equal(sum(path + " + " + path)))
 		})
 
-		It("Should edit the bare name once and the path twice, move first", func(
-			ctx SpecContext,
-		) {
-			f := createFolder(ctx, UniqueChannelName(), nil)
+		It("Should edit each bare name to the path of the move and then by the "+
+			"rename, move first", func(ctx SpecContext) {
 			g := createFolder(ctx, UniqueChannelName(), nil)
-			ch := createIn(ctx, &f)
-			a := createArc(ctx, fn(ch.Name+" + "+f.Name+"."+ch.Name))
+			ch, a := keptBare(ctx)
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -380,7 +414,8 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				)
 				return err
 			})).To(Succeed())
-			Expect(arcText(ctx, a)).To(Equal(fn(name + " + " + g.Name + "." + name)))
+			path := g.Name + "." + name
+			Expect(arcText(ctx, a)).To(Equal(sum(path + " + " + path)))
 		})
 	})
 
@@ -472,12 +507,10 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			).To(Equal(fn(name + "." + ch.Name + " + " + name + "." + dead.Name)))
 		})
 
-		It("Should edit the bare name and the moved path when a move of the renamed "+
-			"channel commits after the prepare", func(ctx SpecContext) {
-			f := createFolder(ctx, UniqueChannelName(), nil)
+		It("Should edit the moved paths of bare names when the move commits after the "+
+			"prepare", func(ctx SpecContext) {
 			g := createFolder(ctx, UniqueChannelName(), nil)
-			ch := createIn(ctx, &f)
-			a := createArc(ctx, fn(ch.Name+" + "+f.Name+"."+ch.Name))
+			ch, a := keptBare(ctx)
 			name := UniqueChannelName()
 			pass := MustSucceed(svc.PrepareRename(ctx, ch.Key(), name))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -491,24 +524,30 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				)
 				return err
 			})).To(Succeed())
-			Expect(
-				arcText(ctx, a),
-			).To(Equal(fn(ch.Name + " + " + g.Name + "." + ch.Name)))
+			moved := g.Name + "." + ch.Name
+			Expect(arcText(ctx, a)).To(Equal(sum(moved + " + " + moved)))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.ApplyRename(
 					ctx, tx, ch.Key(), name, pass, impact.ApplyOptions{},
 				)
 				return err
 			})).To(Succeed())
-			Expect(arcText(ctx, a)).To(Equal(fn(name + " + " + g.Name + "." + name)))
+			path := g.Name + "." + name
+			Expect(arcText(ctx, a)).To(Equal(sum(path + " + " + path)))
 		})
 
 		It("Should note a bare name that a commit after the refresh wrote, in the "+
 			"plan of a delete", func(ctx SpecContext) {
 			f := createFolder(ctx, "rig "+UniqueChannelName(), nil)
-			ch := createIn(ctx, &f)
+			ch := createIn(ctx, nil)
 			Expect(svc.Refresh(ctx)).To(Succeed())
-			a := createArc(ctx, fn(ch.Name))
+			a := createArc(ctx, sum(ch.Name))
+			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+			// The move skips the text pass, so the index never sees the Arc. Arc cannot
+			// read the path of f, so a move through the pass keeps the bare name too.
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, ch.Key())
+			})).To(Succeed())
 			planned := MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
