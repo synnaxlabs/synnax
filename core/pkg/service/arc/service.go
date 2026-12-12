@@ -235,21 +235,27 @@ func (s *Service) checkedRoot(
 		resolver.NewChecked(s.cfg.Channel, snap, lookups),
 		s.checkedModuleSource(snap, lookups),
 		nil,
+		true,
 	)
 }
 
+// newRoot builds a root that resolves its channel names with channels. With hidden, its
+// diagnostics name no channel that its text does not, for a root whose channels are not
+// only those that the reader of the diagnostics may see.
 func (s *Service) newRoot(
 	channels symbol.Resolver,
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
+	hidden bool,
 ) *symbol.Symbol {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	modules := arctext.NewLoader(arctext.LoaderConfig{
-		Source:   source,
-		Paths:    paths,
-		Channels: channels,
-		Ambient:  standardSymbols,
-		Config:   cfg,
+		Source:             source,
+		Paths:              paths,
+		Channels:           channels,
+		Ambient:            standardSymbols,
+		Config:             cfg,
+		ChannelNamesHidden: hidden,
 	})
 	return symbol.NewRoot(
 		channels,
@@ -257,6 +263,7 @@ func (s *Service) newRoot(
 		symbol.WithModules(modules),
 		symbol.WithParserConfig(cfg),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
+		symbol.WithChannelNamesHidden(hidden),
 	)
 }
 
@@ -379,6 +386,7 @@ func (s *Service) newLSPRoot(
 		),
 		s.moduleSource(s.cfg.DB, readable),
 		s.modulePaths(access.allows),
+		false,
 	)
 }
 
@@ -967,6 +975,9 @@ func (s *Service) TaskKeys(
 ) ([]task.Key, error) {
 	return retrieveTaskKeys(ctx, s.cfg.Task, snap, s.cfg.MatchTasks(keys...))
 }
+
+// Idempotency returns the idempotency index of Arcs.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query builder for retrieving Arcs from Synnax.
 func (s *Service) NewRetrieve() Retrieve {
