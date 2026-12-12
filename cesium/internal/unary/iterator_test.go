@@ -2052,6 +2052,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							seek func(context.Context, *unary.Iterator) bool,
 							move func(*unary.Iterator, context.Context, telem.TimeSpan) bool,
 							span telem.TimeSpan,
+							found bool,
 						) {
 							stamps := make([]telem.TimeStamp, 100)
 							for i := range stamps {
@@ -2069,7 +2070,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							iter.SetBounds(
 								(40 * telem.SecondTS).Range(50 * telem.SecondTS),
 							)
-							Expect(seek(ctx, iter)).To(BeTrue())
+							Expect(seek(ctx, iter)).To(Equal(found))
 							Expect(move(iter, ctx, span)).To(BeFalse())
 							Expect(iter.Error()).To(Succeed())
 						},
@@ -2080,6 +2081,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Next,
 							unary.AutoSpan,
+							true,
 						),
 						Entry(
 							"SeekLE after the end, then Next, with a fixed span",
@@ -2088,6 +2090,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Next,
 							telem.Second,
+							true,
 						),
 						Entry(
 							"SeekGE before the start, then Prev, with an auto span",
@@ -2096,6 +2099,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Prev,
 							unary.AutoSpan,
+							true,
 						),
 						Entry(
 							"SeekGE before the start, then Prev, with a fixed span",
@@ -2104,6 +2108,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Prev,
 							telem.Second,
+							true,
 						),
 						Entry(
 							"SeekGE after the end, then Next, with an auto span",
@@ -2112,6 +2117,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Next,
 							unary.AutoSpan,
+							false,
 						),
 						Entry(
 							"SeekGE after the end, then Next, with a fixed span",
@@ -2120,6 +2126,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Next,
 							telem.Second,
+							false,
 						),
 						Entry(
 							"SeekLE before the start, then Prev, with an auto span",
@@ -2128,6 +2135,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Prev,
 							unary.AutoSpan,
+							false,
 						),
 						Entry(
 							"SeekLE before the start, then Prev, with a fixed span",
@@ -2136,6 +2144,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Prev,
 							telem.Second,
+							false,
 						),
 						Entry(
 							"SeekGE at the end, then Next, with an auto span",
@@ -2144,6 +2153,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Next,
 							unary.AutoSpan,
+							false,
 						),
 						Entry(
 							"SeekGE at the end, then Next, with a fixed span",
@@ -2152,6 +2162,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 							(*unary.Iterator).Next,
 							telem.Second,
+							false,
 						),
 					)
 

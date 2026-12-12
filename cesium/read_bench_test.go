@@ -381,3 +381,50 @@ func pointReads(b *testing.B, n, goroutines int, opts ...cesium.Option) {
 		}
 	})
 }
+
+// BenchmarkSeekAndRead sets the bounds of an iterator to n samples of a data channel,
+// seeks the first sample, and reads the bounds with one Next, on each layout.
+func BenchmarkSeekAndRead(b *testing.B) {
+	const total = 100_000
+	for _, pointerLog := range []bool{false, true} {
+		for _, n := range []int{1, 100, 10_000} {
+			name := fmt.Sprintf("layout=old/samples=%d", n)
+			if pointerLog {
+				name = fmt.Sprintf("layout=log/samples=%d", n)
+			}
+			b.Run(name, func(b *testing.B) {
+				db := openBenchDB(b, true, layout(pointerLog)...)
+				keys := []cesium.ChannelKey{1, 2}
+				createBenchChannels(b, db, keys)
+				stamps := writeBenchData(b, db, keys, total, 0, pointerLog)
+				iter, err := db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: keys[1:],
+				})
+				if err != nil {
+					b.Fatal(err)
+				}
+				span := telem.TimeSpan(n) * telem.Millisecond
+				b.ReportAllocs()
+				i := 0
+				for b.Loop() {
+					start := stamps[(i*7919)%(total-n)]
+					i++
+					iter.SetBounds(start.SpanRange(span))
+					if !iter.SeekFirst() {
+						b.Fatal("seek found no sample")
+					}
+					if !iter.Next(span) {
+						b.Fatal("read found no sample")
+					}
+					if got := iter.Value().Get(keys[1]).Len(); got != int64(n) {
+						b.Fatalf("read %d samples, want %d", got, n)
+					}
+				}
+				if err := iter.Close(); err != nil {
+					b.Fatal(err)
+				}
+			})
+		}
+	}
+}
