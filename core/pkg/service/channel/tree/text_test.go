@@ -627,6 +627,53 @@ var _ = Describe("Text pass", Ordered, func() {
 			},
 		)
 
+		It("Should edit a bare name that a folder Arc cannot read kept to the path "+
+			"that a rename of the folder gives it, and never bind a top channel of "+
+			"the name", func(ctx SpecContext) {
+			u := createFolder(ctx, spaced(), nil)
+			ch, a := keep(ctx, u)
+			namesake := createData(ctx, ch.Name, nil)
+			name := UniqueChannelName()
+			planned := renameFolder(ctx, u, name)
+			Expect(planned.Entries).To(ConsistOf(updateText(a)))
+			Expect(arcText(ctx, a)).To(Equal(fn32(name + "." + ch.Name)))
+			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+			Expect(compiled.Program.Functions).To(SatisfyAll(
+				ContainElement(HaveField("Channels.Read", HaveKey(uint32(ch.Key())))),
+				Not(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(namesake.Key()))),
+				)),
+			))
+		})
+
+		It("Should note, and keep, a bare name that a rename of its folder to "+
+			"another name Arc cannot read would edit", func(ctx SpecContext) {
+			u := createFolder(ctx, spaced(), nil)
+			ch, a := keep(ctx, u)
+			planned := renameFolder(ctx, u, spaced())
+			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteUnreadablePath)))
+			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
+		})
+
+		It("Should leave a bare name that a folder Arc cannot read kept, with no "+
+			"entry, when an ungroup puts its channel at the top", func(
+			ctx SpecContext,
+		) {
+			u := createFolder(ctx, spaced(), nil)
+			ch, a := keep(ctx, u)
+			groups := []group.Key{u.Key}
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil))
+			Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
+			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
+				return svc.ApplyUngroup(ctx, tx, groups, nil, planned.Token)
+			})).To(Succeed())
+			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
+			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+			Expect(compiled.Program.Functions).To(ContainElement(
+				HaveField("Channels.Read", HaveKey(uint32(ch.Key()))),
+			))
+		})
+
 		It("Should edit the text below a folder that a dispatch renames", func(
 			ctx SpecContext,
 		) {

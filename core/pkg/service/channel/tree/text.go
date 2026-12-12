@@ -72,7 +72,8 @@ type pathMove struct{ from, to, bare string }
 
 // change is what a change does to the paths that text names.
 type change struct {
-	// channels maps each live channel whose path changes on its own to its move.
+	// channels maps each live channel whose path changes on its own, and each below a
+	// folder of prefixes whose path Arc cannot read, to its move.
 	channels map[channel.Key]pathMove
 	// prefixes maps the path of each folder whose path changes to its new path. Every
 	// channel below it moves with it.
@@ -739,7 +740,10 @@ func (s *Service) movePaths(
 
 // folderPaths returns the change of moving each folder of to to the path that it maps
 // to, with every channel and tombstone below it, as snap sees it. dropped holds the
-// tombstones that the change deletes instead of moving.
+// tombstones that the change deletes instead of moving. A bare reference to a channel
+// below takes the channel's new path when the channel stays in a folder. When Arc
+// cannot read that path, the reference keeps its text and takes the unreadable_path
+// note.
 func (s *Service) folderPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -747,7 +751,6 @@ func (s *Service) folderPaths(
 	dropped set.Set[channel.Key],
 ) (change, error) {
 	c := change{prefixes: make(map[string]string, len(to))}
-	unreadable := false
 	for k, next := range to {
 		from, err := folderPath(ctx, snap, &k)
 		if err != nil {
@@ -757,8 +760,6 @@ func (s *Service) folderPaths(
 			continue
 		}
 		c.prefixes[from] = next
-		unreadable = unreadable || !s.readable(from) ||
-			(next != "" && !s.readable(next))
 	}
 	if len(c.prefixes) == 0 {
 		return change{}, nil
@@ -786,9 +787,6 @@ func (s *Service) folderPaths(
 			c.tombstones[paths[i]] = next
 		}
 	}
-	if !unreadable {
-		return c, nil
-	}
 	var members []channel.Channel
 	if err = s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchGroups(below...)).
@@ -796,8 +794,23 @@ func (s *Service) folderPaths(
 		Exec(ctx, snap); err != nil {
 		return change{}, err
 	}
-	for _, m := range members {
-		c.rebind = addRebind(c.rebind, m.Name, m.Key())
+	memberPaths, err := channel.Paths(ctx, snap, members)
+	if err != nil {
+		return change{}, err
+	}
+	for i, from := range channel.PathTexts(memberPaths) {
+		next, ok := c.prefixed(from)
+		if !ok || s.readable(from) {
+			continue
+		}
+		m := pathMove{from: from, to: next}
+		if lastSegment(next) != next {
+			m.bare = next
+		}
+		if c.channels == nil {
+			c.channels = make(map[channel.Key]pathMove)
+		}
+		c.channels[members[i].Key()] = m
 	}
 	return c, nil
 }
