@@ -84,6 +84,17 @@ var _ = Describe("Service", func() {
 		return server.NewSetAction(server.SetPayload{Path: path, Value: value})
 	}
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[server.Key]{
+				Keys: []server.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should mint a key, store the server, and write a pending status", func(
 			ctx SpecContext,
@@ -282,6 +293,89 @@ var _ = Describe("Service", func() {
 			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
 			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
+	})
+
+	Describe("Group", func() {
+		It(
+			"Should keep a server only in a group under its rack",
+			func(ctx SpecContext) {
+				r := create(ctx)
+				under := group.Group{
+					Key:    uuid.New(),
+					Name:   "Pumps",
+					Parent: new(r.Rack.ResourceID()),
+					Scope:  resource.TypeDevice,
+				}
+				top := group.Group{
+					Key:   uuid.New(),
+					Name:  "Top",
+					Scope: resource.TypeDevice,
+				}
+				Expect(gorp.NewCreate[group.Key, group.Group]().
+					Entries(&[]group.Group{under, top}).
+					Exec(ctx, tx)).To(Succeed())
+				move := func(g group.Key) error {
+					act := server.NewSetAction(server.SetPayload{
+						Path:  []string{"group"},
+						Value: g,
+					})
+					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
+				}
+				Expect(move(under.Key)).To(Succeed())
+				var got server.Server
+				Expect(svc.NewRetrieve().
+					Where(server.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(Equal(&under.Key))
+				Expect(
+					move(top.Key),
+				).To(MatchError(ContainSubstring("does not sit under rack")))
+				r.Key, r.Group = uuid.Nil(), &top.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &r)).
+					To(MatchError(ContainSubstring("does not sit under rack")))
+			},
+		)
+
+		It("Should take a server out of its group when it moves to another rack", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			other := rack.Rack{Name: "Other"}
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			pumps := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			valves := group.Group{
+				Key:    uuid.New(),
+				Name:   "Valves",
+				Parent: new(other.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, group.Group]().
+				Entries(&[]group.Group{pumps, valves}).
+				Exec(ctx, tx)).To(Succeed())
+			set := func(path string, value any) server.Action {
+				return server.NewSetAction(
+					server.SetPayload{Path: []string{path}, Value: value},
+				)
+			}
+			w := svc.NewWriter(tx)
+			Expect(w.Apply(ctx, s.Key, set("group", pumps.Key))).To(Succeed())
+			Expect(w.Apply(ctx, s.Key, set("rack", other.Key))).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Group).To(BeNil())
+			Expect(w.Apply(ctx, s.Key, set("rack", s.Rack))).To(Succeed())
+			Expect(w.Apply(
+				ctx,
+				s.Key,
+				set("rack", other.Key),
+				set("group", valves.Key),
+			)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Group).To(Equal(&valves.Key))
+		})
 	})
 })
 

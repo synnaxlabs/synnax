@@ -56,8 +56,15 @@
     min-width: 0;
 }
 
-.console-palette__name ~ * {
+.console-palette__name ~ :not(.console-palette__description) {
     flex-shrink: 0;
+}
+
+/* A matched description takes the space between the name and the facts. A long name
+   fades to leave it room, so the line still shows why the result matched. */
+.console-palette__description {
+    flex: 1 1 0;
+    min-width: min(30rem, 40%);
 }
 
 .console-palette__icon {
@@ -118,6 +125,11 @@
     min-height: 0;
     padding: 0 12px 1rem;
     overflow: hidden;
+}
+
+/* A description in the pane keeps the line breaks its author typed. */
+.console-palette__pane-description {
+    white-space: pre-line;
 }
 
 /* The actions stay on one line, so their labels are short and never name the result. */

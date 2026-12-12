@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -141,6 +142,17 @@ var _ = Describe("Service", func() {
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(e.status))
 			Expect(cfg.Validate()).To(Succeed())
+		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[server.Key]{
+				Keys: []server.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(e.svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(e.svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 
@@ -713,5 +725,65 @@ var _ = Describe("Service", func() {
 				Key:  "plc",
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("Group", func() {
+		It(
+			"Should keep a server only in a group under its rack",
+			func(ctx SpecContext) {
+				r := create(ctx)
+				under := group.Group{
+					Key:    uuid.New(),
+					Name:   "Pumps",
+					Parent: new(r.Rack.ResourceID()),
+					Scope:  resource.TypeDevice,
+				}
+				top := group.Group{
+					Key:   uuid.New(),
+					Name:  "Top",
+					Scope: resource.TypeDevice,
+				}
+				Expect(gorp.NewCreate[group.Key, group.Group]().
+					Entries(&[]group.Group{under, top}).
+					Exec(ctx, tx)).To(Succeed())
+				move := func(g group.Key) error {
+					act := server.NewSetAction(server.SetPayload{
+						Path:  []string{"group"},
+						Value: g,
+					})
+					_, err := e.svc.NewWriter(tx).Apply(ctx, r.Key, act)
+					return err
+				}
+				Expect(move(under.Key)).To(Succeed())
+				var got server.Server
+				Expect(e.svc.NewRetrieve().
+					Where(server.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(Equal(&under.Key))
+				other := rack.Rack{Name: "Other"}
+				Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+				toOther := server.NewSetAction(server.SetPayload{
+					Path:  []string{"rack"},
+					Value: other.Key,
+				})
+				Expect(
+					e.svc.NewWriter(tx).Apply(ctx, r.Key, toOther),
+				).Error().
+					ToNot(HaveOccurred())
+				got = server.Server{}
+				Expect(e.svc.NewRetrieve().
+					Where(server.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(BeNil())
+				Expect(
+					move(top.Key),
+				).To(MatchError(ContainSubstring("does not sit under rack")))
+				r.Key, r.Group = uuid.Nil(), &top.Key
+				Expect(e.svc.NewWriter(tx).Create(ctx, &r)).
+					To(MatchError(ContainSubstring("does not sit under rack")))
+			},
+		)
 	})
 })

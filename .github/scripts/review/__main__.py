@@ -76,6 +76,7 @@ from review import (
     actions,
     authority,
     carry,
+    comments,
     dismiss,
     dismiss_by_title,
     dismissals,
@@ -181,7 +182,8 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
     )
     # A replay of an old commit must not see the threads that came after it.
     found = [] if replay else threads(target, gh)
-    held = set() if replay else outside_findings(target, gh)
+    said = [] if replay else comments(target, gh)
+    held = set() if replay else outside_findings(target, gh, said=said)
     can = authority(target, gh)
     pr = PullRequest(
         number=target.pr,
@@ -190,8 +192,8 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
         head=head,
         diff=diff,
         open={(th.path, th.title) for th in found if not th.resolved} | held,
-        dismissed=[] if replay else dismissals(target, gh, found, can),
-        replies=[] if replay else replies(target, gh, can),
+        dismissed=[] if replay else dismissals(target, gh, found, can, said=said),
+        replies=[] if replay else replies(target, gh, can, said=said),
         new=new,
         dropped=dropped,
         reviewed=since is not None or rewritten,

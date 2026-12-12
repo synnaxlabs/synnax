@@ -1860,10 +1860,10 @@ func (p *Plugin) overrideSchema(
 	// The override replaces the schema of every type in the chain, so the field applies
 	// all of their rules. The override names the element type of an array field, so the
 	// rules apply to the element. A fixed-size array then takes its tuple here, and its
-	// default applies to the tuple. wrapArray wraps a list later.
+	// default applies to the tuple. wrapArray wraps a list later, with its default.
 	fixed := isArrayTypeRef(field.Type) && field.Type.ArraySize != nil
 	elemDefault := field.Default
-	if fixed {
+	if isArrayTypeRef(field.Type) {
 		elemDefault = nil
 	}
 	rules := validation.FieldRules(field, table)
@@ -1968,16 +1968,22 @@ func (p *Plugin) wrapArray(
 	var b strings.Builder
 	b.WriteString(".array()")
 	rules := validation.Parse(field.Domains["validate"])
+	label := casing.Label(field.Name)
 	switch {
 	case rules.MinLength == nil:
 	case *rules.MinLength == 1:
-		b.WriteString(`.min(1, "must be non-empty")`)
+		// A minimum length of 1 refuses only an empty list, so it reads as required.
+		fmt.Fprintf(&b, ".min(1, %s)", tsStringLiteral(label+" is required"))
 	default:
 		fmt.Fprintf(
 			&b,
-			`.min(%d, "must hold at least %d items")`,
+			".min(%d, %s)",
 			*rules.MinLength,
-			*rules.MinLength,
+			tsStringLiteral(fmt.Sprintf(
+				"%s must hold at least %d items",
+				label,
+				*rules.MinLength,
+			)),
 		)
 	}
 	for _, key := range rules.Unique {
@@ -2017,7 +2023,10 @@ func (p *Plugin) wrapArray(
 		// The analyzer refuses a default here, so a missing list fails too.
 		fd.ZodType += array
 		if rules.MinLength == nil {
-			fd.ZodType += fmt.Sprintf(".min(1, \"%s is required\")", field.Name)
+			fd.ZodType += fmt.Sprintf(
+				".min(1, %s)",
+				tsStringLiteral(label+" is required"),
+			)
 		}
 		fd.ZodSchemaType = fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
 	default:
@@ -2995,7 +3004,7 @@ func (p *Plugin) applyValidation(
 		zodType = refuseNilUUID(zodType, rules, fieldName)
 	}
 	if effectiveType == "bytes" {
-		zodType = applyBytesRules(zodType, rules, data)
+		zodType = applyBytesRules(zodType, rules, fieldName, data)
 	}
 	if isNumber {
 		zodType = applyNumberRules(
@@ -3011,7 +3020,7 @@ func (p *Plugin) applyValidation(
 	if !isNumber && tsTypeOverride != "number" &&
 		!resolution.IsPrimitive(effectiveType) &&
 		resolution.IsNumberPrimitive(resolution.PrimitiveBase(typeRef, table)) {
-		zodType = applyBoundChecks(zodType, rules)
+		zodType = applyBoundChecks(zodType, rules, fieldName)
 	}
 	isPrefault := false
 	if defaultVal != nil {
@@ -3055,9 +3064,12 @@ func validationType(
 	case !resolution.IsPrimitive(effectiveType):
 		// A named numeric or string type (e.g. a distinct Key over uint32) carries its
 		// constraints on the underlying primitive, so classify by that base. A
-		// hand-written schema may not be a zod number, so it keeps its own name.
-		resolved, ok := typeRef.Resolve(table)
-		handWritten := ok && omit.IsSkipped(resolved, "ts")
+		// hand-written schema may not be a zod number, so a type that reaches one keeps
+		// its own name.
+		handWritten := slices.ContainsFunc(
+			validation.TypeChain(typeRef, table),
+			func(t resolution.Type) bool { return omit.IsSkipped(t, "ts") },
+		)
 		base := resolution.PrimitiveBase(typeRef, table)
 		if base != "" && !handWritten {
 			effectiveType = base
@@ -3087,6 +3099,27 @@ func isBigInt(
 	return isBigIntPrimitive(validationType(typeRef, table, ""))
 }
 
+// isStringTyped reports whether the schema of a value of typeRef, with the field-level
+// tsTypeOverride, parses to a string through a @ts type override.
+func isStringTyped(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	tsTypeOverride string,
+) bool {
+	if tsTypeOverride != "" {
+		return tsTypeOverride == "string"
+	}
+	for _, t := range validation.TypeChain(typeRef, table) {
+		if o := getTypeTypeOverride(t); o != "" {
+			return o == "string"
+		}
+		if omit.IsSkipped(t, "ts") {
+			return false
+		}
+	}
+	return false
+}
+
 func isBigIntPrimitive(primitive string) bool {
 	return primitive == "int64" || primitive == "uint64"
 }
@@ -3095,17 +3128,34 @@ func isBigIntPrimitive(primitive string) bool {
 func applyBytesRules(
 	zodType string,
 	rules *validation.Rules,
+	fieldName string,
 	data *templateData,
 ) string {
+	params := lengthParams(fieldName, false)
 	if rules.MinLength != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
-		zodType = fmt.Sprintf("%s.check(zod.minBytes(%d))", zodType, *rules.MinLength)
+		zodType = fmt.Sprintf(
+			"%s.check(zod.minBytes(%d%s))", zodType, *rules.MinLength, params,
+		)
 	}
 	if rules.MaxLength != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
-		zodType = fmt.Sprintf("%s.check(zod.maxBytes(%d))", zodType, *rules.MaxLength)
+		zodType = fmt.Sprintf(
+			"%s.check(zod.maxBytes(%d%s))", zodType, *rules.MaxLength, params,
+		)
 	}
 	return zodType
+}
+
+// lengthParams returns the params argument of a zod length check on fieldName, which
+// names the field in the message. On a required field the check skips an empty value,
+// which reports only that it is required.
+func lengthParams(fieldName string, required bool) string {
+	label := tsStringLiteral(casing.Label(fieldName))
+	if required {
+		return fmt.Sprintf(", { label: %s, when: zod.filled }", label)
+	}
+	return fmt.Sprintf(", { label: %s }", label)
 }
 
 // refusesZero reports whether a client must send a value other than the zero value of
@@ -3139,31 +3189,26 @@ func applyStringRules(
 	fieldName string,
 	data *templateData,
 ) string {
-	// The other checks skip an empty required string, which reports only that it is
-	// required.
-	when := ""
-	if rules.Required {
+	// A minimum length of 1 refuses only an empty string, so it reads as required, as
+	// in Go and C++. Zod's .min and .max count UTF-16 code units, but the other
+	// languages count code points. The two agree on whether a string is empty.
+	required := rules.Required || (rules.MinLength != nil && *rules.MinLength == 1)
+	if required {
 		zodType = fmt.Sprintf(
 			"%s.min(1, \"%s is required\")",
 			zodType,
 			casing.Label(fieldName),
 		)
-		when = ", { when: zod.filled }"
 	}
-	// Zod's .min and .max count UTF-16 code units, but the other languages count code
-	// points. The two agree on whether a string is empty.
-	if rules.MinLength != nil {
-		if *rules.MinLength > 1 {
-			addXImport(data, xImport{name: "zod", submodule: "zod"})
-			zodType = fmt.Sprintf(
-				"%s.check(zod.minLength(%d%s))",
-				zodType,
-				*rules.MinLength,
-				when,
-			)
-		} else {
-			zodType = fmt.Sprintf("%s.min(%d)", zodType, *rules.MinLength)
-		}
+	params := lengthParams(fieldName, required)
+	if rules.MinLength != nil && *rules.MinLength > 1 {
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		zodType = fmt.Sprintf(
+			"%s.check(zod.minLength(%d%s))",
+			zodType,
+			*rules.MinLength,
+			params,
+		)
 	}
 	if rules.MaxLength != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
@@ -3171,7 +3216,7 @@ func applyStringRules(
 			"%s.check(zod.maxLength(%d%s))",
 			zodType,
 			*rules.MaxLength,
-			when,
+			params,
 		)
 	}
 	if rules.MaxBytes != nil {
@@ -3180,12 +3225,12 @@ func applyStringRules(
 			"%s.check(zod.maxUTF8Bytes(%d%s))",
 			zodType,
 			*rules.MaxBytes,
-			when,
+			params,
 		)
 	}
 	switch {
 	case rules.Pattern == nil:
-	case rules.Required:
+	case required:
 		// Zod's .regex takes no when, so the check is a refine.
 		message := "must match " + *rules.Pattern
 		if rules.PatternMessage != nil {
@@ -3281,8 +3326,21 @@ func numberBoundCall(
 	return fmt.Sprintf("%s.%s(%s)", zodType, method, literal.Float(n.Float))
 }
 
-// applyBoundChecks appends the numeric bounds of rules as zod checks.
-func applyBoundChecks(zodType string, rules *validation.Rules) string {
+// applyBoundChecks appends the numeric rules of rules as zod checks.
+func applyBoundChecks(
+	zodType string,
+	rules *validation.Rules,
+	fieldName string,
+) string {
+	// A TimeSpan schema outputs a TimeSpan, which is never the number 0, so the check
+	// compares its value.
+	if rules.Required {
+		zodType = fmt.Sprintf(
+			"%s.refine((v) => Number(v.valueOf()) !== 0, %q)",
+			zodType,
+			casing.Label(fieldName)+" is required",
+		)
+	}
 	var checks []string
 	if rules.Min != nil {
 		checks = append(checks, "z.gte("+boundLiteral(*rules.Min)+")")
@@ -3387,24 +3445,8 @@ func intDefault(
 	data *templateData,
 	tsTypeOverride string,
 ) string {
-	stringTyped := tsTypeOverride == "string"
-	if !stringTyped {
-		if resolved, ok := typeRef.Resolve(table); ok &&
-			getTypeTypeOverride(resolved) == "string" {
-			stringTyped = true
-		}
-	}
-	if stringTyped {
-		// A uint64 surfaced as a string (e.g. Key uint64 { @ts type string }) accepts
-		// string input, so an integer default must be emitted as a string literal.
-		return fmt.Sprintf(
-			"%s.default(%s)",
-			zodType,
-			tsStringLiteral(strconv.FormatInt(value, 10)),
-		)
-	}
 	expr, ok := "", false
-	if tsTypeOverride == "" {
+	if tsTypeOverride == "" && !isStringTyped(typeRef, table, tsTypeOverride) {
 		expr, ok = tsTelemNumericDefault(
 			typeRef,
 			table,
@@ -3424,13 +3466,18 @@ func intDefault(
 }
 
 // intLiteral renders value as a literal of the TypeScript type that the schema of
-// typeRef parses to: a bigint or a number.
+// typeRef parses to: a string, a bigint, or a number.
 func intLiteral(
 	value int64,
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 	tsTypeOverride string,
 ) string {
+	// A uint64 surfaced as a string (e.g. Key uint64 { @ts type string }) takes string
+	// input, so an integer default must be emitted as a string literal.
+	if isStringTyped(typeRef, table, tsTypeOverride) {
+		return tsStringLiteral(strconv.FormatInt(value, 10))
+	}
 	if isBigInt(typeRef, table, tsTypeOverride) {
 		return strconv.FormatInt(value, 10) + "n"
 	}

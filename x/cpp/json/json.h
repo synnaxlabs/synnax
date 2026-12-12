@@ -226,7 +226,7 @@ class Parser {
         return {T(), IntegerRead::OUT_OF_RANGE};
     }
 
-    /// @brief Helper to convert JSON key to map key type
+    /// @brief converts a JSON key to the key type of the map.
     template<typename K>
     std::pair<K, bool>
     convert_key(const std::string &json_key, const std::string &path) {
@@ -263,7 +263,7 @@ class Parser {
         return {K{}, false};
     }
 
-    /// @brief Helper to join path segments for error reporting
+    /// @brief joins path segments for error reports.
     [[nodiscard]] static std::string
     join_path(const std::string &parent, const std::string &child) {
         return parent.empty() ? child : parent + "." + child;
@@ -275,7 +275,7 @@ class Parser {
         return parse_value<T>(path, *iter);
     }
 
-    /// @brief Helper method to parse JSON and handle errors
+    /// @brief runs parser, and records a parse error as an error at the root.
     void parse_with_err_handling(const std::function<json()> &parser) {
         try {
             config = parser();
@@ -315,16 +315,15 @@ public:
         parse_with_err_handling([&stream] { return nlohmann::json::parse(stream); });
     }
 
-    /// @brief default constructor constructs a parser that will fail fast.
+    /// @brief constructs a parser that fails fast.
     Parser(): noop(true), errors(std::make_shared<std::vector<json>>()) {}
 
-    /// @brief constructs a valid, empty parser {
+    /// @brief constructs an empty parser that fails fast when noop is true.
     explicit Parser(const bool noop):
         noop(noop), errors(std::make_shared<std::vector<json>>()) {}
 
-    /// @brief parses the parser's current value directly (when no path is specified).
-    /// This is used to parse root values or when you have a child parser and want
-    /// to parse its entire value.
+    /// @brief parses the whole current value of the parser, such as a root value or the
+    /// value of a child parser.
     /// @returns The parsed value of type T, or default-constructed T if parsing fails.
     template<typename T>
     T field() {
@@ -649,7 +648,6 @@ T Parser::parse_value(const std::string &path, const json &j) {
         using U = is_optional<T>::value_type;
         return std::make_optional(parse_value<U>(path, j));
     } else if constexpr (is_indirect_v<T>) {
-        // Parse the inner type and wrap in indirect
         using U = is_indirect<T>::value_type;
         return x::mem::indirect<U>(parse_value<U>(path, j));
     } else if constexpr (is_map_v<T>) {

@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { box, deep, xy } from "@synnaxlabs/x";
+import { useInitializerRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { box, deep, scheduler, xy } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -45,9 +45,10 @@ export interface PointerProps extends PropsWithChildren {
 }
 
 /**
- * Sends the pointer of one canvas to the worker in canvas pixels. It sends at most one
- * move per frame, with the latest point. A press, a release, a wheel turn, or a leave
- * sends any pending move first.
+ * Sends the pointer of one canvas to the worker in canvas pixels. It sends the first
+ * move after a quiet frame at once, then at most one move per frame, with the latest
+ * point. A press, a release, or a wheel turn sends any pending move first. A leave
+ * drops a pending move to the target it leaves, and sends any other.
  */
 export const Pointer = ({ container, children }: PointerProps): ReactElement => {
   const { setState } = Aether.useLifecycle({
@@ -55,8 +56,8 @@ export const Pointer = ({ container, children }: PointerProps): ReactElement => 
     schema: canvas.pointerStateZ,
     initialState: canvas.ZERO_POINTER_STATE,
   });
-  const pending = useRef<Move | null>(null);
-  const frame = useRef<number | null>(null);
+  // The target of the move that waits for a frame.
+  const pending = useRef<readonly string[] | null>(null);
   // The target of the last move sent.
   const sent = useRef<readonly string[] | null>(null);
 
@@ -66,41 +67,39 @@ export const Pointer = ({ container, children }: PointerProps): ReactElement => 
     return xy.sub(client, box.topLeft(container.current));
   };
 
-  const send = (): void => {
-    frame.current = null;
-    const move = pending.current;
-    if (move == null) return;
+  const send = ({ target, client }: Move): void => {
     pending.current = null;
-    sent.current = move.target;
-    setState({ position: toCanvas(move.client), target: [...move.target] });
+    sent.current = target;
+    setState({ position: toCanvas(client), target: [...target] });
   };
+  const sendRef = useSyncedRef(send);
+  // A move after a quiet frame goes at once: one that waits for the frame often reaches
+  // the worker while its frame runs, and the tool draws a frame later.
+  const sender = useInitializerRef(() =>
+    scheduler.throttleToFrame((m: Move) => sendRef.current(m), { leading: true }),
+  );
 
-  const flush = (): void => {
-    if (frame.current == null) return;
-    cancelAnimationFrame(frame.current);
-    send();
-  };
+  const flush = (): void => sender.current.flush();
 
   const move = (target: readonly string[], client: xy.XY): void => {
-    pending.current = { target, client };
-    if (frame.current == null) frame.current = requestAnimationFrame(send);
+    pending.current = target;
+    sender.current({ target, client });
   };
 
   const leave = (target: readonly string[]): void => {
-    if (pending.current != null && deep.equal(pending.current.target, target))
+    if (pending.current != null && deep.equal(pending.current, target)) {
       pending.current = null;
-    flush();
+      sender.current.cancel();
+    } else flush();
     if (sent.current == null || !deep.equal(sent.current, target)) return;
     sent.current = null;
     setState(canvas.ZERO_POINTER_STATE);
   };
 
-  useEffect(
-    () => () => {
-      if (frame.current != null) cancelAnimationFrame(frame.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    const { current } = sender;
+    return () => current.cancel();
+  }, [sender]);
 
   return <Context value={{ move, leave, flush, toCanvas }}>{children}</Context>;
 };
@@ -127,16 +126,38 @@ export const usePointer = (
   }, [enabled, leave, target]);
   return (el) => {
     if (el == null) return;
-    const handleMove = (e: PointerEvent): void => {
-      if (enabledRef.current) move(target, xy.construct(e));
+    // A browser may hold a pointermove until the next frame, often after the worker's
+    // frame starts. A pointerrawupdate comes as soon as the input arrives, and the
+    // pointermove after it repeats it. Where no raw update comes (WebKit, insecure
+    // origins, dispatched events), the pointermove is the move. A raw update counts
+    // only after a pointermove reaches the element: the leave follows the pointermove
+    // targets, so an element that a fast move crosses inside one frame gets no leave.
+    let inside = false;
+    let raw = false;
+    const handleRawUpdate = (e: Event): void => {
+      if (!inside) return;
+      raw = true;
+      // lib.dom types pointerrawupdate as an Event; every browser sends a MouseEvent.
+      if (enabledRef.current) move(target, xy.construct(e as MouseEvent));
     };
-    const handleLeave = (): void => leave(target);
+    const handleMove = (e: PointerEvent): void => {
+      inside = true;
+      if (raw) raw = false;
+      else if (enabledRef.current) move(target, xy.construct(e));
+    };
+    const handleLeave = (): void => {
+      inside = false;
+      raw = false;
+      leave(target);
+    };
+    el.addEventListener("pointerrawupdate", handleRawUpdate);
     el.addEventListener("pointermove", handleMove);
     el.addEventListener("pointerleave", handleLeave);
     el.addEventListener("pointerdown", flush);
     el.addEventListener("pointerup", flush);
     el.addEventListener("wheel", flush, { passive: true });
     return () => {
+      el.removeEventListener("pointerrawupdate", handleRawUpdate);
       el.removeEventListener("pointermove", handleMove);
       el.removeEventListener("pointerleave", handleLeave);
       el.removeEventListener("pointerdown", flush);

@@ -96,7 +96,7 @@ var _ = Describe("Write task", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		broker.collect("#")
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
@@ -530,9 +530,6 @@ var _ = Describe("Write task", func() {
 				target := fieldTarget(ctx, "plant/reconnect", ch, field)
 				start(ctx, writeConfig(dev, target))
 				Eventually(broker.clientCount).Should(Equal(1))
-				// Each attempt waits twice as long as the one before it. The attempts
-				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
-				// the default of 1 s, only one attempt comes in the first 2 s.
 				broker.refusing.Store(true)
 				broker.dropClients()
 				Eventually(broker.refused.Load, 2*time.Second).
@@ -618,8 +615,8 @@ var _ = Describe("Write task", func() {
 					ctx, "plant/outage", ch, jsonField("v", "/v", icd.FloatJSONField{}),
 				)))
 				Eventually(broker.clientCount).Should(Equal(1))
-				port := broker.port
-				broker.stop()
+				broker.refusing.Store(true)
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -636,8 +633,7 @@ var _ = Describe("Write task", func() {
 					To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 
-				broker = startBroker(port)
-				broker.collect("#")
+				broker.refusing.Store(false)
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
 					10*time.Second,

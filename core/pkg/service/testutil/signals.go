@@ -19,6 +19,7 @@ import (
 	"github.com/onsi/gomega"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -84,16 +85,22 @@ func OpenSignals(ctx context.Context) *Signals {
 		Status:  stat,
 		Group:   groups,
 	}))
+	calcSvc := testutil.MustOpen(calculation.OpenService(
+		ctx,
+		calculation.ServiceConfig{DB: node.DB, Channel: channelSvc},
+	))
 	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:      node.DB,
-		Channel: channelSvc,
-		Status:  stat,
-		Group:   groups,
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      stat,
+		Group:       groups,
 	}))
 	framerSvc := testutil.MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: graph,
 	}))
 	provider := testutil.MustSucceed(signals.New(signals.Config{

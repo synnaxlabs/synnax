@@ -89,6 +89,12 @@ var _ = Describe("Config", func() {
 		Expect(release.DefaultConfig.Validate()).To(Succeed())
 	})
 
+	It("Should trust only the current updater key", func() {
+		Expect(release.DefaultConfig.PublicKeys).To(Equal([]string{
+			"RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
+		}))
+	})
+
 	DescribeTable(
 		"Should reject an invalid config",
 		func(change func(*release.Config), field string) {

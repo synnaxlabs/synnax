@@ -505,8 +505,7 @@ var _ = Describe("Binary Operations", func() {
 			int32(5),
 			OpI32GeU,
 		),
-		// Comprehensive Type Coverage - u32 (addition, subtraction, multiplication not
-		// previously tested)
+		// u32 addition, subtraction, and multiplication
 		Entry(
 			"u32 addition",
 			"u32(10) + u32(20)",

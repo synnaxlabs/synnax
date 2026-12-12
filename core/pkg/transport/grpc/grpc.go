@@ -24,6 +24,7 @@ import (
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
@@ -60,6 +61,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
+	grpccanbus "github.com/synnaxlabs/synnax/pkg/transport/grpc/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/certificate"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
@@ -119,6 +121,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcmodbusserver.New(&t, errs),
 		grpctcpserver.New(&t, errs),
 		grpcserialport.New(&t, errs),
+		grpccanbus.New(&t, errs),
 		grpcudpsocket.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
@@ -271,11 +274,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.SerialPortDelete = noop.UnaryServer[apiserialport.DeleteRequest, struct{}]{}
 
 	// CAN BUS
-	t.CANBusCreate = noop.UnaryServer[apicanbus.CreateRequest, apicanbus.CreateResponse]{}
-	t.CANBusRetrieve = noop.UnaryServer[
-		apicanbus.RetrieveRequest,
-		apicanbus.RetrieveResponse,
-	]{}
 	t.CANBusDispatch = noop.UnaryServer[apicanbus.DispatchRequest, struct{}]{}
 	t.CANBusDelete = noop.UnaryServer[apicanbus.DeleteRequest, struct{}]{}
 
@@ -373,6 +371,21 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ColorRetrieveBuiltins = noop.UnaryServer[
 		struct{},
 		color.RetrieveBuiltinsResponse,
+	]{}
+
+	// CALCULATION
+	t.CalculationCreate = noop.UnaryServer[
+		calculation.CreateRequest,
+		calculation.CreateResponse,
+	]{}
+	t.CalculationRetrieve = noop.UnaryServer[
+		calculation.RetrieveRequest,
+		calculation.RetrieveResponse,
+	]{}
+	t.CalculationDelete = noop.UnaryServer[calculation.DeleteRequest, struct{}]{}
+	t.CalculationDispatch = noop.UnaryServer[
+		calculation.DispatchRequest,
+		calculation.DispatchResponse,
 	]{}
 
 	// ENUMERATION
