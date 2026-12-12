@@ -218,9 +218,6 @@ class TestFailedJobs:
         assert "Driver / Test" not in failed_jobs([*JOBS, queued])
 
 
-AHEAD = 1
-
-
 class FakeAPI:
     """Answers the `gh api` calls of a sweep and records the writes. Each run has the
     jobs in jobs, or JOBS."""
@@ -268,20 +265,35 @@ class TestSweep:
     """Tests the removal and the comment."""
 
     def test_should_remove_and_comment_with_the_failed_job(self) -> None:
-        api = FakeAPI(
-            [entry(1, "MERGEABLE"), entry(4, "UNMERGEABLE")],
-            {"sha1": run(conclusion="success", id=AHEAD), "sha4": run()},
-            {AHEAD: [job(CONSOLE, "success", OLD)]},
-        )
+        api = FakeAPI([entry(1, "MERGEABLE"), entry(4, "UNMERGEABLE")], {"sha4": run()})
         line = sweep(api.read, api.write, REPO, NOW)
         assert line == f"Removed #10004: `{CONSOLE}` failed. {RUN_URL}43090120253"
         dequeue, comment = api.writes
         assert "dequeuePullRequest" in dequeue[2]
         assert dequeue[-1] == "id=PR_4"
         assert comment[0] == f"repos/{REPO}/issues/10004/comments"
-        assert "`Console / Test (ubuntu-latest, 2/3)`" in comment[-1]
-        assert "Fail fast" not in comment[-1]
-        assert "Core / Test" not in comment[-1]
+        assert comment[-1] == (
+            "body=<!-- queue:pull -->\nRemoved from the merge queue at position 4: "
+            f"`{CONSOLE}` failed. See [run 43090120253]({RUN_URL}43090120253). Fix "
+            "it, then add the pull request to the queue again."
+        )
+
+    def test_should_name_every_failed_job_in_the_comment(self) -> None:
+        jobs = [
+            job("A / Test", "failure", OLD),
+            job("B / Test", "failure", OLD),
+            job("C / Test", "success", OLD),
+        ]
+        api = FakeAPI([entry(4, "UNMERGEABLE")], {"sha4": run(id=7)}, {7: jobs})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line == f"Removed #10004: `A / Test` failed (+1 more). {RUN_URL}7"
+        _, comment = api.writes
+        assert comment[-1] == (
+            "body=<!-- queue:pull -->\nRemoved from the merge queue at position 4: "
+            "`A / Test` failed (+1 more). Failed jobs: `A / Test`, `B / Test`. See "
+            f"[run 7]({RUN_URL}7). Fix it, then add the pull request to the queue "
+            "again."
+        )
 
     def test_should_post_a_conflict_with_a_link_to_the_pull_request(self) -> None:
         api = FakeAPI([entry(1, "UNMERGEABLE", mergeable="CONFLICTING")], {})

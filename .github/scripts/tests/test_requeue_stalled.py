@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+import requeue_stalled
 from requeue_stalled import Lost, requeue, stalled, sweep
 
 REPO = "synnaxlabs/synnax"
@@ -211,3 +212,19 @@ def test_sweep_requeues_the_stalled_group() -> None:
     assert line is not None
     assert line.startswith("Requeued #8476")
     assert "owner=synnaxlabs" in read.calls[0]
+
+
+def test_main_prints_a_link_to_a_lost_pull_request(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def lost(*_: Any) -> None:
+        raise Lost(9065)
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setattr(requeue_stalled, "sweep", lost)
+    with pytest.raises(SystemExit):
+        requeue_stalled.main()
+    assert capsys.readouterr().out == (
+        "Could not requeue #9065: it may be out of the merge queue. Check it and add "
+        f"it again by hand. https://github.com/{REPO}/pull/9065\n"
+    )
