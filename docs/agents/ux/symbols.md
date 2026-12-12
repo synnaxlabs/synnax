@@ -91,6 +91,24 @@
   in the theme's line gray with an empty body, unless its shut state has a color of its
   own.
 
+## Pumps
+
+- A pump's casing is its pipe: the pipe walls swell around the part that works, through
+  3 px fillets, and meet the walls of its pipe at any width and scale. A casing that
+  cannot hold a wide pipe keeps its size.
+- A centrifugal pump is a volute. The pipe curls around the impeller and leaves at a
+  tangent 18 px above suction, with the impeller in the middle of the casing. Other
+  pumps take a round, long, or chambered casing, with both ports on the suction line.
+- Each kind shows the part that moves in the real machine, as its own part: an impeller,
+  a rotor, screws, a piston, a diaphragm, or a jet.
+- A pump draws 1.1 times the size of the board's drawing, so it reads larger than its
+  lines. It keeps the box pumps had before, centered on the suction line, so a stored
+  position keeps its meaning.
+- A running pump fills its casing at 40% of its color and draws its moving part in the
+  theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
+  line gray with an empty casing, unless its stopped state has a color of its own. An
+  ejector's jet shows only while it runs.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,

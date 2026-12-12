@@ -41,6 +41,7 @@ const TOLERANCE = 0.02;
 const GROUND = "var(--pluto-gray-l0)";
 const CASING = "pluto-pump__casing";
 const ROTOR = "pluto-pump__rotor";
+const WALL_CLASS = "pluto-pump__wall";
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
@@ -241,8 +242,9 @@ const casing = ({ walls, outline }: Shell): string => {
   const d = `${path(outline)}Z`;
   return (
     `<path d="${d}" fill="${GROUND}" stroke="none" />` +
-    `<path class="${CASING}" d="${d}" fill-opacity="${OPEN}" stroke="none" />` +
-    walls.map((w) => stroke(path(w), WALL)).join("")
+    `<path class="${CASING}" d="${d}" fill-opacity="${OPEN}" stroke="none" />${walls
+      .map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`))
+      .join("")}`
   );
 };
 
@@ -340,8 +342,10 @@ const centrifugal = (s: number): Pump => {
   const outline = [...first, ...second];
   return {
     markup:
-      casing({ walls: [first, second], outline }) +
-      `<g class="${ROTOR}" transform="translate(${n(pivot[0])} ${n(pivot[1])})">` +
+      `${casing({
+        walls: [first, second],
+        outline,
+      })}<g class="${ROTOR}" transform="translate(${n(pivot[0])} ${n(pivot[1])})">` +
       `${impeller(r0 - 2.75)}</g>`,
     ports: {
       left: [-mouth, 0],
@@ -374,9 +378,9 @@ const turbo = (s: number): Pump => {
     );
   }).join("");
   return {
-    markup:
-      casing(sh) +
-      `<g class="${ROTOR}">${stroke(blades, width(1.3))}${ring(4.2, 1.4)}${hub(1.3)}</g>`,
+    markup: `${casing(
+      sh,
+    )}<g class="${ROTOR}">${stroke(blades, width(1.3))}${ring(4.2, 1.4)}${hub(1.3)}</g>`,
     ports: onRound(sh),
     points: sh.outline,
     pivot: [0, 0],
@@ -406,8 +410,7 @@ const vane = (s: number): Pump => {
   const rr = ri - e - 0.5;
   return {
     markup:
-      casing(sh) +
-      `<g class="${ROTOR}">${stroke(vanes(e, ri, rr, 6), width(1.6))}` +
+      `${casing(sh)}<g class="${ROTOR}">${stroke(vanes(e, ri, rr, 6), width(1.6))}` +
       `<circle cy="${e}" r="${n(rr)}" fill="${GROUND}" stroke-width="${width(1.4)}" />` +
       `${hub(1.3, e)}</g>`,
     ports: onRound(sh),
@@ -434,11 +437,11 @@ const liquidRing = (s: number): Pump => {
   const pivot: Point = [0, 3];
   return {
     markup:
-      casing(sh) +
-      `<path class="${CASING}" d="${liquid}" fill-rule="evenodd" ` +
-      `fill-opacity="${RING}" stroke="none" />` +
-      ring(surface, 1) +
-      `<g class="${ROTOR}" transform="translate(0 ${pivot[1]})">` +
+      `${casing(sh)}<path class="${CASING}" d="${liquid}" fill-rule="evenodd" ` +
+      `fill-opacity="${RING}" stroke="none" />${ring(
+        surface,
+        1,
+      )}<g class="${ROTOR}" transform="translate(0 ${pivot[1]})">` +
       `${stroke(blades, width(1.4))}${ring(3, 1.4)}</g>`,
     ports: onRound(sh),
     points: sh.outline,
@@ -463,8 +466,7 @@ const screw = (s: number): Pump => {
       threads += clip([x - slant, yc - 4.5], [x + slant, yc + 4.5], inside);
   return {
     markup:
-      casing(sh) +
-      `<g class="${ROTOR}">${stroke(threads, width(1.4))}` +
+      `${casing(sh)}<g class="${ROTOR}">${stroke(threads, width(1.4))}` +
       `${stroke(`M${-l + 4} -6H${l - 4}M${-l + 4} 6H${l - 4}`, width(1.2))}</g>`,
     ports: { ...ports(sh), top: [0, -h], bottom: [0, h] },
     points: sh.outline,
@@ -481,8 +483,9 @@ const cavity = (s: number): Pump => {
     .join("");
   return {
     markup:
-      casing(sh) +
-      `<g class="${ROTOR}"><path d="${worm}" fill="none" stroke-width="${width(3.4)}" ` +
+      `${casing(
+        sh,
+      )}<g class="${ROTOR}"><path d="${worm}" fill="none" stroke-width="${width(3.4)}" ` +
       `stroke-linejoin="round" /></g>`,
     ports: { ...ports(sh), top: [0, -h], bottom: [0, h] },
     points: sh.outline,
@@ -517,7 +520,7 @@ const diaphragm = (s: number): Pump => {
   ]);
   const sh = shell(s, chamber(dome));
   return {
-    markup: casing(sh) + `<g class="${ROTOR}">${stroke("M-10 -9H10", width(1.6))}</g>`,
+    markup: `${casing(sh)}<g class="${ROTOR}">${stroke("M-10 -9H10", width(1.6))}</g>`,
     ports: { ...ports(sh), top: [0, -19], bottom: [0, 9] },
     points: sh.outline,
   };
@@ -539,8 +542,9 @@ const piston = (s: number): Pump => {
   const rod = 33;
   return {
     markup:
-      casing(sh) +
-      `<g class="${ROTOR}"><rect x="-5.2" y="-19.5" width="10.4" height="5" rx="1" ` +
+      `${casing(
+        sh,
+      )}<g class="${ROTOR}"><rect x="-5.2" y="-19.5" width="10.4" height="5" rx="1" ` +
       `fill="${GROUND}" stroke-width="${width(1.4)}" />` +
       `${stroke(`M0 -19.5V${-rod}`, width(1.6))}</g>`,
     ports: { ...ports(sh), top: [0, -rod], bottom: [0, 9] },
@@ -585,9 +589,10 @@ const ejector = (s: number): Pump => {
   const dash = width(3);
   return {
     markup:
-      casing({ walls: [top, left, right], outline }) +
-      stroke(`M-29 ${n(-s)}L-5 -1.4M-29 ${n(s)}L-5 1.4`, width(1.4)) +
-      `<path class="${ROTOR}" d="M-5 0H9" fill="none" stroke-width="${width(1.4)}" ` +
+      `${
+        casing({ walls: [top, left, right], outline }) +
+        stroke(`M-29 ${n(-s)}L-5 -1.4M-29 ${n(s)}L-5 1.4`, width(1.4))
+      }<path class="${ROTOR}" d="M-5 0H9" fill="none" stroke-width="${width(1.4)}" ` +
       `stroke-dasharray="${dash} ${dash}" stroke-dashoffset="${width(1)}" />`,
     ports: {
       left: [xs[0], 0],
@@ -633,8 +638,7 @@ const axial = (s: number): Pump => {
     `L-19 ${n(drum(-19))}Q-21 0 -19 ${n(-drum(-19))}Z`;
   return {
     markup:
-      casing(sh) +
-      `<g class="${ROTOR}">${stroke(rows, width(1.2))}` +
+      `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}` +
       `<path d="${d}" fill="${GROUND}" stroke="none" />` +
       `<path class="${CASING}" d="${d}" fill-opacity="${OPEN}" stroke="none" />` +
       `${stroke(d, width(1.4))}</g>`,
@@ -744,8 +748,8 @@ const layout = (kind: Kind, s: number): schematic.symbol.Spec => {
 
 /**
  * sized returns a pump of a kind that draws for the width of its pipe, inside the box
- * the pump had before, frame units square. Its casing keeps its size, and its pipe walls
- * meet the walls of its pipe at any scale.
+ * the pump had before, frame units square. Its casing keeps its size, and its pipe
+ * walls meet the walls of its pipe at any scale, while the casing can hold them.
  */
 export const sized = (name: KindName, frame: number): Custom.Sized => {
   const kind: Kind = KINDS[name];
