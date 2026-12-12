@@ -41,6 +41,7 @@ var _ = Describe(
 			groups  *group.Service
 			creator calctestutil.Creator
 			base    channel.Channel
+			top     channel.Channel
 		)
 		const dir = "calc_dir"
 		BeforeAll(func(ctx SpecContext) {
@@ -82,13 +83,22 @@ var _ = Describe(
 				Virtual:  true,
 				Group:    &g.Key,
 			}
+			top = channel.Channel{
+				Name:     "path_top",
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
 			Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
-				return psvc.NewWriter(tx).Create(ctx, &base)
+				w := psvc.NewWriter(tx)
+				if err := w.Create(ctx, &base); err != nil {
+					return err
+				}
+				return w.Create(ctx, &top)
 			})).To(Succeed())
 		})
 
 		DescribeTable("C4 computes each sample of a calculation that reads a bare path",
-			func(ctx SpecContext, name, ref string) {
+			func(ctx SpecContext, name, ref string, in *channel.Channel) {
 				out := MustSucceed(creator.Create(
 					ctx,
 					calctestutil.Calculation{
@@ -103,14 +113,14 @@ var _ = Describe(
 					Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 				}))
 				c := MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
-				fr := frame.NewUnary(base.Key(), telem.NewSeriesV[int64](10, 20, 30))
+				fr := frame.NewUnary(in.Key(), telem.NewSeriesV[int64](10, 20, 30))
 				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(out.Key()).Series[0]).
 					To(MatchSeriesDataV[int64](20, 40, 60))
 			},
-			Entry("control: a bare name", "by_name", "path_base"),
-			Entry("a bare path", "by_path", dir+".path_base"),
+			Entry("control: a bare name at the top level", "by_name", "path_top", &top),
+			Entry("a bare path", "by_path", dir+".path_base", &base),
 		)
 
 		It("C5 compiles a calculation that reads a path that a module member shares",

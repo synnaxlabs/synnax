@@ -84,6 +84,7 @@ func PreProcess(
 ) (arc.Program, error) {
 	return preProcess(
 		ctx,
+		snap,
 		cfg,
 		resolver.NewConsistent(resolver.New(cfg.ChannelService, snap)),
 	)
@@ -91,18 +92,20 @@ func PreProcess(
 
 func preProcess(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	cfg Config,
 	symbols arc.SymbolResolver,
 ) (arc.Program, error) {
 	parserCfg := parser.Config{
 		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
 	}
-	ana := NewAnalyzer(symbols, parserCfg)
+	ana := NewAnalyzer(symbols, snap, parserCfg).WithChannels(cfg.ChannelService, nil)
 	result, err := ana.AnalyzeExpression(
 		ctx,
 		cfg.Channel,
 		cfg.Calculation.Expression,
 		HasDerivative(cfg.Calculation.Operations),
+		cfg.Calculation.Reads...,
 	)
 	if err != nil {
 		return arc.Program{}, err
@@ -181,6 +184,7 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 			snap,
 			cfg,
 			resolver.NewChecked(cfg.ChannelService, snap, lookups),
+			lookups,
 		)
 	})
 }
@@ -299,14 +303,16 @@ func compile(
 	snap gorp.Snapshot,
 	cfg Config,
 	symbols arc.SymbolResolver,
+	lookups *resolver.Lookups,
 ) (Module, error) {
-	result, err := NewAnalyzer(symbols, parser.Config{
+	result, err := NewAnalyzer(symbols, snap, parser.Config{
 		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-	}).AnalyzeExpression(
+	}).WithChannels(cfg.ChannelService, lookups).AnalyzeExpression(
 		ctx,
 		cfg.Channel,
 		cfg.Calculation.Expression,
 		HasDerivative(cfg.Calculation.Operations),
+		cfg.Calculation.Reads...,
 	)
 	if err != nil {
 		return Module{}, err

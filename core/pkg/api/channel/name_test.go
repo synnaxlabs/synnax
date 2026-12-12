@@ -89,7 +89,10 @@ var _ = Describe("Names", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
-				validate.Errorf("channel with name '%v' already exists", name),
+				validate.Errorf(
+					"a channel named '%s' already exists at the top level",
+					name,
+				),
 				"1",
 				"name",
 			)))))

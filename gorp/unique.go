@@ -175,6 +175,24 @@ func (u *UniqueIndex[K, E, V]) Key(ctx context.Context, tx Tx, v V) (K, bool, er
 	return u.store.Holder(tx.txIdentity(), v, nil)
 }
 
+// Taken returns the entry of any table of the space of u that holds v in tx, with the
+// changes that tx staged, and false when none does. It asks what the check of a write
+// asks, so the indexes alone answer, and a miss allocates nothing. Taken waits for each
+// index of the space to populate, and fails when one failed to.
+func (u *UniqueIndex[K, E, V]) Taken(
+	ctx context.Context,
+	tx Tx,
+	v V,
+) (Target, bool, error) {
+	scope := tx.txIdentity()
+	for _, m := range *u.members.members.Load() {
+		if holder, found, err := m.holder(ctx, scope, v); err != nil || found {
+			return holder, found, err
+		}
+	}
+	return Target{}, false, nil
+}
+
 // Filter returns a Filter that matches the entries of the table of u whose value is one
 // of values. A match is what storage holds, as with FilterFunc.
 func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {

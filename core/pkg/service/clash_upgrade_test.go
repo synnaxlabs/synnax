@@ -49,37 +49,39 @@ var _ = Describe("Clash upgrade", func() {
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2-1"))
 		})
 
-	It("Should keep a calculation on the channel that v0.62 bound when a channel in "+
-		"another folder holds the old name", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		plant := folder("Plant")
-		stored := storeV062(
-			ctx,
-			n,
-			[]string{channelv1.MetricsFolder, channelv1.MetricsFolder, "doubled"},
-			func(cs []channelv1.Channel) {
-				cs[0].Group = &plant.Key
-				cs[2].Expression = "return Metrics * 2"
-			},
-			plant,
-			folder(channelv1.MetricsFolder),
-		)
-		// A v0.62 Core bound "Metrics" to its last channel in key order: the
-		// top-level one.
-		bound, other := stored[1].Key(), stored[0].Key()
-		Expect(bound).To(BeNumerically(">", other))
-		l := MustOpenContext(layer.Open(ctx, n))
-		names := namesOf(ctx, n, stored)
-		Expect(names[bound]).To(Equal("Metrics_2"))
-		Expect(names[other]).To(Equal(channelv1.MetricsFolder))
-		var calc channel.Channel
-		Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-			Where(gorp.MatchKeys[channel.Key, channel.Channel](stored[2].Key())).
-			Entry(&calc).
-			Exec(ctx, n.DB)).To(Succeed())
-		Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()}, nil)).
-			To(ConsistOf(bound))
-	})
+	It(
+		"Should keep a calculation on the channel with the highest key when a channel in "+
+			"another folder holds the old name",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			plant := folder("Plant")
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{channelv1.MetricsFolder, channelv1.MetricsFolder, "doubled"},
+				func(cs []channelv1.Channel) {
+					cs[0].Group = &plant.Key
+					cs[2].Expression = "return Metrics * 2"
+				},
+				plant,
+				folder(channelv1.MetricsFolder),
+			)
+			// "Metrics" reads the channel with the highest key: the top-level one.
+			bound, other := stored[1].Key(), stored[0].Key()
+			Expect(bound).To(BeNumerically(">", other))
+			l := MustOpenContext(layer.Open(ctx, n))
+			names := namesOf(ctx, n, stored)
+			Expect(names[bound]).To(Equal("Metrics_2"))
+			Expect(names[other]).To(Equal(channelv1.MetricsFolder))
+			var calc channel.Channel
+			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, channel.Channel](stored[2].Key())).
+				Entry(&calc).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()}, nil)).
+				To(ConsistOf(bound))
+		},
+	)
 
 	It("Should not let a local of the new name capture the read of a renamed channel",
 		func(ctx SpecContext) {
@@ -132,8 +134,8 @@ var _ = Describe("Clash upgrade", func() {
 		"read bare yet", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		stand := folder("Stand A")
-		// A v0.62 Core bound "pt" to the user's channel, the higher key, which the
-		// built-in of the name in its folder takes from it.
+		// "pt" reads the user's channel, the higher key, and the built-in of the name
+		// in its folder takes the name from it.
 		stored := storeV062(
 			ctx,
 			n,

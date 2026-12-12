@@ -68,6 +68,8 @@ var _ = Describe("Paths", func() {
 			pathChannel("valves.open.cmd", 3),
 			pathChannel("2024", 4),
 			pathChannel("other", 2024),
+			pathChannel("Stand A.pt", 5),
+			pathChannel("stand-b.pt", 6),
 		}}
 		valves := &symbol.Symbol{Name: "valves", Kind: symbol.KindModule}
 		valves.AddChild(
@@ -170,11 +172,141 @@ var _ = Describe("Paths", func() {
 			To(HaveField("ID", 4))
 	})
 
+	Describe("ReadsPath", func() {
+		DescribeTable(
+			"Should report whether a dotted name reads the channel at its path",
+			func(ctx SpecContext, path string, expected bool) {
+				Expect(root.ReadsPath(ctx, path)).To(Equal(expected))
+				Expect(alias.Used).To(BeFalse())
+			},
+			Entry("a path that only a channel holds", "stand.pt_01", true),
+			Entry("three segments under a module", "valves.open.cmd", true),
+			Entry("a path that a module member also holds", "valves.open", false),
+			Entry("a module member that no channel holds", "valves.limit", false),
+			Entry("a path that no channel holds", "stand.pt_02", false),
+			Entry("a path with a segment that Arc cannot lex", "Stand A.pt", false),
+			Entry("a dashed segment that the root does not allow", "stand-b.pt", false),
+		)
+
+		DescribeTable(
+			"Should read the channel at a path whose folder a declared symbol "+
+				"names",
+			func(ctx SpecContext, kind symbol.Kind) {
+				declared := symbol.NewRoot(
+					StaticResolver{pathChannel("pump.pt", 7)},
+					stl.NewSymbols(),
+				)
+				MustSucceed(declared.Add(ctx, symbol.Symbol{
+					Name: "pump",
+					Kind: kind,
+					Type: types.F64(),
+				}))
+				Expect(declared.ReadsPath(ctx, "pump.pt")).To(BeTrue())
+			},
+			Entry("a variable", symbol.KindVariable),
+			Entry("a constant", symbol.KindConstant),
+			Entry("a function", symbol.KindFunction),
+		)
+
+		It("Should lex the path with the parser config of the root", func(
+			ctx SpecContext,
+		) {
+			dashed := symbol.NewRoot(
+				channels,
+				stl.NewSymbols(),
+				symbol.WithParserConfig(parser.Config{AllowDashedNames: true}),
+			)
+			Expect(dashed.ReadsPath(ctx, "stand-b.pt")).To(BeTrue())
+		})
+	})
+
+	DescribeTable(
+		"PathHint should say why the root cannot read a dotted name",
+		func(path, hint string) { Expect(root.PathHint(path)).To(Equal(hint)) },
+		Entry(
+			"a folder that Arc cannot lex",
+			"Stand A.pt",
+			`folder "Stand A" cannot be read in Arc yet. rename the folder`,
+		),
+		Entry(
+			"a channel name that Arc cannot lex",
+			"stand.pt 01",
+			`channel name "pt 01" cannot be read in Arc yet. rename the channel`,
+		),
+		Entry(
+			"a path that a module member also holds",
+			"valves.open",
+			`an imported module holds a member at the path. rename the folder "valves"`,
+		),
+	)
+
 	It("Should find a channel by key through the key lookup only", func(
 		ctx SpecContext,
 	) {
 		Expect(root.ResolveChannelKey(ctx, 2024)).To(HaveField("Name", "other"))
 		Expect(channels.keys).To(Equal(1))
 		Expect(channels.names).To(BeZero())
+	})
+
+	Describe("ResolvedChannels", func() {
+		It("Should record the key of a channel by the bare name or path that a lookup "+
+			"read", func(ctx SpecContext) {
+			MustSucceed(root.Resolve(ctx, "other"))
+			MustSucceed(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_01"}))
+			Expect(root.ResolvedChannels()).
+				To(Equal(map[string]uint32{"other": 2024, "stand.pt_01": 1}))
+		})
+
+		It("Should return the record of the root from a nested scope", func(
+			ctx SpecContext,
+		) {
+			fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+				Type: types.Function(types.FunctionProperties{}),
+			}))
+			MustSucceed(fn.Resolve(ctx, "other"))
+			Expect(fn.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
+			Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
+		})
+
+		It("Should record nothing for a lookup with no usage tracking", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(root.Resolve(ctx, "other", symbol.WithoutUsageTracking))
+			Expect(root.ReadsPath(ctx, "stand.pt_01")).To(BeTrue())
+			Expect(channels.names).To(Equal(2))
+			Expect(root.ResolvedChannels()).To(BeEmpty())
+		})
+
+		It("Should record nothing for a declaration that takes the name of a channel",
+			func(ctx SpecContext) {
+				MustSucceed(root.Add(ctx, symbol.Symbol{
+					Name: "other",
+					Kind: symbol.KindConstant,
+					Type: types.F64(),
+				}))
+				Expect(root.ResolvedChannels()).To(BeEmpty())
+			})
+
+		It("Should record nothing for a lookup by key", func(ctx SpecContext) {
+			MustSucceed(root.ResolveChannelKey(ctx, 2024))
+			Expect(root.ResolvedChannels()).To(BeEmpty())
+		})
+
+		It("Should record nothing for a name that no channel holds", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(resolve(ctx, parser.Name{Head: "valves", Tail: "limit"}))
+			Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
+				To(MatchError("stand.pt_02 does not exist"))
+			Expect(root.ResolvedChannels()).To(BeEmpty())
+		})
+
+		It("Should return a copy of the record", func(ctx SpecContext) {
+			MustSucceed(root.Resolve(ctx, "other"))
+			root.ResolvedChannels()["other"] = 7
+			Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
+		})
 	})
 })

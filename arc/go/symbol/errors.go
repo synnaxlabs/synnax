@@ -12,6 +12,7 @@ package symbol
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -89,20 +91,22 @@ func isUndefined(err error) bool {
 	return undefined || errors.Is(err, query.ErrNotFound)
 }
 
-// GetHint implements the hint interface of diagnostics. It suggests similar names in
-// scope ("did you mean ...?"), or the import that a module name needs. It never
-// suggests a channel that Arc cannot read by its path. When that channel is the closest
-// match, the hint offers a rename of its folder or of the channel instead. When the
-// root hides channel names, the hint names no channel, path, or folder that the text
-// does not write: it offers the rename of a folder as the text spells it, or says that
-// a channel has a similar name, which the editor shows.
+// GetHint implements the hint interface of diagnostics. For a bare name that channels
+// in folders have, it lists the path of each that Arc can read and the folder to rename
+// of each other, in an order that does not depend on their keys. Otherwise it suggests
+// similar names in scope ("did you mean ...?"), or the import that a module name needs.
+// It never suggests a channel that Arc cannot read by its path. When that channel is
+// the closest match, the hint offers a rename of its folder or of the channel instead.
+// When the root hides channel names, the hint names no channel, path, or folder that
+// the text does not write: it says that channels in folders have a bare name, offers
+// the rename of a folder as the text spells it, or says that only channels have
+// similar names, which the editor shows.
 func (e *UndefinedSymbolError) GetHint() string {
 	head := e.Name
 	if dot := strings.IndexByte(head, '.'); dot > 0 {
 		head = head[:dot]
 	}
-	root := e.scope.Root()
-	cfg := root.parserConfig
+	cfg := e.scope.Root().parserConfig
 	if e.keyword {
 		hint, _ := parser.UnreadableHint(e.Name, cfg)
 		return hint
@@ -114,7 +118,13 @@ func (e *UndefinedSymbolError) GetHint() string {
 			head,
 		)
 	}
-	if root.channelNamesHidden {
+	hidden := e.scope.ChannelNamesHidden()
+	if head == e.Name {
+		if hint := e.holderHint(cfg, hidden); hint != "" {
+			return hint
+		}
+	}
+	if hidden {
 		return e.hiddenHint(cfg)
 	}
 	keep := keepAll
@@ -192,6 +202,43 @@ func (e *UndefinedSymbolError) writtenRename(
 		}
 	}
 	return "", false
+}
+
+// holderHint returns the hint for the channels in folders whose name is e.Name, or ""
+// when none has it: the sorted path of each that Arc can read as "did you mean", then
+// the rename of each folder that Arc cannot read. With hidden, it names none of them.
+func (e *UndefinedSymbolError) holderHint(cfg parser.Config, hidden bool) string {
+	var readable []string
+	renames := make(set.Set[string])
+	for _, sym := range e.scope.search(e.ctx, e.Name, isChannel) {
+		dot := strings.LastIndexByte(sym.Name, '.')
+		if dot < 0 || sym.Name[dot+1:] != e.Name {
+			continue
+		}
+		if hidden {
+			return fmt.Sprintf(
+				"channels in folders have the name %q. read one by its path",
+				e.Name,
+			)
+		}
+		if hint, unreadable := parser.UnreadableHint(sym.Name, cfg); unreadable {
+			renames.Add(hint)
+			continue
+		}
+		readable = append(readable, sym.Name)
+	}
+	folders := renames.Slice()
+	slices.Sort(folders)
+	hint := strings.Join(folders, ". ")
+	if len(readable) == 0 {
+		return hint
+	}
+	slices.Sort(readable)
+	suggestion := fmt.Sprintf("did you mean: %s?", strings.Join(readable, ", "))
+	if hint == "" {
+		return suggestion
+	}
+	return suggestion + " " + hint
 }
 
 // IsAmbientModule reports whether name matches a non-Internal KindModule

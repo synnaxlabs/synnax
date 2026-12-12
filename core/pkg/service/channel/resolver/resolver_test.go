@@ -248,31 +248,16 @@ var _ = Describe("New", func() {
 		var (
 			db     *gorp.DB
 			svc    *channel.Service
+			groups *group.Service
 			folder group.Group
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			db = node.DB
-			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: db,
-				NameRules: map[resource.Type]group.NameRule{
-					resource.TypeChannel: channel.CheckFolderName,
-				},
-			}))
-			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-			statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-			svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-				Channel: node.Channel,
-				TS:      node.Storage.TS,
-				Framer:  node.Framer,
-				DB:      db,
-				HostKey: node.Identity.HostKey,
-				Status:  statusSvc,
-				Group:   groupSvc,
-			}))
+			svc, groups = openService(ctx, node)
 			folder = MustSucceed(
-				groupSvc.CreateOrRetrieve(ctx, "Stand A", resource.TypeChannel),
+				groups.CreateOrRetrieve(ctx, "Stand A", resource.TypeChannel),
 			)
 		})
 		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
@@ -289,16 +274,21 @@ var _ = Describe("New", func() {
 			return ch
 		}
 
-		It("Should resolve a bare name whose one holder sits in a folder", func(
-			ctx SpecContext,
-		) {
-			ch := create(ctx, UniqueChannelName(), &folder.Key)
-			Expect(resolver.New(svc, db).Resolve(ctx, ch.Name)).
-				To(HaveField("ID", int(ch.Key())))
-		})
+		It("Should resolve a channel in a folder by its path but not by its name",
+			func(ctx SpecContext) {
+				ch := create(ctx, UniqueChannelName(), &folder.Key)
+				r := resolver.New(svc, db)
+				Expect(r.Resolve(ctx, ch.Name)).Error().To(SatisfyAll(
+					MatchError(query.ErrNotFound),
+					MatchError(ContainSubstring(`no channel at "`+ch.Name+`"`)),
+				))
+				Expect(r.Resolve(ctx, folder.Name+"."+ch.Name)).
+					To(HaveField("ID", int(ch.Key())))
+			},
+		)
 
-		It("Should resolve a channel that the subject can see in a folder that it "+
-			"cannot", func(ctx SpecContext) {
+		It("Should resolve by key a channel that the subject can see in a folder "+
+			"that it cannot", func(ctx SpecContext) {
 			ch := create(ctx, UniqueChannelName(), &folder.Key)
 			r := resolver.NewSubject(svc, db, func(
 				context.Context,
@@ -307,22 +297,46 @@ var _ = Describe("New", func() {
 					return id != folder.ResourceID()
 				}, nil
 			})
-			Expect(r.Resolve(ctx, ch.Name)).To(HaveField("ID", int(ch.Key())))
+			Expect(r.Resolve(ctx, folder.Name+"."+ch.Name)).Error().
+				To(MatchError(query.ErrNotFound))
 			Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
 				To(HaveField("ID", int(ch.Key())))
 		})
 
-		It("Should resolve the highest key of a bare name in two folders", func(
+		It("Should resolve a name to the top-level channel of that name", func(
 			ctx SpecContext,
 		) {
-			lower := create(ctx, UniqueChannelName(), nil)
-			higher := create(ctx, UniqueChannelName(), &folder.Key)
-			// A v0.62 Core can store one name twice. The highest key wins.
-			higher.Name = lower.Name
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
-				To(Succeed())
-			Expect(resolver.New(svc, db).Resolve(ctx, lower.Name)).
-				To(HaveField("ID", int(higher.Key())))
+			name := UniqueChannelName()
+			top := create(ctx, name, nil)
+			create(ctx, name, &folder.Key)
+			Expect(resolver.New(svc, db).Resolve(ctx, name)).
+				To(HaveField("ID", int(top.Key())))
+		})
+
+		It("Should give a name, through a subject, the paths of the channels of that "+
+			"name in folders that the subject can see", func(ctx SpecContext) {
+			hidden := MustSucceed(
+				groups.CreateOrRetrieve(ctx, "Stand B", resource.TypeChannel),
+			)
+			name := UniqueChannelName()
+			top := create(ctx, name, nil)
+			create(ctx, name, &folder.Key)
+			create(ctx, name, &hidden.Key)
+			r := resolver.NewSubject(svc, db, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return func(id resource.ID) bool {
+					return id != hidden.ResourceID()
+				}, nil
+			})
+			Expect(r.Resolve(ctx, name)).To(SatisfyAll(
+				HaveField("ID", int(top.Key())),
+				HaveField("Namesakes", ConsistOf(folder.Name+"."+name)),
+			))
+			Expect(r.Resolve(ctx, folder.Name+"."+name)).
+				To(HaveField("Namesakes", BeEmpty()))
+			Expect(resolver.New(svc, db).Resolve(ctx, name)).
+				To(HaveField("Namesakes", BeEmpty()))
 		})
 	})
 	It("Should resolve a channel created through the service by name", func(

@@ -48,9 +48,14 @@ type Renames struct {
 	channels map[Key]TextChannel
 	// after holds the key of each renamed channel by its new name.
 	after map[string]Key
+	// paths holds the path of each channel in a folder, for a PathRename.
+	paths map[Key]string
+	// independent is true for a PathRename: Rewrite keeps only a captured reference
+	// and writes the others.
+	independent bool
 }
 
-// binding is the channel that a v0.62 Core bound a name to.
+// binding is the channel that a name in v0.62 text reads after the upgrade.
 type binding struct {
 	key     Key
 	renamed bool
@@ -58,7 +63,7 @@ type binding struct {
 
 var _ symbol.Resolver = (*Renames)(nil)
 
-// Rename returns the new name of the channel that a v0.62 Core bound name to, and false
+// Rename returns the new name of the channel that name reads in v0.62 text, and false
 // when the upgrade did not rename that channel.
 func (r *Renames) Rename(name string) (string, bool) {
 	b, ok := r.bound[name]
@@ -68,8 +73,8 @@ func (r *Renames) Rename(name string) (string, bool) {
 	return r.channels[b.key].Name, true
 }
 
-// Resolve implements symbol.Resolver. A name resolves to the channel that a v0.62 Core
-// bound it to.
+// Resolve implements symbol.Resolver. A name resolves to the channel that it reads in
+// v0.62 text.
 func (r *Renames) Resolve(_ context.Context, name string) (*symbol.Symbol, error) {
 	b, ok := r.bound[name]
 	if !ok {
@@ -108,8 +113,10 @@ const (
 	// FormBody is the body of a graph function, with the inputs and outputs of the
 	// function bound.
 	FormBody
-	// FormProgram is the text of an Arc.
+	// FormProgram is the text of an automation.
 	FormProgram
+	// FormModule is the text of a module, analyzed under the module rules.
+	FormModule
 )
 
 // Source is a text that a v0.62 Core stored, and how it parsed it.
@@ -148,7 +155,8 @@ type Reference struct {
 	Bound   bool
 	// Captured is true when the reference reads the channel, but a symbol that the text
 	// declares takes the old or the new name there: in the scopes that the analyzer has
-	// bound when it reads the reference, or in the finished scopes.
+	// bound when it reads the reference, or in the finished scopes. It is also true
+	// when the new name is a path that an imported module names as one of its members.
 	Captured bool
 	// Kept is true when the rewrite left the reference on the old name although it may
 	// read the channel: the text does not parse or bind, or a reference of it is
@@ -171,7 +179,7 @@ type Result struct {
 // Rewriter writes the new name of each renamed channel into text that a v0.62 Core
 // stored.
 type Rewriter struct {
-	// Renames binds each name as a v0.62 Core did.
+	// Renames binds each name of v0.62 text to one channel.
 	Renames *Renames
 	// Config lexes and parses text as the Core did.
 	Config parser.Config
@@ -186,9 +194,10 @@ type Rewriter struct {
 // A key, a unit, and the head or a member of a qualified name are never references.
 // When src does not parse or bind, or a symbol that the text declares takes the old or
 // the new name at a reference, Rewrite leaves the text unchanged and marks each
-// reference that it could not write as kept.
+// reference that it could not write as kept. For a PathRename, Rewrite keeps only each
+// captured reference and writes the others.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
-	candidates, spans := w.find(src.Text)
+	candidates, spans := w.find(src.Text, w.Renames.Rename)
 	base, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
 	if err != nil {
 		return Result{}, err
@@ -224,11 +233,14 @@ func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
 		written = append(written, spans[i])
 		captured = captured || r.Captured
 	}
-	if captured {
+	if captured && !w.Renames.independent {
 		for i, r := range res.References {
 			res.References[i].Kept = r.Bound && r.Binding == symbol.KindChannel
 		}
 		return res, nil
+	}
+	for i, r := range res.References {
+		res.References[i].Kept = r.Captured
 	}
 	res.Text = write(src.Text, res.References, written)
 	return res, nil
@@ -253,16 +265,19 @@ func write(text string, refs []Reference, spans []span) string {
 // span is the byte range [start, end) of a reference in a text.
 type span struct{ start, end int }
 
-// find returns each bare identifier of text that holds the old name of a renamed
-// channel, and the span of each.
-func (w Rewriter) find(text string) ([]Reference, []span) {
+// find returns each bare identifier of text whose name rename gives a new name, and the
+// span of each.
+func (w Rewriter) find(
+	text string,
+	rename func(name string) (string, bool),
+) ([]Reference, []span) {
 	var (
 		refs  []Reference
 		spans []span
 	)
 	identity := func(i int) int { return i }
 	identifiers(text, w.Config, identity, func(start, end int, name string) {
-		to, ok := w.Renames.Rename(name)
+		to, ok := rename(name)
 		if !ok {
 			return
 		}
@@ -519,8 +534,9 @@ func declares(scope *symbol.Symbol, name string) bool {
 // bind returns r with how the channel reads it, given reads, each read of r by the
 // analyzer, and base, the analyzed text. r reads the channel when the channel takes the
 // old name in each read and in the finished scope at r. It is captured when either
-// takes the old name, or when a symbol that the text declares takes the new name in
-// either.
+// takes the old name, when a symbol that the text declares takes the new name in
+// either, or when the new name is a path that an import also names in the finished
+// scope.
 func bind(
 	ctx context.Context,
 	base parsed,
@@ -536,8 +552,16 @@ func bind(
 	if err != nil {
 		return Reference{}, err
 	}
+	clash := false
+	if strings.Contains(r.NewName, ".") {
+		reads, err := at.ReadsPath(ctx, r.NewName)
+		if err != nil {
+			return Reference{}, err
+		}
+		clash = !reads
+	}
 	all, some := isChannel(old), isChannel(old)
-	declared := renamed != nil && !isChannel(renamed)
+	declared := clash || renamed != nil && !isChannel(renamed)
 	for _, rd := range reads {
 		all = all && isChannel(rd.old)
 		some = some || isChannel(rd.old)
@@ -584,8 +608,8 @@ func probeName(text string) string {
 }
 
 // names resolves the names of a text as the text passes read them: each v0.62 name to
-// the channel that a v0.62 Core bound it to, and the new name of each renamed channel
-// to that channel.
+// the channel that it reads (Renames), and the new name of each renamed channel to that
+// channel.
 type names struct {
 	renames *Renames
 	// probes stand in for references, by name.
@@ -711,6 +735,22 @@ type parsed struct {
 	// shift is how far the columns of the first line move in scope.
 	shift   int
 	analyze func()
+	// block is the expression of a calculation, whose function the analysis adds under
+	// scope.
+	block parser.IBlockContext
+}
+
+// channels returns the channels that the analysis of p read and wrote. Call it after
+// analyze.
+func (p parsed) channels() (types.Channels, error) {
+	if p.block == nil {
+		return p.scope.Channels, nil
+	}
+	fn, err := p.scope.GetChildByParserRule(p.block)
+	if err != nil {
+		return types.Channels{}, err
+	}
+	return fn.Channels, nil
 }
 
 // column returns the column of r in the scope of p.
@@ -731,7 +771,7 @@ func (w Rewriter) parse(
 	raw string,
 	names names,
 ) (parsed, bool, error) {
-	root := symbol.NewRoot(names, w.Ambient)
+	root := symbol.NewRoot(names, w.Ambient, symbol.WithParserConfig(w.Config))
 	switch src.Form {
 	case FormCalculation:
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {
@@ -740,15 +780,18 @@ func (w Rewriter) parse(
 				scope:   root,
 				shift:   1,
 				analyze: func() { statement.AnalyzeFunctionBody(aCtx) },
+				block:   block,
 			}, true, nil
 		}
 	case FormBody:
 		if block, diag := parser.ParseBlock(raw, w.Config); diag == nil {
 			return w.parseBody(ctx, root, block, src)
 		}
-	case FormProgram:
+	case FormProgram, FormModule:
 		if t, diag := text.Parse(text.Text{Raw: raw}, w.Config); diag == nil {
-			aCtx := acontext.NewRoot(ctx, t.AST, root).WithConfig(w.Config)
+			aCtx := acontext.NewRoot(ctx, t.AST, root).
+				WithConfig(w.Config).
+				WithModule(src.Form == FormModule)
 			return parsed{scope: root, analyze: func() {
 				analyzer.AnalyzeProgram(aCtx)
 				authority.Analyze(aCtx)

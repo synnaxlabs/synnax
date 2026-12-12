@@ -224,7 +224,8 @@ type Calculation struct {
 	// Primary is the channel that the expression reads whose samples time the output.
 	Primary *channel.Key `json:"primary,omitzero" msgpack:"primary,omitempty"`
 	// Reads are the channels that the expression reads, as its last compile that
-	// succeeded found them.
+	// succeeded found them, or as the upgrade from v0.62 set them. A compile refuses a
+	// bare name that reads a channel in a folder of reads.
 	Reads []channel.Key `json:"reads" msgpack:"reads"`
 	// Status is the status of the calculation, joined on retrieve.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`

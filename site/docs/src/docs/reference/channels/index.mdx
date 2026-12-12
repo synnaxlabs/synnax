@@ -156,9 +156,11 @@ gives each calculated channel an index named `<name>_time`. See
 ## Names
 
 A channel name contains only letters, digits, and underscores, and it cannot start with
-a digit. Each name is unique, and names are case-sensitive. Arc automations and
-calculated channels use names to refer to channels, so a name must also be a valid Arc
-identifier.
+a digit. Each name is unique in its group, and names are case-sensitive. Arc automations
+and calculated channels use names to refer to channels, so a name must also be a valid
+Arc identifier. A name alone refers to a channel that is not in a group. To refer to a
+channel in a group, use its path: the names of its groups from the top, then its name,
+joined by `.`, such as `stand_a.pt_01`.
 
 These rules give names that are easy to find:
 
@@ -208,9 +210,10 @@ click its icon or press **C**.
 - Drag a channel onto a Y axis of a line plot, or onto a schematic to
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
 - Right-click a channel to rename it, delete it, or move it into a group. A group is a
-  folder in the path of the channel, so scripts find a channel in a group by its path,
-  such as `engine.tank_pressure`. A script that finds the channel by its name alone
-  stops finding it once the channel moves into a group.
+  folder in the path of the channel, so scripts, Arc automations, and calculated
+  channels find a channel in a group by its path, such as `engine.tank_pressure`. One
+  that finds the channel by its name alone stops finding it once the channel moves into
+  a group.
 - A calculated channel with an error shows a status icon. Hover over the icon to see the
   error.
 

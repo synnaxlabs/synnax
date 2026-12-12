@@ -1485,10 +1485,22 @@ func broken() {
 				Expect(block.AllStatement()).To(HaveLen(2))
 			})
 
-			It("Should report an error at its position in WrapBlock(body)", func() {
-				Expect(parser.ParseBody("x := := 5")).
-					Error().To(MatchError(ContainSubstring("1:6 error")))
+			It("Should parse a body at its positions in WrapBlock(body)", func() {
+				statements := MustSucceed(parser.ParseBody("x := 4 // x\nreturn x")).
+					AllStatement()
+				Expect(statements).To(HaveLen(2))
+				Expect(statements[0].GetStart().GetColumn()).To(Equal(1))
+				Expect(statements[1].GetStart().GetLine()).To(Equal(2))
 			})
+
+			It("Should return the error of a body at its position in WrapBlock(body)",
+				func() {
+					Expect(parser.ParseBody("x := := 5")).Error().To(MatchError(
+						ContainSubstring(
+							"1:6 error [E1000]: syntax error: extraneous input",
+						),
+					))
+				})
 		})
 
 		Context("UnwrapPosition", func() {

@@ -349,6 +349,7 @@ func (w Writer) compile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	if err != nil {
 		return validate.PathedError(err, "expression")
@@ -431,6 +432,7 @@ func (w Writer) recompile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
@@ -558,24 +560,26 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 }
 
 // newAnalyzer returns an analyzer that resolves every channel. When the writer has
-// allowed, its hints find similar channels only among those that allowed admits.
+// allowed, the analyzer names only a channel that a subject with allowed sees, and
+// otherwise none that the expression does not.
 func (w Writer) newAnalyzer() *compiler.Analyzer {
 	symbols := resolver.New(w.channels, w.tx)
-	if w.allowed != nil {
-		symbols = suggesting{
-			SymbolResolver: symbols,
-			search: resolver.NewSubject(w.channels, w.tx, func(
-				context.Context,
-			) (func(resource.ID) bool, error) {
-				return w.allowed, nil
-			}),
-		}
+	if w.allowed == nil {
+		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
-	return w.svc.newAnalyzer(symbols)
+	symbols = suggesting{
+		SymbolResolver: symbols,
+		search: resolver.NewSubject(w.channels, w.tx, func(
+			context.Context,
+		) (func(resource.ID) bool, error) {
+			return w.allowed, nil
+		}),
+	}
+	return w.svc.newAnalyzer(w.tx, symbols, nil).WithAllowed(w.allowed)
 }
 
-// suggesting resolves as its SymbolResolver does and searches as search does, so the
-// hint of an undefined name points to a similar channel only when search finds one.
+// suggesting resolves as its SymbolResolver does and searches as search does, so a "did
+// you mean" hint names only a channel that search finds.
 type suggesting struct {
 	arc.SymbolResolver
 	search arc.SymbolResolver

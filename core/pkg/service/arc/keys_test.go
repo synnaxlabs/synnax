@@ -549,4 +549,89 @@ sequence main {
 		Expect(uses(ctx, in)).ToNot(ContainElement(drifted))
 		Expect(uses(ctx, other)).To(ContainElement(drifted))
 	})
+
+	DescribeTable("Should build an automation that stops reading a kept channel in a "+
+		"folder and imports a module that reads the channel of its name that is not in a "+
+		"folder",
+		func(ctx SpecContext, p string, calls bool) {
+			top := newChannel(ctx, p+"_pt")
+			plant := MustSucceed(
+				groupSvc.CreateOrRetrieve(ctx, p+"_plant", resource.TypeChannel),
+			)
+			held := channel.Channel{
+				Name:     p + "_pt",
+				Virtual:  true,
+				DataType: telem.Float64T,
+				Group:    &plant.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &held)
+			})).To(Succeed())
+			m := createArc(ctx, arc.TypeModule, textBase(
+				p+"_pumps",
+				"export func f() f64 { return "+p+"_pt }",
+			))
+			Eventually(lists(ctx, m.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(top), nil}))
+			a := createArc(ctx, arc.TypeAutomation, textBase(
+				p+"_reader",
+				"func g() {t u8} f64 { return "+p+"_plant."+p+"_pt }",
+			))
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(held), nil}))
+			read := "1.0"
+			if calls {
+				read = p + "_pumps.f()"
+			}
+			overwrite(
+				ctx,
+				a.Base().Key,
+				"import "+p+"_pumps\n\nfunc g() {t u8} f64 { return "+read+" }",
+			)
+			MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(top), nil}))
+		},
+		Entry("that it calls", "kc", true),
+		Entry("that it does not call", "kn", false),
+	)
+
+	It("Should refuse an automation whose bare name moves to the channel that is not "+
+		"in a folder while a module that it imports reads the kept channel by its path",
+		func(ctx SpecContext) {
+			newChannel(ctx, "cm_pt")
+			plant := MustSucceed(
+				groupSvc.CreateOrRetrieve(ctx, "cm_plant", resource.TypeChannel),
+			)
+			held := channel.Channel{
+				Name:     "cm_pt",
+				Virtual:  true,
+				DataType: telem.Float64T,
+				Group:    &plant.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &held)
+			})).To(Succeed())
+			m := createArc(ctx, arc.TypeModule, textBase(
+				"cm_pumps",
+				"export func f() f64 { return cm_plant.cm_pt }",
+			))
+			want := [2][]channel.Key{keys(held), nil}
+			Eventually(lists(ctx, m.Base().Key)).Should(Equal(want))
+			a := createArc(ctx, arc.TypeAutomation, textBase(
+				"cm_reader",
+				"func g() {t u8} f64 { return cm_plant.cm_pt }",
+			))
+			Eventually(lists(ctx, a.Base().Key)).Should(Equal(want))
+			overwrite(
+				ctx,
+				a.Base().Key,
+				"import cm_pumps\n\nfunc g() {t u8} f64 { return cm_pt + cm_pumps.f() }",
+			)
+			Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(
+				ContainSubstring(`"cm_pt" now reads a channel that is not in a folder`),
+			))
+			Expect(lists(ctx, a.Base().Key)()).To(Equal(want))
+		},
+	)
 })

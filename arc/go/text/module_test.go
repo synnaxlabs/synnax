@@ -150,6 +150,60 @@ var _ = Describe("Loader", func() {
 
 	Describe("Resolution", func() {
 		It(
+			"Should record the channels that a module reads in the root of the module, "+
+				"not in the root that imports it",
+			func(ctx SpecContext) {
+				sources["m"] = "export func f() i64 {\n\treturn out\n}"
+				loader := text.NewLoader(text.LoaderConfig{
+					Source:   source,
+					Channels: chans,
+					Ambient:  stl.NewSymbols,
+				})
+				root := symbol.NewRoot(
+					chans,
+					stl.NewSymbols(),
+					symbol.WithModules(loader),
+				)
+				_, diag := text.Analyze(
+					ctx,
+					parse("import m\n\nfunc g() i64 {\n\treturn m.f() + i64(trig)\n}"),
+					root,
+				)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(root.ResolvedChannels()).
+					To(Equal(map[string]uint32{"trig": 100}))
+				Expect(MustSucceed(loader.Resolve(ctx, "m")).ResolvedChannels()).
+					To(Equal(map[string]uint32{"out": 101}))
+			},
+		)
+
+		DescribeTable(
+			"Should record the channels that a module reads in the root of the module "+
+				"and not in the root of the flow that calls it",
+			func(ctx SpecContext, flow string) {
+				sources["m"] = "export func f() i64 {\n\treturn i64(trig)\n}"
+				loader := text.NewLoader(text.LoaderConfig{
+					Source:   source,
+					Channels: chans,
+					Ambient:  stl.NewSymbols,
+				})
+				root := symbol.NewRoot(
+					chans,
+					stl.NewSymbols(),
+					symbol.WithModules(loader),
+				)
+				_, diag := text.Analyze(ctx, parse("import m\n\n"+flow), root)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(root.ResolvedChannels()).
+					To(Equal(map[string]uint32{"out": 101}))
+				Expect(MustSucceed(loader.Resolve(ctx, "m")).ResolvedChannels()).
+					To(Equal(map[string]uint32{"trig": 100}))
+			},
+			Entry("as the head of the flow", "m.f() -> out"),
+			Entry("in an expression at the head of the flow", "m.f() * 2 -> out"),
+		)
+
+		It(
 			"Should resolve an exported function of a user module",
 			func(ctx SpecContext) {
 				sources["m"] = `export func f() i64 { return 1 }`
@@ -558,6 +612,38 @@ trig > 0 => m.set(out8)
 
 		It("Should list nothing for a root with no module resolver", func() {
 			Expect(text.LoadedPaths(symbol.NewRoot(chans, nil))).To(BeNil())
+		})
+	})
+
+	Describe("Failed paths", func() {
+		It("Should list every module that did not load, at any depth, by path", func(
+			ctx SpecContext,
+		) {
+			sources["d"] = `export func h() i64 { return nope }`
+			sources["a"] = "import d\n\nexport func f() i64 { return d.h() }"
+			root := newRoot()
+			_, diag := text.Analyze(
+				ctx,
+				parse("import a\n\ntrig -> a.f() -> out"),
+				root,
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(text.FailedPaths(root)).To(Equal([]string{"a", "d"}))
+		})
+
+		It("Should list a path that holds no module", func(ctx SpecContext) {
+			root := newRoot()
+			_, diag := text.Analyze(
+				ctx,
+				parse("import missing\n\ntrig -> missing.f() -> out"),
+				root,
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(text.FailedPaths(root)).To(Equal([]string{"missing"}))
+		})
+
+		It("Should list nothing for a root with no module resolver", func() {
+			Expect(text.FailedPaths(symbol.NewRoot(chans, nil))).To(BeNil())
 		})
 	})
 
