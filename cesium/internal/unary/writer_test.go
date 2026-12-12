@@ -2671,6 +2671,67 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))).To(BeTrue())
 					},
 				)
+				Specify(
+					"Commit of handed samples that fails to store them, with nothing "+
+						"stored",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						faulty := WrapFaultyFS(openFS())
+						db := MustOpen(unary.Open(ctx, unary.Config{
+							FS: MustSucceed(faulty.Sub("data")),
+							Channel: channel.Channel{
+								Key:      GenerateChannelKey(),
+								DataType: telem.Int64T,
+								Index:    indexKey,
+							},
+							Instrumentation: PanicLogger(),
+						}))
+						db.SetIndex(indexDB.Index())
+						cfg := unary.WriterConfig{
+							Start:            10 * telem.SecondTS,
+							EnableAutoCommit: new(false),
+						}
+						w1 := MustSucceed(db.OpenWriter(ctx, cfg))
+						w2 := MustSucceed(db.OpenWriter(ctx, cfg))
+						a := telem.NewAlignment(1, 0)
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{0, 1}),
+							a,
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{2}),
+							a.AddSamples(2),
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(
+							w1.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
+						)
+						Expect(w1.Close()).To(Succeed())
+						MustSucceed2(
+							iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(12), nil),
+						)
+						MustSucceed(iw.Commit(ctx))
+						faulty.SetOptions(WithFailWrite(), WithFailWriteAt())
+						Expect(w2.CommitHandedUnless(ctx, nil, nil)).Error().
+							To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(w2.Close()).To(Succeed())
+					},
+				)
 				DescribeTable(
 					"Held commit of a sample of a writer that the index does not stamp "+
 						"yet, in a domain that another writer shares, after the writer "+

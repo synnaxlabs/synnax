@@ -978,13 +978,19 @@ func (w *Writer) placeWrite(
 		return anchor, unpaired, false, nil
 	case stamps.Count > 0:
 		v, gap, err := w.place(ctx, anchor, from, stamps)
-		return anchor, v, gap, err
+		if err != nil {
+			return position{}, 0, false, err
+		}
+		return anchor, v, gap, nil
 	case p == aligned || from == 0 || w.wrote == dw.session:
 		return anchor, unpaired, false, nil
 	}
 	misplacedJoin, err := w.join(ctx, dw, from)
-	if err != nil || !misplacedJoin {
-		return anchor, unpaired, false, err
+	if err != nil {
+		return position{}, 0, false, err
+	}
+	if !misplacedJoin {
+		return anchor, unpaired, false, nil
 	}
 	return anchor, misplaced, false, nil
 }
@@ -1281,7 +1287,10 @@ func (w *Writer) commitHanded(
 	if err != nil {
 		return false, false, err
 	}
-	return true, false, w.commitAt(ctx, dw, end, k, g)
+	if err = w.commitAt(ctx, dw, end, k, g); err != nil {
+		return false, false, err
+	}
+	return true, false, nil
 }
 
 // Undecided returns true while the writer holds samples below its judged target that no
