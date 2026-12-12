@@ -62,17 +62,19 @@ type Unsaved struct {
 	Reads channel.Keys
 }
 
-// newAnalyzer returns an analyzer that resolves channels through symbols and reads
-// folders through snap.
+// newAnalyzer returns an analyzer that resolves channels through symbols, reads folders
+// through snap, and records the reads of the channels that each analysis keeps in
+// lookups. lookups may be nil when no caller checks the reads again.
 func (s *Service) newAnalyzer(
 	snap gorp.Snapshot,
 	symbols arc.SymbolResolver,
+	lookups *resolver.Lookups,
 ) *compiler.Analyzer {
 	return compiler.NewAnalyzer(
 		symbols,
 		snap,
 		parser.Config{AllowDashedNames: resolver.AllowDashedNames(s.channels)},
-	).WithChannels(s.channels, nil)
+	).WithChannels(s.channels, lookups)
 }
 
 // Inputs returns the stored channels that the calculations of outputs and the unsaved
@@ -109,7 +111,7 @@ func (s *Service) Inputs(
 	if len(level) == 0 {
 		return nil, nil
 	}
-	analyzer := s.newAnalyzer(snap, resolver.New(s.channels, snap))
+	analyzer := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil)
 	for len(level) > 0 {
 		var next channel.Keys
 		for _, u := range level {

@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -443,6 +444,54 @@ var _ = Describe("Name upgrade", func() {
 		MustOpenContext(layer.Open(ctx, n))
 		check()
 	})
+
+	It("Should index the text that the upgrade rewrites, so a delete plan notes it",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{channelv1.MetricsFolder},
+				func([]channelv1.Channel) {},
+				folder(channelv1.MetricsFolder),
+			)
+			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
+			key := stored[0].Key()
+			// The bare name keeps the channel through the lists of a compile that read
+			// it at the top.
+			Eventually(func(g Gomega) []channel.Key {
+				var a svcarc.Arc
+				g.Expect(l.Arc.NewRetrieve().
+					Where(svcarc.MatchKeys(arcs[0])).
+					Entry(&a).
+					Exec(ctx, n.DB)).To(Succeed())
+				return a.Base().Reads
+			}).Should(Equal([]channel.Key{key}))
+			// A folder whose name holds a space makes the bare name rebind.
+			rig := group.Group{
+				Name:  "rig " + uuid.New().String(),
+				Scope: resource.TypeChannel,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := l.Group.NewWriter(tx).Create(ctx, &rig); err != nil {
+					return err
+				}
+				return l.Channel.NewWriter(tx).SetGroup(ctx, &rig.Key, key)
+			})).To(Succeed())
+			planned := MustSucceed(l.Impact.Plan(
+				ctx,
+				n.DB,
+				[]resource.ID{channel.ResourceID(key)},
+				impact.PlanOptions{},
+			))
+			Expect(planned.Entries).To(ContainElement(impact.Entry{
+				Record: svcarc.ResourceID(arcs[0]),
+				Effect: impact.EffectKeep,
+				Notes:  []impact.Note{impact.NoteBareRebind},
+			}))
+		})
 
 	It("Should fail on a staged rename of a resource that is not a channel or a folder",
 		func(ctx SpecContext) {

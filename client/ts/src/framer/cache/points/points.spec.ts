@@ -1467,6 +1467,34 @@ describe("Points", () => {
       }
     });
 
+    it("should keep the time of the series that the stream grows", async () => {
+      const core = createCore();
+      const { store, joins, subscribe, close } = createPoints(core);
+      const key = core.data[0].key;
+      const window = dynamicWindow(TimeSpan.seconds(30));
+      // The index joins first, so the data's buffer starts inside the index's buffer.
+      subscribe(core.index.key, window, RAW);
+      const servesBuffer = (points: cachePoints.Points): boolean =>
+        points.value().series.series.at(-1) === leadingOf(store, key);
+      try {
+        await expect.poll(() => joins.joined(core.index.key), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        const points = subscribe(key, window, RAW);
+        await expect.poll(() => joins.joined(key), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        await expect.poll(() => servesBuffer(points), POLL).toBe(true);
+        const before = points.value().time?.series.at(-1);
+        expect(before).toBeDefined();
+        core.advance(TimeSpan.milliseconds(100));
+        await expect
+          .poll(() => points.value().time?.series.at(-1)?.length, POLL)
+          .toBe(before!.length + 10);
+        expect(points.value().time?.series.at(-1)).toBe(before);
+      } finally {
+        await close();
+      }
+    });
+
     it("should time an index channel by its own series", async () => {
       const core = createCore();
       const { subscribe, close } = createPoints(core);
