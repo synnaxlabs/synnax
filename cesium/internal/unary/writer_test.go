@@ -2191,12 +2191,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w1.CommitHeldUnless(ctx, 10*telem.SecondTS+1, nil, nil),
 						)
 						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
+						Expect(w1.Close()).To(Succeed())
 						Expect(MustSucceed(hasDataFor(
 							ctx,
 							dataDB,
 							(11 * telem.SecondTS).Range(11*telem.SecondTS+1),
 						))).To(BeTrue())
-						Expect(w1.Close()).To(Succeed())
 					},
 				)
 				Specify(
