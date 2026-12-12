@@ -17,7 +17,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
+	servicebus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/can/versions/v0"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
@@ -43,8 +44,8 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
-				Entries: []bus.ReadEntry{
+				Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Entries: []servicebus.ReadEntry{
 					{
 						Key:      "test_6",
 						Disabled: true,
@@ -62,7 +63,7 @@ var _ = Describe("Codec", func() {
 								},
 							},
 						},
-						Poll: new(bus.Poll{Query: []byte{17, 18, 19}, Rate: telem.Rate(18.5)}),
+						Poll: new(servicebus.Poll{Query: []byte{17, 18, 19}, Rate: telem.Rate(18.5)}),
 					},
 				},
 			}),
@@ -70,19 +71,20 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
-				Device:             "",
-				Entries:            []bus.ReadEntry{},
+				Device:             nil,
+				Entries:            []servicebus.ReadEntry{},
 			}),
 			Entry("empty collections", v0.ReadConfig{
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
-				Entries:            []bus.ReadEntry{},
+				Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Entries:            []servicebus.ReadEntry{},
 			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.ReadConfig]()).To(Equal("can_read_config"))
+			Expect(types.Name[*v0.ReadConfig]()).To(Equal("can_read_config"))
 		})
 	})
 	Describe("WriteConfig", func() {
@@ -99,8 +101,8 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
-				Targets: []bus.WriteTarget{
+				Device:    new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Targets: []servicebus.WriteTarget{
 					{
 						Key:      "test_5",
 						Disabled: false,
@@ -124,18 +126,19 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v0.WriteConfig{
 				Key:       uuid.Nil(),
 				AutoStart: false,
-				Device:    "",
-				Targets:   []bus.WriteTarget{},
+				Device:    nil,
+				Targets:   []servicebus.WriteTarget{},
 			}),
 			Entry("empty collections", v0.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
-				Targets:   []bus.WriteTarget{},
+				Device:    new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Targets:   []servicebus.WriteTarget{},
 			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.WriteConfig]()).To(Equal("can_write_config"))
+			Expect(types.Name[*v0.WriteConfig]()).To(Equal("can_write_config"))
 		})
 	})
 })
@@ -145,8 +148,8 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
-		Device:             "test_4",
-		Entries: []bus.ReadEntry{
+		Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Entries: []servicebus.ReadEntry{
 			{
 				Key:      "test_6",
 				Disabled: true,
@@ -164,7 +167,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 						},
 					},
 				},
-				Poll: new(bus.Poll{Query: []byte{17, 18, 19}, Rate: telem.Rate(18.5)}),
+				Poll: new(servicebus.Poll{Query: []byte{17, 18, 19}, Rate: telem.Rate(18.5)}),
 			},
 		},
 	}
@@ -187,8 +190,8 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v0.WriteConfig{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart: false,
-		Device:    "test_3",
-		Targets: []bus.WriteTarget{
+		Device:    new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Targets: []servicebus.WriteTarget{
 			{
 				Key:      "test_5",
 				Disabled: false,
@@ -230,8 +233,8 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
-			Entries: []bus.ReadEntry{
+			Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Entries: []servicebus.ReadEntry{
 				{
 					Key:      "test_6",
 					Disabled: true,
@@ -249,7 +252,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 							},
 						},
 					},
-					Poll: new(bus.Poll{Query: []byte{17, 18, 19}, Rate: telem.Rate(18.5)}),
+					Poll: new(servicebus.Poll{Query: []byte{17, 18, 19}, Rate: telem.Rate(18.5)}),
 				},
 			},
 		}
@@ -264,8 +267,8 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.Nil(),
 			AutoStart:          false,
 			DataSavingDisabled: false,
-			Device:             "",
-			Entries:            []bus.ReadEntry{},
+			Device:             nil,
+			Entries:            []servicebus.ReadEntry{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -278,8 +281,8 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
-			Entries:            []bus.ReadEntry{},
+			Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Entries:            []servicebus.ReadEntry{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -314,8 +317,8 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
-			Targets: []bus.WriteTarget{
+			Device:    new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Targets: []servicebus.WriteTarget{
 				{
 					Key:      "test_5",
 					Disabled: false,
@@ -346,8 +349,8 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.Nil(),
 			AutoStart: false,
-			Device:    "",
-			Targets:   []bus.WriteTarget{},
+			Device:    nil,
+			Targets:   []servicebus.WriteTarget{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -359,8 +362,8 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
-			Targets:   []bus.WriteTarget{},
+			Device:    new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Targets:   []servicebus.WriteTarget{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

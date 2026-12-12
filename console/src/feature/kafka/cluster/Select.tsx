@@ -68,7 +68,6 @@ const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
 
 /** @returns what a task form with no cluster offers. */
 const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
   source: NONE_SELECTED_SOURCE,
@@ -84,7 +83,6 @@ export const Select = () => {
       onConfigure={(key) => void openConnect({ deviceKey: key })}
       emptyContent={EMPTY_CONTENT}
       label="Kafka cluster"
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
     />
@@ -105,6 +103,7 @@ export const wrapTaskForm = (
 ): FC<{}> =>
   Device.wrapTaskForm({
     use: useCluster,
+    resourceID: kafka.cluster.resourceID,
     useConfigure: useConnectModal,
     useNoneSelected,
     Content,

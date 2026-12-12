@@ -17,6 +17,7 @@ import { type ReactElement, useEffect, useRef } from "react";
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
+import { lineplot } from "@/lineplot/aether";
 import { useContext, useGridEntry } from "@/lineplot/Frame";
 import { range } from "@/lineplot/range/aether";
 import { Canvas } from "@/vis/canvas";
@@ -47,10 +48,10 @@ export const Provider = ({
   ...rest
 }: ProviderProps): ReactElement => {
   const cKey = useUniqueKey(aetherKey);
-  const { toggleZoom, toggleBreak, zoomedKey } = useContext("Range.Provider");
+  const { toggleZoom, whenPicked, openBreak, zoomedKey } = useContext("Range.Provider");
   const reported = useRef(false);
   const onHasAnnotationsChangeRef = useSyncedRef(onHasAnnotationsChange);
-  const [{ path }, { hovered, height }, setState] = Aether.use({
+  const [{ path }, { hovered }, setState] = Aether.use({
     aetherKey: cKey,
     type: range.Provider.TYPE,
     schema: range.providerStateZ,
@@ -60,7 +61,6 @@ export const Provider = ({
       menuOpen: false,
       hovered: null,
       count: 0,
-      height: 0,
     },
     onAetherChange: ({ count }: range.ProviderState) => {
       reported.current = count > 0;
@@ -78,7 +78,11 @@ export const Provider = ({
   }, [visible, setState]);
 
   const gridStyle = useGridEntry(
-    { key: cKey, loc: "top", size: visible ? height : 0, order: 3 },
+    {
+      key: `${range.Provider.TYPE}-${cKey}`,
+      loc: "top",
+      order: lineplot.frame.STRIP_ORDER,
+    },
     "Range.Provider",
   );
 
@@ -110,11 +114,15 @@ export const Provider = ({
           hovered != null && CSS.M("hovered"),
           menuProps.className,
         )}
-        onClick={(e) => {
-          // A break band runs through the strip, so a click on it opens the break.
-          if (hovered != null) toggleZoom(hovered.key, hovered.viewport);
-          else if (!breaksDisabled) toggleBreak(e.clientX, "plot");
-        }}
+        onClick={() =>
+          whenPicked((picked) => {
+            if (picked?.variant === "range")
+              toggleZoom(picked.range.key, picked.range.viewport);
+            // A break band runs through the strip, so a click on it opens the break.
+            else if (!breaksDisabled && picked?.variant === "break")
+              openBreak(picked.lower);
+          })
+        }
       />
     </Menu.ContextMenu>
   );

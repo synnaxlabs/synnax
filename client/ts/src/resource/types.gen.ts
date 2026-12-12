@@ -56,6 +56,7 @@ export const TYPES = [
   "udp_socket",
   "serial_port",
   "can_bus",
+  "calculation",
 ] as const;
 export const typeZ = z.enum(TYPES);
 export type Type = z.infer<typeof typeZ>;

@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"strconv"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -334,4 +335,63 @@ var _ = Describe("Paths over stored duplicates", func() {
 		Expect(at("pt_01")).To(ConsistOf(atTop.Key()))
 		Expect(at("stand.pt_01")).To(ConsistOf(inFolder.Key()))
 	})
+})
+
+var _ = Describe("Create over stored duplicates", func() {
+	It("Should retrieve a channel by its key before a namesake with a higher key", func(
+		ctx SpecContext,
+	) {
+		fresh := testutil.NewNode(ctx)
+		cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+		dir := group.Group{Name: "stand", Scope: resource.TypeChannel}
+		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &dir)
+		})).To(Succeed())
+		atTop := channel.Channel{
+			Name:        "pt_01",
+			Leaseholder: node.KeyFree,
+			LocalKey:    7,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+		}
+		inFolder := atTop
+		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
+		createStored(ctx, fresh.DB, atTop, inFolder)
+		svc := MustOpen(channel.OpenService(ctx, cfg))
+		retrieveOrCreate := func(ch channel.Channel) channel.Key {
+			GinkgoHelper()
+			Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Create(ctx, &ch, channel.RetrieveIfNameExists())
+			})).To(Succeed())
+			return ch.Key()
+		}
+		Expect(retrieveOrCreate(atTop)).To(Equal(atTop.Key()))
+		byName := atTop
+		byName.LocalKey = 0
+		Expect(retrieveOrCreate(byName)).To(Equal(inFolder.Key()))
+	})
+})
+
+var _ = Describe("Path", func() {
+	stand := group.Group{Key: uuid.New(), Name: "stand"}
+	sensors := group.Group{Key: uuid.New(), Name: "sensors"}
+	refused := func(id resource.ID) bool { return id != sensors.ResourceID() }
+
+	DescribeTable("Should report whether a subject can see each folder of a path",
+		func(p channel.Path, visible bool) {
+			Expect(p.Visible(refused)).To(Equal(visible))
+		},
+		Entry(
+			"through folders that the subject can see",
+			channel.Path{Folders: group.Path{stand}, Name: "pt"},
+			true,
+		),
+		Entry(
+			"through a folder that the subject cannot see",
+			channel.Path{Folders: group.Path{stand, sensors}, Name: "pt"},
+			false,
+		),
+		Entry("at the top level", channel.Path{Name: "pt"}, true),
+	)
 })

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -111,6 +113,23 @@ func deployOn(ctx context.Context, a arc.Arc, r rack.Key) task.Task {
 		return err
 	})).To(Succeed())
 	return *tsk
+}
+
+// createOutput creates, in tx, the calculation of expression and its output named
+// ch.Name, and fills ch with the output.
+func createOutput(
+	ctx context.Context,
+	tx gorp.Tx,
+	ch *channel.Channel,
+	expression string,
+) error {
+	c := calculation.Calculation{Expression: expression}
+	created, err := svc.Calculation.NewWriter(tx).
+		CreateOutput(ctx, &c, channel.Channel{Name: ch.Name})
+	if err == nil {
+		*ch = created[0]
+	}
+	return err
 }
 
 var _ = Describe("Service", func() {
@@ -475,24 +494,30 @@ var _ = Describe("Service", func() {
 				out := channel.Channel{
 					Name: "cb_out", DataType: telem.Int64T, Virtual: true,
 				}
-				inner := channel.Channel{
-					Name:       "cb_inner",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return cb_base + 1",
-				}
-				outer := channel.Channel{
-					Name:       "cb_outer",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return cb_inner * 2",
-				}
+				inner := channel.Channel{Name: "cb_inner"}
+				outer := channel.Channel{Name: "cb_outer"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := channelSvc.NewWriter(tx)
-					for _, ch := range []*channel.Channel{&base, &out, &inner, &outer} {
+					for _, ch := range []*channel.Channel{&base, &out} {
 						if err := w.Create(ctx, ch); err != nil {
 							return err
 						}
+					}
+					if err := createOutput(
+						ctx,
+						tx,
+						&inner,
+						"return cb_base + 1",
+					); err != nil {
+						return err
+					}
+					if err := createOutput(
+						ctx,
+						tx,
+						&outer,
+						"return cb_inner * 2",
+					); err != nil {
+						return err
 					}
 					return w.Delete(ctx, base.Key(), false)
 				})).To(Succeed())
@@ -536,7 +561,9 @@ var _ = Describe("Service", func() {
 				Eventually(func(g Gomega) {
 					var stat status.Status[struct{}]
 					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.MatchOwners[struct{}](channel.ResourceID(inner.Key()))).
+						Where(status.MatchOwners[struct{}](calculation.ResourceID(
+							MustSucceed(creator.CalculationOf(ctx, inner.Key())).Key,
+						))).
 						Entry(&stat).
 						Exec(ctx, db)).To(Succeed())
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
@@ -547,38 +574,34 @@ var _ = Describe("Service", func() {
 		It(
 			"Should leave out calculated channels that read each other",
 			func(ctx SpecContext) {
+				// base holds the name cy_a until a takes it, which closes a cycle that
+				// no save writes.
 				base := channel.Channel{
-					Name: "cy_base", DataType: telem.Int64T, Virtual: true,
+					Name: "cy_a", DataType: telem.Int64T, Virtual: true,
 				}
 				out := channel.Channel{
 					Name: "cy_out", DataType: telem.Int64T, Virtual: true,
 				}
-				b := channel.Channel{
-					Name:       "cy_b",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return cy_base + 1",
-				}
-				a := channel.Channel{
-					Name:       "cy_a",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return cy_b * 2",
-				}
+				b := channel.Channel{Name: "cy_b"}
+				a := channel.Channel{Name: "cy_a_next"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := channelSvc.NewWriter(tx)
-					for _, ch := range []*channel.Channel{&base, &out, &b, &a} {
+					for _, ch := range []*channel.Channel{&base, &out} {
 						if err := w.Create(ctx, ch); err != nil {
 							return err
 						}
 					}
-					_, err := w.Apply(ctx, b.Key(), channel.NewSetAction(
-						channel.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return cy_a + 1",
-						},
-					))
-					return err
+					if err := createOutput(ctx, tx, &b, "return cy_a + 1"); err != nil {
+						return err
+					}
+					return createOutput(ctx, tx, &a, "return cy_b * 2")
+				})).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.Rename(ctx, base.Key(), "cy_base", false); err != nil {
+						return err
+					}
+					return w.Rename(ctx, a.Key(), "cy_a", false)
 				})).To(Succeed())
 				automation := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 					Name: "cy_automation",
@@ -765,26 +788,17 @@ var _ = Describe("Service", func() {
 			base = channel.Channel{
 				Name: prefix + "_base", DataType: telem.Int64T, Virtual: true,
 			}
-			inner = channel.Channel{
-				Name:       prefix + "_inner",
-				DataType:   telem.Int64T,
-				Virtual:    true,
-				Expression: "return " + prefix + "_base + 1",
-			}
-			outer = channel.Channel{
-				Name:       prefix + "_outer",
-				DataType:   telem.Int64T,
-				Virtual:    true,
-				Expression: "return " + prefix + "_inner * 2",
-			}
+			inner = channel.Channel{Name: prefix + "_inner"}
+			outer = channel.Channel{Name: prefix + "_outer"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				for _, ch := range []*channel.Channel{&base, &inner, &outer} {
-					if err := w.Create(ctx, ch); err != nil {
-						return err
-					}
+				if err := channelSvc.NewWriter(tx).Create(ctx, &base); err != nil {
+					return err
 				}
-				return nil
+				err := createOutput(ctx, tx, &inner, "return "+prefix+"_base + 1")
+				if err != nil {
+					return err
+				}
+				return createOutput(ctx, tx, &outer, "return "+prefix+"_inner * 2")
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -944,6 +958,64 @@ var _ = Describe("Service", func() {
 			)
 			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
 		}
+
+		Describe("With an idempotency key", func() {
+			var (
+				arcKey uuid.UUID
+				key    string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				grantCreate(ctx)
+				grantOn(
+					ctx,
+					author.ResourceID(),
+					access.ActionRetrieve,
+					resource.ID{Type: resource.TypeArc},
+				)
+				arcKey = uuid.New()
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apiarc.CreateResponse, error) {
+				a := apiarc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Key:  arcKey,
+					Name: name,
+					Source: arc.Source{Variant: arc.TextSource{
+						Text: text.Text{Doc: text.Create("a -> b"), Raw: "a -> c"},
+					}},
+				}}}
+				return create(
+					KeyedCtx(AuthedCtx(ctx, author), key),
+					apiarc.CreateRequest{Arcs: []apiarc.Arc{a}},
+				)
+			}
+
+			It("Should return the same materialized Arc for a retry", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Arcs).To(HaveLen(1))
+				Expect(second.Arcs[0].GorpKey()).To(Equal(arcKey))
+				Expect(textOf(second.Arcs[0].Base()).Raw).To(Equal("a -> b"))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(send(ctx, "other")).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+
+			It("Should fail a replay of an Arc that no longer exists", func(
+				ctx SpecContext,
+			) {
+				tx := DeferClose(db.OpenTx())
+				Expect(apiSvc.Replay().Retrieve(
+					ctx,
+					tx,
+					gorp.IdempotencyRecord[arc.Key]{Keys: []arc.Key{uuid.New()}},
+				)).Error().To(MatchError(query.ErrNotFound))
+			})
+		})
 
 		It(
 			"Should materialize the stored document, not echo a client-supplied Raw",

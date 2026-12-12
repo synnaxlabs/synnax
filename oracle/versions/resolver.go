@@ -288,7 +288,6 @@ func (b *tableBuilder) seedSibling(livePath string, k int) error {
 	return nil
 }
 
-// versionImports are the imports of a version file.
 type versionImports struct {
 	// pins maps each pinned dependency's live path to its version.
 	pins      map[string]int

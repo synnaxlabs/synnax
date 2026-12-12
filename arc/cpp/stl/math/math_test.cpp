@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -23,19 +24,12 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/math/math.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::math {
 namespace {
 
-runtime::node::Context make_context() {
-    return runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 struct TestSetup {
     ir::IR ir;
@@ -57,12 +51,7 @@ struct TestSetup {
             output_kind == types::Kind::Invalid ? kind : output_kind,
             extra_nodes
         )),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_target_node() {
         return ASSERT_NIL_P(this->state->node("target"));
@@ -361,6 +350,91 @@ TEST(MathAvgTest, ResetsWithCountInput) {
     EXPECT_DOUBLE_EQ(checker2.output(0)->at<double>(0), 50.0);
 }
 
+/// @brief A reduction, the values of one series, and its value after it restarts at
+/// the third value.
+struct SplitCase {
+    std::string op;
+    std::vector<double> values;
+    double expected;
+};
+
+class MathSplitTest : public testing::TestWithParam<SplitCase> {};
+
+/// @brief it should restart a count inside a series that crosses it.
+TEST_P(MathSplitTest, RestartsACountInsideASeriesThatCrossesIt) {
+    types::Param count_param;
+    count_param.name = "count";
+    count_param.type = types::Type{.kind = types::Kind::I64};
+    count_param.value = static_cast<int64_t>(2);
+
+    TestSetup setup(types::Kind::F64, GetParam().op, {count_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, GetParam().values, {sec, 2 * sec, 3 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), GetParam().expected);
+}
+
+/// @brief it should start a window inside a series that crosses its end.
+TEST_P(MathSplitTest, StartsAWindowInsideASeriesThatCrossesItsEnd) {
+    types::Param duration_param;
+    duration_param.name = "duration";
+    duration_param.type = types::Type{.kind = types::Kind::I64};
+    duration_param.value = 5 * x::telem::SECOND.nanoseconds();
+
+    TestSetup setup(types::Kind::F64, GetParam().op, {duration_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, GetParam().values, {sec, 2 * sec, 7 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), GetParam().expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Ops,
+    MathSplitTest,
+    testing::Values(
+        SplitCase{"avg", {10.0, 20.0, 30.0}, 30.0},
+        SplitCase{"min", {10.0, 20.0, 30.0}, 30.0},
+        SplitCase{"max", {30.0, 20.0, 10.0}, 10.0}
+    ),
+    [](const testing::TestParamInfo<SplitCase> &info) { return info.param.op; }
+);
+
+/// @brief it should split a series at a window end when count is the largest i64.
+TEST(MathAvgTest, SplitsASeriesAtAWindowEndWithTheLargestCount) {
+    types::Param duration_param;
+    duration_param.name = "duration";
+    duration_param.type = types::Type{.kind = types::Kind::I64};
+    duration_param.value = 5 * x::telem::SECOND.nanoseconds();
+    types::Param count_param;
+    count_param.name = "count";
+    count_param.type = types::Type{.kind = types::Kind::I64};
+    count_param.value = std::numeric_limits<int64_t>::max();
+
+    TestSetup setup(types::Kind::F64, "avg", {duration_param, count_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0, 30.0}, {sec, 2 * sec, 7 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 30.0);
+}
+
 TEST(MathAvgTest, ResetsWithDurationInput) {
     types::Param duration_param;
     duration_param.name = "duration";
@@ -462,6 +536,23 @@ TEST(MathAvgTest, ResetsWithSignal) {
 
     auto checker2 = setup.make_target_node();
     EXPECT_DOUBLE_EQ(checker2.output(0)->at<double>(0), 150.0);
+}
+
+/// @brief it should apply a reset on arrival, before every sample of the series.
+TEST(MathAvgTest, AppliesAResetOnArrival) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 30.0}, {sec, 3 * sec});
+    auto reset = setup.make_reset_node();
+    write_reset(reset, {1}, {3 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 20.0);
 }
 
 TEST(MathAvgTest, StampsFromTheDataInputWhenTheResetBatchIsLonger) {
@@ -1151,13 +1242,7 @@ struct BinaryTestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     BinaryTestSetup(types::Kind kind, const std::string &node_type):
-        ir(build_ir(kind, node_type)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(kind, node_type)), state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_target_node() {
         return ASSERT_NIL_P(this->state->node("target"));
@@ -1607,12 +1692,7 @@ ir::IR build_literal_ir(const bool literal_lhs) {
 
 TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
     const auto prog = build_literal_ir(false);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1631,12 +1711,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
 
 TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
     const auto prog = build_literal_ir(true);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1678,12 +1753,7 @@ class MathLiteralInputTest : public testing::TestWithParam<std::string> {};
 
 TEST_P(MathLiteralInputTest, StampsTheCycleWhenTheInputIsALiteral) {
     const auto prog = build_literal_input_ir(GetParam());
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1892,32 +1962,16 @@ TEST(MathModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
 TEST(MathConstructionTest, ErrorsWhenInputMissing) {
     for (const auto *node_type: {"avg", "min", "max", "derivative", "neg", "add"}) {
         SCOPED_TRACE(node_type);
-        types::Param out;
-        out.name = ir::default_output_param;
-        out.type = types::Type{.kind = types::Kind::F32};
-        ir::Node n;
-        n.key = "math";
-        n.type = node_type;
-        n.outputs.push_back(out);
-        ir::IR ir;
-        ir.nodes.push_back(n);
-        const auto state = ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
+        const auto f = testutil::fixture_of(
+            testutil::make_node(
+                "math",
+                node_type,
+                {},
+                {testutil::param(ir::default_output_param, types::Kind::F32)}
             )
         );
         Module module;
-        ASSERT_OCCURRED_AS_P(
-            module.create(
-                runtime::node::Config(
-                    ir,
-                    ir.nodes[0],
-                    ASSERT_NIL_P(state->node("math"))
-                )
-            ),
-            x::errors::NOT_FOUND
-        );
+        ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
     }
 }
 

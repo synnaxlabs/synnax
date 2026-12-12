@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <variant>
@@ -28,28 +27,18 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/stl/testutil/testutil.h"
 #include "driver/arc/ranges/ranges.h"
+#include "driver/arc/testutil/testutil.h"
 
 namespace driver::arc::ranges {
 namespace {
 
-::arc::runtime::node::Context make_context() {
-    return ::arc::runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = ::arc::runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
-
-::arc::types::Param str_input(const std::string &name) {
-    ::arc::types::Param p;
-    p.name = name;
-    p.type = ::arc::types::Type{.kind = ::arc::types::Kind::String};
-    return p;
-}
+using ::arc::stl::testutil::make_context;
+using ::arc::stl::testutil::str_input;
+using testutil::noopReporter;
+using testutil::recordingReporter;
+using testutil::Report;
+using testutil::Reports;
+using testutil::unique_name;
 
 ::arc::stl::testutil::NodeSpec
 spec_of(const std::string &type, const std::vector<std::string> &inputs) {
@@ -75,41 +64,6 @@ spec_of(const std::string &type, const std::vector<std::string> &inputs) {
 /// @brief the byte cap of an outbox that holds one range create and no more, with or
 /// without the header of its spare segment.
 constexpr std::uint64_t ONE_CREATE_BYTES = 180;
-
-/// @brief a report captured by recordingReporter.
-struct Report {
-    std::string message;
-    std::string description;
-};
-
-/// @brief the reports of a recording reporter, which the outbox thread writes.
-struct Reports {
-    std::mutex mu;
-    std::vector<Report> reports;
-
-    std::vector<Report> snapshot() {
-        std::lock_guard lock(this->mu);
-        return this->reports;
-    }
-};
-
-/// @brief returns a reporter that appends each report to out.
-Reporter recordingReporter(const std::shared_ptr<Reports> &out) {
-    return [out](const std::string &message, const std::string &description) {
-        std::lock_guard lock(out->mu);
-        out->reports.push_back({message, description});
-    };
-}
-
-Reporter noopReporter() {
-    return [](const std::string &, const std::string &) {};
-}
-
-std::string unique_name(const std::string &prefix) {
-    return prefix + std::to_string(
-                        static_cast<unsigned>(x::telem::Timestamp::now().nanoseconds())
-                    );
-}
 
 std::string output_of(const ::arc::stl::testutil::Fixture &f) {
     return std::get<std::string>((*f.make_node().output(0)).at(0));

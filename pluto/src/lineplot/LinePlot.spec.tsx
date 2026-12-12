@@ -72,10 +72,10 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
-import type { canvas } from "@/vis/canvas/aether";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
+import type { render as visRender } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
@@ -643,7 +643,10 @@ describe("LinePlot", () => {
       await waitFor(() => expect(pointer.value.target).toBeNull());
     });
 
-    const plotPointer = (): { pointer: canvas.PointerContext; viewport: Element } => {
+    const plotPointer = (): {
+      pointer: visRender.PointerContext;
+      viewport: Element;
+    } => {
       const plotRoot = roots.find((r) =>
         all(r).some((c) => c instanceof lineplot.LinePlot),
       );
@@ -916,16 +919,25 @@ describe("LinePlot", () => {
     interface FrameOptions {
       initialOpenBreaks?: number[];
       breaksHidden?: boolean;
+      tracksPointer?: boolean;
       x1?: { label?: string; children?: ReactNode };
       /** Returns more children of the frame, such as a viewport or a second x axis. */
       extra?: () => ReactNode;
     }
+
+    const CLICK: Viewport.UseEvent = {
+      box: box.DECIMAL,
+      mode: "click",
+      stage: "end",
+      cursor: xy.ZERO,
+    };
 
     // renderFrame renders a frame whose x1 holds two minutes of data a day apart, with
     // a break between them at the middle of the plot.
     const renderFrame = async ({
       initialOpenBreaks = [],
       breaksHidden = false,
+      tracksPointer = true,
       x1 = {},
       extra = () => null,
     }: FrameOptions = {}) => {
@@ -951,6 +963,7 @@ describe("LinePlot", () => {
               onViewportChange={onViewportChange}
               onBreakCountsChange={onBreakCountsChange}
               breaksHidden={breaksHidden}
+              tracksPointer={tracksPointer}
               initialOpenBreaks={initialOpenBreaks}
               onOpenBreaksChange={onOpenBreaksChange}
             >
@@ -999,15 +1012,58 @@ describe("LinePlot", () => {
       act(() => recorder.renderLast(lineplot.LinePlot.TYPE));
       await waitFor(() => expect(onBreakCountsChange).toHaveBeenCalled());
       const view = (): box.Box => onViewport.mock.lastCall?.[0].box;
-      // seamX returns the x on the canvas of the seam of x1 in view.
-      const seamX = (view: box.Box = box.DECIMAL): number => {
-        const region = grid.visualizationBox(plot.state.grid, plot.state.container);
+      // seamX returns the x on the canvas of the seam of x1 in the home view.
+      const seamX = (): number => {
+        const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
         const [seam] = plot.getSeams();
         if (seam == null) throw new Error("x1 has no seam");
-        const { lower, upper } = box.xBounds(view);
-        return (
-          box.left(region) + ((seam - lower) / (upper - lower)) * box.width(region)
+        return box.left(region) + seam * box.width(region);
+      };
+      const [{ pointer }] = roots
+        .flatMap(all)
+        .filter(
+          (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
         );
+      // hover moves the pointer over el to position on the canvas, and draws the frame
+      // that the move asks for.
+      const hover = async (el: Element, position: xy.XY): Promise<void> => {
+        fireEvent.pointerMove(el, { clientX: position.x, clientY: position.y });
+        await waitFor(() => expect(pointer.value.position).toEqual(position));
+        act(() => recorder.renderLast(lineplot.LinePlot.TYPE));
+      };
+      // press presses el at position on the canvas, by default with the left button of
+      // the primary pointer. jsdom lays out no element, so the press can land there
+      // whatever el is.
+      const press = (el: Element, position: xy.XY, init: PointerEventInit = {}) => {
+        fireEvent.pointerDown(el, {
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+          clientX: position.x,
+          clientY: position.y,
+          ...init,
+        });
+      };
+      // pressSeam presses el at the closed break of x1 in the middle of the plot.
+      const pressSeam = (el: Element): void => {
+        const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+        press(el, { x: seamX(), y: box.center(region).y });
+      };
+      // ticksY returns the y on the canvas of the middle of the ticks of x1, and of its
+      // label.
+      const ticksY = (): { ticks: number; label: number } => {
+        const x1Axis = roots
+          .flatMap(all)
+          .find(
+            (c): c is lineplot.XAxis =>
+              c instanceof lineplot.XAxis && c.state.axisKey === "x1",
+          );
+        if (x1Axis == null) throw new Error("no x1");
+        const key = `${lineplot.XAxis.TYPE}-${x1Axis.key}`;
+        const { tracks, container } = plot.state;
+        const { ticks, size } = tracks[key];
+        const { y } = grid.position(key, tracks, container);
+        return { ticks: y + ticks / 2, label: y + (ticks + size) / 2 };
       };
       // times returns the times of x1 that b, a box across the home view, holds.
       const times = async (b: box.Box): Promise<bounds.Bounds> => {
@@ -1015,10 +1071,14 @@ describe("LinePlot", () => {
         if (xBounds == null) throw new Error("no frame");
         return xBounds.x1;
       };
-      // openAtSeam opens the break by a click on its seam and waits for it. A break
-      // change runs after each change before it, so those have settled too.
-      const openAtSeam = async (): Promise<void> => {
-        act(() => result.current.toggleBreak(seamX(), "axis"));
+      const root = document.querySelector(".pluto-line-plot");
+      assert(root != null);
+      // clickSeam presses the plot at the closed break of x1 and clicks it, and waits
+      // for the break to open. The plot answers presses in order, and a break change
+      // runs after each change before it, so each click before it has acted.
+      const clickSeam = async (): Promise<void> => {
+        pressSeam(root);
+        act(() => result.current.setViewport(CLICK));
         await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
       };
       const actions = (): lineplot.BreakAction[] =>
@@ -1031,14 +1091,21 @@ describe("LinePlot", () => {
         ref,
         plot,
         getBreakChange,
+        onViewport,
         onViewportChange,
         onBreakCountsChange,
         onOpenBreaksChange,
         sync,
         view,
         seamX,
+        pointer,
+        hover,
+        root,
+        press,
+        pressSeam,
+        ticksY,
         times,
-        openAtSeam,
+        clickSeam,
         actions,
         reported,
       };
@@ -1057,47 +1124,155 @@ describe("LinePlot", () => {
         initialOpenBreaks: [GAP],
         extra: () => <LinePlot.Viewport initial={box.DECIMAL} />,
       });
-      // A click away from the break changes nothing, and it runs after any change
-      // that the first view made.
-      act(() => result.current.toggleBreak(120, "axis"));
+      // A toggle of a bound that holds no break changes nothing, and it runs after any
+      // change that the first view made.
+      act(() => result.current.toggleBreak(0));
       await waitFor(() => expect(actions()).toHaveLength(1));
       expect(actions()[0].variant).toEqual("toggle");
       expect(reported()).toBeUndefined();
     });
 
-    it("should open the break under a click at its x on the canvas", async () => {
-      const { result, plot, seamX } = await renderFrame();
-      act(() => result.current.toggleBreak(seamX(), "axis"));
+    it("should open the break whose lower bound it is given", async () => {
+      const { result, plot } = await renderFrame();
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
     });
 
+    it("should open the break under the press on a click on the plot, and pass the click to no tool", async () => {
+      const { result, plot, pressSeam, onViewport, onViewportChange } =
+        await renderFrame({ extra: () => <LinePlot.Viewport /> });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      pressSeam(viewport);
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      // The measure places a point on each click that reaches the viewport handlers.
+      expect(onViewport).not.toHaveBeenCalledWith(CLICK);
+      expect(onViewportChange).not.toHaveBeenCalledWith(CLICK);
+    });
+
+    it("should open the break under a tap that leaves the plot before the plot draws", async () => {
+      const { result, plot, pressSeam, onViewport } = await renderFrame({
+        tracksPointer: false,
+        extra: () => <LinePlot.Viewport />,
+      });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      // A tap sends no move, and its release and leave come before the next frame.
+      pressSeam(viewport);
+      fireEvent.pointerUp(viewport);
+      fireEvent.pointerLeave(viewport);
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      expect(onViewport).not.toHaveBeenCalledWith(CLICK);
+    });
+
+    it("should pass on a click with no press of its own", async () => {
+      const { result, onViewport, clickSeam, actions } = await renderFrame();
+      await clickSeam();
+      // The click before took the answer to the press.
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(onViewport).toHaveBeenCalledWith(CLICK));
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
+    });
+
+    it("should act on the press of a middle click, not on an earlier press", async () => {
+      const { result, plot, press, pressSeam, seamX, onViewport, actions } =
+        await renderFrame({ extra: () => <LinePlot.Viewport /> });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      // A drag from the break takes no answer.
+      pressSeam(viewport);
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      press(viewport, { x: seamX() + 40, y: box.center(region).y }, { button: 1 });
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(onViewport).toHaveBeenCalledWith(CLICK));
+      expect(actions()).toEqual([]);
+    });
+
+    it("should act on the press of the primary pointer, not on a second touch", async () => {
+      const { result, plot, press, pressSeam, seamX, onViewport } = await renderFrame({
+        extra: () => <LinePlot.Viewport />,
+      });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      pressSeam(viewport);
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      const away = { x: seamX() + 40, y: box.center(region).y };
+      press(viewport, away, { pointerId: 2, isPrimary: false });
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      expect(onViewport).not.toHaveBeenCalledWith(CLICK);
+    });
+
+    it("should send no pointer over the plot with no pointer tool while a break is closed", async () => {
+      const { pointer, hover } = await renderFrame({
+        tracksPointer: false,
+        x1: { children: <LinePlot.Range.Provider /> },
+        extra: () => <LinePlot.Viewport />,
+      });
+      const targets: (readonly string[] | null)[] = [];
+      const stop = pointer.onChange(({ target }) => targets.push(target));
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(strip != null && viewport != null);
+      fireEvent.pointerMove(viewport, { clientX: 300, clientY: 200 });
+      fireEvent.pointerDown(viewport, { clientX: 300, clientY: 200 });
+      // The range strip sends its own pointer either way.
+      await hover(strip, { x: 300, y: 10 });
+      stop();
+      expect(targets).toHaveLength(1);
+    });
+
+    it("should not close a break on a click on the plot before the next frame", async () => {
+      const { result, plot, press, seamX, actions, onViewport } = await renderFrame({
+        extra: () => <LinePlot.Viewport />,
+      });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      const at = { x: seamX(), y: box.center(region).y };
+      press(viewport, at);
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      // No frame has drawn since the break opened, so a press there still picks it.
+      press(viewport, at);
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(onViewport).toHaveBeenCalledWith(CLICK));
+      expect(plot.state.openBreaks).toEqual([GAP]);
+      expect(actions()).toEqual([
+        { variant: "open", lower: GAP },
+        { variant: "open", lower: GAP },
+      ]);
+    });
+
     it("should move the view to the times it showed", async () => {
-      const { result, plot, sync, view, seamX, times } = await renderFrame();
+      const { result, plot, sync, view, times } = await renderFrame();
       act(() => result.current.setViewport(pan(PANNED)));
       const before = await times(PANNED);
-      act(() => result.current.toggleBreak(seamX(PANNED), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
       expect(sync).toHaveBeenLastCalledWith(view(), box.ZERO);
       expectSameTimes(await times(view()), before);
     });
 
     it("should return a held zoom to the times it held", async () => {
-      const { result, plot, view, seamX, times } = await renderFrame();
+      const { result, plot, view, times } = await renderFrame();
       const zoom = { lower: 0.2, upper: 0.8 };
       act(() => result.current.setViewport(pan(PANNED)));
       const before = await times(PANNED);
       act(() => result.current.toggleZoom("outer", zoom));
-      act(() => result.current.toggleBreak(seamX(view()), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
       act(() => result.current.toggleZoom("outer", zoom));
       expectSameTimes(await times(view()), before);
     });
 
     it("should report the open breaks with the view and the selection", async () => {
-      const { result, view, seamX, times, reported } = await renderFrame();
+      const { result, view, times, reported } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       const before = await times(SELECTION);
-      act(() => result.current.toggleBreak(seamX(), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(reported()?.openBreaks).toEqual([GAP]));
       const change = reported();
       if (change == null) throw new Error("no change");
@@ -1118,10 +1293,10 @@ describe("LinePlot", () => {
     });
 
     it("should mask the selection at the times it held", async () => {
-      const { result, plot, sync, view, seamX, times } = await renderFrame();
+      const { result, plot, sync, view, times } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       const before = await times(SELECTION);
-      act(() => result.current.toggleBreak(seamX(), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
       const [synced, mask] = sync.mock.lastCall ?? [];
       if (synced == null || mask == null) throw new Error("no sync");
@@ -1130,10 +1305,10 @@ describe("LinePlot", () => {
     });
 
     it("should map no selection after the view moves", async () => {
-      const { result, seamX, reported } = await renderFrame();
+      const { result, reported } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       act(() => result.current.setViewport(pan(PANNED)));
-      act(() => result.current.toggleBreak(seamX(PANNED), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(reported()?.openBreaks).toEqual([GAP]));
       expect(reported()?.selection).toEqual(box.ZERO);
     });
@@ -1141,7 +1316,6 @@ describe("LinePlot", () => {
     it("should ask for no break change while the breaks are hidden", async () => {
       const getSeams = vi.spyOn(lineplot.LinePlot.prototype, "getSeams");
       const { result, ref, actions } = await renderFrame({ breaksHidden: true });
-      act(() => result.current.toggleBreak(500, "plot"));
       act(() =>
         result.current.setViewport({
           box: box.DECIMAL,
@@ -1159,7 +1333,7 @@ describe("LinePlot", () => {
     });
 
     it("should map no selection after a click dismisses it", async () => {
-      const { result, seamX, reported } = await renderFrame();
+      const { result, reported } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       act(() =>
         result.current.setViewport({
@@ -1169,13 +1343,13 @@ describe("LinePlot", () => {
           cursor: { x: 120, y: 40 },
         }),
       );
-      act(() => result.current.toggleBreak(seamX(), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(reported()?.openBreaks).toEqual([GAP]));
       expect(reported()?.selection).toEqual(box.ZERO);
     });
 
     it("should keep a selection made while a break change loads", async () => {
-      const { result, plot, getBreakChange, seamX, reported } = await renderFrame();
+      const { result, plot, getBreakChange, reported } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       const later = decimal(0.7, 0.8);
       getBreakChange.mockImplementationOnce((req) => {
@@ -1183,21 +1357,21 @@ describe("LinePlot", () => {
         return plot.getBreakChange(req);
       });
       await act(async () => {
-        result.current.toggleBreak(seamX(), "axis");
+        result.current.toggleBreak(GAP);
         await expect.poll(() => reported()?.openBreaks).toEqual([GAP]);
       });
       expect(reported()?.selection).toEqual(later);
     });
 
     it("should map again a view set while a break change loads", async () => {
-      const { result, plot, getBreakChange, view, seamX, times } = await renderFrame();
+      const { result, plot, getBreakChange, view, times } = await renderFrame();
       const before = await times(PANNED);
       getBreakChange.mockImplementationOnce((req) => {
         result.current.setViewport(pan(PANNED));
         return plot.getBreakChange(req);
       });
       await act(async () => {
-        result.current.toggleBreak(seamX(), "axis");
+        result.current.toggleBreak(GAP);
         await expect.poll(() => plot.state.openBreaks).toEqual([GAP]);
       });
       expectSameTimes(await times(view()), before);
@@ -1219,40 +1393,84 @@ describe("LinePlot", () => {
       );
     });
 
-    it("should toggle the break under a click on the x axis", async () => {
-      const { plot, seamX } = await renderFrame();
+    it("should toggle the break of the mark under the press on a click on the x axis", async () => {
+      const { plot, press, seamX, ticksY } = await renderFrame();
       const axis = document.querySelector(".pluto-x-axis");
-      expect(axis).not.toBeNull();
-      fireEvent.click(axis!, { clientX: seamX() });
+      assert(axis != null);
+      press(axis, { x: seamX(), y: ticksY().ticks });
+      fireEvent.click(axis);
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+    });
+
+    it("should send no pointer over the x axis while x1 shows a break", async () => {
+      const { pointer, hover } = await renderFrame({
+        extra: () => <LinePlot.Viewport />,
+      });
+      const targets: (readonly string[] | null)[] = [];
+      const stop = pointer.onChange(({ target }) => targets.push(target));
+      const axis = document.querySelector(".pluto-x-axis");
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(axis != null && viewport != null);
+      // A press sends a waiting move at once, so a move that the axis sent comes first.
+      fireEvent.pointerMove(axis, { clientX: 300, clientY: 480 });
+      fireEvent.pointerDown(axis);
+      await hover(viewport, { x: 300, y: 200 });
+      stop();
+      expect(targets).toHaveLength(1);
     });
 
     it("should not toggle a break on a click on the label of the x axis", async () => {
-      const { seamX, openAtSeam, actions } = await renderFrame({
+      const { press, seamX, ticksY, clickSeam, actions } = await renderFrame({
         x1: { label: "Time" },
       });
       const axis = document.querySelector(".pluto-x-axis");
-      expect(axis).not.toBeNull();
-      vi.spyOn(axis!, "getBoundingClientRect").mockReturnValue(
-        DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 60 }),
-      );
-      fireEvent.click(axis!, { clientX: seamX(), clientY: 55 });
-      await openAtSeam();
-      expect(actions()).toHaveLength(1);
+      assert(axis != null);
+      press(axis, { x: seamX(), y: ticksY().label });
+      fireEvent.click(axis);
+      await clickSeam();
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
     });
 
-    it("should toggle the break under a click on the range strip", async () => {
-      const { plot, seamX } = await renderFrame({
+    it("should open the break under the press once on a click on the range strip", async () => {
+      const { pressSeam, plot, actions } = await renderFrame({
         x1: { children: <LinePlot.Range.Provider /> },
       });
       const strip = document.querySelector(".pluto-lineplot-range-provider");
-      expect(strip).not.toBeNull();
-      fireEvent.click(strip!, { clientX: seamX() });
+      assert(strip != null);
+      pressSeam(strip);
+      fireEvent.click(strip);
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
+    });
+
+    it("should zoom to the range under the press on a click on the range strip", async () => {
+      // The frame has no Core, so the plot answers the press with a range by stub.
+      const picked: lineplot.Picked = {
+        variant: "range",
+        range: {
+          key: uuid.create(),
+          name: "Burn",
+          hasChildren: false,
+          timeRange: new TimeRange(0, MINUTE),
+          labels: [],
+          viewport: { lower: 0.2, upper: 0.4 },
+        },
+      };
+      const pick = vi.spyOn(lineplot.LinePlot.prototype, "pick");
+      pick.mockReturnValue(picked);
+      const { result, press } = await renderFrame({
+        x1: { children: <LinePlot.Range.Provider /> },
+      });
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      assert(strip != null);
+      press(strip, { x: 300, y: 10 });
+      fireEvent.click(strip);
+      await waitFor(() => expect(result.current.zoomedKey).toBe(picked.range.key));
+      expect(pick).toHaveBeenCalledWith({ x: 300, y: 10 });
     });
 
     it("should not toggle a break on a strip with breaks disabled", async () => {
-      const { seamX, openAtSeam, actions } = await renderFrame({
+      const { pressSeam, clickSeam, actions } = await renderFrame({
         extra: () => (
           <LinePlot.XAxis axisKey="x2" location="top" type="time">
             <LinePlot.Range.Provider breaksDisabled />
@@ -1260,21 +1478,28 @@ describe("LinePlot", () => {
         ),
       });
       const strip = document.querySelector(".pluto-lineplot-range-provider");
-      expect(strip).not.toBeNull();
-      fireEvent.click(strip!, { clientX: seamX() });
-      await openAtSeam();
-      expect(actions()).toHaveLength(1);
+      assert(strip != null);
+      pressSeam(strip);
+      fireEvent.click(strip);
+      await clickSeam();
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
     });
 
     it("should not toggle a break on a click on the x2 axis", async () => {
-      const { seamX, openAtSeam, actions } = await renderFrame({
-        extra: () => <LinePlot.XAxis axisKey="x2" location="top" type="time" />,
+      const { pressSeam, clickSeam, actions } = await renderFrame({
+        extra: () => (
+          <>
+            <LinePlot.Viewport />
+            <LinePlot.XAxis axisKey="x2" location="top" type="time" />
+          </>
+        ),
       });
       const axis = document.querySelector(".pluto-x-axis.lyra--location-top");
-      expect(axis).not.toBeNull();
-      fireEvent.click(axis!, { clientX: seamX() });
-      await openAtSeam();
-      expect(actions()).toHaveLength(1);
+      assert(axis != null);
+      pressSeam(axis);
+      fireEvent.click(axis);
+      await clickSeam();
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
     });
 
     it("should open every break from its ref", async () => {
@@ -1313,14 +1538,14 @@ describe("LinePlot", () => {
     });
 
     it("should close the breaks that a change in flight opens", async () => {
-      const { result, plot, getBreakChange, onOpenBreaksChange, seamX, reported } =
+      const { result, plot, getBreakChange, onOpenBreaksChange, reported } =
         await renderFrame();
       getBreakChange.mockImplementationOnce((req) => {
         result.current.setViewport(ZOOM_RESET);
         return plot.getBreakChange(req);
       });
       await act(async () => {
-        result.current.toggleBreak(seamX(), "axis");
+        result.current.toggleBreak(GAP);
         await expect.poll(() => onOpenBreaksChange.mock.calls.length).toEqual(2);
       });
       expect(reported()?.openBreaks).toEqual([]);

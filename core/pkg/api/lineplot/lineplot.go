@@ -13,6 +13,7 @@ package lineplot
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -68,6 +69,42 @@ type CreateRequest struct {
 
 type CreateResponse struct {
 	LinePlots []lineplot.LinePlot `json:"line_plots"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.LinePlots, func(e lineplot.LinePlot, _ int) resource.ID {
+		return lineplot.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the line plots of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, lineplot.Key] {
+	return bind.Replay[CreateResponse, lineplot.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []lineplot.Key {
+			return lo.Map(
+				res.LinePlots,
+				func(e lineplot.LinePlot, _ int) lineplot.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[lineplot.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(lineplot.MatchKeys(rec.Keys...)).
+				Entries(&res.LinePlots).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the line plots. It returns an error wrapping validate.ErrValidation

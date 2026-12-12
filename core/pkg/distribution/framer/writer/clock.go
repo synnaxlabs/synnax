@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
@@ -29,16 +30,15 @@ import (
 // Cesium call. Each call thus reads control of its channels on the clock at one state,
 // and a session that is refused does not wait for the holder. On the pointer log, the
 // entry also holds the Cesium writer of the clock, which the session that holds the
-// clock's control writes through. Each transfer of the clock hands the writer to the
-// new holder as one event, under mu. A transfer drops the uncommitted samples of the
-// old holder with a warning, and the next commit or end of domain of the old holder
-// reports a refusal.
+// clock's control writes through. A transfer of control moves no samples. At the first
+// write of the new holder, the uncommitted samples of the old holder commit first, and
+// then the writer moves to the new holder, as one event under mu.
 //
 // Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
 // session never takes mu, and no path takes mu while it holds a claim or a region lock.
 // An open and an end of domain also take controls.mu, and then a controller, under mu.
 // A write waits for the writes that lost control to it only while it holds none of
-// these locks.
+// these locks, and then takes mu to move the writer.
 type clockEntry struct {
 	mu    sync.RWMutex
 	clock cesium.ChannelKey
@@ -54,7 +54,9 @@ type clockEntry struct {
 	// end is the end of the last commit of a writer of the entry, as of the last
 	// transfer, which folds it in from the old holder.
 	end telem.TimeStamp
-	ins alamos.Instrumentation
+	// syncs counts the syncs of w. The holder syncs w under mu held to read.
+	syncs atomic.Uint64
+	ins   alamos.Instrumentation
 }
 
 // clockMember is one session that writes the clock of an entry.
@@ -68,17 +70,40 @@ type clockMember struct {
 	// commit without the clock returns, as a writer with nothing to commit does. last
 	// is the end of its last commit through the entry's writer, or zero.
 	end, last telem.TimeStamp
-	// pending is true when the session wrote samples since its last commit, and dropped
-	// is true when a handoff took them. The next commit then reports a refusal.
-	pending, dropped bool
+	// pending is true when the session wrote samples since its last commit.
+	pending bool
+	// syncMark is one above the syncs of the entry's writer when a transfer moved the
+	// writer from the session while a commit of the session was unsynced. Until the
+	// writer syncs again, the session's own sync syncs the writer.
+	syncMark uint64
+	// commitMark is one above the syncs of the entry's writer at the last commit of the
+	// session through it. A sync since covers that commit.
+	commitMark uint64
 	// err is the error of the writer that the entry opened or closed for the member,
 	// which its next call returns.
 	err error
+	// lost holds the error of a transfer, or of a sync or close of the writer, that
+	// lost samples that the session wrote. Its next commit, sync, or close returns it
+	// once.
+	lost atomic.Pointer[error]
 }
 
-// follow moves the writer of e to the session that leads the clock's control, when it
-// is not the holder. While no session leads, the writer keeps the samples of its owner.
-// The caller holds e.mu.
+// lose records err as the loss of the samples that m wrote before the writer moved
+// from it. A sync of another member calls it under the entry's lock to read, so it
+// changes only the atomic mark.
+func (m *clockMember) lose(err error) { m.lost.Store(&err) }
+
+// takeLost returns the loss of m and clears it, or nil when m lost no samples.
+func (m *clockMember) takeLost() error {
+	if err := m.lost.Swap(nil); err != nil {
+		return *err
+	}
+	return nil
+}
+
+// follow makes the session that leads the clock's control the holder of e. The writer
+// of e moves to it at its first write, or opens for it when e has none. While no
+// session leads, the writer keeps the samples of its owner. The caller holds e.mu.
 func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 	var leader *clockMember
 	if st := e.ctl.c.LeadingState(); st != nil {
@@ -99,49 +124,78 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 		return
 	}
 	e.holder = leader
-	if leader.err != nil || (e.w != nil && e.owner == leader) {
+	if leader.err != nil || e.w != nil {
 		return
 	}
-	// A writer opens after the session's own last commit and after the commits of the
-	// entry's writers. On a fresh entry, e.end is zero, so the open starts at the
-	// session's own start and refuses stored data there.
-	start := max(e.end, leader.end)
-	cfg := cesium.WriterConfig{
-		Channels: leader.keys,
-		Clock:    e.clock,
-		Start:    start,
-		Holder:   leader.subject,
-	}
-	if e.w != nil {
-		e.handTo(ctx, ts, leader, cfg)
-		return
-	}
-	e.w, leader.err = ts.OpenWriter(ctx, cfg)
+	e.w, leader.err = ts.OpenWriter(ctx, e.config(leader))
 	e.owner = leader
 }
 
-// handTo hands the writer of e to leader through a writer of cfg. A handoff that fails
-// drops the samples the writer held and logs a warning. When the handoff refused the
-// writer, leader then opens a writer of its own. Otherwise, leader keeps the error of
-// the handoff. The caller holds e.mu.
+// config returns the config of the writer of e for leader. The writer starts after the
+// session's own last commit and after the commits of the entry's writers. On a fresh
+// entry, e.end is zero, so the open starts at the session's own start and refuses
+// stored data there.
+func (e *clockEntry) config(leader *clockMember) cesium.WriterConfig {
+	return cesium.WriterConfig{
+		Channels: leader.keys,
+		Clock:    e.clock,
+		Start:    max(e.end, leader.end),
+		Holder:   leader.subject,
+	}
+}
+
+// handOver hands the writer of e to its holder, at the holder's first write since it
+// took the clock. The uncommitted samples of the owner commit first while it is a
+// member, with no skip, since the owner no longer holds the clock. The commit does not
+// sync: the next sync of the writer, or else the owner's own sync or close, does. The
+// owner's sync does so only for a commit of the owner, at the transfer or before it,
+// that no sync covers. A commit that fails breaks the writer, so it logs a warning and
+// records the loss on the owner, and the handoff then closes the writer and opens one
+// for the holder. The caller holds e.mu.
+func (e *clockEntry) handOver(ctx context.Context, ts *cesium.DB) {
+	leader, owner := e.holder, e.owner
+	if e.member(owner) && owner.pending {
+		if err := e.commitTransfer(ctx, owner); err != nil {
+			owner.lose(err)
+			e.warn(err, "failed to commit the samples of the last holder of a clock")
+		}
+	}
+	if e.member(owner) && owner.commitMark > e.syncs.Load() {
+		owner.syncMark = owner.commitMark
+	}
+	e.end = max(e.end, owner.last)
+	e.handTo(ctx, ts, leader, e.config(leader))
+}
+
+// handTo hands the writer of e to leader through a writer of cfg. A handoff that closes
+// the writer syncs it, so it clears the marks of every member as sync does. A handoff
+// that fails drops the samples of an owner that left with uncommitted samples, and logs
+// a warning. When the handoff refused the writer, leader then opens a writer of its
+// own. Otherwise, leader keeps the error of the handoff. The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
 	leader *clockMember,
 	cfg cesium.WriterConfig,
 ) {
-	owner := e.owner
+	owner, old := e.owner, e.w
 	w, err := ts.Handoff(ctx, e.w, cfg)
+	if w != old {
+		// A refused handoff closed the old writer, whose sync may have failed.
+		if errors.Is(err, cesium.ErrHandoffRefused) {
+			e.loseMarked(nil, err)
+		}
+		e.syncs.Add(1)
+	}
 	e.w, e.owner = w, leader
 	if err == nil {
 		return
 	}
 	msg := "failed to hand the writer of a clock to its next holder"
 	if owner.pending {
-		msg = "dropped the uncommitted samples that the next holder of a clock could " +
-			"not take"
+		msg = "dropped the uncommitted samples of a session that left a clock"
 	}
-	owner.dropped, owner.pending = owner.pending, false
+	owner.pending = false
 	e.ins.L.Warn(msg, zap.Uint32("clock", e.clock), zap.Error(err))
 	if !errors.Is(err, cesium.ErrHandoffRefused) {
 		leader.err = err
@@ -162,20 +216,79 @@ func (e *clockEntry) warn(err error, msg string) {
 	}
 }
 
-// leave removes m from e. When m holds the clock, leave makes the commits of its writer
-// durable and keeps the writer for follow to hand to the next holder. The caller holds
-// e.mu.
-func (e *clockEntry) leave(m *clockMember) error {
+// leave removes m from e. When m owns the writer of e after it lost the clock, its
+// uncommitted samples commit first, as at the handoff that its leave comes before. A
+// holder that leaves with uncommitted samples has them dropped at the handoff. When m
+// owns the writer, or holds samples that a transfer committed and no sync made durable,
+// leave syncs the writer and keeps it for the first write of the next holder. The
+// caller holds e.mu.
+func (e *clockEntry) leave(ctx context.Context, m *clockMember) error {
 	delete(e.members, m.subject.Key)
-	if e.holder != m {
-		return nil
+	held := e.holder == m
+	if held {
+		e.end = max(e.end, m.last)
+		e.holder = nil
 	}
-	e.end = max(e.end, m.last)
-	e.holder = nil
-	if e.w == nil {
-		return nil
+	lost := m.takeLost()
+	if e.w == nil || (e.owner != m && !e.unsynced(m)) {
+		return lost
 	}
-	return e.w.Sync()
+	if e.owner == m && !held && m.pending {
+		lost = errors.Join(lost, e.commitTransfer(ctx, m))
+		e.end = max(e.end, m.last)
+	}
+	return errors.Join(lost, e.sync(m))
+}
+
+// commitTransfer commits the uncommitted samples of m, which owns the writer of e and
+// lost the clock, with no skip. A commit that fails breaks the writer, and
+// commitTransfer returns its error. The caller holds e.mu.
+func (e *clockEntry) commitTransfer(ctx context.Context, m *clockMember) error {
+	m.pending = false
+	end, _, err := e.w.Commit(ctx, nil)
+	if err != nil {
+		m.commitMark = 0
+		return errors.Wrapf(
+			err,
+			"failed to commit the samples of clock %d at its transfer",
+			e.clock,
+		)
+	}
+	m.end, m.last, m.commitMark = end, end, e.syncs.Load()+1
+	return nil
+}
+
+// sync syncs the writer of e for caller, a member, which gets the error of a failed
+// sync. It clears the marks of every member, and a failed sync, which takes back the
+// samples that it did not make durable, records the loss on each other member whose
+// mark it covered. The caller holds e.mu.
+func (e *clockEntry) sync(caller *clockMember) error {
+	err := e.w.Sync()
+	if err != nil {
+		e.loseMarked(caller, err)
+	}
+	e.syncs.Add(1)
+	return err
+}
+
+// loseMarked records err as a loss on each member of e, other than except, whose mark
+// a sync or close of the writer covered when it failed. The caller holds e.mu.
+func (e *clockEntry) loseMarked(except *clockMember, err error) {
+	for _, m := range e.members {
+		if m != except && e.unsynced(m) {
+			m.lose(errors.Wrapf(
+				err,
+				"failed to make the samples of clock %d durable after its transfer",
+				e.clock,
+			))
+		}
+	}
+}
+
+// unsynced reports whether a transfer committed samples of m that no sync of the writer
+// of e made durable since. The caller holds e.mu.
+func (e *clockEntry) unsynced(m *clockMember) bool {
+	return m.syncMark > e.syncs.Load()
 }
 
 // clockWriter is the handle of a session on the Cesium writer of one clock: its own, or
@@ -184,6 +297,7 @@ func (e *clockEntry) leave(m *clockMember) error {
 // under the entry's lock, and on the pointer log its transfers move the shared writer.
 type clockWriter struct {
 	clock  cesium.ChannelKey
+	ts     *cesium.DB
 	own    *cesium.Writer
 	entry  *clockEntry
 	member *clockMember
@@ -197,7 +311,7 @@ type clockWriter struct {
 }
 
 // held returns the writer that the session may use, or nil when another session holds
-// the clock. The caller holds the entry's lock for a shared writer.
+// the clock or owns its writer. The caller holds the entry's lock for a shared writer.
 func (c *clockWriter) held() (*cesium.Writer, error) {
 	if c.own != nil {
 		return c.own, nil
@@ -205,14 +319,33 @@ func (c *clockWriter) held() (*cesium.Writer, error) {
 	if c.member.err != nil {
 		return nil, c.member.err
 	}
-	if c.entry.holder != c.member {
+	if c.entry.holder != c.member || c.entry.owner != c.member {
 		return nil, nil
 	}
 	return c.entry.w, nil
 }
 
+// due reports whether the session holds the clock while another session owns the writer
+// of the entry. The caller holds the entry's lock.
+func (c *clockWriter) due() bool {
+	e := c.entry
+	return e.holder == c.member && c.member.err == nil && e.w != nil &&
+		e.owner != c.member
+}
+
+// handOver hands the writer of the entry to the session when it is still due. The
+// caller holds no lock of the entry.
+func (c *clockWriter) handOver(ctx context.Context) {
+	c.entry.mu.Lock()
+	defer c.entry.mu.Unlock()
+	if c.due() {
+		c.entry.handOver(ctx, c.ts)
+	}
+}
+
 // lock locks the entry of a shared writer to read. A session changes only its own
-// member under it, and only the holder writes through the entry's writer.
+// member under it, except the atomic loss mark of another member that a failed sync
+// records, and only the holder writes through the entry's writer.
 func (c *clockWriter) lock() {
 	if c.shares {
 		c.entry.mu.RLock()
@@ -272,7 +405,8 @@ func (c *clockWriter) readWrite(
 }
 
 // Write writes fr through the writer of the clock, and leaves out the keys of the clock
-// when the session does not hold it. It reads control and waits as readWrite does.
+// when the session does not hold it. It reads control and waits as readWrite does. The
+// first write of a session that took the clock moves the writer of the clock to it.
 func (c *clockWriter) Write(
 	ctx context.Context,
 	fr cesium.Frame,
@@ -284,6 +418,11 @@ func (c *clockWriter) Write(
 		return fr, false, err
 	}
 	c.lock()
+	if c.shares && c.due() {
+		c.unlock()
+		c.handOver(ctx)
+		c.lock()
+	}
 	defer c.unlock()
 	w, err := c.held()
 	if err != nil {
@@ -317,10 +456,9 @@ func refuse(fr cesium.Frame, keys []cesium.ChannelKey) (cesium.Frame, bool, erro
 	return fr.ExcludeKeys(keys), true, nil
 }
 
-// Commit commits the writer of the clock. It commits nothing and returns a refusal once
-// after a handoff dropped samples of the session. A session that does not hold the
-// clock commits nothing, and returns a refusal when it has samples that it did not
-// commit, or else the end of its last commit.
+// Commit commits the writer of the clock. A session that does not hold the clock
+// commits nothing, and returns a refusal when it has samples that it did not commit, or
+// else the end of its last commit.
 func (c *clockWriter) Commit(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -336,26 +474,21 @@ func (c *clockWriter) commitLocked(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
+	if c.shares {
+		if err := c.member.takeLost(); err != nil {
+			return 0, false, err
+		}
+	}
 	w, err := c.held()
 	switch {
 	case err != nil:
 		return 0, false, err
-	case c.takeDropped() || (w == nil && c.member.pending):
+	case w == nil && c.member.pending:
 		return 0, true, nil
 	case w == nil:
 		return c.member.end, false, nil
 	}
 	return c.commit(ctx, w, skip)
-}
-
-// takeDropped reports, once, whether a handoff dropped samples of a session that shares
-// the writer of the clock, and clears the mark.
-func (c *clockWriter) takeDropped() bool {
-	if c.own != nil || !c.member.dropped {
-		return false
-	}
-	c.member.dropped = false
-	return true
 }
 
 // commit commits w, which the session may use, and records the end of the commit on the
@@ -370,22 +503,66 @@ func (c *clockWriter) commit(
 	if err != nil || c.own != nil {
 		return end, skipped, err
 	}
-	c.member.last = end
+	c.member.last, c.member.commitMark = end, c.entry.syncs.Load()+1
 	if !skipped {
 		c.member.end, c.member.pending = end, false
 	}
 	return end, skipped, err
 }
 
-// Sync syncs the writer of the clock when the session holds it.
+// Sync syncs the writer of the clock when the session holds it, or when the session
+// owns the entry's writer and committed through it since its last sync. It also syncs
+// the entry's writer when a transfer committed samples of the session that no sync made
+// durable, as the session's commit reported them committed. It returns the loss of
+// those samples that a failed sync of another member recorded.
 func (c *clockWriter) Sync() error {
+	if !c.shares {
+		w, err := c.held()
+		if err != nil || w == nil {
+			return err
+		}
+		return w.Sync()
+	}
 	c.lock()
-	defer c.unlock()
-	w, err := c.held()
-	if err != nil || w == nil {
+	// A failed sync records the loss before it counts the sync, so a member that reads
+	// the new count then finds the loss.
+	unsynced := c.entry.unsynced(c.member)
+	if err := c.member.takeLost(); err != nil {
+		c.unlock()
 		return err
 	}
-	return w.Sync()
+	if unsynced {
+		c.unlock()
+		return c.syncEntry()
+	}
+	defer c.unlock()
+	w, err := c.held()
+	if err != nil {
+		return err
+	}
+	// A session that lost the clock keeps the writer until the next holder writes, so
+	// only it can sync the commits it made through the writer.
+	e := c.entry
+	if w == nil && (e.owner != c.member || c.member.commitMark <= e.syncs.Load()) {
+		return nil
+	}
+	return e.sync(c.member)
+}
+
+// syncEntry syncs the entry's writer for the samples of the session that a transfer
+// committed. It holds the entry's lock to write, so no holder writes through the writer
+// during the sync.
+func (c *clockWriter) syncEntry() error {
+	e := c.entry
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := c.member.takeLost(); err != nil {
+		return err
+	}
+	if e.w == nil || !e.unsynced(c.member) {
+		return nil
+	}
+	return e.sync(c.member)
 }
 
 // EndDomain ends the domain of the clock as cesium.Writer.EndDomain does, when decide
@@ -393,8 +570,10 @@ func (c *clockWriter) Sync() error {
 // commits the clock when decide refuses the end. The decision and the call run under
 // one hold of the entry's read lock, so no transfer on the clock lands between them.
 // EndDomain returns false when decide refuses the end, or when the clock keeps its
-// domain: for skip, when the session does not hold the clock, or once after a handoff
-// dropped samples of the session.
+// domain: for skip, or when the session does not hold the clock. A session that holds
+// the clock before its first write returns true, since the handoff at that write ends
+// the domain. A session that does not write the clock ends nothing, and returns false
+// while it lacks control of one of its channels on the clock.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -406,7 +585,7 @@ func (c *clockWriter) EndDomain(
 	}
 	writes, refused := decide(c.clock)
 	if !writes {
-		return true, nil
+		return !slices.ContainsFunc(c.member.keys, skip), nil
 	}
 	if refused {
 		_, _, err := c.commitLocked(ctx, skip)
@@ -416,8 +595,8 @@ func (c *clockWriter) EndDomain(
 	switch {
 	case err != nil:
 		return false, err
-	case w == nil || c.takeDropped():
-		return false, nil
+	case w == nil:
+		return c.due(), nil
 	case c.own == nil:
 		if _, skipped, err := c.commit(ctx, w, skip); err != nil || skipped {
 			return false, err

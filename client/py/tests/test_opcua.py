@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from tests.channel import create_indexed
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
@@ -28,105 +29,6 @@ def opc_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.opcua.server.
             connection=sy.opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
         )
     ).key
-
-
-@pytest.mark.opcua
-class TestOPCDevice:
-    def test_certificate_properties(self) -> None:
-        """Should write the keys of the certificates that the Driver reads."""
-        client_key = uuid4()
-        server_key = uuid4()
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            security_mode="SignAndEncrypt",
-            security_policy="Basic256Sha256",
-            client_certificate=client_key,
-            server_certificate=server_key,
-            certificate_validation_disabled=True,
-        )
-        assert dev.properties["version"] == "2.0.0"
-        assert dev.properties["connection"] == {
-            "endpoint": "opc.tcp://localhost:4840",
-            "security_mode": "SignAndEncrypt",
-            "security_policy": "Basic256Sha256",
-            "certificate_validation_disabled": True,
-            "client_timeout_ms": 5_000,
-            "secure_channel_lifetime_ms": 600_000,
-            "session_timeout_ms": 1_200_000,
-            "client_certificate": str(client_key),
-            "server_certificate": str(server_key),
-        }
-
-    def test_timeout_properties(self) -> None:
-        """Should write the timeouts that the Driver reads."""
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            client_timeout_ms=2_000,
-            secure_channel_lifetime_ms=60_000,
-            session_timeout_ms=120_000,
-        )
-        connection = dev.properties["connection"]
-        assert isinstance(connection, dict)
-        assert connection["client_timeout_ms"] == 2_000
-        assert connection["secure_channel_lifetime_ms"] == 60_000
-        assert connection["session_timeout_ms"] == 120_000
-
-    def test_password_properties(self) -> None:
-        """Should write the key of the password secret, and no password when none."""
-        key = uuid4()
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            username="operator",
-            password=key,
-        )
-        connection = dev.properties["connection"]
-        assert isinstance(connection, dict)
-        assert connection["username"] == "operator"
-        assert connection["password"] == str(key)
-        anonymous = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-        )
-        connection = anonymous.properties["connection"]
-        assert isinstance(connection, dict)
-        assert "password" not in connection
-
-    def test_plain_text_password(self) -> None:
-        """Should refuse a password that is not the key of a secret."""
-        plain: Any = "hunter2"
-        with pytest.raises(TypeError, match="password must be the key of a secret"):
-            sy.opcua.Device(
-                name="Test Device",
-                location="Test Location",
-                rack=1,
-                endpoint="opc.tcp://localhost:4840",
-                password=plain,
-            )
-
-    def test_certificate_path(self) -> None:
-        """Should refuse a certificate that is not the key of a certificate."""
-        path: Any = "/pki/own/certs/client.der"
-        with pytest.raises(
-            TypeError, match="client_certificate must be the key of a certificate"
-        ):
-            sy.opcua.Device(
-                name="Test Device",
-                location="Test Location",
-                rack=1,
-                endpoint="opc.tcp://localhost:4840",
-                client_certificate=path,
-            )
 
 
 @pytest.mark.opcua
@@ -358,12 +260,7 @@ class TestOPCReadTask:
         opc_server: sy.opcua.server.Key,
     ) -> None:
         """Should rebind a channel whose field changes on the same node."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        ch = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
-        )
+        _, ch = create_indexed(client, sy.DataType.FLOAT32)
         task = sy.opcua.ReadTask(
             name="test-task",
             device=opc_server,

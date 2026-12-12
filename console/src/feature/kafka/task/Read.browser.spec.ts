@@ -78,7 +78,7 @@ const REFUSED = "unable to dial: dial tcp 127.0.0.1:9092: connect: connection re
 const TLS_HINT =
   "Check that the TLS and SASL settings match the listener of the broker.";
 
-preloadForms(Kafka.Task.FORMS);
+await preloadForms(Kafka.Task.FORMS);
 
 const TOPIC = "oven";
 
@@ -2671,6 +2671,12 @@ describe("Kafka read form", () => {
         optional: true,
       });
 
+      /** A boolean field at pointer that some records lack. */
+      const flag = (pointer: string) => ({
+        ...createInferredField(pointer, "boolean", "boolean"),
+        optional: true,
+      });
+
       type Dialog = Awaited<ReturnType<typeof clickAddData>>;
 
       /** Types text in the Default input of the field at pointer. */
@@ -2983,7 +2989,7 @@ describe("Kafka read form", () => {
         });
         const { draft, dialog } = await openTwins(
           [mode("float", "number")],
-          [mode("string", "string"), createInferredField("/door", "string", "string")],
+          [mode("integer", "number"), createInferredField("/door", "string", "string")],
         );
         expect(
           dialog.getAllByRole("textbox", { name: "Default of /mode" }),
@@ -3000,9 +3006,9 @@ describe("Kafka read form", () => {
       it("should check a Default input against the field that the add builds", async () => {
         const { draft, dialog } = await openTwins(
           [createInferredField("/level", "integer", "number")],
-          [optional("/level"), createInferredField("/door", "string", "string")],
+          [flag("/level"), createInferredField("/door", "string", "string")],
         );
-        await typeDefault(dialog, "/level", "2.5");
+        await typeDefault(dialog, "/level", "true");
         fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
         await expectFocused(dialog, "/level");
         const [rec] = await retrieveRecords(draft.key);
@@ -3018,7 +3024,7 @@ describe("Kafka read form", () => {
         });
         await screen.findByRole("treeitem", { name: /^temperature/ });
         const temperature = createInferredField("/temperature", "float", "number");
-        // The record of oven-1 reads both shapes, and the extension takes the integer.
+        // The record of oven-1 reads both shapes, and the extension takes an integer.
         const door = {
           sources: ["oven-1"],
           fields: [
@@ -3028,15 +3034,15 @@ describe("Kafka read form", () => {
           ],
           count: 1,
         };
-        // oven-2 has no record, so the add also makes it one with its own float.
+        // oven-2 has no record, so the add also makes it one with its own boolean.
         const tank = {
           sources: ["oven-1", "oven-2"],
-          fields: [temperature, optional("/level")],
+          fields: [temperature, flag("/level")],
           count: 2,
         };
         const dialog = await openAddData(dev, { data: sampleOf(door, tank) });
         fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
-        await typeDefault(dialog, "/level", "2.5");
+        await typeDefault(dialog, "/level", "true");
         fireEvent.click(await dialog.findByRole("button", { name: "Add 4 fields" }));
         await expectFocused(dialog, "/level");
         expect(await retrieveRecords(draft.key)).toHaveLength(1);
