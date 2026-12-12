@@ -396,6 +396,7 @@ class Tree:
         :param items: List of Locators for the tree items to group.
         :param group_name: Name for the new group.
         :returns: The key of the new group.
+        :raises ValueError: If items is empty.
         """
         if not items:
             raise ValueError("At least 1 item is required to create a group")
@@ -420,6 +421,7 @@ class Tree:
 
         :param item: The Locator for the tree item.
         :returns: The key, the part of the item's ID after its type.
+        :raises ValueError: If the item has no ID of the form type:key.
         """
         item_id = item.get_attribute("id")
         if item_id is None or ":" not in item_id:
@@ -460,7 +462,8 @@ class Tree:
 
         A change that plans through the Core applies with no dialog when it touches
         nothing. A dialog shows when the change touches other records, or when its
-        apply is slow. Its button is enabled only once the dialog waits for the user.
+        plan or apply is slow. Its button is enabled only once the dialog waits for the
+        user.
 
         :param verb: The label of the dialog's button.
         :param landed: Returns True once the change shows in the Core or the tree.
@@ -485,6 +488,7 @@ class Tree:
         :param source: Locator for the item to move.
         :param group_name: Name of the target group.
         :returns: The key of the target group.
+        :raises ValueError: If no group with that name shows in the tree.
         """
         target = self.find_by_name("group:", group_name)
         if target is None:

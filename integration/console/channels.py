@@ -493,10 +493,14 @@ class ChannelClient(ResourceClient):
 
     def _rename_single_channel(self, *, old_name: str, new_name: str) -> None:
         item = self._ctx_menu_action(old_name, "Rename")
+        key = int(self.tree.key_of(item))
         channel_name_element = item.locator("p.lyra-text--editable")
         channel_name_element.click()
         channel_name_element.fill(new_name)
         self.layout.press_enter()
+        self.tree.confirm_change(
+            "Rename", lambda: self.client.channels.retrieve(key).name == new_name
+        )
         self.hide_channels()
 
     def delete(self, names: str | list[str] | tuple[str]) -> None:
