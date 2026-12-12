@@ -14,12 +14,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"net"
 	"os"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
@@ -43,6 +45,18 @@ var _ = Describe("The gRPC matcher", func() {
 		Expect(framer.WriteSettings()).To(Succeed())
 		return conn, framer
 	}
+	// sent reports whether a write reached the connection. The Core may close the
+	// connection while the write is still in flight, so a failed write is valid.
+	sent := func(err error) bool {
+		GinkgoHelper()
+		if err == nil {
+			return true
+		}
+		var opErr *net.OpError
+		Expect(errors.As(err, &opErr)).To(BeTrue(), err.Error())
+		Expect(opErr.Op).To(Equal("write"))
+		return false
+	}
 	// expectClosed expects the Core to close conn before its deadline.
 	expectClosed := func(conn *tls.Conn) {
 		GinkgoHelper()
@@ -52,14 +66,16 @@ var _ = Describe("The gRPC matcher", func() {
 
 	It("Should close a connection that sends a frame larger than 16 KiB", func() {
 		conn, framer := open()
-		Expect(framer.WriteData(1, false, make([]byte, 16<<10+1))).To(Succeed())
+		sent(framer.WriteData(1, false, make([]byte, 16<<10+1)))
 		expectClosed(conn)
 	})
 
 	It("Should close a connection that sends too many SETTINGS frames", func() {
 		conn, framer := open()
 		for range 4 {
-			Expect(framer.WriteSettings()).To(Succeed())
+			if !sent(framer.WriteSettings()) {
+				break
+			}
 		}
 		expectClosed(conn)
 	})
@@ -67,7 +83,9 @@ var _ = Describe("The gRPC matcher", func() {
 	It("Should close a connection that sends too many frames", func() {
 		conn, framer := open()
 		for range 64 {
-			Expect(framer.WritePing(false, [8]byte{})).To(Succeed())
+			if !sent(framer.WritePing(false, [8]byte{})) {
+				break
+			}
 		}
 		expectClosed(conn)
 	})
@@ -84,16 +102,13 @@ var _ = Describe("The gRPC matcher", func() {
 		}
 		const size = 16 << 10
 		rest := block.Bytes()
-		Expect(framer.WriteHeaders(http2.HeadersFrameParam{
+		ok := sent(framer.WriteHeaders(http2.HeadersFrameParam{
 			StreamID:      1,
 			BlockFragment: rest[:size],
-		})).To(Succeed())
-		for rest = rest[size:]; len(rest) > 0; {
+		}))
+		for rest = rest[size:]; ok && len(rest) > 0; {
 			n := min(size, len(rest))
-			// The Core may close the connection before the last frames.
-			if framer.WriteContinuation(1, n == len(rest), rest[:n]) != nil {
-				break
-			}
+			ok = sent(framer.WriteContinuation(1, n == len(rest), rest[:n]))
 			rest = rest[n:]
 		}
 		expectClosed(conn)
