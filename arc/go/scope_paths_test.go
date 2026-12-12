@@ -470,6 +470,50 @@ a == 1 => main`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
 		),
+		Entry(
+			"a step of a body that a variable also names, with its line",
+			`stage vent {
+}
+sequence main {
+    abort := vent
+    stage hold {
+        b == 1 => abort
+        go == 1 => next
+    }
+    vent
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "hold"}}, {{"main", "vent[9]"}}},
+		),
+		Entry("a variable of a body that is also a step, with its name", `stage vent {
+}
+sequence main {
+    abort := vent
+    stage hold {
+        b == 1 => abort
+        go == 1 => next
+    }
+    vent
+}
+a == 1 => main`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{{{"main", "hold"}}, {{"main", "vent[abort]"}}},
+		),
+		Entry("two calls of one body as steps, with the line of each",
+			`sequence fill(n u8) {
+    stage open {
+        go == n => next
+    }
+}
+sequence main {
+    fill(1)
+    fill(2)
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "fill[7]", "open"}}, {{"main", "fill[8]", "open"}}},
+		),
 		Entry("a name alone on a line as a step", `stage watch {
     go == 1 => next
 }

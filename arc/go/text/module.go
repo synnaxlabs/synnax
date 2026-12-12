@@ -44,9 +44,10 @@ type LoaderConfig struct {
 type unit struct {
 	ir       ir.IR
 	varNodes map[*symbol.Symbol]varEntry
-	// names and lines hold what the status labels of the scopes need.
-	names map[string]*symbol.Symbol
-	lines map[string]int
+	// names, lines, and places hold what the status labels of the scopes need.
+	names  map[string]*symbol.Symbol
+	lines  map[string]int
+	places map[*ir.Scope]int
 	// unbound holds each activation whose scope is in a module loaded before this one.
 	unbound map[string][]ir.Activation
 }

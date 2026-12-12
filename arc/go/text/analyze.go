@@ -137,6 +137,8 @@ type shellBuilder struct {
 	lines map[string]int
 	// names maps the key of a copy of a body to the variable that names it.
 	names map[string]*symbol.Symbol
+	// places maps a copy of a body that is a step to the source line of the step.
+	places map[*ir.Scope]int
 	// members maps the key of a copy of a body to the variables that it declares.
 	members map[string]map[*symbol.Symbol]varEntry
 	// starts holds each go to a member of a variable that is no step of a sequence.
@@ -318,6 +320,7 @@ func newShellBuilder(
 		synthByAST:  synthByAST,
 		varNodes:    map[*symbol.Symbol]varEntry{},
 		lines:       map[string]int{},
+		places:      map[*ir.Scope]int{},
 		names:       map[string]*symbol.Symbol{},
 		members:     map[string]map[*symbol.Symbol]varEntry{},
 		loose:       map[string]antlr.ParserRuleContext{},
@@ -534,9 +537,18 @@ func labelMembers(scope *ir.Scope, shell *shellBuilder, shown bool) {
 		members = slices.Concat(slices.Concat(scope.Strata...), scope.Steps)
 		first   = len(members) - len(scope.Steps)
 		copies  = map[string]int{}
+		tags    = make([]string, len(members))
 	)
-	for _, m := range members {
-		if m.Scope != nil && shell.names[m.Scope.Key] != nil {
+	for i, m := range members {
+		if m.Scope == nil || m.Scope.Label == "" {
+			continue
+		}
+		if variable := shell.names[m.Scope.Key]; variable != nil {
+			tags[i] = variable.Name
+		} else if line, placed := shell.places[m.Scope]; placed && shown && i >= first {
+			tags[i] = strconv.Itoa(line)
+		}
+		if tags[i] != "" {
 			copies[m.Scope.Label]++
 		}
 	}
@@ -544,11 +556,11 @@ func labelMembers(scope *ir.Scope, shell *shellBuilder, shown bool) {
 		if m.Scope == nil {
 			continue
 		}
-		variable, named := shell.names[m.Scope.Key]
-		// One of several copies of a body shows the variable that names it.
-		if named && copies[m.Scope.Label] > 1 {
-			m.Scope.Label = fmt.Sprintf("%s[%s]", m.Scope.Label, variable.Name)
+		// One of several copies of a body shows the variable or the line that names it.
+		if tags[i] != "" && copies[m.Scope.Label] > 1 {
+			m.Scope.Label = fmt.Sprintf("%s[%s]", m.Scope.Label, tags[i])
 		}
+		named := shell.names[m.Scope.Key] != nil
 		labelMembers(m.Scope, shell, named || (shown && i >= first))
 	}
 }
@@ -2812,6 +2824,7 @@ func analyzeUnit(
 		varNodes: shell.varNodes,
 		names:    shell.names,
 		lines:    shell.lines,
+		places:   shell.places,
 		unbound:  shell.activations,
 	}, aCtx.Diagnostics
 }
@@ -2848,6 +2861,7 @@ func loadedDeps(root *symbol.Symbol, i *ir.IR, shell *shellBuilder) []*unit {
 		maps.Copy(shell.varNodes, u.varNodes)
 		maps.Copy(shell.names, u.names)
 		maps.Copy(shell.lines, u.lines)
+		maps.Copy(shell.places, u.places)
 		maps.Copy(i.TypeMap, u.ir.TypeMap)
 		maps.Copy(i.FmtStrings, u.ir.FmtStrings)
 	}
@@ -4161,6 +4175,7 @@ func lowerStep(
 			scope = new(flowScope(si.key, nil))
 		}
 		scope.Key = si.key
+		shell.places[scope] = si.item.GetStart().GetLine()
 		return ir.Members{{Scope: scope}}, nil, nil, ok
 	}
 	return lowerLeafStep(ctx, si, nextKey, kg, shell)
