@@ -203,12 +203,16 @@ describe("Vessel symbols", () => {
      * of the corner's height, when the corner spans half the width. */
     const HEAD = 1 - Math.sqrt(0.75);
 
-    const renderTank = async (radius: xy.XY): Promise<Element> => {
+    const renderTank = async (
+      radius: xy.XY,
+      input: Omit<Node.Input<"tank">, "variant"> = {},
+    ): Promise<Element> => {
       const Tank = Node.REGISTRY.tank.Node;
       const config = Node.createConfig({
         variant: "tank",
         dimensions: SIZE,
         borderRadius: border.constructRadius(radius),
+        ...input,
       });
       const nodeTypes: NodeTypes = {
         tank: ({ id }) => (
@@ -275,6 +279,58 @@ describe("Vessel symbols", () => {
       probe.remove();
       expect(getComputedStyle(path).stroke).toBe(symbolColor);
       expect(getComputedStyle(tank).borderTopWidth).toBe("0px");
+    });
+
+    it.each([
+      [
+        "in a symbol list",
+        (config: Node.ConfigOf<"tank">) => (
+          <div style={{ position: "relative", width: 300, height: 300 }}>
+            <Node.REGISTRY.tank.Preview {...config} />
+          </div>
+        ),
+      ],
+      [
+        "in a thumbnail",
+        (config: Node.ConfigOf<"tank">) => <Node.Thumbnail config={config} />,
+      ],
+    ])("should draw its wall over its own box %s", async (_, host) => {
+      const config = Node.createConfig({ variant: "tank", dimensions: SIZE });
+      const { container } = await renderThemed(
+        <SynnaxWrapper>{host(config)}</SynnaxWrapper>,
+      );
+      const tank = container.querySelector(`.${CSS.B("tank")}`);
+      const wall = container.querySelector(`.${CSS.BE("tank", "wall")}`);
+      if (tank == null || wall == null) throw new Error("no tank wall");
+      const { x, y, width, height } = tank.getBoundingClientRect();
+      expect(wall.getBoundingClientRect()).toMatchObject({ x, y, width, height });
+    });
+
+    it("should paint a label in its center over its fill", async () => {
+      const container = await renderTank(
+        { x: 50, y: 10 },
+        {
+          fillColor: { type: "fixed", value: "#ff0000" },
+          label: { label: "Tank", orientation: "center" },
+        },
+      );
+      const label = container.querySelector<HTMLElement>(
+        `.${CSS.BE("symbol", "label")}`,
+      );
+      const path = container.querySelector<SVGPathElement>(
+        `.${CSS.BE("tank", "wall")} path`,
+      );
+      if (label == null || path == null) throw new Error("no label or wall");
+      // Hit testing follows paint order, so both take the pointer for the probe.
+      path.style.pointerEvents = "all";
+      label.style.pointerEvents = "auto";
+      // React Flow hides a node from hit testing until it measures the node.
+      const node = label.closest(".react-flow__node");
+      if (node == null) throw new Error("no node");
+      await vi.waitFor(() => expect(getComputedStyle(node).visibility).toBe("visible"));
+      const { x, y, width, height } = label.getBoundingClientRect();
+      const top = document.elementFromPoint(x + width / 2, y + height / 2);
+      expect(label.contains(top)).toBe(true);
     });
   });
 });
