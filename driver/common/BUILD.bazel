@@ -51,6 +51,18 @@ cc_library(
 )
 
 cc_binary(
+    name = "read_task_bench",
+    srcs = ["read_task_bench.cpp"],
+    deps = [
+        "//driver/common",
+        "//driver/transform",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
     name = "write_task_bench",
     srcs = ["write_task_bench.cpp"],
     deps = [
