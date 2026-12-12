@@ -35,11 +35,11 @@ type entry struct {
 	Targets []part `json:"targets"`
 }
 
-var broken = errors.Wrap(validate.ErrValidation, "value is broken")
+var errBroken = errors.Wrap(validate.ErrValidation, "value is broken")
 
 // at returns a validation error at path, given as dot-separated segments.
 func at(path string) error {
-	return validate.PathError{Err: broken, Path: strings.Split(path, ".")}
+	return validate.PathError{Err: errBroken, Path: strings.Split(path, ".")}
 }
 
 // report returns a check that reports each of errs, and returns the first one that keep
@@ -136,7 +136,7 @@ var _ = Describe("Ratchet", func() {
 		Entry("members of which one is new",
 			func(*entry) {},
 			errors.Join(at("targets.0.value"), at("targets.0.key")), false),
-		Entry("an error with no path", func(*entry) {}, broken, false),
+		Entry("an error with no path", func(*entry) {}, errBroken, false),
 		Entry("an error that is not a validation error",
 			func(*entry) {},
 			validate.PathError{
@@ -163,7 +163,7 @@ var _ = Describe("Ratchet", func() {
 				keep config.Keep,
 			) error {
 				Expect(report(at("targets.0.value"))(e, keep)).To(Succeed())
-				return broken
+				return errBroken
 			}))
 			Expect(keep(at("targets.0.value"))).To(BeTrue())
 			Expect(keep(at("targets.1.value"))).To(BeFalse())
