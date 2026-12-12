@@ -462,8 +462,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					Keys:   keys,
 					Bounds: telem.TimeRange{Start: secs(6), End: telem.TimeStampMax},
 				}, iterator.AutoSpan)
-				// Each window gives one value at its last sample, so the window from 4
-				// s
+				// Each window gives one value at its last sample. The window from 4 s
 				// to 8 s gives the average of 4 s to 7 s at 7 s in both reads.
 				fullStamps := stamps(full[calc.Index()])
 				from := slices.IndexFunc(fullStamps, func(t telem.TimeStamp) bool {
@@ -495,8 +494,8 @@ var _ = Describe("Pacer", Ordered, func() {
 				Keys:   []channel.Key{calc.Key(), calc.Index()},
 				Bounds: telem.TimeRange{Start: secs(6), End: telem.TimeStampMax},
 			}, iterator.AutoSpan)
-			// A running max gives one value for each series it takes, at the last
-			// stamp of the series. From 1 s, its value would be 19.
+			// A running max gives one value for each series it takes, at the last stamp
+			// of the series. From 1 s, its value would be 19.
 			got := stamps(out[calc.Index()])
 			Expect(got).ToNot(BeEmpty())
 			Expect(got[0]).To(BeNumerically(">=", secs(6)))

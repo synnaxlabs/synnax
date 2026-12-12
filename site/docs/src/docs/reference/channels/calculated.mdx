@@ -210,10 +210,11 @@ the timestamp of that sample. For each other input, it uses the last sample at o
 that timestamp. Live data and past data pair the same way, and the inputs do not need to
 share an index.
 
-An input keeps its last sample for at most its hold limit: 3 times the median interval
-between its last 16 samples. An input with no steady rate has no hold limit. When an
-input has no sample yet, or none within its hold limit, Synnax gives no value for that
-timestamp. The values continue in a new series when the input has samples again.
+An input keeps its last sample for at most its hold limit: 3 times the median of the
+last 16 intervals between its samples. An input with no steady rate has no hold limit.
+When an input has no sample yet, or none within its hold limit, Synnax gives no value
+for that timestamp. The values continue in a new series when the input has samples
+again.
 
 In live data, Synnax also stops using the last sample of an input when the newest data
 of the input arrived too long before the newest data of the primary input. The channel
