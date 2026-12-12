@@ -184,10 +184,13 @@ that differ only in their Unicode form are the same name.
   message={[
     "a channel named '<name>' already exists in the same group",
     "a channel named '<name>' already exists at the top level",
+    "a group named '<name>' already exists in the same group",
+    "a group named '<name>' already exists at the top level",
   ]}
 >
   <Problem.Cause>
-    Another channel in the same group has this name. The top level counts as one group.
+    Another channel or a group in the same group has this name. The top level counts as
+    one group.
   </Problem.Cause>
   <Problem.Fix>
     Select a different name, or put the channel in another group.
