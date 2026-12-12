@@ -71,11 +71,11 @@ rename.
 
 Calculated channels and Arc automations refer to channels by name or path. After a
 rename, Synnax changes the expression of each calculated channel and the text of each
-Arc automation in the text editor that uses the old name. Synnax does not change text
-with a syntax error, or text that cannot use the new name, such as a path that Arc
-cannot read (see [groups and paths](/reference/channels#groups-and-paths)). That text
-keeps the old name and shows an error. Edit it to use the new name. A script that uses
-the old name no longer finds the channel. Update it to the new name.
+Arc automation in the text editor that uses the old name, also when the text has a
+syntax error. Synnax does not change text that cannot use the new name, such as a path
+that Arc cannot read (see [groups and paths](/reference/channels#groups-and-paths)).
+That text keeps the old name and shows an error. Edit it to use the new name. A script
+that uses the old name no longer finds the channel. Update it to the new name.
 
 A calculated channel keeps its `<name>_time` index when you rename it, and the index
 keeps its old name.
