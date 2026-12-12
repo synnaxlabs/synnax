@@ -70,6 +70,7 @@ export const Editor = ({ autoFocus = false, extraMenuItems }: EditorProps) => {
       onEdit={handleEdit}
       language={NAME}
       isModule={isModule}
+      stored
       background={0}
       placeholder={isModule ? MODULE_PLACEHOLDER : AUTOMATION_PLACEHOLDER}
       autoFocus={autoFocus && value.length === 0}

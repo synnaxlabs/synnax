@@ -158,7 +158,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 				ctx, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(s)), nil,
 			))
 			MustSucceed2(clean.Commit(ctx, nil))
-			Expect(clean.Sync()).To(Succeed())
+			Expect(clean.Sync(ctx)).To(Succeed())
 		}
 		write(1)
 		keys := []cesium.ChannelKey{idx, data}
@@ -176,7 +176,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		// segments. The next durable entry covers their record, and a reap fails to
 		// unlink the file of data's segment.
 		dirs.Store(true)
-		Expect(faulted.Sync()).To(MatchError(errUnlinkSync))
+		Expect(faulted.Sync(ctx)).To(MatchError(errUnlinkSync))
 		dirs.Store(false)
 		write(2)
 		Eventually(faults).ShouldNot(BeEmpty())
