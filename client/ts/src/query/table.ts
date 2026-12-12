@@ -630,8 +630,15 @@ export class Table<
     const prevStamp = this.unsequencedStamps.get(key);
     this.tombstones.delete(key);
     this.show(key, next, origin, discovered, forced);
+    const written = this.entries.get(key);
 
     return () => {
+      // A set or a delete from the Core after this write is newer than both, so the
+      // rollback keeps it, and fetches the key again in case it lacks a change.
+      if (this.replacedByCore(key, written)) {
+        if (this.entries.has(key)) this.refetch([key]);
+        return;
+      }
       if (prev === undefined) {
         this.applyDelete(key);
         if (prevTombstone != null) this.tombstones.set(key, prevTombstone);
@@ -641,12 +648,22 @@ export class Table<
     };
   }
 
+  // Returns whether a stream or fetch write replaced the written entry, or the stream
+  // deleted it.
+  private replacedByCore(key: Key, written?: Value): boolean {
+    const current = this.entries.get(key);
+    if (current == null)
+      return this.tombstones.has(key) && !this.pendingDeletes.has(key);
+    return current !== written && this.meta.get(key)?.origin !== "local";
+  }
+
   /**
    * Sets the value for the given key, or applies a setter to the previous value. A
    * setter producing null/undefined, or a value equal to the current one, is a no-op.
    * @param seq - The seq of the change stream frame that carries the write, as in
    * {@link stampWrite}.
-   * @returns A rollback that undoes the set.
+   * @returns A rollback that undoes the set. It keeps a later set or delete from the
+   * Core, and fetches a key that such a set replaced again.
    */
   set(
     key: Key,
@@ -655,7 +672,8 @@ export class Table<
   ): destructor.Destructor;
   /**
    * Sets every given keyed value, keying each entry by its key property.
-   * @returns A rollback that undoes the inserted values in reverse order.
+   * @returns A rollback that undoes the inserted values in reverse order, as the
+   * rollback of a single set does.
    */
   set(values: Keyed<Key, Value> | Array<Keyed<Key, Value>>): destructor.Destructor;
   set(

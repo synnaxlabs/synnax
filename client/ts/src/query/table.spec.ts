@@ -2004,6 +2004,77 @@ describe("delete rollback", () => {
   });
 });
 
+describe("set rollback", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (name: string): Doc => ({ key: "k1", name });
+
+  const newTable = (fetch: (keys: string[]) => Promise<Doc[]>) =>
+    new query.Table<string, Doc>({ name: "documents", onError: noopError, fetch });
+
+  it("should keep a stream set that landed after the set", () => {
+    const table = newTable(async () => [doc("c")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
+  it("should keep a stream set that landed after a create", () => {
+    const table = newTable(async () => [doc("c")]);
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
+  it("should keep a fetched record and fetch its key again", async () => {
+    const table = newTable(async () => [doc("d")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.ingest(doc("c"));
+    rollback();
+    await expect.poll(() => table.get("k1")).toEqual(doc("d"));
+  });
+
+  it("should undo a set that a later local set replaced", async () => {
+    const fetch = vi.fn(async () => [doc("d")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.set("k1", doc("c"));
+    rollback();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
+  it("should not fetch a key that no later write replaced", async () => {
+    const fetch = vi.fn(async () => [doc("c")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    table.set("k1", doc("b"))();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
+  it("should not fetch a key that the stream deleted", async () => {
+    const fetch = vi.fn(async () => [doc("c")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorDelete(["k1"]);
+    rollback();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.status("k1")).toBe("tombstoned");
+  });
+});
+
 describe("seqOf", () => {
   interface Doc extends record.Keyed<string> {
     key: string;
