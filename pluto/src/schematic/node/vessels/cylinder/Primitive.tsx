@@ -35,16 +35,19 @@ interface RenderProps extends Partial<
 /** The drawing's path is in a box of this size, scaled to the cylinder's size. */
 const VIEW = { width: 66, height: 180 };
 
-/** Port is where a pipe can enter the cylinder, in the units of the path's box. */
+/** Port is a handle where a pipe joins the cylinder, in the units of the path's box. */
 interface Port {
   side: location.Outer;
   at: xy.XY;
-  /** dome is true for the port on the round top of the valve. */
-  dome?: boolean;
+  /**
+   * valve is true for a port on the valve. It never opens, because the valve is
+   * narrower than the curves that would join a pipe to it.
+   */
+  valve?: boolean;
 }
 
 const PORTS: Record<string, Port> = {
-  "1": { side: "top", at: { x: 33, y: 3.57 }, dome: true },
+  "1": { side: "top", at: { x: 33, y: 3.57 }, valve: true },
   "2": { side: "bottom", at: { x: 33, y: 177.57 } },
   "3": { side: "left", at: { x: 3, y: 72 } },
   "4": { side: "right", at: { x: 63, y: 72 } },
@@ -52,12 +55,9 @@ const PORTS: Record<string, Port> = {
   "6": { side: "right", at: { x: 63, y: 108 } },
   "7": { side: "left", at: { x: 3, y: 144 } },
   "8": { side: "right", at: { x: 63, y: 144 } },
-  "9": { side: "left", at: { x: 23, y: 18 } },
-  "10": { side: "right", at: { x: 43, y: 18 } },
+  "9": { side: "left", at: { x: 23, y: 18 }, valve: true },
+  "10": { side: "right", at: { x: 43, y: 18 }, valve: true },
 };
-
-/** The round top of the valve, as half its width and its height in the path's box. */
-const DOME = { a: 10, b: 9.75 };
 
 export const Cylinder = ({
   className,
@@ -72,15 +72,10 @@ export const Cylinder = ({
   const radiusCSS = Border.cssRadius(border.constructRadius(borderRadius));
   const [sx, sy] = [dimensions.width / VIEW.width, dimensions.height / VIEW.height];
   const unit = (scale ?? 1) * Primitive.BASE_SCALE;
-  const openings = Object.entries(PORTS).flatMap(([id, { side, at, dome }]) => {
+  const openings = Object.entries(PORTS).flatMap(([id, { side, at, valve }]) => {
     const tube = held.get(id)?.tube;
-    if (tube == null) return [];
-    const [a, b] = [DOME.a * sx, DOME.b * sy];
-    const wall =
-      dome === true
-        ? (s: number): number => -b * (1 - Math.sqrt(Math.max(0, 1 - (s / a) ** 2)))
-        : undefined;
-    const frame = Nozzle.frame({ x: at.x * sx, y: at.y * sy }, side, wall);
+    if (tube == null || valve === true) return [];
+    const frame = Nozzle.frame({ x: at.x * sx, y: at.y * sy }, side);
     return [Nozzle.opening(frame, tube, STROKE_WIDTH, unit)];
   });
   const refreshDeps = `${dimensions.width} ${dimensions.height} ${radiusCSS}`;
@@ -112,76 +107,16 @@ export const Cylinder = ({
         />
       </Primitive.SVG>
       <Handle.Boundary refreshDeps={refreshDeps} orientation={orientation}>
-        <Handle.Handle
-          location="top"
-          orientation={orientation}
-          left={50}
-          top={2}
-          id="1"
-        />
-        <Handle.Handle
-          location="left"
-          orientation={orientation}
-          left={35}
-          top={10}
-          id="9"
-        />
-        <Handle.Handle
-          location="right"
-          orientation={orientation}
-          left={65}
-          top={10}
-          id="10"
-        />
-        <Handle.Handle
-          location="bottom"
-          orientation={orientation}
-          left={50}
-          top={98.3333}
-          id="2"
-        />
-        <Handle.Handle
-          location="left"
-          orientation={orientation}
-          left={4}
-          top={40}
-          id="3"
-        />
-        <Handle.Handle
-          location="right"
-          orientation={orientation}
-          left={96}
-          top={40}
-          id="4"
-        />
-        <Handle.Handle
-          location="left"
-          orientation={orientation}
-          left={4}
-          top={60}
-          id="5"
-        />
-        <Handle.Handle
-          location="right"
-          orientation={orientation}
-          left={96}
-          top={60}
-          id="6"
-        />
-        <Handle.Handle
-          location="left"
-          orientation={orientation}
-          left={4}
-          top={80}
-          id="7"
-        />
-        <Handle.Handle
-          location="right"
-          orientation={orientation}
-          left={96}
-          top={80}
-          id="8"
-        />
+        {Object.entries(PORTS).map(([id, { side, at }]) => (
+          <Handle.Handle
+            key={id}
+            location={side}
+            orientation={orientation}
+            left={(at.x / VIEW.width) * 100}
+            top={(at.y / VIEW.height) * 100}
+            id={id}
+          />
+        ))}
       </Handle.Boundary>
     </Primitive.Div>
   );

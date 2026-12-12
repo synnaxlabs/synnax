@@ -443,5 +443,73 @@ describe("Vessel symbols", () => {
       const container = await renderHeld("cylinder", "4", TUBE);
       expect(fillets(container)?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
     });
+
+    const WALLS = {
+      tank: `.${CSS.BE("tank", "wall")} > path`,
+      cylinder: `.${CSS.B("cylinder")} svg > g > path`,
+    };
+
+    /** onScreen returns the points of a path's data, in screen pixels. */
+    const onScreen = (path: SVGPathElement): DOMPoint[] => {
+      const ctm = path.getScreenCTM();
+      if (ctm == null) throw new Error("no screen transform");
+      return [...(path.getAttribute("d") ?? "").matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(
+        ([, x, y]) => new DOMPoint(Number(x), Number(y)).matrixTransform(ctm),
+      );
+    };
+
+    /** gap returns how far p sits from the middle of the path's stroke, in pixels. */
+    const gap = (path: SVGPathElement, p: DOMPoint): number => {
+      const ctm = path.getScreenCTM();
+      if (ctm == null) throw new Error("no screen transform");
+      const length = path.getTotalLength();
+      let best = Infinity;
+      for (let i = 0; i <= 4000; i++) {
+        const q = path.getPointAtLength((length * i) / 4000).matrixTransform(ctm);
+        best = Math.min(best, Math.hypot(q.x - p.x, q.y - p.y));
+      }
+      return best;
+    };
+
+    it.each([
+      ...["1", "2", "3", "4", "5", "6", "7", "8"].map((handle) => ({
+        variant: "tank" as const,
+        handle,
+      })),
+      ...["2", "3", "4", "5", "6", "7", "8"].map((handle) => ({
+        variant: "cylinder" as const,
+        handle,
+      })),
+    ])(
+      "should meet the $variant wall around the pipe at handle $handle",
+      async ({ variant, handle }) => {
+        const container = await renderHeld(variant, handle, TUBE);
+        const curves = fillets(container);
+        const wall = container.querySelector<SVGPathElement>(WALLS[variant]);
+        const port = container.querySelector(`.${CSS.BE("handle", handle)}`);
+        if (curves == null || wall == null || port == null)
+          throw new Error("no opening");
+        // Each curve leaves a pipe wall along the pipe and ends on the vessel wall.
+        const [start, control, end, otherStart, , otherEnd] = onScreen(curves);
+        expect(gap(wall, end)).toBeLessThan(1);
+        expect(gap(wall, otherEnd)).toBeLessThan(1);
+        // The handle sits as far from one pipe wall as from the other.
+        const rect = port.getBoundingClientRect();
+        const at = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        const along = { x: control.x - start.x, y: control.y - start.y };
+        const side = (p: DOMPoint): number =>
+          ((at.x - p.x) * along.y - (at.y - p.y) * along.x) /
+          Math.hypot(along.x, along.y);
+        expect(Math.abs(side(start) + side(otherStart))).toBeLessThan(1);
+      },
+    );
+
+    it.each(["1", "9", "10"])(
+      "should leave the valve of a cylinder closed where a pipe holds handle %s",
+      async (handle) => {
+        const container = await renderHeld("cylinder", handle, TUBE);
+        expect(fillets(container)).toBeNull();
+      },
+    );
   });
 });
