@@ -64,8 +64,6 @@ export interface ContextValue {
   id: string;
   setGridEntry: (meta: GridEntry) => void;
   removeGridEntry: (key: string) => void;
-  /** @returns the track that the plot sized for key in its last frame, if any. */
-  track: (key: string) => lineplot.frame.Track | undefined;
   setLine: (meta: LineSpec) => void;
   removeLine: (key: string) => void;
   lines: LineSpec[];
@@ -84,11 +82,23 @@ export interface ContextValue {
   toggleZoom: (key: string, x: bounds.Bounds) => void;
   /** The key of the last toggleZoom call that the view still shows, or null. */
   zoomedKey: string | null;
+  /** True while x1 shows a break, open or closed. */
+  breaksShown: boolean;
   /**
-   * Opens or closes the break of x1 under a click at clientX, with the same times kept
-   * in view. A click on the plot finds only closed breaks.
+   * The lower bound of the gap of x1 whose break the pointer was over in the last
+   * frame, or null. A click acts on this break when nothing drew over it.
    */
-  toggleBreak: (clientX: number, source: lineplot.BreakSource) => void;
+  hoveredBreak: number | null;
+  /**
+   * Opens or closes the break of the gap of x1 that starts at lower, with the same
+   * times kept in view.
+   */
+  toggleBreak: (lower: number) => void;
+  /**
+   * Opens the break of the gap of x1 that starts at lower, with the same times kept in
+   * view. A click on the plot uses it, as it never closes a gap.
+   */
+  openBreak: (lower: number) => void;
   /** Closes every break of x1, with the view left as it is. */
   closeBreaks: () => void;
   /**
@@ -224,8 +234,9 @@ export interface FrameProps
   /**
    * Whether the plot sends the pointer over its viewport to the tools that read it,
    * such as the tooltip and Measure. Set it to false when no such tool is mounted, so a
-   * move over the viewport posts nothing to the worker and draws nothing. The range
-   * strip sends its own pointer either way. Defaults to true.
+   * move over the viewport posts nothing to the worker and draws nothing. The plot
+   * still sends it while x1 shows a closed break, so a click can find the break, and
+   * the range strip sends its own pointer either way. Defaults to true.
    */
   tracksPointer?: boolean;
 }
@@ -272,7 +283,7 @@ export const Frame = ({
       if (next.open !== open || next.closed !== closed) onBreakCountsChange?.(next);
     },
   });
-  const { tracks, loading, fetching, breaks, openBreaks } = state;
+  const { tracks, loading, fetching, breaks, openBreaks, hoveredBreak } = state;
   const [entries, setEntries] = useState<Record<string, GridEntry>>({});
   const [region, setRegion] = useState<box.Box>(box.ZERO);
 
@@ -290,14 +301,11 @@ export const Frame = ({
     ([a], [b]) => box.equals(a, b),
     [container],
   );
-  const tracksRef = useSyncedRef(tracks);
-  const track = (key: string) => tracksRef.current[key];
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
-  const pointerRef = Canvas.usePointer(path, tracksPointer);
-  const toCanvas = Canvas.useToCanvas();
-  // canvasX returns the x of a client x, from the left of the canvas.
-  const canvasX = (clientX: number): number => toCanvas({ x: clientX, y: 0 }).x;
+  // Hidden breaks count only for onBreakCountsChange: no click or drag meets them.
+  const shownBreaks = breaksHidden ? NO_BREAKS : breaks;
+  const pointerRef = Canvas.usePointer(path, tracksPointer || shownBreaks.closed > 0);
 
   // The newest view the frame set, for code that resumes after an await.
   const appliedRef = useRef<box.Box>(box.DECIMAL);
@@ -337,9 +345,9 @@ export const Frame = ({
 
   const handleError = Status.useErrorHandler();
   const handleAsyncError = Status.useAsyncErrorHandler();
-  // Hidden breaks count only for onBreakCountsChange: no click or drag meets them.
-  const shownBreaksRef = useSyncedRef(breaksHidden ? NO_BREAKS : breaks);
+  const shownBreaksRef = useSyncedRef(shownBreaks);
   const openBreaksRef = useSyncedRef(openBreaks);
+  const hoveredBreakRef = useSyncedRef(hoveredBreak);
   // The selection the plot last reported, so a break change can map it.
   const selectionRef = useRef<box.Box>(box.ZERO);
   // Break changes run one at a time, so each starts from the open breaks of the last.
@@ -400,14 +408,16 @@ export const Frame = ({
     return true;
   };
 
-  const breaksShown = () =>
-    shownBreaksRef.current.open + shownBreaksRef.current.closed > 0;
-
-  const toggleBreak: ContextValue["toggleBreak"] = (clientX, source) => {
-    if (!breaksShown()) return;
+  const toggleBreak: ContextValue["toggleBreak"] = (lower) => {
     handleError(async () => {
-      await applyBreaks({ variant: "toggle", x: canvasX(clientX), source }, true);
+      await applyBreaks({ variant: "toggle", lower }, true);
     }, "Failed to open or close a break");
+  };
+
+  const openBreak: ContextValue["openBreak"] = (lower) => {
+    handleError(async () => {
+      await applyBreaks({ variant: "open", lower }, true);
+    }, "Failed to open a break");
   };
 
   const closeBreaks = () => {
@@ -454,10 +464,10 @@ export const Frame = ({
 
   // A click on a break opens it and goes no further.
   const setViewport: Viewport.UseHandler = (args) => {
-    if (args.mode !== "click" || !breaksShown()) return dispatchViewport(args);
+    const lower = hoveredBreakRef.current;
+    if (args.mode !== "click" || lower == null) return dispatchViewport(args);
     handleError(async () => {
-      const x = canvasX(args.cursor.x);
-      const opened = await applyBreaks({ variant: "toggle", x, source: "plot" }, true);
+      const opened = await applyBreaks({ variant: "open", lower }, true);
       if (!opened) dispatchViewport(args);
     }, "Failed to open a break");
   };
@@ -524,7 +534,6 @@ export const Frame = ({
     lines,
     setGridEntry,
     removeGridEntry,
-    track,
     setLine,
     removeLine,
     setViewport,
@@ -534,7 +543,10 @@ export const Frame = ({
     addViewportHandler,
     toggleZoom,
     zoomedKey,
+    breaksShown: shownBreaks.open + shownBreaks.closed > 0,
+    hoveredBreak,
     toggleBreak,
+    openBreak,
     closeBreaks,
     selectBound,
     id,
