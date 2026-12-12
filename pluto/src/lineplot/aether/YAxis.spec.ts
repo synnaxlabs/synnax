@@ -832,9 +832,7 @@ describe("XAxis", () => {
         { x: { lower: DAY, upper: DAY + 60 * S } },
       ],
     };
-    // The segments hold 63 seconds each, so the seam is at the middle of the plot.
-    const PLOT = box.construct(0, 0, 800, 600);
-    const SEAM_X = 400;
+    // Each segment holds 63 seconds, so the gap starts 63 seconds in.
     const GAP = 63 * S;
     const props = (openBreaks: number[] = []) => ({
       hold: false,
@@ -849,13 +847,9 @@ describe("XAxis", () => {
       viewport = box.DECIMAL,
       selection = box.ZERO,
     ): lineplot.BreaksRequest => ({ action, viewport, held: [], selection });
-    const toggle = (
-      x: number,
-      source: "plot" | "axis" = "plot",
-    ): lineplot.BreakAction => ({
+    const toggle = (lower: number): lineplot.BreakAction => ({
       variant: "toggle",
-      x,
-      source,
+      lower,
     });
     // shown returns the values at the x edges of a view, with openBreaks open.
     const shown = (x: lineplot.XAxis, openBreaks: number[], viewport: box.Box) => {
@@ -863,22 +857,35 @@ describe("XAxis", () => {
       return [layout.reverse(0), layout.reverse(1)];
     };
 
-    it("should open the break under a click on the plot", () => {
+    it("should open the closed break that a toggle names", () => {
       const x = mount(WINDOWS, { type: "time" });
-      const change = x.breaks(props(), request(toggle(SEAM_X + 3)), PLOT);
+      const change = x.breaks(props(), request(toggle(GAP)));
       expect(change?.openBreaks).toEqual([GAP]);
     });
 
-    it("should change nothing for a click away from every break", () => {
+    it("should close the open break that a toggle names", () => {
       const x = mount(WINDOWS, { type: "time" });
-      expect(x.breaks(props(), request(toggle(SEAM_X + 20)), PLOT)).toBeNull();
+      const change = x.breaks(props([GAP]), request(toggle(GAP)));
+      expect(change?.openBreaks).toEqual([]);
+    });
+
+    it("should open a closed break that an open names, and never close one", () => {
+      const x = mount(WINDOWS, { type: "time" });
+      const open: lineplot.BreakAction = { variant: "open", lower: GAP };
+      expect(x.breaks(props(), request(open))?.openBreaks).toEqual([GAP]);
+      expect(x.breaks(props([GAP]), request(open))).toBeNull();
+    });
+
+    it("should change nothing for a toggle of a bound that holds no break", () => {
+      const x = mount(WINDOWS, { type: "time" });
+      expect(x.breaks(props(), request(toggle(GAP + S)))).toBeNull();
     });
 
     it("should keep the values at the edges of the view in view", () => {
       const x = mount(WINDOWS, { type: "time" });
       const zoomed = view(0.25, 0.75);
       const before = shown(x, [], zoomed);
-      const change = x.breaks(props(), request(toggle(SEAM_X), zoomed), PLOT);
+      const change = x.breaks(props(), request(toggle(GAP), zoomed));
       expect(change).not.toBeNull();
       const after = shown(x, change!.openBreaks, change!.viewport);
       expect(after[0]).toBeCloseTo(before[0], -3);
@@ -889,8 +896,8 @@ describe("XAxis", () => {
       const x = mount(WINDOWS, { type: "time" });
       const before = x.coordinates(props());
       const selection = view(0.25, before.segments[1].position.lower);
-      const req = { ...request(toggle(SEAM_X)), selection };
-      const change = x.breaks(props(), req, PLOT);
+      const req = { ...request(toggle(GAP)), selection };
+      const change = x.breaks(props(), req);
       expect(change).not.toBeNull();
       const after = x.coordinates(props(change!.openBreaks));
       const upper = after.reverseHome(box.right(change!.selection));
@@ -900,8 +907,8 @@ describe("XAxis", () => {
     it("should map the selection and the held views through time", () => {
       const x = mount(WINDOWS, { type: "time" });
       const selection = view(0.1, 0.2);
-      const req = { ...request(toggle(SEAM_X)), selection, held: [view(0.6, 0.9)] };
-      const change = x.breaks(props(), req, PLOT);
+      const req = { ...request(toggle(GAP)), selection, held: [view(0.6, 0.9)] };
+      const change = x.breaks(props(), req);
       expect(change).not.toBeNull();
       const before = x.coordinates(props());
       const after = x.coordinates(props(change!.openBreaks));
@@ -917,41 +924,26 @@ describe("XAxis", () => {
       );
     });
 
-    it("should not close an open break on a click on the plot", () => {
-      const x = mount(WINDOWS, { type: "time" });
-      const layout = x.coordinates(props([GAP]));
-      const mark = layout.mark(layout.gaps[0]) * box.width(PLOT);
-      expect(x.breaks(props([GAP]), request(toggle(mark)), PLOT)).toBeNull();
-    });
-
-    it("should close an open break on a click on its axis mark", () => {
-      const x = mount(WINDOWS, { type: "time" });
-      const layout = x.coordinates(props([GAP]));
-      const mark = layout.mark(layout.gaps[0]) * box.width(PLOT);
-      const change = x.breaks(props([GAP]), request(toggle(mark, "axis")), PLOT);
-      expect(change?.openBreaks).toEqual([]);
-    });
-
     it("should open and close every break", () => {
       const x = mount(WINDOWS, { type: "time" });
       const all = (open: boolean): lineplot.BreakAction => ({ variant: "all", open });
-      expect(x.breaks(props(), request(all(true)), PLOT)?.openBreaks).toEqual([GAP]);
-      expect(x.breaks(props([GAP]), request(all(false)), PLOT)?.openBreaks).toEqual([]);
-      expect(x.breaks(props(), request(all(false)), PLOT)).toBeNull();
+      expect(x.breaks(props(), request(all(true)))?.openBreaks).toEqual([GAP]);
+      expect(x.breaks(props([GAP]), request(all(false)))?.openBreaks).toEqual([]);
+      expect(x.breaks(props(), request(all(false)))).toBeNull();
     });
 
     it("should open the breaks that a set names", () => {
       const x = mount(WINDOWS, { type: "time" });
       const set: lineplot.BreakAction = { variant: "set", open: [GAP] };
-      expect(x.breaks(props(), request(set), PLOT)?.openBreaks).toEqual([GAP]);
-      expect(x.breaks(props([GAP]), request(set), PLOT)).toBeNull();
+      expect(x.breaks(props(), request(set))?.openBreaks).toEqual([GAP]);
+      expect(x.breaks(props([GAP]), request(set))).toBeNull();
     });
 
     it("should keep the width of a view inside a gap that closes", () => {
       const x = mount(WINDOWS, { type: "time" });
       const inGap = view(0.4, 0.6);
       const action: lineplot.BreakAction = { variant: "all", open: false };
-      const change = x.breaks(props([GAP]), request(action, inGap), PLOT);
+      const change = x.breaks(props([GAP]), request(action, inGap));
       const { lower, upper } = box.xBounds(change!.viewport);
       expect(upper - lower).toBeCloseTo(0.2);
       expect((lower + upper) / 2).toBeCloseTo(0.5);
@@ -960,7 +952,7 @@ describe("XAxis", () => {
     it("should drop open breaks whose gaps the axis no longer has", () => {
       const x = mount(WINDOWS, { type: "time" });
       const close: lineplot.BreakAction = { variant: "all", open: false };
-      expect(x.breaks(props([12345]), request(close), PLOT)?.openBreaks).toEqual([]);
+      expect(x.breaks(props([12345]), request(close))?.openBreaks).toEqual([]);
     });
   });
 });

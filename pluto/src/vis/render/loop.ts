@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, type destructor, xy } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import type { status } from "@/status/aether";
 import { draw2d } from "@/vis/draw2d";
@@ -75,7 +76,8 @@ type DrawnByCanvas = Map<CanvasVariant, Drawn>;
 const drawnBox = (req: Request): box.Box =>
   draw2d.applyOverScan(req.region, req.overscan ?? xy.ZERO);
 
-export type Priority = "high" | "low";
+export const priorityZ = z.enum(["high", "low"]);
+export type Priority = z.infer<typeof priorityZ>;
 
 /**
  * @returns the priority of a request that draws for reason. New data can wait for a

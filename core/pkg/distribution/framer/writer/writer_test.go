@@ -1288,15 +1288,18 @@ var _ = Describe("Writer", func() {
 					before func(ctx SpecContext, taker *writer.Writer),
 					step func(holder, taker *writer.Writer),
 				) {
-					tsFS := WrapFaultyFS(xfs.NewMem())
+					tsFS := xfs.NewMem()
 					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
 					before(ctx, taker)
-					syncs := tsFS.Syncs()
+					// The log of Cesium syncs on its own after a sync returns, so the
+					// spec checks what a sync would make durable, not the syncs. Each
+					// entry leaves a commit that no sync covers.
+					durable := stored(ctx, tsFS)
 					step(holder, taker)
-					Expect(tsFS.Syncs()).To(Equal(syncs))
+					Expect(stored(ctx, tsFS)).To(Equal(durable))
 					Expect(taker.Close()).To(Succeed())
 					Expect(holder.Close()).To(Succeed())
 				},
@@ -1323,16 +1326,19 @@ var _ = Describe("Writer", func() {
 					"at the sync of its last holder, once a handoff closed the writer",
 					func(ctx SpecContext, _ *writer.Writer) {
 						// A holder of the index alone takes the clock, so the handoff
-						// closes the writer and opens one of other keys.
+						// closes the writer and opens one of other keys. The commit of
+						// this holder stays in memory.
 						third := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 							ControlSubject: control.Subject{
 								Key:  "third",
 								Name: "third",
 							},
-							Keys:        channel.Keys{idx.Key()},
-							Start:       10 * telem.SecondTS,
-							Authorities: []control.Authority{250},
-							Sync:        new(true),
+							Keys:                     channel.Keys{idx.Key()},
+							Start:                    10 * telem.SecondTS,
+							Authorities:              []control.Authority{250},
+							EnableAutoCommit:         new(true),
+							AutoIndexPersistInterval: telem.Hour,
+							Sync:                     new(true),
 						}))
 						DeferClose(third)
 						Expect(third.Write(frame.NewUnary(
