@@ -749,6 +749,44 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				To(BeZero())
 		})
 
+		It("Should end the domain of a session that only streams and joined the "+
+			"clock with no sync of the writers of the clock", func(ctx SpecContext) {
+			tsFS := WrapFaultyFS(fs.NewMem())
+			db = mustOpenLogDBOnFS(ctx, tsFS)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			clock := idleClockIn(ctx, writer.ModePersistOnly)
+			leader := openAt(
+				ctx,
+				"leader",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{idx},
+				10*telem.SecondTS,
+				200,
+				false,
+			)
+			d := openAt(
+				ctx,
+				"data",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{data},
+				11*telem.SecondTS,
+				100,
+				false,
+			)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 1))).To(BeFalse())
+			Expect(leader.Close()).To(Succeed())
+			tsFS.SetOptions(WithFailSync())
+			Expect(MustSucceed(d.EndDomain(channel.Keys{channel.Key(idx)}))).
+				To(BeTrue())
+			tsFS.SetOptions()
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		})
+
 		It("Should sync a switched session that only persists for a writer of data "+
 			"against its stamps", func(ctx SpecContext) {
 			clock := openClock(ctx, 100)
