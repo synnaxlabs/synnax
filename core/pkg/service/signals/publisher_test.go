@@ -70,15 +70,14 @@ var _ = Describe("Publisher", Serial, func() {
 			Exec(ctx, db),
 		).To(Succeed())
 		streamer = MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
-			Keys: channel.Keys{cfg.SetChannel.Key(), cfg.DeleteChannel.Key()},
+			Keys:        channel.Keys{cfg.SetChannel.Key(), cfg.DeleteChannel.Key()},
+			SendOpenAck: true,
 		}))
 		requests, responses = confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
 		DeferClose(signal.NewHardShutdown(sCtx, cancel))
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		// Adding this slight delay guarantees that the streamer has started up
-		// and is ready to receive requests.
-		time.Sleep(10 * time.Millisecond)
+		Eventually(responses.Outlet(), time.Second*5).Should(Receive())
 	})
 	AfterEach(func() {
 		requests.Close()

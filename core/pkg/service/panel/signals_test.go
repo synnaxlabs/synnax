@@ -41,7 +41,8 @@ var _ = Describe("Signals", func() {
 		Expect(channelSvc.NewRetrieve().Where(channel.MatchNames(name)).Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 		streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
-			Keys: channel.Keys{ch.Key()},
+			Keys:        channel.Keys{ch.Key()},
+			SendOpenAck: true,
 		}))
 		requests, responses := confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
@@ -52,7 +53,7 @@ var _ = Describe("Signals", func() {
 			confluence.Drain(responses)
 			Expect(shutdown.Close()).To(Succeed())
 		})
-		time.Sleep(10 * time.Millisecond)
+		Eventually(responses.Outlet(), time.Second*5).Should(Receive())
 		return responses
 	}
 

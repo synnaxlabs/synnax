@@ -13,7 +13,9 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -653,4 +657,92 @@ var _ = Describe("Writes across a handoff", func() {
 			Eventually(secondWrites).Should(Receive())
 		},
 	)
+
+	It(
+		"Should report the loss of the last holder's samples when a handoff refuses "+
+			"its start and then fails to sync the writer it closes",
+		func(ctx SpecContext) {
+			fs := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}
+			db := mustOpenLogDBOnFS(ctx, fs)
+			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+			createClock(ctx, db, keys, control.ConcurrencyExclusive)
+			stored := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{idx, data},
+				Clock:    idx,
+				Start:    100 * telem.SecondTS,
+			}))
+			MustSucceed2(stored.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(100, 101),
+					telem.NewSeriesV[int64](100, 101),
+				},
+			), nil))
+			MustSucceed2(stored.Commit(ctx, nil))
+			Expect(stored.Close()).To(Succeed())
+			first := MustSucceed(open(ctx, db, "first", 1, keys))
+			Eventually(write(first, frameOf(keys, 10, 1))).Should(Receive(BeTrue()))
+			second := MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject:   control.Subject{Key: "second", Name: "second"},
+				Keys:             keys,
+				Start:            100*telem.SecondTS + 500*telem.MillisecondTS,
+				Authorities:      []control.Authority{2},
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+			fs.failing.Store(true)
+			// The first write of second hands the writer on at the start of second,
+			// inside the stored data, so the handoff closes the writer.
+			Expect(second.Write(frameOf(keys, 102, 2))).Error().To(SatisfyAll(
+				MatchError(ContainSubstring("inside its stored data")),
+				MatchError(errSegmentSyncFault),
+			))
+			fs.failing.Store(false)
+			Expect(second.Close()).To(SatisfyAll(
+				MatchError(ContainSubstring("inside its stored data")),
+				MatchError(errSegmentSyncFault),
+			))
+			Expect(first.Close()).To(MatchError(errSegmentSyncFault))
+			Expect(storedValues(ctx, db, channel.Key(data))).
+				To(Equal([]int64{100, 101}))
+		},
+	)
 })
+
+// errSegmentSyncFault is the error of a Sync of a segment file that a
+// segmentSyncFaultFS fails.
+var errSegmentSyncFault = errors.New("segment sync fault")
+
+// segmentSyncFaultFS fails each Sync of a segment file while failing is set.
+type segmentSyncFaultFS struct {
+	xfs.FS
+	failing *atomic.Bool
+}
+
+func (f *segmentSyncFaultFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &segmentSyncFaultFS{FS: sub, failing: f.failing}, nil
+}
+
+func (f *segmentSyncFaultFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || !strings.HasSuffix(name, ".seg") {
+		return file, err
+	}
+	return segmentSyncFaultFile{File: file, failing: f.failing}, nil
+}
+
+type segmentSyncFaultFile struct {
+	xfs.File
+	failing *atomic.Bool
+}
+
+func (f segmentSyncFaultFile) Sync() error {
+	if f.failing.Load() {
+		return errSegmentSyncFault
+	}
+	return f.File.Sync()
+}

@@ -82,6 +82,15 @@ var _ = Describe("Calculated channels", func() {
 			fmt.Sprintf("return %s * 2", input.Name),
 		)
 	}
+	recordsOf := func(ctx SpecContext, key channel.Key) []calculation.Calculation {
+		GinkgoHelper()
+		var out []calculation.Calculation
+		Expect(layer.Calculation.NewRetrieve().
+			Where(calculation.MatchOutputs(key)).
+			Entries(&out).
+			Exec(ctx, db)).To(Succeed())
+		return out
+	}
 	retrieveAs := func(
 		ctx SpecContext,
 		subject user.User,
@@ -197,6 +206,41 @@ var _ = Describe("Calculated channels", func() {
 		Entry("the expression", "expression", "return 3"),
 		Entry("the operations", "operations", []map[string]any{
 			{"type": "derivative"},
+		}),
+	)
+
+	DescribeTable("Should refuse a set of the expression from a subject that cannot "+
+		"update the channel, as it refuses a plain channel and a key that names no "+
+		"channel",
+		func(ctx SpecContext, keyOf func(ctx SpecContext) channel.Key) {
+			key := keyOf(ctx)
+			before := recordsOf(ctx, key)
+			limited := MustSucceed(rbactestutil.CreateUser(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				user.User{Name: "limited-" + uuid.New().String()},
+			))
+			Expect(dispatch(AuthedCtx(ctx, limited), apichannel.DispatchRequest{
+				Key: key,
+				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"expression"},
+					Value: "return 3",
+				})},
+			})).Error().To(
+				Denied(limited, access.ActionUpdate, channel.ResourceID(key)),
+			)
+			Expect(recordsOf(ctx, key)).To(Equal(before))
+		},
+		Entry("a calculated channel", func(ctx SpecContext) channel.Key {
+			return doubled(ctx, createChannel(ctx, telem.Float32T)).Key()
+		}),
+		Entry("a plain channel", func(ctx SpecContext) channel.Key {
+			return createChannel(ctx, telem.Float32T).Key()
+		}),
+		Entry("a key that names no channel", func(SpecContext) channel.Key {
+			return channel.Key(1 << 30)
 		}),
 	)
 

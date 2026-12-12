@@ -108,7 +108,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	)
 	createChannels = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	dispatch = bind.WritePrepared(
+		binder,
+		apiSvc.PrepareDispatch,
+		apiSvc.DispatchPrepared,
+	)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)
 	countLimited = bind.Read(binder, apiSvc.CountLimited)
 	author = MustSucceed(
