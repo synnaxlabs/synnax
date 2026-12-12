@@ -265,8 +265,7 @@ func (t *Table[K, E]) runPopulate(
 }
 
 // NewCreate returns a Create query builder bound to this Table. Writes through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewCreate() Create[K, E] {
 	c := NewCreate[K, E]()
 	c.keyPrefix = t.keyPrefix
@@ -290,8 +289,7 @@ func (t *Table[K, E]) NewRetrieve() Retrieve[K, E] {
 }
 
 // NewUpdate returns an Update query builder bound to this Table. Writes through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewUpdate() Update[K, E] {
 	u := NewUpdate[K, E]()
 	u.retrieve.keyPrefix = t.keyPrefix
@@ -300,8 +298,7 @@ func (t *Table[K, E]) NewUpdate() Update[K, E] {
 }
 
 // NewDelete returns a Delete query builder bound to this Table. Deletions through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d := NewDelete[K, E]()
 	d.retrieve.keyPrefix = t.keyPrefix

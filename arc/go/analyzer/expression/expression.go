@@ -172,11 +172,12 @@ func getEqualityOperator(ctx antlr.ParserRuleContext) string {
 
 func getAdditiveOperator(ctx antlr.ParserRuleContext) string {
 	if addCtx, ok := ctx.(parser.IAdditiveExpressionContext); ok {
-		if len(addCtx.AllPLUS()) > 0 {
-			return "+"
-		}
+		// A chain that mixes the operators reports '-', which takes fewer types.
 		if len(addCtx.AllMINUS()) > 0 {
 			return "-"
+		}
+		if len(addCtx.AllPLUS()) > 0 {
+			return "+"
 		}
 	}
 	return "additive"
@@ -452,6 +453,40 @@ func analyzeMultiplicative(
 		types.InferFromUnaryExpression,
 		numericOperand,
 	)
+	checkMixedModulo(ctx, unaries)
+}
+
+// checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or
+// '/'. The left operand of such a '%' has the unit of the chain to its left.
+func checkMixedModulo(
+	ctx context.Context[parser.IMultiplicativeExpressionContext],
+	unaries []parser.IUnaryExpressionContext,
+) {
+	others := len(ctx.AST.AllSTAR()) + len(ctx.AST.AllSLASH())
+	if len(ctx.AST.AllPERCENT()) == 0 || others == 0 {
+		return
+	}
+	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()
+	i := 0
+	for _, child := range ctx.AST.GetChildren() {
+		op, ok := child.(antlr.TerminalNode)
+		if !ok {
+			continue
+		}
+		i++
+		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
+		switch op.GetSymbol().GetTokenType() {
+		case parser.ArcLexerPERCENT:
+			if !units.ValidateBinaryOp(ctx, "%", left, right) {
+				return
+			}
+			left.Unit = basetypes.CommonUnit(left.Unit, right.Unit)
+		case parser.ArcLexerSLASH:
+			left.Unit = basetypes.QuotientUnit(left.Unit, right.Unit)
+		default:
+			left.Unit = basetypes.ProductUnit(left.Unit, right.Unit)
+		}
+	}
 }
 
 func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {

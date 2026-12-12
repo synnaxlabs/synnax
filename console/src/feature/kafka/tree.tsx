@@ -136,7 +136,6 @@ const TreeItem = Tree.createItem({
 
 export const TREE_ITEMS = { kafka_cluster: TreeItem } satisfies Tree.Items;
 
-/** Lists the records that sit in a group. */
 export const GROUP_MEMBER = Group.createMember(
   "kafka_cluster",
   (c) => c.kafka.clusters,
