@@ -52,6 +52,25 @@ describe("Nozzle.opening", () => {
     for (const { x, y } of ends) expect(-y).toBeCloseTo(wall(x - AT.x), 1);
   });
 
+  it("should keep a fillet short where the vessel wall falls away steeply", () => {
+    const wall = (s: number): number => -3 * Math.abs(s);
+    const { fillets } = Nozzle.opening(Nozzle.frame(AT, "top", wall), TUBE, 2);
+    const [start, , end, otherStart, , otherEnd] = points(fillets);
+    // Each arm of a curve is at most a fillet long.
+    for (const [a, b] of [
+      [start, end],
+      [otherStart, otherEnd],
+    ])
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThanOrEqual(2 * FILLET);
+    expect(-end.y).toBeCloseTo(wall(end.x - AT.x), 1);
+  });
+
+  it("should end each fillet where the side of the vessel wall ends", () => {
+    const frame = Nozzle.frame(AT, "top", () => 0, [6, Infinity]);
+    const { fillets } = Nozzle.opening(frame, TUBE, 2);
+    expect(fillets).toBe("M45.75,-1.75Q45.75,0 44,0M54.25,-5Q54.25,0 59.25,0");
+  });
+
   it("should scale its sizes into the units of the drawing", () => {
     const { fillets } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2);
     expect(fillets).toBe("M47.88,-2.5Q47.88,0 45.38,0M52.13,-2.5Q52.13,0 54.63,0");
