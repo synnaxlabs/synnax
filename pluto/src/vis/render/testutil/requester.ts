@@ -15,6 +15,8 @@ import { render } from "@/vis/render";
 const requesterStateZ = z.object({
   reason: render.renderReasonZ.optional(),
   priority: z.enum(["high", "low"]).optional(),
+  /** Whether the leaf asks with its own key, as an element of a view does. */
+  keyed: z.boolean().optional(),
 });
 
 /**
@@ -26,7 +28,8 @@ export class Requester extends aether.Leaf<typeof requesterStateZ> {
   override schema = requesterStateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    const { reason, priority } = this.state;
-    if (reason != null) render.request(ctx, reason, priority);
+    const { reason, priority, keyed } = this.state;
+    if (reason == null) return;
+    render.useRequestor(ctx, keyed === true ? this.key : undefined)(reason, priority);
   }
 }
