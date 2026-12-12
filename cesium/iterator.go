@@ -162,9 +162,18 @@ func (i *Iterator) SeekGE(ts telem.TimeStamp) bool {
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
 }
 
-// Valid returns true if any channel's iterator points to data.
+// Valid returns true if any channel's iterator points to data. It returns false once
+// the iterator is closed.
 func (i *Iterator) Valid() bool {
-	return i.each(func(u *unary.Iterator) bool { return u.Valid() })
+	if i.closed {
+		return false
+	}
+	for _, u := range i.internal {
+		if u.Valid() {
+			return true
+		}
+	}
+	return false
 }
 
 // Error returns the error of the last Next or Prev, or else the first error of a
@@ -173,7 +182,6 @@ func (i *Iterator) Error() error {
 	if i.closed {
 		return ErrIteratorClosed
 	}
-	i.frame = Frame{}
 	if i.err != nil {
 		return i.err
 	}
@@ -225,22 +233,11 @@ func (i *Iterator) reset() {
 	}
 }
 
-// seek runs f on the iterator of each channel as each does, clears the error of the
-// last Next or Prev, and logs the error of each channel whose seek failed.
-func (i *Iterator) seek(f func(*unary.Iterator) bool) bool {
+// seek runs f on the iterator of each channel and returns true if f returned true for
+// any of them, or false once the iterator is closed. It empties the frame, clears the
+// error of the last Next or Prev, and logs the error of each channel whose seek failed.
+func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 	i.err = nil
-	return i.each(func(u *unary.Iterator) bool {
-		if f(u) {
-			return true
-		}
-		i.report(u)
-		return false
-	})
-}
-
-// each runs f on the iterator of each channel and returns true if f returned true for
-// any of them. It returns false once the iterator is closed.
-func (i *Iterator) each(f func(*unary.Iterator) bool) (ok bool) {
 	if i.closed {
 		return false
 	}
@@ -249,6 +246,8 @@ func (i *Iterator) each(f func(*unary.Iterator) bool) (ok bool) {
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
+		} else {
+			i.report(u)
 		}
 	}
 	return ok
