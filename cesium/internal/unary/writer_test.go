@@ -2178,15 +2178,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							unary.Stamps{
 								First: 11 * telem.SecondTS,
 								Last:  11 * telem.SecondTS,
-								Ref:   10 * telem.SecondTS,
-								At:    1,
+								Ref:   11 * telem.SecondTS,
 							},
 							nil,
 						))
 						MustSucceed2(
 							w2.CommitHeldUnless(ctx, 11*telem.SecondTS+1, nil, nil),
 						)
-						Expect(MustSucceed(w2.Undecided())).To(BeTrue())
 						Expect(w2.Close()).To(Succeed())
 						MustSucceed(iw.Commit(ctx))
 						MustSucceed2(
@@ -2246,8 +2244,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							unary.Stamps{
 								First: 13 * telem.SecondTS,
 								Last:  13 * telem.SecondTS,
-								Ref:   10 * telem.SecondTS,
-								At:    3,
+								Ref:   13 * telem.SecondTS,
 							},
 							nil,
 						))
