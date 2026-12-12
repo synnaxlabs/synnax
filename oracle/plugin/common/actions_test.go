@@ -10,6 +10,8 @@
 package common_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -31,11 +33,12 @@ var _ = Describe("GenerateActions", func() {
 		outputPath string,
 		_ *plugin.Request,
 	) ([]byte, error) {
-		names := typ.QualifiedName + "@" + outputPath + ":"
+		var b strings.Builder
+		b.WriteString(typ.QualifiedName + "@" + outputPath + ":")
 		for _, a := range actions {
-			names += a.Name
+			b.WriteString(a.Name)
 		}
-		return []byte(names), nil
+		return []byte(b.String()), nil
 	}
 
 	It("Should emit one file per type with actions at its output path", func() {
