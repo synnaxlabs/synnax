@@ -74,11 +74,9 @@ public:
     );
 
     /// @brief returns the writer configuration for the task.
-    /// @returns the writer configuration for the task.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override;
 
     /// @brief returns the channels used in this task.
-    /// @returns the channels used in this task.
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
 
     /// @brief reads data from the task.

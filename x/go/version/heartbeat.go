@@ -14,11 +14,11 @@ package version
 // Heartbeat tracks information about the age of a process such as a node or thread.
 // Heartbeat is useful for situations where two states must be compared and merged.
 type Heartbeat struct {
-	// Generation is incremented every time the process is restarted. This
-	// value is typically persisted to disk in some fashion.
+	// Generation is incremented every time the process is restarted. This value is
+	// typically persisted to disk in some fashion.
 	Generation uint32
-	// Version is every time the process alters its state. This value is ephemeral
-	// and is reset to 0 when the process restarts.
+	// Version is incremented every time the process alters its state. This value is
+	// ephemeral and is reset to 0 when the process restarts.
 	Version uint32
 }
 

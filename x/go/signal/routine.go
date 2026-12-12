@@ -48,10 +48,8 @@ FailureReason: %s,
 }
 
 type (
-	RoutineState uint8
-	panicPolicy  uint8
-	// contextPolicy is a private enum to keep enabling us to use the CancelOnFail()
-	// option pattern.
+	RoutineState  uint8
+	panicPolicy   uint8
 	contextPolicy uint8
 )
 

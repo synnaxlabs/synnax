@@ -7,10 +7,53 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <string>
+
 #include "driver/ni/errors/errors.h"
 #include "driver/ni/syscfg/sugared.h"
 
 namespace driver::ni::syscfg {
+namespace {
+void append_utf8(std::string &out, const char32_t cp) {
+    if (cp < 0x80) {
+        out += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+        out += static_cast<char>(0xC0 | (cp >> 6));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    } else if (cp < 0x10000) {
+        out += static_cast<char>(0xE0 | (cp >> 12));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (cp >> 18));
+        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    }
+}
+
+/// @brief converts a wide string to UTF-8. wchar_t is UTF-16 on Windows and UTF-32
+/// on Linux. An unpaired surrogate or a value past U+10FFFF becomes U+FFFD.
+std::string to_utf8(const std::wstring &wide) {
+    std::string out;
+    out.reserve(wide.size());
+    for (std::size_t i = 0; i < wide.size(); i++) {
+        auto cp = static_cast<char32_t>(wide[i]);
+        if constexpr (sizeof(wchar_t) == 2) cp &= 0xFFFF;
+        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < wide.size()) {
+            const auto low = static_cast<char32_t>(wide[i + 1]) & 0xFFFF;
+            if (low >= 0xDC00 && low <= 0xDFFF) {
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                i++;
+            }
+        }
+        if ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) cp = 0xFFFD;
+        append_utf8(out, cp);
+    }
+    return out;
+}
+}
+
 x::errors::Error SugaredAPI::process_error(const NISysCfgStatus status) const {
     wchar_t *error_buf = nullptr;
     if (status == NISysCfg_OK) return x::errors::NIL;
@@ -19,11 +62,12 @@ x::errors::Error SugaredAPI::process_error(const NISysCfgStatus status) const {
                                  ->GetStatusDescriptionW(nullptr, status, &error_buf);
     if (desc_status != NISysCfg_OK || error_buf == nullptr)
         return x::errors::Error(
+            errors::CRITICAL_HARDWARE_ERROR,
             "failed to retrieve error message for status code " + std::to_string(status)
         );
     const auto str = std::wstring(error_buf);
     this->syscfg->FreeDetailedStringW(error_buf);
-    return x::errors::Error(std::string(str.begin(), str.end()));
+    return x::errors::Error(errors::CRITICAL_HARDWARE_ERROR, to_utf8(str));
 }
 
 x::errors::Error SugaredAPI::InitializeSession(

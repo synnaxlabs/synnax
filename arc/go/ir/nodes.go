@@ -11,8 +11,7 @@ package ir
 
 import "github.com/samber/lo"
 
-// Find searches for a node by key. Returns the node and true if found,
-// or zero value and false otherwise.
+// Find returns the node with key, and false when there is none.
 func (n Nodes) Find(key string) (Node, bool) {
 	return lo.Find(n, func(n Node) bool { return n.Key == key })
 }

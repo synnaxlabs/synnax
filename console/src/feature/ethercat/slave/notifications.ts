@@ -8,8 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { ethercat, NotFoundError } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 import { errors } from "@synnaxlabs/x";
@@ -43,28 +41,11 @@ export const useListenForChanges = (): void => {
   );
 };
 
-const Notification: Notifications.Notification = ({ status, silence }) => {
-  const configure = Device.useConfigureModal();
-  const { unconfiguredEtherCATSlave: deviceKey } = detailsZ.parse(status.details);
-  return (
-    <Status.Notification
-      status={status}
-      silence={silence}
-      icon={HARDWARE.icon}
-      actions={
-        <Button.Button
-          variant="outlined"
-          size="tiny"
-          onClick={() => configure({ deviceKey, hardware: HARDWARE })}
-        >
-          <Icon.Hardware />
-          Configure
-        </Button.Button>
-      }
-    />
-  );
-};
-Notification.match = (status) => detailsZ.safeParse(status.details).success;
+const Notification = Device.createConfigureNotification(
+  detailsZ,
+  (details) => details.unconfiguredEtherCATSlave,
+  HARDWARE,
+);
 
 export const NOTIFICATIONS: Notifications.Notification[] = [Notification];
 
