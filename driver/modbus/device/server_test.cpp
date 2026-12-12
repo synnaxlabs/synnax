@@ -84,12 +84,18 @@ TEST(FromServer, UnknownParity) {
 TEST(FromServer, RequestPolicy) {
     srv::RequestPolicy policy;
     policy.max_read_registers = 60;
+    policy.max_write_registers = 30;
+    policy.max_read_bits = 100;
+    policy.max_write_bits = 50;
     policy.max_gap = 4;
     policy.write_function = srv::WRITE_FUNCTION_SINGLE;
     policy.mask_write_supported = true;
     policy.delay = x::telem::MILLISECOND * 20;
     const auto cfg = from_server(policy);
     ASSERT_EQ(cfg.max_registers, 60U);
+    ASSERT_EQ(cfg.max_write_registers, 30U);
+    ASSERT_EQ(cfg.max_read_bits, 100U);
+    ASSERT_EQ(cfg.max_write_bits, 50U);
     ASSERT_EQ(cfg.max_gap, 4U);
     ASSERT_EQ(cfg.write_codes, WriteCodes::Single);
     ASSERT_TRUE(cfg.mask_write_supported);

@@ -627,6 +627,40 @@ TEST_F(ModbusWriteTest, testOverlappingRegistersRejected) {
     EXPECT_EQ(errors[0]["message"], "overlaps the holding register at address 0");
 }
 
+/// @brief it should reject a holding register value wider than one write of the
+/// device.
+TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
+    this->setup_task_config();
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            task.rack,
+            device::ConnectionConfig{"127.0.0.1", 1502},
+            {.max_write_registers = 1}
+        )
+    );
+    x::json::json task_cfg{
+        {"device", server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "holding_register"},
+               {"address", 0},
+               {"channel", reg_ch.key},
+               {"data_type", "float32"}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    WriteTaskConfig write_cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errors = p.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.0.data_type");
+    EXPECT_EQ(
+        errors[0]["message"],
+        "needs 2 registers, but the device writes at most 1 per request"
+    );
+}
+
 /// @brief it should reject a holding register data type the Driver cannot encode.
 TEST_F(ModbusWriteTest, testUnsupportedDataTypeRejected) {
     this->setup_task_config();
