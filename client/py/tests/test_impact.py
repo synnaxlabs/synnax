@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
+from synnax import calculation
 from synnax.task.types_gen import resource_id as task_resource_id
 from tests.conftest import HOST, PORT
 from x import net
@@ -214,11 +215,12 @@ class TestImpact:
                 expression=f"return {source.name} * 2",
             )
         )
+        record = client.calculations.retrieve(output=calc.key, one=True)
         name = f"test_{random_name()}"
         change = sy.impact.rename_channel(source.key, name)
         planned = client.impact.plan(change)
         assert [(e.record, e.effect, e.choices, e.notes) for e in planned.entries] == [
-            (calc.resource_id, "update_text", [], [])
+            (calculation.resource_id(record.key), "update_text", [], [])
         ]
         client.impact.apply(change, token=planned.token)
 
