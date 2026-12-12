@@ -155,6 +155,13 @@ describe("Drawing", () => {
       expect(passes.indexOf(socket!.parentElement!)).toBe(2);
     });
 
+    it("should draw a look at the half width it is given", () => {
+      const svg = draw([fitted([{ look: "block", at: 0, half: 8 }, undefined])]);
+      const group = svg.querySelector("g[transform]");
+      expect(group?.getAttribute("transform")).toBe("matrix(1 0 0 1 10 50)");
+      expect(group?.querySelector("path")?.getAttribute("d")).toMatch(/^M-6 -8H6/);
+    });
+
     it("should draw nothing where a part joins pipes plainly", () => {
       const svg = draw([
         fitted([
