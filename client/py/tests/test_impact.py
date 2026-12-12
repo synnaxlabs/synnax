@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
+from synnax import calculation
 from synnax.task.types_gen import resource_id as task_resource_id
 from tests.conftest import HOST, PORT
 from x import net
@@ -199,6 +200,36 @@ class TestImpact:
         applied = client.impact.apply(change, token=planned.token)
         assert applied == planned
         assert client.channels.retrieve(ch.key).name == name
+
+    def test_rename_channel_edits_a_calculation(self, client: sy.Synnax) -> None:
+        """Should edit the expression of a calculation that names the renamed channel"""
+        source = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+        )
+        calc = client.channels.create(
+            sy.Channel(
+                name=f"test_{random_name()}",
+                data_type=sy.DataType.FLOAT32,
+                expression=f"return {source.name} * 2",
+            )
+        )
+        record = client.calculations.retrieve(output=calc.key, one=True)
+        name = f"test_{random_name()}"
+        change = sy.impact.rename_channel(source.key, name)
+        planned = client.impact.plan(change)
+        assert [(e.record, e.effect, e.choices, e.notes) for e in planned.entries] == [
+            (calculation.resource_id(record.key), "update_text", [], [])
+        ]
+        client.impact.apply(change, token=planned.token)
+
+        def edited() -> None:
+            assert client.channels.retrieve(calc.key).expression == (
+                f"return {name} * 2"
+            )
+
+        assert_eventually(edited)
 
     def test_rename_channel_stale_name(self, client: sy.Synnax) -> None:
         """Should refuse the token of a channel rename to another name"""

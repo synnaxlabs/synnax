@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -1846,7 +1847,7 @@ func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 }
 
 // arcText returns the tree.TextHolder of text-mode Arcs, as the text functions of svc
-// read and analyze them.
+// read and edit them.
 func arcText(svc *arc.Service) tree.TextHolder {
 	keyOf := func(id resource.ID) (arc.Key, error) {
 		keys, err := arc.KeysFromResourceIDs([]resource.ID{id})
@@ -1891,11 +1892,23 @@ func arcText(svc *arc.Service) tree.TextHolder {
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
 		},
+		Edit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			id resource.ID,
+			edits []text.Edit,
+		) error {
+			key, err := keyOf(id)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).EditText(ctx, key, edits)
+		},
 	}
 }
 
 // calculationText returns the tree.TextHolder of calculations, as the text functions of
-// svc read and analyze them.
+// svc read, analyze, and edit them.
 func calculationText(svc *calculation.Service) tree.TextHolder {
 	return tree.TextHolder{
 		Written: func(
@@ -1936,6 +1949,18 @@ func calculationText(svc *calculation.Service) tree.TextHolder {
 				return nil, false, err
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
+		},
+		Edit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			id resource.ID,
+			edits []text.Edit,
+		) error {
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).EditText(ctx, key, edits)
 		},
 	}
 }

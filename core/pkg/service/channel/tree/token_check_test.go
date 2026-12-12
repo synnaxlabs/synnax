@@ -198,12 +198,12 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		e.plan = func(ctx SpecContext) impact.Plan {
 			GinkgoHelper()
 			return MustSucceed(
-				svc.PlanMove(ctx, db, keys, &to.Key, impact.PlanOptions{}),
+				svc.PlanMove(ctx, db, keys, &to.Key, nil, impact.PlanOptions{}),
 			)
 		}
 		e.apply = func(ctx SpecContext, token string) error {
 			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyMove(ctx, tx, keys, &to.Key, impact.ApplyOptions{
+				return svc.ApplyMove(ctx, tx, keys, &to.Key, nil, impact.ApplyOptions{
 					Token: token,
 				})
 			})
@@ -221,12 +221,13 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 				db,
 				keys[0],
 				name,
+				nil,
 				impact.PlanOptions{},
 			))
 		}
 		e.apply = func(ctx SpecContext, token string) error {
 			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyRename(ctx, tx, keys[0], name, impact.ApplyOptions{
+				return svc.ApplyRename(ctx, tx, keys[0], name, nil, impact.ApplyOptions{
 					Token: token,
 				})
 			})
@@ -244,14 +245,20 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 				db,
 				keys[0],
 				name,
+				nil,
 				impact.PlanOptions{},
 			))
 		}
 		e.apply = func(ctx SpecContext, token string) error {
 			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyRenameGroup(ctx, tx, keys[0], name, impact.ApplyOptions{
-					Token: token,
-				})
+				return svc.ApplyRenameGroup(
+					ctx,
+					tx,
+					keys[0],
+					name,
+					nil,
+					impact.ApplyOptions{Token: token},
+				)
 			})
 		}
 		return e
@@ -267,14 +274,20 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 				db,
 				keys,
 				&to.Key,
+				nil,
 				impact.PlanOptions{},
 			))
 		}
 		e.apply = func(ctx SpecContext, token string) error {
 			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyMoveGroups(ctx, tx, keys, &to.Key, impact.ApplyOptions{
-					Token: token,
-				})
+				return svc.ApplyMoveGroups(
+					ctx,
+					tx,
+					keys,
+					&to.Key,
+					nil,
+					impact.ApplyOptions{Token: token},
+				)
 			})
 		}
 		return e
@@ -284,11 +297,11 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		keys, e := folderEdit(ctx, under, n)
 		e.plan = func(ctx SpecContext) impact.Plan {
 			GinkgoHelper()
-			return MustSucceed(svc.PlanUngroup(ctx, db, keys))
+			return MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))
 		}
 		e.apply = func(ctx SpecContext, token string) error {
 			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyUngroup(ctx, tx, keys, token)
+				return svc.ApplyUngroup(ctx, tx, keys, nil, token)
 			})
 		}
 		return e

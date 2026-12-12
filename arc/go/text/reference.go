@@ -116,6 +116,53 @@ func readsSymbol(tokens []antlr.Token, i int) bool {
 	return true
 }
 
+// EditPaths returns an edit for each reference of src that to gives new text, in the
+// order of the text, and the references whose new text Arc would not read as a channel
+// there. scopeAt returns the scope at a line and a column, and parsed reports whether
+// src parses. For text that does not parse, scopeAt returns a root that holds only the
+// channel resolver, and only the segments of each new text are checked. to takes a
+// reference and the channel that it binds, or nil when no symbol takes it, and returns
+// the new text of the reference, or false for none. EditPaths returns the error of a
+// lookup that fails.
+func EditPaths(
+	ctx context.Context,
+	src string,
+	cfg parser.Config,
+	scopeAt func(line, column int) *symbol.Symbol,
+	parsed bool,
+	to func(Reference, *symbol.Symbol) (string, bool),
+) ([]Edit, []Reference, error) {
+	var (
+		edits   []Edit
+		refused []Reference
+	)
+	for _, ref := range References(src, cfg) {
+		scope := scopeAt(ref.Line, ref.Column)
+		channel, bound, err := Bind(ctx, scope, ref.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !bound {
+			continue
+		}
+		next, ok := to(ref, channel)
+		if !ok {
+			continue
+		}
+		taken := scope.Captures
+		if !parsed {
+			taken = func(string) bool { return false }
+		}
+		text, ok := parser.ChannelText(next, cfg, taken)
+		if !ok {
+			refused = append(refused, ref)
+			continue
+		}
+		edits = append(edits, Edit{Start: ref.Start, End: ref.End, Text: text})
+	}
+	return edits, refused, nil
+}
+
 // Bind returns the channel that Arc reads n as at scope, and true. It returns nil and
 // true when no symbol takes n, and false when a symbol that is not a channel takes n or
 // Arc reports another error at n. It returns the error of a lookup that fails.

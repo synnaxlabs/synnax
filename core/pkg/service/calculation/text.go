@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -120,6 +121,19 @@ func (s *Service) AnalyzeText(
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}
 	return result.ScopeAt, true, nil
+}
+
+// EditText applies edits, whose offsets count the runes of the expression of the
+// calculation with key, and compiles the result as a heal of a channel path does. The
+// edits must not overlap. It returns an error wrapping query.ErrNotFound when no
+// calculation has key.
+func (w Writer) EditText(ctx context.Context, key Key, edits []text.Edit) error {
+	c, err := w.svc.read(ctx, w.tx, key)
+	if err != nil {
+		return err
+	}
+	c.Expression = text.Rewrite(c.Expression, edits)
+	return w.rewrite(ctx, c)
 }
 
 // read returns the calculation with key as snap holds it.

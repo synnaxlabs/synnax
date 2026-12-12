@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	dnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -330,6 +331,39 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(MustBeOk(tombstoneOf(ctx, earlier.Key())).Group).To(Equal(&to.Key))
 			_, ok := tombstoneOf(ctx, later.Key())
 			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("Moving", func() {
+		It("Should add the free index that a moved channel takes along", func(
+			ctx SpecContext,
+		) {
+			f, g := createFolder(ctx), createFolder(ctx)
+			free := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Leaseholder: dnode.KeyFree,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.Create(ctx, &free, channel.FreeIndex()); err != nil {
+					return err
+				}
+				return w.SetGroup(ctx, &f.Key, free.Key())
+			})).To(Succeed())
+			Expect(svc.Moving(ctx, db, map[channel.Key]*group.Key{free.Key(): &g.Key})).
+				To(Equal(map[channel.Key]*group.Key{
+					free.Key():   &g.Key,
+					free.Index(): &g.Key,
+				}))
+		})
+
+		It("Should move a channel with no free index alone", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			ch := create(ctx, channel.Channel{})
+			Expect(svc.Moving(ctx, db, map[channel.Key]*group.Key{ch.Key(): &g.Key})).
+				To(Equal(map[channel.Key]*group.Key{ch.Key(): &g.Key}))
 		})
 	})
 
