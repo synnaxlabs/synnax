@@ -1051,29 +1051,67 @@ func (i *Iterator) readSegment(
 }
 
 // readTime reads the stamps of seg from the clock of the current range by their offset
-// in its domain, reduced as readSegment reduces the samples of seg. A reduced read
+// in its domain, reduced as readSegment reduces the samples of seg. It reads the clock
+// as the move that loaded the current domain found it, as distance does. A reduced read
 // takes each group that seg holds in part whole, as far as the domains of the clock and
 // the window of tr hold it, so every channel of the clock reads the same stamps for a
 // group. A commit can extend the domain after seg loads. It fails with an error of the
-// clock when the domain of seg is gone from the clock or a delete cut it.
+// clock when the domain of seg is not in the clock.
 func (i *Iterator) readTime(
 	ctx context.Context,
 	seg index.Segment,
 	tr telem.TimeRange,
-) (res segmentRead, err error) {
+) (segmentRead, error) {
+	if i.internal.torn {
+		return segmentRead{}, i.deleted()
+	}
 	idx := i.index()
+	key := stampsKey{
+		clock:     idx.Channel.Key,
+		deletes:   i.internal.snap,
+		seg:       seg,
+		groupSize: i.groupSize,
+	}
+	if res, ok := i.Stamps.get(key); ok {
+		res.series.TimeRange = tr.BoundBy(seg.TimeRange)
+		return res, nil
+	}
+	var (
+		res segmentRead
+		err error
+	)
+	stale := idx.Deletes() != i.internal.snap
+	if !stale {
+		res, err = i.readStamps(ctx, idx, seg, tr)
+		stale = idx.Deletes() != i.internal.snap
+	}
+	if stale {
+		v, vErr := idx.Version(i.internal.snap)
+		if vErr != nil {
+			return segmentRead{}, channel.Wrap(idx.Channel.Key, vErr)
+		}
+		res, err = i.readStamps(ctx, v, seg, tr)
+	}
+	if err != nil {
+		return segmentRead{}, channel.Wrap(idx.Channel.Key, err)
+	}
+	i.Stamps.put(key, res)
+	return res, nil
+}
+
+// readStamps reads the stamps of seg from idx for readTime.
+func (i *Iterator) readStamps(
+	ctx context.Context,
+	idx *index.Domain,
+	seg index.Segment,
+	tr telem.TimeRange,
+) (res segmentRead, err error) {
 	series := telem.Series{
 		DataType:  telem.TimestampT,
 		TimeRange: tr.BoundBy(seg.TimeRange),
 		Alignment: seg.Alignment,
 		Clock:     idx.Channel.Key,
 	}
-	key := stampsKey{clock: idx.Channel.Key, seg: seg, groupSize: i.groupSize}
-	if res, ok := i.Stamps.get(key); ok {
-		res.series.TimeRange = series.TimeRange
-		return res, nil
-	}
-	defer func() { err = channel.Wrap(idx.Channel.Key, err) }()
 	cursor := idx.DB.OpenCursor(domain.IterRange(seg.TimeRange))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
 	noStamps := func() error {
@@ -1109,12 +1147,7 @@ func (i *Iterator) readTime(
 		return segmentRead{}, err
 	}
 	first, last := start == 0, end == size
-	res, err = i.joinEdges(ctx, idx, res, cursor.TimeRange(), first, last, window)
-	if err != nil {
-		return segmentRead{}, err
-	}
-	i.Stamps.put(key, res)
-	return res, nil
+	return i.joinEdges(ctx, idx, res, cursor.TimeRange(), first, last, window)
 }
 
 // joinEdges completes the first group of res from the domains of the clock before

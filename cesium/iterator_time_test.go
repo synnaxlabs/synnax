@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -264,10 +263,8 @@ var _ = Describe("Timed read", func() {
 		})
 	}
 
-	It("Should fail a timed read whose stamps a delete removes during the read with "+
-		"an error of the channel that holds an error of its clock", func(
-		ctx SpecContext,
-	) {
+	It("Should give the stamps of the samples that a timed read loaded before a "+
+		"delete removed them during the read", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, fs)
 		createTimed(ctx, db, 10, 10)
@@ -287,19 +284,19 @@ var _ = Describe("Timed read", func() {
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		close(fs.g.release)
-		Eventually(next).Should(Receive(BeFalse()))
-		msg := fmt.Sprintf(
-			"channel <%d>: channel <%d>: has no stamps for the samples in %s",
-			timedData,
-			timedIdx,
-			(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
+		Eventually(next).Should(Receive(BeTrue()))
+		fr := iter.Value()
+		Expect(iter.Error()).To(Succeed())
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[0]).
+			To(MatchSeriesDataV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedIdx).Series[0]).To(
+			MatchSeriesData(
+				telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
+			),
 		)
-		Expect(iter.Error()).To(MatchError(msg))
-		dataErr := MustBeOk(errors.AsType[cesium.ChannelError](iter.Error()))
-		Expect(dataErr.Key).To(Equal(timedData))
-		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
-		Expect(clockErr.Key).To(Equal(timedIdx))
-		Expect(iter.Close()).To(MatchError(msg))
+		Expect(iter.Close()).To(Succeed())
 	})
 
 	It("Should give the stamps of a timed read whose clock domain a commit extends "+
@@ -344,21 +341,23 @@ var _ = Describe("Timed read", func() {
 		fr := iter.Value()
 		Expect(iter.Error()).To(Succeed())
 		Expect(ok).To(BeTrue())
-		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series).To(HaveLen(2))
 		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11))
-		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[1]).To(MatchSeriesDataV[int64](12, 13))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(2))
 		Expect(fr.Get(timedIdx).Series[0]).
-			To(MatchSeriesDataV(10*telem.SecondTS, 11*telem.SecondTS))
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
+		Expect(fr.Get(timedIdx).Series[1]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(12, 13)))
 		Expect(iter.Close()).To(Succeed())
 	})
 
-	It("Should fail a timed read whose clock domain a delete cuts at the start "+
-		"during the read", func(ctx SpecContext) {
+	It("Should give the stamps of a chunk that a timed read loaded before a delete "+
+		"cut the start of its clock domain during the read", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, fs)
 		createTimed(ctx, db, 10, 10)
-		// The cut leaves enough stamps for a chunk of 4 samples, so the size check
-		// alone does not fail the read.
+		// The delete removes the stamp of the first sample of the chunk from the clock.
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:        telem.TimeRangeMax,
 			Channels:      []cesium.ChannelKey{timedData},
@@ -376,14 +375,15 @@ var _ = Describe("Timed read", func() {
 			(10 * telem.SecondTS).Range(11*telem.SecondTS),
 		)).To(Succeed())
 		close(fs.g.release)
-		Eventually(next).Should(Receive(BeFalse()))
-		msg := fmt.Sprintf(
-			"channel <%d>: channel <%d>: has no stamps for the samples in ",
-			timedData,
-			timedIdx,
-		)
-		Expect(iter.Error()).To(MatchError(ContainSubstring(msg)))
-		Expect(iter.Close()).To(MatchError(ContainSubstring(msg)))
+		Eventually(next).Should(Receive(BeTrue()))
+		fr := iter.Value()
+		Expect(iter.Error()).To(Succeed())
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](0, 1, 2, 3))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedIdx).Series[0]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
+		Expect(iter.Close()).To(Succeed())
 	})
 })
 
