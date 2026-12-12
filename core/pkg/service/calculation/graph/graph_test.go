@@ -1526,6 +1526,10 @@ var _ = Describe("Graph", func() {
 				createDep(ctx, prefix+"_v")
 				createStored(ctx, prefix+"_a")
 				createStored(ctx, prefix+"_b")
+				MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_s",
+					Expression: "return " + prefix + "_v * 2",
+				}))
 				out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       prefix + "_out",
 					Expression: first,
@@ -1555,12 +1559,21 @@ var _ = Describe("Graph", func() {
 					"channel, so the calculation has no primary input.",
 			),
 			Entry(
-				"when it has no index beside an input with one",
+				"when it is virtual beside an input that stores its samples",
 				"pc_clock",
 				"return pc_clock_v",
 				"return pc_clock_v + pc_clock_a",
-				"Channel pc_clock_v has no index while another input has one, so "+
-					"pc_clock_a is the primary input now.",
+				"Channel pc_clock_v has no stored timestamps while another input has "+
+					"them, so pc_clock_a is the primary input now.",
+			),
+			Entry(
+				"when it is a calculation that reads no stored channel beside an input "+
+					"that stores its samples",
+				"pc_calc",
+				"return pc_calc_s",
+				"return pc_calc_s + pc_calc_a",
+				"Channel pc_calc_s has no stored timestamps while another input has "+
+					"them, so pc_calc_a is the primary input now.",
 			),
 		)
 

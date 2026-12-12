@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -1063,8 +1064,8 @@ var _ = Describe("Writer", func() {
 			Expect(primaryOf(ctx, "return inner + empty")).To(Equal(new(s.Key())))
 		})
 
-		It("Should pick the first input with a stored index when every input is "+
-			"virtual", func(ctx SpecContext) {
+		It("Should pick the first calculation that reads a stored channel when every "+
+			"input is virtual", func(ctx SpecContext) {
 			createVirtual(ctx, "live")
 			stored(ctx, "empty")
 			inner := calculated(ctx, "inner", "return empty * 2")
@@ -1073,8 +1074,7 @@ var _ = Describe("Writer", func() {
 
 		Describe("Calculated inputs", func() {
 			// chains creates calculations whose reads reach a stored channel or not,
-			// and
-			// returns each channel by name.
+			// and returns each channel by name.
 			chains := func(ctx SpecContext) map[string]channel.Channel {
 				GinkgoHelper()
 				createVirtual(ctx, "a")
@@ -1133,9 +1133,24 @@ var _ = Describe("Writer", func() {
 					"return live + sum_reset", "live"),
 			)
 
+			It("Should give no clock to each calculation whose reads reach no stored "+
+				"channel", func(ctx SpecContext) {
+				chs := chains(ctx)
+				keys := channel.Keys{
+					chs["live"].Key(),
+					chs["sum_virtual"].Key(),
+					chs["calc_stored"].Key(),
+					chs["calc_nested"].Key(),
+					chs["sum_reset"].Key(),
+				}
+				Expect(MustSucceed(svc.Unclocked(ctx, node.DB, keys))).To(Equal(
+					set.New(chs["sum_virtual"].Key(), chs["sum_reset"].Key()),
+				))
+			})
+
 			It(
 				"Should refuse a named calculated primary that reaches no stored channel "+
-					"beside an input with a stored index",
+					"beside an input with stored timestamps",
 				func(ctx SpecContext) {
 					chs := chains(ctx)
 					out := createVirtual(ctx, "out")
@@ -1147,8 +1162,8 @@ var _ = Describe("Writer", func() {
 					Expect(create(ctx, &c)).To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(
-							"channel sum_virtual has no stored index, so it cannot time the "+
-								"calculation while channel calc_stored has one",
+							"channel sum_virtual has no stored timestamps, so it cannot time "+
+								"the calculation while channel calc_stored has them",
 						)),
 					))
 					Expect(retrieve(ctx, out.Key())).To(BeEmpty())
@@ -1229,8 +1244,8 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
 		})
 
-		It("Should refuse a named primary with no stored index beside an input with "+
-			"one",
+		It("Should refuse a named primary with no stored timestamps beside an input "+
+			"with them",
 			func(ctx SpecContext) {
 				live := createVirtual(ctx, "live")
 				stored(ctx, "empty")
@@ -1244,8 +1259,8 @@ var _ = Describe("Writer", func() {
 				Expect(err).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"channel live has no stored index, so it cannot time the "+
-							"calculation while channel empty has one",
+						"channel live has no stored timestamps, so it cannot time the "+
+							"calculation while channel empty has them",
 					)),
 				))
 				Expect(MustBeOk(errors.AsType[validate.PathError](err)).Path).
@@ -1278,8 +1293,8 @@ var _ = Describe("Writer", func() {
 			}}))
 		})
 
-		It("Should pick again when a kept primary has no stored index beside an input "+
-			"with one", func(ctx SpecContext) {
+		It("Should pick again when a kept primary has no stored timestamps beside an "+
+			"input with them", func(ctx SpecContext) {
 			live := createVirtual(ctx, "live")
 			out := createVirtual(ctx, "out")
 			c := calculation.Calculation{Output: out.Key(), Expression: "return live"}
@@ -1381,10 +1396,10 @@ var _ = Describe("Writer", func() {
 			Entry("when the new expression no longer reads it",
 				"return fast + slow", "slow", "return fast * 2",
 				"not a channel that the expression reads"),
-			Entry("when it has no stored index beside an input with one",
+			Entry("when it has no stored timestamps beside an input with them",
 				"return live", "live", "return live + fast",
-				"channel live has no stored index, so it cannot time the calculation "+
-					"while channel fast has one"),
+				"channel live has no stored timestamps, so it cannot time the "+
+					"calculation while channel fast has them"),
 		)
 
 		It("Should mark no re-pick for the first primary of a calculation", func(

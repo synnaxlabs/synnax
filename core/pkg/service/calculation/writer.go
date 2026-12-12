@@ -240,7 +240,7 @@ func outputError(format string, ch channel.Channel) error {
 // primary that it picks when that is not the primary that acts leave, or a remove when
 // it picks none. A primary that an action sets is named, and the save fails on it as
 // compile does, even when it is the stored primary. Otherwise it picks when acts leave
-// no primary, one that the new expression no longer reads, or one with no index beside
+// no primary, one that the new expression no longer reads, or one with no clock beside
 // a read with one, and it attaches a Repick when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
