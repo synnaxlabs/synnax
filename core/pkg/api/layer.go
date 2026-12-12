@@ -1144,7 +1144,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.CalculationCreate.BindHandler(
 		bind.WriteRetrievable(l.binder, l.Calculation.Create),
 	)
-	t.CalculationRetrieve.BindHandler(bind.Read(l.binder, l.Calculation.Retrieve))
+	bind.Retrieve(l.binder, t.CalculationRetrieve, l.Calculation.Retrieve)
 	t.CalculationDelete.BindHandler(bind.Write(l.binder, l.Calculation.Delete))
 	t.CalculationDispatch.BindHandler(
 		bind.WriteRetrievable(l.binder, l.Calculation.Dispatch),
