@@ -2182,17 +2182,32 @@ var _ = Describe("Iterator index lookups", func() {
 			int64(7*telem.SecondTS),
 			int64(7*telem.SecondTS+telem.SecondTS/2),
 		))
+		Expect(i.SeekGE(7 * telem.SecondTS)).To(BeTrue())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{idxKey, dataKey},
+			telem.TimeRangeMax,
+		)).To(Succeed())
+		write(telem.Second / 4)
+		Expect(i.Next(telem.Second)).To(BeTrue())
+		Expect(SeriesAt(i.Value(), 0)).To(MatchSeriesDataV[int64](
+			int64(7*telem.SecondTS),
+			int64(7*telem.SecondTS+telem.SecondTS/4),
+			int64(7*telem.SecondTS+telem.SecondTS/2),
+			int64(7*telem.SecondTS+3*telem.SecondTS/4),
+		))
 	})
 })
 
 var _ = Describe("Iterator read failures", func() {
 	var (
 		db             *cesium.DB
+		mem            *fs.MemFS
 		logs           *observer.ObservedLogs
 		idx, good, bad cesium.ChannelKey
 	)
 	BeforeEach(func(ctx SpecContext) {
-		mem := fs.NewMem()
+		mem = fs.NewMem()
 		ins, observed := ObservedInstrumentation(zapcore.ErrorLevel)
 		logs = observed
 		db = mustOpenDBOnFS(ctx, mem, cesium.WithInstrumentation(ins))
@@ -2252,6 +2267,22 @@ var _ = Describe("Iterator read failures", func() {
 		Entry("of an automatic span", cesium.AutoSpan),
 		Entry("of a fixed span", 10*telem.Second),
 	)
+	It("Should log the failed index lookup of a seek once for each channel", func() {
+		Expect(mem.Remove(channelKeyToPath(idx) + "/1.domain")).To(Succeed())
+		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{good, bad},
+			Bounds:   telem.TimeRangeMax,
+		}))
+		gone := "open " + channelKeyToPath(idx) + "/1.domain: file does not exist"
+		failures := func() []observer.LoggedEntry {
+			return logs.FilterMessage("read of a channel failed").All()
+		}
+		Expect(i.SeekGE(11 * telem.SecondTS)).To(BeFalse())
+		Expect(failures()).To(HaveLen(2))
+		Expect(i.Next(cesium.AutoSpan)).To(BeFalse())
+		Expect(failures()).To(HaveLen(2))
+		Expect(i.Close()).To(MatchError(ContainSubstring(gone)))
+	})
 })
 
 // readCountFS counts the reads of the files that it opens.

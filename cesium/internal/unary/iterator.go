@@ -113,9 +113,7 @@ type Iterator struct {
 	view   telem.TimeRange
 	bounds telem.TimeRange
 	// seek is the time of the last seek, which cuts a group in every channel.
-	seek telem.TimeStamp
-	// sought holds the positions that the last seek looked up, so the read after the
-	// seek does not look them up again.
+	seek   telem.TimeStamp
 	sought sought
 	closed bool
 	// stride keeps the samples whose alignment is a multiple of stride. Values below 2
@@ -136,12 +134,14 @@ type Iterator struct {
 	timeSeriesArr [1]telem.Series
 }
 
-// sought holds the positions that a seek looked up in a domain: start is the first
-// sample of the domain at or after at.Start, and end the first at or after at.End. A
-// zero domain holds no positions.
+// sought holds the positions that the last seek looked up in a domain, so the read
+// after it does not look them up again: start is the first sample of the domain at or
+// after at.Start, and end the first at or after at.End. They hold while the cuts of the
+// resolver equal cuts. A zero domain holds no positions.
 type sought struct {
 	domain, at telem.TimeRange
 	start, end int64
+	cuts       uint64
 }
 
 // track holds the series that a read gives under their keys, with summaries of the cut
@@ -375,6 +375,7 @@ func (i *Iterator) holdsSample(ctx context.Context, tr telem.TimeRange) (bool, e
 		n, err := i.resolver.domainSampleCount(ctx, &i.internal)
 		return n > 0, err
 	}
+	cuts := i.resolver.cuts.Load()
 	start, end, err := i.samples(ctx, tr)
 	if err != nil || start >= end {
 		return false, err
@@ -384,6 +385,7 @@ func (i *Iterator) holdsSample(ctx context.Context, tr telem.TimeRange) (bool, e
 		at:     tr.BoundBy(domainTR),
 		start:  start,
 		end:    end,
+		cuts:   cuts,
 	}
 	return true, nil
 }
@@ -1835,9 +1837,9 @@ func (i *Iterator) samples(
 	var (
 		domainTR = i.internal.TimeRange()
 		at       = tr.BoundBy(domainTR)
-		kept     = i.sought.domain == domainTR
 		approx   index.DistanceApproximation
 	)
+	kept := i.sought.domain == domainTR && i.sought.cuts == i.resolver.cuts.Load()
 	start, end = i.sought.start, i.sought.end
 	if !kept || at.Start != i.sought.at.Start {
 		if approx, err = i.approximateStart(ctx, tr); err != nil {
