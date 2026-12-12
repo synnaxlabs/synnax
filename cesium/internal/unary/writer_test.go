@@ -2200,6 +2200,80 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"Held commit of the first samples of the domain, through the "+
+						"samples that a closed writer handed over, through the stamp of "+
+						"the last of them",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							nil,
+						))
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 11 * telem.SecondTS,
+						}))
+						w3 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 12 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{0}),
+							a,
+							unary.Stamps{
+								First: 10 * telem.SecondTS,
+								Last:  10 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+							},
+							nil,
+						))
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{1}),
+							a.AddSamples(1),
+							unary.Stamps{
+								First: 11 * telem.SecondTS,
+								Last:  11 * telem.SecondTS,
+								Ref:   11 * telem.SecondTS,
+							},
+							nil,
+						))
+						MustSucceed2(
+							w2.CommitHeldUnless(ctx, 11*telem.SecondTS+1, nil, nil),
+						)
+						Expect(w2.Close()).To(Succeed())
+						MustSucceed2(w3.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{2}),
+							a.AddSamples(2),
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						MustSucceed2(
+							w1.CommitHeldUnless(ctx, 10*telem.SecondTS+1, nil, nil),
+						)
+						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
+						Expect(w1.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(11 * telem.SecondTS).Range(11*telem.SecondTS+1),
+						))).To(BeTrue())
+						Expect(
+							MustSucceed(w3.Commit(ctx)),
+						).To(Equal(12*telem.SecondTS + 1))
+						Expect(stored(ctx)).To(Equal([]int64{0, 1, 2}))
+						Expect(w3.Close()).To(Succeed())
+					},
+				)
+				Specify(
 					"Commit of the samples of a writer that stamps its index, through "+
 						"its last write that landed at its stamps, through the stamp "+
 						"that it gave its own last sample",
