@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -56,7 +57,11 @@ protected:
 
     void SetUp() override {
         this->rack = ASSERT_NIL_P(this->client->racks.create("can_configure")).key;
-        this->set(synnax::can::bus::Bus{.interface = "can0"});
+        this->set(
+            synnax::can::bus::Bus{
+                .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+            }
+        );
     }
 
     /// @brief creates the bus b on the rack of the test, and makes it the bus of the
@@ -233,7 +238,7 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
 TEST_F(CANConfigure, OpensBusWithSettingsOfStoredBus) {
     this->set(
         synnax::can::bus::Bus{
-            .interface = "can1",
+            .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can1"},
             .bitrate = 250000,
             .fd = synnax::can::bus::FD{.data_bitrate = 4000000},
             .listen_only = true,
@@ -253,7 +258,10 @@ TEST_F(CANConfigure, OpensBusWithSettingsOfStoredBus) {
     const auto &b = buses.back();
     ASSERT_EQ(b.name, this->dev.name);
     ASSERT_EQ(b.rack, this->dev.rack);
-    ASSERT_EQ(b.interface, "can1");
+    ASSERT_EQ(
+        std::get<synnax::can::bus::SocketcanAdapter>(b.adapter).interface,
+        "can1"
+    );
     ASSERT_EQ(b.bitrate, 250000);
     ASSERT_EQ(b.fd.value_or(synnax::can::bus::FD{}).data_bitrate, 4000000);
     ASSERT_TRUE(b.listen_only);
@@ -306,7 +314,12 @@ TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
 
 /// @brief it should refuse a write task on a listen-only bus, and name the bus.
 TEST_F(CANConfigure, RefusesWriteOnListenOnlyBus) {
-    this->set(synnax::can::bus::Bus{.interface = "can0", .listen_only = true});
+    this->set(
+        synnax::can::bus::Bus{
+            .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+            .listen_only = true,
+        }
+    );
     const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}});
     ASSERT_EQ(
         this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),

@@ -30,7 +30,7 @@ const ListItem = (props: List.ItemRenderProps<can.bus.Key>) => {
   const { itemKey } = props;
   const item = List.useItem<can.bus.Key, can.bus.Bus>(itemKey);
   if (item == null) return null;
-  const { name, interface: iface } = item;
+  const { name, adapter } = item;
   return (
     <LSelect.Item
       {...props}
@@ -46,7 +46,7 @@ const ListItem = (props: List.ItemRenderProps<can.bus.Key>) => {
           {name}
         </Text.Text>
         <Location.Location
-          value={iface}
+          value={adapter.interface}
           format={NETWORK.location}
           className={CSS.BE("can-bus-select", "item-location")}
         />

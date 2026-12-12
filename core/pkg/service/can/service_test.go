@@ -80,8 +80,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		b.Name = name
 		b.Rack = rackSvc.EmbeddedKey
-		b.Backend = canbus.BackendSocketcan
-		b.Interface = "can0"
+		b.Adapter = canbus.Adapter{Variant: canbus.SocketcanAdapter{Interface: "can0"}}
 		b.Bitrate = 500000
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Buses.NewWriter(tx).Create(ctx, &b)

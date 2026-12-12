@@ -15,15 +15,48 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (a Adapter) EncodeOrc(w *orc.Writer) error {
+	switch v := a.Variant.(type) {
+	case SocketcanAdapter:
+		w.String("socketcan")
+		w.String(v.Interface)
+	default:
+		return errors.Newf("Adapter: nil or unknown variant %T", a.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (a *Adapter) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "socketcan":
+		var v SocketcanAdapter
+		if v.Interface, err = r.String(); err != nil {
+			return err
+		}
+		a.Variant = v
+	default:
+		return errors.Newf("Adapter: unknown variant %q", tag)
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (bv Bus) EncodeOrc(w *orc.Writer) error {
 	w.Write(bv.Key[:])
 	w.Uint32(uint32(bv.Rack))
 	w.String(bv.Name)
-	w.String(string(bv.Backend))
-	w.String(bv.Interface)
+	if err := bv.Adapter.EncodeOrc(w); err != nil {
+		return err
+	}
 	w.Uint32(uint32(bv.Bitrate))
 	if bv.Fd != nil {
 		w.Bool(true)
@@ -73,14 +106,7 @@ func (bv *Bus) DecodeOrc(r *orc.Reader) error {
 	if bv.Name, err = r.String(); err != nil {
 		return err
 	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		bv.Backend = Backend(rawV)
-	}
-	if bv.Interface, err = r.String(); err != nil {
+	if err = bv.Adapter.DecodeOrc(r); err != nil {
 		return err
 	}
 	if bv.Bitrate, err = r.Uint32(); err != nil {

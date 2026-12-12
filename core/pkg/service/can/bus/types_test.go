@@ -26,8 +26,7 @@ var _ = Describe("Bus", func() {
 		Key:        uuid.New(),
 		Rack:       1,
 		Name:       "Engine bus",
-		Backend:    bus.BackendSocketcan,
-		Interface:  "can0",
+		Adapter:    bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
 		Bitrate:    500000,
 		Fd:         &bus.FD{DataBitrate: 2000000},
 		ListenOnly: true,
@@ -50,11 +49,13 @@ var _ = Describe("Bus", func() {
 
 	It("Should apply the defaults", func() {
 		var got bus.Bus
-		Expect(json.Unmarshal(
-			[]byte(`{"rack":1,"name":"Engine bus","interface":"can0"}`),
-			&got,
-		)).To(Succeed())
-		Expect(got.Backend).To(Equal(bus.BackendSocketcan))
+		Expect(json.Unmarshal([]byte(`{
+			"rack":1,
+			"name":"Engine bus",
+			"adapter":{"backend":"socketcan","interface":"can0"}
+		}`), &got)).To(Succeed())
+		Expect(got.Adapter).
+			To(Equal(bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}}))
 		Expect(got.Bitrate).To(Equal(uint32(500000)))
 		Expect(got.Fd).To(BeNil())
 		Expect(got.ListenOnly).To(BeFalse())
@@ -65,7 +66,7 @@ var _ = Describe("Bus", func() {
 	It("Should apply the CAN FD data bitrate default", func() {
 		var got bus.Bus
 		Expect(json.Unmarshal(
-			[]byte(`{"rack":1,"name":"Engine bus","interface":"can0","fd":{}}`),
+			[]byte(`{"rack":1,"name":"Engine bus","fd":{}}`),
 			&got,
 		)).To(Succeed())
 		Expect(got.Fd).To(Equal(&bus.FD{DataBitrate: 2000000}))
@@ -85,19 +86,29 @@ var _ = Describe("Bus", func() {
 		},
 		Entry("with no rack", with(func(b *bus.Bus) { b.Rack = 0 }), "rack"),
 		Entry("with no name", with(func(b *bus.Bus) { b.Name = "" }), "name"),
-		Entry(
-			"with no interface",
-			with(func(b *bus.Bus) { b.Interface = "" }),
-			"interface",
-		),
+		Entry("with no adapter", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{}
+		}), "adapter.backend"),
+		Entry("with no interface", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{Variant: bus.SocketcanAdapter{}}
+		}), "adapter.interface"),
 		Entry("with a bitrate of zero", with(func(b *bus.Bus) {
 			b.Bitrate = 0
 		}), "bitrate"),
 		Entry("with a CAN FD data bitrate of zero", with(func(b *bus.Bus) {
 			b.Fd = &bus.FD{}
 		}), "data_bitrate"),
-		Entry("with an unknown backend", with(func(b *bus.Bus) {
-			b.Backend = "pcan"
-		}), "backend"),
 	)
+
+	It("Should reject an adapter with an unknown backend", func() {
+		var got bus.Bus
+		Expect(json.Unmarshal([]byte(`{
+			"rack":1,
+			"name":"Engine bus",
+			"adapter":{"backend":"pcan","interface":"can0"}
+		}`), &got)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(`unknown backend "pcan"`)),
+		))
+	})
 })

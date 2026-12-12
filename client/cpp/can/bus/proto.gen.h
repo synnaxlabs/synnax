@@ -12,8 +12,10 @@
 #pragma once
 
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 #include "client/cpp/can/bus/json.gen.h"
 #include "client/cpp/can/bus/types.gen.h"
@@ -28,34 +30,6 @@
 #include "core/pkg/service/can/bus/pb/can_bus.pb.h"
 
 namespace synnax::can::bus {
-
-inline std::pair<::service::can_bus::pb::Backend, x::errors::Error>
-backend_to_pb(const std::string &cpp) {
-    static const std::unordered_map<std::string, ::service::can_bus::pb::Backend> kMap =
-        {
-            {BACKEND_SOCKETCAN, ::service::can_bus::pb::BACKEND_SOCKETCAN},
-    };
-    auto it = kMap.find(cpp);
-    if (it == kMap.end())
-        return {{}, x::errors::Error("unrecognized Backend value: " + cpp)};
-    return {it->second, x::errors::NIL};
-}
-
-inline std::pair<std::string, x::errors::Error>
-backend_from_pb(::service::can_bus::pb::Backend pb) {
-    switch (pb) {
-        case ::service::can_bus::pb::BACKEND_SOCKETCAN:
-            return {BACKEND_SOCKETCAN, x::errors::NIL};
-        default:
-            return {
-                {},
-                x::errors::Error(
-                    x::errors::DECODE,
-                    "unrecognized Backend protobuf value"
-                )
-            };
-    }
-}
 
 inline std::pair<::api::can_bus::pb::OrderField, x::errors::Error>
 order_field_to_pb(const std::string &cpp) {
@@ -80,6 +54,34 @@ order_field_from_pb(::api::can_bus::pb::OrderField pb) {
                 x::errors::Error(
                     x::errors::DECODE,
                     "unrecognized OrderField protobuf value"
+                )
+            };
+    }
+}
+
+inline std::pair<::service::can_bus::pb::Backend, x::errors::Error>
+backend_to_pb(const std::string &cpp) {
+    static const std::unordered_map<std::string, ::service::can_bus::pb::Backend> kMap =
+        {
+            {BACKEND_SOCKETCAN, ::service::can_bus::pb::BACKEND_SOCKETCAN},
+    };
+    auto it = kMap.find(cpp);
+    if (it == kMap.end())
+        return {{}, x::errors::Error("unrecognized Backend value: " + cpp)};
+    return {it->second, x::errors::NIL};
+}
+
+inline std::pair<std::string, x::errors::Error>
+backend_from_pb(::service::can_bus::pb::Backend pb) {
+    switch (pb) {
+        case ::service::can_bus::pb::BACKEND_SOCKETCAN:
+            return {BACKEND_SOCKETCAN, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Backend protobuf value"
                 )
             };
     }
@@ -192,11 +194,10 @@ inline std::pair<::service::can_bus::pb::Bus, x::errors::Error> Bus::to_proto() 
     pb.set_rack(this->rack);
     pb.set_name(this->name);
     {
-        auto [v, err] = backend_to_pb(this->backend);
+        auto [v, err] = ::synnax::can::bus::to_proto(this->adapter);
         if (err) return {{}, err};
-        pb.set_backend(v);
+        *pb.mutable_adapter() = v;
     }
-    pb.set_interface(this->interface);
     pb.set_bitrate(this->bitrate);
     if (this->fd.has_value()) {
         auto [v, err] = this->fd->to_proto();
@@ -223,11 +224,10 @@ Bus::from_proto(const ::service::can_bus::pb::Bus &pb) {
     cpp.rack = pb.rack();
     cpp.name = pb.name();
     {
-        auto [v, err] = backend_from_pb(pb.backend());
+        auto [v, err] = ::synnax::can::bus::adapter_from_proto(pb.adapter());
         if (err) return {{}, err};
-        cpp.backend = v;
+        cpp.adapter = v;
     }
-    cpp.interface = pb.interface();
     cpp.bitrate = pb.bitrate();
     if (pb.has_fd()) {
         auto [v, err] = FD::from_proto(pb.fd());
@@ -431,6 +431,51 @@ RetrieveResponse::from_proto(const ::api::can_bus::pb::RetrieveResponse &pb) {
         return {{}, err};
     cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::can_bus::pb::AdapterSocketcanPayload, x::errors::Error>
+SocketcanAdapter::to_proto() const {
+    ::service::can_bus::pb::AdapterSocketcanPayload pb;
+    pb.set_interface(this->interface);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<SocketcanAdapter, x::errors::Error> SocketcanAdapter::from_proto(
+    const ::service::can_bus::pb::AdapterSocketcanPayload &pb
+) {
+    SocketcanAdapter cpp;
+    cpp.interface = pb.interface();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::can_bus::pb::Adapter, x::errors::Error>
+to_proto(const Adapter &value) {
+    ::service::can_bus::pb::Adapter pb;
+    const auto visit_err = std::visit(
+        [&pb](const auto &v) -> x::errors::Error {
+            using V = std::decay_t<decltype(v)>;
+            auto [inner, err] = v.to_proto();
+            if (err) return err;
+            if constexpr (std::is_same_v<V, SocketcanAdapter>)
+                *pb.mutable_socketcan() = inner;
+            return x::errors::NIL;
+        },
+        value
+    );
+    return {pb, visit_err};
+}
+
+inline std::pair<Adapter, x::errors::Error>
+adapter_from_proto(const ::service::can_bus::pb::Adapter &pb) {
+    switch (pb.variant_case()) {
+        case ::service::can_bus::pb::Adapter::kSocketcan: {
+            auto [v, err] = SocketcanAdapter::from_proto(pb.socketcan());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        default:
+            return {{}, x::errors::Error(x::errors::DECODE, "Adapter: no variant set")};
+    }
 }
 
 }
