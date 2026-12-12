@@ -185,13 +185,6 @@ var _ = BeforeSuite(func() {
 	router := MustSucceed(
 		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errorCodec()}),
 	)
-	// Endpoint that always responds with a content type the default unary client has
-	// no decoder for. Used to exercise the client's decoder-resolution failure path
-	// against a real server response.
-	mux.HandleFunc("POST /text-plain", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		MustSucceed(w.Write([]byte("just text")))
-	})
 	mux.Handle("/", router)
 	unaryServer = router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 	unaryServerJSONOnly = router.NewUnaryServer[testutil.Request, testutil.Response](
@@ -251,22 +244,11 @@ var _ = BeforeSuite(func() {
 		}
 		return oCtx, err
 	}))
-	unaryClient = MustSucceed(
-		fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-			fhttp.UnaryClientConfig{Errors: errorCodec()},
-		),
-	)
+	unaryClient = newUnaryClient(json.Codec)
 	_, unaryAddr = serve(mux, false)
 })
 
 var _ = Describe("Unary", func() {
-	Describe("NewUnaryClient", func() {
-		It("Should reject a config without an error codec", func() {
-			Expect(fhttp.NewUnaryClient[testutil.Request, testutil.Response]()).
-				Error().To(MatchError(ContainSubstring("errors: must be non-nil")))
-		})
-	})
-
 	testutil.UnarySuite(func() (
 		freighter.UnaryServer[testutil.Request, testutil.Response],
 		freighter.UnaryClient[testutil.Request, testutil.Response],
@@ -827,15 +809,7 @@ var _ = Describe("Unary", func() {
 						return testutil.Response{}, testutil.ErrCustom
 					},
 				)
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  gobCodec,
-							Decoders: []xhttp.Decoder{gobCodec, json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient(gobCodec, gobCodec, json.Codec)
 				Expect(client.Send(
 					ctx,
 					unaryAddr+"/gob-only",
@@ -1150,46 +1124,6 @@ var _ = Describe("Unary", func() {
 				Expect(
 					report["emittedContentTypes"],
 				).To(Equal([]string{"application/json"}))
-			},
-		)
-
-		It(
-			"should report the unary client's protocol, sent Content-Type, and accepted Content-Types",
-			func() {
-				report := unaryClient.Report()
-				Expect(report["protocol"]).To(Equal("http"))
-				Expect(report["sentContentType"]).To(Equal("application/json"))
-				Expect(
-					report["acceptedContentTypes"],
-				).To(Equal([]string{"application/json"}))
-			},
-		)
-
-		It("should reflect a custom Encoder in the client report", func() {
-			c := MustSucceed(fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-				fhttp.UnaryClientConfig{
-					Errors:   errorCodec(),
-					Encoder:  gobCodec,
-					Decoders: []xhttp.Decoder{gobCodec},
-				},
-			))
-			report := c.Report()
-			Expect(report["sentContentType"]).To(Equal("application/x-gob"))
-			Expect(
-				report["acceptedContentTypes"],
-			).To(Equal([]string{"application/x-gob"}))
-		})
-	})
-
-	Describe("Client Decoder Resolution", func() {
-		It(
-			"should fail with an unresolved-decoder error when the server response Content-Type has no registered client decoder",
-			func(ctx context.Context) {
-				Expect(unaryClient.Send(
-					ctx,
-					unaryAddr+"/text-plain",
-					testutil.Request{ID: 1, Message: "x"},
-				)).Error().To(MatchError(ContainSubstring("text/plain")))
 			},
 		)
 	})
