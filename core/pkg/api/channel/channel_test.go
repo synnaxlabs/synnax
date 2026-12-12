@@ -345,6 +345,21 @@ var _ = Describe("Service", func() {
 				)).Error().To(MatchError(ContainSubstring("do not decode")))
 			})
 
+			It("Should fail a replay of a channel that no longer exists", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, telem.Float32T)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				tx := DeferClose(db.OpenTx())
+				Expect(apiSvc.Replay().Retrieve(
+					AuthedCtx(ctx, u),
+					tx,
+					gorp.IdempotencyRecord[channel.Key]{Keys: []channel.Key{ch.Key()}},
+				)).Error().To(MatchError(query.ErrNotFound))
+			})
+
 			It("Should return a mismatch for another request", func(ctx SpecContext) {
 				MustSucceed(send(ctx, UniqueChannelName()))
 				Expect(send(ctx, UniqueChannelName())).Error().

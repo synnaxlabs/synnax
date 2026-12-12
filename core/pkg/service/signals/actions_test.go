@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -138,7 +139,7 @@ var _ = Describe("Actions", func() {
 			})).To(Succeed())
 			var res framer.StreamerResponse
 			Eventually(received.Outlet(), 5*time.Second).Should(Receive(&res))
-			sample := slices.Collect(res.Frame.SeriesAt(0).Samples())[0]
+			sample := slices.Collect(SeriesAt(res.Frame, 0).Samples())[0]
 			record := sigs.Records()[ch.Key()]
 			check := MustBeOk(record.Check(sample))
 			Expect(
@@ -207,7 +208,7 @@ var _ = Describe("Actions", func() {
 			var res framer.StreamerResponse
 			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 			Expect(res.Frame.KeysSlice()).To(ConsistOf(ch.Key()))
-			Expect(decodeBatches(res.Frame.SeriesAt(0))).To(ConsistOf(
+			Expect(decodeBatches(SeriesAt(res.Frame, 0))).To(ConsistOf(
 				And(
 					HaveField("Key", key),
 					HaveField("DispatchKey", "dk-1"),
@@ -235,7 +236,7 @@ var _ = Describe("Actions", func() {
 			for len(seqs) < 3 {
 				var res framer.StreamerResponse
 				Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
-				for _, sa := range decodeBatches(res.Frame.SeriesAt(0)) {
+				for _, sa := range decodeBatches(SeriesAt(res.Frame, 0)) {
 					seqs = append(seqs, sa.Seq)
 				}
 			}
@@ -328,7 +329,7 @@ var _ = Describe("PublishEntries", func() {
 		))
 		var res framer.StreamerResponse
 		Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
-		Expect(decodeBatches(res.Frame.SeriesAt(0))).To(ConsistOf(And(
+		Expect(decodeBatches(SeriesAt(res.Frame, 0))).To(ConsistOf(And(
 			HaveField("Key", e.Key),
 			HaveField("Actions", []action{{Type: "create"}}),
 		)))

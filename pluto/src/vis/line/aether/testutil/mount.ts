@@ -21,7 +21,7 @@ import {
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
-import { Line, type LineProps } from "@/vis/line/aether/line";
+import { Line, type LineProps, type State } from "@/vis/line/aether/line";
 import { Host } from "@/vis/line/aether/testutil/host";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -53,12 +53,19 @@ export const stamps = (seconds: number[], clock: number): Series =>
     clock,
   });
 
+/** A mounted line, and a way to change its state as main does. */
+export interface Mounted {
+  line: Line;
+  /** Sets the fields of next on the line's state and keeps the others. */
+  update: (next: Partial<State>) => void;
+}
+
 /** Mounts a red line of the x source against the y source on the GL context. */
 export const mount = (
   x: telemTest.TestSource<Data>,
   y: telemTest.TestSource<Data>,
   gl: WebGL2RenderingContext = canvasTest.createGL().gl,
-): Line => {
+): Mounted => {
   const recorder = canvasTest.record();
   (recorder as { gl: unknown }).gl = gl;
   recorder.resize(PROPS.region, 1);
@@ -77,5 +84,8 @@ export const mount = (
       },
     },
   });
-  return h.child<Line>("line");
+  const line = h.child<Line>("line");
+  const update = (next: Partial<State>): void =>
+    h.setChildState("line", Line.TYPE, { ...line.state, ...next });
+  return { line, update };
 };
