@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apirole "github.com/synnaxlabs/synnax/pkg/api/access/role"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -57,6 +59,37 @@ func newRole() role.Role {
 }
 
 var _ = Describe("Create", func() {
+	It("Should replay a role create that carries an idempotency key", func(
+		ctx SpecContext,
+	) {
+		u := CreateUser(ctx, db, svc)
+		grantOn(ctx, u.ResourceID(), access.ActionCreate, roleType)
+		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, roleType)
+		idemKey := uuid.New().String()
+		req := apirole.CreateRequest{Roles: []role.Role{newRole()}}
+		res := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+		again := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+		Expect(again.Roles).To(HaveLen(1))
+		Expect(again.Roles[0].Key).To(Equal(res.Roles[0].Key))
+		Expect(
+			create(KeyedCtx(AuthedCtx(ctx, u), idemKey), apirole.CreateRequest{}),
+		).Error().
+			To(MatchError(idempotency.ErrMismatch))
+	})
+
+	It("Should fail a replay of a role that no longer exists", func(ctx SpecContext) {
+		u := CreateUser(ctx, db, svc)
+		grantOn(ctx, u.ResourceID(), access.ActionCreate, roleType)
+		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, roleType)
+		keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
+		req := apirole.CreateRequest{Roles: []role.Role{newRole()}}
+		res := MustSucceed(create(keyed, req))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.RBAC.Role.NewWriter(tx, true).Delete(ctx, res.Roles[0].Key)
+		})).To(Succeed())
+		Expect(create(keyed, req)).Error().To(MatchError(query.ErrNotFound))
+	})
+
 	It("Should refuse a subject that cannot create the role", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		r := newRole()
