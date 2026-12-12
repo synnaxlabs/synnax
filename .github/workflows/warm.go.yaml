@@ -76,10 +76,71 @@ jobs:
     with:
       warm: true
 
+  # Saves the Go cache that the Windows Core compare in check.classify.yaml restores.
+  # Without it, that compare builds the Core twice with no cache, which takes up to the
+  # 45 minute limit. Its paths, flags, and key match that job.
+  core-surface-windows:
+    name: Core surface on Windows
+    runs-on: windows-latest
+    permissions:
+      actions: write
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Move the Go caches off the OS disk
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOCACHE=$env:RUNNER_TEMP\gocache"
+          Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Key the Go build cache
+        id: key
+        env:
+          SUM: ${{ hashFiles('core/go.sum') }}
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "key=go-build-surface-windows-$SUM-$GITHUB_RUN_ID"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build the surface commands
+        working-directory: core
+        env:
+          CGO_ENABLED: 0
+          GOFLAGS: -trimpath -p=4
+          OUT: ${{ runner.temp }}
+        run: |
+          go build -buildvcs=false -trimpath -o "$OUT/dump.exe" ./cmd/surface/dump
+          go build -buildvcs=false -trimpath -o "$OUT/affected.exe" \
+            ./cmd/surface/affected
+
+      - name: Save the Go build cache
+        uses: ./.github/actions/save-cache
+        with:
+          delete-older: true
+          path: ${{ steps.key.outputs.build }}
+          key: ${{ steps.key.outputs.key }}
+
   # A failed test job does not stop the lint jobs, which save caches too.
   prune:
     name: Prune older caches
-    needs: [core, core-cross]
+    needs: [core, core-cross, core-surface-windows]
     if: ${{ !cancelled() }}
     permissions:
       actions: write
