@@ -44,8 +44,8 @@ type placer struct {
 	st *state.Writer
 	// cur is the pointer that holds the stamp of the next sample, next the alignment of
 	// that stamp, and placed the number of samples placed. started is false until the
-	// first sample has a place. from is the first stamp of cur, or start when the
-	// first sample took the next alignment of the writer of the clock.
+	// first sample has a place. from is the first stamp of cur, or start when the first
+	// sample took the next alignment of the writer of the clock.
 	cur     state.Ref
 	next    telem.Alignment
 	from    telem.TimeStamp
@@ -55,8 +55,8 @@ type placer struct {
 	// alignments that follow next in its stretch.
 	ahead bool
 	// anchor is the alignment of the first sample when it took the next alignment of
-	// the writer of the clock, until a commit finds start there. misplaced is true
-	// once a commit found another stamp there, so no sample of the writer stores.
+	// the writer of the clock, until a commit finds start there. misplaced is true once
+	// a commit found another stamp there, so no sample of the writer stores.
 	anchor    telem.Alignment
 	misplaced bool
 	// unplaced counts the samples of a stored writer that it wrote before its first
@@ -189,8 +189,8 @@ func (p *placer) stop(err error) {
 	}
 }
 
-// locate places the first sample on the stored stamp of the clock that equals start.
-// It stops the samples when a visible pointer spans start with no such stamp. When the
+// locate places the first sample on the stored stamp of the clock that equals start. It
+// stops the samples when a visible pointer spans start with no such stamp. When the
 // clock has not stamped start yet, a stored writer places the first sample on the next
 // alignment of the writer of the clock whose claim reaches start, as the old layout
 // does, and otherwise leaves it with no place.
@@ -274,9 +274,8 @@ func (e *engine) searchStamps(
 }
 
 // stampedPrefix returns the count k of the first of the n samples from alignment a
-// whose
-// stamps of clock the visible pointers hold, with the stamps of the first and the kth.
-// Their stamps lie at or after from.
+// whose stamps of clock the visible pointers hold, with the stamps of the first and the
+// kth. Their stamps lie at or after from.
 func (e *engine) stampedPrefix(
 	clock ChannelKey,
 	a telem.Alignment,

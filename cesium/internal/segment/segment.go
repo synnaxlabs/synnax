@@ -488,8 +488,8 @@ func (w *Writer) After(from int64, n uint32) (int64, error) {
 }
 
 // CommitTo marks the written bytes up to p as committed. The bytes past p stay written
-// for a later Commit or CommitTo. p must come from PointAt, with no PutBack or
-// commit past it since.
+// for a later Commit or CommitTo. p must come from PointAt, with no PutBack or commit
+// past it since.
 func (w *Writer) CommitTo(p Point) { w.committed = p.at }
 
 // PutBack puts the writer back to its last commit. Later writes overwrite the bytes

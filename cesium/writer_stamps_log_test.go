@@ -42,14 +42,17 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		// reports receives the errors that db hands to its error handler.
 		reports chan error
 	)
-	open := func(ctx context.Context) {
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpen(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(syncFaultFS{FS: fs, faults: &faults}),
-			cesium.WithPointerLog(),
-			cesium.WithErrorHandler(func(err error) { reports <- err }),
+			append(
+				opts,
+				cesium.WithFS(syncFaultFS{FS: fs, faults: &faults}),
+				cesium.WithPointerLog(),
+				cesium.WithErrorHandler(func(err error) { reports <- err }),
+			)...,
 		))
 		stop = StartRun(db.Run)
 	}
@@ -415,6 +418,20 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(read(ctx, data)).To(BeEmpty())
 	})
 
+	It("Should place no sample on the next stamp of a writer of the clock that ended "+
+		"its stretch", func(ctx SpecContext) {
+		clock, stamp := liveClock(ctx)
+		stamp(10, 11)
+		Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
+		w := openData(ctx, 12*telem.SecondTS)
+		written, _ := MustSucceed2(w.Write(ctx, values(1, 2), nil))
+		Expect(written.Get(data).Series[0].Alignment.DomainIndex()).
+			To(BeNumerically(">=", telem.LeadingDomain))
+		Expect(w.Close()).To(Succeed())
+		Expect(clock.Close()).To(Succeed())
+		Expect(reports).ToNot(Receive())
+	})
+
 	DescribeTable(
 		"Should stream the samples that a writer wrote before the clock had a "+
 			"stamp or a writer at its start unplaced, and place the later ones once the "+
@@ -609,6 +626,55 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(reports).To(Receive(dropped(1)))
 			Expect(reports).ToNot(Receive())
 		})
+
+	It("Should not wait for the stamps of the clock at a Close whose commit fills a "+
+		"segment", func(ctx SpecContext) {
+		stop()
+		Expect(db.Close()).To(Succeed())
+		open(ctx, cesium.WithFileSizeCap(16))
+		clock := openClock(ctx)
+		w := openData(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+		MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
+			idx,
+			telem.NewSeriesSecondsTSV(12),
+		), nil))
+		MustSucceed2(clock.Commit(ctx, nil))
+		closed := make(chan error, 1)
+		go func() { closed <- w.Close() }()
+		Eventually(closed).Should(Receive(SatisfyAll(
+			MatchError(index.ErrDiscontinuous),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"clock %d has not made the stamps from %d to %d durable",
+				idx,
+				10*telem.SecondTS,
+				12*telem.SecondTS,
+			))),
+		)))
+		Expect(reports).ToNot(Receive())
+		Expect(read(ctx, data)).To(BeEmpty())
+		Expect(clock.Close()).To(Succeed())
+	})
+
+	It("Should store no held sample at the Close of a broken writer", func(
+		ctx SpecContext,
+	) {
+		writeClock(ctx, 10, 11)
+		w := openData(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+		broken := MatchError(validate.ErrValidation)
+		Expect(w.Write(
+			ctx,
+			telem.UnaryFrame(data, telem.NewSeriesV[float64](4)),
+			nil,
+		)).Error().To(broken)
+		writeClock(ctx, 12)
+		Expect(w.Close()).To(broken)
+		Expect(reports).ToNot(Receive())
+		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
+	})
 
 	It("Should keep no stretch of its clock at the close of a writer of data", func(
 		ctx SpecContext,

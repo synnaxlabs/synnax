@@ -777,6 +777,16 @@ func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
+	return w.commitWith(ctx, skip, true)
+}
+
+// commitWith commits as commit does. When wait is false, a sync of the commit does not
+// wait for the stamps of the clock, as syncWith does.
+func (w *logWriter) commitWith(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+	wait bool,
+) (telem.TimeStamp, bool, error) {
 	if w.stamps != nil && w.stamps.err != nil {
 		if w.failed == nil {
 			w.failed = w.stamps.err
@@ -835,9 +845,9 @@ func (w *logWriter) commit(
 		}
 		w.samples, w.lastCommit, w.since = left, end, end
 	}
-	err = w.sealFull(ctx)
+	err = w.sealFull(ctx, wait)
 	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
-		err = w.sync(ctx)
+		err = w.syncWith(ctx, wait)
 	}
 	return w.lastCommit, held, err
 }
@@ -1057,9 +1067,10 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 }
 
 // sealFull seals each segment that its last commit took to a bound, so the next write
-// creates another. It syncs before the first seal, because a take back after a later
-// failed sync takes back no samples of a segment that w sealed.
-func (w *logWriter) sealFull(ctx context.Context) error {
+// creates another. It syncs before the first seal, as syncWith does with wait, because
+// a take back after a later failed sync takes back no samples of a segment that w
+// sealed.
+func (w *logWriter) sealFull(ctx context.Context, wait bool) error {
 	synced := false
 	for _, lk := range w.keys {
 		// A seal ends the segment at its committed length, so a key with uncommitted
@@ -1068,7 +1079,7 @@ func (w *logWriter) sealFull(ctx context.Context) error {
 			continue
 		}
 		if !synced {
-			if err := w.sync(ctx); err != nil {
+			if err := w.syncWith(ctx, wait); err != nil {
 				return err
 			}
 			synced = true
@@ -1323,8 +1334,10 @@ func (w *logWriter) flush() error {
 // close seals each held segment that a delete emptied, syncs, releases the claims of w,
 // and closes its segment files. An unstored writer holds none of them. After the engine
 // closes, close only closes the files, and returns ErrDBClosed. After a sync with every
-// sample committed, the clock keeps the stretch of w for the next session.
-func (w *logWriter) close() error {
+// sample committed, the clock keeps the stretch of w for the next session. A writer
+// that is not broken and does not write its clock first commits the samples that its
+// last commit asked to store.
+func (w *logWriter) close(broken bool) error {
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
 	}
@@ -1332,7 +1345,7 @@ func (w *logWriter) close() error {
 		return nil
 	}
 	err := w.failed
-	if err == nil && w.stamps != nil {
+	if err == nil && !broken && w.stamps != nil {
 		err = w.commitAsked()
 	}
 	err = errors.Join(err, w.sealEmpty())
@@ -1349,21 +1362,21 @@ func (w *logWriter) close() error {
 }
 
 // commitAsked commits the samples of each key that its last commit asked to store, as
-// far as the clock stamps them, for a writer that does not write its clock. It then
-// drops every other sample, and reports the asked samples that it drops.
+// far as the clock stamps them, for a writer that does not write its clock. Its sync
+// does not wait for the stamps of the clock. It then drops every other sample, and
+// reports the asked samples that it drops.
 func (w *logWriter) commitAsked() error {
 	asks := false
 	for _, lk := range w.keys {
 		lk.ranges = lk.ranges[:lk.asked]
 		asks = asks || len(lk.ranges) > 0
 	}
+	var err error
 	if asks {
-		if _, _, err := w.commit(context.Background(), nil); err != nil {
-			return err
-		}
+		_, _, err = w.commitWith(context.Background(), nil, false)
 	}
 	w.dropHeld()
-	return nil
+	return err
 }
 
 // dropHeld drops the samples that a writer that does not write its clock holds, and

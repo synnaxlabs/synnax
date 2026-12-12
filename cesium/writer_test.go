@@ -5096,8 +5096,8 @@ var _ = Describe("Writer Behavior", func() {
 							cesium.WithErrorHandler(func(err error) { reports <- err }),
 						)
 					})
-					// dropped matches the report of a Close that dropped n samples
-					// that a commit asked to store.
+					// dropped matches the report of a Close that dropped n samples that
+					// a commit asked to store.
 					dropped := func(n int) types.GomegaMatcher {
 						return SatisfyAll(
 							MatchError(index.ErrDiscontinuous),
@@ -5157,8 +5157,8 @@ var _ = Describe("Writer Behavior", func() {
 								db.Read(ctx, telem.TimeRangeMax, disc1),
 							).Get(disc1).Series
 						}
-						// The old layout holds every sample of a commit until the
-						// clock stamps them all.
+						// The old layout holds every sample of a commit until the clock
+						// stamps them all.
 						if pointerLog {
 							end := 13*telem.SecondTS + 1
 							Expect(mustCommit(ctx, w)).To(Equal(end))
@@ -5194,8 +5194,8 @@ var _ = Describe("Writer Behavior", func() {
 						))
 						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-						// The old layout returns an error at Close for the samples
-						// that the clock does not stamp.
+						// The old layout returns an error at Close for the samples that
+						// the clock does not stamp.
 						if pointerLog {
 							Expect(w.Close()).To(Succeed())
 							Expect(w.Close()).To(Succeed())
@@ -5862,8 +5862,8 @@ const alignmentSeed = 0x5EED
 // consumers depend on. Leading alignment is a self-contained coordinate system: it is
 // deliberately not comparable to the alignment the same sample resolves to once
 // persisted, so every assertion here is relative to other written samples rather than
-// to stored state. Consumers compare alignments only inside one domain index, so a
-// step to another domain index, down included, starts another stretch.
+// to stored state. Consumers compare alignments only inside one domain index, so a step
+// to another domain index, down included, starts another stretch.
 type alignmentObserver struct {
 	// upper records, per channel and domain index, the alignment one past the last
 	// observed sample.

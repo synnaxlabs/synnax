@@ -139,6 +139,9 @@ type Writer struct {
 	done chan error
 	// commit is the request of each Commit. The owner's answer is its last use of it.
 	commit commitRequest
+	// next is the alignment that Publish set last. It is atomic because the owner reads
+	// it for the Cursor of another writer while the writer writes.
+	next atomic.Uint64
 	// The fields below belong to the owner.
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
@@ -149,9 +152,6 @@ type Writer struct {
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
-	// next is the alignment that Publish set last. It is atomic because the owner reads
-	// it for the Cursor of another writer while the writer writes.
-	next atomic.Uint64
 }
 
 // call queues r for the owner and waits for its error.
