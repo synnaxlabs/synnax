@@ -1206,8 +1206,6 @@ public:
 
     x::errors::Error resend_statuses() override { return x::errors::NIL; }
 
-    void set_device_status(synnax::device::Status) override {}
-
     void set_device_status(synnax::status::Status<x::json::json>) override {}
 
     x::errors::Error flush_device_statuses() override { return x::errors::NIL; }

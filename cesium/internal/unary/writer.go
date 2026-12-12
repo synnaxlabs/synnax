@@ -746,6 +746,22 @@ func (w *Writer) stampedCount(
 	return min(n, run), nil
 }
 
+// stampedPrefix returns the end and the count of a commit of the first samples of the
+// session of dw that the index stamps. It returns a zero end when the index stamps none
+// of them. The caller holds the claim's lock.
+func (w *Writer) stampedPrefix(
+	ctx context.Context,
+	dw *sharedWriter,
+) (telem.TimeStamp, int64, error) {
+	n := dw.tracker.count(dw.Writer)
+	k, err := w.stampedCount(ctx, dw, n)
+	if err != nil || k == 0 {
+		return 0, 0, err
+	}
+	end, err := w.stampedEnd(ctx, dw, n, k)
+	return end, k, err
+}
+
 // stampedEnd returns the end of a commit of the first k of the n samples of the session
 // of dw, which the index stamps. The caller holds the claim's lock.
 func (w *Writer) stampedEnd(
@@ -842,22 +858,41 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 		return false
 	}
 	if w.wrote != nil && w.wrote.ended {
-		return w.wrote.committed >= w.wroteTo
+		return w.endStored()
 	}
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
 
+// ownStored reports whether the writer stores its samples, its last write was in the
+// domain of dw, and a commit stored each sample of that write.
+func (w *Writer) ownStored(dw *sharedWriter) bool {
+	return !*w.cfg.Unstored && w.wrote == dw.session &&
+		dw.session.committed >= w.wroteTo
+}
+
+// endStored reports whether the domain of the writer's last write ended, and a commit
+// of that domain stored the series of the write.
+func (w *Writer) endStored() bool {
+	return w.wrote != nil && w.wrote.ended && w.wrote.committed >= w.wroteTo
+}
+
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. The commit ends past the stamp of the last sample
-// of the domain when that is after end. A zero end commits every written sample of the
-// domain through the last one. It leaves the commit when the series of the writer's
-// last write is stored through a non-zero end: the end of the domain of the write
-// committed it, or a commit after the write stored the domain that the writer shares
-// with the other holders of its claim, and the domain reaches end or starts at or after
-// it. It checks whether to leave the commit before it calls skip, and calls skip under
-// the claim's lock, so the decision holds for the commit. When g is not nil, readers
-// see the commit only once g publishes. It returns true for left when it leaves the
-// commit, and true for skipped when it skips the commit for skip.
+// of the domain when that is after end. For an index, a zero end commits every written
+// sample of the domain through the last one. For a data channel, a zero end commits the
+// samples that the index stamps through the stamp of the last one, and the leave check
+// uses that end. It leaves the commit when the series of the writer's last write is
+// stored through a non-zero end: the end of the domain of the write committed it, or a
+// commit after the write stored the domain that the writer shares with the other
+// holders of its claim, and the domain reaches end or starts at or after it. A data
+// channel whose index stamps no sample of the domain also leaves when the end of the
+// domain of the write committed it. It checks whether to leave the commit before it
+// calls skip, and calls skip under the claim's lock, so the decision holds for the
+// commit. When skip holds a data channel at a zero end, a writer whose own samples of
+// the domain a commit stored leaves the commit in place of a skip, as the later samples
+// of other holders wait for their own commits. When g is not nil, readers see the
+// commit only once g publishes. It returns true for left when it leaves the commit, and
+// true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -885,12 +920,31 @@ func (w *Writer) CommitIndexHeldUnless(
 		return false, false, w.wrapError(ErrWriterClosed)
 	}
 	var thenErr error
-	err = w.claim.Use(func(dw *sharedWriter) error {
-		if left = w.stored(dw, end); !left {
-			if skipped = skip != nil && skip(w.Channel.Key); skipped {
+	err = w.claim.Use(func(dw *sharedWriter) (err error) {
+		var k int64
+		prefix := end.IsZero() && !w.Channel.IsIndex
+		if prefix {
+			if end, k, err = w.stampedPrefix(ctx, dw); err != nil {
+				return err
+			}
+		}
+		// A data channel with no stamped sample in dw still leaves when the end of the
+		// domain of its last write stored that write.
+		left = w.stored(dw, end) || prefix && w.endStored()
+		if !left && skip != nil && skip(w.Channel.Key) {
+			if left = prefix && w.ownStored(dw); !left {
+				skipped = true
 				return nil
 			}
-			if _, err := w.commitTo(ctx, dw, end, g); err != nil {
+		}
+		if !left {
+			switch {
+			case !prefix:
+				_, err = w.commitTo(ctx, dw, end, g)
+			case k > dw.session.committed:
+				err = w.commitAt(ctx, dw, end, k, g)
+			}
+			if err != nil {
 				return err
 			}
 		}

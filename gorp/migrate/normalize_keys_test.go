@@ -89,7 +89,7 @@ var _ = Describe("NormalizeKeys", func() {
 	})
 
 	Describe("Legacy rows of an unchanged type", func() {
-		writeOldFormatEntry := func(ctx context.Context, e entryV1) {
+		writeOldFormatEntry := func(ctx context.Context, e *entryV1) {
 			GinkgoHelper()
 			SetPreV54Row(ctx, kvs, "entryV1", e.ID, e)
 		}
@@ -100,19 +100,19 @@ var _ = Describe("NormalizeKeys", func() {
 		It(
 			"Should migrate entries stored under old codec-based prefix",
 			func(ctx SpecContext) {
-				writeOldFormatEntry(ctx, entryV1{ID: 42, Data: "old format"})
+				writeOldFormatEntry(ctx, &entryV1{ID: 42, Data: "old format"})
 
 				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, entryV1]{
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
 						DB:         db,
 						Migrations: []gorp.Migration{normalizeEntryKeys()},
 					}),
 				)
 				Expect(table.Close()).To(Succeed())
 
-				var res entryV1
-				Expect(gorp.NewRetrieve[int32, entryV1]().
-					Where(gorp.MatchKeys[int32, entryV1](42)).
+				var res *entryV1
+				Expect(gorp.NewRetrieve[int32, *entryV1]().
+					Where(gorp.MatchKeys[int32, *entryV1](42)).
 					Entry(&res).Exec(ctx, db)).To(Succeed())
 				Expect(res.Data).To(Equal("old format"))
 			},
@@ -121,7 +121,7 @@ var _ = Describe("NormalizeKeys", func() {
 		It(
 			"Should remove entries from the old prefix after migration",
 			func(ctx SpecContext) {
-				writeOldFormatEntry(ctx, entryV1{ID: 7, Data: "migrate me"})
+				writeOldFormatEntry(ctx, &entryV1{ID: 7, Data: "migrate me"})
 
 				oldPrefix := MustSucceed(msgpack.Codec.Encode("entryV1"))
 				iter := MustSucceed(kvs.OpenIterator(kv.IterPrefix(oldPrefix)))
@@ -130,7 +130,7 @@ var _ = Describe("NormalizeKeys", func() {
 				Expect(iter.Close()).To(Succeed())
 
 				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, entryV1]{
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
 						DB:         db,
 						Migrations: []gorp.Migration{normalizeEntryKeys()},
 					}),
@@ -148,19 +148,19 @@ var _ = Describe("NormalizeKeys", func() {
 			"Should handle migration with multiple old-format entries",
 			func(ctx SpecContext) {
 				for i := range 5 {
-					writeOldFormatEntry(ctx, entryV1{ID: int32(i), Data: "old"})
+					writeOldFormatEntry(ctx, &entryV1{ID: int32(i), Data: "old"})
 				}
 
 				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, entryV1]{
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
 						DB:         db,
 						Migrations: []gorp.Migration{normalizeEntryKeys()},
 					}),
 				)
 				Expect(table.Close()).To(Succeed())
 
-				var res []entryV1
-				Expect(gorp.NewRetrieve[int32, entryV1]().
+				var res []*entryV1
+				Expect(gorp.NewRetrieve[int32, *entryV1]().
 					Entries(&res).Exec(ctx, db)).To(Succeed())
 				Expect(res).To(HaveLen(5))
 			},
@@ -169,21 +169,21 @@ var _ = Describe("NormalizeKeys", func() {
 		It(
 			"Should not duplicate entries already stored under the new prefix",
 			func(ctx SpecContext) {
-				e := entryV1{ID: 10, Data: "already new"}
+				e := &entryV1{ID: 10, Data: "already new"}
 				Expect(
-					gorp.NewCreate[int32, entryV1]().Entry(&e).Exec(ctx, db),
+					gorp.NewCreate[int32, *entryV1]().Entry(&e).Exec(ctx, db),
 				).To(Succeed())
 
 				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, entryV1]{
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
 						DB:         db,
 						Migrations: []gorp.Migration{normalizeEntryKeys()},
 					}),
 				)
 				Expect(table.Close()).To(Succeed())
 
-				var res []entryV1
-				Expect(gorp.NewRetrieve[int32, entryV1]().
+				var res []*entryV1
+				Expect(gorp.NewRetrieve[int32, *entryV1]().
 					Entries(&res).Exec(ctx, db)).To(Succeed())
 				Expect(res).To(HaveLen(1))
 				Expect(res[0]).To(Equal(e))
@@ -193,23 +193,23 @@ var _ = Describe("NormalizeKeys", func() {
 		It(
 			"Should migrate old-format entries while preserving new-format entries",
 			func(ctx SpecContext) {
-				writeOldFormatEntry(ctx, entryV1{ID: 1, Data: "old"})
+				writeOldFormatEntry(ctx, &entryV1{ID: 1, Data: "old"})
 
-				newEntry := entryV1{ID: 2, Data: "new"}
-				Expect(gorp.NewCreate[int32, entryV1]().
+				newEntry := &entryV1{ID: 2, Data: "new"}
+				Expect(gorp.NewCreate[int32, *entryV1]().
 					Entry(&newEntry).Exec(ctx, db)).To(Succeed())
 
 				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, entryV1]{
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
 						DB:         db,
 						Migrations: []gorp.Migration{normalizeEntryKeys()},
 					}),
 				)
 				Expect(table.Close()).To(Succeed())
 
-				var res []entryV1
-				Expect(gorp.NewRetrieve[int32, entryV1]().
-					Where(gorp.MatchKeys[int32, entryV1](1, 2)).
+				var res []*entryV1
+				Expect(gorp.NewRetrieve[int32, *entryV1]().
+					Where(gorp.MatchKeys[int32, *entryV1](1, 2)).
 					Entries(&res).Exec(ctx, db)).To(Succeed())
 				Expect(res).To(HaveLen(2))
 			},
@@ -224,11 +224,11 @@ var _ = Describe("NormalizeKeys", func() {
 				kvs,
 				"reKeyedEntry",
 				int32(7),
-				legacyReKeyedEntry{ID: 7, Data: "old"},
+				&legacyReKeyedEntry{ID: 7, Data: "old"},
 			)
 			Expect(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[string, reKeyedEntry]{
+				gorp.TableConfig[string, *reKeyedEntry]{
 					DB: db,
 					Migrations: []gorp.Migration{
 						migrate.NormalizeKeys[string, reKeyedEntry](
@@ -250,17 +250,17 @@ var _ = Describe("NormalizeKeys", func() {
 				kvs,
 				"reKeyedEntry",
 				int32(7),
-				legacyReKeyedEntry{ID: 7, Data: "old"},
+				&legacyReKeyedEntry{ID: 7, Data: "old"},
 			)
 			lift := migrate.New(
 				"lift_re_keyed",
 				func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-					iter, err := gorp.WrapReader[int32, legacyReKeyedEntry](tx).
+					iter, err := gorp.WrapReader[int32, *legacyReKeyedEntry](tx).
 						OpenIterator(gorp.IterOptions{})
 					if err != nil {
 						return err
 					}
-					var lifted []legacyReKeyedEntry
+					var lifted []*legacyReKeyedEntry
 					for iter.First(); iter.Valid(); iter.Next() {
 						lifted = append(lifted, *iter.Value())
 					}
@@ -268,13 +268,13 @@ var _ = Describe("NormalizeKeys", func() {
 						return err
 					}
 					for _, l := range lifted {
-						if err := gorp.WrapWriter[int32, legacyReKeyedEntry](tx).
+						if err := gorp.WrapWriter[int32, *legacyReKeyedEntry](tx).
 							Delete(ctx, l.ID); err != nil {
 							return err
 						}
-						if err := gorp.WrapWriter[string, reKeyedEntry](tx).Set(
+						if err := gorp.WrapWriter[string, *reKeyedEntry](tx).Set(
 							ctx,
-							reKeyedEntry{ID: strconv.Itoa(int(l.ID)), Data: l.Data},
+							&reKeyedEntry{ID: strconv.Itoa(int(l.ID)), Data: l.Data},
 						); err != nil {
 							return err
 						}
@@ -284,7 +284,7 @@ var _ = Describe("NormalizeKeys", func() {
 			)
 			table := MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[string, reKeyedEntry]{
+				gorp.TableConfig[string, *reKeyedEntry]{
 					DB: db,
 					Migrations: []gorp.Migration{
 						migrate.NormalizeKeys[int32, legacyReKeyedEntry](
@@ -295,9 +295,9 @@ var _ = Describe("NormalizeKeys", func() {
 				},
 			))
 			defer func() { Expect(table.Close()).To(Succeed()) }()
-			var res reKeyedEntry
+			var res *reKeyedEntry
 			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[string, reKeyedEntry]("7")).
+				Where(gorp.MatchKeys[string, *reKeyedEntry]("7")).
 				Entry(&res).Exec(ctx, db)).To(Succeed())
 			Expect(res.Data).To(Equal("old"))
 		},
@@ -311,11 +311,11 @@ var _ = Describe("NormalizeKeys", func() {
 				kvs,
 				"oldNameEntry",
 				int32(3),
-				oldNameEntry{ID: 3, Data: "renamed"},
+				&oldNameEntry{ID: 3, Data: "renamed"},
 			)
 			table := MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[int32, renamedEntry]{
+				gorp.TableConfig[int32, *renamedEntry]{
 					DB: db,
 					Migrations: []gorp.Migration{
 						migrate.NormalizeKeys[int32, oldNameEntry](
@@ -331,9 +331,9 @@ var _ = Describe("NormalizeKeys", func() {
 				},
 			))
 			defer func() { Expect(table.Close()).To(Succeed()) }()
-			var res renamedEntry
+			var res *renamedEntry
 			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[int32, renamedEntry](3)).
+				Where(gorp.MatchKeys[int32, *renamedEntry](3)).
 				Entry(&res).Exec(ctx, db)).To(Succeed())
 			Expect(res.Data).To(Equal("renamed"))
 		},
@@ -347,11 +347,11 @@ var _ = Describe("NormalizeKeys", func() {
 				kvs,
 				"originalName",
 				int32(11),
-				retypedNameEntry{ID: 11, Data: "renamed in place"},
+				&retypedNameEntry{ID: 11, Data: "renamed in place"},
 			)
 			table := MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[int32, retypedNameEntry]{
+				gorp.TableConfig[int32, *retypedNameEntry]{
 					DB: db,
 					Migrations: []gorp.Migration{
 						migrate.NormalizeKeys[int32, retypedNameEntry](
@@ -361,9 +361,9 @@ var _ = Describe("NormalizeKeys", func() {
 				},
 			))
 			defer func() { Expect(table.Close()).To(Succeed()) }()
-			var res retypedNameEntry
+			var res *retypedNameEntry
 			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[int32, retypedNameEntry](11)).
+				Where(gorp.MatchKeys[int32, *retypedNameEntry](11)).
 				Entry(&res).Exec(ctx, db)).To(Succeed())
 			Expect(res.Data).To(Equal("renamed in place"))
 		},
