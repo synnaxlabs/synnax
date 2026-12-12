@@ -44,11 +44,11 @@ cc_test(
     name = "channels_test",
     srcs = ["channels_test.cpp"],
     deps = [
-        "//arc/cpp/stl/testutil",
         "//arc/cpp/ir",
         "//arc/cpp/runtime/state",
         "//arc/cpp/runtime/testutil",
         "//arc/cpp/stl/channels",
+        "//arc/cpp/stl/testutil",
         "//x/cpp/mem",
         "//x/cpp/telem",
         "//x/cpp/testutil",

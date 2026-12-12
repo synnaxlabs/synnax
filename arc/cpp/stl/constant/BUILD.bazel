@@ -29,11 +29,11 @@ cc_test(
     name = "constant_test",
     srcs = ["constant_test.cpp"],
     deps = [
-        "//arc/cpp/stl/testutil",
         ":constant",
         "//arc/cpp/ir",
         "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/state",
+        "//arc/cpp/stl/testutil",
         "//x/cpp/mem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
