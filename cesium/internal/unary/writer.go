@@ -148,8 +148,8 @@ type sharedWriter struct {
 	// across writers. Reset on rollover via the domain.Writer's OnRollover hook.
 	tracker *offsetTracker
 	// highWaterMark is the last stamp of the index that any holder persisted. It stays
-	// zero for a data channel, as a commit of data ends at the stamps of its own
-	// samples.
+	// zero for a data channel, whose commits take their end from the stamps of their
+	// writer or of the index.
 	highWaterMark telem.TimeStamp
 	// origin is the alignment of the first stored sample of the session, so the next
 	// stored position of the session is origin plus the tracker's count.
@@ -1842,17 +1842,17 @@ func (w *Writer) commitEnd(
 	dw *sharedWriter,
 	end telem.TimeStamp,
 ) (telem.TimeStamp, error) {
-	if end.IsZero() && !w.Channel.IsIndex {
+	if w.Channel.IsIndex {
+		// Another holder may have written samples through a later stamp.
+		return max(end, dw.highWaterMark+1), nil
+	}
+	n := dw.tracker.count(dw.Writer)
+	if end.IsZero() {
 		// Subtract 1 because we want the timestamp of the last written sample. Anchor
 		// on the session start with the cumulative session sample count, since after a
 		// rollover the per-domain start is "previous commit end + 1ns" which is not a
 		// sample boundary in the index.
-		approx, err := w.idx.Stamp(
-			ctx,
-			dw.sessionStart,
-			dw.tracker.count(dw.Writer)-1,
-			index.MustBeContinuous,
-		)
+		approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
 		if err != nil {
 			return 0, err
 		}
@@ -1860,21 +1860,17 @@ func (w *Writer) commitEnd(
 			return 0, index.NewDiscontinuousStampError(dw.sessionStart)
 		}
 		// Add 1 to the end timestamp because the end timestamp is exclusive.
-		end = approx.Lower + 1
+		return approx.Lower + 1, nil
 	}
-	// Another holder of an index may have written samples through a later stamp.
-	end = max(end, dw.highWaterMark+1)
 	// A sample past the writer's own samples, or past the last write that landed at its
 	// stamps, may lie past end.
-	if !w.Channel.IsIndex && dw.shared {
-		own := lo.Ternary(w.wrote == dw.session, w.wroteTo, 0)
-		if n := dw.tracker.count(dw.Writer); n > min(dw.stamped, own) {
-			last, err := w.lastStamp(ctx, dw, n)
-			if err != nil {
-				return 0, err
-			}
-			end = max(end, last+1)
+	to := lo.Ternary(w.wrote == dw.session, w.wroteTo, 0)
+	if dw.shared && n > min(dw.stamped, to) {
+		last, err := w.lastStamp(ctx, dw, n)
+		if err != nil {
+			return 0, err
 		}
+		end = max(end, last+1)
 	}
 	return end, nil
 }
