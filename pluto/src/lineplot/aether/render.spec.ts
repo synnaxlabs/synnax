@@ -42,6 +42,10 @@ const SEGMENT_BYTES = 112;
 const SAMPLE = TimeSpan.milliseconds(1);
 // The frames a live sample has to land in, one stream yield before each.
 const LIVE_FRAMES = 20;
+// The samples that a 1 kHz channel streams in one 60 fps frame.
+const LIVE_TICK = TimeSpan.milliseconds(16);
+// The lines that join a live plot after its first line opened its index's stream.
+const JOINED_LINES = 10;
 // The tick labels of both axes, over a static day and over a live 10 minute window.
 const STATIC_LABELS = 14;
 const LIVE_LABELS = 18;
@@ -54,9 +58,10 @@ const passes = (labels: number) => ({
   breaks: { renders: 1, cpu: expect.any(Number), text: 0 },
 });
 
-const mount = async (lines: number, live = false) => {
+// mount mounts a plot of the first lines of the channels of a synthetic Core.
+const mount = async (lines: number, live = false, channels = lines) => {
   const now = live ? START.add(TimeSpan.hours(1)) : DAY.end;
-  const core = new SyntheticCore({ rate: 1000, start: START, now, channels: lines });
+  const core = new SyntheticCore({ rate: 1000, start: START, now, channels });
   const m = mountCanvas({
     region: CONTAINER,
     registry: lineplotTest.REGISTRY,
@@ -65,7 +70,7 @@ const mount = async (lines: number, live = false) => {
   const plot = lineplotTest.mount({
     driver: m.stack.driver,
     parent: m.path,
-    channels: core.data.map((ch) => ch.key),
+    channels: core.data.slice(0, lines).map((ch) => ch.key),
     data: { window: live ? dynamicWindow(TimeSpan.minutes(10)) : staticWindow(DAY) },
     container: CONTAINER,
     viewport: box.DECIMAL,
@@ -76,6 +81,15 @@ const mount = async (lines: number, live = false) => {
   m.recorder.clear();
   m.calls.length = 0;
   return { ...m, core, plot };
+};
+
+// stream streams the span of samples, then draws the frames they land in.
+const stream = async (m: Awaited<ReturnType<typeof mount>>, span: TimeSpan) => {
+  m.core.advance(span);
+  for (let i = 0; i < LIVE_FRAMES; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+    m.frame();
+  }
 };
 
 // countDraws counts the GL draw calls, to check the stats against the context.
@@ -147,11 +161,7 @@ describe("line plot render counts", () => {
     "should draw one frame for one live sample with %i lines",
     async (lines) => {
       const m = await mount(lines, true);
-      m.core.advance(SAMPLE);
-      for (let i = 0; i < LIVE_FRAMES; i++) {
-        await new Promise((resolve) => setImmediate(resolve));
-        m.frame();
-      }
+      await stream(m, SAMPLE);
       const { frames, idleFrames, requests } = m.stats();
       expect(frames).toHaveLength(1);
       expect(idleFrames).toBe(0);
@@ -166,6 +176,29 @@ describe("line plot render counts", () => {
       expect(requests[KEY].passes).toEqual(passes(LIVE_LABELS));
     },
   );
+
+  it("should create no buffer as the lines that joined a live plot grow", async () => {
+    // The first line opens the index's stream, so the buffers of the lines that join
+    // after it start inside the index's buffer.
+    const m = await mount(1, true, JOINED_LINES + 1);
+    await stream(m, LIVE_TICK);
+    const joined = lineplotTest.mount({
+      driver: m.stack.driver,
+      parent: m.path,
+      channels: m.core.data.slice(1).map((ch) => ch.key),
+      data: { window: dynamicWindow(TimeSpan.minutes(10)) },
+      container: CONTAINER,
+      viewport: box.DECIMAL,
+    });
+    await joined.settle(() => m.frame());
+    // Two seconds of samples give each joined line complete groups, which draw from
+    // buffers.
+    await stream(m, TimeSpan.seconds(2));
+    m.stats();
+    for (let i = 0; i < 10; i++) await stream(m, LIVE_TICK);
+    const { requests } = m.stats();
+    expect(requests[KEY]).toMatchObject({ created: 0, deleted: 0 });
+  });
 
   it("should upload only the segments the CPU places when it pans over cached data", async () => {
     const m = await mount(PAN_LINES);

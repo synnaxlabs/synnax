@@ -19,8 +19,9 @@ import (
 )
 
 // Effect is what a change does to a record that it touches, and what a pick asks it to
-// do. Restrict, cascade, detach, and rename are only effects. Cancel, which stops the
-// whole change, is only a pick. Delete, drop, retarget, keep, and update_text are both.
+// do. Restrict, cascade, detach, rename, and update_text are only effects. Cancel,
+// which stops the whole change, is only a pick. Delete, drop, retarget, and keep are
+// both.
 type Effect string
 
 const (
@@ -47,6 +48,34 @@ func (e Effect) IsValid() bool {
 	}
 }
 
+// Note is what a plan notes about a record that it touches. A note does not set the
+// effect. Clients word each kind.
+type Note string
+
+const (
+	// NoteUnreadablePath is a site whose edit Arc cannot read, so the plan does not
+	// edit it.
+	NoteUnreadablePath Note = "unreadable_path"
+	// NoteBareRebind is a bare name of a channel at a path Arc cannot read, which can
+	// bind another channel at the next compile.
+	NoteBareRebind Note = "bare_rebind"
+	// NoteFormatSplit is a site whose edit would break the split of its format string.
+	NoteFormatSplit Note = "format_split"
+	// NoteUnparsed is text that does not parse, which the plan edits by lexer tokens.
+	NoteUnparsed Note = "unparsed"
+)
+
+// IsValid reports whether n is one of the defined Note
+// values.
+func (n Note) IsValid() bool {
+	switch n {
+	case NoteUnreadablePath, NoteBareRebind, NoteFormatSplit, NoteUnparsed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Entry is one record that a change touches.
 type Entry struct {
 	// Record is the record that the change touches. A pick names it in text form.
@@ -60,6 +89,8 @@ type Entry struct {
 	// Path is the path of the deleted channel of a tombstone entry, with its segments
 	// joined by a dot. Absent on other entries.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
+	// Notes are what the plan notes about the record, empty when none.
+	Notes []Note `json:"notes" msgpack:"notes"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

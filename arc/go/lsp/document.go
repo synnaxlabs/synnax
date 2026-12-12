@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
@@ -81,7 +82,7 @@ func (c *tokenCache) of(content string) contentTokens {
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
 		tokens := tokenizeContent(content, c.cfg)
-		placeholders := placeholderTokens(tokens, c.cfg)
+		placeholders := text.Placeholders(tokens, c.cfg)
 		placeholderPaths := make([]pathToken, 0, len(placeholders))
 		for _, inner := range placeholders {
 			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
@@ -250,7 +251,7 @@ func channelReads(
 ) []protocol.Range {
 	var ranges []protocol.Range
 	for _, tokens := range append([][]antlr.Token{lexed.tokens}, lexed.placeholders...) {
-		paths := pathChannelIdents(ctx, tokens, importContextIdents(tokens), analysis)
+		paths := pathChannelIdents(ctx, tokens, text.ImportNames(tokens), analysis)
 		for i, t := range tokens {
 			if t.GetTokenType() != parser.ArcLexerIDENTIFIER || t.GetText() != name ||
 				paths.Contains(i) {
@@ -259,7 +260,7 @@ func channelReads(
 			start := diagnostics.TokenStart(t)
 			sym, err := findScopeAt(analysis.Symbols, block, start).ResolveName(
 				ctx,
-				parser.Name{Head: name, Callee: calleeAt(tokens, i)},
+				parser.Name{Head: name, Callee: text.CalleeAt(tokens, i)},
 				symbol.WithoutUsageTracking,
 			)
 			if err == nil && sym.Kind == symbol.KindChannel {
@@ -283,7 +284,7 @@ func (d *document) calleeAt(pos protocol.Position) bool {
 		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
 		if start.Line == pos.Line && start.Character <= pos.Character &&
 			pos.Character <= end.Character {
-			return calleeAt(tokens, i)
+			return text.CalleeAt(tokens, i)
 		}
 	}
 	return false

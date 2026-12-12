@@ -71,12 +71,8 @@ var _ = Describe("Replayable", func() {
 		Expect(binder.Replayable()).To(BeEmpty())
 	})
 
-	It("Should list a read as unkeyed and serve it", func(ctx SpecContext) {
-		s := routed("/label/retrieve")
-		bind.Retrieve(binder, s, retrieve)
-		Expect(binder.Replayable()).To(Equal([]bind.Route{
-			{Path: "/label/retrieve"},
-		}))
+	send := func(ctx context.Context, s *routedServer) labelsResponse {
+		GinkgoHelper()
 		subject := newUser(ctx).ResourceID()
 		client := network.UnaryClient()
 		client.Use(freighter.MiddlewareFunc(func(
@@ -86,8 +82,34 @@ var _ = Describe("Replayable", func() {
 			ctx.Set("Subject", subject)
 			return next(ctx)
 		}))
-		res := MustSucceed(client.Send(ctx, s.Address(), labelsRequest{}))
-		Expect(res.Labels).To(HaveLen(1))
+		return MustSucceed(client.Send(ctx, s.Address(), labelsRequest{}))
+	}
+
+	It("Should list a read as unkeyed and serve it", func(ctx SpecContext) {
+		s := routed("/label/retrieve")
+		bind.Retrieve(binder, s, retrieve)
+		Expect(binder.Replayable()).To(Equal([]bind.Route{
+			{Path: "/label/retrieve"},
+		}))
+		Expect(send(ctx, s).Labels).To(HaveLen(1))
+	})
+
+	It("Should list a handler as unkeyed and serve it", func(ctx SpecContext) {
+		s := routed("/label/retrieve")
+		read := bind.Read(binder, retrieve)
+		served := 0
+		bind.RetrieveHandler(binder, s, func(
+			ctx context.Context,
+			req labelsRequest,
+		) (labelsResponse, error) {
+			served++
+			return read(ctx, req)
+		})
+		Expect(binder.Replayable()).To(Equal([]bind.Route{
+			{Path: "/label/retrieve"},
+		}))
+		Expect(send(ctx, s).Labels).To(HaveLen(1))
+		Expect(served).To(Equal(1))
 	})
 
 	It("Should list a create as keyed", func() {
@@ -126,6 +148,11 @@ var _ = Describe("Replayable", func() {
 
 	It("Should leave out a server that has no route", func() {
 		bind.Retrieve(binder, network.UnaryServer(""), retrieve)
+		bind.RetrieveHandler(
+			binder,
+			network.UnaryServer(""),
+			bind.Read(binder, retrieve),
+		)
 		bind.Create(binder, network.UnaryServer(""), create, replay())
 		Expect(binder.Replayable()).To(BeEmpty())
 	})
