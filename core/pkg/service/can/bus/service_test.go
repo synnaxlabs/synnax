@@ -361,15 +361,7 @@ var _ = Describe("Channels", func() {
 		}))
 		rackKey = rackSvc.EmbeddedKey
 		svc = MustOpen(bus.OpenService(ctx, bus.ServiceConfig{DB: db, Status: stat}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 	})
 
