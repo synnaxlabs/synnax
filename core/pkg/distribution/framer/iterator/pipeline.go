@@ -39,6 +39,16 @@ type Pipeline struct {
 // error that stopped it. An exit without an error gives an error that wraps ErrClosed.
 // After Close, the ack holds ErrClosed.
 func (p *Pipeline) Exec(req Request, value *[]Response) Response {
+	return p.ExecFunc(req, func(res Response) error {
+		*value = append(*value, res)
+		return nil
+	})
+}
+
+// ExecFunc runs as Exec does, but gives each data response of req to emit as it
+// arrives. When emit returns an error, ExecFunc returns a false ack with that error,
+// and the caller must close the Pipeline.
+func (p *Pipeline) ExecFunc(req Request, emit func(Response) error) Response {
 	if p.closed {
 		return failedAck(ErrClosed)
 	}
@@ -63,7 +73,9 @@ func (p *Pipeline) Exec(req Request, value *[]Response) Response {
 			if res.Variant == ResponseVariantAck {
 				return res
 			}
-			*value = append(*value, res)
+			if err := emit(res); err != nil {
+				return failedAck(err)
+			}
 		}
 	}
 }
