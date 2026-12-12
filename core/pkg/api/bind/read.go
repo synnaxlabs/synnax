@@ -164,6 +164,17 @@ func Retrieve[RQ, RS freighter.Payload](
 	server freighter.UnaryServer[RQ, RS],
 	retrieve func(context.Context, Snapshot, RQ) (RS, error),
 ) {
+	RetrieveHandler(s, server, Read(s, retrieve))
+}
+
+// RetrieveHandler binds handler to server and lists the route of server in Replayable,
+// so a client may send a request to it again. handler must change no stored data: it
+// is a handler that Read returns, with work before or after it that changes none.
+func RetrieveHandler[RQ, RS freighter.Payload](
+	s *Service,
+	server freighter.UnaryServer[RQ, RS],
+	handler freighter.UnaryHandler[RQ, RS],
+) {
 	s.mark(s.reads, server)
-	server.BindHandler(Read(s, retrieve))
+	server.BindHandler(handler)
 }
