@@ -421,7 +421,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         [pipe.target, points[points.length - 1]],
       ] as const) {
         const body = bodies.get(end.node);
-        if (body?.routing === "center")
+        if (body?.routing === "center" || body?.routing === "under")
           meets.set(end.node, xy.sub(at, box.center(body.box)));
       }
     }

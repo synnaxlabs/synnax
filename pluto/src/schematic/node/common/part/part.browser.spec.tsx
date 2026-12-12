@@ -129,12 +129,12 @@ describe("Line parts", () => {
     expect(spec?.handles.map(({ key }) => key)).toEqual(HANDLES[name]);
   });
 
-  it.each(PART_NAMES)("should take its pipe to the center of the %s", (name) => {
+  it.each(PART_NAMES)("should run its pipe on under the %s", (name) => {
     const config = Node.createConfig({
       variant: "symbol",
       spec: { type: "builtin", name },
     });
-    expect(Node.routingOf(config)).toBe("center");
+    expect(Node.routingOf(config)).toBe("under");
   });
 
   it.each(PART_NAMES)("should center the drawing of the %s on its pipe", (name) => {

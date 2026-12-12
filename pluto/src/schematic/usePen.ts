@@ -258,7 +258,9 @@ export const usePen = (
       const parts = [from, ...tail];
       let invalid = false;
       for (const node of nodes().values()) {
-        if (node.id === s.source.node || routingOf(node.id) !== "around") continue;
+        const routing = routingOf(node.id);
+        if (node.id === s.source.node || (routing !== "around" && routing !== "under"))
+          continue;
         const b = Base.internalNodeBox(node);
         for (let i = 1; i < parts.length; i++)
           if (Edge.Pen.through(parts[i - 1], parts[i], b)) invalid = true;

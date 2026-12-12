@@ -432,6 +432,40 @@ describe("Lines.layout", () => {
     expect(new Set([...aj, ...jb].map((p) => p.y))).toEqual(new Set([20]));
   });
 
+  describe("a line part", () => {
+    /** PART is a 44 by 32 line part with its handles on the middle of its sides. */
+    const PART = body("p", { x: 178, y: 4 }, "under", { width: 44, height: 32 });
+
+    it("should run its lines on from its handles to meet at its center", () => {
+      const lines = layout(
+        [A, B, PART],
+        [
+          pipe("ap", end("a", 40, 20, "right"), end("p", 178, 20, "left")),
+          pipe("pb", end("p", 222, 20, "right"), end("b", 400, 20, "left")),
+        ],
+      );
+      const ap = lines.get("ap")!.points;
+      const pb = lines.get("pb")!.points;
+      expect(ap.at(-1)).toEqual({ x: 200, y: 20 });
+      expect(pb[0]).toEqual({ x: 200, y: 20 });
+    });
+
+    it("should meet a handle off its axis outside its body, never under it", () => {
+      const offset = body("a", { x: 0, y: 5 });
+      const ap = layout(
+        [offset, PART],
+        [pipe("ap", end("a", 40, 25, "right"), end("p", 178, 20, "left"))],
+      ).get("ap")!.points;
+      const inside = ap.filter((p) => p.x > 178);
+      expect(inside.every((p) => p.y === 20)).toBe(true);
+    });
+
+    it("should keep the lines of other symbols out of its body", () => {
+      const { points } = layout([A, B, PART], [A_TO_B]).get("ab")!;
+      expect(crosses(points, PART.box)).toBe(false);
+    });
+  });
+
   it("should round the inside corners of a tee in its branch", () => {
     const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
     const below = body("c", { x: 200, y: 200 });
