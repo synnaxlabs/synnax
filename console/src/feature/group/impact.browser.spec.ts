@@ -11,7 +11,6 @@ import {
   type arc,
   type channel,
   DataType,
-  device,
   group,
   impact,
   NotFoundError,
@@ -25,9 +24,9 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
+import { Device } from "@/platform/device";
 import { findLastButton, isModalDrawn, pressEscape } from "@/platform/modals/testutil";
 import {
   createResource,
@@ -38,10 +37,7 @@ import {
 const client = createTestClient();
 
 const ChannelFolder = Group.createTreeItems([Channel.GROUP_MEMBER]).group;
-const DeviceGroup = Group.createTreeItems([
-  Device.GROUP_MEMBER,
-  Rack.GROUP_MEMBER,
-]).group;
+const DeviceGroup = Group.createTreeItems([Rack.GROUP_MEMBER]).group;
 
 const createFolder = async (parent?: group.Group): Promise<group.Group> =>
   await client.groups.create({
@@ -486,7 +482,7 @@ describe("folder impact dialog", () => {
       client,
       resources: [folderResource(parent), folderResource(child)],
       selected: [group.resourceID(child.key)],
-      rootID: device.TYPE_RESOURCE_ID,
+      rootID: Device.SCOPE_RESOURCE_ID,
       parentID: group.resourceID(parent.key),
     });
     fireEvent.click(await screen.findByText("Ungroup"));
