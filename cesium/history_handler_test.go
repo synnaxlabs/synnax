@@ -138,65 +138,76 @@ var _ = Describe("History handlers that call the DB", func() {
 		}
 	}
 
-	It("Should finish a commit with a held channel whose handler commits another "+
-		"writer of the index", func(ctx SpecContext) {
-		var (
+	Describe("A handler that commits another writer of the index", func() {
+		var clock, data, held cesium.ChannelKey
+		BeforeEach(func(ctx SpecContext) {
 			clock = GenerateChannelKey()
-			data  = GenerateChannelKey()
-			held  = GenerateChannelKey()
-		)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
-			cesium.Channel{Key: held, Index: clock, DataType: telem.Int64T},
-		)).To(Succeed())
-		// Later samples make the commit a history change of clock and data. The held
-		// channel has none, so its own commit changes no history.
-		laterKeys := []cesium.ChannelKey{clock, data}
-		later := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Start: 10 * telem.SecondTS, Channels: laterKeys, Clock: clock,
-		}))
-		MustSucceed2(later.Write(ctx, telem.MultiFrame(laterKeys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-		}), nil))
-		MustSucceed2(later.Commit(ctx, nil))
-		Expect(later.Close()).To(Succeed())
-		var fired atomic.Bool
-		called := make(chan error, 1)
-		DeferCleanup(
-			db.OnHistoryChange(func(ctx context.Context, _ cesium.HistoryChange) {
-				// The commit of the handler reports a change of its own.
-				if !fired.CompareAndSwap(false, true) {
-					return
-				}
-				called <- func() error {
-					other, err := db.OpenWriter(ctx, cesium.WriterConfig{
-						Start:    2 * telem.SecondTS,
-						Channels: []cesium.ChannelKey{clock},
-						Clock:    clock,
-					})
-					if err != nil {
-						return err
+			data = GenerateChannelKey()
+			held = GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
+				cesium.Channel{Key: held, Index: clock, DataType: telem.Int64T},
+			)).To(Succeed())
+			// Later samples make a commit of clock or data a history change. The held
+			// channel has none, so its own commit changes no history.
+			laterKeys := []cesium.ChannelKey{clock, data}
+			later := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start: 10 * telem.SecondTS, Channels: laterKeys, Clock: clock,
+			}))
+			MustSucceed2(later.Write(ctx, telem.MultiFrame(laterKeys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](1, 2),
+			}), nil))
+			MustSucceed2(later.Commit(ctx, nil))
+			Expect(later.Close()).To(Succeed())
+		})
+		// open opens a writer of keys at the start of the commits before the later
+		// samples.
+		open := func(
+			ctx context.Context,
+			keys []cesium.ChannelKey,
+		) (*cesium.Writer, error) {
+			return db.OpenWriter(ctx, cesium.WriterConfig{
+				Start: 2 * telem.SecondTS, Channels: keys, Clock: clock,
+			})
+		}
+		DescribeTable("Should finish", func(
+			ctx SpecContext,
+			change func(context.Context) error,
+		) {
+			var fired atomic.Bool
+			called := make(chan error, 1)
+			DeferCleanup(
+				db.OnHistoryChange(func(ctx context.Context, _ cesium.HistoryChange) {
+					// The commit of the handler reports a change of its own.
+					if !fired.CompareAndSwap(false, true) {
+						return
 					}
-					if _, _, err = other.Write(ctx, telem.UnaryFrame(
-						clock,
-						telem.NewSeriesSecondsTSV(6, 7),
-					), nil); err == nil {
-						_, _, err = other.Commit(ctx, nil)
-					}
-					return xerrors.Join(err, other.Close())
-				}()
-			}),
-		)
-		keys := []cesium.ChannelKey{clock, data, held}
-		done := make(chan error, 1)
-		go func() {
-			done <- func() error {
-				w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-					Start: 2 * telem.SecondTS, Channels: keys, Clock: clock,
-				})
+					called <- func() error {
+						other, err := open(ctx, []cesium.ChannelKey{clock})
+						if err != nil {
+							return err
+						}
+						if _, _, err = other.Write(ctx, telem.UnaryFrame(
+							clock,
+							telem.NewSeriesSecondsTSV(6, 7),
+						), nil); err == nil {
+							_, _, err = other.Commit(ctx, nil)
+						}
+						return xerrors.Join(err, other.Close())
+					}()
+				}),
+			)
+			done := make(chan error, 1)
+			go func() { done <- change(ctx) }()
+			Eventually(done, 5*time.Second).Should(Receive(Succeed()))
+			Eventually(called).Should(Receive(Succeed()))
+		},
+			Entry("a commit with a held channel", func(ctx context.Context) error {
+				keys := []cesium.ChannelKey{clock, data, held}
+				w, err := open(ctx, keys)
 				if err != nil {
 					return err
 				}
@@ -216,9 +227,28 @@ var _ = Describe("History handlers that call the DB", func() {
 					_, _, err = w.Commit(ctx, nil)
 				}
 				return xerrors.Join(err, w.Close())
-			}()
-		}()
-		Eventually(done, 5*time.Second).Should(Receive(Succeed()))
-		Eventually(called).Should(Receive(Succeed()))
+			}),
+			Entry("a held commit of the clock", func(ctx context.Context) error {
+				keys := []cesium.ChannelKey{clock, data}
+				w, err := open(ctx, keys)
+				if err != nil {
+					return err
+				}
+				if _, _, err = w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(2, 3),
+					telem.NewSeriesV[int64](1, 2),
+				}), nil); err == nil {
+					// A commit that skips the clock commits nothing.
+					_, _, err = w.Commit(
+						ctx,
+						func(k cesium.ChannelKey) bool { return k == clock },
+					)
+				}
+				if err == nil {
+					err = w.CommitHeld(ctx, keys)
+				}
+				return xerrors.Join(err, w.Close())
+			}),
+		)
 	})
 })

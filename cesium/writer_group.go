@@ -734,24 +734,25 @@ func (w *idxWriter) validateHeld(keys []ChannelKey) error {
 func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 	clock := w.idx.ch.Key
 	withClock := slices.Contains(keys, clock) && w.internal[clock].Wrote()
+	defer w.group.Publish()
 	if withClock {
-		// A data channel reads the stamp of its last sample, which a reader sees only
-		// once the commit of the clock is visible, as in endDomain. The clock commits
-		// through its last stamp, as Commit does, so it leaves the stamps that a later
-		// commit of another holder stored.
+		// The clock commits through its last stamp, as Commit does, so it leaves the
+		// stamps that a later commit of another holder stored.
 		if _, _, err := w.internal[clock].CommitHeldUnless(
 			ctx,
 			w.idx.highWaterMark+1,
-			nil,
+			&w.group,
 			nil,
 		); err != nil {
 			return err
 		}
+		// A data channel reads the stamp of its last sample, which a lookup sees once
+		// the group reveals the commit of the clock, as in endDomain.
+		w.group.Reveal()
 	}
 	// Close drops the uncommitted stamps of a clock that the group writes, and the
 	// samples that wait for them.
 	ownStamps := w.writingToIdx && !withClock
-	defer w.group.Publish()
 	var err error
 	for _, key := range keys {
 		chW := w.internal[key]
