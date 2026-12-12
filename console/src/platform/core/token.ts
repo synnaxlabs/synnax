@@ -15,9 +15,11 @@ type Address = Pick<Session.Core.Core, "host" | "port" | "insecure" | "username"
 
 type Target = Address & Pick<Session.Core.Core, "key">;
 
-// The scheme is part of the address, so a token saved for TLS never goes out in plain
-// text.
-const addressOf = ({ host, port, insecure, username }: Address): string =>
+/**
+ * The scheme, user, and address of a Core. The scheme is part of it, so a token saved
+ * for TLS never goes out in plain text.
+ */
+export const addressOf = ({ host, port, insecure, username }: Address): string =>
   `${insecure ? "http" : "https"}://${encodeURIComponent(username)}@${host}:${port}`;
 
 /**

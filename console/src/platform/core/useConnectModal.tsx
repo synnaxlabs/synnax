@@ -17,6 +17,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { deep } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { addressOf } from "@/platform/core/token";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
@@ -63,17 +64,21 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
     if (!methods.validate()) return;
     const { secure, ...address } = methods.value();
     const data = { ...address, insecure: !secure };
-    if (isEdit && existing != null)
+    if (isEdit && existing != null) {
+      const { username, password, lastLogin, token } = existing;
+      const moved = addressOf(existing) !== addressOf({ ...data, username });
       dispatch(
         Session.Core.set({
           ...data,
           key: coreKey,
-          username: existing.username,
-          password: existing.password,
-          lastLogin: existing.lastLogin,
+          username,
+          password,
+          lastLogin,
+          // a token must never reach an address that did not issue it
+          token: moved ? undefined : token,
         }),
       );
-    else dispatch(Session.Core.set({ ...data, username: "", password: "" }));
+    } else dispatch(Session.Core.set({ ...data, username: "", password: "" }));
     close();
   };
 
