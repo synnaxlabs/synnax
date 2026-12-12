@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from typing import Required, TypedDict
+from uuid import UUID
 
 from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError, expect
 
@@ -308,7 +309,22 @@ class ChannelClient(ResourceClient):
             if item is None:
                 raise ValueError(f"Channel {name} not found")
             items.append(item)
-        self.tree.group(items, group_name)
+        key = self.tree.group(items, group_name)
+        self._confirm_move([str(name) for name in names], key)
+
+    def _confirm_move(self, names: list[str], key: str) -> None:
+        """Wait for a move of channels into a group to land, and press Move when the
+        change dialog asks.
+
+        :param names: The names of the channels that move.
+        :param key: The key of the group that the channels move into.
+        """
+        self.tree.confirm_change(
+            "Move",
+            lambda: all(
+                str(ch.group) == key for ch in self.client.channels.retrieve(names)
+            ),
+        )
 
     def rename_group(
         self,
@@ -327,7 +343,12 @@ class ChannelClient(ResourceClient):
             self.expand_group(parent_group)
         else:
             self.show_channels()
-        self.tree.rename_group(old_name, new_name)
+        item = self.tree.get_group(old_name)
+        key = UUID(self.tree.key_of(item))
+        self.tree.rename(item, new_name)
+        self.tree.confirm_change(
+            "Rename", lambda: self.client.groups.retrieve(key).name == new_name
+        )
 
     def delete_group(self, name: str, *, parent_group: str | None = None) -> None:
         """Delete a channel group via context menu.
@@ -363,7 +384,8 @@ class ChannelClient(ResourceClient):
         source = self.tree.find_by_name(self.ITEM_PREFIX, channel_name)
         if source is None:
             raise ValueError(f"Channel '{channel_name}' not found")
-        self.tree.move_to_group(source, group_name)
+        key = self.tree.move_to_group(source, group_name)
+        self._confirm_move([channel_name], key)
         self.hide_channels()
 
     def expand_group(self, name: str) -> None:
