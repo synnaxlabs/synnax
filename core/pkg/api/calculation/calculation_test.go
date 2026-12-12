@@ -291,6 +291,25 @@ var _ = Describe("Calculation", func() {
 				MatchError(ContainSubstring("calculations.0.name")),
 			))
 		})
+
+		It("Should refuse a made output in a folder that does not exist at its "+
+			"position", func(ctx SpecContext) {
+			missing := uuid.New()
+			made := func(folder *group.Key) apicalculation.Input {
+				return apicalculation.Input{
+					Calculation: calculation.Calculation{Expression: "return 2"},
+					Name:        "made_" + uuid.New().String()[:8],
+					Group:       folder,
+				}
+			}
+			Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+				Calculations: []apicalculation.Input{made(nil), made(&missing)},
+			})).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError("calculations.1.group: group "+missing.String()+
+					" does not exist: validation error"),
+			))
+		})
 	})
 
 	It("Should refuse a create without create on the calculation", func(
