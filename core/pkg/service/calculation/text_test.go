@@ -26,6 +26,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -37,6 +38,7 @@ var _ = Describe("Text holder", func() {
 	var (
 		db       *gorp.DB
 		statuses *status.Service
+		groups   *group.Service
 		channels *channel.Service
 		svc      *calculation.Service
 	)
@@ -44,7 +46,7 @@ var _ = Describe("Text holder", func() {
 		node := disttestutil.NewNode(ctx)
 		db = node.DB
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
 			NameRules: NameRules(),
 		}))
@@ -356,6 +358,31 @@ var _ = Describe("Text holder", func() {
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
+
+		It("Should bind a bare name to the channel that the reads of the calculation "+
+			"keep in a folder Arc cannot read, for an expression that does not parse",
+			func(ctx SpecContext) {
+				data := createData(ctx)
+				c := create(ctx, "return "+data.Name)
+				Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
+				folder := group.Group{
+					Name:  "rig " + UniqueChannelName(),
+					Scope: resource.TypeChannel,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := groups.NewWriter(tx).Create(ctx, &folder); err != nil {
+						return err
+					}
+					return channels.NewWriter(tx).SetGroup(ctx, &folder.Key, data.Key())
+				})).To(Succeed())
+				scopeAt, parsed := MustSucceed2(
+					svc.AnalyzeText(ctx, db, &resolver.Lookups{}, c.Key, "return ("),
+				)
+				Expect(parsed).To(BeFalse())
+				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, data.Name)).ID).
+					To(Equal(uint32(data.Key())))
+			},
+		)
 
 		It("Should fail for a calculation that does not exist", func(
 			ctx SpecContext,
