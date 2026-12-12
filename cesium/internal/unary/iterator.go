@@ -250,6 +250,8 @@ func (i *Iterator) Time() channel.Frame { return i.time.frame() }
 
 func (i *Iterator) View() telem.TimeRange { return i.view }
 
+// SeekFirst moves the view to the start of the first domain in the bounds. With no
+// domain in the bounds, it returns false and moves the view to the start of the bounds.
 func (i *Iterator) SeekFirst(ctx context.Context) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
@@ -261,7 +263,8 @@ func (i *Iterator) SeekFirst(ctx context.Context) bool {
 	return ok
 }
 
-// SeekLast moves the iterator to the end of the last domain in its bounds.
+// SeekLast moves the view to the end of the last domain in the bounds. With no domain
+// in the bounds, it returns false and moves the view to the end of the bounds.
 func (i *Iterator) SeekLast(ctx context.Context) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
@@ -275,15 +278,16 @@ func (i *Iterator) SeekLast(ctx context.Context) bool {
 
 // SeekLE moves the view to ts, or to the end of the last domain before ts. With no such
 // domain in the bounds, it returns false and moves the view to the start of the first
-// domain after ts, from which a Next reads.
+// domain after ts, from which a Next reads, or to ts when the bounds hold no domain.
 func (i *Iterator) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
 		return false
 	}
-	ok := i.internal.SeekLE(ctx, ts)
+	// A search from outside the bounds can stop on a domain outside them.
+	ok := i.internal.SeekLE(ctx, min(ts, i.bounds.End-1))
 	if !ok {
-		i.internal.SeekGE(ctx, ts)
+		i.internal.SeekGE(ctx, max(ts, i.bounds.Start))
 	}
 	i.seekView(ts)
 	i.seek = ts
@@ -292,15 +296,15 @@ func (i *Iterator) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
 
 // SeekGE moves the view to ts, or to the start of the first domain after ts. With no
 // such domain in the bounds, it returns false and moves the view to the end of the last
-// domain before ts, from which a Prev reads.
+// domain before ts, from which a Prev reads, or to ts when the bounds hold no domain.
 func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
 		return false
 	}
-	ok := i.internal.SeekGE(ctx, ts)
+	ok := i.internal.SeekGE(ctx, max(ts, i.bounds.Start))
 	if !ok {
-		i.internal.SeekLE(ctx, ts)
+		i.internal.SeekLE(ctx, min(ts, i.bounds.End-1))
 	}
 	i.seekView(ts)
 	i.seek = ts

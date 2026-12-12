@@ -866,7 +866,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(iter.Next(ctx, unary.AutoSpan)).To(BeFalse())
 
 							Expect(iter.SeekLE(ctx, 0*telem.SecondTS)).To(BeFalse())
-							Expect(iter.SeekLE(ctx, 40*telem.SecondTS)).To(BeFalse())
+							Expect(iter.SeekLE(ctx, 40*telem.SecondTS)).To(BeTrue())
 							Expect(
 								iter.View(),
 							).To(Equal((15 * telem.SecondTS).SpanRange(0)))
@@ -3409,6 +3409,95 @@ var _ = Describe("Seek", func() {
 				},
 				Entry("on a fresh iterator", false),
 				Entry("on a reused iterator", true),
+			)
+
+			DescribeTable(
+				"Should read back from the data in the bounds after a seek past them",
+				func(
+					ctx SpecContext,
+					reused bool,
+					seek func(*unary.Iterator, context.Context, telem.TimeStamp) bool,
+					ts telem.TimeStamp,
+					found bool,
+				) {
+					iter := open(ctx, telem.SecondTS.Range(10*telem.SecondTS), reused)
+					Expect(seek(iter, ctx, ts)).To(Equal(found))
+					Expect(iter.View()).To(Equal((4*telem.SecondTS + 1).SpanRange(0)))
+					Expect(iter.Prev(ctx, 20*telem.Second)).To(BeTrue())
+					Expect(valuesOf(iter)).To(Equal([]int64{1, 2, 3, 4}))
+				},
+				Entry(
+					"SeekLE at the end on a fresh iterator",
+					false,
+					(*unary.Iterator).SeekLE,
+					10*telem.SecondTS,
+					true,
+				),
+				Entry(
+					"SeekLE at the end on a reused iterator",
+					true,
+					(*unary.Iterator).SeekLE,
+					10*telem.SecondTS,
+					true,
+				),
+				Entry(
+					"SeekGE past the end on a fresh iterator",
+					false,
+					(*unary.Iterator).SeekGE,
+					20*telem.SecondTS,
+					false,
+				),
+				Entry(
+					"SeekGE past the end on a reused iterator",
+					true,
+					(*unary.Iterator).SeekGE,
+					20*telem.SecondTS,
+					false,
+				),
+			)
+
+			DescribeTable(
+				"Should read on from the data in the bounds after a seek before them",
+				func(
+					ctx SpecContext,
+					reused bool,
+					seek func(*unary.Iterator, context.Context, telem.TimeStamp) bool,
+					found bool,
+				) {
+					iter := open(
+						ctx,
+						(5 * telem.SecondTS).Range(20*telem.SecondTS),
+						reused,
+					)
+					Expect(seek(iter, ctx, 2*telem.SecondTS)).To(Equal(found))
+					Expect(iter.View()).To(Equal((10 * telem.SecondTS).SpanRange(0)))
+					Expect(iter.Next(ctx, 20*telem.Second)).To(BeTrue())
+					Expect(valuesOf(iter)).To(Equal([]int64{10, 11}))
+				},
+				Entry(
+					"SeekLE on a fresh iterator",
+					false,
+					(*unary.Iterator).SeekLE,
+					false,
+				),
+				Entry(
+					"SeekLE on a reused iterator",
+					true,
+					(*unary.Iterator).SeekLE,
+					false,
+				),
+				Entry(
+					"SeekGE on a fresh iterator",
+					false,
+					(*unary.Iterator).SeekGE,
+					true,
+				),
+				Entry(
+					"SeekGE on a reused iterator",
+					true,
+					(*unary.Iterator).SeekGE,
+					true,
+				),
 			)
 
 			var (
