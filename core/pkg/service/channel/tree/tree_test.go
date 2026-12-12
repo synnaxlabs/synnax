@@ -104,10 +104,12 @@ var _ = Describe("Service", Ordered, func() {
 				),
 			},
 		}))
-		svc = MustSucceed(tree.OpenService(tree.ServiceConfig{
-			Channel:  channels,
-			Group:    groups,
-			RecordOf: recordOf,
+		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			Channel:     channels,
+			Group:       groups,
+			RecordOf:    recordOf,
+			DB:          db,
+			TextHolders: map[resource.Type]tree.TextHolder{},
 		}))
 	})
 
@@ -169,8 +171,10 @@ var _ = Describe("Service", Ordered, func() {
 	}
 
 	Describe("OpenService", func() {
-		It("Should refuse a config with no services or record lookup", func() {
-			Expect(tree.OpenService()).Error().To(SatisfyAll(
+		It("Should refuse a config with no services or record lookup", func(
+			ctx SpecContext,
+		) {
+			Expect(tree.OpenService(ctx)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),
@@ -352,7 +356,7 @@ var _ = Describe("Service", Ordered, func() {
 		})
 	})
 
-	Describe("ReplacedEntries", func() {
+	Describe("DeleteEntries", func() {
 		// replaceShown deletes a shown channel in g, then plans the delete of a shown
 		// channel at the same path, whose tombstone replaces the first one's.
 		replaceShown := func(
@@ -373,7 +377,7 @@ var _ = Describe("Service", Ordered, func() {
 		) {
 			g := createFolder(ctx, nil)
 			dead, live, effects := replaceShown(ctx, g)
-			Expect(svc.ReplacedEntries(
+			Expect(svc.DeleteEntries(
 				ctx,
 				db,
 				[]resource.ID{channel.ResourceID(live.Key())},

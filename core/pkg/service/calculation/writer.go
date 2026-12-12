@@ -98,6 +98,7 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(*c, NewCreateAction(CreatePayload{Calculation: *c}))
 	w.svc.announce(w.tx, w.channelWriter(), *c, true)
 	return nil
@@ -278,6 +279,9 @@ func (w Writer) ApplyTo(
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
+	if next.Expression != c.Expression {
+		w.svc.moveStamps(w.tx, c.Key)
+	}
 	var computed []Action
 	if !slices.Equal(next.Reads, c.Reads) {
 		computed = append(computed, NewSetAction(SetPayload{
@@ -409,6 +413,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
 	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
 	return nil
@@ -624,6 +629,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, keys...)
 	for _, c := range deleted {
 		w.svc.announce(w.tx, w.channelWriter(), c, false)
 	}

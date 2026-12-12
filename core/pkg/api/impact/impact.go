@@ -334,13 +334,33 @@ func deny(ctx context.Context, id resource.ID, allowed bind.Retrievable) error {
 	return bind.Redact(denied, allowed)
 }
 
-// Plan returns every record that the change touches with the subject's picks, under the
-// type of the change. A pick on a record that the subject cannot retrieve, a plan with
-// an entry whose record it cannot read as the resource retrieve route reads it, a plan
-// with a tombstone entry whose path passes a folder that it cannot retrieve, and a plan
-// of a change to the channel tree with a record whose path passes such a folder fail
-// with a denial that names no record.
-func (s *Service) Plan(
+// PlanHandler returns the plan route on binder. It returns every record that the change
+// touches with the subject's picks, under the type of the change. A pick on a record
+// that the subject cannot retrieve, a plan with an entry whose record it cannot read as
+// the resource retrieve route reads it, a plan with a tombstone entry whose path passes
+// a folder that it cannot retrieve, and a plan of a change to the channel tree with a
+// record whose path passes such a folder fail with a denial that names no record.
+// Before it plans a delete of records, it brings the text index up to date outside any
+// lock.
+func (s *Service) PlanHandler(
+	binder *bind.Service,
+) freighter.UnaryHandler[PlanRequest, Response] {
+	plan := bind.Read(binder, s.plan)
+	return func(ctx context.Context, req PlanRequest) (Response, error) {
+		if _, ok := req.Change.Variant.(DeleteChange); ok {
+			// The refresh opens snapshots of its own, so it must end before the
+			// snapshot of the plan opens: a transaction that waits between the two
+			// would deadlock them.
+			if err := s.cfg.Tree.Refresh(ctx); err != nil {
+				return Response{}, err
+			}
+		}
+		return plan(ctx, req)
+	}
+}
+
+// plan returns the plan of req as snap sees it, as PlanHandler describes.
+func (s *Service) plan(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req PlanRequest,
@@ -427,6 +447,13 @@ func (s *Service) ApplyHandler(
 		ids, err := bind.Read(binder, s.stopping)(ctx, req)
 		if err != nil {
 			return Response{}, err
+		}
+		if _, ok := req.Change.Variant.(DeleteChange); ok {
+			// The apply lexes under the write lock only the text written since the
+			// refresh.
+			if err = s.cfg.Tree.Refresh(ctx); err != nil {
+				return Response{}, err
+			}
 		}
 		if len(ids) > 0 {
 			// A write that its checks refuse must stop nothing, so it runs once and

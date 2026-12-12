@@ -534,16 +534,17 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   keeps its channel. The same PR makes a bare name the root channel and rewrites to
   paths the text that the Core itself writes, such as its metrics
   (`core/pkg/service/metrics/metrics.go:80-93`).
-- **Text pass**: A plan that changes a path (§4.11) lexes the text of every Arc and
-  calculation outside the write lock, so a holder whose last compile failed is still
-  found. A token whose path no channel holds after the action gets an edit. A holder
-  with an edit gets `update_text`, and a holder with only notes, such as an edit that
-  waits for the quotes or text that does not parse, gets `keep` with its notes. Neither
-  offers a choice. A tombstone's path counts as held: a token that names it follows the
-  tombstone when the action changes that path, so the text binds at the heal. All edits
-  of one holder come from one lex. The helper is a pure function in `arc/go` (precedent:
-  `arc/go/lsp/rename.go:114`). The Arc service writes text actions, as the Core already
-  does (`core/pkg/service/arc/actions.go:106`).
+- **Text pass**: A plan that changes a path (§4.11) lexes the text of every text-mode
+  Arc and calculation outside the write lock, so a holder whose last compile failed is
+  still found. The function bodies of a graph keep their paths, since no action edits
+  them, and fail at the next compile. A token whose path no channel holds after the
+  action gets an edit. A holder with an edit gets `update_text`, and a holder with only
+  notes, such as an edit that waits for the quotes or text that does not parse, gets
+  `keep` with its notes. Neither offers a choice. A tombstone's path counts as held: a
+  token that names it follows the tombstone when the action changes that path, so the
+  text binds at the heal. All edits of one holder come from one lex. The helper is a
+  pure function in `arc/go` (precedent: `arc/go/lsp/rename.go:114`). The Arc service
+  writes text actions, as the Core already does (`core/pkg/service/arc/actions.go:106`).
 - **Form**: An edit writes the bare form only when every segment is an identifier and
   none is an Arc keyword, literal, or type name, and the name does not clash with a
   variable or a module member. Until the quotes land, an edit of any other path is not
