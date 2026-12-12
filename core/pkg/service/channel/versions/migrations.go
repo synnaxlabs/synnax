@@ -33,6 +33,7 @@ func NewMigrations(host node.Key, cfg parser.Config) []gorp.Migration {
 		v1.FolderNameRuleMigration,
 		v1.NewClashMigration(host),
 		v1.NewCalculationTextMigration(cfg),
+		v2.StageCalculations,
 		v2.Migration,
 	}
 }

@@ -368,6 +368,10 @@ describe("list", () => {
       for (const key of [revoked.key, desktop.key, uuid.create()])
         expect(await findActivatable(store.query, key, NOW)).toBeUndefined();
     });
+
+    it("should skip a key that is not a UUID", async () => {
+      expect(await findActivatable(store.query, "not-a-key", NOW)).toBeUndefined();
+    });
   });
 
   describe("findSeat", () => {

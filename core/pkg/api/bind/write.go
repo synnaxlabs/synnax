@@ -64,8 +64,9 @@ type Returns interface {
 // (ServiceConfig.Mirrors), whose changes need nothing. A write that changes only
 // mirrors fails. Policies are read from committed state, so a policy or role that apply
 // stages grants nothing. A denial wraps access.ErrDenied and names the record, unless
-// Gorp made every write to the record, as a heal, a detach, or a cascade does, and the
-// subject cannot retrieve it.
+// the subject cannot retrieve it and either Gorp made every write to it, as a heal, a
+// detach, or a cascade does, or a changed compound record (ServiceConfig.Compound)
+// links it.
 func Write[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, RQ) (RS, error),
@@ -260,13 +261,20 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 	subject := auth.GetSubject(ctx)
 	changes := gorp.ChangesOf(tx)
 	createdOrDeleted := make(set.Set[gorp.Target], len(changes))
-	derived := make(set.Set[resource.ID])
+	hidden := make(set.Set[resource.ID])
 	for _, c := range changes {
 		if c.Kind != gorp.ChangeUpdate {
 			createdOrDeleted.Add(c.Record)
 		}
 		if id, ok := resourceOf(c.Record); ok && c.Derived {
-			derived.Add(id)
+			hidden.Add(id)
+		}
+		if slices.Contains(s.cfg.Compound, c.Record.Table) {
+			for _, l := range slices.Concat(c.Links, c.Removed) {
+				if id, ok := resourceOf(l.Target); ok {
+					hidden.Add(id)
+				}
+			}
 		}
 	}
 	mirrored, checked := false, false
@@ -300,23 +308,23 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 			Action:  action,
 			Objects: lo.Uniq(objects),
 		}); err != nil {
-			return hide(ctx, enforcer, subject, derived, err)
+			return hide(ctx, enforcer, subject, hidden, err)
 		}
 	}
 	return nil
 }
 
-// hide returns err, or for a denial on a record of derived that subject cannot
+// hide returns err, or for a denial on a record of hidden that subject cannot
 // retrieve by enforcer, a denial that names no record.
 func hide(
 	ctx context.Context,
 	enforcer *rbac.Enforcer,
 	subject resource.ID,
-	derived set.Set[resource.ID],
+	hidden set.Set[resource.ID],
 	err error,
 ) error {
 	denied, ok := errors.AsType[access.DeniedError](err)
-	if !ok || !derived.Contains(denied.Object) {
+	if !ok || !hidden.Contains(denied.Object) {
 		return err
 	}
 	allowed, aErr := enforcer.Allowed(ctx, subject, access.ActionRetrieve)

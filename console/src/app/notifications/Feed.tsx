@@ -9,7 +9,6 @@
 
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -29,7 +28,6 @@ import { Version } from "@/platform/version";
 const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Device.NOTIFICATIONS,
   ...EtherCAT.Slave.NOTIFICATIONS,
-  ...Device.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
   ...LabJack.Device.NOTIFICATIONS,
   ...Version.NOTIFICATIONS,
@@ -41,9 +39,17 @@ const HARDWARE_RULE: Notifications.Rule = {
   warningsDelayed: true,
 };
 
+// The Core still writes statuses for legacy devices, which the Console no longer shows.
+// A state of a thing never in use never notifies.
+const LEGACY_DEVICE_RULE: Notifications.Rule = {
+  kind: () => "state",
+  inUse: async () => await Promise.resolve(false),
+};
+
 const RULES: Notifications.Rules = {
   ethercat_master: HARDWARE_RULE,
   ethercat_slave: EtherCAT.Slave.NOTIFICATION_RULE,
+  can_bus: HARDWARE_RULE,
   http_server: HARDWARE_RULE,
   kafka_cluster: HARDWARE_RULE,
   labjack_device: LabJack.Device.NOTIFICATION_RULE,
@@ -55,8 +61,8 @@ const RULES: Notifications.Rules = {
   sift_environment: HARDWARE_RULE,
   udp_socket: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
-  channel: Channel.NOTIFICATION_RULE,
-  device: Device.NOTIFICATION_RULE,
+  calculation: Channel.CALCULATION_NOTIFICATION_RULE,
+  device: LEGACY_DEVICE_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(

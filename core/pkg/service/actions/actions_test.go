@@ -20,6 +20,7 @@ import (
 	gorptestutil "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -58,6 +59,22 @@ var _ = Describe("Scoped", func() {
 		Expect(json.Unmarshal(b, &decoded)).To(Succeed())
 		Expect(decoded).To(Equal(original))
 	})
+
+	DescribeTable(
+		"Should leave the ID out of the encoded batch",
+		func(marshal func(any) ([]byte, error)) {
+			scoped := actions.Scoped[uuid.UUID, testAction]{
+				Key:     uuid.New(),
+				Seq:     3,
+				Actions: []testAction{{Type: "a", Payload: "one"}},
+			}
+			withID := scoped
+			withID.ID = 7
+			Expect(marshal(withID)).To(Equal(MustSucceed(marshal(scoped))))
+		},
+		Entry("JSON", func(v any) ([]byte, error) { return json.Marshal(v) }),
+		Entry("MessagePack", msgpack.Codec.Encode),
+	)
 })
 
 var _ = Describe("DispatchRequest", func() {
@@ -127,20 +144,23 @@ var _ = Describe("State", func() {
 		d actions.Dispatcher[uuid.UUID, testAction],
 		key uuid.UUID,
 		acts ...testAction,
-	) {
+	) uint64 {
 		GinkgoHelper()
+		var id uint64
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			d.Attach(tx, key, acts...)
+			id = d.Attach(tx, key, acts...)
 			return nil
 		})).To(Succeed())
+		return id
 	}
 
 	It("Should deliver an attached batch with its commit", func(ctx SpecContext) {
 		key := uuid.New()
-		attach(ctx, state.Dispatcher(), key, testAction{Type: "ping"})
+		id := attach(ctx, state.Dispatcher(), key, testAction{Type: "ping"})
 		Expect(rec.Snapshot()).To(Equal([]actions.Scoped[uuid.UUID, testAction]{{
 			Key:     key,
 			Seq:     1,
+			ID:      id,
 			Actions: []testAction{{Type: "ping"}},
 		}}))
 	})
@@ -163,16 +183,23 @@ var _ = Describe("State", func() {
 		"Should deliver the batches of one transaction in order with its Seq",
 		func(ctx SpecContext) {
 			a, b := uuid.New(), uuid.New()
+			var aID, bID uint64
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				state.Dispatcher().
+				aID = state.Dispatcher().
 					WithDispatchKey("dk").
 					Attach(tx, a, testAction{Type: "a"})
-				state.Dispatcher().Attach(tx, b, testAction{Type: "b"})
+				bID = state.Dispatcher().Attach(tx, b, testAction{Type: "b"})
 				return nil
 			})).To(Succeed())
 			Expect(rec.Snapshot()).To(Equal([]actions.Scoped[uuid.UUID, testAction]{
-				{Key: a, DispatchKey: "dk", Seq: 1, Actions: []testAction{{Type: "a"}}},
-				{Key: b, Seq: 1, Actions: []testAction{{Type: "b"}}},
+				{
+					Key:         a,
+					DispatchKey: "dk",
+					Seq:         1,
+					ID:          aID,
+					Actions:     []testAction{{Type: "a"}},
+				},
+				{Key: b, Seq: 1, ID: bID, Actions: []testAction{{Type: "b"}}},
 			}))
 		},
 	)
@@ -238,12 +265,12 @@ var _ = Describe("State", func() {
 				commits = append(commits, c)
 			}))
 			key := uuid.New()
-			attach(ctx, state.Dispatcher(), key, testAction{Type: "a"})
+			id := attach(ctx, state.Dispatcher(), key, testAction{Type: "a"})
 			Expect(commits).To(HaveLen(1))
 			Expect(
 				state.Of(commits[0]),
 			).To(Equal([]actions.Scoped[uuid.UUID, testAction]{
-				{Key: key, Seq: 1, Actions: []testAction{{Type: "a"}}},
+				{Key: key, Seq: 1, ID: id, Actions: []testAction{{Type: "a"}}},
 			}))
 		})
 	})
@@ -291,6 +318,27 @@ var _ = Describe("Dispatcher", func() {
 	Describe("Attach", func() {
 		It("Should panic when the transaction is a DB", func() {
 			Expect(func() { state.Dispatcher().Attach(db, uuid.New()) }).To(Panic())
+		})
+
+		It("Should return a different ID for each batch", func(ctx SpecContext) {
+			key := uuid.New()
+			var first, second, third uint64
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				first = state.Dispatcher().Attach(tx, key)
+				second = state.Dispatcher().WithDispatchKey("dk").Attach(tx, key)
+				return nil
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				third = state.Dispatcher().Attach(tx, key)
+				return nil
+			})).To(Succeed())
+			Expect(second).NotTo(Equal(first))
+			Expect(third).NotTo(BeElementOf(first, second))
+			Expect(rec.Snapshot()).To(HaveExactElements(
+				HaveField("ID", first),
+				HaveField("ID", second),
+				HaveField("ID", third),
+			))
 		})
 	})
 

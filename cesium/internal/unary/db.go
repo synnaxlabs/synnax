@@ -57,7 +57,6 @@ func (db *DB) Channel() channel.Channel { return db.cfg.Channel }
 // channel. Otherwise, this method will panic.
 func (db *DB) Index() *index.Domain {
 	if !db.cfg.Channel.IsIndex {
-		// inconceivable state
 		panic(fmt.Sprintf("channel %v is not an index channel", db.cfg.Channel))
 	}
 	return db.index()
@@ -65,7 +64,6 @@ func (db *DB) Index() *index.Domain {
 
 func (db *DB) index() *index.Domain {
 	if db.idx == nil {
-		// inconceivable state
 		panic(fmt.Sprintf("channel <%v> index is not set", db.cfg.Channel))
 	}
 	return db.idx
@@ -83,6 +81,13 @@ func (db *DB) WriteCursor(ts telem.TimeStamp) (telem.Alignment, error) {
 	if cw, ok := db.claims.ResourceAt(ts.Range(ts + 1)); ok {
 		return cw.loadAlignment(), nil
 	}
+	return db.leadingAlignment.Next()
+}
+
+// NewAlignment returns the first alignment of a new alignment domain of the channel. No
+// writer of the channel takes an alignment in that domain, so a caller stamps samples
+// that it does not store with it. It returns an error when no domain is left.
+func (db *DB) NewAlignment() (telem.Alignment, error) {
 	return db.leadingAlignment.Next()
 }
 

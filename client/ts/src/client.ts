@@ -161,8 +161,9 @@ export const synnaxParamsZ = z.object({
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
     .optional(),
   /**
-   * Receives each failed attempt the client retries: a request to an unreachable Core,
-   * or a stream reconnect. Defaults to console.warn.
+   * Receives each failed attempt the client retries: a request that did not reach the
+   * Core, a request that the Core lists as safe to send again, or a stream reconnect.
+   * Defaults to console.warn.
    */
   onRetry: z
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
@@ -289,6 +290,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     arc.directory.DELETE_CHANNEL_NAME,
   ),
   builtin: null,
+  calculation: null,
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
@@ -519,6 +521,8 @@ export default class Synnax extends framer.Client {
       retry,
       insecure,
       onRetry: parsedParams.onRetry,
+      // The arrow reads this.conn only when called, after construction completes.
+      replayable: (target, error, params) => this.conn.retries(target, error, params),
       connector,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
@@ -631,15 +635,29 @@ export default class Synnax extends framer.Client {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
         device: (keys, to) => this.devices.setGroupRequest(keys, to),
+        ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
+        http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
+        kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
+        labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
         lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
+        mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
+        ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
+        ni_device: (keys, to) => this.ni.devices.setGroupRequest(keys, to),
+        opcua_server: (keys, to) => this.opcua.servers.setGroupRequest(keys, to),
         panel: (keys, to) => this.panels.setGroupRequest(keys, to),
         project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
         schematic_symbol: (keys, to) =>
           this.schematics.symbols.setGroupRequest(keys, to),
+        serial_port: (keys, to) => this.serial.ports.setGroupRequest(keys, to),
+        sift_environment: (keys, to) =>
+          this.sift.environments.setGroupRequest(keys, to),
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
+        tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
+        udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
       },
     });
     this.channels = new channel.Client({

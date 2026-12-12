@@ -14,7 +14,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -63,12 +65,12 @@ var _ = Describe(
 		}
 		analyze := func(ctx SpecContext, expression string) error {
 			GinkgoHelper()
-			_, err := channel.NewCalculationAnalyzer(svc.NewArcSymbolResolver(db)).
-				Analyze(ctx, channel.Channel{
-					Name:       UniqueChannelName(),
-					Virtual:    true,
-					Expression: expression,
-				})
+			_, err := compiler.NewAnalyzer(resolver.New(svc, db)).AnalyzeExpression(
+				ctx,
+				channel.Channel{Name: UniqueChannelName(), Virtual: true},
+				expression,
+				false,
+			)
 			return err
 		}
 		inUnreadableFolder := func(ctx SpecContext, folderName string) (
@@ -80,7 +82,7 @@ var _ = Describe(
 			ch := create(ctx, UniqueChannelName(), &g.Key)
 			path := folderName + "." + ch.Name
 			Eventually(func(g Gomega) {
-				g.Expect(svc.NewArcSymbolResolver(db).Search(ctx, ch.Name)).
+				g.Expect(resolver.New(svc, db).Search(ctx, ch.Name)).
 					To(ContainElement(HaveField("Name", path)))
 			}).Should(Succeed())
 			return ch, path
@@ -124,6 +126,82 @@ var _ = Describe(
 			Entry("a folder with a dash while dashed names are off", "stand-c"),
 		)
 
+		It("Should give the general hint, with no folder rename, for a path that "+
+			"differs only in case from a path through a folder that Arc cannot read",
+			func(ctx SpecContext) {
+				ch, _ := inUnreadableFolder(ctx, "Stand Q")
+				Expect(analyze(ctx, "return stand q."+ch.Name+" * 2")).
+					To(MatchError(SatisfyAll(
+						ContainSubstring(
+							`no channel has the name "q.%s". open it in the editor `+
+								"to see similar names",
+							ch.Name,
+						),
+						Not(ContainSubstring("rename the folder")),
+						Not(ContainSubstring("Stand Q")),
+					)))
+			},
+		)
+
+		It("Should quote no folder that the expression does not spell when a path "+
+			"opens the expression", func(ctx SpecContext) {
+			ch, _ := inUnreadableFolder(ctx, "{stand_d")
+			Expect(analyze(ctx, "stand_d."+ch.Name+" * 2")).To(MatchError(SatisfyAll(
+				ContainSubstring("stand_d."+ch.Name),
+				Not(ContainSubstring("{stand_d")),
+			)))
+		})
+
+		DescribeTable(
+			"Should keep the folder rename for a path that opens a later line through "+
+				"a folder that starts with a digit",
+			func(ctx SpecContext, folderName, separator string) {
+				ch, _ := inUnreadableFolder(ctx, folderName)
+				Expect(analyze(
+					ctx,
+					"x := 1.0"+separator+folderName+"."+ch.Name+" * x",
+				)).To(MatchError(ContainSubstring(
+					"folder %q cannot be read in Arc yet. rename the folder",
+					folderName,
+				)))
+			},
+			Entry("a line feed", "3rd_g", "\n"),
+			Entry("a carriage return and a line feed", "3rd_h", "\r\n"),
+			Entry("a carriage return alone", "3rd_i", "\r"),
+		)
+
+		DescribeTable(
+			"Should keep the folder rename, quoted as written, for a path in a "+
+				"placeholder of a format string",
+			func(ctx SpecContext, folderName, before string) {
+				ch, _ := inUnreadableFolder(ctx, folderName)
+				Expect(analyze(
+					ctx,
+					before+`return f"{`+folderName+"."+ch.Name+`}"`,
+				)).To(MatchError(ContainSubstring(
+					"folder %q cannot be read in Arc yet. rename the folder",
+					folderName,
+				)))
+			},
+			Entry("on the first line", "stand-p", ""),
+			Entry("on a later line", "stand-s", "x := 1.0\n"),
+			Entry("after a carriage return alone", "stand-t", "x := 1.0\r"),
+		)
+
+		It("Should name no channel for a misspelled name in a child scope",
+			func(ctx SpecContext) {
+				near, path := inUnreadableFolder(ctx, "stand_e")
+				Expect(analyze(
+					ctx,
+					"if 1 > 0 {\n\treturn "+near.Name+"x * 2\n}\nreturn 0.0",
+				)).To(MatchError(SatisfyAll(
+					ContainSubstring("undefined symbol: "+near.Name+"x"),
+					Not(ContainSubstring(path)),
+					Not(ContainSubstring("did you mean")),
+				)))
+			},
+		)
+
 		It("Should resolve a path and a bare name of two v0.62 holders in one folder "+
 			"to the highest key", func(ctx SpecContext) {
 			g := folder(ctx, "repeat_a")
@@ -132,7 +210,7 @@ var _ = Describe(
 			higher.Name = lower.Name
 			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
 				To(Succeed())
-			r := svc.NewArcSymbolResolver(db)
+			r := resolver.New(svc, db)
 			Expect(r.Resolve(ctx, lower.Name)).To(HaveField("ID", int(higher.Key())))
 			Expect(r.Resolve(ctx, "repeat_a."+lower.Name)).
 				To(HaveField("ID", int(higher.Key())))

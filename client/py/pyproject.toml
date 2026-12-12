@@ -16,7 +16,7 @@ readme = "README.md"
 description = "Python client and CLI for Synnax"
 keywords = ["synnax", "telemetry", "data acquisition", "hardware", "control"]
 authors = [{ name = "Synnax Labs", email = "support@synnaxlabs.com" }]
-requires-python = ">=3.13,<4"
+requires-python = ">=3.13"
 license = "BUSL-1.1"
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -33,12 +33,12 @@ dependencies = [
     "alamos",
     "synnax-freighter",
     "synnax-x",
-    "keyring>=25.7.0,<26",
-    "numpy>=2.5.5,<3",
-    "pandas>=3.1.1,<4",
-    "pydantic>=2.14.4,<3",
-    "truststore>=0.10.5,<1",
-    "urllib3>=2.8.0,<3",
+    "keyring>=25.7.0",
+    "numpy>=2.5.5",
+    "pandas>=3.1.1",
+    "pydantic>=2.14.4",
+    "truststore>=0.10.5",
+    "urllib3>=2.8.0",
 ]
 
 [project.scripts]
@@ -156,6 +156,7 @@ markers = [
     "cli: mark test as a cli test",
     "color: mark test as a color test",
     "enumeration: mark test as an enumeration test",
+    "calculation: mark test as a calculation test",
     "control: mark test as a control test",
     "core: the test needs a running Core",
     "deprecation: mark test as a deprecation test",

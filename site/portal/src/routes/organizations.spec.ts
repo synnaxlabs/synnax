@@ -213,6 +213,11 @@ describe("organization routes", () => {
       await expectError(await invite({}, personal.key), 404, "Organization not found");
     });
 
+    it("should answer 404 for a key that is not a UUID", async () => {
+      h.signIn(STAFF);
+      await expectError(await invite({}, "not-a-key"), 404, "Organization not found");
+    });
+
     it("should refuse an empty or invalid email", async () => {
       h.signIn(ADMIN);
       for (const email of ["  ", "cy"])

@@ -23,6 +23,7 @@ import { Task } from "@/feature/mqtt/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
+import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
 const useDeleteBroker = Tree.createUseDelete({
@@ -86,6 +87,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
       {ids.length === 1 && hasCreateTaskPermission && (
         <>
@@ -164,3 +166,5 @@ const TreeItem = Tree.createItem({
 });
 
 export const TREE_ITEMS = { mqtt_broker: TreeItem } satisfies Tree.Items;
+
+export const GROUP_MEMBER = Group.createMember("mqtt_broker", (c) => c.mqtt.brokers);
