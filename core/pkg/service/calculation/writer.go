@@ -98,6 +98,7 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(*c, NewCreateAction(CreatePayload{Calculation: *c}))
 	w.svc.announce(w.tx, w.channelWriter(), *c, true)
 	return nil
@@ -287,6 +288,9 @@ func (w Writer) ApplyTo(
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
+	if next.Expression != c.Expression {
+		w.svc.moveStamps(w.tx, c.Key)
+	}
 	var computed []Action
 	if !slices.Equal(next.Reads, c.Reads) {
 		computed = append(computed, NewSetAction(SetPayload{
@@ -414,12 +418,12 @@ func (w Writer) compileAnalyzed(
 	return nil
 }
 
-// rewrite compiles c, which a heal of a channel path rewrote in the transaction of w,
-// as a save does, stores it with the reads that the compile finds, and sends it as a
-// create. When the expression of c does not analyze, c keeps the reads that the heal
-// wrote, and only the cycle check runs. Any other failure refuses the heal with an
-// error that names no channel, since the subject of the request that heals may not see
-// the channels of c.
+// rewrite compiles c, which a heal of a channel path or EditText rewrote in the
+// transaction of w, as a save does, stores it with the reads that the compile finds,
+// and sends it as a create. When the expression of c does not analyze, c keeps its
+// reads, and only the cycle check runs. Any other failure refuses the write with an
+// error that names no channel, since the subject of the request may not see the
+// channels of c.
 func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().
@@ -434,6 +438,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
 	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
 	return nil
@@ -584,7 +589,7 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 func (w Writer) newAnalyzer() *compiler.Analyzer {
 	symbols := resolver.New(w.channels, w.tx)
 	if w.allowed == nil {
-		return w.svc.newAnalyzer(w.tx, symbols)
+		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
 	symbols = suggesting{
 		SymbolResolver: symbols,
@@ -594,7 +599,7 @@ func (w Writer) newAnalyzer() *compiler.Analyzer {
 			return w.allowed, nil
 		}),
 	}
-	return w.svc.newAnalyzer(w.tx, symbols).WithAllowed(w.allowed)
+	return w.svc.newAnalyzer(w.tx, symbols, nil).WithAllowed(w.allowed)
 }
 
 // suggesting resolves as its SymbolResolver does and searches as search does, so a "did
@@ -652,6 +657,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, keys...)
 	for _, c := range deleted {
 		w.svc.announce(w.tx, w.channelWriter(), c, false)
 	}

@@ -23,6 +23,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -91,6 +92,8 @@ type Service struct {
 	outputChecks *gorp.Attachment[batchCheck[channel.Key]]
 	// repicks holds each Repick that a transaction attaches.
 	repicks *gorp.Attachment[Repick]
+	// written stamps each calculation whose expression a commit writes.
+	written *stamp.Set[Key]
 }
 
 // batchCheck checks one action batch by the calculation as the batch leaves it.
@@ -132,6 +135,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		checks:       gorp.NewAttachment[batchCheck[Key]](),
 		outputChecks: gorp.NewAttachment[batchCheck[channel.Key]](),
 		repicks:      gorp.NewAttachment[Repick](),
+		written:      stamp.New[Key](),
 	}
 	if s.handleError == nil {
 		s.handleError = func(err error) {
@@ -154,6 +158,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
+		return nil, err
+	}
+	disconnect := s.table.Observe().OnChange(s.moveCascadeStamps)
+	if !ok(nil, xio.NoFailCloserFunc(disconnect)) {
 		return nil, err
 	}
 	return s, nil

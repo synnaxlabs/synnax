@@ -306,23 +306,26 @@ var _ = Describe("Analyze", func() {
 
 	It("Should reject an expression that returns no value", func(ctx SpecContext) {
 		a := compiler.NewAnalyzer(StaticResolver{}, nil)
-		Expect(analyze(ctx, a, formula{Name: "calc", Expression: "1 + 1"})).
-			Error().To(MatchError(
+		res, err := analyze(ctx, a, formula{Name: "calc", Expression: "1 + 1"})
+		Expect(err).To(MatchError(
 			ContainSubstring(`calculated channel "calc" returns no value`),
 		))
+		Expect(res.ChanDataType).To(BeZero())
 	})
 
 	It("Should reject a derivative of an expression that returns no value", func(
 		ctx SpecContext,
 	) {
 		a := compiler.NewAnalyzer(StaticResolver{}, nil)
-		Expect(analyze(ctx, a, formula{
+		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "1 + 1",
 			Operations: []calculation.Operation{
 				{Variant: calculation.DerivativeOperation{}},
 			},
-		})).Error().To(MatchError(ContainSubstring("returns no value")))
+		})
+		Expect(err).To(MatchError(ContainSubstring("returns no value")))
+		Expect(res.ChanDataType).To(BeZero())
 	})
 
 	Describe("Type Inference", func() {
@@ -751,10 +754,12 @@ var _ = Describe("Analyze", func() {
 		) {
 			a := compiler.NewAnalyzer(StaticResolver{}, nil)
 			ch := formula{Name: "calc", Expression: "x := 1.0"}
-			Expect(analyze(ctx, a, ch)).Error().To(And(
+			res, err := analyze(ctx, a, ch)
+			Expect(err).To(And(
 				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
 				MatchError(ContainSubstring(`"calc" returns no value`)),
 			))
+			Expect(res.ChanDataType).To(BeZero())
 		})
 
 		It("Should not resolve program.exit, which stops an Arc task", func(
@@ -929,3 +934,81 @@ func disappearingEntries() []TableEntry {
 	}
 	return entries
 }
+
+var _ = Describe("Scopes", func() {
+	sensor := symbol.Symbol{
+		Name: "sensor",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.F64()),
+		ID:   10,
+	}
+
+	It("Should give the scope at a position, where a local variable binds", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "sensor := 1.0\nreturn sensor",
+		}))
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+	})
+
+	It("Should bind a channel on the first line", func(ctx SpecContext) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "return sensor",
+		}))
+		sym := MustSucceed(res.ScopeAt(1, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).To(Equal(symbol.KindChannel))
+	})
+
+	It("Should hold the scopes of an expression that does not compile", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res, err := analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "x := missing\nreturn sensor",
+		})
+		Expect(err).To(MatchError(ContainSubstring("missing")))
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).To(Equal(symbol.KindChannel))
+	})
+
+	It("Should hold only the scopes of an expression that returns no value", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res, err := analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "sensor := 1.0\nsensor + 1",
+		})
+		Expect(err).To(MatchError(ContainSubstring("returns no value")))
+		Expect(res.ChanDataType).To(BeZero())
+		Expect(res.ExpressionReturnType).To(BeZero())
+		Expect(res.Deps).To(BeEmpty())
+		Expect(res.Reads).To(BeEmpty())
+		Expect(res.Unresolved).To(BeEmpty())
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 0).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+	})
+
+	It("Should hold no scope for an expression that does not parse", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res, err := analyze(ctx, a, formula{Name: "calc", Expression: "return ("})
+		Expect(err).To(And(
+			BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
+			MatchError(ContainSubstring("syntax error")),
+		))
+		Expect(res.Scoped()).To(BeFalse())
+		Expect(res.ScopeAt(1, 0)).To(BeNil())
+	})
+})
