@@ -711,6 +711,59 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						},
 					)
 				})
+				Context("Turning back", func() {
+					It(
+						"Should move back from the last domain after a Next past it",
+						func(ctx SpecContext) {
+							iter := db.OpenCursor(domain.IteratorConfig{
+								Bounds: (15 * telem.SecondTS).SpanRange(
+									45 * telem.Second,
+								),
+							})
+							Expect(iter.SeekLast(ctx)).To(BeTrue())
+							Expect(iter.Next()).To(BeFalse())
+							Expect(iter.Valid()).To(BeFalse())
+							Expect(iter.Next()).To(BeFalse())
+							Expect(iter.Prev()).To(BeTrue())
+							Expect(
+								iter.TimeRange(),
+							).To(Equal((30 * telem.SecondTS).SpanRange(10 * telem.Second)))
+							Expect(iter.Close()).To(Succeed())
+						},
+					)
+					It(
+						"Should move on from the first domain after a Prev before it",
+						func(ctx SpecContext) {
+							iter := db.OpenCursor(domain.IteratorConfig{
+								Bounds: (15 * telem.SecondTS).SpanRange(
+									45 * telem.Second,
+								),
+							})
+							Expect(iter.SeekFirst(ctx)).To(BeTrue())
+							Expect(iter.Prev()).To(BeFalse())
+							Expect(iter.Valid()).To(BeFalse())
+							Expect(iter.Prev()).To(BeFalse())
+							Expect(iter.Next()).To(BeTrue())
+							Expect(
+								iter.TimeRange(),
+							).To(Equal((30 * telem.SecondTS).SpanRange(10 * telem.Second)))
+							Expect(iter.Close()).To(Succeed())
+						},
+					)
+					It("Should not step after a seek that finds no domain", func(
+						ctx SpecContext,
+					) {
+						iter := db.OpenCursor(domain.IteratorConfig{
+							Bounds: (15 * telem.SecondTS).SpanRange(45 * telem.Second),
+						})
+						Expect(iter.SeekGE(ctx, 45*telem.SecondTS)).To(BeTrue())
+						Expect(iter.Next()).To(BeFalse())
+						Expect(iter.SeekGE(ctx, 70*telem.SecondTS)).To(BeFalse())
+						Expect(iter.Prev()).To(BeFalse())
+						Expect(iter.Next()).To(BeFalse())
+						Expect(iter.Close()).To(Succeed())
+					})
+				})
 			})
 
 			Describe("Reader", func() {

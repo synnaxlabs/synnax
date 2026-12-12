@@ -589,6 +589,49 @@ var _ = Describe("Reads on the pointer log", func() {
 			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
 	})
 
+	It("Should read back the earlier range after a Next past the last range", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		for _, s := range []telem.TimeStamp{10, 20} {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    s * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(s, s+1),
+				telem.NewSeries([]int64{int64(s), int64(s) + 1}),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:        (10 * telem.SecondTS).Range(40 * telem.SecondTS),
+			Channels:      []cesium.ChannelKey{data},
+			AutoChunkSize: 2,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).
+			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
+		Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).
+			To(ConsistOf(MatchSeriesDataV[int64](10, 11)))
+	})
+
 	It("Should give the next read of an iterator open at a Delete its data, and "+
 		"refuse a create of the key until the iterator closes", func(ctx SpecContext) {
 		fs := xfs.NewMem()

@@ -26,9 +26,11 @@ type Ranges interface {
 	// SeekGE moves to the range that holds stamp, or else to the first range that
 	// starts after it.
 	SeekGE(ctx context.Context, stamp telem.TimeStamp) bool
-	// Next moves to the next range, and returns false past the last.
+	// Next moves to the next range, and returns false past the last. After a Prev that
+	// returned false, Next moves on from the range that the cursor kept.
 	Next() bool
-	// Prev moves to the previous range, and returns false before the first.
+	// Prev moves to the previous range, and returns false before the first. After a
+	// Next that returned false, Prev moves back from the range that the cursor kept.
 	Prev() bool
 	// Valid returns true when the cursor is at a range in its bounds.
 	Valid() bool
