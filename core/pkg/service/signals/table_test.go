@@ -45,6 +45,7 @@ import (
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
 	rangerversions "github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
 	serialportversions "github.com/synnaxlabs/synnax/pkg/service/serial/port/versions"
@@ -59,6 +60,7 @@ import (
 	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -68,7 +70,7 @@ func receiveSamples(responses confluence.Outlet[framer.StreamerResponse]) [][]by
 	var res framer.StreamerResponse
 	Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 	var samples [][]byte
-	for s := range res.Frame.SeriesAt(0).Samples() {
+	for s := range SeriesAt(res.Frame, 0).Samples() {
 		samples = append(samples, s)
 	}
 	return samples
@@ -425,6 +427,43 @@ var _ = Describe("Table", func() {
 				Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(deletes)).To(Equal([][]byte{e.Key[:]}))
+		})
+
+		It("Should check a set once by the check that its commit made", func(
+			ctx SpecContext,
+		) {
+			setName := nextName()
+			marker := resource.ID{Type: "marker", Key: "set"}
+			checks := 0
+			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+				Changes:    uuidTable.Changes,
+				Resource:   testResource[uuid.UUID],
+				SetName:    setName,
+				DeleteName: nextName(),
+				SetCheck: func(e testUUIDEntry) func(func(resource.ID) bool) bool {
+					checks++
+					return func(allowed func(resource.ID) bool) bool {
+						return allowed(marker) && e.Name == "published"
+					}
+				},
+			})).To(Succeed())
+			StartRun(sigs.Run)
+			set := retrieveChannel(ctx, setName)
+			sets := openStreamer(ctx, set.Key())
+			e := testUUIDEntry{Key: uuid.New(), Name: "published"}
+			Expect(uuidTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
+			sample := receiveSamples(sets)[0]
+			record := sigs.Records()[set.Key()]
+			admit := func(id resource.ID) bool { return id == marker }
+			Expect(MustBeOk(record.Check(sample))(admit)).To(BeTrue())
+			Expect(MustBeOk(record.Check(sample))(
+				func(resource.ID) bool { return false },
+			)).To(BeFalse())
+			Expect(checks).To(Equal(1))
+			unpublished := []byte(`{"key":"` + uuid.New().String() + `"}`)
+			check, found := record.Check(unpublished)
+			Expect(found).To(BeFalse())
+			Expect(check).To(BeNil())
 		})
 
 		It("Should write a numeric key as its raw bytes", func(ctx SpecContext) {

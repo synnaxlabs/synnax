@@ -21,25 +21,25 @@ import (
 var _ = Describe("Weighted search", func() {
 	var (
 		db    *gorp.DB
-		idx   *gorp.SearchIndex[int32, indexedEntry]
-		table *gorp.Table[int32, indexedEntry]
+		idx   *gorp.SearchIndex[int32, *indexedEntry]
+		table *gorp.Table[int32, *indexedEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(OpenGorpMsgpackDB())
 		StartRun(db.Run)
 		createIndexed(ctx, db,
-			indexedEntry{ID: 1, Name: "pt", Category: "pressure at the inlet"},
-			indexedEntry{ID: 2, Name: "pressurizer", Category: "pressure loop heater"},
-			indexedEntry{ID: 3, Name: "valve", Category: "analog"},
+			&indexedEntry{ID: 1, Name: "pt", Category: "pressure at the inlet"},
+			&indexedEntry{ID: 2, Name: "pressurizer", Category: "pressure loop heater"},
+			&indexedEntry{ID: 3, Name: "valve", Category: "analog"},
 		)
 		idx = gorp.NewWeightedSearchIndex(
 			"text",
-			func(e *indexedEntry) []string { return []string{e.Name} },
-			func(e *indexedEntry) []string {
-				if e.Category == "" {
+			func(e **indexedEntry) []string { return []string{(*e).Name} },
+			func(e **indexedEntry) []string {
+				if (*e).Category == "" {
 					return nil
 				}
-				return []string{e.Category}
+				return []string{(*e).Category}
 			},
 		)
 		table = DeferClose(openIndexedTable(ctx, db, idx))
@@ -48,7 +48,7 @@ var _ = Describe("Weighted search", func() {
 		GinkgoHelper()
 		return MustSucceed(idx.Search(ctx, tx, search.Query[int32]{Term: term})).Keys
 	}
-	put := func(ctx SpecContext, tx gorp.Tx, e indexedEntry) {
+	put := func(ctx SpecContext, tx gorp.Tx, e *indexedEntry) {
 		GinkgoHelper()
 		Expect(table.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
 	}
@@ -61,14 +61,14 @@ var _ = Describe("Weighted search", func() {
 
 	It("Should drop the secondary tokens of an entry whose secondary text empties",
 		func(ctx SpecContext) {
-			put(ctx, db, indexedEntry{ID: 3, Name: "valve"})
+			put(ctx, db, &indexedEntry{ID: 3, Name: "valve"})
 			Expect(find(ctx, db, "analog")).To(BeEmpty())
 		})
 
 	It("Should show a staged secondary change only to its tx, and drop it on close",
 		func(ctx SpecContext) {
 			tx := db.OpenTx()
-			put(ctx, tx, indexedEntry{ID: 3, Name: "valve", Category: "digital"})
+			put(ctx, tx, &indexedEntry{ID: 3, Name: "valve", Category: "digital"})
 			Expect(find(ctx, tx, "analog")).To(BeEmpty())
 			Expect(find(ctx, tx, "digital")).To(Equal([]int32{3}))
 			Expect(find(ctx, db, "analog")).To(Equal([]int32{3}))
@@ -80,9 +80,9 @@ var _ = Describe("Weighted search", func() {
 	It("Should apply a staged secondary change and delete on commit",
 		func(ctx SpecContext) {
 			tx := db.OpenTx()
-			put(ctx, tx, indexedEntry{ID: 3, Name: "valve", Category: "digital"})
+			put(ctx, tx, &indexedEntry{ID: 3, Name: "valve", Category: "digital"})
 			Expect(table.NewDelete().
-				Where(gorp.MatchKeys[int32, indexedEntry](1)).
+				Where(gorp.MatchKeys[int32, *indexedEntry](1)).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(tx.Commit(ctx)).To(Succeed())
 			Expect(tx.Close()).To(Succeed())

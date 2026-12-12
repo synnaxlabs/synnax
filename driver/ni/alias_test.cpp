@@ -187,10 +187,7 @@ void assert_fails_on(const std::string &call) {
     SCOPED_TRACE(call);
     ASSERT_OCCURRED_AS_P(
         find_alias(syscfg, "7C2D9E0F"),
-        x::errors::Error(
-            "failed to retrieve error message for status code " +
-            std::to_string(NISysCfg_Timeout)
-        )
+        errors::CRITICAL_HARDWARE_ERROR
     );
     ASSERT_EQ(api->open_handles, 0);
 }

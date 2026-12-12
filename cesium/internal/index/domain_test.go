@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,10 @@ import (
 )
 
 var _ = Describe("Domain", func() {
+	It("Should keep a Segment at 32 bytes", func() {
+		Expect(unsafe.Sizeof(index.Segment{})).To(Equal(uintptr(32)))
+	})
+
 	for fsName, openFS := range FileSystems {
 		Describe("FS:"+fsName, Ordered, func() {
 			var (

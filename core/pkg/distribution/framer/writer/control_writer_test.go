@@ -1036,6 +1036,50 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					},
 				)
 				It(
+					"Should store the channels that the writer controls when it ends "+
+						"its domain after a write that lost a sibling channel",
+					func(ctx SpecContext) {
+						sibling := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      sibling,
+							Index:    idx,
+							DataType: telem.Int64T,
+						})).To(Succeed())
+						withSibling := func(seconds ...telem.TimeStamp) cesium.Frame {
+							values := make([]int64, len(seconds))
+							for i, s := range seconds {
+								values[i] = int64(s)
+							}
+							return frame(seconds...).Extend(
+								telem.UnaryFrame(sibling, telem.NewSeries(values)),
+							)
+						}
+						live := MustSucceed(db.OpenWriter(ctx, config(
+							"live",
+							[]cesium.ChannelKey{idx, data, sibling},
+							10*telem.SecondTS,
+							100,
+						)))
+						MustSucceed(live.Write(ctx, withSibling(10, 11)))
+						holder := MustSucceed(db.OpenWriter(ctx, config(
+							"holder",
+							[]cesium.ChannelKey{sibling},
+							10*telem.SecondTS,
+							200,
+						)))
+						expectUnauthorized(live.Write(ctx, withSibling(12, 13)))
+						Expect(
+							live.EndDomain(ctx, idx),
+						).To(MatchError(control.ErrUnauthorized))
+						Expect(read(ctx, idx).Len()).To(Equal(int64(4)))
+						Expect(read(ctx, data).Data()).
+							To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13).Data))
+						Expect(read(ctx, sibling).Len()).To(BeZero())
+						Expect(holder.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
+					},
+				)
+				It(
 					"Should end the domain of a persist only writer while a live "+
 						"writer holds its data channel",
 					func(ctx SpecContext) {
@@ -1058,6 +1102,29 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						series := read(ctx, data).Series
 						Expect(series).To(HaveLen(2))
 						Expect(series[1]).To(MatchSeriesDataV[int64](5, 6))
+					},
+				)
+				It(
+					"Should accept the end of the index of a persist only writer of "+
+						"data alone while a live writer holds its data channel",
+					func(ctx SpecContext) {
+						live := MustSucceed(db.OpenWriter(ctx, config(
+							"live",
+							[]cesium.ChannelKey{data},
+							100*telem.SecondTS,
+							1,
+						)))
+						cfg := config(
+							"persist",
+							[]cesium.ChannelKey{data},
+							1*telem.SecondTS,
+							1,
+						)
+						cfg.Mode = writer.ModePersistOnly
+						persist := MustSucceed(db.OpenWriter(ctx, cfg))
+						Expect(persist.EndDomain(ctx, idx)).To(Succeed())
+						Expect(persist.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
 					},
 				)
 				It(
@@ -1859,6 +1926,63 @@ var _ = Describe("Control order", func() {
 })
 
 var _ = Describe("Writer control on the pointer log", func() {
+	DescribeTable(
+		"Should keep a writer open after another writer commits its samples",
+		func(ctx SpecContext, refused bool) {
+			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			keys := []cesium.ChannelKey{idx, data}
+			fr := func(s telem.TimeStamp) telem.Frame[cesium.ChannelKey] {
+				return telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(s),
+					telem.NewSeriesV(int64(s)),
+				})
+			}
+			open := func(name string, auth control.Authority) *storageWriter {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, storageConfig{
+					ControlSubject: control.Subject{Key: name, Name: name},
+					Channels:       keys,
+					Start:          10 * telem.SecondTS,
+					Authorities:    []control.Authority{auth},
+				}))
+			}
+			low := open("low", 1)
+			MustSucceed(low.Write(ctx, fr(10)))
+			high := open("high", 2)
+			if refused {
+				expectUnauthorized(low.Write(ctx, fr(11)))
+			}
+			MustSucceed(high.Write(ctx, fr(12)))
+			Expect(MustSucceed(high.Commit(ctx))).To(Equal(12*telem.SecondTS + 1))
+			Expect(high.Close()).To(Succeed())
+			Expect(MustSucceed(low.Commit(ctx))).To(Equal(10*telem.SecondTS + 1))
+			MustSucceed(low.Write(ctx, fr(13)))
+			Expect(MustSucceed(low.Commit(ctx))).To(Equal(13*telem.SecondTS + 1))
+			Expect(low.Close()).To(Succeed())
+			f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+			stamps := make([]int64, 0, f.Get(idx).Len())
+			values := make([]int64, 0, f.Get(data).Len())
+			for _, s := range f.Get(idx).Series {
+				for _, t := range s.Unmarshal[telem.TimeStamp]() {
+					stamps = append(stamps, int64(t/telem.SecondTS))
+				}
+			}
+			for _, s := range f.Get(data).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+			Expect(stamps).To(Equal([]int64{10, 12, 13}))
+			Expect(values).To(Equal(stamps))
+		},
+		Entry("after a refused write", true),
+		Entry("with no refused write", false),
+	)
+
 	It(
 		"Should fail a writer that takes its clock over stored data",
 		func(ctx SpecContext) {
@@ -1947,16 +2071,6 @@ var _ = Describe("Writer control on the pointer log", func() {
 			holder := open("holder", 10*telem.SecondTS, control.AuthorityAbsolute)
 			next := open("next", 20*telem.SecondTS, control.AuthorityAbsolute-1)
 			Expect(holder.Close()).To(Succeed())
-			Expect(logs.FilterMessage(
-				"dropped the uncommitted samples that the next holder of a clock " +
-					"could not take",
-			).Len()).To(BeZero())
-			failed := logs.FilterMessage(
-				"failed to hand the writer of a clock to its next holder",
-			).All()
-			Expect(failed).To(HaveLen(1))
-			Expect(failed[0].ContextMap()["error"]).
-				To(ContainSubstring("inside its stored data"))
 			overlap := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("inside its stored data")),
@@ -1965,6 +2079,15 @@ var _ = Describe("Writer control on the pointer log", func() {
 				key,
 				telem.NewSeriesSecondsTSV(22),
 			))).Error().To(overlap)
+			Expect(logs.FilterMessage(
+				"dropped the uncommitted samples of a session that left a clock",
+			).Len()).To(BeZero())
+			failed := logs.FilterMessage(
+				"failed to hand the writer of a clock to its next holder",
+			).All()
+			Expect(failed).To(HaveLen(1))
+			Expect(failed[0].ContextMap()["error"]).
+				To(ContainSubstring("inside its stored data"))
 			Expect(next.Close()).To(overlap)
 		},
 	)

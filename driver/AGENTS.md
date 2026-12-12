@@ -5,7 +5,7 @@ Status text: @../docs/agents/status.md
 # Driver system
 
 C++ real-time hardware integration connecting industrial hardware (LabJack, NI, OPC UA,
-Modbus TCP/IP) to Synnax.
+Modbus TCP/IP, EtherCAT, HTTP, serial, TCP, UDP, CAN) to Synnax.
 
 ## Architecture (4 layers)
 
@@ -20,10 +20,12 @@ Modbus TCP/IP) to Synnax.
    (discovery).
 3. **Pipelines** (`/driver/pipeline/`) — generic streaming: **Acquisition** (Source →
    Writer → Synnax) and **Control** (Synnax → Streamer → Sink). Automatic retry when
-   `synnax::errors::classify` returns `TRANSIENT`, and for up to 1 min when the Core
-   refuses a writer for a control subject that another writer holds
-   (`x::errors::SUBJECT_TAKEN`), breaker pattern (exponential backoff), thread
-   management.
+   `synnax::errors::classify` returns `TRANSIENT` (or `INTERRUPTED` for the control
+   streamer), and for up to 1 min when the Core refuses a writer for a control subject
+   that another writer holds (`x::errors::SUBJECT_TAKEN`). A source read or sink write
+   that fails with `TEMPORARY_HARDWARE_ERROR` waits on the breaker and retries. Any
+   other error of the source or sink stops the pipeline, with no retry. Breaker pattern
+   (exponential backoff), thread management.
 4. **Device integrations** — each implements
    `Factory → {Read|Write|Scan}Task → Source/Sink → Device API`.
 
@@ -65,9 +67,9 @@ for unrecognized types) and `configure_initial_tasks`; registered in
 A device's optional `parent` field holds the key of the device that holds it; with no
 parent the device sits directly on its rack
 (`core/pkg/service/legacy/device/writer.go`). No scanner writes legacy devices: each
-saves its own typed resources. Console decides node expandability via make-based
-dispatch (`console/src/feature/device/make.tsx`). Typed resources replace `parent` with
-their own reference, such as `ni.Device.chassis`.
+saves its own typed resources. Typed resources replace `parent` with their own
+reference, such as `ni.Device.chassis`. The Console's rack tree item lists the typed
+resources of its rack (`console/src/feature/rack/tree.tsx`).
 
 ## Tests
 

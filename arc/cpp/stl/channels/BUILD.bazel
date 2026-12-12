@@ -48,6 +48,7 @@ cc_test(
         "//arc/cpp/runtime/state",
         "//arc/cpp/runtime/testutil",
         "//arc/cpp/stl/channels",
+        "//arc/cpp/stl/testutil",
         "//x/cpp/mem",
         "//x/cpp/telem",
         "//x/cpp/testutil",

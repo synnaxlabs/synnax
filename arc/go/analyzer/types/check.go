@@ -119,7 +119,7 @@ func newTypeMismatchError(
 	}
 	var hint, cast string
 	if expected.IsNumeric() && actual.IsNumeric() {
-		name := concreteTypeForHint(expected)
+		name := constraints.ConcreteTypeForHint(expected)
 		hint = fmt.Sprintf("hint: use %s(value) to convert", name)
 		if expected.Unwrap().Kind == expected.Kind &&
 			actual.Unwrap().Kind == actual.Kind {
@@ -140,34 +140,4 @@ func CastOf(err error) (string, bool) {
 		return "", false
 	}
 	return mismatch.Cast, true
-}
-
-// concreteTypeForHint returns a concrete type name for use in error hints. Converts
-// constraint kinds (integer, float) to their default concrete types (i64, f64).
-func concreteTypeForHint(t types.Type) string {
-	if t.Kind == types.KindVariable && t.Constraint != nil {
-		switch t.Constraint.Kind {
-		case types.KindIntegerConstant:
-			return "i64"
-		case types.KindFloatConstant,
-			types.KindNumericConstant,
-			types.KindExactIntegerFloatConstant:
-			return "f64"
-		case types.KindInvalid, types.KindU8, types.KindU16, types.KindU32,
-			types.KindU64, types.KindI8, types.KindI16, types.KindI32, types.KindI64,
-			types.KindF32, types.KindF64, types.KindString, types.KindChan,
-			types.KindSeries, types.KindVariable, types.KindFunction,
-			types.KindSequence, types.KindStage, types.KindVarRef, types.KindBool:
-		default:
-			panic("unknown type kind " + t.Constraint.Kind.String())
-		}
-	}
-	if t.Kind == types.KindIntegerConstant {
-		return "i64"
-	}
-	if t.Kind == types.KindFloatConstant ||
-		t.Kind == types.KindExactIntegerFloatConstant {
-		return "f64"
-	}
-	return t.String()
 }

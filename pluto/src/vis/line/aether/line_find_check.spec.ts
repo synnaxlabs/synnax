@@ -7,72 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type bounds,
-  box,
-  color,
-  DataType,
-  MultiSeries,
-  scale,
-  Series,
-  TimeRange,
-  TimeStamp,
-} from "@synnaxlabs/x";
+import { MultiSeries, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { renderAether } from "@/testutil/internal";
-import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
-import { canvasTest } from "@/vis/render/testutil";
 
-const RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(100));
-
-const PROPS: line.LineProps = {
-  region: box.construct(0, 0, 800, 600),
-  dataToDecimalScale: scale.XY.IDENTITY,
-};
-
-type Data = [bounds.Bounds, MultiSeries];
-
-const sourceSpec = (source: telemTest.TestSource<Data>): telem.SeriesSourceSpec => ({
-  type: telemTest.TestSource.TYPE,
-  props: { testId: source.id },
-  variant: "source",
-  valueType: "series",
-});
+const { PROPS, values, stamps } = lineTest;
+type Data = lineTest.Data;
 
 // Returns a source of the values on the clock, stamped at the seconds.
 const source = (data: number[], seconds: number[], clock: number) => {
-  const s = new Series({
-    data: new Float32Array(data),
-    dataType: DataType.FLOAT32,
-    timeRange: RANGE,
-    clock,
-  });
+  const s = values(data, clock);
   const src = telemTest.source<Data>([s.bounds, new MultiSeries([s])]);
-  src.time = new MultiSeries([
-    new Series({
-      data: new BigInt64Array(seconds.map((t) => TimeStamp.seconds(t).valueOf())),
-      dataType: DataType.TIMESTAMP,
-      timeRange: RANGE,
-      clock,
-    }),
-  ]);
+  src.time = new MultiSeries([stamps(seconds, clock)]);
   return src;
 };
 
 // Returns a source of an index on the clock: its values are its stamps in seconds.
 const index = (seconds: number[], clock: number) => {
-  const time = new MultiSeries([
-    new Series({
-      data: new BigInt64Array(seconds.map((t) => TimeStamp.seconds(t).valueOf())),
-      dataType: DataType.TIMESTAMP,
-      timeRange: RANGE,
-      clock,
-    }),
-  ]);
+  const time = new MultiSeries([stamps(seconds, clock)]);
   const src = telemTest.source<Data>([time.bounds, time]);
   src.time = time;
   src.stamps = true;
@@ -94,26 +48,8 @@ const findIn = (
   y: telemTest.TestSource<Data>,
   target: number,
 ): { x: number; y: number } => {
-  const recorder = canvasTest.record();
-  (recorder as { gl: unknown }).gl = canvasTest.createGL().gl;
-  recorder.resize(PROPS.region, 1);
-  const h = renderAether(lineTest.Host, {
-    state: {},
-    render: recorder,
-    registry: { [line.Line.TYPE]: line.Line },
-    children: {
-      line: {
-        type: line.Line.TYPE,
-        state: {
-          x: sourceSpec(x),
-          y: sourceSpec(y),
-          color: color.construct("#ff0000"),
-        },
-      },
-    },
-  });
-  const l = h.child<line.Line>("line");
-  l.render(PROPS);
+  const { line: l } = lineTest.mount(x, y);
+  lineTest.frame(l, PROPS);
   return l.findByXValue(PROPS, target).value;
 };
 

@@ -476,7 +476,7 @@ func typeMin[T types.SizedNumeric]() T {
 	return T(int64(-1) << (8*unsafe.Sizeof(zero) - 1))
 }
 
-// Reducible returns true if Series.Reduce can aggregate series of the data type.
+// Reducible returns true if Series.ReduceCut can aggregate series of the data type.
 func Reducible(dt DataType) bool {
 	switch dt {
 	case Float64T, Float32T, Int64T, TimestampT, Int32T, Int16T, Int8T,

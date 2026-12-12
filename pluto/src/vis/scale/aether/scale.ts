@@ -29,7 +29,6 @@ import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
-import type { diagram } from "@/vis/diagram/aether";
 import { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
@@ -72,7 +71,46 @@ export const scaleStateZ = staleness.stateZ.extend({
   level: text.levelZ.default("small"),
 });
 
-const CANVAS_VARIANTS: render.Canvas2DVariant[] = ["upper2d", "lower2d"];
+// The fill goes on the lower canvas so a symbol's own container paints over it. Both
+// edges then quantize independently without opening a seam, which is only visible at a
+// device pixel ratio of 1.
+const FILL = render.LOWER_2D;
+const PASSES = [FILL, render.UPPER_2D];
+
+/** What a view gives a scale to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the coordinates of the scale's box to canvas pixels. */
+  viewportScale: scale.XY;
+}
+
+/** A line of the ticks, in draw order: the spine, then each tick and its label. */
+interface Mark {
+  /** The start and end of the line. */
+  line: [xy.XY, xy.XY];
+  label: draw2d.TextProps | null;
+}
+
+/** The caret at the value, and the readout beyond it. */
+interface Readout {
+  /** The point of the caret, at the value. */
+  tip: xy.XY;
+  /** The box around the value and its units, or null while there is no value. */
+  region: box.Box | null;
+  /** The value, then its units. */
+  texts: draw2d.TextProps[];
+}
+
+interface Layout extends render.BoxedLayout {
+  transform: scale.XY;
+  bar: box.Box;
+  /** Where the value sits between the bounds, from 0 to 1. */
+  ratio: number;
+  /** Null when the scale draws no ticks. */
+  ticks: Mark[] | null;
+  /** Null when the scale draws no caret. */
+  readout: Readout | null;
+}
+
 const GUTTER = 26;
 
 /**
@@ -104,6 +142,8 @@ export const axisColorFallback = (theme: baseTheme.Theme): color.Color =>
 export const textColorFallback = (theme: baseTheme.Theme): color.Color =>
   theme.colors.gray.l10;
 
+// Width of every line the scale strokes: the track, the ticks, and the readout box.
+const LINE_WIDTH = 1;
 const TICK_LENGTH = 5;
 // Minor ticks are denser, unlabeled markers drawn shorter than the labeled major ticks.
 const MINOR_TICK_LENGTH = 3;
@@ -122,7 +162,7 @@ interface InternalState {
   telem: telem.NumberSource;
   staleness: staleness.Registration;
   stopListening?: () => void;
-  requestRender: render.Requestor | null;
+  requestRender: render.Requestor;
   fillColor: color.Color;
   axisColor: color.Color;
   textColor: color.Color;
@@ -135,24 +175,25 @@ interface InternalState {
 
 export class Scale
   extends aether.Leaf<typeof scaleStateZ, InternalState>
-  implements diagram.Element
+  implements render.Element<LayoutContext, Layout>
 {
   static readonly TYPE = "scale";
   static readonly z = scaleStateZ;
   override schema = Scale.z;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
+    i.requestRender = render.useRequestor(ctx, this.key);
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
-      this.requestRender();
+      i.requestRender("data");
     });
-    i.requestRender = render.useOptionalRequestor(ctx);
 
     const { axisColor, textColor } = this.state;
     i.fillColor =
@@ -182,7 +223,7 @@ export class Scale
       size: this.alongLength,
     });
 
-    this.requestRender();
+    i.requestRender("layout");
   }
 
   override afterDelete(): void {
@@ -190,15 +231,7 @@ export class Scale
     i.stopListening?.();
     i.staleness?.cleanup();
     i.telem.cleanup?.();
-    if (i.requestRender == null)
-      i.render.erase(box.construct(this.state.box), xy.ZERO, ...CANVAS_VARIANTS);
-    else i.requestRender("layout");
-  }
-
-  private requestRender(): void {
-    const { requestRender } = this.internal;
-    if (requestRender != null) requestRender("layout");
-    else this.render({});
+    i.requestRender("layout");
   }
 
   /** Length of the bar along the value axis in pixels. */
@@ -300,46 +333,81 @@ export class Scale
     return externalScale ? edge + this.outwardOf(side) * EXTERNAL_GAP : edge;
   }
 
-  render({ viewportScale = scale.XY.IDENTITY }): void {
-    const { internal: i } = this;
-    const { upper2d, lower2d } = i.render;
-    const bar = this.barRegion;
-    const { data: value, status } = i.telem.value();
+  layout({ viewportScale }: LayoutContext): Layout {
+    const { data: value, status } = this.internal.telem.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
     const ratio =
       range === 0 || Number.isNaN(value)
         ? 0
         : (bounds.clamp(bounds.construct(this.state.bounds), value) - lower) / range;
+    // A deleted channel has no value to point at.
+    const caret = this.state.showCaret && status !== telem.DELETED_STATUS;
+    const bar = this.barRegion;
+    const ticks = this.state.showScale ? this.ticksOf(bar) : null;
+    const readout = caret ? this.readoutOf(bar, ratio, this.valueText(value)) : null;
+    return {
+      box: viewportScale.box(this.drawnBox(bar, ticks, readout)),
+      transform: viewportScale,
+      bar,
+      ratio,
+      ticks,
+      readout,
+    };
+  }
 
-    if (this.state.showFill) {
-      // The fill goes on the lower canvas so a symbol's own container paints over it.
-      // Both edges then quantize independently without opening a seam, which is only
-      // visible at a device pixel ratio of 1.
-      lower2d.save();
-      lower2d.setTransform(viewportScale);
-      try {
-        this.renderFill(lower2d, bar, ratio);
-      } finally {
-        lower2d.restore();
-      }
+  // drawnBox returns a box that holds every pixel that draw paints, in the units of the
+  // scale's box.
+  private drawnBox(
+    bar: box.Box,
+    ticks: Mark[] | null,
+    readout: Readout | null,
+  ): box.Box {
+    const { text } = this.internal.render;
+    const parts: Array<box.Box | xy.XY> = [bar];
+    if (ticks != null)
+      ticks.forEach(({ line: [start, end], label }) => {
+        parts.push(start, end);
+        if (label != null) parts.push(draw2d.textBox(text, label));
+      });
+
+    if (readout != null) {
+      parts.push(...this.caretPoints(readout.tip));
+      if (readout.region != null) parts.push(readout.region);
+      readout.texts.forEach((t) => parts.push(draw2d.textBox(text, t)));
     }
-    upper2d.save();
-    upper2d.setTransform(viewportScale);
-    try {
-      if (this.showTrack)
-        upper2d.box({
-          region: bar,
-          stroke: i.axisColor,
-          radius: this.state.borderRadius,
-        });
-      if (this.state.showScale) this.renderTicks(upper2d, bar);
-      // A deleted channel has no value to point at.
-      if (this.state.showCaret && status !== telem.DELETED_STATUS)
-        this.renderValue(upper2d, bar, ratio, this.valueText(value));
-    } finally {
-      upper2d.restore();
+    // Each stroke is centered on its path, so half of it falls outside the parts.
+    const b = box.bound(parts);
+    return box.construct(
+      box.left(b) - LINE_WIDTH / 2,
+      box.top(b) - LINE_WIDTH / 2,
+      box.width(b) + LINE_WIDTH,
+      box.height(b) + LINE_WIDTH,
+    );
+  }
+
+  draw(
+    { transform, bar, ratio, ticks, readout }: Layout,
+    { pass }: render.DrawContext<never>,
+  ): void {
+    const { internal: i } = this;
+    if (pass === FILL) {
+      if (!this.state.showFill) return;
+      i.render.lower2d.setTransform(transform);
+      this.renderFill(i.render.lower2d, bar, ratio);
+      return;
     }
+    const { upper2d } = i.render;
+    upper2d.setTransform(transform);
+    if (this.showTrack)
+      upper2d.box({
+        region: bar,
+        stroke: i.axisColor,
+        strokeWidth: LINE_WIDTH,
+        radius: this.state.borderRadius,
+      });
+    if (ticks != null) this.renderTicks(upper2d, ticks);
+    if (readout != null) this.renderReadout(upper2d, readout);
   }
 
   private renderFill(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
@@ -399,46 +467,86 @@ export class Scale
   }
 
   /**
-   * Draws a caret at the value with an altimeter-style readout box beyond it. The caret
-   * sits against the bar edge it is offset from, or on the bar's center line when it is
-   * offset along the bar and so has no edge to sit against.
+   * Lays out a caret at the value with an altimeter-style readout box beyond it. The
+   * caret sits against the bar edge it is offset from, or on the bar's center line when
+   * it is offset along the bar and so has no edge to sit against.
    */
-  private renderValue(
-    canvas: draw2d.Canvas,
-    bar: box.Box,
-    ratio: number,
-    valueText: string,
-  ): void {
+  private readoutOf(bar: box.Box, ratio: number, valueText: string): Readout {
     const { x, y } = box.center(bar);
     const acrossCenter = this.state.direction === "y" ? x : y;
     const across = this.caretAlongBar
       ? acrossCenter
       : this.edgeOf(bar, this.state.caretSide);
     const tip = this.point(this.valuePosition(bar, ratio), across);
-    this.drawCaret(canvas, tip);
-    this.renderValueBox(canvas, bar, tip, valueText);
+    if (valueText.length === 0) return { tip, region: null, texts: [] };
+    const { units } = this.state;
+    const { theme, tickFont, render: r } = this.internal;
+    const measure = (t: string): dimensions.Dimensions =>
+      r.text.dimensions(t, tickFont, { useAtlas: true });
+    const value = measure(valueText);
+    const unitsWidth = units.length === 0 ? 0 : measure(units).width + UNITS_GAP;
+    const region = this.valueBoxRegion(bar, tip, {
+      width: value.width + unitsWidth + 8,
+      height: value.height + 8,
+    });
+    const center = box.center(region);
+    const left = center.x - (value.width + unitsWidth) / 2;
+    // One baseline for both texts, centering the value's ink on the box. Canvas
+    // centers the em box on a "middle" baseline, which the engines place differently.
+    const baseline = center.y + value.height / 2;
+    const text = (content: string, at: number): draw2d.TextProps => ({
+      text: content,
+      position: xy.construct(at, baseline),
+      font: tickFont,
+      color: theme.colors.gray.l11,
+      justify: "left",
+      align: "alphabetic",
+      useAtlas: true,
+    });
+    const texts = [text(valueText, left)];
+    if (units.length > 0) texts.push(text(units, left + value.width + UNITS_GAP));
+    return { tip, region, texts };
   }
 
   /**
-   * Fills a triangle with its point at tip, opening away from it along the axis the
-   * readout is offset on, so the caret always aims back at the value.
+   * @returns the corners of a triangle with its point at tip, opening away from it
+   * along the axis the readout is offset on, so the caret always aims back at the
+   * value.
    */
-  private drawCaret(canvas: draw2d.Canvas, tip: xy.XY): void {
+  private caretPoints(tip: xy.XY): [xy.XY, xy.XY, xy.XY] {
     const dir = this.outwardOf(this.state.caretSide);
-    const horizontal = this.caretAxis === "x";
-    const base = (horizontal ? tip.x : tip.y) + dir * CARET_SIZE;
+    const base = (this.caretAxis === "x" ? tip.x : tip.y) + dir * CARET_SIZE;
+    if (this.caretAxis === "x")
+      return [
+        tip,
+        xy.construct(base, tip.y - CARET_SIZE),
+        xy.construct(base, tip.y + CARET_SIZE),
+      ];
+    return [
+      tip,
+      xy.construct(tip.x - CARET_SIZE, base),
+      xy.construct(tip.x + CARET_SIZE, base),
+    ];
+  }
+
+  private renderReadout(canvas: draw2d.Canvas, { tip, region, texts }: Readout): void {
+    const [point, ...base] = this.caretPoints(tip);
     canvas.beginPath();
-    canvas.moveTo(tip.x, tip.y);
-    if (horizontal) {
-      canvas.lineTo(base, tip.y - CARET_SIZE);
-      canvas.lineTo(base, tip.y + CARET_SIZE);
-    } else {
-      canvas.lineTo(tip.x - CARET_SIZE, base);
-      canvas.lineTo(tip.x + CARET_SIZE, base);
-    }
+    canvas.moveTo(point.x, point.y);
+    base.forEach(({ x, y }) => canvas.lineTo(x, y));
     canvas.closePath();
     canvas.fillStyle = color.hex(this.caretColor);
     canvas.fill();
+    if (region == null) return;
+    const { theme, fillColor } = this.internal;
+    canvas.box({
+      region,
+      fill: theme.colors.gray.l1,
+      stroke: fillColor,
+      strokeWidth: LINE_WIDTH,
+      radius: 2,
+    });
+    texts.forEach((t) => canvas.text(t));
   }
 
   /**
@@ -468,90 +576,67 @@ export class Scale
     );
   }
 
-  private renderValueBox(
-    canvas: draw2d.Canvas,
-    bar: box.Box,
-    tip: xy.XY,
-    valueText: string,
-  ): void {
-    if (valueText.length === 0) return;
-    const { units } = this.state;
-    const { theme, tickFont, fillColor } = this.internal;
-    canvas.font = tickFont;
-    const value = canvas.textDimensions(valueText, { useAtlas: true });
-    const unitsWidth =
-      units.length === 0
-        ? 0
-        : canvas.textDimensions(units, { useAtlas: true }).width + UNITS_GAP;
-    const region = this.valueBoxRegion(bar, tip, {
-      width: value.width + unitsWidth + 8,
-      height: value.height + 8,
-    });
-    canvas.box({
-      region,
-      fill: theme.colors.gray.l1,
-      stroke: fillColor,
-      radius: 2,
-    });
-    const center = box.center(region);
-    const left = center.x - (value.width + unitsWidth) / 2;
-    // One baseline for both texts, centering the value's ink on the box. Canvas
-    // centers the em box on a "middle" baseline, which the engines place differently.
-    const baseline = center.y + value.height / 2;
-    const drawText = (content: string, x: number): void =>
-      canvas.text({
-        text: content,
-        position: xy.construct(x, baseline),
-        font: tickFont,
-        color: theme.colors.gray.l11,
-        justify: "left",
-        align: "alphabetic",
-        useAtlas: true,
-      });
-    drawText(valueText, left);
-    if (units.length > 0) drawText(units, left + value.width + UNITS_GAP);
-  }
-
   /** Screen coordinate of the value along the value axis. */
   private valuePosition(bar: box.Box, ratio: number): number {
     const length = this.state.direction === "y" ? box.height(bar) : box.width(bar);
     return this.alongCoord(bar, length * ratio);
   }
 
-  private renderTicks(canvas: draw2d.Canvas, bar: box.Box): void {
-    const { ticks, minorTicks, tickFont, axisColor, textColor } = this.internal;
+  private ticksOf(bar: box.Box): Mark[] {
+    const { ticks, minorTicks, tickFont, textColor } = this.internal;
     const { direction: d } = this.state;
     const { side } = this;
     const dir = this.outwardOf(side);
     const edge = this.edgeOf(bar, side);
     const vertical = d === "y";
-    const line = (start: xy.XY, end: xy.XY): void =>
-      canvas.line({ stroke: axisColor, lineWidth: 1, lineDash: 0, start, end });
-    const tick = (position: number, length: number): void => {
+    const marks: Mark[] = [];
+    const tick = (position: number, length: number): [xy.XY, xy.XY] => {
       const along = this.alongCoord(bar, position);
-      line(this.point(along, edge), this.point(along, edge + dir * length));
+      return [this.point(along, edge), this.point(along, edge + dir * length)];
     };
     // Without a track, the ticks need a spine of their own to sit against.
     if (!this.showTrack)
-      line(
-        this.point(vertical ? box.top(bar) : box.left(bar), edge),
-        this.point(vertical ? box.bottom(bar) : box.right(bar), edge),
-      );
-    minorTicks.forEach(({ position }) => tick(position, MINOR_TICK_LENGTH));
-    ticks.forEach(({ position, label }) => {
-      tick(position, TICK_LENGTH);
-      canvas.text({
-        text: label,
-        position: this.point(
-          this.alongCoord(bar, position),
-          edge + dir * (TICK_LENGTH + TICK_LABEL_GAP),
-        ),
-        font: tickFont,
-        color: textColor,
-        align: vertical ? "center" : dir > 0 ? "top" : "bottom",
-        justify: vertical ? (dir > 0 ? "left" : "right") : "center",
-        useAtlas: true,
+      marks.push({
+        line: [
+          this.point(vertical ? box.top(bar) : box.left(bar), edge),
+          this.point(vertical ? box.bottom(bar) : box.right(bar), edge),
+        ],
+        label: null,
       });
+    minorTicks.forEach(({ position }) =>
+      marks.push({ line: tick(position, MINOR_TICK_LENGTH), label: null }),
+    );
+    ticks.forEach(({ position, label }) =>
+      marks.push({
+        line: tick(position, TICK_LENGTH),
+        label: {
+          text: label,
+          position: this.point(
+            this.alongCoord(bar, position),
+            edge + dir * (TICK_LENGTH + TICK_LABEL_GAP),
+          ),
+          font: tickFont,
+          color: textColor,
+          align: vertical ? "center" : dir > 0 ? "top" : "bottom",
+          justify: vertical ? (dir > 0 ? "left" : "right") : "center",
+          useAtlas: true,
+        },
+      }),
+    );
+    return marks;
+  }
+
+  private renderTicks(canvas: draw2d.Canvas, ticks: Mark[]): void {
+    const { axisColor } = this.internal;
+    ticks.forEach(({ line: [start, end], label }) => {
+      canvas.line({
+        stroke: axisColor,
+        lineWidth: LINE_WIDTH,
+        lineDash: 0,
+        start,
+        end,
+      });
+      if (label != null) canvas.text(label);
     });
   }
 }

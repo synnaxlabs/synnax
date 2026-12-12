@@ -35,7 +35,7 @@ public:
     /// @brief communicates an error encountered by the control pipeline that occurred
     /// during shut down or occurred during a commanded shutdown.
     ///
-    /// After this method is called, the pipeline will NOT make nay further calls to the
+    /// After this method is called, the pipeline will NOT make any further calls to the
     /// source (read, stopped_with_err) until the pipeline is restarted.
     ///
     /// This method may be called even if stop() was called on the pipeline.
@@ -68,17 +68,17 @@ class Streamer {
 public:
     /// @brief blocks until the next frame of telemetry is available. An error ends
     /// the read loop, and the pipeline closes the streamer. The error of close() then
-    /// sets whether the pipeline tries again.
+    /// sets whether the pipeline tries again, unless an error of the sink stopped it.
     virtual std::pair<x::telem::Frame, x::errors::Error> read() = 0;
 
     /// @brief closes the streamer, returning any error that occurred during normal
     /// operation. After a transient or interrupted error (synnax::errors::classify),
-    /// the control pipeline backs off and retries with no retry limit. Any other error
-    /// is permanent, and the pipeline exits.
+    /// the control pipeline backs off and retries with no retry limit, unless an error
+    /// of the sink stopped it. Any other error is permanent, and the pipeline exits.
     virtual x::errors::Error close() = 0;
 
     /// @brief signals the streamer that the caller is done sending requests, and that
-    /// it should being the streamer shutdown process. This mechanism should be thread
+    /// it should begin the streamer shutdown process. This mechanism should be thread
     /// safe when concurrently used with read(). When close_send() is called, read()
     /// should return as soon as possible.
     virtual void close_send() = 0;
@@ -132,7 +132,7 @@ public:
     /// @brief implements pipeline::Streamer to close the streamer.
     x::errors::Error close() override;
 
-    /// @brief implements pipeline::Streamer to close the streamer.
+    /// @brief implements pipeline::Streamer to stop sending requests to the streamer.
     void close_send() override;
 
     /// @brief implements pipeline::Streamer to set the channels of the streamer.

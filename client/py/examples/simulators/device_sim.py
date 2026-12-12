@@ -155,12 +155,6 @@ class DeviceSim(Simulator):
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
         asyncio.run(self._run_server())
 
-    @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> sy.device.Device:
-        """Returns the device of the sim on a rack. The client sets any secrets that
-        the device uses."""
-        raise NotImplementedError
-
     @abstractmethod
     async def _run_server(self) -> None:
         """The async server coroutine. Must run indefinitely until killed."""

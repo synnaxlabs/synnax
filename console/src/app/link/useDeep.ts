@@ -13,7 +13,6 @@ import { Arc } from "@/feature/arc";
 import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { ICD } from "@/feature/icd";
@@ -31,12 +30,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import { Session } from "@/session";
-
-const useNoLinks = () => ({});
-const useTypedCANLinks = () => ({ can_bus: CAN.Bus.useLink() });
-const useCANLinks = FLAGS.typedCANBuses ? useTypedCANLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -49,7 +43,6 @@ const useLinks = (): void => {
     {
       arc: Arc.useLink(),
       channel: Channel.useLink(),
-      device: Device.useLink(),
       ethercat_slave: EtherCAT.Slave.useLink(),
       http_server: HTTP.Server.useLink(),
       icd: ICD.useLink(),
@@ -66,7 +59,7 @@ const useLinks = (): void => {
       task: Task.useLink(),
       tcp_server: TCP.Server.useLink(),
       udp_socket: UDP.Socket.useLink(),
-      ...useCANLinks(),
+      can_bus: CAN.Bus.useLink(),
     },
     DEPS,
   );

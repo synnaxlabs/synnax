@@ -105,7 +105,6 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
 namespace srv = ::synnax::http::server;
 
 namespace {
-/// @returns the value of the secret with the given key.
 std::pair<std::string, x::errors::Error>
 read_secret(const secret::Reader &reader, const synnax::secret::Key &key) {
     auto [values, err] = reader.read({key});
