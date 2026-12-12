@@ -648,7 +648,7 @@ func (w *idxWriter) heldStored(
 // or when a write landed in one of those channels after its held commit.
 func (w *idxWriter) commitPromised(ctx context.Context) error {
 	if len(w.changed) > 0 {
-		return unfinishedHeldError(w.lastCommitEnd)
+		return unfinishedHeldCommitError(w.lastCommitEnd)
 	}
 	var count int64
 	for key := range w.promised {
@@ -659,7 +659,7 @@ func (w *idxWriter) commitPromised(ctx context.Context) error {
 		return err
 	}
 	if !stamped {
-		return unfinishedHeldError(w.lastCommitEnd)
+		return unfinishedHeldCommitError(w.lastCommitEnd)
 	}
 	var held []ChannelKey
 	for key := range w.promised {
@@ -1005,14 +1005,14 @@ func (w *idxWriter) startUnstampable(ctx context.Context) (bool, error) {
 	return err == nil && !approx.Exact(), err
 }
 
-// unfinishedHeldError is the error of a Close that could not finish the held commit of
-// the samples written from start.
-func unfinishedHeldError(start telem.TimeStamp) error {
+// unfinishedHeldCommitError is the error of a Close that could not finish the held
+// commit of the samples written from start.
+func unfinishedHeldCommitError(start telem.TimeStamp) error {
 	return errors.Wrapf(
 		index.ErrDiscontinuous,
-		"the held commit of the samples written from %s did not finish at Close, "+
-			"because the index does not stamp them all or because a channel got "+
-			"samples after its held commit",
+		"the commit of every sample written from %s did not finish at Close, "+
+			"because the index does not stamp all of them or a later write added "+
+			"samples to a channel of that commit",
 		start,
 	)
 }
