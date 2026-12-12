@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -44,8 +45,8 @@ type logWriter struct {
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
 	// stamps places the samples of a writer that does not write its clock, and is nil
-	// for a writer that does. failed is the error of the first Commit that reached a
-	// sample with no stored stamp, which every later Commit and Close return.
+	// for a writer that does. failed is the error of the first Commit after the placer
+	// stopped with an error, which every later Commit and Close return.
 	stamps *placer
 	failed error
 	// clockKey is the key of the clock while w does not write it. It joins keys at the
@@ -133,8 +134,17 @@ type logKey struct {
 	// frame is the last frame that held a series of the key.
 	frame int
 	// ranges holds the uncommitted samples of the key, oldest first. Only the last one
-	// can be open.
+	// can be open. asked counts the first of them that the last commit of the key asked
+	// to store.
 	ranges []keyRange
+	asked  int
+	// whole counts the first ranges that the commit in progress stores whole, and split
+	// the stored samples of the next range. When those samples end before the written
+	// bytes of the segment, cut is true and point is their end.
+	whole int
+	split uint32
+	cut   bool
+	point segment.Point
 }
 
 // keyRange is a range of uncommitted samples of one key with consecutive alignments.
@@ -144,6 +154,9 @@ type keyRange struct {
 	alignment   telem.Alignment
 	samples     uint32
 	first, last telem.TimeStamp
+	// stamped counts the first samples of a range of a writer that does not write its
+	// clock whose stamps stampBatch read.
+	stamped uint32
 	// slot is the end of the range in the segment of the key, once closed.
 	slot   log.Slot
 	closed bool
@@ -257,6 +270,9 @@ func (w *logWriter) openState(
 		return err
 	}
 	w.st = st
+	if w.stamps != nil {
+		w.stamps.st = st
+	}
 	if err = w.takeOver(stateCfg.Start); err != nil {
 		for _, lk := range w.keys {
 			if lk.h != nil {
@@ -446,6 +462,9 @@ func (w *logWriter) write(
 	w.advance(clock, n, first, last)
 	w.samples += uint32(n)
 	w.next += uint32(n)
+	if !w.unstored {
+		w.st.Publish(telem.NewAlignment(w.number, w.next))
+	}
 	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
 }
 
@@ -460,6 +479,7 @@ func (w *logWriter) takeClock(ctx context.Context, first telem.TimeStamp) error 
 	if _, _, err := w.commit(ctx, nil); err != nil {
 		return err
 	}
+	w.dropHeld()
 	lk := w.clockKey
 	if !w.unstored {
 		if err := w.st.TakeClock(ctx, first, uint8(lk.code)); err != nil {
@@ -739,9 +759,12 @@ func (w *logWriter) putBack() {
 		if lk.w != nil {
 			lk.w.PutBack()
 		}
-		lk.ranges = lk.ranges[:0]
+		lk.ranges, lk.asked = lk.ranges[:0], 0
 	}
 	w.samples, w.number = 0, 0
+	if !w.unstored {
+		w.st.Publish(0)
+	}
 }
 
 // commit makes uncommitted samples visible, and returns the end of the last commit of
@@ -753,6 +776,16 @@ func (w *logWriter) putBack() {
 func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	return w.commitWith(ctx, skip, true)
+}
+
+// commitWith commits as commit does. When wait is false, a sync of the commit does not
+// wait for the stamps of the clock, as syncWith does.
+func (w *logWriter) commitWith(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+	wait bool,
 ) (telem.TimeStamp, bool, error) {
 	if w.stamps != nil && w.stamps.err != nil {
 		if w.failed == nil {
@@ -769,6 +802,48 @@ func (w *logWriter) commit(
 	if clock != nil && skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
 		return w.lastCommit, true, nil
 	}
+	held := w.fillBatch(clock, skip)
+	if w.stamps != nil {
+		w.stamps.asked = w.stamps.unplaced
+	}
+	if len(w.batch) == 0 {
+		return w.lastCommit, held, nil
+	}
+	err := w.stampBatch()
+	if err == nil && !w.unstored {
+		var stores bool
+		if stores, err = w.prefix(); err == nil && stores {
+			err = w.commitRanges(ctx)
+		}
+	}
+	if err != nil {
+		w.putBack()
+		return 0, false, err
+	}
+	var left uint32
+	for _, lk := range w.batch {
+		left = max(left, w.keep(lk))
+	}
+	if w.samples > 0 {
+		end := w.end + 1
+		// The end of a writer of data stays at its last commit when the clock does not
+		// stamp its samples.
+		if w.stamps != nil {
+			end = max(end, w.lastCommit)
+		}
+		w.samples, w.lastCommit, w.since = left, end, end
+	}
+	err = w.sealFull(ctx, wait)
+	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
+		err = w.syncWith(ctx, wait)
+	}
+	return w.lastCommit, held, err
+}
+
+// fillBatch sets batch to the keys with samples that skip does not hold, and closes the
+// open range of each. It does not ask skip for clock. It returns true when skip holds a
+// key with samples.
+func (w *logWriter) fillBatch(clock *logKey, skip func(ChannelKey) bool) bool {
 	held := false
 	w.batch = w.batch[:0]
 	for _, lk := range w.keys {
@@ -782,50 +857,112 @@ func (w *logWriter) commit(
 		lk.closeRange()
 		w.batch = append(w.batch, lk)
 	}
-	if len(w.batch) == 0 {
-		return w.lastCommit, held, nil
-	}
-	err := w.stampBatch()
-	if err == nil && !w.unstored {
-		err = w.commitRanges(ctx)
-	}
-	if err != nil {
-		w.putBack()
-		return 0, false, err
-	}
+	return held
+}
+
+// prefix sets the samples of each key of batch that the commit stores: every range of a
+// writer of its clock, and the stamped prefix that stampBatch set for a writer that
+// does not write its clock. It sets the point at the end of those samples when they end
+// before the written bytes of the segment. It returns true when the commit stores a
+// sample.
+func (w *logWriter) prefix() (bool, error) {
+	stores := false
 	for _, lk := range w.batch {
-		if lk.w != nil && lk.w.Len() != lk.committed {
+		if w.stamps == nil {
+			lk.whole, lk.split = len(lk.ranges), 0
+		}
+		lk.cut = false
+		if lk.whole == 0 && lk.split == 0 {
+			continue
+		}
+		stores = true
+		end := lk.committed
+		if lk.whole > 0 {
+			end = int64(lk.ranges[lk.whole-1].slot.Length)
+		}
+		if lk.split > 0 {
+			var err error
+			if end, err = w.after(lk, end, lk.split); err != nil {
+				return false, err
+			}
+		}
+		if end == lk.w.Len() {
+			continue
+		}
+		p, err := lk.w.PointAt(end)
+		if err != nil {
+			return false, err
+		}
+		lk.cut, lk.point = true, p
+	}
+	return stores, nil
+}
+
+// after returns the stream length after the n samples of lk that start at stream length
+// from in its segment.
+func (w *logWriter) after(lk *logKey, from int64, n uint32) (int64, error) {
+	if lk.ch.DataType.IsVariable() {
+		return lk.w.After(from, n)
+	}
+	return from + int64(n)*int64(lk.ch.DataType.Density()), nil
+}
+
+// keep marks the bytes of lk that the commit stored as committed, and keeps its other
+// ranges for a later commit. The commit asked for each kept range. It returns the
+// number of kept samples.
+func (w *logWriter) keep(lk *logKey) uint32 {
+	if w.unstored {
+		lk.ranges, lk.asked = lk.ranges[:0], 0
+		return 0
+	}
+	if lk.w != nil {
+		if lk.cut {
+			lk.w.CommitTo(lk.point)
+			lk.committed = int64(lk.point.Length)
+		} else if (lk.whole > 0 || lk.split > 0) && lk.w.Len() != lk.committed {
 			length, _ := lk.w.Commit()
 			lk.committed = int64(length)
 		}
-		lk.ranges = lk.ranges[:0]
 	}
-	if w.samples > 0 {
-		end := w.end + 1
-		// The end of an unstored writer of data stays at its last commit when the clock
-		// no longer holds the stamps of its samples.
-		if w.stamps != nil {
-			end = max(end, w.lastCommit)
-		}
-		w.samples, w.lastCommit, w.since = 0, end, end
+	rest := lk.ranges[lk.whole:]
+	if lk.split > 0 {
+		r := &rest[0]
+		r.alignment = r.alignment.AddSamples(lk.split)
+		r.samples -= lk.split
 	}
-	err = w.sealFull(ctx)
-	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
-		err = w.sync(ctx)
+	lk.ranges = lk.ranges[:copy(lk.ranges, rest)]
+	lk.asked, lk.whole, lk.split, lk.cut = len(lk.ranges), 0, 0, false
+	var left uint32
+	for _, r := range lk.ranges {
+		left += r.samples
 	}
-	return w.lastCommit, held, err
+	return left
 }
 
-// commitRanges commits the ranges of the keys of batch, with one record for each range
-// that keys share, in the order of the writes that started them. The state makes all of
-// the records visible or none, and the entry takes them only once it does.
+// commitRanges commits the samples of the keys of batch that prefix set, with one
+// record for each range that keys share, in the order of the writes that started them.
+// The state makes all of the records visible or none, and the entry takes them only
+// once it does.
 func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.records = w.records[:0]
+	add := func(lk *logKey, r *keyRange) {
+		rec := w.record(r)
+		rec.commit.Slots = append(rec.commit.Slots, r.slot)
+		rec.keys = append(rec.keys, lk.ch.Key)
+	}
 	for _, lk := range w.batch {
-		for i := range lk.ranges {
-			rec := w.record(&lk.ranges[i])
-			rec.commit.Slots = append(rec.commit.Slots, lk.ranges[i].slot)
-			rec.keys = append(rec.keys, lk.ch.Key)
+		for i := range lk.whole {
+			add(lk, &lk.ranges[i])
+		}
+		if lk.split > 0 {
+			head := lk.ranges[lk.whole]
+			head.samples = lk.split
+			head.slot = log.Slot{
+				Segment: lk.id,
+				Length:  lk.point.Length,
+				TailCRC: lk.point.TailCRC,
+			}
+			add(lk, &head)
 		}
 	}
 	slices.SortStableFunc(w.records, func(a, b logRecord) int {
@@ -938,9 +1075,10 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 }
 
 // sealFull seals each segment that its last commit took to a bound, so the next write
-// creates another. It syncs before the first seal, because a take back after a later
-// failed sync takes back no samples of a segment that w sealed.
-func (w *logWriter) sealFull(ctx context.Context) error {
+// creates another. It syncs before the first seal, as syncWith does with wait, because
+// a take back after a later failed sync takes back no samples of a segment that w
+// sealed.
+func (w *logWriter) sealFull(ctx context.Context, wait bool) error {
 	synced := false
 	for _, lk := range w.keys {
 		// A seal ends the segment at its committed length, so a key with uncommitted
@@ -949,7 +1087,7 @@ func (w *logWriter) sealFull(ctx context.Context) error {
 			continue
 		}
 		if !synced {
-			if err := w.sync(ctx); err != nil {
+			if err := w.syncWith(ctx, wait); err != nil {
 				return err
 			}
 			synced = true
@@ -1012,6 +1150,9 @@ func (w *logWriter) endStretch(
 // clock kept.
 func (w *logWriter) breakStretch() error {
 	w.number, w.step, w.known = 0, 0, false
+	if !w.unstored {
+		w.st.Publish(0)
+	}
 	return w.dropKept()
 }
 
@@ -1201,15 +1342,21 @@ func (w *logWriter) flush() error {
 // close seals each held segment that a delete emptied, syncs, releases the claims of w,
 // and closes its segment files. An unstored writer holds none of them. After the engine
 // closes, close only closes the files, and returns ErrDBClosed. After a sync with every
-// sample committed, the clock keeps the stretch of w for the next session.
-func (w *logWriter) close() error {
+// sample committed, the clock keeps the stretch of w for the next session. A writer
+// that is not broken and does not write its clock first commits the samples that its
+// last commit asked to store.
+func (w *logWriter) close(broken bool) error {
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
 	}
 	if w.unstored {
 		return nil
 	}
-	err := errors.Join(w.failed, w.sealEmpty())
+	err := w.failed
+	if err == nil && !broken && w.stamps != nil {
+		err = w.commitAsked()
+	}
+	err = errors.Join(err, w.sealEmpty())
 	err = errors.Join(err, w.syncWith(context.Background(), false))
 	// A writer that does not write its clock has no stretch to keep.
 	var kept state.Stretch
@@ -1220,6 +1367,48 @@ func (w *logWriter) close() error {
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
 	return err
+}
+
+// commitAsked commits the samples of each key that its last commit asked to store, as
+// far as the clock stamps them, for a writer that does not write its clock. Its sync
+// does not wait for the stamps of the clock. It then drops every other sample, and
+// reports the asked samples that it drops.
+func (w *logWriter) commitAsked() error {
+	asks := false
+	for _, lk := range w.keys {
+		lk.ranges = lk.ranges[:lk.asked]
+		asks = asks || len(lk.ranges) > 0
+	}
+	var err error
+	if asks {
+		_, _, err = w.commitWith(context.Background(), nil, false)
+	}
+	w.dropHeld()
+	return err
+}
+
+// dropHeld drops the samples that a writer that does not write its clock holds, and
+// reports to the error handler the samples that a commit asked to store.
+func (w *logWriter) dropHeld() {
+	dropped := w.stamps.asked
+	for _, lk := range w.keys {
+		var n uint32
+		for _, r := range lk.ranges[:lk.asked] {
+			n += r.samples
+		}
+		dropped = max(dropped, w.stamps.asked+n)
+	}
+	w.putBack()
+	w.stamps.unplaced, w.stamps.asked = 0, 0
+	if dropped > 0 {
+		w.e.errorHandler(errors.Wrapf(
+			index.ErrDiscontinuous,
+			"dropped %d of the samples that a commit asked to store, as clock %d did "+
+				"not stamp them where the writer placed them",
+			dropped,
+			w.clock,
+		))
+	}
 }
 
 // sealEmpty seals each open segment that w holds and a delete emptied, so its file goes

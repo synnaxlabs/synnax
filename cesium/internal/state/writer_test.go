@@ -1881,6 +1881,20 @@ var _ = Describe("Writer", func() {
 			}),
 		)
 
+		It("Should go on with the kept stretch while a writer of data pins the clock "+
+			"over the gap", func() {
+			keep(kept)
+			data := open(state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 125,
+			})
+			st, ok := next(150)
+			Expect(st).To(Equal(kept))
+			Expect(ok).To(BeTrue())
+			Expect(data.Close()).To(Succeed())
+		})
+
 		It("Should move the claims of a writer that goes on back to right after the "+
 			"last stamp of the kept stretch", func() {
 			keep(kept)
