@@ -10,31 +10,48 @@
 package server
 
 import (
+	"cmp"
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/pprof"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/cockroachdb/cmux"
-	"github.com/gofiber/contrib/v3/monitor"
-	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/cors"
-	"github.com/gofiber/fiber/v3/middleware/pprof"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/freighter/http"
+	fhttp "github.com/synnaxlabs/freighter/http"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
 
 // SecureHTTPBranch is a Branch that serves HTTP requests behind a TLS multiplexer in
-// secure mode.
+// secure mode. It sends requests under /api/ to Router and every other request to
+// Fallback.
 type SecureHTTPBranch struct {
-	internal *fiber.App
-	ins      alamos.Instrumentation
-	// Transports is a list of transports that the Branch will serve.
-	Transports []http.BindableTransport
-	// MaxIdleWorkerDuration sets fasthttp's idle worker reap interval, which also
-	// bounds how long the server's worker-pool janitor goroutine can outlive Stop. Zero
-	// keeps the fasthttp default (10s). Tests set this low so goroutine leak checks
-	// don't flag the janitor.
-	MaxIdleWorkerDuration time.Duration
+	// Router serves the API.
+	Router *fhttp.Router
+	// Fallback serves every request outside /api/, such as the Console. A nil Fallback
+	// answers 404.
+	Fallback http.Handler
+	// BodyReadTimeout bounds the read of a request body, counted from when its handler
+	// starts. The rest of the handler has no time limit.
+	//
+	// [OPTIONAL] - Defaults to 5 seconds.
+	BodyReadTimeout time.Duration
+	// ShutdownTimeout bounds how long Stop waits for the requests in flight before it
+	// closes their connections.
+	//
+	// [OPTIONAL] - Defaults to 10 seconds.
+	ShutdownTimeout time.Duration
+	ins             alamos.Instrumentation
+	server          *http.Server
+	// endRequests cancels the context of each request in flight when the branch stops.
+	endRequests context.CancelFunc
+	stopOnce    sync.Once
 }
 
 var _ Branch = (*SecureHTTPBranch)(nil)
@@ -50,52 +67,164 @@ func (*SecureHTTPBranch) Routing() BranchRouting {
 // Key implements Branch.
 func (*SecureHTTPBranch) Key() string { return "http" }
 
+// The limits that the HTTP server sets on each connection.
+const (
+	maxHeaderBytes    = int(100 * telem.Kilobyte)
+	readHeaderTimeout = 5 * time.Second
+	bodyReadTimeout   = 5 * time.Second
+	shutdownTimeout   = 10 * time.Second
+	// A client that reuses a keep-alive connection as the Core closes it for idleness
+	// loses the request, so this must outlast the 30s connectivity poll that keeps a
+	// client's connection warm.
+	idleTimeout = 2 * time.Minute
+)
+
 // Init implements Branch.
 func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	b.ins = ctx.Instrumentation
-	b.internal = fiber.New(b.getConfig(ctx))
-	if b.MaxIdleWorkerDuration > 0 {
-		b.internal.Server().MaxIdleWorkerDuration = b.MaxIdleWorkerDuration
+	mux := http.NewServeMux()
+	if b.Router != nil {
+		mux.Handle("/api/", b.Router)
 	}
-	b.maybeRouteDebugUtil(ctx)
-	b.internal.Use(cors.New(cors.Config{AllowOrigins: []string{"*"}}))
-	for _, t := range b.Transports {
-		t.BindTo(b.internal)
+	if b.Fallback != nil {
+		mux.Handle("/", b.Fallback)
+	}
+	if ctx.Debug {
+		bindPprof(mux)
+	}
+	base, cancel := context.WithCancel(context.Background())
+	b.endRequests = cancel
+	b.server = &http.Server{
+		Handler: b.boundBodyRead(
+			cmp.Or(b.BodyReadTimeout, bodyReadTimeout),
+			allowAnyOrigin(mux),
+		),
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
+		BaseContext:       func(net.Listener) context.Context { return base },
+		ConnContext:       fhttp.ConnContext,
 	}
 }
 
 // Serve implements Branch.
 func (b *SecureHTTPBranch) Serve(ctx BranchContext) error {
-	return b.internal.Listener(ctx.Lis, fiber.ListenConfig{DisableStartupMessage: true})
+	return errors.Skip(b.server.Serve(ctx.Lis), http.ErrServerClosed)
 }
 
-// Stop implements Branch.
+// Stop implements Branch. It cancels the requests in flight, waits up to
+// ShutdownTimeout for them to finish, and then ends the open streams.
 func (b *SecureHTTPBranch) Stop() {
-	if b.internal == nil {
+	if b.server == nil {
 		return
 	}
-	if err := b.internal.Shutdown(); err != nil {
-		b.ins.L.Error("failed to shut down http server", zap.Error(err))
-	}
+	b.stopOnce.Do(func() {
+		b.endRequests()
+		ctx, cancel := context.WithTimeout(
+			context.Background(),
+			cmp.Or(b.ShutdownTimeout, shutdownTimeout),
+		)
+		defer cancel()
+		if err := b.server.Shutdown(ctx); err != nil {
+			b.ins.L.Warn(
+				"closing http connections that did not finish in time",
+				zap.Error(err),
+			)
+			if err := b.server.Close(); err != nil {
+				b.ins.L.Error("failed to close http server", zap.Error(err))
+			}
+		}
+		if b.Router != nil {
+			b.Router.Stop()
+		}
+	})
 }
 
-func (b *SecureHTTPBranch) maybeRouteDebugUtil(ctx BranchContext) {
-	if !ctx.Debug {
-		return
-	}
-	b.internal.Get("/metrics", monitor.New(monitor.Config{Title: "Synnax Metrics"}))
-	b.internal.Use(pprof.New())
+func bindPprof(mux *http.ServeMux) {
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 }
 
-func (*SecureHTTPBranch) getConfig(ctx BranchContext) fiber.Config {
-	return fiber.Config{
-		AppName:         ctx.ServerName,
-		ReadBufferSize:  int(100 * telem.Kilobyte),
-		WriteBufferSize: int(64 * telem.Kilobyte),
-		ReadTimeout:     5 * time.Second,
-		// Defaults to ReadTimeout. A client that reuses a keep-alive connection as the
-		// Core closes it for idleness loses the request, so this must outlast the 30s
-		// connectivity poll that keeps a client's connection warm.
-		IdleTimeout: 2 * time.Minute,
+// boundBodyRead gives the body of each request timeout to arrive. net/http's
+// ReadTimeout cannot do this: its deadline stays on the connection after the body is
+// read, and when it passes, it cancels the context of a handler that is still running.
+// So the deadline here ends once the body reaches EOF. A body that the handler does not
+// read keeps the deadline while net/http discards it.
+func (b *SecureHTTPBranch) boundBodyRead(
+	timeout time.Duration,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || r.Body == http.NoBody {
+			next.ServeHTTP(w, r)
+			return
+		}
+		rc := http.NewResponseController(w)
+		if err := rc.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+			b.ins.L.Warn("failed to bound the read of a request body", zap.Error(err))
+			next.ServeHTTP(w, r)
+			return
+		}
+		r.Body = &deadlineBody{
+			ReadCloser: r.Body,
+			clear: func() {
+				if err := rc.SetReadDeadline(time.Time{}); err != nil {
+					b.ins.L.Warn("failed to clear a read deadline", zap.Error(err))
+				}
+			},
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// deadlineBody clears the read deadline of its connection once the body reaches EOF.
+type deadlineBody struct {
+	io.ReadCloser
+	clear     func()
+	clearOnce sync.Once
+}
+
+func (b *deadlineBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.clearOnce.Do(b.clear)
 	}
+	return n, err
+}
+
+// corsMethods are the methods that a preflight request may ask for.
+const corsMethods = "GET, POST, HEAD, PUT, DELETE, PATCH"
+
+// allowAnyOrigin lets a page on any origin call the Core. It answers a preflight
+// request itself and adds Access-Control-Allow-Origin to every other response.
+func allowAnyOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		preflight := r.Method == http.MethodOptions &&
+			r.Header.Get("Origin") != "" &&
+			r.Header.Get("Access-Control-Request-Method") != ""
+		if !preflight {
+			if r.Method != http.MethodOptions {
+				h.Set("Access-Control-Allow-Origin", "*")
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		h.Add("Vary", "Access-Control-Request-Method")
+		h.Add("Vary", "Access-Control-Request-Headers")
+		h.Add("Vary", "Origin")
+		h.Set("Access-Control-Allow-Origin", "*")
+		h.Set("Access-Control-Allow-Methods", corsMethods)
+		requested := strings.Join(
+			r.Header.Values("Access-Control-Request-Headers"),
+			", ",
+		)
+		if requested != "" {
+			h.Set("Access-Control-Allow-Headers", requested)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }

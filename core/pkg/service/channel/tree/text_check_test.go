@@ -369,7 +369,11 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		It("Should edit each bare name by the rename and then to the path of the "+
 			"move, rename first", func(ctx SpecContext) {
 			g := createFolder(ctx, UniqueChannelName(), nil)
-			ch, a := keptBare(ctx)
+			// A rename of a kept channel keeps its bare name, so the channel starts at
+			// the top.
+			ch := createIn(ctx, nil)
+			a := createArc(ctx, sum(ch.Name+" + "+ch.Name))
+			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -225,11 +225,17 @@ func (i *Iterator) reset() {
 	}
 }
 
-// seek runs f on the iterator of each channel as each does, and clears the error of the
-// last Next or Prev.
+// seek runs f on the iterator of each channel as each does, clears the error of the
+// last Next or Prev, and logs the error of each channel whose seek failed.
 func (i *Iterator) seek(f func(*unary.Iterator) bool) bool {
 	i.err = nil
-	return i.each(f)
+	return i.each(func(u *unary.Iterator) bool {
+		if f(u) {
+			return true
+		}
+		i.report(u)
+		return false
+	})
 }
 
 // each runs f on the iterator of each channel and returns true if f returned true for
@@ -248,10 +254,9 @@ func (i *Iterator) each(f func(*unary.Iterator) bool) (ok bool) {
 	return ok
 }
 
-// report logs the read error of the iterator at index j of internal. A read skips a
-// channel whose iterator holds an error, so each error is logged once.
-func (i *Iterator) report(j int) {
-	u := i.internal[j]
+// report logs the error of the iterator u of a channel. A read skips a channel whose
+// iterator holds an error, so each error is logged once.
+func (i *Iterator) report(u *unary.Iterator) {
 	if err := u.Error(); err != nil {
 		i.ins.L.Error(
 			"read of a channel failed",
@@ -288,7 +293,7 @@ func (i *Iterator) read(
 		fr, stamps Frame
 		ok         bool
 	)
-	for j, u := range i.internal {
+	for _, u := range i.internal {
 		if u.Error() != nil {
 			continue
 		}
@@ -299,7 +304,7 @@ func (i *Iterator) read(
 			moved = u.Next(ctx, span)
 		}
 		if !moved {
-			i.report(j)
+			i.report(u)
 			continue
 		}
 		ok = true
@@ -356,7 +361,7 @@ func (i *Iterator) readInChunks(
 			}
 			if !u.Continue(ctx, stop) {
 				if u.Error() != nil {
-					i.report(j)
+					i.report(u)
 					ends[j] = 0
 				}
 				continue

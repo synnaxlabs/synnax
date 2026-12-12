@@ -130,6 +130,20 @@
         display: none;
     }
 
+    /*
+     * A pending modal holds the page but draws nothing, and assistive technology skips
+     * it. Its surface waits to animate in until it shows, and it moves at once while
+     * unseen.
+     */
+    &.lyra--pending {
+        visibility: hidden;
+
+        & > .lyra-dialog__dialog.lyra--modal.lyra--visible {
+            animation: none;
+            transition: none;
+        }
+    }
+
     &::backdrop {
         background: transparent;
     }
