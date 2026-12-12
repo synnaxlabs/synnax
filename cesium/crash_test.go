@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -180,7 +181,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	}
 	parts := map[uint64]map[cesium.ChannelKey][]byte{}
 	for i, key := range frame.KeysSlice() {
-		s := frame.SeriesAt(i)
+		s := SeriesAt(frame, i)
 		id := uint64(s.TimeRange.Start / telem.SecondTS)
 		if parts[id] == nil {
 			parts[id] = map[cesium.ChannelKey][]byte{}
