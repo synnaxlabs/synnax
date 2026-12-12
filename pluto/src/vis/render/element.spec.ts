@@ -74,6 +74,16 @@ class Stub implements render.Element<render.LayoutContext, StubLayout, string> {
   }
 }
 
+// Picker is a Stub that picks the key of its hit in capitals.
+class Picker
+  extends Stub
+  implements render.Element<render.LayoutContext, StubLayout, string, string>
+{
+  pick(_: StubLayout, hit: string): string {
+    return hit.toUpperCase();
+  }
+}
+
 const entries = (...stubs: Stub[]): render.Entry[] =>
   stubs.map((s) => render.entry(s, s.layout()));
 
@@ -381,6 +391,29 @@ describe("render.Element", () => {
       e.forEach((en) => en.afterDraw());
       expect(hit.afterHit).toBe("hit");
       expect(missed.afterHit).toBeNull();
+    });
+  });
+
+  describe("pick", () => {
+    it("should give what the element picks for the hit that it took", () => {
+      const picker = new Picker("picker", [TOP], [], { hits: true });
+      const en = render.entry(picker, picker.layout());
+      expect(render.findHit(PASSES, [en], xy.ZERO)).toBe(en);
+      expect(en.pick()).toBe("PICKER");
+    });
+
+    it("should give null before the element takes a hit", () => {
+      const picker = new Picker("picker", [TOP], []);
+      const en = render.entry(picker, picker.layout());
+      expect(en.pick()).toBeNull();
+      expect(render.findHit(PASSES, [en], xy.ZERO)).toBeNull();
+      expect(en.pick()).toBeNull();
+    });
+
+    it("should give null for an element that picks nothing", () => {
+      const [en] = entries(new Stub("stub", [TOP], [], { hits: true }));
+      expect(render.findHit(PASSES, [en], xy.ZERO)).toBe(en);
+      expect(en.pick()).toBeNull();
     });
   });
 

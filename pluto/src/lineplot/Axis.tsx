@@ -27,7 +27,6 @@ import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { lineplot } from "@/lineplot/aether";
 import { useContext, useGridEntry } from "@/lineplot/Frame";
-import { Canvas } from "@/vis/canvas";
 
 export interface AxisProps
   extends
@@ -96,13 +95,14 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
       { loc: location, key: trackKey, order: lineplot.frame.AXIS_ORDER },
       component,
     );
-    const { breaksShown, hoveredBreak, toggleBreak } = useContext(component);
-    // Only x1 holds breaks, so only its pointer can find the mark of one, and only
-    // while it shows one.
+    const { breaksShown, whenPicked, toggleBreak } = useContext(component);
+    // Only x1 holds breaks, so only a click on its ticks can meet the mark of one.
     const holdsBreaks = dir === "x" && axisKey === "x1";
-    const pointerRef = Canvas.usePointer(path, holdsBreaks && breaksShown);
     const handleClick = (e: MouseEvent<HTMLDivElement>) => {
-      if (holdsBreaks && hoveredBreak != null) toggleBreak(hoveredBreak);
+      if (holdsBreaks && breaksShown)
+        whenPicked((picked) => {
+          if (picked?.variant === "break") toggleBreak(picked.lower);
+        });
       onClick?.(e);
     };
 
@@ -122,7 +122,6 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
           justify={location !== "left" ? "end" : "start"}
           direction={direction.swap(dir)}
           onClick={handleClick}
-          ref={holdsBreaks ? pointerRef : undefined}
           {...rest}
         >
           {showLabel && (
