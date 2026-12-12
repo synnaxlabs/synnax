@@ -627,7 +627,9 @@ With `--key-exchange=hybrid`, a client must offer X25519MLKEM768 or another ML-K
 group. With `--key-exchange=cnsa2`, a client must offer SecP384r1MLKEM1024 or MLKEM1024.
 Most runtimes offer only X25519MLKEM768 by default, so check each runtime first. The
 Driver and the C++ client offer MLKEM1024 from version 0.63. See
-[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
+[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange). The
+desktop Console reaches a `cnsa2` Core through a proxy of its own. See
+[Connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
 
 <Divider.Divider x />
 
