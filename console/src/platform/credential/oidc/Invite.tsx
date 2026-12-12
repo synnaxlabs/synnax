@@ -15,7 +15,9 @@ import { Credential } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Code } from "@/platform/code";
+import { Core } from "@/platform/core";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 
 /** What the caller may do with the user's invite. */
 export interface Grants {
@@ -86,6 +88,34 @@ const Live = ({
   );
 };
 
+interface CopyLinksProps {
+  links: Core.InviteLinks;
+  // A browser logs in through a provider only over HTTPS.
+  insecure: boolean;
+}
+
+const CopyLinks = ({ links, insecure }: CopyLinksProps): ReactElement => (
+  <Flex.Box y gap="tiny">
+    <Flex.Box x gap="small">
+      {!insecure && (
+        <Button.Copy text={links.browser} variant="text" size="small">
+          Copy browser link
+        </Button.Copy>
+      )}
+      {!Session.Runtime.LINKS_DISABLED && (
+        <Button.Copy text={links.desktop} variant="text" size="small">
+          Copy desktop link
+        </Button.Copy>
+      )}
+    </Flex.Box>
+    {insecure && (
+      <Text.Text level="small" color={9}>
+        A browser link needs a Core with TLS.
+      </Text.Text>
+    )}
+  </Flex.Box>
+);
+
 export interface InviteProps {
   /** The user to invite. */
   subject: resource.ID;
@@ -102,6 +132,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
   const query = { subject };
   const invalidate = Credential.OIDC.Invite.useInvalidate();
   const refresh = Credential.OIDC.Invite.useRefresh();
+  const core = Session.Core.useSelectSelected();
   const [token, setToken] = useState<string | null>(null);
   // This read has no live updates, so a change made here fetches it again.
   const handleChange = (message: string) => {
@@ -148,6 +179,17 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
             Copy this invite code now. You won't see it again.
           </Text.Text>
           <Code.Snippet label="Invite code" code={[[token]]} plain />
+          {core != null &&
+            (Core.isLoopback(core.host) ? (
+              <Text.Text level="small" color={9}>
+                This Core's address works only on this computer, so share the code.
+              </Text.Text>
+            ) : (
+              <CopyLinks
+                links={Core.createInviteLinks(core, token)}
+                insecure={core.insecure}
+              />
+            ))}
         </Flex.Box>
       )}
     </Flex.Box>

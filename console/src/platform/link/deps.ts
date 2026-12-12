@@ -16,7 +16,7 @@ export interface Deps {
   /** Resolves the link the app holds on load and has not handled, or null. */
   getCurrentURLs: () => Promise<string[] | null>;
   /** Records that the app has finished handling urls. */
-  markHandled: (urls: string[]) => void;
+  markHandled: (urls: string[]) => void | Promise<void>;
   /** Calls handler with each link opened while the app runs. */
   onOpenURL: (handler: (urls: string[]) => void) => Promise<UnlistenFn>;
 }
@@ -27,6 +27,13 @@ export interface Plugin {
 }
 
 const HANDLED_KEY = "link.received";
+
+// A link can carry a secret, such as an invite code, so storage keeps only a digest.
+const digest = async (urls: string[]): Promise<string> => {
+  const bytes = new TextEncoder().encode(JSON.stringify(urls));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+};
 
 /**
  * Binds links to the Tauri deep-link plugin. The plugin holds the launch link across
@@ -39,11 +46,11 @@ export const createTauriDeps = (
 ): Deps => ({
   getCurrentURLs: async () => {
     const urls = await getCurrent();
-    if (urls == null || storage.getItem(HANDLED_KEY) === JSON.stringify(urls))
+    if (urls == null || storage.getItem(HANDLED_KEY) === (await digest(urls)))
       return null;
     return urls;
   },
-  markHandled: (urls) => storage.setItem(HANDLED_KEY, JSON.stringify(urls)),
+  markHandled: async (urls) => storage.setItem(HANDLED_KEY, await digest(urls)),
   onOpenURL: onOpenUrl,
 });
 
