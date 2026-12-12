@@ -166,4 +166,7 @@ message Where {
   GroupKeyList groups = 12;
   // grouped matches the channels in a group, or in no group when false.
   optional bool grouped = 13;
+  // calculated matches the channels that calculations write, or every other channel
+  // when false. It counts every calculation, also one that the subject cannot retrieve.
+  optional bool calculated = 14;
 }

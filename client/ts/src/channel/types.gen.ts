@@ -104,6 +104,7 @@ export type Where = {
   path?: filter.Set<z.ZodString>;
   groups?: group.Key[];
   grouped?: boolean;
+  calculated?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -133,6 +134,12 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the channels in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /**
+     * calculated matches the channels that calculations write, or every other channel
+     * when false. It counts every calculation, also one that the subject cannot
+     * retrieve.
+     */
+    calculated: z.boolean().optional(),
   },
   () => whereZ,
 );

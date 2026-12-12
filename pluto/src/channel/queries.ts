@@ -53,6 +53,16 @@ export const descriptionZ = z
   .pipe(channel.payloadZ.shape.description.unwrap());
 
 export const formSchema = channel.payloadZ
+  .pick({
+    key: true,
+    leaseholder: true,
+    isIndex: true,
+    index: true,
+    virtual: true,
+    concurrency: true,
+    group: true,
+    description: true,
+  })
   .extend({
     name: channel.nameZ,
     description: descriptionZ,
@@ -77,11 +87,8 @@ export const formPath = deep.path<z.infer<typeof formSchema>>();
  * An operation as the calculated form edits it: the form edits one operation, and
  * "none" stands for a calculation with no operations.
  */
-const formOperationZ = z.object({
+const formOperationZ = calculation.windowZ.extend({
   type: z.enum(["none", ...calculation.OPERATION_TYPES]),
-  /** The channel whose samples reset the operation, or 0 for none. */
-  resetChannel: channel.keyZ,
-  duration: TimeSpan.z,
 });
 
 type FormOperation = z.infer<typeof formOperationZ>;
@@ -105,15 +112,30 @@ export const calculatedFormSchema = z.object({
 
 export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>>();
 
-const ZERO_OPERATION: FormOperation = {
-  type: "none",
-  resetChannel: 0,
-  duration: TimeSpan.ZERO,
-};
+const ZERO_OPERATION: FormOperation = { type: "none", duration: TimeSpan.ZERO };
 
-const channelToFormValues = (ch: channel.Channel) => ({
-  ...ch.payload,
-  dataType: ch.dataType.toString(),
+const channelToFormValues = ({
+  key,
+  name,
+  leaseholder,
+  dataType,
+  isIndex,
+  index,
+  virtual,
+  concurrency,
+  group,
+  description,
+}: channel.Channel): z.infer<typeof formSchema> => ({
+  key,
+  name,
+  leaseholder,
+  dataType: dataType.toString(),
+  isIndex,
+  index,
+  virtual,
+  concurrency,
+  group,
+  description,
 });
 
 export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/queries";
@@ -123,14 +145,10 @@ export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   name: "",
   index: 0,
   dataType: DataType.FLOAT32.toString(),
-  builtin: false,
   isIndex: false,
   leaseholder: 0,
   virtual: false,
-  expression: "",
-  calculated: false,
   concurrency: control.Concurrency.exclusive,
-  operations: [ZERO_OPERATION],
   description: "",
 };
 
@@ -275,7 +293,7 @@ const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
   return ops.map((op) =>
     op.type === "derivative"
       ? { ...ZERO_OPERATION, type: "derivative" }
-      : { type: op.type, resetChannel: op.reset ?? 0, duration: op.duration },
+      : { type: op.type, reset: op.reset, duration: op.duration },
   );
 };
 
@@ -289,9 +307,8 @@ const fromFormOperations = (ops: FormOperation[]): calculation.Operation[] =>
     ops.flatMap((op) => {
       if (op.type === "none") return [];
       if (op.type === "derivative") return [{ type: "derivative" }];
-      const { type, duration, resetChannel } = op;
-      if (resetChannel === 0) return [{ type, duration }];
-      return [{ type, duration, reset: resetChannel }];
+      const { type, duration, reset } = op;
+      return [reset == null ? { type, duration } : { type, duration, reset }];
     }),
   );
 

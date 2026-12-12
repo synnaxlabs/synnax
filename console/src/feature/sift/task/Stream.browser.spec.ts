@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, task } from "@synnaxlabs/client";
-import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  newCalculatedChannel,
+  newIndexedPair,
+} from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -265,12 +269,7 @@ describe("Sift stream form", () => {
       dataType: DataType.FLOAT64,
       index: index.key,
     });
-    await client.channels.create({
-      name: `${prefix}_calc`,
-      dataType: DataType.FLOAT64,
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    await newCalculatedChannel(client, `return ${data.name} * 2`, `${prefix}_calc`);
     await renderStream();
     fireEvent.click(screen.getByText("Select channels to send"));
     fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {

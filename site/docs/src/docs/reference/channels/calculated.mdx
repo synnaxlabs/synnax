@@ -74,17 +74,15 @@ stream or read the channel, and it stops when nothing uses the channel.
 ```python
 import synnax as sy
 
-pressure_drop = client.channels.create(
+pressure_drop = client.calculations.create(
     name="filter_pressure_drop",
     expression="return inlet_pressure - outlet_pressure",
 )
 
-avg_pressure = client.channels.create(
+avg_pressure = client.calculations.create(
     name="avg_tank_pressure",
     expression="return tank_pressure",
-    operations=[
-        sy.channel.Operation(type="avg", duration=10 * sy.TimeSpan.SECOND),
-    ],
+    operations=[sy.calculation.AvgOperation(duration=10 * sy.TimeSpan.SECOND)],
 )
 ```
 
@@ -93,24 +91,19 @@ avg_pressure = client.channels.create(
   <Fragment slot="typescript">
 
 ```typescript
-import { DataType, TimeSpan } from "@synnaxlabs/client";
+import { TimeSpan } from "@synnaxlabs/client";
 
-const pressureDrop = await client.channels.create({
+const pressureDrop = await client.calculations.create({
   name: "filter_pressure_drop",
-  dataType: DataType.FLOAT64,
   expression: "return inlet_pressure - outlet_pressure",
 });
 
-const avgPressure = await client.channels.create({
+const avgPressure = await client.calculations.create({
   name: "avg_tank_pressure",
-  dataType: DataType.FLOAT64,
   expression: "return tank_pressure",
   operations: [{ type: "avg", duration: TimeSpan.seconds(10) }],
 });
 ```
-
-The TypeScript client requires `dataType`, but Synnax replaces it with the data type of
-the expression.
 
   </Fragment>
 
@@ -136,11 +129,12 @@ the name, the expression, or the operation, then click **Save**.
 
   <Fragment slot="python">
 
-Retrieve the calculation that writes the channel, then call `set_expression` with its
-key. The Core sets the data type from the new expression.
+Call `set_expression` with the key of the calculation. To find the calculation of a
+channel, retrieve it by its output. The Core sets the data type from the new expression.
 
 ```python
-calc = client.calculations.retrieve(output=pressure_drop.key, one=True)
+ch = client.channels.retrieve("filter_pressure_drop")
+calc = client.calculations.retrieve(output=ch.key, one=True)
 client.calculations.set_expression(
     calc.key,
     "return (inlet_pressure - outlet_pressure) * 0.0689",
@@ -151,15 +145,14 @@ client.calculations.set_expression(
 
   <Fragment slot="typescript">
 
-Call `client.calculations.setExpression` with the key of the calculation that writes the
-channel. The channel holds that key. The Core sets the data type from the new
-expression.
+Call `setExpression` with the key of the calculation. To find the calculation of a
+channel, retrieve it by its output. The Core sets the data type from the new expression.
 
 ```typescript
-const key = pressureDrop.payload.calculation;
-if (key == null) throw new Error("You cannot retrieve the calculation.");
+const ch = await client.channels.retrieve("filter_pressure_drop");
+const [calc] = await client.calculations.retrieve({ output: ch.key });
 await client.calculations.setExpression(
-  key,
+  calc.key,
   "return (inlet_pressure - outlet_pressure) * 0.0689",
 );
 ```

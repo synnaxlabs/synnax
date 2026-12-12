@@ -13,7 +13,7 @@ import {
   lineplot,
   type Synnax as Client,
 } from "@synnaxlabs/client";
-import { RoleClients } from "@synnaxlabs/client/testutil";
+import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
   id,
@@ -272,12 +272,11 @@ describe("lineplot/toolbar/Toolbar", () => {
         dataType: DataType.FLOAT32,
         virtual: true,
       });
-      const calculated = await client.channels.create({
-        name: `toolbar_csv_calculated_${suffix}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${source.name} * 2`,
+        `toolbar_csv_calculated_${suffix}`,
+      );
       const download = await openDownload([data.key, calculated.key]);
       expect(download.className).not.toContain("lyra--disabled");
     });
