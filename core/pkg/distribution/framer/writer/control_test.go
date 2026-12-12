@@ -624,8 +624,8 @@ var _ = Describe("Control moved from Cesium", func() {
 					},
 				)
 				It(
-					"Should fail the close of a writer whose moved channel the clock "+
-						"does not stamp yet",
+					"Should store at close the samples of a moved channel that the "+
+						"clock stamps, and drop the rest",
 					func(ctx SpecContext) {
 						stamp(ctx, 10, 11)
 						low := open(ctx, "low", 1, d1)
@@ -634,16 +634,10 @@ var _ = Describe("Control moved from Cesium", func() {
 							telem.UnaryFrame(d1, telem.NewSeriesV[int64](1, 2, 3)),
 						))
 						high := open(ctx, "high", 2, d1)
-						Expect(low.Close()).To(SatisfyAll(
-							MatchError(validate.ErrValidation),
-							MatchError(ContainSubstring(
-								"the commit of every sample written from %s did not "+
-									"finish at Close",
-								10*telem.SecondTS,
-							)),
-						))
+						Expect(low.Close()).To(Succeed())
 						Expect(high.Close()).To(Succeed())
-						Expect(read(ctx, telem.TimeRangeMax, d1)).To(BeEmpty())
+						Expect(read(ctx, telem.TimeRangeMax, d1)).
+							To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 					},
 				)
 				It(
