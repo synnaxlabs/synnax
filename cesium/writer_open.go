@@ -31,9 +31,10 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
-	// clock times, or both. The writer takes a key listed twice once. On the old
-	// layout, a writer of channels without their clock writes against the stored stamps
-	// of the clock. On the pointer log layout, Channels must hold the clock.
+	// clock times, or both. The writer takes a key listed twice once. A writer of
+	// channels without their clock writes against the stored stamps of the clock. On
+	// the pointer log layout, it also writes the clock from its first write that holds
+	// a series of the clock, and each later write must hold one.
 	//
 	// [REQUIRED]
 	Channels []channel.Key
@@ -75,6 +76,15 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Holder any
+	// SyncClock makes the stamps of the clock durable. On the pointer log layout, the
+	// writer calls it once when the stamps of its commits against the stored stamps of
+	// the clock are not durable, with no lock of the database held: in Sync and in a
+	// Commit that syncs before it waits for them, and in Close on a background context.
+	// Close does not wait: when the stamps are still not durable, it takes back the
+	// commits that no sync made durable, and its error keeps the error of SyncClock.
+	//
+	// [OPTIONAL]
+	SyncClock func(ctx context.Context) error
 }
 
 // commitsNeverPersist is the persist interval of the internal writers. Their commits
@@ -101,6 +111,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Unstored = c.Unstored || other.Unstored
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
+	c.SyncClock = override.Nil(c.SyncClock, other.SyncClock)
 	return c
 }
 
@@ -127,6 +138,9 @@ func (db *DB) OpenWriter(
 		return nil, err
 	}
 	cfg.Channels = lo.Uniq(cfg.Channels)
+	if err = db.checkStart(cfg); err != nil {
+		return nil, err
+	}
 	if db.engine != nil {
 		lw, err := db.openLogWriter(ctx, cfg)
 		if err != nil {
@@ -145,6 +159,27 @@ func (db *DB) OpenWriter(
 		return nil, err
 	}
 	return assembleWriter(cfg, idx, &db.guard), nil
+}
+
+// checkStart refuses a writer of cfg that does not write its clock and has no start, on
+// either layout, since it writes against stamps that its clock already stores.
+func (db *DB) checkStart(cfg WriterConfig) error {
+	if !cfg.Start.IsZero() || slices.Contains(cfg.Channels, cfg.Clock) {
+		return nil
+	}
+	db.mu.RLock()
+	_, ok := db.channelOf(cfg.Clock)
+	db.mu.RUnlock()
+	if !ok {
+		return nil
+	}
+	return channel.Wrap(cfg.Channels[0], errors.Wrap(
+		channel.Wrap(
+			cfg.Clock,
+			errors.Wrap(validate.ErrValidation, "index not written"),
+		),
+		"writer needs a start to write the channel without its index",
+	))
 }
 
 // assembleWriter returns a Writer of cfg over idx, which is nil on the pointer log
@@ -216,14 +251,6 @@ func openClockWriter(
 			return nil, err
 		}
 		idx.writingToIdx = true
-	} else if cfg.Start.IsZero() {
-		return nil, channel.Wrap(cfg.Channels[0], errors.Wrap(
-			channel.Wrap(idx.idx.ch.Key, errors.Wrap(
-				validate.ErrValidation,
-				"index not written",
-			)),
-			"writer needs a start to write the channel without its index",
-		))
 	}
 	for _, key := range cfg.Channels {
 		if key == cfg.Clock {
