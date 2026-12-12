@@ -755,6 +755,71 @@ describe("Hold", () => {
       expect(out).toBe(xs.series);
     });
   });
+
+  describe("holding", () => {
+    const xs = multi([[[10], [1]]], X_CLOCK);
+    const ys = multi(
+      [
+        [
+          [0, 0],
+          [1, 2],
+        ],
+      ],
+      Y_CLOCK,
+    );
+    const ARGS: Parameters<pair.Hold["x"]> = [xs.series, xs.time, ys.series, ys.time];
+
+    it("should hold for a y on a clock that no series of x is on", () => {
+      const hold = new pair.Hold();
+      hold.x(...ARGS);
+      expect(hold.holding).toBe(true);
+    });
+
+    it.each([
+      ["x", 1],
+      ["y", 3],
+    ] as const)(
+      "should hold on a first call while the time of %s is unknown",
+      (_, i) => {
+        const hold = new pair.Hold();
+        hold.x(...(ARGS.with(i, undefined) as Parameters<pair.Hold["x"]>));
+        expect(hold.holding).toBe(true);
+      },
+    );
+
+    it("should hold while x has no sample", () => {
+      const empty = multi([[[], []]], X_CLOCK);
+      const hold = new pair.Hold();
+      hold.x(empty.series, empty.time, ys.series, ys.time);
+      expect(hold.holding).toBe(true);
+    });
+
+    it.each([
+      ["on the clock of x", X_CLOCK],
+      ["with no clock", 0],
+    ] as const)("should stop holding for a y %s", (_, clock) => {
+      const y = multi(
+        [
+          [
+            [0, 0],
+            [1, 2],
+          ],
+        ],
+        clock,
+      );
+      const hold = new pair.Hold();
+      hold.x(...ARGS);
+      hold.x(xs.series, xs.time, y.series, y.time);
+      expect(hold.holding).toBe(false);
+    });
+
+    it("should stop holding on release", () => {
+      const hold = new pair.Hold();
+      hold.x(...ARGS);
+      hold.release();
+      expect(hold.holding).toBe(false);
+    });
+  });
 });
 
 describe("stamps", () => {

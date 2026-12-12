@@ -188,7 +188,10 @@ export interface Layout {
   loadingState: LoadingState;
   /** True once both sources leave loading, until either source or spec changes. */
   loaded: boolean;
-  /** True when a series of y held x, so the next reads ask x for its look-back. */
+  /**
+   * True when a series of y holds x by its clock, even while a time is unknown, so the
+   * next reads ask x for its look-back.
+   */
   held: boolean;
   /** The log2 span of the view that the line read. */
   zoom?: number;
