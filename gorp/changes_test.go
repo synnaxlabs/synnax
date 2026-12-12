@@ -251,8 +251,9 @@ var _ = Describe("Changes", func() {
 			ctx SpecContext,
 		) {
 			tx := DeferClose(db.OpenTx())
-			Expect(records.NewCreate().Entry(&entry{ID: 1, Data: "a"}).Exec(ctx, tx)).
-				To(Succeed())
+			Expect(records.NewCreate().
+				Entry(new(&entry{ID: 1, Data: "a"})).
+				Exec(ctx, tx)).To(Succeed())
 			Expect(gorp.ChangesIn(tx)).To(Equal(gorp.ChangesOf(tx)))
 			Expect(gorp.ChangesIn(tx)).To(HaveLen(1))
 		})
