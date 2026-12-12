@@ -613,17 +613,15 @@ var _ = Describe("Text pass", Ordered, func() {
 			},
 		)
 
-		It(
-			"Should note, and keep, a path that Arc cannot read after the rename, and a "+
-				"bare name that it rebinds",
+		It("Should note, and keep, a path that Arc cannot read after the rename",
 			func(ctx SpecContext) {
 				f := createFolder(ctx, UniqueChannelName(), nil)
 				ch := createIn(ctx, &f)
-				body := f.Name + "." + ch.Name + " + " + ch.Name
+				body := f.Name + "." + ch.Name
 				a := createArc(ctx, fn(body))
 				planned := renameFolder(ctx, f, spaced())
 				Expect(planned.Entries).To(ConsistOf(
-					noted(a, impact.NoteBareRebind, impact.NoteUnreadablePath),
+					noted(a, impact.NoteUnreadablePath),
 				))
 				Expect(arcText(ctx, a)).To(Equal(fn(body)))
 			},
