@@ -138,7 +138,7 @@ var _ = Describe("Routes", Ordered, func() {
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: "func a() f64 {\n    return " + ch.Name + "\n}",
+				Raw: "func a() f32 {\n    return " + ch.Name + "\n}",
 			}}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

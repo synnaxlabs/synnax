@@ -175,6 +175,11 @@ var _ = Describe("Text pass", Ordered, func() {
 	}
 	// fn returns the text of an Arc function that returns body.
 	fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }
+	// fn32 returns the text of an Arc function that returns body as an f32, which
+	// compiles for a channel of createIn.
+	fn32 := func(body string) string {
+		return "func a() f32 {\n    return " + body + "\n}"
+	}
 	updateText := func(id resource.ID, notes ...impact.Note) impact.Entry {
 		return impact.Entry{Record: id, Effect: impact.EffectUpdateText, Notes: notes}
 	}
@@ -429,11 +434,11 @@ var _ = Describe("Text pass", Ordered, func() {
 		) {
 			g := createFolder(ctx, spaced(), nil)
 			ch := createIn(ctx, nil)
-			a := createArc(ctx, fn(ch.Name))
+			a := createArc(ctx, fn32(ch.Name))
 			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
 			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteBareRebind)))
-			Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
+			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
 			Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().To(MatchError(
 				ContainSubstring(`"` + ch.Name + `" read a channel in a folder that ` +
 					`Arc cannot read by its path`),
@@ -447,13 +452,13 @@ var _ = Describe("Text pass", Ordered, func() {
 			unreadable := createFolder(ctx, spaced(), nil)
 			g := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, nil)
-			a := createArc(ctx, fn(ch.Name))
+			a := createArc(ctx, fn32(ch.Name))
 			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
 			move(ctx, []channel.Key{ch.Key()}, &unreadable)
 			namesake := createData(ctx, ch.Name, nil)
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
 			Expect(planned.Entries).To(ConsistOf(updateText(a)))
-			Expect(arcText(ctx, a)).To(Equal(fn(g.Name + "." + ch.Name)))
+			Expect(arcText(ctx, a)).To(Equal(fn32(g.Name + "." + ch.Name)))
 			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
 			Expect(compiled.Program.Functions).To(SatisfyAll(
 				ContainElement(HaveField("Channels.Read", HaveKey(uint32(ch.Key())))),
