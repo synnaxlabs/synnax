@@ -168,9 +168,11 @@ type input struct {
 	last  telem.TimeStamp
 	added bool
 	// loadedTo is the last stamp that Load added, and loaded is false when Load added
-	// none.
+	// none. pushed is true once a push carried samples, after which Load refuses the
+	// input.
 	loadedTo telem.TimeStamp
 	loaded   bool
+	pushed   bool
 	// held is the last sample at or before the last stamp that Next passed, and full is
 	// false before there is one.
 	held      []byte
@@ -270,7 +272,7 @@ func validateInput(cfg Config, i int) error {
 // count as no frame, and never get an output. Until the input's first live frame, its
 // held sample is valid for each primary stamp within one hold limit of its own stamp. A
 // join loads no samples for an arrival-timed input, and none after the input's first
-// live frame.
+// push of samples.
 func (j *Join) Load(i int, data, t telem.Series) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
@@ -283,10 +285,10 @@ func (j *Join) Load(i int, data, t telem.Series) error {
 			"input %d is arrival-timed, so it loads no samples",
 			i,
 		)
-	case in.frames.framed:
+	case in.pushed:
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"input %d loads after its first live frame",
+			"input %d loads after its first push",
 			i,
 		)
 	}
@@ -323,8 +325,11 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 	if err := j.add(i, data, t, j.live); err != nil {
 		return err
 	}
-	if j.live && t.Len() > 0 {
-		in.frames.arrive(j.now())
+	if t.Len() > 0 {
+		in.pushed = true
+		if j.live {
+			in.frames.arrive(j.now())
+		}
 	}
 	return nil
 }
