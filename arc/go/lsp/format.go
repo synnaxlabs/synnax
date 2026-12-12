@@ -61,6 +61,11 @@ func (s *Server) RangeFormatting(
 	}
 	startLine := int(params.Range.Start.Line)
 	endLine := int(params.Range.End.Line)
+	// The range end is exclusive, so a range that ends at the start of a line does
+	// not select that line.
+	if params.Range.End.Character == 0 && endLine > startLine {
+		endLine--
+	}
 	formatted := formatter.FormatRange(
 		doc.Content,
 		startLine,
