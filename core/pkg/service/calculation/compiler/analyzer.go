@@ -96,9 +96,16 @@ func (r *cachingResolver) Resolve(
 
 // newRoot returns the root that a calculation's expression resolves in: the channels
 // that symbols gives and the standard library with no module that a program can
-// import, since a calculation imports none. cfg is how the expression is lexed.
+// import, since a calculation imports none. cfg is how the expression is lexed. Its
+// diagnostics name no channel that the expression does not, since a reader of them may
+// not see each channel that symbols gives.
 func newRoot(symbols arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
-	return symbol.NewRoot(symbols, calculationSymbols(), symbol.WithParserConfig(cfg))
+	return symbol.NewRoot(
+		symbols,
+		calculationSymbols(),
+		symbol.WithParserConfig(cfg),
+		symbol.WithChannelNamesHidden(true),
+	)
 }
 
 func calculationSymbols() []*symbol.Symbol {
@@ -129,8 +136,8 @@ type AnalysisResult struct {
 // return type, and extracts the set of channel dependencies. A derivative operation
 // makes the output a float64 channel. The output is cached so that later calls can
 // reference it by name. An expression that fails analysis returns
-// *diagnostics.Diagnostics, with positions in the expression. A channel read that fails
-// returns its error.
+// *diagnostics.Diagnostics, with positions in the expression, which name no channel
+// that the expression does not. A channel read that fails returns its error.
 func (a *Analyzer) AnalyzeExpression(
 	ctx context.Context,
 	output channel.Channel,
@@ -140,14 +147,19 @@ func (a *Analyzer) AnalyzeExpression(
 	a.resolver.SymbolResolver = resolver.NewConsistent(a.symbols)
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
-	t, err := parser.ParseBlock(parser.WrapBlock(expression), a.cfg)
+	t, err := parser.ParseBody(expression, a.cfg)
 	if err != nil {
 		return AnalysisResult{}, parser.UnwrapDiagnostics(err, expression)
 	}
 	if a.stl == nil {
 		a.stl = calculationSymbols()
 	}
-	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
+	root := symbol.NewRoot(
+		a.resolver,
+		a.stl,
+		symbol.WithParserConfig(a.cfg),
+		symbol.WithChannelNamesHidden(true),
+	)
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {

@@ -29,7 +29,7 @@ import { Device } from "@/platform/device";
 const ICON = <Icon.Logo.NI />;
 
 /** Binds the configure form and menu items to the generic device table. */
-export const ADAPTER = Device.createLegacyAdapter({
+const ADAPTER = Device.createLegacyAdapter({
   make: MAKE,
   zeroProperties: ZERO_PROPERTIES,
   schemas: SCHEMAS,

@@ -985,10 +985,15 @@ var _ = Describe("Writer", func() {
 				To(SatisfyAll(
 					MatchError(ContainSubstring("pressure_hidde")),
 					Not(MatchError(ContainSubstring("pressure_hidden"))),
+					Not(MatchError(ContainSubstring("open it in the editor"))),
 				))
-			Expect(compile(func(resource.ID) bool { return true })).To(
-				MatchError(ContainSubstring("did you mean: pressure_hidden")),
-			)
+			Expect(compile(func(resource.ID) bool { return true })).To(SatisfyAll(
+				MatchError(
+					ContainSubstring(`no channel has the name "pressure_hidde". `+
+						`open it in the editor to see similar names`),
+				),
+				Not(MatchError(ContainSubstring("pressure_hidden"))),
+			))
 		})
 	})
 

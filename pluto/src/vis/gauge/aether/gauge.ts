@@ -113,7 +113,7 @@ export class Gauge
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
-      i.requestRender("layout");
+      i.requestRender("data");
     });
 
     i.strokeColor =
