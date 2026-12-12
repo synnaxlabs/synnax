@@ -11,11 +11,17 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
+
+#include "x/cpp/errors/errors.h"
 
 namespace x::url {
+/// @brief Error returned when an address is not a valid URL.
+const errors::Error INVALID = errors::SY.sub("url.invalid");
+
 /// @brief A simple URL builder.
 struct URL {
-    /// @brief The IP address of the target.
+    /// @brief The IP address of the target. An IPv6 address has no brackets.
     std::string ip;
     /// @brief The port of the target.
     std::uint16_t port = 0;
@@ -27,7 +33,13 @@ struct URL {
     /// @brief Creates a URL with the given IP, port, and path.
     URL(std::string ip, std::uint16_t port, const std::string &path);
 
-    /// @brief Parses the given address into a URL.
+    /// @brief Parses an address in the form host[:port][/path], where an IPv6 host
+    /// is in brackets, such as [::1]:9090. A port-less host has port 0.
+    /// @returns the URL, or INVALID if the brackets are not closed or the port is
+    /// not a number from 1 to 65535.
+    static std::pair<URL, errors::Error> parse(const std::string &address);
+
+    /// @brief Parses the given address into a URL. See parse for the format.
     /// @throws std::invalid_argument if the address is not a valid URL.
     explicit URL(const std::string &address);
 
