@@ -29,18 +29,18 @@ export const clamp = (r: border.Radius): border.Radius => {
 };
 
 /**
- * radii returns the radii of the wall's corners in pixels, measured on the middle of
- * its stroke, from radii in percent of the tank's size.
+ * inset returns the radii in pixels of the edge `by` pixels inside the outer edge of
+ * the wall, from radii in percent of the tank's size, as CSS draws the inner edge of a
+ * border.
  */
-export const radii = (
+const inset = (
   r: border.Radius,
   dims: dimensions.Dimensions,
-  strokeWidth: number,
+  by: number,
 ): border.Radius => {
-  const inset = strokeWidth / 2;
   const px = (c: xy.XY): xy.XY => ({
-    x: Math.max(0, (c.x / 100) * dims.width - inset),
-    y: Math.max(0, (c.y / 100) * dims.height - inset),
+    x: Math.max(0, (c.x / 100) * dims.width - by),
+    y: Math.max(0, (c.y / 100) * dims.height - by),
   });
   const { topLeft, topRight, bottomLeft, bottomRight } = clamp(r);
   return {
@@ -50,6 +50,16 @@ export const radii = (
     bottomRight: px(bottomRight),
   };
 };
+
+/**
+ * radii returns the radii of the wall's corners in pixels, measured on the middle of
+ * its stroke, from radii in percent of the tank's size.
+ */
+export const radii = (
+  r: border.Radius,
+  dims: dimensions.Dimensions,
+  strokeWidth: number,
+): border.Radius => inset(r, dims, strokeWidth / 2);
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 
@@ -61,18 +71,16 @@ const corner = (c: xy.XY, x: number, y: number): string => {
   return "";
 };
 
-/**
- * path returns the outline of the wall through the middle of its stroke, clockwise
- * from the end of the top left corner. r holds the radii that radii returns.
- */
-export const path = (
-  dims: dimensions.Dimensions,
-  r: border.Radius,
-  strokeWidth: number,
-): string => {
-  const h = strokeWidth / 2;
-  const [left, top, right, bottom] = [h, h, dims.width - h, dims.height - h];
-  const { topLeft: tl, topRight: tr, bottomRight: br, bottomLeft: bl } = r;
+/** edge returns the outline `by` pixels inside the outer edge of the wall, clockwise
+ * from the end of the top left corner. */
+const edge = (r: border.Radius, dims: dimensions.Dimensions, by: number): string => {
+  const [left, top, right, bottom] = [by, by, dims.width - by, dims.height - by];
+  const {
+    topLeft: tl,
+    topRight: tr,
+    bottomRight: br,
+    bottomLeft: bl,
+  } = inset(r, dims, by);
   return [
     `M${n(left + tl.x)},${n(top)}`,
     `H${n(right - tr.x)}`,
@@ -130,3 +138,15 @@ export const frame = (
     (s) => dip(along) - dip(along + s),
   );
 };
+
+/**
+ * ring returns the wall as a ring between its outer edge and its inner edge, a stroke
+ * width inside it, to fill with the even-odd rule. r holds radii in percent of the
+ * tank's size. Like a CSS border, the outer edge keeps the full radius at any stroke
+ * width.
+ */
+export const ring = (
+  r: border.Radius,
+  dims: dimensions.Dimensions,
+  strokeWidth: number,
+): string => edge(r, dims, 0) + edge(r, dims, strokeWidth);
