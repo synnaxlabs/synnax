@@ -50,15 +50,29 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(87))
+		Expect(names).To(HaveLen(98))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
-	DescribeTable("Should ship the flange parts as static symbols", func(name string) {
+	DescribeTable("Should ship the line parts as static symbols", func(name string) {
 		b := builtin(name)
 		Expect(b.States).To(BeEmpty())
 		Expect(b.Commands).To(BeEmpty())
-	}, Entry("flange", "flange"), Entry("blind flange", "blind_flange"))
+	},
+		Entry("flange", "flange"),
+		Entry("blind flange", "blind_flange"),
+		Entry("union", "union"),
+		Entry("spectacle blind", "spectacle_blind"),
+		Entry("shut spectacle blind", "spectacle_blind_closed"),
+		Entry("bellows", "bellows"),
+		Entry("sight glass", "sight_glass"),
+		Entry("quick connect", "quick_connect"),
+		Entry("instrument tap", "instrument_tap"),
+		Entry("thermowell", "thermowell"),
+		Entry("drain", "drain"),
+		Entry("spray nozzle", "spray_nozzle"),
+		Entry("bell nozzle", "bell_nozzle"),
+	)
 
 	DescribeTable(
 		"Should keep every rule of the symbol model",
