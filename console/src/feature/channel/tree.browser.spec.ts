@@ -35,6 +35,7 @@ import {
   within,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import {
@@ -48,18 +49,25 @@ import {
   pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
 import { findLastButton, findSurface, isModalDrawn } from "@/platform/modals/testutil";
 import {
   createResource,
   findTreeRow,
+  findTreeRowIcon,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { awaitTextEditingElement, commitTextEdit, resolveFocusedTab } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  createTestClientWithGrants,
+  resolveFocusedTab,
+} from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -662,6 +670,57 @@ describe("channel/tree", () => {
       const edit = await screen.findByText("Edit calculation");
       await act(async () => fireEvent.click(edit));
       expect(await screen.findByDisplayValue(calc.name)).toBeTruthy();
+    });
+
+    it("should show the calculation icon to a reader that cannot read the calculation", async () => {
+      const calc = await createTestCalculatedChannel(client);
+      const reader = await createTestClientWithGrants(client, {
+        retrieve: [channelClient.TYPE_RESOURCE_ID],
+      });
+      const read = await reader.channels.retrieve(calc.key);
+      expect(read.calculated).toBe(true);
+      expect(read.payload.calculation).toBeUndefined();
+      await renderLiveTree({
+        client: reader,
+        projectClient: client,
+        root: HOST_ID,
+        items: { ...Channel.TREE_ITEMS, ...hostChannels(calc) },
+      });
+      await waitFor(async () =>
+        expect(await findTreeRowIcon(calc.name, "calculation")).not.toBeNull(),
+      );
+    });
+
+    it("should show the message and description of a calculation's status", async () => {
+      const source = await createVirtualChannel(client);
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${source.name} * 2`,
+      });
+      // The Core writes an error status to the calculation once its input is gone.
+      await client.channels.delete(source.key);
+      const description = await waitFor(async () => {
+        const { status } = await client.calculations.retrieve({
+          key: calc.key,
+          includeStatus: true,
+        });
+        expect(status?.variant).toEqual("error");
+        expect(status?.description).toBeTruthy();
+        return status?.description ?? "";
+      });
+      const output = await client.channels.retrieve(calc.output);
+      await renderChannelTree(hostChannels(output));
+      const indicator = await waitFor(async () => {
+        const icon = await findTreeRowIcon(output.name, "status-concentric");
+        assertDefined(icon);
+        return icon;
+      });
+      await userEvent.hover(indicator);
+      const tooltip = await screen.findByRole("tooltip");
+      await waitFor(() => {
+        expect(tooltip.textContent).toContain("Failed to compile calculation");
+        expect(tooltip.textContent).toContain(description);
+      });
     });
 
     it("should offer Reload Console", async () => {

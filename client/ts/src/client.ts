@@ -291,7 +291,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     arc.directory.DELETE_CHANNEL_NAME,
   ),
   builtin: null,
-  calculation: null,
+  calculation: changes(calculation.SET_CHANNEL_NAME, calculation.DELETE_CHANNEL_NAME),
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
@@ -666,12 +666,16 @@ export default class Synnax extends framer.Client {
       framer: this,
       unary,
       writer: chCreator,
-      statuses: this.statuses,
       cache,
       batch: this.batch,
       groups: this.groups,
     });
-    this.calculations = new calculation.Client({ unary, channels: this.channels });
+    this.calculations = new calculation.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      channels: this.channels,
+    });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
       unary,

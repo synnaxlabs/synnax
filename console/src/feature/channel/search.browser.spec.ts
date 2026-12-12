@@ -14,7 +14,7 @@ import {
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
 import { DataType, id } from "@synnaxlabs/x";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
@@ -35,7 +35,30 @@ const renderCalculatedPane = async (as: Synnax = client): Promise<void> => {
   });
 };
 
+/** @returns the code that the pane's preview shows, with Monaco's spaces made plain. */
+const previewText = (): string | undefined =>
+  document
+    .querySelector(".console-code-preview pre")
+    ?.textContent.replaceAll("\u00a0", " ");
+
 describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
+  it("should show the expression of the calculation", async () => {
+    await renderCalculatedPane();
+    await waitFor(() => expect(previewText()).toBe("return 1"), {
+      timeout: MONACO_TIMEOUT,
+    });
+  });
+
+  it("should show no expression when the user cannot retrieve the calculation", async () => {
+    await renderCalculatedPane(
+      await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+      }),
+    );
+    expect(await screen.findByText("Calculated")).toBeTruthy();
+    expect(document.querySelector(".console-code-preview")).toBeNull();
+  });
+
   it("should edit the calculation of a calculated channel in place of a rename", async () => {
     await renderCalculatedPane();
     expect(await screen.findByText("Edit calculation")).toBeTruthy();
