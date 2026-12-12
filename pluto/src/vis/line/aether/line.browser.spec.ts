@@ -73,16 +73,12 @@ const seriesSpec = (
         alignment: BigInt(start),
       }),
   );
-  const src = telemTest.source<[bounds.Bounds, MultiSeries]>([
-    bounds.union(series.map((s) => s.bounds)),
-    new MultiSeries(series),
-  ]);
-  return {
-    type: telemTest.TestSource.TYPE,
-    props: { testId: src.id },
-    variant: "source",
-    valueType: "series",
-  };
+  return telemTest.seriesSourceSpec(
+    telemTest.source<[bounds.Bounds, MultiSeries]>([
+      bounds.union(series.map((s) => s.bounds)),
+      new MultiSeries(series),
+    ]),
+  );
 };
 
 interface Drawn {

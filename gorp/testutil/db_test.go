@@ -29,10 +29,10 @@ var _ = Describe("OpenGorpMsgpackDB", func() {
 		"Should store entries that do not implement orc.SelfCodec",
 		func(ctx SpecContext) {
 			db := DeferClose(OpenGorpMsgpackDB())
-			w := gorp.WrapWriter[int32, entry](db)
-			Expect(w.Set(ctx, entry{ID: 1, Data: "one"})).To(Succeed())
-			r := gorp.WrapReader[int32, entry](db)
-			Expect(r.Get(ctx, 1)).To(Equal(entry{ID: 1, Data: "one"}))
+			w := gorp.WrapWriter[int32, *entry](db)
+			Expect(w.Set(ctx, &entry{ID: 1, Data: "one"})).To(Succeed())
+			r := gorp.WrapReader[int32, *entry](db)
+			Expect(r.Get(ctx, 1)).To(Equal(&entry{ID: 1, Data: "one"}))
 		},
 	)
 })
