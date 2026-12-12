@@ -24,7 +24,6 @@
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
-#include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/ethercat/client.h"
 #include "client/cpp/framer/framer.h"
@@ -247,8 +246,6 @@ public:
     framer::Client telem;
     /// @brief Client for managing racks.
     rack::Client racks;
-    /// @brief Client for managing devices.
-    device::Client devices;
     /// @brief Clients for managing LabJack devices.
     ::synnax::labjack::Client labjack;
     /// @brief Clients for managing NI devices and chassis.
@@ -354,12 +351,6 @@ public:
             std::move(this->t.rack_delete),
             std::move(this->t.rack_dispatch),
             this->tasks
-        ),
-        devices(
-            std::move(this->t.device_create),
-            std::move(this->t.device_retrieve),
-            std::move(this->t.device_delete),
-            std::move(this->t.device_dispatch)
         ),
         labjack{
             .devices = ::synnax::labjack::device::Client(

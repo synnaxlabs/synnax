@@ -17,10 +17,8 @@ cc_library(
 
 cc_library(
     name = "device",
-    srcs = ["device.cpp"],
     hdrs = [
         "actions.gen.h",
-        "device.h",
         "json.gen.h",
         "proto.gen.h",
         "types.gen.h",
@@ -28,34 +26,18 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":key",
-        "//client/cpp/errors",
-        "//client/cpp/rack",
         "//client/cpp/rack:key",
         "//client/cpp/resource",
         "//client/cpp/status",
         "//core/pkg/api/device:device_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
-        "//freighter/cpp:freighter",
+        "//core/pkg/service/legacy/device:device_grpc",
         "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
+        "//x/cpp/mem",
         "//x/cpp/patch",
         "//x/cpp/pb",
         "//x/go/filter:filter_grpc",
-    ],
-)
-
-cc_test(
-    name = "device_test",
-    srcs = ["device_test.cpp"],
-    tags = ["requires-core"],
-    deps = [
-        ":device",
-        "//client/cpp:synnax",
-        "//client/cpp/testutil",
-        "//x/cpp/pb",
-        "//x/cpp/testutil",
-        "@googletest//:gtest_main",
     ],
 )
 
