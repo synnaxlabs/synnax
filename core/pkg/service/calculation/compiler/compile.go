@@ -52,9 +52,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Calculation calculation.Calculation
-	// Unclocked holds the calculations among the reads of Calculation whose reads
-	// reach no stored channel. Such a read pairs by arrival, since nothing stores its
-	// stamps.
+	// Unclocked holds the calculations among the reads of Calculation whose reads reach
+	// no stored channel. Such a read pairs by arrival, since nothing stores its stamps.
 	//
 	// [OPTIONAL]
 	Unclocked set.Set[channel.Key]
@@ -331,8 +330,8 @@ func inputsOf(
 // when the calculation of cfg pairs them with no join node: when it reads one channel,
 // or none of its channels has a clock, so its inputs pair by arrival, live only. A
 // channel has a clock when it has an index and cfg.Unclocked does not hold it. It
-// returns an error that names the calculation when the calculation has no primary
-// input among inputs.
+// returns an error that names the calculation when the calculation has no primary input
+// among inputs.
 func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
 	clocked := func(in input) bool {
 		return in.channel.Index() != 0 && !cfg.Unclocked.Contains(in.channel.Key())

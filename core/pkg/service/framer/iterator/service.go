@@ -174,7 +174,7 @@ func (s *Service) NewStream(
 	if err = refuseVirtual(channels); err != nil {
 		return nil, err
 	}
-	calcs, sizer, err := s.openPacer(ctx, cfg, channels)
+	calcs, sizer, sizes, err := s.openCalculated(ctx, cfg, channels)
 	if err != nil {
 		return nil, err
 	}
@@ -189,12 +189,6 @@ func (s *Service) NewStream(
 			RouteInletsTo:    []address.Address{"distribution"},
 			RouteOutletsFrom: []address.Address{"distribution"},
 		}, nil
-	}
-	var sizes map[channel.Key]uint32
-	if sizer != nil {
-		if sizes, err = sizer.resolve(ctx, cfg.Bounds); err != nil {
-			return nil, errors.Combine(err, calcs.close())
-		}
 	}
 	routeInletsTo, routeOutletFrom := addCalculationSegments(
 		p,
@@ -211,8 +205,8 @@ func (s *Service) NewStream(
 }
 
 // addCalculationSegments adds calcs to p, followed by a downsampler when cfg strides
-// and a reducer when sizer is not nil. It returns the addresses that requests enter
-// and responses leave.
+// and a reducer when sizer is not nil. It returns the addresses that requests enter and
+// responses leave.
 func addCalculationSegments(
 	p *plumber.Pipeline,
 	cfg Config,
@@ -269,41 +263,47 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	}}, nil
 }
 
-// openPacer returns a pacer that runs the calculations that cfg requests, whose
+// openCalculated returns a pacer that runs the calculations that cfg requests, whose
 // channels are channels, beside a read of the stored channels that cfg requests. When
-// cfg aggregates, it also returns the group sizer for the pacer's output. It returns
-// nil for both when cfg requests no calculated channels. It fails when a calculation
-// of cfg reads a leased virtual channel.
-func (s *Service) openPacer(
+// cfg aggregates, it also returns the group sizer for the pacer's output and the group
+// size of each channel. It returns nil for all three when cfg requests no calculated
+// channels. It fails when a calculation of cfg reads a leased virtual channel.
+func (s *Service) openCalculated(
 	ctx context.Context,
 	cfg Config,
 	channels []channel.Channel,
-) (*pacer, *groupSizer, error) {
+) (*pacer, *groupSizer, map[channel.Key]uint32, error) {
 	channels, byOutput, err := s.retrieveCalculations(ctx, channels)
 	if err != nil || len(byOutput) == 0 {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	calcGraph, err := s.newCalculationGraph(ctx, channels, byOutput)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	modules := calcGraph.CalculateFlat()
 	if len(modules) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	var bases []channel.Channel
 	if baseKeys := calcGraph.ConcreteBaseKeys(); len(baseKeys) > 0 {
 		if bases, err = s.retrieveChannels(ctx, baseKeys.Slice()); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if err = refuseVirtual(bases); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
-	var sizer *groupSizer
+	var (
+		sizer *groupSizer
+		sizes map[channel.Key]uint32
+	)
 	if limit, ok := cfg.Reduction.Variant.(telem.LimitReduction); ok {
 		if sizer, err = s.newGroupSizer(limit, channels, bases, calcGraph); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
+		}
+		if sizes, err = sizer.resolve(ctx, cfg.Bounds); err != nil {
+			return nil, nil, nil, err
 		}
 	}
 	byKey := make(map[channel.Key]channel.Channel, len(bases))
@@ -351,15 +351,15 @@ func (s *Service) openPacer(
 		chunkSize: cfg.ChunkSize,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// The stored read opens last, since nothing closes it before the pacer flows.
 	if len(storedCfg.Keys) > 0 {
 		if pc.stored, err = s.cfg.Framer.NewStreamIterator(ctx, storedCfg); err != nil {
-			return nil, nil, errors.Combine(err, pc.close())
+			return nil, nil, nil, errors.Combine(err, pc.close())
 		}
 	}
-	return pc, sizer, nil
+	return pc, sizer, sizes, nil
 }
 
 func (s *Service) retrieveChannels(

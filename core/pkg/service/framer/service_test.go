@@ -411,9 +411,9 @@ var _ = Describe("Service", func() {
 			}
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
-			// Stored data streams in a leading domain and reads back in its stored
-			// one, so each read gives the calculation the alignments of its primary.
-			// The output starts at the primary's third sample.
+			// Stored data streams in a leading domain and reads back in its stored one,
+			// so each read gives the calculation the alignments of its primary. The
+			// output starts at the primary's third sample.
 			Expect(streamed[calc.Key()]).To(MatchSeriesDataV[float32](33, 34, 55))
 			stamps := MatchSeriesData(telem.NewSeriesSecondsTSV(3, 4, 5))
 			Expect(streamed[calc.Index()]).To(stamps)

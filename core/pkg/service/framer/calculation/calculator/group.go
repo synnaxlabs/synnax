@@ -57,10 +57,9 @@ func (g Group) WriteTo() channel.Keys {
 
 // Next runs every calculator in the group on input. It reports an error status for each
 // calculator whose step fails, and a warning status for each calculator whose step
-// finds
-// a set of stale inputs other than the one it last reported. After a failed step or a
-// stale input, it reports a success status on each clean step with output until report
-// saves the success.
+// finds a set of stale inputs other than the one it last reported. After a failed step
+// or a stale input, it reports a success status on each clean step with output until
+// report saves the success.
 func (g Group) Next(
 	ctx context.Context,
 	input framer.Frame,

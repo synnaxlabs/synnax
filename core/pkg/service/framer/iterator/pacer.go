@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sort"
 
@@ -115,6 +116,8 @@ type pacer struct {
 	confluence.UnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	framer *framer.Service
+	// stored reads the requested stored channels, or is nil when the read requests
+	// none.
 	stored StreamIterator
 	// storedPipe runs requests on stored while the pacer flows.
 	storedPipe *framer.IteratorPipeline
@@ -149,9 +152,6 @@ type pacer struct {
 // pacerConfig is the configuration of a pacer.
 type pacerConfig struct {
 	framer *framer.Service
-	// stored reads the requested stored channels, or is nil when the read requests
-	// none.
-	stored StreamIterator
 	// modules holds the calculations of the read in graph order.
 	modules []compiler.Module
 	// bases returns the stored channels at the end of the chain of a calculated
@@ -168,7 +168,6 @@ type pacerConfig struct {
 func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	p := &pacer{
 		framer:  cfg.framer,
-		stored:  cfg.stored,
 		keep:    cfg.keep,
 		untimed: cfg.untimed,
 		bounds:  cfg.bounds,
@@ -251,15 +250,17 @@ func window(op calculation.Operation) telem.TimeSpan {
 		return v.Window.Duration
 	case calculation.AvgOperation:
 		return v.Window.Duration
-	default:
+	case calculation.DerivativeOperation:
 		return 0
+	default:
+		panic(fmt.Sprintf("operation of unknown variant %T", op.Variant))
 	}
 }
 
 // addLeads adds to leads the clocks of the primary input of the module at position i:
 // the clock of its primary when it joins its inputs, or else the clocks of the inputs
-// that reset no operation. A calculated input adds its own leads. A module whose
-// inputs give none adds every clock of its chain.
+// that reset no operation. A calculated input adds its own leads. A module whose inputs
+// give none adds every clock of its chain.
 func (p *pacer) addLeads(
 	leads set.Set[int],
 	i int,
@@ -431,8 +432,8 @@ func (p *pacer) run(
 	return ok, err
 }
 
-// seek moves the read to at, forward when forward is true, and closes the open pass.
-// It returns true when a primary input has samples in the direction of the read.
+// seek moves the read to at, forward when forward is true, and closes the open pass. It
+// returns true when a primary input has samples in the direction of the read.
 func (p *pacer) seek(at telem.TimeStamp, forward bool) (bool, error) {
 	p.cursor, p.prevStart, p.positioned, p.onSample = at, at, true, false
 	p.pass, p.pending = pass{}, framer.Frame{}
@@ -455,11 +456,11 @@ func (p *pacer) seek(at telem.TimeStamp, forward bool) (bool, error) {
 	return false, nil
 }
 
-// next runs a Next of span from the cursor. A fixed span gives the output of the
-// stamps before its end, and keeps the rest for the next call. It returns true when a
-// primary input has samples in the span, as a stored channel does, though a join can
-// drop their output. AutoSpan steps until a primary input has stepped and the output
-// of that step is complete.
+// next runs a Next of span from the cursor. A fixed span gives the output of the stamps
+// before its end, and keeps the rest for the next call. It returns true when a primary
+// input has samples in the span, as a stored channel does, though a join can drop their
+// output. AutoSpan steps until a primary input has stepped and the output of that step
+// is complete.
 func (p *pacer) next(
 	ctx context.Context,
 	span telem.TimeSpan,
@@ -520,8 +521,8 @@ func (p *pacer) next(
 	return sent || sampled, nil
 }
 
-// nextAuto steps until the output holds samples, a primary input has stepped, and
-// every clock has read through that step, or until the pass ends.
+// nextAuto steps until the output holds samples, a primary input has stepped, and every
+// clock has read through that step, or until the pass ends.
 func (p *pacer) nextAuto(
 	ctx context.Context,
 	send func(framer.Frame) error,
@@ -555,7 +556,8 @@ func (p *pacer) nextAuto(
 		}
 	}
 	var sent bool
-	return sent, p.emit(frame.Merge(outs), &sent, send)
+	err = p.emit(frame.Merge(outs), &sent, send)
+	return sent, err
 }
 
 // prev runs a pass over the span before prevStart, or over the chunk of the primary
@@ -722,8 +724,8 @@ func (p *pacer) loadBefore(
 
 // step reads the next chunk of the clock that has read the least time, runs the
 // calculators on it, and returns their output for the pass. It also returns the
-// position of the clock when it is the clock of a primary input that read samples,
-// and -1 otherwise.
+// position of the clock when it is the clock of a primary input that read samples, and
+// -1 otherwise.
 func (p *pacer) step(ctx context.Context) (framer.Frame, int, error) {
 	next := -1
 	for i, c := range p.clocks {

@@ -74,8 +74,8 @@ type Calculator struct {
 	budget runtime.Budget
 	// join is what the join node reads and reports during a step.
 	join *joinState
-	// stale holds the inputs of the last "Input stale" status that Group saved, until
-	// a clean step with output.
+	// stale holds the inputs of the last "Input stale" status that Group saved, until a
+	// clean step with output.
 	stale []join.Stale
 }
 
@@ -262,8 +262,8 @@ func newCalculator(
 	return c
 }
 
-// nameInput returns err, or for a join.BacklogError, the same error with the channel
-// of the input in place of its index.
+// nameInput returns err, or for a join.BacklogError, the same error with the channel of
+// the input in place of its index.
 func (c *Calculator) nameInput(err error) error {
 	b, ok := errors.AsType[join.BacklogError](err)
 	if !ok {
