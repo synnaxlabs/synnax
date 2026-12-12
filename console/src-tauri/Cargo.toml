@@ -49,8 +49,18 @@ aws-lc-rs = { version = "1.19.0", default-features = false, features = [
     "prebuilt-nasm",
 ] }
 base64 = "0.23.1"
+bytes = "1.12.2"
+http-body-util = "0.1.5"
+hyper = { version = "1.12.0", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
 keyring = "4.2.0"
 keyring-core = "1.0.1"
+percent-encoding = "2.3.2"
+rustls = { version = "0.23.46", default-features = false, features = [
+    "aws_lc_rs",
+    "std",
+] }
+rustls-platform-verifier = "0.7.1"
 serde = "1.0.229"
 serde_json = "1.0.154"
 tauri = { version = "2.12.7", features = ["devtools"] }
@@ -63,11 +73,12 @@ tauri-plugin-updater = "2.14.1"
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-prevent-default = "6.0.1"
+tokio-rustls = { version = "0.26.6", default-features = false }
 getrandom = { version = "0.4.3", optional = true }
 zip = { version = "9.7.3", optional = true, default-features = false, features = [
     "deflate",
 ] }
-tokio = { version = "1.54.1", optional = true, features = [
+tokio = { version = "1.54.1", features = [
     "io-util",
     "macros",
     "net",
@@ -90,7 +101,7 @@ default = ["custom-protocol"]
 # NOT remove this
 custom-protocol = ["tauri/custom-protocol"]
 # Synnax Desktop: the app bundles a Core and supervises it.
-desktop = ["dep:getrandom", "dep:tokio", "dep:zip"]
+desktop = ["dep:getrandom", "dep:zip"]
 
 [lints.cargo]
 unused_dependencies = "deny"
