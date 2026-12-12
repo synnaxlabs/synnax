@@ -308,17 +308,20 @@ describe("TLS mismatch", () => {
     expect(err).toHaveProperty("cause", cause);
   });
 
-  test("should give the browser text in a page that also reports Node", async () => {
-    vi.stubGlobal("document", {});
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
-    const err = await failWith(new RequiresTLS("uses TLS"));
-    expect(err).toHaveProperty(
-      "message",
-      expect.stringMatching(/ Connect with TLS\.$/),
-    );
-  });
+  test.runIf(runtime.RUNTIME === "node")(
+    "should give the browser text in a page that also reports Node",
+    async () => {
+      vi.stubGlobal("document", {});
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const err = await failWith(new RequiresTLS("uses TLS"));
+      expect(err).toHaveProperty(
+        "message",
+        expect.stringMatching(/ Connect with TLS\.$/),
+      );
+    },
+  );
 
   test("should name a Core with TLS and a certificate that is not trusted", async () => {
     const untrusted = new UntrustedCertificate("not trusted");
