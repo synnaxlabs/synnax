@@ -783,6 +783,46 @@ describe("block", () => {
         expect(Array.from(next!)).toEqual(stampsAt(5, 6));
       });
 
+      it("should keep one time series while the clock's buffer rolls over", () => {
+        const clock = new cacheBlock.Raw(5, 0);
+        const clockBuffer = new dynamic.Dynamic({ dynamicBufferSize: 4 });
+        clock.buffer = clockBuffer;
+        const stamp = (s: Series): void => {
+          const { flushed } = clockBuffer.write(new MultiSeries([s]));
+          clock.fill(flushed.series, clock.coveredEnd);
+        };
+        stamp(createStamps(0, 1, 2, 3, 4));
+        const data = new cacheBlock.Raw(1, 0);
+        const buffer = new dynamic.Dynamic({ dynamicBufferSize: 10 });
+        data.buffer = buffer;
+        buffer.write(new MultiSeries([createOn(2, 1)]));
+        const first = data.timeOf(buffer.leadingBuffer!, clock);
+        stamp(createStamps(4, 5, 6, 7));
+        buffer.write(new MultiSeries([createOn(3, 4)]));
+        const grown = data.timeOf(buffer.leadingBuffer!, clock);
+        expect(grown).toBe(first);
+        expect(Array.from(grown!)).toEqual(stampsAt(3, 4, 5, 6, 7));
+      });
+
+      it("should copy no stamps for a variable-length buffer", () => {
+        const { clock, data } = createLive(2);
+        const buffer = data.buffer!;
+        buffer.write(
+          new MultiSeries([
+            new Series({
+              data: ["a", "b"],
+              dataType: DataType.STRING,
+              alignment: blockAlignment(0, 2),
+              clock: 5,
+            }),
+          ]),
+        );
+        const before = data.bytes;
+        const stamps = data.timeOf(buffer.leadingBuffer!, clock);
+        expect(Array.from(stamps!)).toEqual(stampsAt(3, 4));
+        expect(data.bytes).toBe(before);
+      });
+
       it("should return the series of the clock that holds every stamp", () => {
         const { clock, data, write } = createLive(0);
         write(9);
