@@ -77,8 +77,6 @@
     transform: scaleX(-1);
 }
 
-/* The band class on the root of a custom drawing only derives the display color. Each
-   shape keeps its own stroke, so a shape without one stays without one. */
 /* A drawing larger or smaller than its frame centers on it and spills over its edges. */
 .pluto-custom-drawing__frame {
     display: flex;
@@ -87,8 +85,16 @@
     width: var(--pluto-custom-drawing-frame-width);
     height: var(--pluto-custom-drawing-frame-height);
     overflow: visible;
+
+    /* A flex item can shrink below its width, which would shrink the drawing to the
+       frame. */
+    & > svg {
+        flex: none;
+    }
 }
 
+/* The band class on the root of a custom drawing only derives the display color. Each
+   shape keeps its own stroke, so a shape without one stays without one. */
 .pluto-custom-drawing {
     stroke: inherit;
 }
