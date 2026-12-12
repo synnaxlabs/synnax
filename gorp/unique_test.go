@@ -454,21 +454,21 @@ var _ = Describe("UniqueIndex", func() {
 	})
 
 	Describe("Taken", func() {
-		var itemIndex *gorp.UniqueIndex[uint32, uniqueItem, uniqueSibling]
+		var itemIndex *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling]
 		BeforeEach(func(ctx SpecContext) {
 			openDB()
 			openFolders(ctx)
 			itemIndex = newItemIndex()
-			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 				DB:         db,
 				Name:       "item",
-				Indexes:    []gorp.Index[uint32, uniqueItem]{itemIndex},
-				References: []gorp.Reference[uint32, uniqueItem]{newItemFolderRef()},
+				Indexes:    []gorp.Index[uint32, *uniqueItem]{itemIndex},
+				References: []gorp.Reference[uint32, *uniqueItem]{newItemFolderRef()},
 			}))
 			Expect(
-				createFolder(ctx, db, uniqueFolder{Key: "a", Name: "a"}),
+				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"}),
 			).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
 				To(Succeed())
 		})
 
@@ -496,7 +496,7 @@ var _ = Describe("UniqueIndex", func() {
 		) {
 			tx := db.OpenTx()
 			Expect(
-				createFolder(ctx, tx, uniqueFolder{Key: "b", Name: "staged"}),
+				createFolder(ctx, tx, &uniqueFolder{Key: "b", Name: "staged"}),
 			).To(Succeed())
 			holder, found := MustSucceed2(
 				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "staged"}),
