@@ -156,11 +156,9 @@ gives each calculated channel an index named `<name>_time`. See
 ## Names
 
 A channel name contains only letters, digits, and underscores, and it cannot start with
-a digit. Each name is unique in its group, and names are case-sensitive. Arc automations
-and calculated channels use names to refer to channels, so a name must also be a valid
-Arc identifier. A name alone refers to a channel that is not in a group. To refer to a
-channel in a group, use its path: the names of its groups from the top, then its name,
-joined by `.`, such as `stand_a.pt_01`.
+a digit. Each name is unique in its [group](#groups-and-paths), and names are
+case-sensitive. Arc automations and calculated channels use names to refer to channels,
+so a name must also be a valid Arc identifier.
 
 These rules give names that are easy to find:
 
@@ -178,6 +176,28 @@ These rules give names that are easy to find:
 | `pressure`       | `fuel_inlet_pressure`  | A system usually has many pressure sensors.             |
 | `OxTankPressure` | `ox_tank_pressure`     | One style makes names easy to type and match.           |
 | `tc_3_hotfire_7` | `tc_3_degc`            | One channel holds data from all runs. Ranges mark runs. |
+
+### Groups and paths
+
+A group holds channels and other groups, as a folder holds files. A name is unique in
+its group, and the top level counts as one group. So two channels in different groups
+can have the same name, but a channel and a group in the same group cannot.
+
+The path of a channel is the names of its groups from the top, then its name, joined by
+`.`. Scripts, Arc automations, and calculated channels use a path to refer to a channel
+in a group:
+
+| Refer to        | Finds                                       |
+| --------------- | ------------------------------------------- |
+| `pt_01`         | The channel `pt_01` at the top level only.  |
+| `stand_a.pt_01` | The channel `pt_01` in the group `stand_a`. |
+
+When a channel moves into another group, or a group in its path gets a new name, the
+path changes. A script or an expression that uses the old path or name no longer finds
+the channel. Update it to the new path.
+
+A group name can hold spaces, but no `.`. Arc reads a path only when each group name in
+it is also a valid Arc identifier, so use the channel name rules for groups too.
 
 <Divider.Divider x />
 
@@ -209,11 +229,8 @@ click its icon or press **C**.
   index channel, or a virtual channel that is not calculated, opens in a log.
 - Drag a channel onto a Y axis of a line plot, or onto a schematic to
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
-- Right-click a channel to rename it, delete it, or move it into a group. A group is a
-  folder in the path of the channel, so scripts, Arc automations, and calculated
-  channels find a channel in a group by its path, such as `engine.tank_pressure`. One
-  that finds the channel by its name alone stops finding it once the channel moves into
-  a group.
+- Right-click a channel to rename it, delete it, or move it into a group. A move changes
+  the [path](#groups-and-paths) of the channel.
 - A calculated channel with an error shows a status icon. Hover over the icon to see the
   error.
 
