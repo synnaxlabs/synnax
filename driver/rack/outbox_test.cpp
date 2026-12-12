@@ -194,4 +194,21 @@ TEST(OutboxStuckTest, Warns) {
             "once the Core takes them."
     );
 }
+
+/// @brief it should warn that a write failed, with the error and the fix.
+TEST(OutboxWriteFailedTest, Warns) {
+    const auto health = outbox_write_failed(
+        "/data/outbox",
+        x::errors::Error(journal::BASE_ERROR, "no space left on device")
+    );
+    EXPECT_EQ(health.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(health.message, OUTBOX_WRITE_MSG);
+    EXPECT_EQ(
+        health.description,
+        "The Driver cannot write Arc status sets or range changes to its outbox in "
+        "/data/outbox: no space left on device. It keeps them in memory and sends "
+        "them once the Core takes them, but loses them if the Driver stops first. "
+        "Check that the disk has free space and has no faults."
+    );
+}
 }

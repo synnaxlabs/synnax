@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json/v2"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -87,6 +88,42 @@ type (
 		Projects []project.Project `json:"projects"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Projects, func(e project.Project, _ int) resource.ID {
+		return project.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the projects of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, project.Key] {
+	return bind.Replay[CreateResponse, project.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []project.Key {
+			return lo.Map(
+				res.Projects,
+				func(e project.Project, _ int) project.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[project.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(project.MatchKeys(rec.Keys...)).
+				Entries(&res.Projects).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the projects. It returns an error wrapping validate.ErrValidation when
 // a project with one of their keys exists.

@@ -28,9 +28,8 @@ package alamos
 // Instrumentation is the Alamos core data type, and represents a collection of
 // instrumentation tools: a logger, a tracer, and a reporter.
 //
-// The zero-value represents a no-op instrumentation that does no logging, tracing, or
-// reporting. We recommend embedding Instrumentation within the configs of your
-// services, like the following:
+// The zero value is a no-op instrumentation that does no logging, tracing, or
+// reporting. Embed Instrumentation in the config of a service:
 //
 //	type MyServiceConfig struct {
 //	    alamos.Instrumentation
@@ -59,32 +58,23 @@ package alamos
 //
 // Use the same approach to configure the Logger and Reporter.
 //
-// Instrumentation is organized in a hierarchy, where the Child method can be used to
-// create child instrumentation of its parent. This allows for instrumentation to match
-// the architecture of the application. For example, instrumentation that tracks
-// low-level db requests could be created with ins.Child("db"), and instrumentation
-// tracking api requests could be created with ins.Child("api"). See the Child method
-// for more details.
+// Instrumentation is a hierarchy that matches the architecture of the application. Call
+// Child to make the instrumentation of a part, such as ins.Child("db") or
+// ins.Child("api"). Treat each exported field as read-only.
 type Instrumentation struct {
-	// L is the Logger used by this instrumentation. This field should be considered
-	// read-only.
+	// L is the Logger of this instrumentation.
 	L *Logger
-	// T is the Tracer used by this instrumentation. This field should be considered
-	// read-only.
+	// T is the Tracer of this instrumentation.
 	T *Tracer
-	// R is the Reporter used by this instrumentation. This field should be considered
-	// read-only.
+	// R is the Reporter of this instrumentation.
 	R *Reporter
 	// children stores all child instrumentation created by this instrumentation.
 	children map[string]Instrumentation
-	// Meta is the Metadata associated with this instrumentation. This field should be
-	// considered read-only.
+	// Meta is the metadata of this instrumentation.
 	Meta InstrumentationMeta
 }
 
-// New instantiates new Instrumentation with the given key and options. The returned
-// instrumentation is considered the 'root' instrumentation, and can be used to create
-// child instrumentation with the Child method.
+// New returns a root Instrumentation with the given key and options.
 func New(key string, options ...Option) Instrumentation {
 	ins := Instrumentation{Meta: InstrumentationMeta{Key: key, Path: key}}
 	for _, option := range options {
@@ -125,9 +115,8 @@ func (i Instrumentation) Child(key string) Instrumentation {
 
 // InstrumentationMeta is general metadata about the given instrumentation.
 type InstrumentationMeta struct {
-	// Key is the key used to identify this instrumentation. This key should be
-	// unique within the context of its parent instrumentation (in a similar manner
-	// to a file in a directory).
+	// Key identifies this instrumentation. It must be unique among the children of its
+	// parent, as a file name is in a directory.
 	Key string
 	// Path is a keychain representing the parents of this instrumentation. For
 	// example, an instrumentation created from 'distribution' with a key of

@@ -170,6 +170,26 @@ create_context(const std::shared_ptr<synnax::Synnax> &client) {
     );
 }
 
+/// @brief returns a frame that holds stamp for the index channel idx and value for the
+/// channel ch, both at alignment.
+template<typename T>
+x::telem::Frame stamped(
+    const synnax::channel::Channel &idx,
+    const synnax::channel::Channel &ch,
+    const x::telem::Timestamp stamp,
+    const T value,
+    const x::telem::Alignment alignment = x::telem::Alignment(1, 0)
+) {
+    x::telem::Frame fr(2);
+    auto idx_series = x::telem::Series(stamp);
+    idx_series.alignment = alignment;
+    auto value_series = x::telem::Series(value);
+    value_series.alignment = alignment;
+    fr.emplace(idx.key, std::move(idx_series));
+    fr.emplace(ch.key, std::move(value_series));
+    return fr;
+}
+
 TEST(TaskConfigParsing, DefaultLoopConfig) {
     nlohmann::json cfg{{"arc_key", "12345678-1234-5678-1234-567812345678"}};
     auto parser = x::json::Parser(nlohmann::to_string(cfg));
@@ -264,15 +284,8 @@ TEST(ArcTests, testCalcDoubling) {
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame input_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto input_idx_series = x::telem::Series(now);
-    input_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto input_val_series = x::telem::Series(5.0f);
-    input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
-    input_frames->push_back(std::move(input_fr));
+    input_frames->push_back(stamped(io.input_idx, io.input_ch, now, 5.0f));
 
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -455,15 +468,10 @@ TEST(ArcTests, testBasicSequence) {
 
     // Setup mock streamer to send trigger frame
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto trigger_idx_series = x::telem::Series(now);
-    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
-    trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(start_cmd_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(start_cmd_ch.key, std::move(trigger_val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(
+        stamped(start_cmd_idx, start_cmd_ch, now, static_cast<uint8_t>(1))
+    );
 
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(
         {start_cmd_idx.key, start_cmd_ch.key},
@@ -566,14 +574,9 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
 
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
-    auto trigger_idx_series = x::telem::Series(x::telem::Timestamp::now());
-    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
-    trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(trig_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(trig_ch.key, std::move(trigger_val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(
+        stamped(trig_idx, trig_ch, x::telem::Timestamp::now(), static_cast<uint8_t>(1))
+    );
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(
         {trig_idx.key, trig_ch.key},
         input_frames
@@ -688,26 +691,20 @@ TEST(ArcTests, testOneShotTruthiness) {
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     // Frame 1: falsy trigger (0) - should NOT trigger the sequence
-    x::telem::Frame falsy_trigger_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto falsy_idx_series = x::telem::Series(now);
-    falsy_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto falsy_val_series = x::telem::Series(static_cast<uint8_t>(0));
-    falsy_val_series.alignment = x::telem::Alignment(1, 0);
-    falsy_trigger_fr.emplace(start_cmd_idx.key, std::move(falsy_idx_series));
-    falsy_trigger_fr.emplace(start_cmd_ch.key, std::move(falsy_val_series));
-    input_frames->push_back(std::move(falsy_trigger_fr));
+    input_frames->push_back(
+        stamped(start_cmd_idx, start_cmd_ch, now, static_cast<uint8_t>(0))
+    );
 
     // Frame 2: truthy trigger (1) - should trigger the sequence
-    x::telem::Frame truthy_trigger_fr(2);
     auto later = x::telem::Timestamp::now() + x::telem::SECOND;
-    auto truthy_idx_series = x::telem::Series(later);
-    truthy_idx_series.alignment = x::telem::Alignment(1, 1);
-    auto truthy_val_series = x::telem::Series(static_cast<uint8_t>(1));
-    truthy_val_series.alignment = x::telem::Alignment(1, 1);
-    truthy_trigger_fr.emplace(start_cmd_idx.key, std::move(truthy_idx_series));
-    truthy_trigger_fr.emplace(start_cmd_ch.key, std::move(truthy_val_series));
-    input_frames->push_back(std::move(truthy_trigger_fr));
+    input_frames->push_back(stamped(
+        start_cmd_idx,
+        start_cmd_ch,
+        later,
+        static_cast<uint8_t>(1),
+        x::telem::Alignment(1, 1)
+    ));
 
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(
         {start_cmd_idx.key, start_cmd_ch.key},
@@ -887,26 +884,16 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     input_frames->push_back(std::move(trigger_fr));
 
     // Frame 2: Pressure still low - should stay in pressurize, output 1
-    x::telem::Frame low_pressure_fr(2);
     auto t2 = now + x::telem::MILLISECOND * 100;
-    auto low_pressure_idx_series = x::telem::Series(t2);
-    low_pressure_idx_series.alignment = x::telem::Alignment(1, 1);
-    auto low_pressure_val_series = x::telem::Series(30.0f);
-    low_pressure_val_series.alignment = x::telem::Alignment(1, 1);
-    low_pressure_fr.emplace(pressure_idx.key, std::move(low_pressure_idx_series));
-    low_pressure_fr.emplace(pressure_ch.key, std::move(low_pressure_val_series));
-    input_frames->push_back(std::move(low_pressure_fr));
+    input_frames->push_back(
+        stamped(pressure_idx, pressure_ch, t2, 30.0f, x::telem::Alignment(1, 1))
+    );
 
     // Frame 3: Pressure exceeds threshold - should transition to idle, output 0
-    x::telem::Frame high_pressure_fr(2);
     auto t3 = now + x::telem::MILLISECOND * 200;
-    auto high_pressure_idx_series = x::telem::Series(t3);
-    high_pressure_idx_series.alignment = x::telem::Alignment(1, 2);
-    auto high_pressure_val_series = x::telem::Series(60.0f);
-    high_pressure_val_series.alignment = x::telem::Alignment(1, 2);
-    high_pressure_fr.emplace(pressure_idx.key, std::move(high_pressure_idx_series));
-    high_pressure_fr.emplace(pressure_ch.key, std::move(high_pressure_val_series));
-    input_frames->push_back(std::move(high_pressure_fr));
+    input_frames->push_back(
+        stamped(pressure_idx, pressure_ch, t3, 60.0f, x::telem::Alignment(1, 2))
+    );
 
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(
         {start_cmd_idx.key, start_cmd_ch.key, pressure_idx.key, pressure_ch.key},
@@ -1031,15 +1018,10 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto trigger_idx_series = x::telem::Series(now);
-    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto trigger_val_series = x::telem::Series(static_cast<int32_t>(42));
-    trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(io.input_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(io.input_ch.key, std::move(trigger_val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(
+        stamped(io.input_idx, io.input_ch, now, static_cast<int32_t>(42))
+    );
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -1303,14 +1285,12 @@ TEST(ArcErrorHandling, StopInterruptsInfiniteLoop) {
     auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
     task_cfg.loop_budget = std::numeric_limits<std::int64_t>::max();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
-    auto idx_series = x::telem::Series(x::telem::Timestamp::now());
-    idx_series.alignment = x::telem::Alignment(1, 0);
-    auto val_series = x::telem::Series(static_cast<int32_t>(1));
-    val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(input_idx.key, std::move(idx_series));
-    trigger_fr.emplace(input_ch.key, std::move(val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(stamped(
+        input_idx,
+        input_ch,
+        x::telem::Timestamp::now(),
+        static_cast<int32_t>(1)
+    ));
     auto ctx = create_context(client);
     auto task = ASSERT_NIL_P(
         arc::Task::create(
@@ -1413,14 +1393,12 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
-    auto idx_series = x::telem::Series(x::telem::Timestamp::now());
-    idx_series.alignment = x::telem::Alignment(1, 0);
-    auto val_series = x::telem::Series(static_cast<uint8_t>(1));
-    val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(input_idx.key, std::move(idx_series));
-    trigger_fr.emplace(input_ch.key, std::move(val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(stamped(
+        input_idx,
+        input_ch,
+        x::telem::Timestamp::now(),
+        static_cast<uint8_t>(1)
+    ));
 
     auto ctx = create_context(client);
     auto task = ASSERT_NIL_P(
@@ -1451,23 +1429,6 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
-}
-
-/// @brief returns a frame that holds stamp for the input index of io and value for its
-/// input channel, both at alignment.
-x::telem::Frame stamped(
-    const IOChannels &io,
-    const x::telem::Timestamp stamp,
-    x::telem::Series value,
-    const std::uint32_t alignment
-) {
-    x::telem::Frame fr(2);
-    auto idx = x::telem::Series(stamp);
-    idx.alignment = x::telem::Alignment(1, alignment);
-    value.alignment = x::telem::Alignment(1, alignment);
-    fr.emplace(io.input_idx.key, std::move(idx));
-    fr.emplace(io.input_ch.key, std::move(value));
-    return fr;
 }
 
 /// @brief it should keep running when a channel it reads changes data type, as after an
@@ -1503,25 +1464,28 @@ TEST(ArcErrorHandling, ReadsChannelThatChangedType) {
     const auto now = x::telem::Timestamp::now();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     input_frames->push_back(
-        stamped(io, now, x::telem::Series(static_cast<std::uint8_t>(5)), 0)
+        stamped(io.input_idx, io.input_ch, now, static_cast<std::uint8_t>(5))
     );
     input_frames->push_back(stamped(
-        io,
+        io.input_idx,
+        io.input_ch,
         now + x::telem::MILLISECOND,
-        x::telem::Series(static_cast<std::int64_t>(7)),
-        1
+        static_cast<std::int64_t>(7),
+        x::telem::Alignment(1, 1)
     ));
     input_frames->push_back(stamped(
-        io,
+        io.input_idx,
+        io.input_ch,
         now + 2 * x::telem::MILLISECOND,
-        x::telem::Series(static_cast<std::int64_t>(300)),
-        2
+        static_cast<std::int64_t>(300),
+        x::telem::Alignment(1, 2)
     ));
     input_frames->push_back(stamped(
-        io,
+        io.input_idx,
+        io.input_ch,
         now + 3 * x::telem::MILLISECOND,
-        x::telem::Series(static_cast<std::int64_t>(9)),
-        3
+        static_cast<std::int64_t>(9),
+        x::telem::Alignment(1, 3)
     ));
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
     auto ctx = create_context(client);
@@ -1605,15 +1569,10 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
-    x::telem::Frame trap_trigger(2);
     auto now = x::telem::Timestamp::now();
-    auto trap_idx = x::telem::Series(now);
-    trap_idx.alignment = x::telem::Alignment(1, 0);
-    auto trap_val = x::telem::Series(static_cast<int32_t>(0));
-    trap_val.alignment = x::telem::Alignment(1, 0);
-    trap_trigger.emplace(io.input_idx.key, std::move(trap_idx));
-    trap_trigger.emplace(io.input_ch.key, std::move(trap_val));
-    input_frames->push_back(std::move(trap_trigger));
+    input_frames->push_back(
+        stamped(io.input_idx, io.input_ch, now, static_cast<int32_t>(0))
+    );
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -1648,15 +1607,14 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     ctx->clear();
     input_frames->clear();
 
-    x::telem::Frame normal_trigger(2);
     auto now2 = x::telem::Timestamp::now();
-    auto normal_idx = x::telem::Series(now2);
-    normal_idx.alignment = x::telem::Alignment(2, 0);
-    auto normal_val = x::telem::Series(static_cast<int32_t>(5));
-    normal_val.alignment = x::telem::Alignment(2, 0);
-    normal_trigger.emplace(io.input_idx.key, std::move(normal_idx));
-    normal_trigger.emplace(io.input_ch.key, std::move(normal_val));
-    input_frames->push_back(std::move(normal_trigger));
+    input_frames->push_back(stamped(
+        io.input_idx,
+        io.input_ch,
+        now2,
+        static_cast<int32_t>(5),
+        x::telem::Alignment(2, 0)
+    ));
 
     task->start("test_start_2");
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
@@ -1733,15 +1691,14 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         ctx->clear();
         input_frames->clear();
 
-        x::telem::Frame input_fr(2);
         auto now = x::telem::Timestamp::now();
-        auto idx_series = x::telem::Series(now);
-        idx_series.alignment = x::telem::Alignment(cycle + 1, 0);
-        auto val_series = x::telem::Series(static_cast<float>(cycle + 1));
-        val_series.alignment = x::telem::Alignment(cycle + 1, 0);
-        input_fr.emplace(io.input_idx.key, std::move(idx_series));
-        input_fr.emplace(io.input_ch.key, std::move(val_series));
-        input_frames->push_back(std::move(input_fr));
+        input_frames->push_back(stamped(
+            io.input_idx,
+            io.input_ch,
+            now,
+            static_cast<float>(cycle + 1),
+            x::telem::Alignment(cycle + 1, 0)
+        ));
 
         task->start("test_start_" + std::to_string(cycle));
         x::defer::defer stop([&] {
@@ -1793,15 +1750,8 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
-    x::telem::Frame input_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto idx_series = x::telem::Series(now);
-    idx_series.alignment = x::telem::Alignment(1, 0);
-    auto val_series = x::telem::Series(1.0f);
-    val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(io.input_idx.key, std::move(idx_series));
-    input_fr.emplace(io.input_ch.key, std::move(val_series));
-    input_frames->push_back(std::move(input_fr));
+    input_frames->push_back(stamped(io.input_idx, io.input_ch, now, 1.0f));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -2669,15 +2619,8 @@ TEST(ArcEdgeCases, DoubleStart) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
-    x::telem::Frame fr(2);
     auto now = x::telem::Timestamp::now();
-    auto idx = x::telem::Series(now);
-    idx.alignment = x::telem::Alignment(1, 0);
-    auto val = x::telem::Series(5.0f);
-    val.alignment = x::telem::Alignment(1, 0);
-    fr.emplace(io.input_idx.key, std::move(idx));
-    fr.emplace(io.input_ch.key, std::move(val));
-    input_frames->push_back(std::move(fr));
+    input_frames->push_back(stamped(io.input_idx, io.input_ch, now, 5.0f));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -2745,15 +2688,10 @@ TEST(ArcTests, testRestartResetsState) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame input_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto input_idx_series = x::telem::Series(now);
-    input_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto input_val_series = x::telem::Series(static_cast<int64_t>(1));
-    input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
-    input_frames->push_back(std::move(input_fr));
+    input_frames->push_back(
+        stamped(io.input_idx, io.input_ch, now, static_cast<int64_t>(1))
+    );
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -2791,15 +2729,14 @@ TEST(ArcTests, testRestartResetsState) {
     ctx->clear();
 
     input_frames->clear();
-    x::telem::Frame input_fr_2(2);
     auto now_2 = x::telem::Timestamp::now();
-    auto input_idx_series_2 = x::telem::Series(now_2);
-    input_idx_series_2.alignment = x::telem::Alignment(2, 0);
-    auto input_val_series_2 = x::telem::Series(static_cast<int64_t>(1));
-    input_val_series_2.alignment = x::telem::Alignment(2, 0);
-    input_fr_2.emplace(io.input_idx.key, std::move(input_idx_series_2));
-    input_fr_2.emplace(io.input_ch.key, std::move(input_val_series_2));
-    input_frames->push_back(std::move(input_fr_2));
+    input_frames->push_back(stamped(
+        io.input_idx,
+        io.input_ch,
+        now_2,
+        static_cast<int64_t>(1),
+        x::telem::Alignment(2, 0)
+    ));
 
     task->start("test_start_2");
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
@@ -2850,15 +2787,8 @@ TEST(ArcTests, testStaticAuthorityConfig) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame input_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto input_idx_series = x::telem::Series(now);
-    input_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto input_val_series = x::telem::Series(5.0f);
-    input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
-    input_frames->push_back(std::move(input_fr));
+    input_frames->push_back(stamped(io.input_idx, io.input_ch, now, 5.0f));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -2978,15 +2908,8 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame input_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto input_idx_series = x::telem::Series(now);
-    input_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto input_val_series = x::telem::Series(5.0f);
-    input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
-    input_frames->push_back(std::move(input_fr));
+    input_frames->push_back(stamped(input_idx, input_ch, now, 5.0f));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {input_idx.key, input_ch.key},
@@ -3094,15 +3017,10 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto trigger_idx_series = x::telem::Series(now);
-    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
-    trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(start_cmd_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(start_cmd_ch.key, std::move(trigger_val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(
+        stamped(start_cmd_idx, start_cmd_ch, now, static_cast<uint8_t>(1))
+    );
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {start_cmd_idx.key, start_cmd_ch.key},
@@ -3209,15 +3127,10 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto trigger_idx_series = x::telem::Series(now);
-    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
-    trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(start_cmd_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(start_cmd_ch.key, std::move(trigger_val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(
+        stamped(start_cmd_idx, start_cmd_ch, now, static_cast<uint8_t>(1))
+    );
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {start_cmd_idx.key, start_cmd_ch.key},
@@ -3314,14 +3227,12 @@ TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
-    auto trigger_idx_series = x::telem::Series(x::telem::Timestamp::now());
-    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
-    trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(start_cmd_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(start_cmd_ch.key, std::move(trigger_val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(stamped(
+        start_cmd_idx,
+        start_cmd_ch,
+        x::telem::Timestamp::now(),
+        static_cast<uint8_t>(1)
+    ));
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {start_cmd_idx.key, start_cmd_ch.key},
         input_frames
@@ -3398,15 +3309,10 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame input_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto input_idx_series = x::telem::Series(now);
-    input_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto input_val_series = x::telem::Series(static_cast<uint8_t>(5));
-    input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
-    input_frames->push_back(std::move(input_fr));
+    input_frames->push_back(
+        stamped(io.input_idx, io.input_ch, now, static_cast<uint8_t>(5))
+    );
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -3488,15 +3394,8 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame input_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto input_idx_series = x::telem::Series(now);
-    input_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto input_val_series = x::telem::Series(5.0f);
-    input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
-    input_frames->push_back(std::move(input_fr));
+    input_frames->push_back(stamped(io.input_idx, io.input_ch, now, 5.0f));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -3566,15 +3465,10 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     );
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame trigger_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto trigger_idx_series = x::telem::Series(now);
-    trigger_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto trigger_val_series = x::telem::Series(static_cast<int32_t>(42));
-    trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(io.input_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(io.input_ch.key, std::move(trigger_val_series));
-    input_frames->push_back(std::move(trigger_fr));
+    input_frames->push_back(
+        stamped(io.input_idx, io.input_ch, now, static_cast<int32_t>(42))
+    );
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {io.input_idx.key, io.input_ch.key},
@@ -3842,15 +3736,8 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame input_fr(2);
     auto now = x::telem::Timestamp::now();
-    auto input_idx_series = x::telem::Series(now);
-    input_idx_series.alignment = x::telem::Alignment(1, 0);
-    auto input_val_series = x::telem::Series(305.0f);
-    input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
-    input_frames->push_back(std::move(input_fr));
+    input_frames->push_back(stamped(input_idx, input_ch, now, 305.0f));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
         {input_idx.key, input_ch.key},
@@ -5401,6 +5288,13 @@ protected:
         dispatch(ch, {{"type", "set"}, {"set", std::move(set)}});
     }
 
+    /// @brief waits out the reload that the watch of a task asks for when it opens, so
+    /// that only a later edit can reload. No event shows when that reload ends, so it
+    /// waits ten times the default reload delay.
+    static void wait_out_open_reload() {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+
     /// @brief returns the message of the first warning that the task sent, or an
     /// empty string.
     [[nodiscard]] std::string warning() const {
@@ -5560,6 +5454,7 @@ TEST_F(OutageTest, ReloadsEditedExpression) {
     this->publish(start.key, static_cast<uint8_t>(1));
     ASSERT_EVENTUALLY_TRUE(this->wrote(valve.key, int64_t{1}));
     this->publish(pressure.key, 6.0f);
+    wait_out_open_reload();
     this->set_expression(scaled, pressure.name + " * 10");
     // The sequence leaves its first stage only if the runtime kept its state.
     ASSERT_EVENTUALLY_TRUE([&] {
@@ -5581,6 +5476,7 @@ TEST_F(OutageTest, ReloadsEditedNestedCalculation) {
     this->start(*task);
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+    wait_out_open_reload();
     this->set_expression(inner, b.name + " * 3");
     ASSERT_EVENTUALLY_TRUE([&] {
         this->publish(b.key, 2.0f);

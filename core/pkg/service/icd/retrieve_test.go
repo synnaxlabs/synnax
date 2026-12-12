@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -86,33 +87,15 @@ var _ = Describe("Retrieve", func() {
 			return lo.Map(res, func(ic icd.ICD, _ int) string { return ic.Name })
 		}
 
-		DescribeTable(
-			"Should walk the ICDs by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				q := orderSvc.NewRetrieve().OrderBy(icd.OrderByName(dir))
-				Expect(names(ctx, q)).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"ICDs",
+			icd.OrderByName,
+			func(dir gorp.Direction) icd.Order {
+				return icd.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := icd.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				q := orderSvc.NewRetrieve().OrderBy(o)
-				Expect(names(ctx, q)).To(Equal(expected))
+			func(ctx SpecContext, o icd.Order) []string {
+				return names(ctx, orderSvc.NewRetrieve().OrderBy(o))
 			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
 	})
 })

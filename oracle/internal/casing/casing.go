@@ -35,7 +35,7 @@ var spellings = map[string]string{
 	"ssh": "SSH", "svg": "SVG", "tcp": "TCP", "tls": "TLS", "ttl": "TTL", "udp": "UDP",
 	"ui": "UI", "uid": "UID", "uri": "URI", "url": "URL", "usb": "USB", "utc": "UTC",
 	"utf": "UTF", "uuid": "UUID", "vex": "VEx", "vm": "VM", "xlsx": "XLSX",
-	"xml": "XML", "xmpp": "XMPP", "xss": "XSS", "xy": "XY",
+	"xml": "XML", "xmpp": "XMPP", "xss": "XSS", "xtce": "XTCE", "xy": "XY",
 }
 
 // spelling returns the listed PascalCase spelling of one word, matched

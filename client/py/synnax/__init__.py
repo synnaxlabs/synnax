@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "synnax.access.policy",
     "synnax.access.role",
     "synnax.arc",
+    "synnax.calculation",
     "synnax.channel",
     "synnax.control",
     "synnax.device",
@@ -49,6 +50,7 @@ __lazy_modules__ = [
 from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import (
     bus,
+    calculation,
     can,
     color,
     enumeration,
@@ -280,6 +282,7 @@ __all__ = [
     "WriterClosed",
     "WriterMode",
     "bus",
+    "calculation",
     "can",
     "color",
     "convert_time_units",

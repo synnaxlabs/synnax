@@ -13,6 +13,7 @@ package literal
 
 import (
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -234,15 +235,60 @@ func parseIntegerValue(
 	intValue int64,
 	targetType types.Type,
 ) (ParsedValue, error) {
-	if unitID := numLit.IDENTIFIER(); unitID != nil {
-		return parseNumericWithUnit(
-			float64(intValue),
-			true,
-			unitID.GetText(),
-			targetType,
-		)
+	unitID := numLit.IDENTIFIER()
+	if unitID == nil {
+		return parseIntegerLiteral(intValue, targetType)
 	}
-	return parseIntegerLiteral(intValue, targetType)
+	if from, ok := units.Resolve(unitID.GetText()); ok {
+		if parsed, ok, err := convertInteger(intValue, from, targetType); ok {
+			return parsed, err
+		}
+	}
+	return parseNumericWithUnit(float64(intValue), true, unitID.GetText(), targetType)
+}
+
+// convertInteger converts an integer in the unit from to the integer targetType with
+// integer math, so a value above 2^53 keeps each digit. It returns
+// false when the conversion needs floating point: a target that is not an integer, a
+// factor that is not whole, a rate to a period, or a product that overflows int64.
+func convertInteger(
+	value int64,
+	from *types.Unit,
+	targetType types.Type,
+) (ParsedValue, bool, error) {
+	targetType = types.Concrete(targetType)
+	if !targetType.IsValid() {
+		targetType.Kind = types.KindI64
+	}
+	if !targetType.IsInteger() {
+		return ParsedValue{}, false, nil
+	}
+	to := targetType.Unit
+	if to == nil {
+		to = from
+	}
+	if types.UnitsReciprocal(from, to) {
+		return ParsedValue{}, false, nil
+	}
+	factor, err := units.ScaleFactor(from, to)
+	if err != nil {
+		return ParsedValue{}, true, err
+	}
+	if factor != math.Trunc(factor) || factor < 1 || factor >= math.MaxInt64 {
+		return ParsedValue{}, false, nil
+	}
+	scale := int64(factor)
+	scaled := value * scale
+	if scaled/scale != value {
+		return ParsedValue{}, false, nil
+	}
+	resultType := types.Type{Kind: targetType.Kind, Unit: to}
+	parsed, err := parseIntegerLiteral(scaled, resultType)
+	if err != nil {
+		return ParsedValue{}, true, err
+	}
+	parsed.Type = resultType
+	return parsed, true, nil
 }
 
 func parseFloatMagnitude(
@@ -291,12 +337,42 @@ func parseNumericWithUnit(
 	if targetType.Unit == nil {
 		return convertToTargetKind(numericValue, targetType, unit)
 	}
-	return Convert(numericValue, unit, targetType)
+	return convertFloat(numericValue, unit, targetType)
 }
 
 // Convert returns value, a number in the unit from, as a value of targetType in its
-// unit. An integer truncates toward zero, but the period of a rate rounds.
+// unit. An integer truncates toward zero, but the period of a rate rounds. An integer
+// value converts with integer math when it can, so a value above 2^53 keeps each digit.
 func Convert(
+	value any,
+	from *types.Unit,
+	targetType types.Type,
+) (ParsedValue, error) {
+	if intValue, ok := asInt64(value); ok {
+		if parsed, ok, err := convertInteger(intValue, from, targetType); ok {
+			return parsed, err
+		}
+	}
+	return convertFloat(telem.CastNumeric[float64](value), from, targetType)
+}
+
+// asInt64 returns value as an int64 when it is an integer that fits.
+func asInt64(value any) (int64, bool) {
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return v.Int(), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if u := v.Uint(); u <= math.MaxInt64 {
+			return int64(u), true
+		}
+	default:
+	}
+	return 0, false
+}
+
+// convertFloat is Convert for a float64 value.
+func convertFloat(
 	value float64,
 	from *types.Unit,
 	targetType types.Type,
@@ -333,12 +409,10 @@ func Convert(
 // parseIntegerLiteral converts an integer value to the target type.
 // It takes int64 directly to preserve full precision for large integer literals.
 func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, error) {
-	// If no target type specified, default to i64
 	if !targetType.IsValid() {
 		return ParsedValue{Value: intValue, Type: types.I64()}, nil
 	}
 
-	// Convert to appropriate type with overflow checking
 	switch targetType.Kind {
 	case types.KindI8:
 		if intValue < math.MinInt8 || intValue > math.MaxInt8 {

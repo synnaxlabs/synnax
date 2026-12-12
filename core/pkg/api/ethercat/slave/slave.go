@@ -85,6 +85,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Slaves, func(e slave.Slave, _ int) resource.ID {
+		return slave.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the EtherCAT slaves of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, slave.Key] {
+	return bind.Replay[CreateResponse, slave.Key]{
+		Index: s.cfg.Slave.Idempotency(),
+		Keys: func(res CreateResponse) []slave.Key {
+			return lo.Map(
+				res.Slaves,
+				func(e slave.Slave, _ int) slave.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[slave.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Slave.NewRetrieve().
+				Where(slave.MatchKeys(rec.Keys...)).
+				Entries(&res.Slaves).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Slaves {
+				res.Slaves[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given slaves.
 func (s *Service) Create(
 	ctx context.Context,
