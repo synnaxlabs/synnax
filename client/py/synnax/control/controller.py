@@ -362,7 +362,7 @@ class Controller:
         self._receiver.add_processor(processor)
         try:
             timeout_seconds = (
-                TimeSpan.from_seconds(timeout).seconds if timeout else None
+                None if timeout is None else TimeSpan.from_seconds(timeout).seconds
             )
             ok = processor.event.wait(timeout=timeout_seconds)
         finally:
@@ -376,7 +376,7 @@ class Controller:
     def sleep(self, dur: CrudeTimeSpan, *, precise: bool = False) -> None:
         """Sleeps the controller for the provided duration.
 
-        :param dur: The duration to sleep for. This can be a flot or int representing
+        :param dur: The duration to sleep for. This can be a float or int representing
         the number of seconds to sleep, or a synnax TimeSpan object.
         :param precise: If True, the controller will use a more precise sleep method
         that is more accurate for short durations, but consumes more CPU resources.
@@ -395,7 +395,7 @@ class Controller:
         """Blocks until the controller has received at least one value from all the
         provided channels. A value that the controller received before the call counts,
         so the method can return at once. This is useful for ensuring that the
-        controlled has reached a valid state before proceeding.
+        controller has reached a valid state before proceeding.
 
         :param channels: A single channel key or name, or a list of channel keys or
         names to wait for.
@@ -479,9 +479,7 @@ class Controller:
 
     @override
     def __setattr__(self, key: str, value: CrudeSample) -> None:
-        """Commands the channel named key, unless key is private or a class
-        attribute.
-        """
+        """Commands the channel named key, except a private or class attribute."""
         if key.startswith("_") or hasattr(type(self), key):
             super().__setattr__(key, value)
         else:
@@ -645,9 +643,8 @@ class _Receiver(AsyncThread):
 
 
 class ScheduledCommand:
-    """A command that can be scheduled to run at a specific time in the future. This
-    command can be sent to the controller to be executed at a later time. A bare number
-    delay is in seconds.
+    """A command that the controller runs after a delay. A bare number delay is in
+    seconds.
     """
 
     channel: channel_.Key | str

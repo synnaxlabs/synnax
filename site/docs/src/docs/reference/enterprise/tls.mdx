@@ -252,10 +252,11 @@ handshake before it logs in. The Core logs one warning for each remote host that
 refuses. The warning names the mode and the groups it needs. You cannot use `hybrid` or
 `cnsa2` with `--insecure`.
 
-The embedded Driver offers X25519MLKEM768, so it connects with `hybrid`. It does not
-offer an ML-KEM-1024 group, so `cnsa2` needs `--no-driver`. The Core does not start with
-`cnsa2` while the embedded Driver is on. Before you set a mode, make sure that each
-client runtime offers one of its groups. See
+The Driver offers X25519MLKEM768 first, then MLKEM1024, so it connects in each mode.
+With `cnsa2`, the Core asks the Driver for MLKEM1024, which adds one round trip to each
+new connection. A Driver or C++ client before version 0.63 does not offer MLKEM1024 and
+cannot connect with `cnsa2`. Before you set a mode, make sure that each client runtime
+offers one of its groups. See
 [Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
 
 <Divider.Divider x />

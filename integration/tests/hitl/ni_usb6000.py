@@ -15,13 +15,15 @@ P0.0 connects to P0.1, and P0.2 connects to AI0.
 from collections.abc import Callable
 
 import synnax as sy
+from framework.utils import create_indexed_pair
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NIDigitalReadTaskCase,
     NIDigitalWriteTaskCase,
     retrieve_present_device,
 )
-from tests.driver.task import create_channel, create_index, delete_channels
+from tests.driver.task import create_channel, create_index
+from tests.hitl.loopback import open_loopback
 from x import spatial
 
 LOCATION = "Dev1"
@@ -150,18 +152,12 @@ def _create_output(
 ) -> sy.ni.DOChannel:
     return sy.ni.DOChannel(
         device=device.key,
-        cmd_channel=create_channel(
-            client,
-            name=f"hitl_usb6000_do_cmd_{line}",
-            data_type=sy.DataType.UINT8,
-            index=create_index(client, f"hitl_usb6000_do_cmd_{line}_time").key,
-        ),
-        state_channel=create_channel(
-            client,
-            name=f"hitl_usb6000_do_state_{line}",
-            data_type=sy.DataType.UINT8,
-            index=create_index(client, f"hitl_usb6000_do_state_{line}_time").key,
-        ),
+        cmd_channel=create_indexed_pair(
+            client, f"hitl_usb6000_do_cmd_{line}", data_type=sy.DataType.UINT8
+        ).key,
+        state_channel=create_indexed_pair(
+            client, f"hitl_usb6000_do_state_{line}", data_type=sy.DataType.UINT8
+        ).key,
         port=0,
         line=line,
     )
@@ -188,26 +184,13 @@ def _loop_back(
         state_rate=10 * sy.Rate.HZ,
         channels=[output],
     )
-    client.tasks.configure(write)
-    cmd_index = client.channels.retrieve(output.cmd_channel).index
-    try:
-        with (
-            read.run(timeout=timeout),
-            write.run(timeout=timeout),
-            client.open_streamer([input_key]) as streamer,
-            client.open_writer(
-                sy.Timestamp.now(),
-                [output.cmd_channel, cmd_index],
-                enable_auto_commit=True,
-            ) as writer,
-        ):
-            for level in _LEVELS:
-                writer.write({output.cmd_channel: level, cmd_index: sy.Timestamp.now()})
-                _wait_for_level(streamer, input_key, level, level_of)
-    finally:
-        # The Core refuses to delete a channel that a task uses.
-        client.tasks.delete(write.key)
-        delete_channels(client, [output.cmd_channel, output.state_channel])
+    with open_loopback(client, read, write, [output], [input_key], timeout) as (
+        streamer,
+        command,
+    ):
+        for level in _LEVELS:
+            command([level])
+            _wait_for_level(streamer, input_key, level, level_of)
 
 
 def _wait_for_level(

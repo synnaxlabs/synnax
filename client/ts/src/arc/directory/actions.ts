@@ -20,7 +20,6 @@ import {
 } from "@/arc/directory/actions.gen";
 import type { Directory } from "@/arc/directory/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   name: z.string(),
   parent: zod.nullToUndefined(z.string()),

@@ -442,8 +442,8 @@ export const useTree = <T extends Target>({
 
   /**
    * Copies each chosen field after it in its message, at a pointer of its own. Each
-   * chosen target that binds the field binds its copy the same way, with a new channel
-   * for a channel. Selects the first copy.
+   * target that sends the message and binds the field binds its copy the same way, with
+   * a new channel for a channel. Selects the first copy.
    */
   const duplicateFields = (chosen: FieldNode[]) => {
     const copies = new Map<string, icd.JSONField>();
@@ -473,16 +473,20 @@ export const useTree = <T extends Target>({
           };
           formatOf(formats, sent.icd).insert(fieldsPath(sent.message), copy, field.key);
           copies.set(at, copy);
+          for (const t of targets()) {
+            const other = messageOf(t);
+            if (other?.message !== sent.message) continue;
+            const bindings = ctx.get(other.path.bindings).value;
+            const binding = bindings.find((b) => b.field === field.key);
+            if (binding == null) continue;
+            ctx.set(other.path.bindings, [
+              ...bindings,
+              binding.type === "channel"
+                ? { ...binding, field: copy.key, channel: 0 }
+                : { ...binding, field: copy.key },
+            ]);
+          }
         }
-        const bindings = ctx.get(sent.path.bindings).value;
-        const binding = bindings.find((b) => b.field === field.key);
-        if (binding != null)
-          ctx.set(sent.path.bindings, [
-            ...bindings,
-            binding.type === "channel"
-              ? { ...binding, field: copy.key, channel: 0 }
-              : { ...binding, field: copy.key },
-          ]);
         keys.push(ICDTree.fieldKey(target, sent.message, copy.key));
       }
     });

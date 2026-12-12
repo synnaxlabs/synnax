@@ -31,6 +31,7 @@ import {
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
+  createTextFormat,
   pickMessageFormat,
   setField,
 } from "@/platform/icd/testutil";
@@ -56,7 +57,7 @@ import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(Kafka.Task.FORMS);
+await preloadForms(Kafka.Task.FORMS);
 
 // Drafts carry no key; the created task mints its own.
 const ZERO_DRAFT: task.New<Kafka.Task.WriteSchemas> = {
@@ -642,19 +643,7 @@ describe("Kafka Write form", () => {
   });
 
   it("should send a picked text message format from a new target", async () => {
-    const level = icd.textFieldZ.parse({
-      name: "level",
-      encoding: "delimited",
-      position: 1,
-    });
-    const message = icd.messageZ.parse({
-      name: uniqueName("line"),
-      payload: { format: "text", fields: [level] },
-    });
-    const ic = await client.icds.create({
-      name: uniqueName("line"),
-      messages: [message],
-    });
+    const { level, message, ic } = await createTextFormat(client);
     const { dev, draft } = await renderWrite();
     const { answered } = await answerScan(dev, "sample", {
       browse: { data: browseOf(listTopic(TOPIC)) },
@@ -703,19 +692,7 @@ describe("Kafka Write form", () => {
 
   it("should send a text message picked in the pane of a target", async () => {
     const { target, message } = await createTarget([createField("speed", "float")]);
-    const level = icd.textFieldZ.parse({
-      name: "level",
-      encoding: "delimited",
-      position: 1,
-    });
-    const text = icd.messageZ.parse({
-      name: uniqueName("line"),
-      payload: { format: "text", fields: [level] },
-    });
-    const textICD = await client.icds.create({
-      name: uniqueName("line"),
-      messages: [text],
-    });
+    const { level, message: text, ic: textICD } = await createTextFormat(client);
     const { draft } = await renderWrite([target]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*No key/ }));
     await pickMessageFormat(message.name, text.name, textICD.name);

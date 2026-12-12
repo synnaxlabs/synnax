@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -65,6 +66,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"github.com/twmb/franz-go/pkg/kversion"
 )
 
 var (
@@ -142,16 +144,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  statusSvc,
 		Group:   groupSvc,
 	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
-		Status:  statusSvc,
-		Group:   groupSvc,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          db,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,
 		Framer:       node.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
 	enumerationSvc = MustOpen(enumeration.OpenService(
@@ -193,7 +201,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:    imex.NewService(),
 		Configs: MustSucceed(taskconfig.NewRegistry(kafkaSvc.Stores()...)),
 	}))
-	cluster = MustSucceed(kfake.NewCluster(
+	cluster = MustSucceed(newFakeCluster(
 		kfake.NumBrokers(1),
 		kfake.AllowAutoTopicCreation(),
 	))
@@ -201,6 +209,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// newFakeCluster starts a fake cluster as kfake.NewCluster does, but without the client
+// metrics requests. A client of a cluster with them pushes its metrics one last time in
+// Close, which waits only 1 s for the push, so on a loaded host the push goroutine
+// outlives Close and fails the leak check.
+func newFakeCluster(opts ...kfake.Opt) (*kfake.Cluster, error) {
+	versions := kversion.Stable()
+	versions.SetMaxKeyVersion(int16(kmsg.GetTelemetrySubscriptions), -1)
+	versions.SetMaxKeyVersion(int16(kmsg.PushTelemetry), -1)
+	opts = append([]kfake.Opt{kfake.MaxVersions(versions)}, opts...)
+	return kfake.NewCluster(opts...)
+}
 
 var errCommit = errors.New("commit failed")
 
@@ -419,7 +439,7 @@ func produceInTransaction(ctx context.Context, topic string, count int) {
 func newSlowCluster(ctx context.Context, topic string) *kfake.Cluster {
 	GinkgoHelper()
 	slow := MustSucceed(
-		kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
+		newFakeCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
 	)
 	DeferCleanup(slow.Close)
 	cl := newKafkaClient(kgo.SeedBrokers(slow.ListenAddrs()...))
@@ -436,7 +456,7 @@ func newSlowCluster(ctx context.Context, topic string) *kfake.Cluster {
 func newLeaderlessCluster(ctx context.Context, topic string) *kfake.Cluster {
 	GinkgoHelper()
 	c := MustSucceed(
-		kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
+		newFakeCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
 	)
 	DeferCleanup(c.Close)
 	cl := newKafkaClient(kgo.SeedBrokers(c.ListenAddrs()...))

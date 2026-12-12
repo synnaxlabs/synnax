@@ -14,10 +14,10 @@
  *
  * @example
  * ```ts
- * nullToArray(1) // returns [1]
- * nullToArray(null) // returns []
- * nullToArray(undefined) // returns []
- * nullToArray([1, 2, 3]) // returns [1, 2, 3]
+ * toArray(1) // returns [1]
+ * toArray(null) // returns []
+ * toArray(undefined) // returns []
+ * toArray([1, 2, 3]) // returns [1, 2, 3]
  * ```
  */
 export const toArray = <T>(value: T | T[] | null | undefined): T[] =>

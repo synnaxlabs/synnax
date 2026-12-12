@@ -11,6 +11,7 @@ import { SyntheticCore } from "@synnaxlabs/client/testutil";
 import {
   box,
   dynamicWindow,
+  MultiSeries,
   staticWindow,
   TimeRange,
   TimeSpan,
@@ -23,6 +24,8 @@ import { lineplot } from "@/lineplot/aether";
 import { lineplotTest } from "@/lineplot/aether/testutil";
 import { telemTest } from "@/telem/aether/testutil";
 import { mountCanvas } from "@/testutil/internal";
+import { line } from "@/vis/line/aether";
+import { lineTest } from "@/vis/line/aether/testutil";
 
 const START = TimeStamp.seconds(1_750_000_000);
 const DAY = new TimeRange(START, START.add(TimeSpan.days(1)));
@@ -30,14 +33,26 @@ const CONTAINER = box.construct(0, 0, 1000, 500);
 const KEY = `${lineplot.LinePlot.TYPE}-plot`;
 const LINE_COUNTS = [1, 10, 50];
 const PAN_LINES = 10;
-// A day of 1 kHz data draws as seven strips per line, and one draw of the segments
-// that join them.
-const DRAWS = 8;
-// Each frame uploads the segments that join the strips of a line.
-const SEGMENT_BYTES = 96;
+// A day of 1 kHz data draws as six strips per line and a tail of its newest samples.
+// One more draw holds the 6 segments that join the strips and the tail, and the 1
+// segment of the tail.
+const DRAWS = 7;
+// Each frame uploads the 7 segments that the CPU places for a line.
+const SEGMENT_BYTES = 112;
 const SAMPLE = TimeSpan.milliseconds(1);
 // The frames a live sample has to land in, one stream yield before each.
 const LIVE_FRAMES = 20;
+// The tick labels of both axes, over a static day and over a live 10 minute window.
+const STATIC_LABELS = 14;
+const LIVE_LABELS = 18;
+
+// passes returns the pass records of a plot frame that draws the axes and the lines,
+// where the axes draw the given number of labels.
+const passes = (labels: number) => ({
+  axes: { renders: 1, cpu: expect.any(Number), text: labels },
+  lines: { renders: 1, cpu: expect.any(Number), text: 0 },
+  breaks: { renders: 1, cpu: expect.any(Number), text: 0 },
+});
 
 const mount = async (lines: number, live = false) => {
   const now = live ? START.add(TimeSpan.hours(1)) : DAY.end;
@@ -88,8 +103,26 @@ describe("line plot render counts", () => {
     },
   );
 
+  it("should settle after a track changes, then draw no frame over 60 idle frames", async () => {
+    const m = await mount(1);
+    const plot = m.stack.driver.find<lineplot.LinePlot>(m.plot.path);
+    const before = plot.state.tracks;
+    m.stack.driver.update([...m.plot.path, "x1", "y1"], lineplot.YAxis.TYPE, {
+      location: "left",
+      label: "Pressure",
+    });
+    m.frame(5);
+    expect(plot.state.tracks).not.toEqual(before);
+    m.stats();
+    m.frame(60);
+    const { frames, idleFrames } = m.stats();
+    expect(frames).toHaveLength(0);
+    expect(idleFrames).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each(LINE_COUNTS)(
-    "should upload only the joining segments in a static frame with %i lines",
+    "should upload only the segments the CPU places in a static frame with %i lines",
     async (lines) => {
       const m = await mount(lines);
       m.plot.setViewport(box.DECIMAL);
@@ -105,6 +138,8 @@ describe("line plot render counts", () => {
         deleted: 0,
       });
       expect(countDraws(m.calls)).toBe(DRAWS * lines);
+      // The axes draw the same labels at any line count.
+      expect(requests[KEY].passes).toEqual(passes(STATIC_LABELS));
     },
   );
 
@@ -120,17 +155,19 @@ describe("line plot render counts", () => {
       const { frames, idleFrames, requests } = m.stats();
       expect(frames).toHaveLength(1);
       expect(idleFrames).toBe(0);
-      // The tail of x and of y each go to a new buffer, beside the joining segments.
+      // The new tail of each line draws with the segments that join its strips, so it
+      // needs no buffer.
       expect(requests[KEY]).toMatchObject({
         renders: 1,
-        uploads: 3 * lines,
-        created: 2 * lines,
-        deleted: 2 * lines,
+        uploads: lines,
+        created: 0,
+        deleted: 0,
       });
+      expect(requests[KEY].passes).toEqual(passes(LIVE_LABELS));
     },
   );
 
-  it("should upload only the joining segments when it pans over cached data", async () => {
+  it("should upload only the segments the CPU places when it pans over cached data", async () => {
     const m = await mount(PAN_LINES);
     const step = box.translate(box.DECIMAL, xy.construct(0.01, 0));
     m.plot.setViewport(step);
@@ -160,8 +197,7 @@ describe("line plot render counts", () => {
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
     expect(Object.keys(requests)).toEqual([KEY]);
-    // The new aspect needs its own stroke translation buffer.
-    expect(requests[KEY]).toMatchObject({ renders: 1, created: 1 });
+    expect(requests[KEY]).toMatchObject({ renders: 1, created: 0 });
   });
 
   it("should draw only the upper 2D canvas when the tooltip moves", async () => {
@@ -183,5 +219,65 @@ describe("line plot render counts", () => {
     expect(countDraws(m.calls)).toBe(0);
     expect(m.recorder.lower2d.calls).toHaveLength(0);
     expect(m.recorder.upper2d.calls.length).toBeGreaterThan(0);
+    expect(Object.keys(requests[KEY].passes)).toEqual(["breaks", "tooltips"]);
+  });
+});
+
+describe("line plot look-back", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("should draw x's look-back without another input once y starts to hold x", () => {
+    const { values, stamps } = lineTest;
+    const m = mountCanvas({ region: CONTAINER, registry: lineplotTest.REGISTRY });
+    // x on clock 1 has 10, 20, and 30 at seconds 2, 3, and 4, and 5 and 40 before them.
+    const x = telemTest.source<lineTest.Data>([
+      { lower: 10, upper: 30 },
+      new MultiSeries([values([10, 20, 30], 1)]),
+    ]);
+    x.time = new MultiSeries([stamps([2, 3, 4], 1)]);
+    x.lookBack = {
+      data: new MultiSeries([values([5, 40], 1)]),
+      time: new MultiSeries([stamps([1, 1.5], 1)]),
+      end: TimeStamp.seconds(2),
+    };
+    // y on clock 2 has two samples before x's first sample. With no time, it holds
+    // nothing.
+    const yData: lineTest.Data = [
+      { lower: 1, upper: 4 },
+      new MultiSeries([values([1, 2, 3, 4], 2)]),
+    ];
+    const y = telemTest.source<lineTest.Data>(yData);
+    const plot = [...m.path, "plot"];
+    const yAxis = [...plot, "x1", "y1"];
+    const { driver } = m.stack;
+    driver.update(plot, lineplot.LinePlot.TYPE, {
+      container: CONTAINER,
+      viewport: box.DECIMAL,
+    });
+    driver.update([...plot, "x1"], lineplot.XAxis.TYPE, { location: "bottom" });
+    driver.update(yAxis, lineplot.YAxis.TYPE, { location: "left" });
+    driver.update([...yAxis, "l"], line.Line.TYPE, {
+      x: telemTest.seriesSourceSpec(x),
+      y: telemTest.seriesSourceSpec(y),
+      color: "#ff0000",
+    });
+    const l = driver.find<line.Line>([...yAxis, "l"]);
+    m.frame(20);
+    const afterDraw = vi.spyOn(l, "afterDraw");
+    // y's time arrives, as on a slow fetch, and the plot draws until it asks for no
+    // frame.
+    y.time = new MultiSeries([stamps([1.2, 1.7, 2.5, 3.5], 2)]);
+    y.setValue(yData);
+    m.frame(20);
+    const drawn = afterDraw.mock.lastCall?.[0].ops.map((op) =>
+      Array.from({ length: op.count }, (_, i) => Number(op.x.at(op.xOffset + i, true))),
+    );
+    expect(drawn).toEqual([[5, 40, 10, 20]]);
   });
 });

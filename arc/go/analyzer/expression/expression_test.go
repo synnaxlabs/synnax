@@ -206,6 +206,20 @@ var _ = Describe("Expressions", func() {
 					z := x - y
 				}
 			`, "-"),
+			Entry("subtract then add", `
+				func testFunc() {
+					x str := "a"
+					y str := "b"
+					z := x - y + "c"
+				}
+			`, "-"),
+			Entry("add then subtract", `
+				func testFunc() {
+					x str := "a"
+					y str := "b"
+					z := x + y - "c"
+				}
+			`, "-"),
 			Entry("multiply", `
 				func testFunc() {
 					x str := "hello"
@@ -220,6 +234,37 @@ var _ = Describe("Expressions", func() {
 					z := x / y
 				}
 			`, "/"),
+		)
+
+		DescribeTable("Should reject a modulo of another dimension in a mixed chain",
+			func(ctx SpecContext, expr string) {
+				expectFailure(ctx, `
+				func testFunc() {
+					x i64 psi := 5psi
+					y i64 s := 3s
+					z := `+expr+`
+				}
+			`, nil, "incompatible dimensions")
+			},
+			Entry("multiply then modulo", "x * 2 % y"),
+			Entry("modulo then multiply", "x % y * 2"),
+			Entry("divide then modulo", "x / 2 % y"),
+		)
+
+		DescribeTable("Should accept a modulo in a mixed chain",
+			func(ctx SpecContext, expr string) {
+				expectSuccess(ctx, `
+				func testFunc() {
+					x i64 psi := 5psi
+					y i64 psi := 3psi
+					t i64 s := 2s
+					z := `+expr+`
+				}
+			`, nil)
+			},
+			Entry("same dimension", "x * 2 % y"),
+			Entry("modulo of a product of two units", "x * t % y"),
+			Entry("modulo by a quotient of two units", "x % y / t"),
 		)
 
 		DescribeTable("invalid logical operations on non-booleans",
@@ -285,6 +330,36 @@ var _ = Describe("Expressions", func() {
 				}
 			`, "type mismatch: cannot use i32 and u32 in > operation"),
 		)
+
+		DescribeTable("Should reject a chained comparison",
+			func(ctx SpecContext, expr string) {
+				ast := MustSucceed(parser.Parse(
+					"func f() {x i32, y i32, b bool} {\na := " + expr + "\n}",
+				))
+				aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(aCtx)
+				diags := aCtx.Diagnostics
+				Expect(*diags).To(HaveLen(1), diags.String())
+				d := (*diags)[0]
+				Expect(d.Code).To(Equal(codes.InvalidOperand.Code))
+				Expect(d.Message).To(ContainSubstring(
+					"comparisons cannot be chained, join each comparison with 'and'",
+				))
+			},
+			Entry("<", "x < y < 1"),
+			Entry("mixed relational operators", "x > y < 1"),
+			Entry("<= and >=", "x <= y >= 1"),
+			Entry("==", "x == y == 1"),
+			Entry("mixed equality operators", "b != true == false"),
+		)
+
+		It("Should accept comparisons joined with and", func(ctx SpecContext) {
+			expectSuccess(
+				ctx,
+				"func f() {x i32, y i32} {\na := x < y and y < 1\n}",
+				nil,
+			)
+		})
 
 		Describe("Series Binary Operations", func() {
 			DescribeTable("valid series-series arithmetic",
@@ -2454,12 +2529,6 @@ var _ = Describe("Expressions", func() {
 			Entry("an f64 cast", "f64(-math.nan) != v", "always true"),
 			Entry("an f64 cast with a unit", "v == f64 psi(math.nan)", "always false"),
 			Entry("not on is_nan", "math.is_nan(v)", ""),
-			Entry(
-				"the operator the compiler runs",
-				"v != math.nan == v",
-				"always false",
-			),
-			Entry("not on an operand the compiler skips", "v == 1.0 == math.nan", ""),
 			Entry("not on math.inf", "v == math.inf", ""),
 			Entry("not on -math.inf", "(v) == -(math.inf)", ""),
 			Entry("not on a channel named nan", "v == nan", ""),

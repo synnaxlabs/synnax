@@ -375,10 +375,8 @@ var _ = Describe("FindPBOutputPath", func() {
 	It(
 		"should return empty when the enum's own file lacks @pb even if a same-namespace struct has @pb",
 		func() {
-			// Regression: previously the routing would walk any struct sharing
-			// the namespace and use that struct's pb path, leaking an enum from
-			// a non-pb schema into another schema's pb output whenever the two
-			// happened to share a namespace name.
+			// A struct in the same namespace must not lend its pb path to the enum,
+			// or the enum leaks into the pb output of another schema.
 			e := resolution.Type{
 				Name:      "Level",
 				Namespace: "text",

@@ -14,7 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -145,7 +145,7 @@ type syncKey struct {
 func (s *Service) resync(ctx context.Context, k syncKey) {
 	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
 		b, err := s.Build(ctx, k.arc)
-		if errors.Is(err, channel.ErrLookupsChanged) {
+		if errors.Is(err, resolver.ErrLookupsChanged) {
 			s.taskSync.Trigger(k)
 			return nil
 		}

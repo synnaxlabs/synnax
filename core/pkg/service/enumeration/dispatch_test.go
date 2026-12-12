@@ -75,6 +75,7 @@ var _ = Describe("Broadcasts", func() {
 			Key:         e.Key,
 			DispatchKey: "dk",
 			Seq:         frames[0].Seq,
+			ID:          frames[0].ID,
 			Actions: []enumeration.Action{
 				enumeration.NewCreateAction(enumeration.CreatePayload{Enumeration: e}),
 			},
@@ -115,6 +116,7 @@ var _ = Describe("Broadcasts", func() {
 				Key:         e.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions:     acts,
 			}))
 		})
@@ -169,6 +171,7 @@ var _ = Describe("Broadcasts", func() {
 			Expect(frames).To(ConsistOf(frame{
 				Key: e.Key,
 				Seq: frames[0].Seq,
+				ID:  frames[0].ID,
 				Actions: []enumeration.Action{enumeration.NewCreateAction(
 					enumeration.CreatePayload{Enumeration: expected},
 				)},
