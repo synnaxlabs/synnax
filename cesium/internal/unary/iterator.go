@@ -1055,8 +1055,7 @@ func (i *Iterator) readSegment(
 // as the move that loaded the current domain found it, as distance does. A reduced read
 // takes each group that seg holds in part whole, as far as the domains of the clock and
 // the window of tr hold it, so every channel of the clock reads the same stamps for a
-// group. A commit can extend the domain after seg loads. It fails with an error of the
-// clock when the domain of seg is not in the clock.
+// group. A commit can extend the domain after seg loads.
 func (i *Iterator) readTime(
 	ctx context.Context,
 	seg index.Segment,
@@ -1114,21 +1113,18 @@ func (i *Iterator) readStamps(
 	}
 	cursor := idx.DB.OpenCursor(domain.IterRange(seg.TimeRange))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
-	noStamps := func() error {
-		return errors.Newf("has no stamps for the samples in %s", series.TimeRange)
+	// seg comes from idx at the same count of deletes, and a commit only extends a
+	// domain, so idx holds the domain of seg.
+	if !cursor.SeekFirst(ctx) {
+		panic(errors.Newf(
+			"cesium: clock %d has no domain at %s",
+			idx.Channel.Key,
+			seg.TimeRange,
+		))
 	}
-	if !cursor.SeekFirst(ctx) ||
-		cursor.TimeRange().Start != seg.TimeRange.Start ||
-		!cursor.TimeRange().ContainsRange(seg.TimeRange) {
-		return segmentRead{}, noStamps()
-	}
-	// The cursor is on the domain of seg, so the alignments give the position of seg.
 	offset := int64(seg.Alignment.SampleIndex() - cursor.Alignment().SampleIndex())
 	density := series.DataType.Density()
 	size := density.SampleCount(cursor.Size())
-	if size < offset+seg.Len {
-		return segmentRead{}, noStamps()
-	}
 	r, err := cursor.OpenReader(ctx)
 	if err != nil {
 		return segmentRead{}, err
