@@ -24,7 +24,8 @@ import { Tank } from "@/schematic/node/vessels/tank/Primitive";
 import { radii } from "@/schematic/node/vessels/tank/wall";
 import { Scale as VisScale } from "@/vis/scale";
 
-const STROKE_WIDTH = 2;
+// The wall draws at the default width, because the tank sets none.
+const STROKE_WIDTH = Border.DEFAULT_STROKE_WIDTH;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
 const OVERLAP = STROKE_WIDTH / 2;

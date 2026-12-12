@@ -9,11 +9,13 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-tank__wall {
-    position: absolute;
-    inset: 0;
+/* In flow, so it sizes to its own tank, and labels and handles paint over its fill. The
+   child selector outranks the bounds a thumbnail puts on a whole drawing. */
+.pluto-tank > .pluto-tank__wall {
     width: 100%;
     height: 100%;
+    max-width: none;
+    max-height: none;
     overflow: visible;
     pointer-events: none;
     stroke: var(--pluto-symbol-display);
