@@ -236,6 +236,37 @@ var _ = Describe("Expressions", func() {
 			`, "/"),
 		)
 
+		DescribeTable("Should reject a modulo of another dimension in a mixed chain",
+			func(ctx SpecContext, expr string) {
+				expectFailure(ctx, `
+				func testFunc() {
+					x i64 psi := 5psi
+					y i64 s := 3s
+					z := `+expr+`
+				}
+			`, nil, "incompatible dimensions")
+			},
+			Entry("multiply then modulo", "x * 2 % y"),
+			Entry("modulo then multiply", "x % y * 2"),
+			Entry("divide then modulo", "x / 2 % y"),
+		)
+
+		DescribeTable("Should accept a modulo in a mixed chain",
+			func(ctx SpecContext, expr string) {
+				expectSuccess(ctx, `
+				func testFunc() {
+					x i64 psi := 5psi
+					y i64 psi := 3psi
+					t i64 s := 2s
+					z := `+expr+`
+				}
+			`, nil)
+			},
+			Entry("same dimension", "x * 2 % y"),
+			Entry("modulo of a product of two units", "x * t % y"),
+			Entry("modulo by a quotient of two units", "x % y / t"),
+		)
+
 		DescribeTable("invalid logical operations on non-booleans",
 			func(ctx SpecContext, code, typeName, operator string) {
 				expectOperatorTypeError(ctx, code, typeName, operator)
