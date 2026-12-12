@@ -5701,6 +5701,70 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						BeEmpty(),
 					),
 				)
+				It(
+					"Should restart a shared domain for a write whose stamps come after "+
+						"a stamp of the index with no sample of the domain",
+					func(ctx SpecContext) {
+						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						align, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 20),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						Expect(iw.Close()).To(Succeed())
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{1, 2}),
+							align.AddSamples(3),
+							unary.Stamps{},
+							nil,
+						))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 20 * telem.SecondTS,
+						}))
+						stamps := unary.Stamps{
+							First: 20 * telem.SecondTS,
+							Last:  20 * telem.SecondTS,
+							Ref:   10 * telem.SecondTS,
+							At:    3,
+							Count: 1,
+						}
+						Expect(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{3}),
+							align.AddSamples(3),
+							stamps,
+							nil,
+						)).Error().To(MatchError(unary.ErrMisaligned))
+						MustSucceed2(w2.RestartAtUnless(
+							ctx,
+							0,
+							telem.NewSeries([]int64{3}),
+							align.AddSamples(3),
+							stamps,
+							nil,
+						))
+						Expect(
+							MustSucceed(w2.Commit(ctx)),
+						).To(Equal(20*telem.SecondTS + 1))
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal([]int64{1, 2, 3}))
+						f := MustSucceed(ReadUnary(
+							ctx,
+							dataDB,
+							(20 * telem.SecondTS).Range(20*telem.SecondTS+1),
+						))
+						Expect(SeriesAt(f, 0)).To(MatchSeriesDataV[int64](3))
+						Expect(reports).To(BeEmpty())
+					},
+				)
 			})
 
 			Describe("Open writers", func() {

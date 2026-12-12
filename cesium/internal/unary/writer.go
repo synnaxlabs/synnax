@@ -532,10 +532,11 @@ type position struct {
 // written, and true when it skipped the series. When the shared domain holds samples
 // and a is before its next position in the same alignment domain, it writes series at
 // that position, with the alignment of that position. It writes nothing and returns
-// ErrMisaligned when a is any other position. When the shared domain holds no samples,
-// it starts one only at a domain start set since the writer last wrote or skipped a
-// series, or at Start before the writer first does. It writes nothing and returns
-// ErrMisaligned otherwise.
+// ErrMisaligned when a is any other position, or when the index stamps the position of
+// series before the first of stamps, as the index then holds stamps with no samples of
+// the domain between them. When the shared domain holds no samples, it starts one only
+// at a domain start set since the writer last wrote or skipped a series, or at Start
+// before the writer first does. It writes nothing and returns ErrMisaligned otherwise.
 //
 // When stamps is zero and the shared domain holds samples of other writers, the first
 // write of the writer in the domain that it stores at the next position in place of its
@@ -546,10 +547,11 @@ type position struct {
 // them. The lookups can read the index from disk.
 //
 // When the committed index shows that the own stamps of series, or the stamps that come
-// with it, are not the stamps of the positions it would take, the writer drops series
-// and each later write in the domain: they store nothing, take no positions, and return
-// alignments of their own. At the first drop in the domain, the writer reports an error
-// that wraps index.ErrDiscontinuous to the error handler of the DB.
+// with it, are not the stamps of the positions it would take, and the stamps do not
+// come after those positions, the writer drops series and each later write in the
+// domain: they store nothing, take no positions, and return alignments of their own. At
+// the first drop in the domain, the writer reports an error that wraps
+// index.ErrDiscontinuous to the error handler of the DB.
 func (w *Writer) WriteAtUnless(
 	ctx context.Context,
 	series telem.Series,
@@ -587,13 +589,14 @@ func (w *Writer) AppendAtUnless(
 }
 
 // RestartAtUnless writes series as WriteAtUnless does, but when the shared domain holds
-// samples and a is past its next position, or in another alignment domain, it first
-// commits the domain through the stamp of its last sample and ends it, so series starts
-// a new domain. When start is not zero, a new domain starts at start in place of the
-// start given to SetDomainStart. It holds the claim's lock through all of it, so no
-// other holder writes between the steps. When the index does not stamp the last sample
-// of the domain yet, or the samples of a writer that joined the domain as their own, it
-// changes nothing and returns an error that wraps index.ErrDiscontinuous or
+// samples and a is past its next position, or in another alignment domain, or the index
+// stamps that position before the first of stamps, it first commits the domain through
+// the stamp of its last sample and ends it, so series starts a new domain. When start
+// is not zero, a new domain starts at start in place of the start given to
+// SetDomainStart. It holds the claim's lock through all of it, so no other holder
+// writes between the steps. When the index does not stamp the last sample of the domain
+// yet, or the samples of a writer that joined the domain as their own, it changes
+// nothing and returns an error that wraps index.ErrDiscontinuous or
 // domain.ErrRangeNotFound. With stamps that are not zero, it ends the domain at the
 // samples that the index stamps in place of that error, as EndDomainUnless does, and
 // drops the rest. It changes nothing and returns an error that wraps
@@ -617,7 +620,13 @@ func (w *Writer) RestartAtUnless(
 		if start.IsZero() {
 			start = w.domainStart
 		}
-		if w.dropping != dw.session && w.pastGap(dw, a) && !w.behind(dw, a) {
+		ends := w.pastGap(dw, a) && !w.behind(dw, a)
+		if w.behind(dw, a) {
+			if ends, err = w.gapBefore(ctx, dw, stamps); err != nil {
+				return err
+			}
+		}
+		if w.dropping != dw.session && ends {
 			var overlaps bool
 			overlaps, err = w.endDomainBefore(ctx, dw, start, series.Len(), stamps)
 			switch {
@@ -820,16 +829,19 @@ func (w *Writer) writeLocked(
 	if stored {
 		from = dw.tracker.count(dw.Writer)
 	}
+	refusesGap := p == aligned
 	if p == aligned && w.behind(dw, a) {
 		p = derived
 	} else if p == aligned && (w.pastGap(dw, a) || w.unplaced(dw)) {
 		return 0, ErrMisaligned
 	}
-	anchor, placed, err := w.placeWrite(ctx, dw, from, stamps, p)
-	if err != nil {
+	anchor, placed, gap, err := w.placeWrite(ctx, dw, from, stamps, p)
+	switch {
+	case err != nil:
 		return 0, err
-	}
-	if placed == misplaced {
+	case refusesGap && gap:
+		return 0, ErrMisaligned
+	case placed == misplaced:
 		return w.drop(dw, series, from)
 	}
 	last, given := stamps.Last, stamps.Count > 0
@@ -948,44 +960,62 @@ func notePlaced(dw *sharedWriter, p pairing, placed verdict) {
 // placeWrite returns the position in the index of the first sample of the session of
 // dw, and the verdict on a write of data from sample from at placement p: the verdict
 // of place on its stamps, or misplaced when it joins the session where the index does
-// not stamp its samples. It returns unpaired for any other write.
+// not stamp its samples. It returns unpaired for any other write. It also returns true
+// when place finds a gap before the stamps.
 func (w *Writer) placeWrite(
 	ctx context.Context,
 	dw *sharedWriter,
 	from int64,
 	stamps Stamps,
 	p placement,
-) (position, verdict, error) {
+) (position, verdict, bool, error) {
 	anchor := dw.anchor
 	if dw.Len() == 0 {
 		anchor = position{ref: w.domainStart}
 	}
 	switch {
 	case *w.cfg.Unstored || w.Channel.IsIndex:
-		return anchor, unpaired, nil
+		return anchor, unpaired, false, nil
 	case stamps.Count > 0:
-		v, err := w.place(ctx, anchor, from, stamps)
-		return anchor, v, err
+		v, gap, err := w.place(ctx, anchor, from, stamps)
+		return anchor, v, gap, err
 	case p == aligned || from == 0 || w.wrote == dw.session:
-		return anchor, unpaired, nil
+		return anchor, unpaired, false, nil
 	}
 	misplacedJoin, err := w.join(ctx, dw, from)
 	if err != nil || !misplacedJoin {
-		return anchor, unpaired, err
+		return anchor, unpaired, false, err
 	}
-	return anchor, misplaced, nil
+	return anchor, misplaced, false, nil
+}
+
+// gapBefore returns true when the domain of dw holds samples and the index stamps its
+// next position before the first of stamps, so a write with them lands past a gap. The
+// caller holds the claim's lock.
+func (w *Writer) gapBefore(
+	ctx context.Context,
+	dw *sharedWriter,
+	stamps Stamps,
+) (bool, error) {
+	if *w.cfg.Unstored || w.Channel.IsIndex || stamps.Count == 0 || dw.Len() == 0 {
+		return false, nil
+	}
+	_, gap, err := w.place(ctx, dw.anchor, dw.tracker.count(dw.Writer), stamps)
+	return gap, err
 }
 
 // place returns own when the samples of a write of data from sample from of a session
 // whose first sample sits at anchor in the index land at the positions of the stamps
-// that come with them, and misplaced when they do not. It returns pending while the
-// committed index cannot place anchor in relation to the stamps.
+// that come with them, and misplaced when they do not. It also returns true when they
+// land before those positions, so the index holds stamps with no sample of the session
+// between them. It returns pending while the committed index cannot place anchor in
+// relation to the stamps.
 func (w *Writer) place(
 	ctx context.Context,
 	anchor position,
 	from int64,
 	stamps Stamps,
-) (verdict, error) {
+) (verdict, bool, error) {
 	// A write that starts the session at its own first stamp sits at the session start.
 	if from == 0 && anchor.ref == stamps.First {
 		anchor = position{ref: stamps.Ref, at: stamps.At}
@@ -1001,9 +1031,9 @@ func (w *Writer) place(
 		)
 		switch {
 		case unstamped(err), err == nil && (!d.Exact() || !d.StartExact || !d.EndExact):
-			return pending, nil
+			return pending, false, nil
 		case err != nil:
-			return pending, err
+			return pending, false, err
 		}
 		if anchor.ref < stamps.Ref {
 			anchor.at -= d.Lower
@@ -1011,10 +1041,10 @@ func (w *Writer) place(
 			anchor.at += d.Lower
 		}
 	}
-	if anchor.at+from == stamps.At {
-		return own, nil
+	if at := anchor.at + from; at != stamps.At {
+		return misplaced, at < stamps.At, nil
 	}
-	return misplaced, nil
+	return own, false, nil
 }
 
 // noteWrite records a write of the writer in the session of dw. from is the sample
@@ -1149,7 +1179,7 @@ func (w *Writer) capAt(
 	for len(s.pairings) > 0 {
 		p := &s.pairings[0]
 		if p.verdict == pending {
-			v, err := w.place(ctx, p.anchor, p.from, p.stamps)
+			v, _, err := w.place(ctx, p.anchor, p.from, p.stamps)
 			if err != nil {
 				return 0, false, err
 			}
