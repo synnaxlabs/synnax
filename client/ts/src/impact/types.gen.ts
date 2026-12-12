@@ -31,6 +31,15 @@ export const EFFECTS = [
 export const effectZ = z.enum(EFFECTS);
 export type Effect = z.infer<typeof effectZ>;
 
+export const NOTES = [
+  "unreadable_path",
+  "bare_rebind",
+  "format_split",
+  "unparsed",
+] as const;
+export const noteZ = z.enum(NOTES);
+export type Note = z.infer<typeof noteZ>;
+
 /** Entry is one record that a change touches. */
 export const entryZ = z.object({
   /** record is the record that the change touches. A pick names it in text form. */
@@ -47,6 +56,8 @@ export const entryZ = z.object({
    * whose path passes a group that the caller cannot retrieve.
    */
   path: z.string().optional(),
+  /** notes are what the plan notes about the record, empty when none. */
+  notes: noteZ.array().default(() => []),
 });
 export interface Entry extends z.infer<typeof entryZ> {}
 

@@ -51,6 +51,17 @@ Effect = Literal[
     "update_text",
 ]
 
+NOTE_UNREADABLE_PATH: Literal["unreadable_path"] = "unreadable_path"
+
+NOTE_BARE_REBIND: Literal["bare_rebind"] = "bare_rebind"
+
+NOTE_FORMAT_SPLIT: Literal["format_split"] = "format_split"
+
+NOTE_UNPARSED: Literal["unparsed"] = "unparsed"
+
+
+Note = Literal["unreadable_path", "bare_rebind", "format_split", "unparsed"]
+
 
 class Entry(BaseModel):
     """Is one record that a change touches.
@@ -63,6 +74,7 @@ class Entry(BaseModel):
         path: Is the path of the channel that a tombstone entry or an import entry
             names, with its segments joined by a dot. Absent on other entries, and on an
             import entry whose path passes a group that the caller cannot retrieve.
+        notes: Are what the plan notes about the record, empty when none.
     """
 
     record: resource.ID
@@ -70,6 +82,7 @@ class Entry(BaseModel):
     choices: list[Effect] = Field(default_factory=list)
     default: Effect | None = None
     path: str | None = None
+    notes: list[Note] = Field(default_factory=list)
 
 
 class DeleteChange(BaseModel):
