@@ -5033,8 +5033,21 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+						// Only the old layout holds a commit whose samples the clock
+						// does not stamp yet.
+						if pointerLog {
+							discontinuous := SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(
+									ContainSubstring("failed to resolve position"),
+								),
+							)
+							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
+							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
+						} else {
+							Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+						}
 						Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc1),
@@ -5056,14 +5069,26 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-						Expect(w.Close()).To(SatisfyAll(
-							MatchError(index.ErrDiscontinuous),
-							MatchError(ContainSubstring(
-								"every sample written from 1970-01-01T00:00:10Z",
-							)),
-						))
+						if pointerLog {
+							discontinuous := SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(
+									ContainSubstring("does not exist in the index"),
+								),
+							)
+							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
+							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
+							Expect(w.Close()).To(discontinuous)
+						} else {
+							Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+							Expect(w.Close()).To(SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(ContainSubstring(
+									"every sample written from 1970-01-01T00:00:10Z",
+								)),
+							))
+						}
 						Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc2),
