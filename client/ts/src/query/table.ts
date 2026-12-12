@@ -286,6 +286,8 @@ interface Meta {
   discovered: boolean;
   /** The origin of the last write. */
   origin: SetOrigin;
+  /** The stamp of the last stream or fetch write, also one that left the value. */
+  coreWrite?: number;
 }
 
 /**
@@ -366,6 +368,7 @@ export class Table<
   private readonly holders = new Set<Holder<Key>>();
   private readonly meta = new Map<Key, Meta>();
   private touchSeq = 0;
+  private coreWriteSeq = 0;
   // The touch sequence when the last trim ran. A trim keeps every entry touched since,
   // since a fetch in flight may not yet hold the records it just wrote.
   private trimmedAt = 0;
@@ -625,17 +628,21 @@ export class Table<
     const forced =
       (!fetched && meta?.discovered === true) ||
       (origin === "stream" && meta?.origin === "fetch");
-    if (prev != null && !forced && this.equal(next, prev, key)) return undefined;
+    if (prev != null && !forced && this.equal(next, prev, key)) {
+      if (origin !== "local") this.markCoreWrite(key);
+      return undefined;
+    }
     const prevTombstone = this.tombstones.get(key);
     const prevStamp = this.unsequencedStamps.get(key);
     this.tombstones.delete(key);
     this.show(key, next, origin, discovered, forced);
-    const written = this.entries.get(key);
+    if (origin !== "local") this.markCoreWrite(key);
+    const coreWrite = this.meta.get(key)?.coreWrite;
 
     return () => {
       // A set or a delete from the Core after this write is newer than both, so the
       // rollback keeps it, and fetches the key again in case it lacks a change.
-      if (this.replacedByCore(key, written)) {
+      if (this.writtenByCore(key, coreWrite)) {
         if (this.entries.has(key)) this.refetch([key]);
         return;
       }
@@ -648,13 +655,17 @@ export class Table<
     };
   }
 
-  // Returns whether a stream or fetch write replaced the written entry, or the stream
-  // deleted it.
-  private replacedByCore(key: Key, written?: Value): boolean {
-    const current = this.entries.get(key);
-    if (current == null)
-      return this.tombstones.has(key) && !this.pendingDeletes.has(key);
-    return current !== written && this.meta.get(key)?.origin !== "local";
+  private markCoreWrite(key: Key): void {
+    const meta = this.meta.get(key);
+    if (meta != null) meta.coreWrite = ++this.coreWriteSeq;
+  }
+
+  // Returns whether a stream or fetch wrote the key after the given stamp, even with an
+  // equal value, or the stream deleted it.
+  private writtenByCore(key: Key, since?: number): boolean {
+    const meta = this.meta.get(key);
+    if (meta == null) return this.tombstones.has(key) && !this.pendingDeletes.has(key);
+    return meta.coreWrite !== since;
   }
 
   /**

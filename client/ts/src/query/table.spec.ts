@@ -2062,6 +2062,38 @@ describe("set rollback", () => {
     expect(table.get("k1")).toEqual(doc("a"));
   });
 
+  it("should keep a stream set equal to the set", async () => {
+    const fetch = vi.fn(async () => [doc("b")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("b"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("b"));
+    await expect.poll(() => fetch).toHaveBeenCalled();
+  });
+
+  it("should keep a stream set that a later local set replaced", () => {
+    const table = newTable(async () => [doc("d")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    table.set("k1", doc("d"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("d"));
+  });
+
+  it("should keep a stream set between two sets that roll back", () => {
+    const table = newTable(async () => [doc("c")]);
+    table.ingest(doc("a"));
+    const first = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    const second = table.set("k1", doc("d"));
+    second();
+    first();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
   it("should not fetch a key that the stream deleted", async () => {
     const fetch = vi.fn(async () => [doc("c")]);
     const table = newTable(fetch);
