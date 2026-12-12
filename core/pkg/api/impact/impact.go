@@ -336,13 +336,13 @@ func deny(ctx context.Context, id resource.ID, allowed bind.Retrievable) error {
 
 // PlanHandler returns the plan route on binder. It returns every record that the change
 // touches with the subject's picks, under the type of the change. A change that names a
-// record the subject cannot retrieve fails before the plan. It then prepares the text
-// part of a change of channel paths outside any lock, and plans in a snapshot. A pick
-// on a record that the subject cannot retrieve, a plan with an entry whose record it
-// cannot read as the resource retrieve route reads it, a plan with a tombstone entry
-// whose path passes a folder that it cannot retrieve, and a plan of a change to the
-// channel tree with a record whose path passes such a folder fail with a denial that
-// names no record.
+// record the subject cannot retrieve fails before the plan. Outside any lock, it then
+// prepares the text part of a change of channel paths, or brings the text index up to
+// date before a delete of records. It plans in a snapshot. A pick on a record that the
+// subject cannot retrieve, a plan with an entry whose record it cannot read as the
+// resource retrieve route reads it, a plan with a tombstone entry whose path passes a
+// folder that it cannot retrieve, and a plan of a change to the channel tree with a
+// record whose path passes such a folder fail with a denial that names no record.
 func (s *Service) PlanHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[PlanRequest, Response] {
