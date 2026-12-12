@@ -355,6 +355,9 @@ describe("channel/tree", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(ch.key)).name).toBe(other),
       );
+      await within(screen.getByRole("dialog")).findByText(
+        `Rename channel ${other} to ${renamed}`,
+      );
       await waitFor(() =>
         expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
       );
