@@ -160,8 +160,9 @@ const findByXDecimal = (axes: Axis[], x: number): line.FindResult[] =>
     );
   });
 
-// findDrawnByXDecimal returns the point each line of axes drew in its last frame
-// whose x is nearest a decimal position across the plot.
+// findDrawnByXDecimal returns the point each line of axes draws in the frame of its
+// layout, or drew in its last frame, whose x is nearest a decimal position across the
+// plot.
 const findDrawnByXDecimal = (axes: Axis[], x: number): line.FindResult[] =>
   axes.flatMap(({ layout }) => {
     const value = layout.coordinates.reverse(x);
