@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -303,8 +304,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
 							Expect(f.SeriesAt(0)).
 								To(MatchSeriesData(telem.NewSeriesSecondsTSV(10)))
-							Expect(f.SeriesAt(0).TimeRange).
-								To(Equal((10 * telem.SecondTS).SpanRange(1)))
+							Expect(slices.Collect(f.Series())).To(HaveExactElements(
+								HaveField(
+									"TimeRange",
+									Equal((10 * telem.SecondTS).SpanRange(1)),
+								),
+							))
 						},
 						Entry("with no commit of its own", false),
 						Entry("after a commit of its own", true),
@@ -341,9 +346,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(unstored.Close()).To(Succeed())
 							Expect(live.Close()).To(Succeed())
 							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
-							Expect(f.SeriesAt(0)).
+							series := slices.Collect(f.Series())
+							Expect(series).To(HaveLen(1))
+							Expect(series[0]).
 								To(MatchSeriesData(telem.NewSeriesSecondsTSV(10)))
-							Expect(f.SeriesAt(0).TimeRange).
+							Expect(series[0].TimeRange).
 								To(Equal((10 * telem.SecondTS).Range(15 * telem.SecondTS)))
 						},
 					)
