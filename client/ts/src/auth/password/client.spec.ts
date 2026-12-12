@@ -9,7 +9,7 @@
 
 import type { Context } from "@synnaxlabs/freighter";
 import { id, url, uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { auth } from "@/auth";
 import { password } from "@/auth/password";
@@ -111,6 +111,46 @@ describe("password", () => {
       await change;
       await client.sessions.retrieve();
       expect(client.subject?.key).toEqual(second.subject.key);
+      const observer = createTestAuthClient({
+        credentials: { username: first.username, password: "new" },
+      });
+      const sessions = await observer.sessions.retrieve();
+      expect(sessions.map((s) => s.key)).toEqual([observer.session?.key]);
+    });
+
+    it("should resolve a late password change when its cleanup fails", async () => {
+      const first = await createUser();
+      const second = await createUser();
+      const { host, port } = testClientParams();
+      const transport = new Transport({
+        url: new url.URL({ host, port: Number(port) }),
+        insecure: true,
+      });
+      const client = new auth.Client(transport.unary, {
+        credentials: { username: first.username, password: "old" },
+      });
+      transport.use(client.middleware());
+      let failDelete = false;
+      transport.use(async (ctx, next) => {
+        if (failDelete && ctx.target.endsWith("/auth/session/delete"))
+          throw new Error("unreachable");
+        return await next(ctx);
+      });
+      await client.sessions.retrieve();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      failDelete = true;
+      const change = client.passwords.set({ password: "new", currentPassword: "old" });
+      client.setCredentials({ username: second.username, password: "old" });
+      await expect(change).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        "failed to end the session of a late password change",
+        expect.objectContaining({ message: "unreachable" }),
+      );
+      warn.mockRestore();
+      failDelete = false;
+      await createTestAuthClient({
+        credentials: { username: first.username, password: "new" },
+      }).sessions.retrieve();
     });
 
     it("should keep working after a resumed client sets its own password", async () => {
@@ -193,6 +233,45 @@ describe("password", () => {
       });
       const sessions = await observer.sessions.retrieve();
       expect(sessions.map((s) => s.key)).not.toContain(replacement);
+    });
+
+    it("should stay logged out when a password change answers after a logout", async () => {
+      const { username } = await createUser();
+      const { host, port } = testClientParams();
+      const transport = new Transport({
+        url: new url.URL({ host, port: Number(port) }),
+        insecure: true,
+      });
+      const self = new auth.Client(transport.unary, {
+        credentials: { username, password: "old" },
+      });
+      transport.use(self.middleware());
+      const responded = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      transport.use(async (ctx, next) => {
+        if (!ctx.target.endsWith("/auth/password/set")) return await next(ctx);
+        try {
+          return await next(ctx);
+        } finally {
+          responded.resolve();
+          await released.promise;
+        }
+      });
+      await self.sessions.retrieve();
+      const change = self.passwords.set({ password: "new", currentPassword: "old" });
+      await responded.promise;
+      await self.logOut();
+      released.resolve();
+      await change;
+      expect(self.authenticated).toBe(false);
+      await expect(self.sessions.retrieve()).rejects.toThrow(
+        "no credentials, API key, token, or cookie",
+      );
+      const observer = createTestAuthClient({
+        credentials: { username, password: "new" },
+      });
+      const sessions = await observer.sessions.retrieve();
+      expect(sessions.map((s) => s.key)).toEqual([observer.session?.key]);
     });
 
     it("should keep the owner's session when setting another's password", async () => {
