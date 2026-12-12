@@ -12,7 +12,6 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { CSS } from "@/css";
-import { canvas } from "@/vis/canvas/aether";
 import { render } from "@/vis/render";
 
 /** Mirrors the private context key set by `render.Context`. Kept in sync with that
@@ -44,7 +43,7 @@ const descendants = (c: aether.Component): aether.Component[] =>
  * view below it, so mount lone elements or a view, not both. */
 export class RenderProvider extends aether.Composite<
   typeof renderProviderStateZ,
-  { pointer?: canvas.PointerContext; drawPending?: boolean }
+  { pointer?: render.PointerContext; drawPending?: boolean }
 > {
   static readonly TYPE = "render.test.RenderProvider";
   static readonly stateZ = renderProviderStateZ;
@@ -54,7 +53,7 @@ export class RenderProvider extends aether.Composite<
     ctx.set(RENDER_CONTEXT_KEY, this.state.context);
     render.control(ctx, () => this.requestDraw());
     // One pointer for the provider's life, as children subscribe to it.
-    this.internal.pointer ??= canvas.PointerContext.create(ctx);
+    this.internal.pointer ??= render.PointerContext.create(ctx);
   }
 
   // Draws once after the current task, as the render loop does. A new element asks
@@ -103,7 +102,7 @@ export class RenderProvider extends aether.Composite<
   }
 
   /** The pointer the provider publishes to its children. */
-  get pointer(): canvas.PointerContext {
+  get pointer(): render.PointerContext {
     if (this.internal.pointer == null)
       throw new Error("RenderProvider read its pointer before its first update");
     return this.internal.pointer;

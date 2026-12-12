@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -148,7 +149,7 @@ var _ = Describe("Run", func() {
 			var res framer.StreamerResponse
 			g.Expect(responses.Outlet()).To(Receive(&res))
 			var samples []string
-			for s := range res.Frame.SeriesAt(0).Samples() {
+			for s := range SeriesAt(res.Frame, 0).Samples() {
 				samples = append(samples, string(s))
 			}
 			g.Expect(samples).To(ContainElement(ContainSubstring(`"name":"last"`)))

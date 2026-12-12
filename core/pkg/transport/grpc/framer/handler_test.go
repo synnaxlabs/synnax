@@ -178,7 +178,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(write.Command).To(Equal(framer.WriterCommandWrite))
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 			Expect(
-				write.Frame.SeriesAt(0),
+				SeriesAt(write.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
@@ -198,7 +198,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Eventually(requests).Should(Receive(&write))
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 			Expect(
-				write.Frame.SeriesAt(0),
+				SeriesAt(write.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](4, 5, 6)))
 		})
 
@@ -372,7 +372,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			fr := MustSucceed(newClientCodec(ctx, keys).Decode(res.Buffer))
 			Expect(channel.Keys(fr.KeysSlice())).To(Equal(keys))
 			Expect(
-				fr.SeriesAt(0),
+				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](10, 20, 30)))
 		})
 
@@ -407,7 +407,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			)[0]
 			fr := MustSucceed(newClientCodec(ctx, keys).Decode(res.Buffer))
 			Expect(
-				fr.SeriesAt(0),
+				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)))
 		})
 
@@ -449,7 +449,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 				second := MustSucceed(dec.Decode(res[1].Buffer))
 				Expect(channel.Keys(second.KeysSlice())).To(Equal(b))
 				Expect(
-					second.SeriesAt(0),
+					SeriesAt(second, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 			},
 		)
@@ -484,7 +484,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(dec.Update(ctx, both)).To(Succeed())
 			fr := MustSucceed(dec.Decode(res[1].Buffer))
 			Expect(channel.Keys(fr.KeysSlice())).To(Equal(b))
-			Expect(fr.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+			Expect(SeriesAt(fr, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 		}, SpecTimeout(10*time.Second))
 
 		It(
@@ -527,7 +527,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 				second := MustSucceed(dec.Decode(res[1].Buffer))
 				Expect(channel.Keys(second.KeysSlice())).To(Equal(b))
 				Expect(
-					second.SeriesAt(0),
+					SeriesAt(second, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 			},
 			SpecTimeout(10*time.Second),
@@ -565,7 +565,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(first.KeysSlice())).To(Equal(b))
 			third := MustSucceed(dec.Decode(res[2].Buffer))
 			Expect(channel.Keys(third.KeysSlice())).To(Equal(b))
-			Expect(third.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
+			Expect(SeriesAt(third, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
 		}, SpecTimeout(10*time.Second))
 
 		It("Should send a protobuf frame before a request names keys", func(
@@ -587,7 +587,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			fr := MustSucceed(telempb.FrameFromPB[channel.Key](res.Frame))
 			Expect(fr.KeysSlice()).To(Equal([]channel.Key(keys)))
 			Expect(
-				fr.SeriesAt(0),
+				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
 		})
 

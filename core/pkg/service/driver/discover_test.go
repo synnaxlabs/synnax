@@ -37,7 +37,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// displayLimit is the most bytes of a document that a sample shows.
 const displayLimit = 16 << 10
 
 var _ = Describe("Discover", func() {

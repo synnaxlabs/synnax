@@ -19,8 +19,8 @@ import (
 // DBState is metadata about a single-channel database that can be migrated. This data
 // structure is passed into migration functions on bootup.
 type DBState struct {
-	// FS is the file-system for that channel in the DB. This is not the
-	// top level Cesium directory, but the channel-specific directory itself.
+	// FS is the file system of the channel's own directory, not the top-level Cesium
+	// directory.
 	FS fs.FS
 	// Channel is the channel specification for the DB.
 	Channel channel.Channel

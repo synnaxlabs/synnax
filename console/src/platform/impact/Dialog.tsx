@@ -191,9 +191,13 @@ const UNREACHABLE: Record<Step, string> = {
   apply: "Check the connection to the Core, then press Delete again.",
 };
 
-/** The next step when the Core may have the delete but no answer came back. */
+/**
+ * The next step when the Core may have the delete but no answer came back. A browser
+ * cannot tell a Core that is down from one that got the delete, so this covers both.
+ */
 const UNANSWERED =
-  "The Core can still apply the delete. The Channels list shows the outcome.";
+  "The Core can still apply the delete, or it did not get it. Check the connection " +
+  "to the Core and the Channels list before you press Delete again.";
 
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
