@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { udp } from "@synnaxlabs/client";
+import { udp } from "@synnaxlabs/client";
 
 import { Socket } from "@/feature/udp/socket";
 import type { Bus } from "@/platform/bus";
@@ -26,6 +26,7 @@ const useView = (query: { key: udp.socket.Key }): View => ({
 export const DEVICE: Bus.DeviceModule<View> = {
   channels: Socket.CHANNELS,
   use: useView,
+  resourceID: udp.socket.resourceID,
   useConnectModal: Socket.useConnectModal,
   useNoneSelected: Socket.useNoneSelected,
   Select: Socket.Select,

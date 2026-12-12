@@ -15,6 +15,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -23,6 +24,7 @@ import {
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
+  renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -124,5 +126,46 @@ describe("LabJack device tree item", async () => {
     );
     expect(screen.getByText("Device A")).toBeTruthy();
     expect(screen.getByText("LabJack device")).toBeTruthy();
+  });
+
+  it("should offer to group a device", async () => {
+    const created = await client.labjack.devices.create({
+      rack: rack.key,
+      name: uniqueName("labjack_dev"),
+      serial: (serial += 1),
+      connection: "LJM_ctUSB",
+      model: "t7",
+      ports: { model: "t7" },
+      identifier: "",
+    });
+    const { ContextMenu } = LabJack.TREE_ITEMS.labjack_device;
+    if (ContextMenu == null) throw new Error("no device menu");
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(labjack.device.resourceID(created.key), created.name)],
+      rootID: Device.SCOPE_RESOURCE_ID,
+      parentID: { type: "rack", key: String(rack.key) },
+    });
+    expect(await screen.findByText("Group selection")).toBeTruthy();
+  });
+
+  it("should list a device in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const created = await client.labjack.devices.create({
+      rack: rack.key,
+      name: uniqueName("labjack_dev"),
+      serial: (serial += 1),
+      connection: "LJM_ctUSB",
+      model: "t7",
+      ports: { model: "t7" },
+      identifier: "",
+      group: g.key,
+    });
+    const children = LabJack.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([created.name]);
   });
 });

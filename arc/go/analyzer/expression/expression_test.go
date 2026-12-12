@@ -286,6 +286,36 @@ var _ = Describe("Expressions", func() {
 			`, "type mismatch: cannot use i32 and u32 in > operation"),
 		)
 
+		DescribeTable("Should reject a chained comparison",
+			func(ctx SpecContext, expr string) {
+				ast := MustSucceed(parser.Parse(
+					"func f() {x i32, y i32, b bool} {\na := " + expr + "\n}",
+				))
+				aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(aCtx)
+				diags := aCtx.Diagnostics
+				Expect(*diags).To(HaveLen(1), diags.String())
+				d := (*diags)[0]
+				Expect(d.Code).To(Equal(codes.InvalidOperand.Code))
+				Expect(d.Message).To(ContainSubstring(
+					"comparisons cannot be chained, join each comparison with 'and'",
+				))
+			},
+			Entry("<", "x < y < 1"),
+			Entry("mixed relational operators", "x > y < 1"),
+			Entry("<= and >=", "x <= y >= 1"),
+			Entry("==", "x == y == 1"),
+			Entry("mixed equality operators", "b != true == false"),
+		)
+
+		It("Should accept comparisons joined with and", func(ctx SpecContext) {
+			expectSuccess(
+				ctx,
+				"func f() {x i32, y i32} {\na := x < y and y < 1\n}",
+				nil,
+			)
+		})
+
 		Describe("Series Binary Operations", func() {
 			DescribeTable("valid series-series arithmetic",
 				func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },
@@ -2454,12 +2484,6 @@ var _ = Describe("Expressions", func() {
 			Entry("an f64 cast", "f64(-math.nan) != v", "always true"),
 			Entry("an f64 cast with a unit", "v == f64 psi(math.nan)", "always false"),
 			Entry("not on is_nan", "math.is_nan(v)", ""),
-			Entry(
-				"the operator the compiler runs",
-				"v != math.nan == v",
-				"always false",
-			),
-			Entry("not on an operand the compiler skips", "v == 1.0 == math.nan", ""),
 			Entry("not on math.inf", "v == math.inf", ""),
 			Entry("not on -math.inf", "(v) == -(math.inf)", ""),
 			Entry("not on a channel named nan", "v == nan", ""),

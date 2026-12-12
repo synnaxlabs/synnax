@@ -12,7 +12,6 @@ import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { HARDWARE } from "@/feature/ethercat/device/hardware";
-import { MAKE, SLAVE_MODEL } from "@/feature/ethercat/device/types";
 import { SELECT_SOURCE } from "@/feature/ethercat/slave/Select";
 import { Device } from "@/platform/device";
 
@@ -30,10 +29,7 @@ export const SelectSlave = ({ path, onChange }: SelectSlaveProps): ReactElement 
       source={SELECT_SOURCE}
       onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
       emptyContent="No EtherCAT devices discovered"
-      make={MAKE}
-      model={SLAVE_MODEL}
       icon={HARDWARE.icon}
-      locationFormat={HARDWARE.location}
       onChange={onChange}
     />
   );

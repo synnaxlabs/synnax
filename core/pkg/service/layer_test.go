@@ -1629,6 +1629,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			}))
 		},
 		Entry("Arc", resource.TypeArc),
+		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
 		Entry("Color", resource.TypeColor),
 		Entry("Device", resource.TypeDevice),
@@ -2073,6 +2074,15 @@ var _ = Describe("LayerConfig", func() {
 			ContainSubstring("auth_methods"),
 			ContainSubstring("carrier_pigeon"),
 		)))
+	})
+})
+
+var _ = Describe("Idempotency TTL", func() {
+	It("Should pass the TTL to the sweeper", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		Expect(svclayer.Open(ctx, node, service.LayerConfig{
+			IdempotencyTTL: -time.Hour,
+		})).Error().To(MatchError(ContainSubstring("ttl")))
 	})
 })
 

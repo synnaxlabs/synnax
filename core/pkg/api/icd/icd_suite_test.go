@@ -66,7 +66,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Errors: errors.NewCodec(validate.ErrorProvider()),
 	}))
 	binder := apitestutil.NewBinder(db, svc)
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	check = bind.Read(binder, apiSvc.Check)
 	shapes = apiSvc.Shapes

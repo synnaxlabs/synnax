@@ -44,89 +44,91 @@ var _ = Describe("Table", func() {
 	Describe("OpenTable", func() {
 		It("Should open a table on an empty database", func(ctx SpecContext) {
 			table := MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: db}),
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: db}),
 			)
 			Expect(table.Close()).To(Succeed())
 		})
 
 		It("Should be idempotent when called multiple times", func(ctx SpecContext) {
-			e := entry{ID: 1, Data: "data"}
-			Expect(gorp.NewCreate[int32, entry]().Entry(&e).Exec(ctx, db)).To(Succeed())
+			e := &entry{ID: 1, Data: "data"}
+			Expect(
+				gorp.NewCreate[int32, *entry]().Entry(&e).Exec(ctx, db),
+			).To(Succeed())
 
 			table := MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: db}),
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: db}),
 			)
 			Expect(table.Close()).To(Succeed())
 
 			table = MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: db}),
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: db}),
 			)
 			Expect(table.Close()).To(Succeed())
 
-			var res entry
-			Expect(gorp.NewRetrieve[int32, entry]().
-				Where(gorp.MatchKeys[int32, entry](1)).
+			var res *entry
+			Expect(gorp.NewRetrieve[int32, *entry]().
+				Where(gorp.MatchKeys[int32, *entry](1)).
 				Entry(&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 		})
 
 		It("Should preserve entries after re-encoding", func(ctx SpecContext) {
-			entries := []entry{
+			entries := []*entry{
 				{ID: 1, Data: "one"},
 				{ID: 2, Data: "two"},
 				{ID: 3, Data: "three"},
 			}
-			Expect(gorp.NewCreate[int32, entry]().
+			Expect(gorp.NewCreate[int32, *entry]().
 				Entries(&entries).Exec(ctx, db)).To(Succeed())
 
 			table := MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: db}),
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: db}),
 			)
 			Expect(table.Close()).To(Succeed())
 
-			var res []entry
-			Expect(gorp.NewRetrieve[int32, entry]().
-				Where(gorp.MatchKeys[int32, entry](1, 2, 3)).
+			var res []*entry
+			Expect(gorp.NewRetrieve[int32, *entry]().
+				Where(gorp.MatchKeys[int32, *entry](1, 2, 3)).
 				Entries(&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(entries))
 		})
 
 		It("Should work with uint64 keys", func(ctx SpecContext) {
-			entries := []uint64Entry{
+			entries := []*uint64Entry{
 				{ID: 1, Data: "one"},
 				{ID: 999999999, Data: "big"},
 			}
-			Expect(gorp.NewCreate[uint64, uint64Entry]().
+			Expect(gorp.NewCreate[uint64, *uint64Entry]().
 				Entries(&entries).Exec(ctx, db)).To(Succeed())
 
 			table := MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[uint64, uint64Entry]{DB: db}),
+				gorp.OpenTable(ctx, gorp.TableConfig[uint64, *uint64Entry]{DB: db}),
 			)
 			Expect(table.Close()).To(Succeed())
 
-			var res []uint64Entry
-			Expect(gorp.NewRetrieve[uint64, uint64Entry]().
-				Where(gorp.MatchKeys[uint64, uint64Entry](1, 999999999)).
+			var res []*uint64Entry
+			Expect(gorp.NewRetrieve[uint64, *uint64Entry]().
+				Where(gorp.MatchKeys[uint64, *uint64Entry](1, 999999999)).
 				Entries(&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(HaveLen(2))
 		})
 
 		It("Should work with string keys", func(ctx SpecContext) {
-			entries := []stringEntry{
+			entries := []*stringEntry{
 				{ID: "alpha", Data: "first"},
 				{ID: "beta", Data: "second"},
 			}
-			Expect(gorp.NewCreate[string, stringEntry]().
+			Expect(gorp.NewCreate[string, *stringEntry]().
 				Entries(&entries).Exec(ctx, db)).To(Succeed())
 
 			table := MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, stringEntry]{DB: db}),
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *stringEntry]{DB: db}),
 			)
 			Expect(table.Close()).To(Succeed())
 
-			var res []stringEntry
-			Expect(gorp.NewRetrieve[string, stringEntry]().
-				Where(gorp.MatchKeys[string, stringEntry]("alpha", "beta")).
+			var res []*stringEntry
+			Expect(gorp.NewRetrieve[string, *stringEntry]().
+				Where(gorp.MatchKeys[string, *stringEntry]("alpha", "beta")).
 				Entries(&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(entries))
 		})
@@ -136,25 +138,25 @@ var _ = Describe("Table", func() {
 		It(
 			"Should keep concurrent WherePrefix queries on their own prefixes",
 			func(ctx SpecContext) {
-				entries := make([]entry, 4)
+				entries := make([]*entry, 4)
 				for i := range entries {
-					entries[i] = entry{ID: int32(i), Data: "data"}
+					entries[i] = &entry{ID: int32(i), Data: "data"}
 				}
-				Expect(gorp.NewCreate[int32, entry]().
+				Expect(gorp.NewCreate[int32, *entry]().
 					Entries(&entries).Exec(ctx, db)).To(Succeed())
 				table := MustOpen(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: db}),
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: db}),
 				)
 				var wg sync.WaitGroup
 				for _, e := range entries {
 					wg.Go(func() {
 						defer GinkgoRecover()
 						for range 100 {
-							var res []entry
+							var res []*entry
 							Expect(table.NewRetrieve().
 								WherePrefix([]byte{0, 0, 0, byte(e.ID)}).
 								Entries(&res).Exec(ctx, db)).To(Succeed())
-							Expect(res).To(Equal([]entry{e}))
+							Expect(res).To(Equal([]*entry{e}))
 						}
 					})
 				}
@@ -169,12 +171,12 @@ var _ = Describe("Table", func() {
 			func(ctx SpecContext) {
 				testDB := OpenGorpMsgpackDB()
 				defer func() { Expect(testDB.Close()).To(Succeed()) }()
-				w := gorp.WrapWriter[int32, entry](testDB)
-				Expect(w.Set(ctx, entry{ID: 1, Data: "no_migration"})).To(Succeed())
-				MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+				w := gorp.WrapWriter[int32, *entry](testDB)
+				Expect(w.Set(ctx, &entry{ID: 1, Data: "no_migration"})).To(Succeed())
+				MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 					DB: testDB,
 				}))
-				r := gorp.WrapReader[int32, entry](testDB)
+				r := gorp.WrapReader[int32, *entry](testDB)
 				Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("no_migration"))
 			},
 		)
@@ -190,15 +192,15 @@ var _ = Describe("Table", func() {
 					"noop",
 					func(_ context.Context, _ gorp.Tx, _ alamos.Instrumentation) error { return nil },
 				)
-				cfg := gorp.TableConfig[int32, entry]{
+				cfg := gorp.TableConfig[int32, *entry]{
 					DB:         testDB,
 					Migrations: []gorp.Migration{migration},
 				}
 				MustSucceed(gorp.OpenTable(ctx, cfg))
-				w := gorp.WrapWriter[int32, entry](testDB)
-				Expect(w.Set(ctx, entry{ID: 5, Data: "post_migration"})).To(Succeed())
+				w := gorp.WrapWriter[int32, *entry](testDB)
+				Expect(w.Set(ctx, &entry{ID: 5, Data: "post_migration"})).To(Succeed())
 				MustSucceed(gorp.OpenTable(ctx, cfg))
-				r := gorp.WrapReader[int32, entry](testDB)
+				r := gorp.WrapReader[int32, *entry](testDB)
 				Expect(MustSucceed(r.Get(ctx, 5)).Data).To(Equal("post_migration"))
 			},
 		)
@@ -211,9 +213,9 @@ var _ = Describe("Table", func() {
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
 
 			codec := msgpack.Codec
-			typeName := types.Name[entry]()
+			typeName := types.Name[*entry]()
 			oldPrefix := MustSucceed(codec.Encode(typeName))
-			encodedValue := MustSucceed(codec.Encode(entry{ID: 99, Data: "old"}))
+			encodedValue := MustSucceed(codec.Encode(&entry{ID: 99, Data: "old"}))
 			encodedKey := MustSucceed(codec.Encode(int32(99)))
 			fullKey := make([]byte, len(oldPrefix)+len(encodedKey))
 			copy(fullKey, oldPrefix)
@@ -224,9 +226,9 @@ var _ = Describe("Table", func() {
 			userMigration := migrate.New(
 				"check_entries",
 				func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-					var res entry
-					err := gorp.NewRetrieve[int32, entry]().
-						Where(gorp.MatchKeys[int32, entry](99)).
+					var res *entry
+					err := gorp.NewRetrieve[int32, *entry]().
+						Where(gorp.MatchKeys[int32, *entry](99)).
 						Entry(&res).Exec(ctx, tx)
 					if err == nil && res.Data == "old" {
 						sawEntry = true
@@ -235,7 +237,7 @@ var _ = Describe("Table", func() {
 				},
 			)
 
-			MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB:         testDB,
 				Migrations: []gorp.Migration{normalizeEntryKeys(), userMigration},
 			}))
@@ -246,9 +248,9 @@ var _ = Describe("Table", func() {
 	})
 
 	Describe("Custom Codec", func() {
-		var table *gorp.Table[int32, entry]
+		var table *gorp.Table[int32, *entry]
 		BeforeEach(func(ctx SpecContext) {
-			table = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			table = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB: db,
 			}))
 		})
@@ -257,12 +259,12 @@ var _ = Describe("Table", func() {
 			It(
 				"Should create and retrieve an entry using the custom codec",
 				func(ctx SpecContext) {
-					e := entry{ID: 1, Data: "json-encoded"}
+					e := &entry{ID: 1, Data: "json-encoded"}
 					Expect(table.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
-					var res entry
+					var res *entry
 					Expect(
 						table.NewRetrieve().
-							Where(gorp.MatchKeys[int32, entry](1)).
+							Where(gorp.MatchKeys[int32, *entry](1)).
 							Entry(&res).
 							Exec(ctx, db),
 					).To(Succeed())
@@ -271,16 +273,16 @@ var _ = Describe("Table", func() {
 			)
 
 			It("Should create and retrieve multiple entries", func(ctx SpecContext) {
-				entries := []entry{
+				entries := []*entry{
 					{ID: 10, Data: "ten"},
 					{ID: 20, Data: "twenty"},
 					{ID: 30, Data: "thirty"},
 				}
 				Expect(table.NewCreate().Entries(&entries).Exec(ctx, db)).To(Succeed())
-				var res []entry
+				var res []*entry
 				Expect(
 					table.NewRetrieve().
-						Where(gorp.MatchKeys[int32, entry](10, 20, 30)).
+						Where(gorp.MatchKeys[int32, *entry](10, 20, 30)).
 						Entries(&res).
 						Exec(ctx, db),
 				).To(Succeed())
@@ -290,21 +292,21 @@ var _ = Describe("Table", func() {
 
 		Describe("NewUpdate", func() {
 			It("Should update an entry using the custom codec", func(ctx SpecContext) {
-				e := entry{ID: 50, Data: "before"}
+				e := &entry{ID: 50, Data: "before"}
 				Expect(table.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
 				Expect(
 					table.NewUpdate().
-						Where(gorp.MatchKeys[int32, entry](50)).
-						Change(func(_ gorp.Context, e entry) entry {
+						Where(gorp.MatchKeys[int32, *entry](50)).
+						Change(func(_ gorp.Context, e *entry) *entry {
 							e.Data = "after"
 							return e
 						}).
 						Exec(ctx, db),
 				).To(Succeed())
-				var res entry
+				var res *entry
 				Expect(
 					table.NewRetrieve().
-						Where(gorp.MatchKeys[int32, entry](50)).
+						Where(gorp.MatchKeys[int32, *entry](50)).
 						Entry(&res).
 						Exec(ctx, db),
 				).To(Succeed())
@@ -314,16 +316,16 @@ var _ = Describe("Table", func() {
 
 		Describe("NewDelete", func() {
 			It("Should delete an entry using the custom codec", func(ctx SpecContext) {
-				e := entry{ID: 60, Data: "doomed"}
+				e := &entry{ID: 60, Data: "doomed"}
 				Expect(table.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
 				Expect(
 					table.NewDelete().
-						Where(gorp.MatchKeys[int32, entry](60)).
+						Where(gorp.MatchKeys[int32, *entry](60)).
 						Exec(ctx, db),
 				).To(Succeed())
 				Expect(
 					table.NewRetrieve().
-						Where(gorp.MatchKeys[int32, entry](60)).
+						Where(gorp.MatchKeys[int32, *entry](60)).
 						Exists(ctx, db),
 				).To(BeFalse())
 			})
@@ -333,7 +335,7 @@ var _ = Describe("Table", func() {
 			It(
 				"Should iterate over the table's entries using the custom codec",
 				func(ctx SpecContext) {
-					entries := []entry{
+					entries := []*entry{
 						{ID: 70, Data: "seventy"},
 						{ID: 71, Data: "seventy-one"},
 					}
@@ -341,9 +343,9 @@ var _ = Describe("Table", func() {
 						table.NewCreate().Entries(&entries).Exec(ctx, db),
 					).To(Succeed())
 					seq, closer := MustSucceed2(
-						gorp.WrapReader[int32, entry](db).OpenNexter(ctx),
+						gorp.WrapReader[int32, *entry](db).OpenNexter(ctx),
 					)
-					var result []entry
+					var result []*entry
 					for e := range seq {
 						result = append(result, e)
 					}
@@ -356,11 +358,11 @@ var _ = Describe("Table", func() {
 		Describe("Observe", func() {
 			It("Should observe changes using the custom codec", func(ctx SpecContext) {
 				tx := db.OpenTx()
-				e := entry{ID: 80, Data: "observed"}
+				e := &entry{ID: 80, Data: "observed"}
 				Expect(table.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
-				var changes []gorp.EntryChange[int32, entry]
+				var changes []gorp.EntryChange[int32, *entry]
 				table.Observe().
-					OnChange(func(ctx context.Context, r gorp.TxReader[int32, entry]) {
+					OnChange(func(ctx context.Context, r gorp.TxReader[int32, *entry]) {
 						for ch := range r {
 							changes = append(changes, ch)
 						}
