@@ -111,6 +111,17 @@ describe("meet", () => {
       expect(met.get("c")!.shapes).toHaveLength(2);
     });
 
+    it("should end the taper of the main where its next corner starts to curve", () => {
+      const met = joints.meet([
+        tube("a", 14, LEFT, P),
+        tube("b", 10, P, { x: 108, y: 0 }, { x: 108, y: -60 }),
+        tube("c", 10, P, DOWN),
+      ]);
+      const [taper] = met.get("b")!.shapes;
+      // The corner of b has radius 10, held to half of its 8 long first segment.
+      expect(Math.max(...corners(taper.wall).map((p) => p.x))).toBe(104);
+    });
+
     it("should round the jackets and the tubes of jacketed lines", () => {
       const met = joints.meet([
         jacketed("a", 10, LEFT, P),

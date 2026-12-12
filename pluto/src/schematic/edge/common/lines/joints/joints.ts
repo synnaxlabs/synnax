@@ -91,6 +91,8 @@ interface Arm {
   u: xy.XY;
   /** len is the length of the arm's first segment. */
   len: number;
+  /** room is how far the arm runs straight before its first corner starts to curve. */
+  room: number;
   /** half is half the arm's full width at the point. */
   half: number;
   /** inner is half the width of the arm's tube at the point. */
@@ -110,18 +112,26 @@ const cross = (a: xy.XY, b: xy.XY): number => a.x * b.y - a.y * b.x;
 const jacketed = (a: Arm, b: Arm): boolean =>
   a.tube.inner < a.tube.width || b.tube.inner < b.tube.width;
 
-/** away returns the direction from the end of points into the line, and the length of
- * the segment it starts, or null when every point is the same. */
+/** away returns the direction from the end of points into the line, the length of the
+ * segment it starts, and how much of that segment runs straight before a corner of the
+ * given radius curves, or null when every point is the same. */
 const away = (
   points: xy.XY[],
   end: 0 | 1,
-): { at: xy.XY; u: xy.XY; len: number } | null => {
+  radius: number,
+): { at: xy.XY; u: xy.XY; len: number; room: number } | null => {
   const step = end === 0 ? 1 : -1;
   const from = end === 0 ? 0 : points.length - 1;
   const at = points[from];
-  for (let i = from + step; i >= 0 && i < points.length; i += step) {
+  const inside = (i: number): boolean => i >= 0 && i < points.length;
+  for (let i = from + step; inside(i); i += step) {
     const len = xy.distance(at, points[i]);
-    if (len > 0) return { at, u: xy.scale(xy.sub(points[i], at), 1 / len), len };
+    if (len === 0) continue;
+    let next = 0;
+    for (let j = i + step; inside(j) && next === 0; j += step)
+      next = xy.distance(points[i], points[j]);
+    const room = next === 0 ? len : len - Math.min(radius, len / 2, next / 2);
+    return { at, u: xy.scale(xy.sub(points[i], at), 1 / len), len, room };
   }
   return null;
 };
@@ -159,7 +169,7 @@ const fillet = (
 };
 
 /**
- * taper keeps arm at the half width wide out to from, past the fillets of any branch
+ * taper keeps arm at the half width wide out to hold, past the fillets of any branch
  * at the point, then narrows it to the half width thin over TAPER.
  */
 const taper = (
@@ -167,10 +177,12 @@ const taper = (
   arm: Arm,
   wide: number,
   thin: number,
-  from: number,
+  hold: number,
   jacket: boolean,
 ): Shape => {
-  const to = Math.max(from, Math.min(from + TAPER, arm.len));
+  // Past a corner the arm turns away, so the taper ends where the corner curves.
+  const from = Math.min(hold, arm.room);
+  const to = Math.max(from, Math.min(from + TAPER, arm.room));
   const n = { x: -arm.u.y, y: arm.u.x };
   const poly = (corners: Array<[number, number]>): string =>
     `M${corners
@@ -261,7 +273,13 @@ const bend = (at: xy.XY, a: Arm, b: Arm, jointOf: JointOf): void => {
   endOf(jointOf, wide).bend = { toward: thin.u, radius, share: "whole" };
   endOf(jointOf, thin).bend = { toward: wide.u, radius, share: "none" };
   const end = xy.translate(at, xy.scale(thin.u, radius));
-  step(end, wide, { ...thin, len: thin.len - radius }, 0, jointOf);
+  step(
+    end,
+    wide,
+    { ...thin, len: thin.len - radius, room: thin.room - radius },
+    0,
+    jointOf,
+  );
 };
 
 const headOn = (a: Arm, b: Arm): boolean => xy.dot(a.u, b.u) < -0.99;
@@ -335,9 +353,9 @@ export const meet = (tubes: Tube[]): Map<string, Joint> => {
   const points = new Map<string, { at: xy.XY; arms: Arm[] }>();
   tubes.forEach((tube, order) => {
     for (const end of [0, 1] as const) {
-      const leaves = away(tube.points, end);
+      const leaves = away(tube.points, end, tube.radius);
       if (leaves == null) continue;
-      const { at, u, len } = leaves;
+      const { at, u, len, room } = leaves;
       const k = keyOf(at);
       const point = points.get(k) ?? { at, arms: [] };
       point.arms.push({
@@ -346,6 +364,7 @@ export const meet = (tubes: Tube[]): Map<string, Joint> => {
         end,
         u,
         len,
+        room,
         half: tube.width / 2,
         inner: tube.inner / 2,
       });
@@ -416,8 +435,8 @@ export const centerline = (
   tint: boolean = false,
 ): string => {
   if (ends == null) return Path.rounded(points, radius);
-  const head = away(points, 0);
-  const tail = away(points, 1);
+  const head = away(points, 0, radius);
+  const tail = away(points, 1, radius);
   if (head == null || tail == null) return Path.rounded(points, radius);
   const trim = ({ bend, overlap, stop }: End): number => {
     if (bend != null) return bend.radius;
