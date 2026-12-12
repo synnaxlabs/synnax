@@ -188,7 +188,16 @@ func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func(
 // BenchmarkCommitDataOnly writes and commits benchFrameSamples samples per iteration
 // through a writer of a data channel alone, after an index writer writes and commits
 // their stamps.
-func BenchmarkCommitDataOnly(b *testing.B) {
+func BenchmarkCommitDataOnly(b *testing.B) { benchCommitDataOnly(b, 0) }
+
+// BenchmarkCommitDataOnlyAhead is BenchmarkCommitDataOnly with the data writer one
+// sample ahead of the index at each commit, so each commit stores all but the last
+// sample, and the next commit stores that sample.
+func BenchmarkCommitDataOnlyAhead(b *testing.B) { benchCommitDataOnly(b, 1) }
+
+// benchCommitDataOnly runs BenchmarkCommitDataOnly with the data writer ahead samples
+// ahead of the index at each commit.
+func benchCommitDataOnly(b *testing.B, ahead int) {
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
 	createBenchChannels(b, db, keys)
@@ -208,6 +217,15 @@ func BenchmarkCommitDataOnly(b *testing.B) {
 	values := telem.NewSeries(make([]float32, benchFrameSamples))
 	stamps := make([]telem.TimeStamp, benchFrameSamples)
 	start := telem.SecondTS
+	if ahead > 0 {
+		if _, _, err := data.Write(
+			b.Context(),
+			telem.UnaryFrame(keys[1], telem.NewSeries(make([]float32, ahead))),
+			nil,
+		); err != nil {
+			b.Fatal(err)
+		}
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		for i := range stamps {

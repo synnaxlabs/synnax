@@ -1421,7 +1421,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MustSucceed2(
 							w1.WriteUnless(ctx, telem.NewSeries([]int64{0, 1}), nil),
 						)
-						MustSucceed2(w2.WriteUnless(ctx, telem.NewSeries([]int64{2}), nil))
+						MustSucceed2(
+							w2.WriteUnless(ctx, telem.NewSeries([]int64{2}), nil),
+						)
 						left, skipped := MustSucceed2(w2.CommitHeldUnless(
 							ctx,
 							12*telem.SecondTS+1,
@@ -1467,15 +1469,21 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
 							Start: 10 * telem.SecondTS,
 						}))
-						MustSucceed2(w1.WriteUnless(ctx, telem.NewSeries([]int64{0}), nil))
-						MustSucceed2(w2.WriteUnless(ctx, telem.NewSeries([]int64{1}), nil))
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeries([]int64{0}), nil),
+						)
+						MustSucceed2(
+							w2.WriteUnless(ctx, telem.NewSeries([]int64{1}), nil),
+						)
 						MustSucceed2(w2.CommitHeldUnless(
 							ctx,
 							11*telem.SecondTS+1,
 							nil,
 							nil,
 						))
-						MustSucceed2(w2.WriteUnless(ctx, telem.NewSeries([]int64{2}), nil))
+						MustSucceed2(
+							w2.WriteUnless(ctx, telem.NewSeries([]int64{2}), nil),
+						)
 						asked := false
 						left, skipped := MustSucceed2(w1.CommitHeldUnless(
 							ctx,
@@ -1513,7 +1521,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
 							Start: 10 * telem.SecondTS,
 						}))
-						MustSucceed2(w1.WriteUnless(ctx, telem.NewSeries([]int64{0}), nil))
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeries([]int64{0}), nil),
+						)
 						Expect(w2.EndDomainUnless(ctx, nil)).To(BeFalse())
 						stored, end := committed(ctx)
 						Expect(stored).To(Equal([]int64{0}))
@@ -3442,6 +3452,94 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								"starts at "+(5*telem.SecondTS).String(),
 							)),
 						)))
+					},
+				)
+				// writePartStamped writes 101 to 103 with w1 at 5 s, where the index
+				// stamps the first two of them, and returns w1.
+				writePartStamped := func(ctx SpecContext) *unary.Writer {
+					GinkgoHelper()
+					Expect(unary.Write(
+						ctx,
+						indexDB,
+						5*telem.SecondTS,
+						telem.NewSeriesSecondsTSV(5, 6),
+					)).To(Succeed())
+					w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+						ctx,
+						unary.WriterConfig{Start: 5 * telem.SecondTS},
+					)))
+					MustSucceed2(w1.WriteAtUnless(
+						ctx,
+						telem.NewSeries([]int64{101, 102, 103}),
+						telem.NewAlignment(5, 0),
+						unary.Stamps{},
+						nil,
+					))
+					return w1
+				}
+				Specify(
+					"Restart with stamps past the samples of a domain that the index stamps in "+
+						"part, which ends that domain at the samples that the index stamps and "+
+						"stores the series at its stamps",
+					func(ctx SpecContext) {
+						w1 := writePartStamped(ctx)
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 7 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeries([]telem.TimeStamp{7 * telem.SecondTS}),
+							nil,
+						))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 7 * telem.SecondTS},
+						)))
+						b := telem.NewAlignment(4, 0)
+						got, skipped := MustSucceed2(w2.RestartAtUnless(
+							ctx,
+							0,
+							telem.NewSeries([]int64{7}),
+							b,
+							atStamp(7*telem.SecondTS),
+							nil,
+						))
+						Expect(got).To(Equal(b))
+						Expect(skipped).To(BeFalse())
+						Expect(
+							MustSucceed(iw.Commit(ctx)),
+						).To(Equal(7*telem.SecondTS + 1))
+						Expect(
+							MustSucceed(w2.Commit(ctx)),
+						).To(Equal(7*telem.SecondTS + 1))
+						Expect(stored(ctx)).To(Equal([]int64{101, 102, 7}))
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+						Expect(reports).To(BeEmpty())
+					},
+				)
+				Specify(
+					"Restart with stamps that hold a stamp of the samples of a domain that the "+
+						"index stamps, which changes nothing",
+					func(ctx SpecContext) {
+						w1 := writePartStamped(ctx)
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 6 * telem.SecondTS},
+						)))
+						Expect(w2.RestartAtUnless(
+							ctx,
+							0,
+							telem.NewSeries([]int64{7}),
+							telem.NewAlignment(4, 0),
+							atStamp(6*telem.SecondTS),
+							nil,
+						)).Error().To(MatchError(index.ErrDiscontinuous))
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(stored(ctx)).To(BeEmpty())
+						Expect(reports).To(BeEmpty())
 					},
 				)
 				DescribeTable(

@@ -501,7 +501,8 @@ type Stamps struct {
 	// index wrote.
 	Ref telem.TimeStamp
 	At  int64
-	// Count is the count of stamps of the index series. Zero means no index series.
+	// Count is the count of stamps of the index series. Zero means no index series,
+	// whatever the other fields hold.
 	Count int64
 }
 
@@ -1253,13 +1254,12 @@ func (w *Writer) Undecided() (bool, error) {
 	}
 	undecided := false
 	err := w.claim.Use(func(dw *sharedWriter) error {
-		n := dw.tracker.count(dw.Writer)
 		// The sole writer of a domain that wrote its stamps targets every sample of it.
 		if !dw.shared && !w.dropped && w.stampsIndex(dw) {
-			undecided = dw.session.committed.Load() < n
+			undecided = dw.session.committed.Load() < dw.tracker.count(dw.Writer)
 			return nil
 		}
-		n = w.target(dw, false)
+		n := w.target(dw, false)
 		if at, final := dw.session.stop(n); final {
 			n = at
 		}
@@ -1365,8 +1365,8 @@ func (w *Writer) endUnstamped(
 	if kept.OverlapsWith(stamps.First.Range(stamps.Last + 1)) {
 		return errors.Wrapf(
 			index.ErrDiscontinuous,
-			"the stamps %s to %s of the write hold stamps of samples of the domain that "+
-				"starts at %s, which the index does not stamp",
+			"the stamps %s to %s of the write hold stamps of samples of the domain "+
+				"that starts at %s, which the index does not stamp",
 			stamps.First,
 			stamps.Last,
 			dw.sessionStart,

@@ -282,15 +282,16 @@ func (w *idxWriter) writeAfterGap(
 // index claim's lock, and holds that lock through the data restart, so no holder writes
 // the index between them. Readers see each commit at once, as the data commit finds its
 // end through the committed index. When the index does not stamp the samples of the
-// domain yet, the group ends the domain at the samples that the index stamps, unless
-// the stamps of series hold the start of the domain or a kept stamp. It then returns an
-// error that wraps index.ErrDiscontinuous, and changes no domain of a data channel. A
-// group that does not write its index returns an error that wraps
-// index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
-// channel, when the index does not stamp the samples of the domain or the first stamp
-// of the new domain yet. It starts the new domain at the stamp of position, the
-// position of the first sample of series. It returns the alignment of the first sample
-// written, and true when skip holds a channel.
+// domain yet, a group that writes its index ends the domain at the samples that the
+// index stamps. When the stamps of series hold the start of the domain or a stamp of
+// the samples that the end keeps, it instead returns an error that wraps
+// index.ErrDiscontinuous, and changes no domain of a data channel. A group that does
+// not write its index returns an error that wraps index.ErrDiscontinuous or
+// domain.ErrRangeNotFound, and changes no domain of a data channel, when the index does
+// not stamp the samples of the domain or the first stamp of the new domain yet. It
+// starts the new domain at the stamp of position, the position of the first sample of
+// series. It returns the alignment of the first sample written, and true when skip
+// holds a channel.
 func (w *idxWriter) restartAt(
 	ctx context.Context,
 	uWriter *unaryWriterState,
