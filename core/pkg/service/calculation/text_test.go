@@ -381,7 +381,7 @@ var _ = Describe("Text holder", func() {
 				)
 				Expect(parsed).To(BeFalse())
 				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, data.Name)).ID).
-					To(Equal(uint32(data.Key())))
+					To(Equal(int(data.Key())))
 			},
 		)
 
@@ -406,7 +406,7 @@ var _ = Describe("Text holder", func() {
 			)
 			Expect(parsed).To(BeTrue())
 			Expect(MustSucceed(scopeAt(1, 7).Resolve(ctx, data.Name)).ID).
-				To(Equal(uint32(data.Key())))
+				To(Equal(int(data.Key())))
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groups.NewWriter(tx).

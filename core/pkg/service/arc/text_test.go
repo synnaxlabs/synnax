@@ -319,7 +319,7 @@ var _ = Describe("Text holder", func() {
 				)
 				Expect(parsed).To(BeFalse())
 				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, ch.Name)).ID).
-					To(Equal(uint32(ch.Key())))
+					To(Equal(int(ch.Key())))
 			},
 		)
 
