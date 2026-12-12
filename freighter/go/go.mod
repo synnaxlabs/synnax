@@ -8,11 +8,11 @@ replace (
 )
 
 require (
-	github.com/cockroachdb/cmux v0.0.0-20250514152509-914d3bf9ec58
 	github.com/fasthttp/websocket v1.5.12
 	github.com/onsi/ginkgo/v2 v2.34.0
 	github.com/onsi/gomega v1.44.0
 	github.com/samber/lo v1.53.0
+	github.com/soheilhy/cmux v0.1.5
 	github.com/synnaxlabs/alamos v0.0.0
 	github.com/synnaxlabs/x v0.0.0
 	go.opentelemetry.io/otel v1.47.0
@@ -64,7 +64,6 @@ require (
 	golang.org/x/tools v0.53.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261118221215-c8830f628b3f // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261118221215-c8830f628b3f // indirect
-	google.golang.org/grpc/examples v0.0.0-20250407062114-b368379ef8f6 // indirect
 )
 
 tool (
