@@ -157,7 +157,7 @@ public:
     ):
         BaseReader(channels),
         bit_type(bit_type),
-        blocks(block::plan(this->channels, MODBUS_MAX_READ_BITS, requests.max_gap)),
+        blocks(block::plan(this->channels, requests.max_read_bits, requests.max_gap)),
         buffer(max_count(this->blocks)) {}
 
     x::errors::Error read(

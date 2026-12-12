@@ -193,6 +193,55 @@ TEST(CoilWriter, MergesAdjacentCoils) {
     slave.stop();
 }
 
+/// @brief it should split adjacent coils into requests of at most the device's
+/// maximum.
+TEST(CoilWriter, SplitsAtMaxWriteBits) {
+    testutil::SlaveConfig cfg;
+    cfg.port = 1646;
+    testutil::Slave slave(cfg);
+    ASSERT_NIL(slave.start());
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1646}));
+    device::RequestConfig requests;
+    requests.max_write_bits = 2;
+    CoilWriter writer({coil(1, 0, "a"), coil(2, 1, "b"), coil(3, 2, "c")}, requests);
+
+    x::telem::Frame fr(3);
+    fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(2, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(3, x::telem::Series(static_cast<uint8_t>(1)));
+    ASSERT_NIL(write_frame(writer, dev, fr));
+    EXPECT_EQ(slave.get_coil(2), 1);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_COILS), 2);
+    slave.stop();
+}
+
+/// @brief it should split adjacent registers into requests of at most the device's
+/// maximum.
+TEST(RegisterWriter, SplitsAtMaxWriteRegisters) {
+    testutil::SlaveConfig cfg;
+    cfg.port = 1647;
+    testutil::Slave slave(cfg);
+    ASSERT_NIL(slave.start());
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1647}));
+    device::RequestConfig requests;
+    requests.max_write_registers = 2;
+    RegisterWriter writer(
+        {holding(1, 0, x::telem::UINT16_T, "a"),
+         holding(2, 1, x::telem::UINT16_T, "b"),
+         holding(3, 2, x::telem::UINT16_T, "c")},
+        requests
+    );
+
+    x::telem::Frame fr(3);
+    fr.emplace(1, x::telem::Series(static_cast<uint16_t>(1)));
+    fr.emplace(2, x::telem::Series(static_cast<uint16_t>(2)));
+    fr.emplace(3, x::telem::Series(static_cast<uint16_t>(3)));
+    ASSERT_NIL(write_frame(writer, dev, fr));
+    EXPECT_EQ(slave.get_holding_register(2), 3);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 2);
+    slave.stop();
+}
+
 /// @brief it should write adjacent registers in one request and leave the gap between
 /// channels untouched.
 TEST(RegisterWriter, MergesAdjacentRegisters) {

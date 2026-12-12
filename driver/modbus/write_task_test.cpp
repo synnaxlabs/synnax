@@ -627,6 +627,141 @@ TEST_F(ModbusWriteTest, testOverlappingRegistersRejected) {
     EXPECT_EQ(errors[0]["message"], "overlaps the holding register at address 0");
 }
 
+/// @brief it should reject a holding register value wider than one write of the
+/// device.
+TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
+    this->setup_task_config();
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            task.rack,
+            device::ConnectionConfig{"127.0.0.1", 1502},
+            {.max_write_registers = 1}
+        )
+    );
+    x::json::json task_cfg{
+        {"device", server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "holding_register"},
+               {"address", 0},
+               {"channel", reg_ch.key},
+               {"data_type", "float32"}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    WriteTaskConfig write_cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errors = p.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.0.data_type");
+    EXPECT_EQ(
+        errors[0]["message"],
+        "needs 2 registers, but the device writes at most 1 per request"
+    );
+}
+
+/// @brief it should split coil and register writes at the write limits of the server.
+TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            task.rack,
+            device::ConnectionConfig{"127.0.0.1", 1502},
+            {.max_write_registers = 1, .max_write_bits = 1}
+        )
+    );
+    auto coil2_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("coil"),
+        x::telem::UINT8_T,
+        true
+    ));
+    auto reg2_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("register"),
+        x::telem::UINT16_T,
+        true
+    ));
+    x::json::json task_cfg{
+        {"device", server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "coil"}, {"address", 0}, {"channel", coil_ch.key}},
+              {{"type", "coil"}, {"address", 1}, {"channel", coil2_ch.key}},
+              {{"type", "holding_register"},
+               {"address", 0},
+               {"channel", reg_ch.key},
+               {"data_type", "uint16"}},
+              {{"type", "holding_register"},
+               {"address", 1},
+               {"channel", reg2_ch.key},
+               {"data_type", "uint16"}}}
+         )}
+    };
+    ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
+    WriteTaskSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+
+    x::telem::Frame fr(4);
+    fr.emplace(coil_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(coil2_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(reg_ch.key, x::telem::Series(static_cast<uint16_t>(10)));
+    fr.emplace(reg2_ch.key, x::telem::Series(static_cast<uint16_t>(20)));
+    ASSERT_NIL(sink.write(fr));
+    EXPECT_EQ(slave.get_coil(1), 1);
+    EXPECT_EQ(slave.get_holding_register(1), 20);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_COILS), 2);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 2);
+    ASSERT_NIL(sink.stop());
+}
+
+/// @brief it should accept a holding register value wider than max_write_registers
+/// when the server writes each register with its own request.
+TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
+    this->reg_ch.data_type = x::telem::FLOAT32_T;
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            task.rack,
+            device::ConnectionConfig{"127.0.0.1", 1502},
+            {.max_write_registers = 1,
+             .write_function = synnax::modbus::server::WRITE_FUNCTION_SINGLE}
+        )
+    );
+    x::json::json task_cfg{
+        {"device", server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "holding_register"},
+               {"address", 0},
+               {"channel", reg_ch.key},
+               {"data_type", "float32"}}}
+         )}
+    };
+    ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
+    WriteTaskSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+
+    x::telem::Frame fr(1);
+    fr.emplace(reg_ch.key, x::telem::Series(3.5f));
+    ASSERT_NIL(sink.write(fr));
+    const uint32_t bits = (static_cast<uint32_t>(slave.get_holding_register(1)) << 16) |
+                          slave.get_holding_register(0);
+    EXPECT_EQ(std::bit_cast<float>(bits), 3.5f);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_SINGLE_REGISTER), 2);
+    EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 0);
+    ASSERT_NIL(sink.stop());
+}
+
 /// @brief it should reject a holding register data type the Driver cannot encode.
 TEST_F(ModbusWriteTest, testUnsupportedDataTypeRejected) {
     this->setup_task_config();
