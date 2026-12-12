@@ -87,7 +87,7 @@ func newGroupRemovalReport(
 					ids = append(ids, r.Member)
 				}
 			}
-			found, err := res.Retrieve(ctx, tx, ids...)
+			found, err := res.Retrieve(ctx, tx, everyRecord, ids...)
 			if err != nil {
 				return err
 			}
@@ -379,7 +379,7 @@ func reportTextSites(
 	for i, site := range sites {
 		ids[i] = site.Holder
 	}
-	found, err := res.Retrieve(ctx, tx, ids...)
+	found, err := res.Retrieve(ctx, tx, everyRecord, ids...)
 	if err != nil {
 		return err
 	}
@@ -457,7 +457,7 @@ func renamedNames(
 		}
 		ids[i] = r.ID
 	}
-	found, err := res.Retrieve(ctx, tx, ids...)
+	found, err := res.Retrieve(ctx, tx, everyRecord, ids...)
 	if err != nil {
 		return nil, err
 	}
@@ -588,3 +588,7 @@ func deleteRetiredChannels(
 			DeleteManyByNames(ctx, retiredChannelNames, true)
 	})
 }
+
+// everyRecord admits each resource. A start migration has no subject, so it reads every
+// record.
+func everyRecord(resource.ID) bool { return true }

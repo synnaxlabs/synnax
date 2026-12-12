@@ -149,7 +149,7 @@ func (s *System) UnifyConstraint(c Constraint) error {
 		}
 		var hint string
 		if left.IsNumeric() && right.IsNumeric() {
-			hintType := concreteTypeForHint(left)
+			hintType := ConcreteTypeForHint(left)
 			hint = fmt.Sprintf("hint: use %s(value) to convert", hintType)
 		} else if c.Kind == kindEquality && left.IsBool() && right.IsNumeric() {
 			hint = BoolHint
@@ -165,9 +165,9 @@ func (s *System) UnifyConstraint(c Constraint) error {
 	return nil
 }
 
-// concreteTypeForHint returns a concrete type name for use in error hints. Converts
+// ConcreteTypeForHint returns a concrete type name for use in error hints. Converts
 // constraint kinds (integer, float) to their default concrete types (i64, f64).
-func concreteTypeForHint(t types.Type) string {
+func ConcreteTypeForHint(t types.Type) string {
 	if t.Kind == types.KindVariable && t.Constraint != nil {
 		switch t.Constraint.Kind {
 		case types.KindIntegerConstant:

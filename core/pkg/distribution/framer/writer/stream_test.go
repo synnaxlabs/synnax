@@ -153,7 +153,7 @@ var _ = Describe("Streamed series", func() {
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.Count()).To(Equal(1))
-				s := res.Frame.SeriesAt(0)
+				s := SeriesAt(res.Frame, 0)
 				Expect(s).To(MatchSeriesDataV(3*i+1, 3*i+2, 3*i+3))
 				Expect(s.Alignment).To(Equal(
 					telem.NewAlignment(telem.LeadingDomain+1, uint32(3*i)),

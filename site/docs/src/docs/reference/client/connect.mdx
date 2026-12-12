@@ -255,7 +255,10 @@ the certificate of the Core.
 
 The command connects to the Core and prints "Connection successful!". Then it makes an
 API key named "Python CLI on" and the name of your computer, saves the key, and prints
-"Saved an API key". In your scripts, create the client with no arguments:
+"Saved an API key". The key lasts as long as the Core allows: it never expires unless
+the Core sets
+[`--api-key-max-lifetime`](/reference/enterprise/cli-reference#api-key-max-lifetime). In
+your scripts, create the client with no arguments:
 
 ```python
 import synnax as sy
@@ -281,8 +284,9 @@ fails and saves nothing. See [Connect without a keychain](#connect-without-a-key
 
 To delete the saved login from this computer, run `sy logout`. The command deletes the
 address from `config.json` and the API key from the keychain. The key stays valid on the
-Core until you delete it in the Console. When the session has no keychain, the command
-fails and deletes nothing. When no login is saved, it prints so and exits with code 0.
+Core until it expires or you delete it in the Console. When the session has no keychain,
+the command fails and deletes nothing. When no login is saved, it prints so and exits
+with code 0.
 
 When the shell cannot find `sy`, run the same commands through Python, such as
 `python -m synnax login`. To see the version of the installed client, run
@@ -1045,7 +1049,9 @@ A Node.js script does not exit until you close the client.
 
 <Field.Item name="retry" id="typescript-retry" type="object">
   How the client retries a request that fails to reach the Core: `baseInterval` (1 s),
-  `maxInterval`, `maxRetries` (5), `scale` (1), and `jitter` (0).
+  `maxInterval`, `maxRetries` (5), `scale` (1), and `jitter` (0). The client also
+  retries a request that the Core can have received, such as one that timed out, but
+  only when the Core lists the call as safe to send again.
 </Field.Item>
 
 <Field.Item name="streamKeepAlive" id="typescript-stream-keep-alive" type="object">

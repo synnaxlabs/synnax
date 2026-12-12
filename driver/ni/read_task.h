@@ -49,8 +49,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief whether the task reads counter channels. DAQmx allows one counter
     /// channel per DAQmx task on most devices.
     const bool counter;
-    /// @brief the indexes of the channels in the task.
-    /// Dynamically populated by querying the Core.
+    /// @brief the indexes of the channels in the task, retrieved from the Core.
     std::set<synnax::channel::Key> indexes;
     /// @brief the configurations for each channel in the task.
     std::vector<std::unique_ptr<channel::Input>> channels;
@@ -58,7 +57,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// cannot keep up with the amount of clock skew.
     size_t skew_warn_on_count;
 
-    /// @brief Move constructor to allow transfer of ownership
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
         timing_source(other.timing_source),
@@ -69,8 +67,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         channels(std::move(other.channels)),
         skew_warn_on_count(other.skew_warn_on_count) {}
 
-    /// @brief delete copy constructor and copy assignment to prevent accidental
-    /// copies.
     ReadTaskConfig(const ReadTaskConfig &) = delete;
 
     const ReadTaskConfig &operator=(const ReadTaskConfig &) = delete;

@@ -89,7 +89,7 @@ var _ = Describe("Check: a WebSocket writer open with a decode-only codec", func
 			got = http.WSMessage[apiframer.WriterRequest]{}
 			Expect(server.Decode(write, &got)).To(Succeed())
 			Expect(got.Payload.Command).To(Equal(apiframer.WriterCommandWrite))
-			Expect(got.Payload.Frame.SeriesAt(0)).To(MatchSeriesData(fr.SeriesAt(0)))
+			Expect(SeriesAt(got.Payload.Frame, 0)).To(MatchSeriesData(SeriesAt(fr, 0)))
 			res := MustSucceed(server.Encode(http.WSMessage[apiframer.WriterResponse]{
 				Type: http.WSMessageTypeData,
 				Payload: apiframer.WriterResponse{
