@@ -9,6 +9,7 @@
 
 import random
 import re
+import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -1113,6 +1114,34 @@ class LayoutClient:
         modal.wait_for(state="visible", timeout=5000)
         click_past(modal.get_by_role("button", name="Delete", exact=True))
         modal.wait_for(state="hidden", timeout=5000)
+
+    def confirm_change(
+        self, verb: str, landed: Callable[[], bool], *, timeout: int = 5000
+    ) -> None:
+        """Press the button of the dialog that a change opens, if one opens.
+
+        A change that plans through the Core applies with no dialog when it touches
+        nothing. A dialog shows when the change touches other records, or when its
+        plan or apply is slow. Its button is enabled only once the dialog waits for the
+        user.
+
+        :param verb: The label of the dialog's button.
+        :param landed: Returns True once the change shows in the Core or the UI.
+        :param timeout: Milliseconds to wait for the dialog or the change.
+        :raises PlaywrightTimeoutError: If neither the dialog nor the change ends.
+        """
+        modal = self.page.locator(self.MODAL_SELECTOR)
+        button = modal.get_by_role("button", name=verb, exact=True)
+        deadline = time.monotonic() + timeout / 1000
+        while time.monotonic() < deadline:
+            if button.count() > 0 and button.is_enabled():
+                click_past(button)
+                modal.wait_for(state="hidden", timeout=timeout)
+                return
+            if landed() and modal.count() == 0:
+                return
+            self.page.wait_for_timeout(100)
+        raise PlaywrightTimeoutError(f"{verb} did not end within the timeout")
 
     def delete_with_confirmation(self, item: Locator) -> None:
         """Delete an item via context menu with confirmation modal."""
