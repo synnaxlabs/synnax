@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"path"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
@@ -115,22 +114,6 @@ func (c *Console) sendUpdateManifest(w http.ResponseWriter, r *http.Request) {
 	if _, err = w.Write(body); err != nil {
 		zap.S().Debugw("failed to write the update manifest", "error", err)
 	}
-}
-
-func (c *Console) streamUpdateFile(ctx fiber.Ctx) error {
-	name := ctx.Params("name")
-	if !c.update.files.Contains(name) {
-		return fiber.ErrNotFound
-	}
-	if err := ctx.SendFile(
-		name,
-		fiber.SendFile{FS: c.update.fs, CacheDuration: -1},
-	); err != nil {
-		return err
-	}
-	ctx.Set(fiber.HeaderCacheControl, noStoreCacheControl)
-	ctx.Set("X-Content-Type-Options", "nosniff")
-	return nil
 }
 
 func (c *Console) sendUpdateFile(w http.ResponseWriter, r *http.Request) {

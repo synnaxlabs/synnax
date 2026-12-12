@@ -20,8 +20,6 @@ import (
 	"time"
 
 	ws "github.com/fasthttp/websocket"
-	fiberws "github.com/gofiber/contrib/v3/websocket"
-	"github.com/gofiber/fiber/v3"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -132,36 +130,6 @@ func (s *streamServer[RQ, RS]) BindHandler(
 	handler func(context.Context, freighter.ServerStream[RQ, RS]) error,
 ) {
 	s.handler = handler
-}
-
-// fiberHandler handles the incoming WebSocket connection and upgrades the connection to
-// a WebSocket connection.
-func (s *streamServer[RQ, RS]) fiberHandler(upgradeCtx fiber.Ctx) error {
-	// If the caller is hitting this endpoint with a standard HTTP request, tell them
-	// they can only use WebSockets.
-	if !fiberws.IsWebSocketUpgrade(upgradeCtx) {
-		return fiber.ErrUpgradeRequired
-	}
-	// upgradeCtx is only valid for the lifetime of this function, but its user context
-	// outlives it.
-	iCtx := parseRequestCtx(
-		upgradeCtx.Context(),
-		upgradeCtx,
-		address.Address(s.path),
-		true,
-	)
-	headerContentType, ok := iCtx.GetDefault(fiber.HeaderContentType, "").(string)
-	if !ok {
-		return upgradeCtx.SendStatus(fiber.StatusUnsupportedMediaType)
-	}
-	newCodec, ok := s.resolveStreamCodec(headerContentType)
-	if !ok {
-		return upgradeCtx.SendStatus(fiber.StatusUnsupportedMediaType)
-	}
-	return fiberws.New(
-		func(c *fiberws.Conn) { s.handleSocket(iCtx, newCodec, c.Conn) },
-		fiberws.Config{Subprotocols: []string{subprotocol}},
-	)(upgradeCtx)
 }
 
 // upgrader accepts a WebSocket from any origin. A browser that sends a session cookie
