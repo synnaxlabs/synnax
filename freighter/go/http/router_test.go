@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cockroachdb/cmux"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
@@ -827,8 +827,12 @@ var _ = Describe("ConnContext", func() {
 				defer GinkgoRecover()
 				defer close(served)
 				err := srv.Serve(matched)
-				Expect(errors.Skip(err, http.ErrServerClosed, cmux.ErrListenerClosed)).
-					To(Succeed())
+				Expect(errors.Skip(
+					err,
+					http.ErrServerClosed,
+					cmux.ErrListenerClosed,
+					cmux.ErrServerClosed,
+				)).To(Succeed())
 			}()
 			muxed := make(chan struct{})
 			go func() {
