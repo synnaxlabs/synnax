@@ -1081,10 +1081,11 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 	return rec
 }
 
-// sealFull seals each segment that its last commit took to a bound, so the next write
-// creates another. It syncs before the first seal, as syncWith does with wait, because
-// a take back after a later failed sync takes back no samples of a segment that w
-// sealed.
+// sealFull seals each segment that its last commit took to a bound, and carries the
+// uncommitted samples of its key to a new segment, as carry does. A key with none gets
+// its new segment at its next write. It syncs before the first seal, as syncWith does
+// with wait, because a take back after a later failed sync takes back no samples of a
+// segment that w sealed.
 func (w *logWriter) sealFull(ctx context.Context, wait bool) error {
 	synced := false
 	for _, lk := range w.keys {

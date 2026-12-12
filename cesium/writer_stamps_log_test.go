@@ -720,15 +720,13 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		stop()
 		Expect(db.Close()).To(Succeed())
 		open(ctx, cesium.WithFileSizeCap(16))
-		clock := openClock(ctx)
+		clock, stamp := liveClock(ctx)
+		stamp(10)
 		w := openData(ctx, 10*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
-			idx,
-			telem.NewSeriesSecondsTSV(12),
-		), nil))
-		MustSucceed2(clock.Commit(ctx, nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
+		stamp(11)
+		stamp(12)
 		closed := make(chan error, 1)
 		go func() { closed <- w.Close() }()
 		Eventually(closed).Should(Receive(SatisfyAll(
@@ -745,12 +743,22 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(clock.Close()).To(Succeed())
 	})
 
+	fixedSeries := func(v ...int64) telem.Series { return telem.NewSeriesV(v...) }
+	textSeries := func(v ...int64) telem.Series {
+		s := make([]string, len(v))
+		for i, x := range v {
+			s[i] = fmt.Sprint("sample ", x)
+		}
+		return telem.NewSeriesV(s...)
+	}
+
 	DescribeTable("Should seal the segment at the file size cap while samples past "+
 		"the stamps of the clock wait at each commit, and carry them to the next "+
 		"segment", func(
 		ctx SpecContext,
 		dataType telem.DataType,
 		series func(...int64) telem.Series,
+		ahead int64,
 	) {
 		stop()
 		Expect(db.Close()).To(Succeed())
@@ -772,15 +780,25 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			GinkgoHelper()
 			MustSucceed2(w.Write(ctx, telem.UnaryFrame(key, series(v...)), nil))
 		}
-		write(10, 11)
+		span := func(first, last int64) []int64 {
+			v := make([]int64, 0, last-first+1)
+			for x := first; x <= last; x++ {
+				v = append(v, x)
+			}
+			return v
+		}
+		write(span(10, 10+ahead)...)
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
 		for s := telem.TimeStamp(11); s < 20; s++ {
 			stamp(s)
-			write(int64(s) + 1)
+			write(int64(s) + ahead)
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(s*telem.SecondTS + 1))
 		}
-		stamp(20)
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(20*telem.SecondTS + 1))
+		last := 19 + telem.TimeStamp(ahead)
+		for s := telem.TimeStamp(20); s <= last; s++ {
+			stamp(s)
+		}
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(last*telem.SecondTS + 1))
 		Expect(w.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
 		Expect(reports).ToNot(Receive())
@@ -788,8 +806,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		for _, s := range read(ctx, key) {
 			stored = append(stored, s.Data...)
 		}
-		Expect(stored).
-			To(Equal(series(10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20).Data))
+		Expect(stored).To(Equal(series(span(10, int64(last))...).Data))
 		segments := 0
 		for _, name := range entryNames(fs, fmt.Sprint(key)) {
 			if strings.HasSuffix(name, ".seg") {
@@ -798,16 +815,20 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		}
 		Expect(segments).To(BeNumerically(">", 1))
 	},
-		Entry("fixed density", telem.Int64T, func(v ...int64) telem.Series {
-			return telem.NewSeriesV(v...)
-		}),
-		Entry("variable density", telem.StringT, func(v ...int64) telem.Series {
-			s := make([]string, len(v))
-			for i, x := range v {
-				s[i] = fmt.Sprint("sample ", x)
-			}
-			return telem.NewSeriesV(s...)
-		}),
+		Entry("fixed density", telem.Int64T, fixedSeries, int64(1)),
+		Entry("variable density", telem.StringT, textSeries, int64(1)),
+		Entry(
+			"fixed density, with the samples of two writes held at each commit",
+			telem.Int64T,
+			fixedSeries,
+			int64(2),
+		),
+		Entry(
+			"variable density, with the samples of two writes held at each commit",
+			telem.StringT,
+			textSeries,
+			int64(2),
+		),
 	)
 
 	It("Should keep the writer open when the context ends in the wait for stamps of "+
