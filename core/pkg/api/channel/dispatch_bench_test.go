@@ -12,15 +12,12 @@ package channel_test
 import (
 	"context"
 	"fmt"
-	"runtime"
 	"testing"
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -35,14 +32,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
-
-// benchWriter holds the old API create and dispatch, bound as the Core binds them, and
-// a subject that can use them.
-type benchWriter struct {
-	create   freighter.UnaryHandler[apichannel.CreateRequest, apichannel.CreateResponse]
-	dispatch freighter.UnaryHandler[apichannel.DispatchRequest, apichannel.DispatchResponse]
-	subject  freighter.Context
-}
 
 // openBenchLayer opens a service layer over a fresh node, closed when b ends.
 func openBenchLayer(b *testing.B) (*gorp.DB, *service.Layer) {
@@ -88,32 +77,8 @@ func openBenchService(
 	return svc
 }
 
-func openBenchWriter(b *testing.B, db *gorp.DB, layer *service.Layer) benchWriter {
-	b.Helper()
-	svc := openBenchService(b, db, layer)
-	binder, err := bind.NewService(bind.ServiceConfig{
-		DB:                db,
-		RBAC:              layer.RBAC,
-		Held:              apiauth.HeldTables(),
-		Holders:           layer.TaskHolders,
-		IdempotencySecret: []byte("secret"),
-	})
-	if err != nil {
-		b.Fatalf("failed to open the binder: %v", err)
-	}
-	return benchWriter{
-		create: bind.WriteRetrievable(binder, svc.Create),
-		dispatch: bind.WritePreparedRetrievable(
-			binder,
-			svc.PrepareDispatch,
-			svc.DispatchPrepared,
-		),
-		subject: openBenchSubject(b, db, layer),
-	}
-}
-
-// openBenchSubject creates a user that can take every action on channels, calculations,
-// frames, and groups, and returns a context that carries it.
+// openBenchSubject creates a user that can take every action on channels, and returns a
+// context that carries it.
 func openBenchSubject(
 	b *testing.B,
 	db *gorp.DB,
@@ -121,7 +86,7 @@ func openBenchSubject(
 ) freighter.Context {
 	b.Helper()
 	u, err := rbactestutil.CreateUser(
-		b.Context(), db, layer.RBAC, layer.User, user.User{Name: "bench_writer"},
+		b.Context(), db, layer.RBAC, layer.User, user.User{Name: "bench_dispatcher"},
 	)
 	if err != nil {
 		b.Fatalf("failed to create the user: %v", err)
@@ -134,9 +99,6 @@ func openBenchSubject(
 		u.Key,
 		access.AllActions,
 		resource.ID{Type: resource.TypeChannel},
-		resource.ID{Type: resource.TypeCalculation},
-		resource.ID{Type: resource.TypeFramer},
-		resource.ID{Type: resource.TypeGroup},
 	); err != nil {
 		b.Fatalf("failed to grant: %v", err)
 	}
@@ -151,8 +113,6 @@ func BenchmarkDispatch(b *testing.B) {
 	db, layer := openBenchLayer(b)
 	svc := openBenchService(b, db, layer)
 	ctx := openBenchSubject(b, db, layer)
-	// Only an edit of a calculation reads allowed, and a rename edits none.
-	allowed := func(resource.ID) bool { return true }
 	for _, arcs := range []int{0, 100} {
 		ch := createChannelWithArcs(b, db, layer, arcs)
 		req := apichannel.DispatchRequest{
@@ -167,13 +127,13 @@ func BenchmarkDispatch(b *testing.B) {
 		}
 		b.Run(fmt.Sprintf("arcs=%d/whole", arcs), func(b *testing.B) {
 			runDispatches(b, db, func(tx gorp.Tx) error {
-				_, err := svc.Dispatch(ctx, tx, allowed, req)
+				_, err := svc.Dispatch(ctx, tx, req)
 				return err
 			})
 		})
 		b.Run(fmt.Sprintf("arcs=%d/locked", arcs), func(b *testing.B) {
 			runDispatches(b, db, func(tx gorp.Tx) error {
-				_, err := svc.DispatchPrepared(ctx, tx, allowed, req, pass)
+				_, err := svc.DispatchPrepared(ctx, tx, req, pass)
 				return err
 			})
 		})
@@ -231,66 +191,4 @@ func runDispatches(b *testing.B, db *gorp.DB, dispatch func(tx gorp.Tx) error) {
 			b.Fatalf("failed to dispatch: %v", err)
 		}
 	}
-}
-
-// BenchmarkDispatchCalculated measures an old API edit of the expression or the
-// operations of a calculated channel. Each iteration alternates between two values.
-func BenchmarkDispatchCalculated(b *testing.B) {
-	db, layer := openBenchLayer(b)
-	w := openBenchWriter(b, db, layer)
-	created, err := w.create(w.subject, apichannel.CreateRequest{
-		Channels: []apichannel.Channel{
-			{Name: "bench_input", DataType: telem.Float32T, Virtual: true},
-		},
-	})
-	if err != nil {
-		b.Fatalf("failed to create the input: %v", err)
-	}
-	avg := []channel.Operation{{Type: channel.OperationTypeAvg, Duration: telem.Second}}
-	edits := map[string][2]channel.Action{
-		"expression": {
-			benchSet("expression", "return bench_input * 3"),
-			benchSet("expression", "return bench_input * 2"),
-		},
-		"operations": {
-			benchSet("operations", avg),
-			benchSet("operations", []channel.Operation{}),
-		},
-	}
-	for i, name := range []string{"expression", "operations"} {
-		calc, err := w.create(w.subject, apichannel.CreateRequest{
-			Channels: []apichannel.Channel{{
-				Name:       fmt.Sprintf("bench_calculated_%d", i),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: "return bench_input * 2",
-			}},
-		})
-		if err != nil {
-			b.Fatalf("failed to create the calculated channel: %v", err)
-		}
-		if len(created.Channels) == 0 || len(calc.Channels) == 0 {
-			b.Fatalf("expected the created channels")
-		}
-		key := calc.Channels[0].Key
-		b.Run(name, func(b *testing.B) {
-			runtime.GC()
-			b.ReportAllocs()
-			b.ResetTimer()
-			for j := range b.N {
-				if _, err := w.dispatch(w.subject, apichannel.DispatchRequest{
-					Key:         key,
-					DispatchKey: "bench",
-					Actions:     []channel.Action{edits[name][j%2]},
-				}); err != nil {
-					b.Fatalf("failed to dispatch: %v", err)
-				}
-			}
-		})
-	}
-}
-
-// benchSet returns an action that sets path to value.
-func benchSet(path string, value any) channel.Action {
-	return channel.NewSetAction(channel.SetPayload{Path: []string{path}, Value: value})
 }

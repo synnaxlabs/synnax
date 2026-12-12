@@ -108,9 +108,8 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		_, err := layer.Calculation.NewWriter(tx).Apply(
 			ctx,
 			k,
-			calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: expression,
+			calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+				Expression: expression,
 			}),
 		)
 		return err

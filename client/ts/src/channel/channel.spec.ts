@@ -10,6 +10,7 @@
 import { control, DataType, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { assert, beforeAll, describe, expect, it, test, vi } from "vitest";
 
+import { calculation } from "@/calculation";
 import { channel } from "@/channel";
 import { NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
@@ -619,25 +620,7 @@ describe("Channel", () => {
       });
     });
 
-    it("should cache the channel as the Core holds it before it resolves", async () => {
-      // A client with no change stream gets no echo of the dispatch.
-      const unstreamed = createTestClient({ cache: false });
-      const ch = await unstreamed.channels.create({
-        name: id.create(),
-        dataType: DataType.INT64,
-        virtual: true,
-        expression: "return 1",
-      });
-      await unstreamed.channels.dispatch(
-        ch.key,
-        channel.set({ path: ["expression"], value: "return 1.5" }),
-      );
-      const cached = unstreamed.channels.store.get(ch.key);
-      expect(cached?.expression).toEqual("return 1.5");
-      expect(cached?.dataType).toEqual(DataType.FLOAT64);
-    });
-
-    it("should keep the cached channel when the Core rejects the actions", async () => {
+    it("should refuse a set of the expression and keep the cached channel", async () => {
       const ch = await client.channels.create({
         name: id.create(),
         dataType: DataType.INT64,
@@ -648,10 +631,13 @@ describe("Channel", () => {
       await expect(
         client.channels.dispatch(
           ch.key,
-          channel.set({ path: ["expression"], value: "" }),
+          channel.set({ path: ["expression"], value: "return 2" }),
         ),
-      ).rejects.toThrow("expression: required");
+      ).rejects.toThrow(/expression/);
       expect(client.channels.store.get(ch.key)).toBe(before);
+      expect((await createTestClient().channels.retrieve(ch.key)).expression).toEqual(
+        "return 1",
+      );
     });
   });
   describe("update calculations", () => {
@@ -662,9 +648,11 @@ describe("Channel", () => {
         dataType: DataType.INT64,
         expression: "return 1",
       });
-      await client.channels.dispatch(
-        ch.key,
-        channel.set({ path: ["expression"], value: "return 2" }),
+      const key = ch.payload.calculation;
+      if (key == null) throw new Error("the Core sent no calculation key");
+      await client.calculations.dispatch(
+        key,
+        calculation.setExpression({ expression: "return 2" }),
       );
       const fresh = createTestClient();
       const channelsWithName = await fresh.channels.retrieve([ch.name]);
@@ -1388,7 +1376,7 @@ describe("cached reads", () => {
   });
 });
 
-describe("old API edits of a calculated channel", () => {
+describe("calculation edits of a calculated channel", () => {
   it("should reach a client that holds the channel in its cache", async () => {
     const local = createTestClient();
     // The local client must stream before the edit, or it misses the edit's broadcast.
@@ -1412,9 +1400,14 @@ describe("old API edits of a calculated channel", () => {
       const operations: channel.Operation[] = [
         { type: "avg", resetChannel: 0, duration: TimeSpan.seconds(5) },
       ];
-      await remote.channels.dispatch(
-        ch.key,
-        channel.set({ path: ["operations"], value: operations }),
+      const key = ch.payload.calculation;
+      if (key == null) throw new Error("the Core sent no calculation key");
+      await remote.calculations.dispatch(
+        key,
+        calculation.set({
+          path: ["operations"],
+          value: calculation.fromChannelOperations(operations),
+        }),
       );
       await expect
         .poll(() => expectLive(local.channels.watch(ch.key).getCached()).operations)

@@ -347,9 +347,10 @@ var _ = Describe("Requests on a dependency across one commit", Ordered, func() {
 	setExpression := func(ctx SpecContext, tx gorp.Tx, out channel.Key, expr string) {
 		GinkgoHelper()
 		record := MustSucceed(calcSvc.Outputs(ctx, tx, out))[out]
-		MustSucceed(calcSvc.NewWriter(tx).Apply(ctx, record.Key, calcsvc.NewSetAction(
-			calcsvc.SetPayload{Path: []string{"expression"}, Value: expr},
-		)))
+		set := calcsvc.SetExpressionPayload{Expression: expr}
+		MustSucceed(calcSvc.NewWriter(tx).Apply(
+			ctx, record.Key, calcsvc.NewSetExpressionAction(set),
+		))
 	}
 	request := func(ctx SpecContext, keys ...channel.Key) *calculation.RequestManager {
 		GinkgoHelper()

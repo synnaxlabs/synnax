@@ -25,6 +25,7 @@ import {
   ControlError,
   DisconnectedError,
   ExpiredLicenseError,
+  ExpressionChangedError,
   InProgressError,
   InternalError,
   InvalidLicenseError,
@@ -74,13 +75,21 @@ const isTypedClass = (value: unknown): value is errors.TypedClass =>
   typeof value.TYPE === "string" &&
   "matchExact" in value;
 
-const payloadData = (type: string): string =>
-  type === PathError.TYPE
-    ? JSON.stringify({
-        path: ["a"],
-        error: errors.encode(new ValidationError("message")),
-      })
-    : "message";
+const PAYLOAD_DATA = new Map([
+  [
+    PathError.TYPE,
+    JSON.stringify({
+      path: ["a"],
+      error: errors.encode(new ValidationError("message")),
+    }),
+  ],
+  [
+    ExpressionChangedError.TYPE,
+    JSON.stringify({ key: uuid.create(), expression: "return 1" }),
+  ],
+]);
+
+const payloadData = (type: string): string => PAYLOAD_DATA.get(type) ?? "message";
 
 describe("decode", () => {
   test("decodes every error type the Core sends to its own class", async () => {
@@ -222,6 +231,38 @@ describe("error", () => {
       const decoded = errors.decode(errors.encode(original));
       expect(PathError.matches(decoded)).toBe(true);
       expect((decoded as PathError).path).toEqual(["field"]);
+    });
+
+    test("round trips a changed expression with its key and expression", () => {
+      const key = uuid.create();
+      const decoded = errors.decode(
+        errors.encode(new ExpressionChangedError(key, "return 2")),
+      );
+      expect(decoded).toBeInstanceOf(ExpressionChangedError);
+      expect(decoded).toMatchObject({
+        key,
+        expression: "return 2",
+        message: "the expression changed after the edit started",
+      });
+    });
+
+    test("decodes a changed expression as the Core sends it", () => {
+      const key = uuid.create();
+      const decoded = errors.decode({
+        type: "sy.calculation.expression_changed",
+        data: JSON.stringify({ key, expression: "" }),
+      });
+      expect(decoded).toBeInstanceOf(ExpressionChangedError);
+      expect(decoded).toMatchObject({ key, expression: "" });
+    });
+
+    test("refuses a changed expression with no expression", () => {
+      expect(() =>
+        errors.decode({
+          type: ExpressionChangedError.TYPE,
+          data: JSON.stringify({ key: uuid.create() }),
+        }),
+      ).toThrow(/expression/);
     });
 
     test("returns null for foreign typed errors so the registry falls through", () => {

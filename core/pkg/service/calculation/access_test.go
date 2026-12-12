@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -112,10 +113,7 @@ var _ = Describe("Access", func() {
 		_, err := svc.NewWriter(tx).Apply(
 			ctx,
 			c.Key,
-			calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: fmt.Sprintf("return %s * 3", input.Name),
-			}),
+			calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: fmt.Sprintf("return %s * 3", input.Name)}),
 		)
 		return err
 	}
@@ -152,6 +150,94 @@ var _ = Describe("Access", func() {
 			c := calculate(ctx, virtual(ctx, "admitted_input"))
 			_, ok := svc.Denied(c, except())
 			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("WithAllowed", func() {
+		// setFrom sets the expression of c to expression from base, as a subject with
+		// allowed.
+		setFrom := func(
+			ctx SpecContext,
+			c calculation.Calculation,
+			expression string,
+			base *string,
+			allowed func(resource.ID) bool,
+		) error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).WithAllowed(allowed).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: expression,
+						Base:       base,
+					}),
+				)
+				return err
+			})
+		}
+		stored := func(ctx SpecContext, c calculation.Calculation) string {
+			GinkgoHelper()
+			var got calculation.Calculation
+			Expect(svc.NewRetrieve().
+				Where(calculation.MatchKeys(c.Key)).
+				Entry(&got).
+				Exec(ctx, node.DB)).To(Succeed())
+			return got.Expression
+		}
+
+		DescribeTable("Should deny a set from a base to a subject that cannot "+
+			"retrieve an input, whether or not the base matches", func(
+			ctx SpecContext,
+			name string,
+			base func(calculation.Calculation) string,
+			expression func(calculation.Calculation) string,
+		) {
+			input := virtual(ctx, name)
+			c := calculate(ctx, input)
+			b := base(c)
+			denied := except(channel.ResourceID(input.Key()))
+			Expect(setFrom(ctx, c, expression(c), &b, denied)).
+				To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring(name))),
+				))
+			Expect(stored(ctx, c)).To(Equal(c.Expression))
+		},
+			Entry("a base that matches", "matching_base_input",
+				func(c calculation.Calculation) string { return c.Expression },
+				func(calculation.Calculation) string { return "return 4" },
+			),
+			Entry("a stale base", "stale_base_input",
+				func(calculation.Calculation) string { return "return 1" },
+				func(calculation.Calculation) string { return "return 4" },
+			),
+			Entry("a stale base with the stored expression", "same_text_input",
+				func(calculation.Calculation) string { return "return 1" },
+				func(c calculation.Calculation) string { return c.Expression },
+			),
+		)
+
+		It("Should set the expression with no base for a subject that cannot "+
+			"retrieve an input", func(ctx SpecContext) {
+			input := virtual(ctx, "unbased_input")
+			c := calculate(ctx, input)
+			denied := except(channel.ResourceID(input.Key()))
+			Expect(setFrom(ctx, c, "return 4", nil, denied)).To(Succeed())
+			Expect(stored(ctx, c)).To(Equal("return 4"))
+		})
+
+		It("Should refuse a stale base with the expression to a subject that can "+
+			"retrieve each resource", func(ctx SpecContext) {
+			c := calculate(ctx, virtual(ctx, "readable_input"))
+			Expect(
+				setFrom(ctx, c, "return 4", new("return 1"), except()),
+			).To(MatchError(
+				calculation.ExpressionChangedError{
+					Key:        c.Key,
+					Expression: c.Expression,
+				},
+			))
+			Expect(stored(ctx, c)).To(Equal(c.Expression))
 		})
 	})
 
@@ -237,13 +323,11 @@ var _ = Describe("Access", func() {
 					_, err := svc.NewWriter(tx).Apply(
 						ctx,
 						c.Key,
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return net_secret * 2",
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+							Expression: "return net_secret * 2",
 						}),
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return net_open * 3",
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+							Expression: "return net_open * 3",
 						}),
 					)
 					return err
@@ -251,26 +335,58 @@ var _ = Describe("Access", func() {
 				batches := svc.Actions().Of(commit)
 				Expect(batches).To(HaveLen(1))
 				Expect(batches[0].Actions).To(Equal([]calculation.Action{
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return net_open * 3",
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return net_open * 3",
 					}),
 				}))
 				check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
 				Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
 			})
 
+		It("Should send no base of a set of the expression", func(ctx SpecContext) {
+			open, secret := virtual(ctx, "base_open"), virtual(ctx, "base_secret")
+			c := calculate(ctx, secret)
+			expression := fmt.Sprintf("return %s * 3", open.Name)
+			commit := commitOf(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: expression,
+						Base:       &c.Expression,
+					}),
+				)
+				return err
+			})
+			batches := svc.Actions().Of(commit)
+			Expect(batches).To(HaveLen(1))
+			Expect(batches[0].Actions).To(Equal([]calculation.Action{
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+					Expression: expression,
+				}),
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"reads"},
+					Value: []channel.Key{open.Key()},
+				}),
+			}))
+			check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
+			Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
+		})
+
 		DescribeTable(
 			"Should send a batch that turns the old record into the stored one",
 			func(
 				ctx SpecContext,
 				name string,
-				acts func(input channel.Channel) []calculation.Action,
+				acts func(
+					input channel.Channel,
+					c calculation.Calculation,
+				) []calculation.Action,
 			) {
 				input := virtual(ctx, name)
 				c := calculate(ctx, input)
 				commit := commitOf(ctx, func(tx gorp.Tx) error {
-					_, err := svc.NewWriter(tx).Apply(ctx, c.Key, acts(input)...)
+					_, err := svc.NewWriter(tx).Apply(ctx, c.Key, acts(input, c)...)
 					return err
 				})
 				batches := svc.Actions().Of(commit)
@@ -283,26 +399,35 @@ var _ = Describe("Access", func() {
 				Expect(calculation.Reduce(c, batches[0].Actions...)).To(Equal(stored))
 			},
 			Entry("several sets of the expression", "net_several",
-				func(input channel.Channel) []calculation.Action {
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
 					return []calculation.Action{
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return 1",
-						}),
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: fmt.Sprintf("return %s * 3", input.Name),
-						}),
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: "return 1",
+							},
+						),
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: fmt.Sprintf("return %s * 3", input.Name),
+							},
+						),
 					}
 				},
 			),
 			Entry("the expression with the operations", "net_operations",
-				func(input channel.Channel) []calculation.Action {
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
 					return []calculation.Action{
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: fmt.Sprintf("return %s * 4", input.Name),
-						}),
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: fmt.Sprintf("return %s * 4", input.Name),
+							},
+						),
 						calculation.NewSetAction(calculation.SetPayload{
 							Path: []string{"operations"},
 							Value: []calculation.Operation{{
@@ -315,12 +440,30 @@ var _ = Describe("Access", func() {
 				},
 			),
 			Entry("a new primary", "net_new_primary",
-				func(input channel.Channel) []calculation.Action {
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
 					return []calculation.Action{
 						calculation.NewSetAction(calculation.SetPayload{
 							Path:  []string{"primary"},
 							Value: input.Key(),
 						}),
+					}
+				},
+			),
+			Entry("a set of the expression with a base", "net_base",
+				func(
+					input channel.Channel,
+					c calculation.Calculation,
+				) []calculation.Action {
+					return []calculation.Action{
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: fmt.Sprintf("return %s * 5", input.Name),
+								Base:       &c.Expression,
+							},
+						),
 					}
 				},
 			),
@@ -362,9 +505,8 @@ var _ = Describe("Access", func() {
 			batches := svc.Actions().Of(commit)
 			Expect(batches).To(HaveLen(1))
 			Expect(batches[0].Actions).To(Equal([]calculation.Action{
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return net_after * 3",
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+					Expression: "return net_after * 3",
 				}),
 				calculation.NewSetAction(calculation.SetPayload{
 					Path:  []string{"reads"},
@@ -381,9 +523,8 @@ var _ = Describe("Access", func() {
 				_, err := svc.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: c.Expression,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: c.Expression,
 					}),
 				)
 				return err

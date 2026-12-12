@@ -146,11 +146,18 @@ func BenchmarkDelete(b *testing.B) {
 	}
 }
 
-// setOf returns an action that sets path to value.
-func setOf(path string, value any) calculation.Action {
+// setExpression returns an action that sets the expression.
+func setExpression(expression string) calculation.Action {
+	return calculation.NewSetExpressionAction(
+		calculation.SetExpressionPayload{Expression: expression},
+	)
+}
+
+// setOperations returns an action that sets the operations.
+func setOperations(ops []calculation.Operation) calculation.Action {
 	return calculation.NewSetAction(calculation.SetPayload{
-		Path:  []string{path},
-		Value: value,
+		Path:  []string{"operations"},
+		Value: ops,
 	})
 }
 
@@ -161,16 +168,16 @@ func BenchmarkApply(b *testing.B) {
 	avg := calculation.AvgOperation{Duration: telem.Second}
 	edits := map[string][2]calculation.Action{
 		"expression": {
-			setOf("expression", "return bench_input * 3"),
-			setOf("expression", "return bench_input * 2"),
+			setExpression("return bench_input * 3"),
+			setExpression("return bench_input * 2"),
 		},
 		"operations": {
-			setOf("operations", []calculation.Operation{{Variant: avg}}),
-			setOf("operations", []calculation.Operation{}),
+			setOperations([]calculation.Operation{{Variant: avg}}),
+			setOperations([]calculation.Operation{}),
 		},
 		"unchanged": {
-			setOf("expression", "return bench_input * 2"),
-			setOf("expression", "return bench_input * 2"),
+			setExpression("return bench_input * 2"),
+			setExpression("return bench_input * 2"),
 		},
 	}
 	for _, name := range []string{"expression", "operations", "unchanged"} {

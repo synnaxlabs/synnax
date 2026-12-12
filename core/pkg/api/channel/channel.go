@@ -1122,43 +1122,16 @@ func EnforceData(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 
-// DispatchResponse carries the actions that the Core added to a dispatch, such as a set
-// of the data type that an expression edit infers.
+// DispatchResponse carries the actions that the Core added to a dispatch.
 type DispatchResponse = actions.DispatchResponse[channel.Action]
 
-// editedInputs returns the inputs of the calculation that writes the channel with key,
-// which an edit compiled in tx, so its stored reads are current.
-func (s *Service) editedInputs(
-	ctx context.Context,
-	tx gorp.Tx,
-	key channel.Key,
-) (channel.Keys, error) {
-	calcs, err := s.calculations.Outputs(ctx, tx, key)
-	if err != nil {
-		return nil, err
-	}
-	c := calcs[key]
-	return s.calculations.Inputs(ctx, tx, nil, []calculation.Unsaved{{
-		Output:     channel.Channel{Leaseholder: key.Lease(), LocalKey: key.LocalKey()},
-		Expression: c.Expression,
-		Operations: c.Operations,
-		Compiled:   true,
-		Reads:      c.Reads,
-	}})
-}
-
 // PrepareDispatch prepares the text part of a dispatch, outside the write lock, for
-// DispatchPrepared. It returns nil when req edits only the calculation. It returns an
-// error that wraps access.ErrDenied, and reads no channel, when the subject cannot
-// update the channel of req, whether or not it exists.
+// DispatchPrepared. It returns an error that wraps access.ErrDenied, and reads no
+// channel, when the subject cannot update the channel of req, whether or not it exists.
 func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	req DispatchRequest,
 ) (*tree.TextPass, error) {
-	chanActs, _ := splitActions(req.Actions)
-	if len(chanActs) == 0 {
-		return nil, nil
-	}
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
 			Subject: auth.GetSubject(ctx),
@@ -1168,21 +1141,20 @@ func (s *Service) PrepareDispatch(
 	}); err != nil {
 		return nil, err
 	}
-	return s.tree.PrepareDispatch(ctx, req.Key, chanActs...)
+	return s.tree.PrepareDispatch(ctx, req.Key, req.Actions...)
 }
 
 // Dispatch applies the action sequence to the target channel atomically. When it
 // changes a channel's path, it edits the Arc and calculation text that names the old
 // path, and heals the tombstone at each new path with the defaults. Subscribers to the
-// channel action channel receive the sequence after the transaction commits. An error
-// names a channel that allowed refuses only when the request names that channel.
+// channel action channel receive the sequence after the transaction commits. Only the
+// calculation API edits the expression and the operations of a calculation.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	allowed bind.Retrievable,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	return s.DispatchPrepared(ctx, tx, allowed, req, nil)
+	return s.DispatchPrepared(ctx, tx, req, nil)
 }
 
 // DispatchPrepared applies the action sequence as Dispatch does, with the text part
@@ -1190,36 +1162,18 @@ func (s *Service) Dispatch(
 func (s *Service) DispatchPrepared(
 	ctx context.Context,
 	tx gorp.Tx,
-	allowed bind.Retrievable,
 	req DispatchRequest,
 	pass *tree.TextPass,
 ) (DispatchResponse, error) {
-	computed, err := s.applyChannel(
+	computed, err := s.tree.Dispatch(
 		ctx,
 		tx,
-		allowed,
-		pass,
 		req.DispatchKey,
 		req.Key,
-		req.Actions,
+		pass,
+		req.Actions...,
 	)
 	if err != nil {
-		return DispatchResponse{}, err
-	}
-	if !slices.ContainsFunc(req.Actions, editsCalculation) {
-		return DispatchResponse{Actions: computed}, nil
-	}
-	inputs, err := s.editedInputs(ctx, tx, req.Key)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	if err = EnforceData(
-		ctx,
-		tx,
-		s.access,
-		auth.GetSubject(ctx),
-		inputs,
-	); err != nil {
 		return DispatchResponse{}, err
 	}
 	return DispatchResponse{Actions: computed}, nil

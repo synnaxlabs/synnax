@@ -136,12 +136,13 @@ the name, the expression, or the operation, then click **Save**.
 
   <Fragment slot="python">
 
-Call `set_expression` with the key of the channel. The Core sets the data type from the
-new expression.
+Retrieve the calculation that writes the channel, then call `set_expression` with its
+key. The Core sets the data type from the new expression.
 
 ```python
-client.channels.set_expression(
-    pressure_drop.key,
+calc = client.calculations.retrieve(output=pressure_drop.key, one=True)
+client.calculations.set_expression(
+    calc.key,
     "return (inlet_pressure - outlet_pressure) * 0.0689",
 )
 ```
@@ -150,18 +151,16 @@ client.channels.set_expression(
 
   <Fragment slot="typescript">
 
-Call `client.channels.dispatch` with a `channel.set` action. The Core sets the data type
-from the new expression.
+Call `client.calculations.setExpression` with the key of the calculation that writes the
+channel. The channel holds that key. The Core sets the data type from the new
+expression.
 
 ```typescript
-import { channel } from "@synnaxlabs/client";
-
-await client.channels.dispatch(
-  pressureDrop.key,
-  channel.set({
-    path: ["expression"],
-    value: "return (inlet_pressure - outlet_pressure) * 0.0689",
-  }),
+const key = pressureDrop.payload.calculation;
+if (key == null) throw new Error("You cannot retrieve the calculation.");
+await client.calculations.setExpression(
+  key,
+  "return (inlet_pressure - outlet_pressure) * 0.0689",
 );
 ```
 

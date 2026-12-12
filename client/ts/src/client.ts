@@ -32,6 +32,7 @@ import { access } from "@/access";
 import { arc } from "@/arc";
 import { auth } from "@/auth";
 import { batch } from "@/batch";
+import { calculation } from "@/calculation";
 import { can } from "@/can";
 import { certificate } from "@/certificate";
 import { channel } from "@/channel";
@@ -382,6 +383,7 @@ export default class Synnax extends framer.Client {
   readonly params: ClientParams;
   readonly ranges: ranger.Client;
   readonly channels: channel.Client;
+  readonly calculations: calculation.Client;
   readonly auth: auth.Client;
   readonly users: user.Client;
   readonly access: access.Client;
@@ -669,6 +671,7 @@ export default class Synnax extends framer.Client {
       batch: this.batch,
       groups: this.groups,
     });
+    this.calculations = new calculation.Client({ unary, channels: this.channels });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
       unary,

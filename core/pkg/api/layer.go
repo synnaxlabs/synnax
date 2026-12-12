@@ -1025,7 +1025,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.RetrieveHandler(l.binder, t.ImpactPlan, l.Impact.PlanHandler(l.binder))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
-	t.ChannelDispatch.BindHandler(bind.WritePreparedRetrievable(
+	t.ChannelDispatch.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.Channel.PrepareDispatch,
 		l.Channel.DispatchPrepared,
@@ -1057,7 +1057,7 @@ func (l *Layer) BindTo(t Transport) {
 	// BATCH
 	// A group dispatch in a batch runs the text pass with no prepared pass, so every
 	// batch first brings the text index up to date, outside the transaction.
-	t.Batch.BindHandler(bind.WritePreparedRetrievable(
+	t.Batch.BindHandler(bind.WritePrepared(
 		l.binder,
 		func(ctx context.Context, _ batch.ExecRequest) (struct{}, error) {
 			return struct{}{}, l.config.Service.Tree.Refresh(ctx)
@@ -1065,11 +1065,10 @@ func (l *Layer) BindTo(t Transport) {
 		func(
 			ctx context.Context,
 			tx gorp.Tx,
-			allowed bind.Retrievable,
 			req batch.ExecRequest,
 			_ struct{},
 		) (batch.ExecResponse, error) {
-			return l.Batch.Exec(ctx, tx, allowed, req)
+			return l.Batch.Exec(ctx, tx, req)
 		},
 	))
 
@@ -1788,7 +1787,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:         cfg.Service.Channel,
 		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
-		DispatchChannel: bind.WritePreparedRetrievable(
+		DispatchChannel: bind.WritePrepared(
 			l.binder,
 			l.Channel.PrepareDispatch,
 			l.Channel.DispatchPrepared,

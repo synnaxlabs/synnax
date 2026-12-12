@@ -79,6 +79,33 @@ export class PlanChangedError
   }
 }
 
+/**
+ * Raised by a set of the expression of a calculation whose base and new expression
+ * both differ from the stored expression.
+ */
+export class ExpressionChangedError extends SynnaxError.sub(
+  "calculation.expression_changed",
+) {
+  static readonly encodedSchema = z.object({ key: z.uuid(), expression: z.string() });
+  /** key is the key of the calculation. */
+  readonly key: string;
+  /** expression is the stored expression of the calculation. */
+  readonly expression: string;
+
+  constructor(key: string, expression: string) {
+    super("the expression changed after the edit started");
+    this.key = key;
+    this.expression = expression;
+  }
+
+  static decode(payload: errors.Payload): ExpressionChangedError {
+    const { key, expression } = ExpressionChangedError.encodedSchema.parse(
+      JSON.parse(payload.data),
+    );
+    return new ExpressionChangedError(key, expression);
+  }
+}
+
 /** Raised by a keyed create while an earlier create with the same key still runs. */
 export class InProgressError extends SynnaxError.sub("idempotency.in_progress") {}
 
@@ -365,6 +392,8 @@ const decode = (payload: errors.Payload): Error | null => {
   }
 
   if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
+  if (payload.type === ExpressionChangedError.TYPE)
+    return ExpressionChangedError.decode(payload);
   if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
@@ -400,6 +429,13 @@ const encode: errors.Encoder = (error) => {
   }
   if (error instanceof PlanChangedError)
     return { type: PlanChangedError.TYPE, data: error.plan };
+  if (error instanceof ExpressionChangedError) {
+    const { key, expression } = error;
+    return {
+      type: ExpressionChangedError.TYPE,
+      data: JSON.stringify({ key, expression }),
+    };
+  }
   return { type: error.type, data: error.message };
 };
 

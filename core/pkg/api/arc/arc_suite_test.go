@@ -142,7 +142,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     channelSvc,
 		Calculation: svc.Calculation,
 		RBAC:        rbacSvc,
-		DispatchChannel: bind.WritePreparedRetrievable(
+		DispatchChannel: bind.WritePrepared(
 			binder,
 			apiChannelSvc.PrepareDispatch,
 			apiChannelSvc.DispatchPrepared,
