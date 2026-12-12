@@ -19,6 +19,7 @@ import {
   type BreaksRequest,
   breaksRequestZ,
   type CoordinatesProps,
+  pickedBreakZ,
   XAxis,
   type XAxisLayout,
 } from "@/lineplot/aether/XAxis";
@@ -54,11 +55,6 @@ export const linePlotStateZ = z.object({
    */
   breaks: breakCountsZ.default({ open: 0, closed: 0 }),
   /**
-   * The lower bound of the gap of x1 whose break was under the pointer in the last
-   * frame, or null. The plot sets it.
-   */
-  hoveredBreak: z.number().nullable().default(null),
-  /**
    * The tracks of the axes and range strips beside the plot in the last frame that drew
    * the axes, which the plot sets. They lie inside the container.
    */
@@ -70,6 +66,10 @@ export const linePlotStateZ = z.object({
 });
 
 const axesBoundsZ = z.record(z.string(), numericBoundsZ);
+
+/** What a press on the plot can act on: a break of x1, or a range on a strip. */
+export const pickedZ = z.discriminatedUnion("variant", [pickedBreakZ, range.pickedZ]);
+export type Picked = z.infer<typeof pickedZ>;
 
 export const linePlotMethodsZ = {
   /**
@@ -93,6 +93,11 @@ export const linePlotMethodsZ = {
   }),
   /** Returns the decimal positions across the home view of the seams of x1. */
   getSeams: z.function({ input: z.tuple([]), output: z.array(z.number()) }),
+  /**
+   * Returns what the last frame drew on top at a point in canvas pixels, when a press
+   * there can act on it, or null.
+   */
+  pick: z.function({ input: z.tuple([xy.xyZ]), output: pickedZ.nullable() }),
 };
 
 interface InternalState {
@@ -103,6 +108,8 @@ interface InternalState {
   stopListeningPointer?: destructor.Destructor;
   // The pointer was over the plot or one of its parts when it last moved.
   pointed?: boolean;
+  // The entries of the last frame, which a pick asks.
+  entries?: render.Entry<Picked>[];
 }
 
 type Children = XAxis | tooltip.Tooltip | measure.Measure;
@@ -250,20 +257,23 @@ export class LinePlot
       this.setState((p) => ({ ...p, loading, fetching }));
   }
 
-  // syncBreaks sets the counts of the breaks of x1, and the break under the pointer.
+  // syncBreaks sets the counts of the breaks of x1.
   private syncBreaks(x1: Axis | undefined): void {
     const gaps = x1?.layout.gaps ?? [];
     const open = gaps.filter((g) => g.open).length;
     const breaks = { open, closed: gaps.length - open };
-    const hoveredBreak = x1?.element.hoveredBreak ?? null;
     const prev = this.state.breaks;
-    const counted = prev.open === breaks.open && prev.closed === breaks.closed;
-    if (counted && hoveredBreak === this.state.hoveredBreak) return;
-    this.setState((p) => ({ ...p, breaks: counted ? p.breaks : breaks, hoveredBreak }));
+    if (prev.open === breaks.open && prev.closed === breaks.closed) return;
+    this.setState((p) => ({ ...p, breaks }));
   }
 
   getSeams(): number[] {
     return this.axes.find(isX1)?.coordinates(this.state).seams ?? [];
+  }
+
+  pick(point: xy.XY): Picked | null {
+    const { entries = [] } = this.internal;
+    return render.findHit(PASSES, entries, point)?.pick() ?? null;
   }
 
   getBreakChange(req: BreaksRequest): BreaksChange | null {
@@ -402,10 +412,11 @@ export class LinePlot
     const at = pointer.at(this.path);
     const x1Axis = axes.find(({ element }) => isX1(element));
     const x1 = x1Axis?.layout;
-    const entries = axes.flatMap(({ element, layout }) => [
+    const entries: render.Entry<Picked>[] = axes.flatMap(({ element, layout }) => [
       render.entry(element, layout),
       ...layout.children,
     ]);
+    this.internal.entries = entries;
     const tools = { region: plot, canvases, pointer: at };
     const addTool = <C extends render.LayoutContext, L>(
       el: render.Element<C, L>,

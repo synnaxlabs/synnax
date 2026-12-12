@@ -31,6 +31,7 @@ import {
   type CSSProperties,
   type DetailedHTMLProps,
   type HTMLAttributes,
+  type PointerEvent,
   type PropsWithChildren,
   type ReactElement,
   type Ref,
@@ -85,10 +86,11 @@ export interface ContextValue {
   /** True while x1 shows a break, open or closed. */
   breaksShown: boolean;
   /**
-   * The lower bound of the gap of x1 whose break the pointer was over in the last
-   * frame, or null. A click acts on this break when nothing drew over it.
+   * Calls act with what the plot drew on top under the last press, once the plot
+   * answers, so a click acts on the hit of its own press. The click takes the answer:
+   * a second call before the next press gets null.
    */
-  hoveredBreak: number | null;
+  whenPicked: (act: (picked: lineplot.Picked | null) => void) => void;
   /**
    * Opens or closes the break of the gap of x1 that starts at lower, with the same
    * times kept in view.
@@ -234,9 +236,8 @@ export interface FrameProps
   /**
    * Whether the plot sends the pointer over its viewport to the tools that read it,
    * such as the tooltip and Measure. Set it to false when no such tool is mounted, so a
-   * move over the viewport posts nothing to the worker and draws nothing. The plot
-   * still sends it while x1 shows a closed break, so a click can find the break, and
-   * the range strip sends its own pointer either way. Defaults to true.
+   * move over the viewport posts nothing to the worker and draws nothing. The range
+   * strip sends its own pointer either way. Defaults to true.
    */
   tracksPointer?: boolean;
 }
@@ -260,6 +261,7 @@ export const Frame = ({
   initialOpenBreaks = [],
   onOpenBreaksChange,
   tracksPointer = true,
+  onPointerDown,
   ...rest
 }: FrameProps): ReactElement => {
   const [lines, setLines] = useState<LineState>([]);
@@ -283,7 +285,7 @@ export const Frame = ({
       if (next.open !== open || next.closed !== closed) onBreakCountsChange?.(next);
     },
   });
-  const { tracks, loading, fetching, breaks, openBreaks, hoveredBreak } = state;
+  const { tracks, loading, fetching, breaks, openBreaks } = state;
   const [entries, setEntries] = useState<Record<string, GridEntry>>({});
   const [region, setRegion] = useState<box.Box>(box.ZERO);
 
@@ -305,7 +307,8 @@ export const Frame = ({
   const regionRef = Canvas.useRegion(handleResize, { debounce });
   // Hidden breaks count only for onBreakCountsChange: no click or drag meets them.
   const shownBreaks = breaksHidden ? NO_BREAKS : breaks;
-  const pointerRef = Canvas.usePointer(path, tracksPointer || shownBreaks.closed > 0);
+  const pointerRef = Canvas.usePointer(path, tracksPointer);
+  const toCanvas = Canvas.useToCanvas();
 
   // The newest view the frame set, for code that resumes after an await.
   const appliedRef = useRef<box.Box>(box.DECIMAL);
@@ -347,7 +350,8 @@ export const Frame = ({
   const handleAsyncError = Status.useAsyncErrorHandler();
   const shownBreaksRef = useSyncedRef(shownBreaks);
   const openBreaksRef = useSyncedRef(openBreaks);
-  const hoveredBreakRef = useSyncedRef(hoveredBreak);
+  // What the plot drew on top under the last press, which the click after it takes.
+  const pickedRef = useRef<Promise<lineplot.Picked | null> | null>(null);
   // The selection the plot last reported, so a break change can map it.
   const selectionRef = useRef<box.Box>(box.ZERO);
   // Break changes run one at a time, so each starts from the open breaks of the last.
@@ -462,12 +466,40 @@ export const Frame = ({
     onViewportChange?.(args);
   };
 
-  // A click on a break opens it and goes no further.
-  const setViewport: Viewport.UseHandler = (args) => {
-    const lower = hoveredBreakRef.current;
-    if (args.mode !== "click" || lower == null) return dispatchViewport(args);
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    onPointerDown?.(e);
+    // Only the primary pointer makes a click, with any button: the viewport takes a
+    // middle click too.
+    if (!e.isPrimary) return;
+    const picked = methods.pick(toCanvas(xy.construct(e)));
+    // A press that no click takes, such as the start of a drag, leaves its answer
+    // unread. A click reports a failure of its own.
+    picked.catch(() => {});
+    pickedRef.current = picked;
+  };
+
+  // takePicked resolves to what the plot drew on top under the last press, once.
+  const takePicked = (): Promise<lineplot.Picked | null> => {
+    const picked = pickedRef.current ?? Promise.resolve(null);
+    pickedRef.current = null;
+    return picked;
+  };
+
+  const whenPicked: ContextValue["whenPicked"] = (act) => {
     handleError(async () => {
-      const opened = await applyBreaks({ variant: "open", lower }, true);
+      act(await takePicked());
+    }, "Failed to find what the click landed on");
+  };
+
+  // A click on a closed break opens it and goes no further.
+  const setViewport: Viewport.UseHandler = (args) => {
+    if (args.mode !== "click" || shownBreaksRef.current.closed === 0)
+      return dispatchViewport(args);
+    handleError(async () => {
+      const picked = await takePicked();
+      const opened =
+        picked?.variant === "break" &&
+        (await applyBreaks({ variant: "open", lower: picked.lower }, true));
       if (!opened) dispatchViewport(args);
     }, "Failed to open a break");
   };
@@ -544,7 +576,7 @@ export const Frame = ({
     toggleZoom,
     zoomedKey,
     breaksShown: shownBreaks.open + shownBreaks.closed > 0,
-    hoveredBreak,
+    whenPicked,
     toggleBreak,
     openBreak,
     closeBreaks,
@@ -560,6 +592,7 @@ export const Frame = ({
       className={CSS.B("line-plot")}
       style={frameStyle}
       ref={regionRef}
+      onPointerDown={handlePointerDown}
       {...rest}
     >
       <Context value={contextValue}>

@@ -736,6 +736,13 @@ the Log sends press, drag, release, and wheel to the worker as Aether method cal
 on this channel. The channel keeps one point per frame, so it would drop events, and
 method calls keep their order with state updates.
 
+As built in SY-7571 (PR #11056, 2026-12-12, decided in the build, not by the author): a
+click on a line plot acts on the hit of its own press. On each press of the primary
+pointer, the plot frame calls the Aether method `pick` with the press point, and the
+worker hit-tests the entries of the frame it drew last at that point (`render.findHit`).
+A press counter on this channel was the other option. It fails as the hover does: the
+release and the leave overwrite the press before the worker draws.
+
 Today each pan move runs a full state parse, a delta, a `postMessage`, and a React
 render on main (`store.ts:498-520`), so the work grows with the input rate. Merged, it
 grows with the frame rate, which helps most on a slow machine. The trade: a move can
