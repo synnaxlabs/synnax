@@ -27,20 +27,35 @@ import (
 )
 
 // logWriter writes one clock and the channels it times to the segments of the pointer
-// log layout. Write appends with no sync, Commit makes the written samples visible, and
-// Sync makes the commits durable with one log entry.
+// log layout, or only channels of a clock whose stamps another writer stored. Write
+// appends with no sync, Commit makes the written samples visible, and Sync makes the
+// commits durable with one log entry.
 type logWriter struct {
 	e  *engine
 	st *state.Writer
 	// history reports the time range of a commit before the newest data of a key, and
 	// of the samples that a take back takes out of view.
 	history func(context.Context, HistoryChange)
-	// clock is the key of the clock, and keys holds the clock first.
+	// clock is the key of the clock, and keys holds the clock first when the writer
+	// writes it.
 	clock ChannelKey
 	keys  []*logKey
 	byKey map[ChannelKey]*logKey
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
+	// stamps places the samples of a writer that does not write its clock, and is nil
+	// for a writer that does. failed is the error of the first Commit that reached a
+	// sample with no stored stamp, which every later Commit and Close return.
+	stamps *placer
+	failed error
+	// syncClock is the SyncClock of the writer's config.
+	syncClock func(context.Context) error
+	// whole and cuts hold the series of the frame in writeData and the byte offset that
+	// each has written, or -1 for a series that it skips.
+	whole []telem.Series
+	cuts  []int
+	// read holds the stamps that stampBatch read, one for each range of samples.
+	read []keyRange
 	// waited is true once the writer waited for the orphan pass, which it does before
 	// its first segment file write.
 	waited bool
@@ -122,6 +137,9 @@ type keyRange struct {
 	// slot is the end of the range in the segment of the key, once closed.
 	slot   log.Slot
 	closed bool
+	// from is the first stamp of the stored pointer that holds the stamp of the first
+	// sample of a range of a writer that does not write its clock.
+	from telem.TimeStamp
 }
 
 // openLogWriter opens a writer of cfg on the pointer log layout. The writer writes its
@@ -136,6 +154,7 @@ func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, 
 		unstored:   cfg.Unstored,
 		lastCommit: cfg.Start,
 		fresh:      true,
+		syncClock:  cfg.SyncClock,
 	}
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
@@ -189,10 +208,12 @@ func (db *DB) readLogChannels(
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
 	}
 	if _, ok := w.byKey[w.clock]; !ok {
-		return state.WriterConfig{}, errors.Wrap(
-			errors.ErrUnsupported,
-			"a writer of the pointer log writes its clock",
-		)
+		w.stamps = &placer{
+			e:      db.engine,
+			clock:  w.clock,
+			start:  cfg.Start,
+			stored: !cfg.Unstored,
+		}
 	}
 	slices.SortStableFunc(w.keys, func(a, b *logKey) int {
 		return boolOrder(b.ch.Key == w.clock) - boolOrder(a.ch.Key == w.clock)
@@ -352,6 +373,9 @@ func (w *logWriter) write(
 	if err != nil || n == 0 {
 		return fr, false, err
 	}
+	if w.stamps != nil {
+		return w.writeData(ctx, fr, uint32(n), skip)
+	}
 	if skip != nil && skip(w.clock) {
 		for _, k := range fr.RawKeys() {
 			if _, ok := w.byKey[k]; ok {
@@ -379,7 +403,7 @@ func (w *logWriter) write(
 			w.excluded = append(w.excluded, k)
 			continue
 		}
-		w.track(lk, alignment, uint32(n), first, last)
+		w.track(lk, alignment, uint32(n), first, last, 0)
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
 			if err = w.append(ctx, lk, s.Data); err != nil {
@@ -516,11 +540,13 @@ func (w *logWriter) missingError() error {
 		if lk.frame == w.frames {
 			continue
 		}
-		data := make([]ChannelKey, 0, len(w.keys)-1)
-		for _, d := range w.keys[1:] {
-			data = append(data, d.ch.Key)
+		data := make([]ChannelKey, 0, len(w.keys))
+		for _, d := range w.keys {
+			if d.ch.Key != w.clock {
+				data = append(data, d.ch.Key)
+			}
 		}
-		return missingChannelError(w.keys[0].ch.Key, lk.ch.Key, data)
+		return missingChannelError(w.clock, lk.ch.Key, data)
 	}
 	return nil
 }
@@ -600,12 +626,14 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 }
 
 // track adds n samples at alignment a, stamped from first to last, to the ranges of lk.
-// It runs before their bytes reach the segment of lk.
+// A range of a writer that does not write its clock has no stamps until its commit, and
+// from is the first stamp of the stored pointer that holds the stamp at a. It runs
+// before their bytes reach the segment of lk.
 func (w *logWriter) track(
 	lk *logKey,
 	a telem.Alignment,
 	n uint32,
-	first, last telem.TimeStamp,
+	first, last, from telem.TimeStamp,
 ) {
 	if i := len(lk.ranges) - 1; i >= 0 && !lk.ranges[i].closed &&
 		lk.ranges[i].alignment.AddSamples(lk.ranges[i].samples) == a {
@@ -620,6 +648,7 @@ func (w *logWriter) track(
 		samples:   n,
 		first:     first,
 		last:      last,
+		from:      from,
 	})
 }
 
@@ -658,8 +687,19 @@ func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
-	clock := w.keys[0]
-	if skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
+	if w.stamps != nil && w.stamps.err != nil {
+		if w.failed == nil {
+			w.failed = w.stamps.err
+			w.putBack()
+		}
+		return 0, false, w.failed
+	}
+	// clock is nil for a writer that does not write its clock.
+	var clock *logKey
+	if w.stamps == nil {
+		clock = w.keys[0]
+	}
+	if clock != nil && skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
 		return w.lastCommit, true, nil
 	}
 	held := false
@@ -678,11 +718,13 @@ func (w *logWriter) commit(
 	if len(w.batch) == 0 {
 		return w.lastCommit, held, nil
 	}
-	if !w.unstored {
-		if err := w.commitRanges(ctx); err != nil {
-			w.putBack()
-			return 0, false, err
-		}
+	err := w.stampBatch()
+	if err == nil && !w.unstored {
+		err = w.commitRanges(ctx)
+	}
+	if err != nil {
+		w.putBack()
+		return 0, false, err
 	}
 	for _, lk := range w.batch {
 		if lk.w != nil && lk.w.Len() != lk.committed {
@@ -693,9 +735,14 @@ func (w *logWriter) commit(
 	}
 	if w.samples > 0 {
 		end := w.end + 1
+		// The end of an unstored writer of data stays at its last commit when the clock
+		// no longer holds the stamps of its samples.
+		if w.stamps != nil {
+			end = max(end, w.lastCommit)
+		}
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
-	err := w.sealFull(ctx)
+	err = w.sealFull(ctx)
 	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
 		err = w.sync(ctx)
 	}
@@ -740,7 +787,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		// A commit that goes on in a stretch changes the time from the end of the
 		// commit before it, as the domain of the old layout does.
 		start := telem.TimeStamp(c.First)
-		if w.samples > 0 && start == w.first && w.since != 0 {
+		if w.stamps == nil && w.samples > 0 && start == w.first && w.since != 0 {
 			start = w.since
 		}
 		for _, key := range w.records[i].backfilled {
@@ -876,14 +923,18 @@ func (w *logWriter) seal(lk *logKey) error {
 	return nil
 }
 
-// endStretch commits, then breaks the stretch. When skip holds a key, it commits
-// nothing, keeps the stretch, and returns true.
+// endStretch commits, then breaks the stretch of a writer of its clock. A writer that
+// does not write its clock leaves the stretches of the clock. When skip holds a key, it
+// commits nothing, keeps the stretch, and returns true.
 func (w *logWriter) endStretch(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
 	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
 		return skipped, err
+	}
+	if w.stamps != nil {
+		return false, nil
 	}
 	return false, w.breakStretch()
 }
@@ -938,12 +989,50 @@ func (w *logWriter) dropKept() error {
 	return err
 }
 
+// waitStamps returns nil once the stamps of the logged commits are durable, and waits
+// for them when wait is true. When they are not durable yet, it first calls syncClock,
+// and an error it returns then keeps the error of syncClock.
+func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
+	var syncErr error
+	if w.syncClock != nil {
+		if w.st.StampsDurable(w.logged...) == nil {
+			return nil
+		}
+		syncErr = w.syncClock(ctx)
+	}
+	var err error
+	if wait {
+		err = w.st.WaitStamps(ctx, w.logged...)
+	} else {
+		err = w.st.StampsDurable(w.logged...)
+	}
+	if err != nil {
+		return errors.Join(err, syncErr)
+	}
+	return nil
+}
+
+// waitEnded reports whether err is the end of a sync's wait for stamps at the end of
+// ctx. The commits of the sync then stay visible, and a later sync makes them durable.
+func waitEnded(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && errors.Is(err, ctx.Err())
+}
+
 // sync syncs every segment with unsynced bytes, then logs the records since the last
-// sync and waits until they are durable. A failed segment sync, or an entry that the
-// log refuses, takes the samples that no durable record covers out of view, reports
-// their time ranges to history, and logs the Seal of each segment at its durable
-// length. A full log refuses those Seals too, and the state then holds them.
-func (w *logWriter) sync(ctx context.Context) error {
+// sync and waits until they are durable. A writer that does not write its clock first
+// waits until the stamps of its commits are durable, so the log never holds its data
+// before the stamps. When ctx ends first, sync returns its error, and the commits stay
+// visible for the next sync. A failed segment sync, an entry that the log refuses, or a
+// clock that takes the stamps back, takes the samples that no durable record covers out
+// of view, reports their time ranges to history, and logs the Seal of each segment at
+// its durable length. A full log refuses those Seals too, and the state then holds
+// them.
+func (w *logWriter) sync(ctx context.Context) error { return w.syncWith(ctx, true) }
+
+// syncWith syncs as sync does. When wait is false, it does not wait for the stamps of a
+// writer that does not write its clock: when they are still not durable after
+// syncClock, it takes back the commits that no sync made durable.
+func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
 		if lk.dirty && lk.h != nil {
@@ -951,6 +1040,12 @@ func (w *logWriter) sync(ctx context.Context) error {
 		}
 	}
 	err := w.e.budget.Sync(handles)
+	if err == nil && w.stamps != nil && len(w.logged) > 0 {
+		err = w.waitStamps(ctx, wait)
+		if waitEnded(ctx, err) {
+			return err
+		}
+	}
 	if err != nil {
 		w.resetEntry()
 		// Each goes in as a copy, since the log hands the records of an entry to the
@@ -1027,10 +1122,11 @@ func (w *logWriter) close() error {
 	if w.unstored {
 		return nil
 	}
-	err := w.sealEmpty()
-	err = errors.Join(err, w.sync(context.Background()))
+	err := errors.Join(w.failed, w.sealEmpty())
+	err = errors.Join(err, w.syncWith(context.Background(), false))
+	// A writer that does not write its clock has no stretch to keep.
 	var kept state.Stretch
-	if err == nil && w.samples == 0 {
+	if err == nil && w.samples == 0 && w.stamps == nil {
 		kept = state.Stretch{Number: w.number, Next: w.next, Last: w.last, Step: w.step}
 	}
 	err = errors.Join(err, w.st.CloseKeeping(kept), w.closeFiles())

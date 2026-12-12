@@ -69,6 +69,7 @@ func (cs *controls) clockEntry(ch cesium.Channel) (*clockEntry, error) {
 			clock:   ch.Key,
 			ctl:     ctl,
 			members: make(map[string]*clockMember),
+			own:     make(map[*clockMember]*cesium.Writer),
 			ins:     cs.ins,
 		}
 	}

@@ -116,10 +116,11 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 }
 
 // close releases the control of the session, leaves its shared clocks, and releases its
-// hold on the leased virtual channels, then closes its own Cesium writers, so that no
-// other session waits on the persist of the close for control, and then releases its
-// hold on the stored channels. It returns the first error of the session or of its
-// Cesium writers, and otherwise cause.
+// hold on the leased virtual channels, then closes its own Cesium writers, and then
+// releases its holds on the clocks and on the stored channels. Of the other sessions,
+// only one that locks the entry of a clock that an own writer writes waits on the
+// persist of the close. It returns the first error of the session or of its Cesium
+// writers, and otherwise cause.
 func (s *session) close(ctx context.Context, cause error) error {
 	unlock := lockEntries(s.ws)
 	lost := s.lost()
@@ -128,11 +129,13 @@ func (s *session) close(ctx context.Context, cause error) error {
 	followAll(ctx, s.ts, s.ws)
 	unlock()
 	s.controls.notify(transfers)
-	s.controls.releaseClocks(s.ws)
 	if s.release != nil {
 		s.release()
 	}
 	err = errors.Combine(s.err, errors.Join(err, closeOwn(s.ws, lost)))
+	// The clock holds outlast closeOwn, so a session that opens on a clock meanwhile
+	// joins its entry, and its sync of the clock waits for these writers to close.
+	s.controls.releaseClocks(s.ws)
 	s.releaseStored()
 	if err != nil {
 		return err
@@ -188,7 +191,7 @@ func (s *session) exec(
 		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
 			return 0, false, err
 		}
-		if err = s.maybeSync(); err != nil {
+		if err = s.maybeSync(ctx); err != nil {
 			return 0, false, err
 		}
 		return 0, authorized, nil
@@ -237,7 +240,7 @@ func (s *session) write(
 		refused = refused || clockRefused
 	}
 	if s.autoCommit {
-		if err = s.maybeSync(); err != nil {
+		if err = s.maybeSync(ctx); err != nil {
 			return false, err
 		}
 	}
@@ -284,7 +287,7 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 		refused = refused || clockRefused
 		end = max(end, clockEnd)
 	}
-	if syncErr := s.maybeSync(); syncErr != nil {
+	if syncErr := s.maybeSync(ctx); syncErr != nil {
 		return 0, false, syncErr
 	}
 	if refused {
@@ -318,8 +321,10 @@ func (s *session) fail(err error) error {
 }
 
 // maybeSync syncs the Cesium writers on every commit when the session does not auto
-// commit, and otherwise once persistInterval has passed since the last sync.
-func (s *session) maybeSync() error {
+// commit, and otherwise once persistInterval has passed since the last sync. A sync of
+// a writer of data against stored stamps ends with the error of ctx when ctx ends
+// first.
+func (s *session) maybeSync(ctx context.Context) error {
 	if s.autoCommit && s.persistInterval > 0 {
 		now := s.clock.Now()
 		if now.Sub(s.lastSync) < s.persistInterval.Duration() {
@@ -328,7 +333,7 @@ func (s *session) maybeSync() error {
 		s.lastSync = now
 	}
 	for _, w := range s.ws {
-		if err := w.Sync(); err != nil {
+		if err := w.Sync(ctx); err != nil {
 			return err
 		}
 	}

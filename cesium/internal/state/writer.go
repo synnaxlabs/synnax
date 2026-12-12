@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -730,7 +731,32 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot)
 		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
 	}
-	return nil
+	if _, written := w.types[w.cfg.Clock]; written {
+		return nil
+	}
+	return s.checkStamps(w.cfg.Clock, c)
+}
+
+// checkStamps refuses c, a commit of data against the stored stamps of clock, unless
+// the visible pointers of clock hold a stamp for each of its samples, with its first
+// and last stamps at its ends.
+func (s *State) checkStamps(clock uint32, c *log.Commit) error {
+	a, first, last := telem.Alignment(c.Alignment), telem.TimeStamp(c.First),
+		telem.TimeStamp(c.Last)
+	if ch := s.core.channels[clock]; ch != nil &&
+		ch.holds(s.core.segments, a, c.Samples, first, last, false) {
+		return nil
+	}
+	return errors.Wrapf(
+		index.ErrDiscontinuous,
+		"commit of %d samples at alignment %d from %d to %d finds no stored stamps "+
+			"of clock %d",
+		c.Samples,
+		uint64(a),
+		first,
+		last,
+		clock,
+	)
 }
 
 // commitVisible makes the records of one commit visible when each passes its check, and
@@ -885,9 +911,11 @@ func (r *takeBackRequest) run(s *State) {
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
 // every segment that w holds, seals each at its durable length, and returns their
-// Seals, which the caller logs, and the samples it took, in key order. A segment with
-// no durable Create leaves the state for OnDead instead. A writer calls it after a
-// failed segment sync or a refused entry, with no entry of its own in the log queue.
+// Seals, which the caller logs, and the samples it took, in key order. It also takes
+// such samples out of each segment of a writer that pins the clock of w and needs the
+// stamps that w took back, and returns them with its own. A segment with no durable
+// Create leaves the state for OnDead instead. A writer calls it after a failed segment
+// sync or a refused entry, with no entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	r := &takeBackRequest{w: w}
 	if err := w.call(r); err != nil {
@@ -920,6 +948,7 @@ func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
 		}
 		seals = s.takeBackSegment(w, seg, unknown, seals)
 	}
+	taken = append(taken, s.pullBack(w, taken)...)
 	sortSeals(seals)
 	slices.SortFunc(taken, func(a, b Taken) int {
 		return cmp.Or(
@@ -965,10 +994,7 @@ func (s *State) takeBackSegment(
 		delete(w.held, seg.key)
 		s.discard(seg)
 	} else {
-		ch.cut(seg, seg.dur.pointers.Len())
-		seg.vis.Pointers, seg.visSpan = seg.dur.pointers.clip(), seg.dur.span
-		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
-		ch.respan()
+		ch.toDurable(seg)
 		seals = append(seals, s.sealVisible(w, seg))
 	}
 	ch.checkViews()

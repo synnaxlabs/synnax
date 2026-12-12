@@ -125,8 +125,8 @@ func (w *Writer) SetAuthority(cfg Config) error {
 // data channels they index. The next write to an index starts a new domain at its first
 // timestamp, which frees the time before that timestamp for a writer in persist mode.
 // It returns false if another writer controls an index or one of its data channels. The
-// index then keeps its domain, and some of its data channels may end theirs. It returns
-// a validation error if a key is not an index the writer was opened with.
+// index and its data channels then keep their domains. It returns a validation error if
+// a key is not an index the writer was opened with.
 func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},
