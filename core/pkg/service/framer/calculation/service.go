@@ -153,9 +153,11 @@ type Service struct {
 	state struct {
 		graph  *graph.Graph
 		groups map[int]*group
-		// pending counts the requests for each channel whose add waits on a retry.
+		// pending counts the requests for each channel that wait for a calculation or a
+		// retry.
 		pending map[channel.Key]int
-		// rejected counts the requests for each channel that the graph did not add.
+		// rejected counts the requests for each channel that the graph did not add. A
+		// change to the channel or a retry adds them again.
 		rejected map[channel.Key]int
 		// retries compiles a changed calculation again after the channels it reads
 		// changed during each compile.
@@ -318,15 +320,24 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 }
 
 // applyChanges compiles again each of changed that a calculation writes and the service
-// calculates. It starts the requests that wait on a channel that a calculation now
-// writes, and holds the requests of a channel whose calculation was deleted until a new
-// one writes it. It runs on the goroutine of Run, so a request that runs before it
-// cannot keep a deleted calculation.
+// calculates. It adds again the pending and rejected requests of each channel that a
+// calculation now writes, and the rejected requests of each channel whose calculation
+// reads one of changed through other calculations. It holds the requests of a channel
+// whose calculation was deleted until a new one writes it. It runs on the goroutine of
+// Run, so a request that runs before it cannot keep a deleted calculation.
 func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) error {
 	calcs, err := s.cfg.Calculation.Outputs(
 		ctx,
 		s.cfg.DB,
 		channel.VirtualKeys(changed)...,
+	)
+	if err != nil {
+		return err
+	}
+	// A read that fails after the graph changes would leave its groups unbuilt.
+	readers, readerCalcs, err := s.rejectedReaders(
+		ctx,
+		set.New(channel.KeysFromChannels(changed)...),
 	)
 	if err != nil {
 		return err
@@ -340,15 +351,9 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 			// The graph can hold ch as a dependency of another calculation while
 			// requests wait on ch, so the change can be for an update and a request.
 			s.update(ctx, ch, c)
-			n := s.state.pending[ch.Key()]
-			if n == 0 {
-				continue
+			if s.requestWaiting(ctx, ch, c) {
+				rebuild = true
 			}
-			delete(s.state.pending, ch.Key())
-			for range n {
-				s.request(ctx, ch, c)
-			}
-			rebuild = true
 		case s.state.graph.Contains(ch.Key()):
 			// The calculation was deleted, so its requests wait for a new one.
 			n := s.state.graph.Requests(ch.Key())
@@ -359,6 +364,11 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 				}
 			}
 			s.state.pending[ch.Key()] += n
+			rebuild = true
+		}
+	}
+	for _, ch := range readers {
+		if s.requestWaiting(ctx, ch, readerCalcs[ch.Key()]) {
 			rebuild = true
 		}
 	}
@@ -391,27 +401,132 @@ func (s *Service) update(
 	}
 }
 
-// request adds a request for ch to the graph. When the channels that ch reads changed
-// during each compile, request holds the request as pending and schedules a retry. It
-// counts a request that the graph rejects, so that its removal keeps the other ones.
+// request adds n requests for ch to the graph. When the channels that ch reads changed
+// during each compile, request holds the requests as pending and schedules a retry. It
+// counts the requests that the graph rejects, so that their removal keeps the other
+// ones. The first failure holds each request not yet added, so a definition that fails
+// compiles once.
 func (s *Service) request(
 	ctx context.Context,
 	ch channel.Channel,
 	c calculation.Calculation,
+	n int,
 ) {
-	err := s.state.graph.Add(ctx, ch, c)
-	if errors.Is(err, resolver.ErrLookupsChanged) {
-		s.state.pending[ch.Key()]++
-		s.state.retries.Trigger(ch.Key())
+	for added := range n {
+		err := s.state.graph.Add(ctx, ch, c)
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, resolver.ErrLookupsChanged) {
+			s.state.pending[ch.Key()] += n - added
+			s.state.retries.Trigger(ch.Key())
+			return
+		}
+		s.state.rejected[ch.Key()] += n - added
+		if ctx.Err() == nil {
+			s.rejectDefinition(ctx, ch, "Failed to request calculation", err)
+		}
 		return
 	}
-	if err == nil {
-		return
+}
+
+// requestWaiting adds again each pending or rejected request for ch, and reports
+// whether ch had one.
+func (s *Service) requestWaiting(
+	ctx context.Context,
+	ch channel.Channel,
+	c calculation.Calculation,
+) bool {
+	n := s.state.pending[ch.Key()] + s.state.rejected[ch.Key()]
+	if n == 0 {
+		return false
 	}
-	s.state.rejected[ch.Key()]++
-	if ctx.Err() == nil {
-		s.rejectDefinition(ctx, ch, "Failed to request calculation", err)
+	delete(s.state.pending, ch.Key())
+	delete(s.state.rejected, ch.Key())
+	s.request(ctx, ch, c, n)
+	return true
+}
+
+// rejectedReaders returns each channel not in changed with a rejected request whose
+// calculation reads a channel in changed through other calculations, and the
+// calculations that write them. A change notifies only the direct readers of a channel,
+// so a rejected request of a reader further down waits for it.
+func (s *Service) rejectedReaders(
+	ctx context.Context,
+	changed set.Set[channel.Key],
+) ([]channel.Channel, map[channel.Key]calculation.Calculation, error) {
+	var keys []channel.Key
+	for key := range s.state.rejected {
+		if !changed.Contains(key) {
+			keys = append(keys, key)
+		}
 	}
+	if len(keys) == 0 {
+		return nil, nil, nil
+	}
+	var (
+		readers []channel.Channel
+		calcs   map[channel.Key]calculation.Calculation
+	)
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		if calcs, err = s.cfg.Calculation.Outputs(ctx, snap, keys...); err != nil {
+			return err
+		}
+		var found []channel.Key
+		for key, c := range calcs {
+			reads, err := s.readsAny(ctx, snap, c, changed)
+			if err != nil {
+				return err
+			}
+			if reads {
+				found = append(found, key)
+			}
+		}
+		if len(found) == 0 {
+			return nil
+		}
+		return s.cfg.Channel.NewRetrieve().
+			Where(channel.MatchKeys(found...)).
+			Entries(&readers).
+			Exec(ctx, snap)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return readers, calcs, nil
+}
+
+// readsAny reports whether c reads a channel in keys, directly or through the
+// calculations that write the channels it reads.
+func (s *Service) readsAny(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c calculation.Calculation,
+	keys set.Set[channel.Key],
+) (bool, error) {
+	seen := make(set.Set[channel.Key])
+	next := c.Reads
+	for len(next) > 0 {
+		var unseen []channel.Key
+		for _, key := range next {
+			if keys.Contains(key) {
+				return true, nil
+			}
+			if !seen.Contains(key) {
+				seen.Add(key)
+				unseen = append(unseen, key)
+			}
+		}
+		calcs, err := s.cfg.Calculation.Outputs(ctx, snap, unseen...)
+		if err != nil {
+			return false, err
+		}
+		next = nil
+		for _, read := range calcs {
+			next = append(next, read.Reads...)
+		}
+	}
+	return false, nil
 }
 
 // releaseUnheld removes one request for the channel with key from counts, and
@@ -440,7 +555,7 @@ func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error
 }
 
 // retry runs update on the stored definition of the channel with key, then adds its
-// pending requests.
+// pending and rejected requests again.
 func (s *Service) retry(ctx context.Context, key channel.Key) {
 	var ch channel.Channel
 	err := s.cfg.Channel.NewRetrieve().
@@ -471,14 +586,9 @@ func (s *Service) retry(ctx context.Context, key channel.Key) {
 	// Another request can add the channel while its own request is pending, so the
 	// retry can be for an update and a request at once.
 	s.update(ctx, ch, c)
-	pending := s.state.pending[key]
-	if pending == 0 {
-		return
-	}
-	delete(s.state.pending, key)
 	running := s.state.graph.CalculatedKeys()
-	for range pending {
-		s.request(ctx, ch, c)
+	if !s.requestWaiting(ctx, ch, c) {
+		return
 	}
 	if err := s.start(ctx, running); err != nil {
 		s.cfg.L.Error("failed to start calculation",
@@ -796,7 +906,7 @@ func (s *Service) applyRequests(
 	}
 	for _, ch := range channels {
 		if c, ok := calcs[ch.Key()]; ok {
-			s.request(ctx, ch, c)
+			s.request(ctx, ch, c, 1)
 		} else if ch.Virtual {
 			// The request waits for a calculation to write the channel. Only a
 			// virtual channel can be the output of a calculation.

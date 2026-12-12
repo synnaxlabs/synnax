@@ -47,7 +47,8 @@ export interface PointerProps extends PropsWithChildren {
 /**
  * Sends the pointer of one canvas to the worker in canvas pixels. It sends the first
  * move after a quiet frame at once, then at most one move per frame, with the latest
- * point. A press, a release, or a wheel turn sends any pending move first. A leave
+ * point. A press sends its own point at once, so a tap with no move before it still
+ * reaches the worker. A release or a wheel turn sends any pending move first. A leave
  * drops a pending move to the target it leaves, and sends any other.
  */
 export const Pointer = ({ container, children }: PointerProps): ReactElement => {
@@ -145,6 +146,11 @@ export const usePointer = (
       if (raw) raw = false;
       else if (enabledRef.current) move(target, xy.construct(e));
     };
+    const handleDown = (e: PointerEvent): void => {
+      inside = true;
+      if (enabledRef.current) move(target, xy.construct(e));
+      flush();
+    };
     const handleLeave = (): void => {
       inside = false;
       raw = false;
@@ -153,14 +159,14 @@ export const usePointer = (
     el.addEventListener("pointerrawupdate", handleRawUpdate);
     el.addEventListener("pointermove", handleMove);
     el.addEventListener("pointerleave", handleLeave);
-    el.addEventListener("pointerdown", flush);
+    el.addEventListener("pointerdown", handleDown);
     el.addEventListener("pointerup", flush);
     el.addEventListener("wheel", flush, { passive: true });
     return () => {
       el.removeEventListener("pointerrawupdate", handleRawUpdate);
       el.removeEventListener("pointermove", handleMove);
       el.removeEventListener("pointerleave", handleLeave);
-      el.removeEventListener("pointerdown", flush);
+      el.removeEventListener("pointerdown", handleDown);
       el.removeEventListener("pointerup", flush);
       el.removeEventListener("wheel", flush);
     };
