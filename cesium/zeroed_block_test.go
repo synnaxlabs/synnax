@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,9 +29,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// crashPoint copies the disk at the first write to a log file once it is armed, as a
-// crash just before that write leaves the disk, and keeps the path of the file that was
-// synced last before it.
+// crashPoint copies the disk at the first write of a log entry once it is armed, as a
+// crash just before that write leaves the disk, and keeps the path of the segment file
+// that was synced last before it.
 type crashPoint struct {
 	mu         sync.Mutex
 	root       xfs.FS
@@ -86,16 +87,26 @@ type crashPointFile struct {
 	c    *crashPoint
 }
 
+// isZero reports whether p holds only zeros.
+func isZero(p []byte) bool {
+	return !slices.ContainsFunc(p, func(b byte) bool { return b != 0 })
+}
+
+// WriteAt takes the crash image before a log entry is written. The checkpoint owner
+// fills the file of the next log with zeros in the background, and that write is no
+// entry.
 func (f crashPointFile) WriteAt(p []byte, off int64) (int, error) {
-	if strings.HasSuffix(f.path, ".log") {
+	if strings.HasSuffix(f.path, ".log") && !isZero(p) {
 		f.c.take()
 	}
 	return f.File.WriteAt(p, off)
 }
 
+// Sync skips the log files, since the background sync of the next log can land after
+// the newest segment sync.
 func (f crashPointFile) Sync() error {
 	err := f.File.Sync()
-	if err == nil {
+	if err == nil && strings.HasSuffix(f.path, ".seg") {
 		f.c.mu.Lock()
 		f.c.lastSynced = f.path
 		f.c.mu.Unlock()
