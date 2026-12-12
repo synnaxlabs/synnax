@@ -178,6 +178,21 @@ class TestCalculationClient:
         )
         assert client.calculations.retrieve(key=created.key).expression == "return 4"
 
+    def test_set_operations_through_dispatch(self, client: sy.Synnax) -> None:
+        """Should set the operations with a set action whose value is JSON."""
+        out = _virtual(client)
+        created = client.calculations.create(output=out.key, expression="return 2")
+        avg = sy.calculation.AvgOperation(duration=5 * sy.TimeSpan.SECOND)
+        client.calculations.dispatch(
+            created.key,
+            sy.calculation.set(
+                sy.calculation.SetPayload(
+                    path=["operations"], value=[avg.model_dump(mode="json")]
+                )
+            ),
+        )
+        assert client.calculations.retrieve(key=created.key).operations == [avg]
+
     def test_delete_keeps_output(self, client: sy.Synnax) -> None:
         """Should delete a calculation and keep its output."""
         out = _virtual(client)
