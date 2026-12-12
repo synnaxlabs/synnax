@@ -3146,6 +3146,69 @@ describe("Schematic editing", () => {
     });
   });
 
+  describe("pipe ends", () => {
+    /** flanges returns the flange pairs that pipes draw where they meet symbols. */
+    const flanges = (): Element[] => [
+      ...document.querySelectorAll(`.${CSS.B("lines")} g[transform]`),
+    ];
+    const setEnds = async (key: string, value: schematic.Ends): Promise<void> =>
+      await act(async () => {
+        await client.schematics.dispatch(key, schematic.set({ path: ["ends"], value }));
+      });
+
+    it("should draw the schematic's ends where a pipe meets a symbol, and redraw them when they change", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 100 })],
+        [pipe("ab", ["a", "2"], ["b", "1"])],
+      );
+      expect(flanges()).toHaveLength(0);
+      await setEnds(s.key, "flanged");
+      await waitFor(() => expect(flanges()).toHaveLength(2));
+      await setEnds(s.key, "plain");
+      await waitFor(() => expect(flanges()).toHaveLength(0));
+    });
+
+    it("should take a symbol's own ends over the schematic's", async () => {
+      const s = await renderSchematic(
+        [
+          {
+            key: "a",
+            position: { x: 100, y: 100 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "valve" },
+              orientation: "left",
+              ends: "plain",
+            },
+          },
+          valve("b", { x: 400, y: 100 }),
+        ],
+        [pipe("ab", ["a", "2"], ["b", "1"])],
+      );
+      await setEnds(s.key, "flanged");
+      await waitFor(() => expect(flanges()).toHaveLength(1));
+    });
+
+    it("should leave the ends at a junction to the junction, and at a tank to the tank", async () => {
+      const s = await renderSchematic(
+        [
+          { key: "t", position: xy.ZERO, config: { variant: "tank" } },
+          valve("a", { x: 400, y: 0 }),
+          junction("j", { x: 300, y: 300 }),
+          valve("b", { x: 500, y: 282 }),
+        ],
+        [pipe("ta", ["t", "8"], ["a", "1"]), pipe("jb", ["j", "2"], ["b", "1"])],
+      );
+      await setEnds(s.key, "flanged");
+      await waitFor(() => {
+        expect(flanges()).toHaveLength(2);
+        expect(document.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`)).toHaveLength(
+          2,
+        );
+      });
+    });
+  });
+
   describe("flip", () => {
     it("should flip a valve in place, keep its line where it was, and undo in one step", async () => {
       const s = await renderSchematic(
