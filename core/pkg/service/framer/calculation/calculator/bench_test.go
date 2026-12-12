@@ -591,7 +591,6 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 	indexes, bases := env.createClockIndexes(b, twoClocks)
-	slowIndex := indexes[len(indexes)-1]
 	// Each frame arrives at the end of its 100 ms, as it would live.
 	var now telem.TimeStamp
 	c := env.openCalculator(b, bases, calctestutil.Calculation{
@@ -604,31 +603,7 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 			b.Errorf("failed to close calculator: %v", err)
 		}
 	}()
-	var (
-		n         = rate / 10
-		interval  = telem.Second / telem.TimeSpan(rate)
-		fastTime  = telem.NewSeries(make([]telem.TimeStamp, n))
-		fastData  = telem.NewSeries(make([]float32, n))
-		slowTime  = telem.NewSeries(make([]telem.TimeStamp, 1))
-		slowData  = telem.NewSeries(make([]float32, 1))
-		fastStamp = unsafe.CastSlice[byte, telem.TimeStamp](fastTime.Data)
-		slowStamp = unsafe.CastSlice[byte, telem.TimeStamp](slowTime.Data)
-		keys      = []channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()}
-		series    = []telem.Series{
-			fastTime,
-			fastData,
-			telem.NewSeries(make([]float32, n)),
-		}
-	)
-	if twoClocks {
-		keys = []channel.Key{indexes[0].Key(), bases[0].Key()}
-		series = series[:2]
-	}
-	plain := frame.NewMulti(keys, series)
-	withSlow := frame.NewMulti(
-		append(slices.Clone(keys), slowIndex.Key(), bases[1].Key()),
-		append(slices.Clone(series), slowTime, slowData),
-	)
+	frames := newClockFrames(indexes, bases, rate, twoClocks)
 	var (
 		outputFrame frame.Frame
 		outputs     int64
@@ -638,23 +613,7 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	for i := range b.N {
 		start := telem.SecondTS + telem.TimeStamp(i)*telem.TimeStamp(clockFrameSpan)
 		now = start + telem.TimeStamp(clockFrameSpan)
-		for k := range fastStamp {
-			fastStamp[k] = start + telem.TimeStamp(k)*telem.TimeStamp(interval)
-		}
-		fr := plain
-		if twoClocks && i%10 == 0 {
-			fr = withSlow
-			slowStamp[0] = start
-		}
-		fastAlignment := telem.NewAlignment(1, uint32(i*n))
-		for k, ser := range fr.RawSeries() {
-			ser.Alignment = fastAlignment
-			if k >= len(keys) {
-				ser.Alignment = telem.NewAlignment(2, uint32(i/10))
-			}
-			fr.SetRawSeriesAt(k, ser)
-		}
-		out, _, err := c.Next(env.ctx, fr, outputFrame)
+		out, _, err := c.Next(env.ctx, frames.at(i, start), outputFrame)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -667,5 +626,79 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 		b.Fatal("the calculator gave no output")
 	}
 	b.ReportMetric(float64(outputs)/float64(b.N), "outputs/frame")
-	b.ReportMetric(float64(n*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	b.ReportMetric(float64(frames.n*b.N)/b.Elapsed().Seconds(), "samples/sec")
+}
+
+// clockFrames holds the frames of BenchmarkCalculator_Clocks. plain carries the
+// samples of the fast clock, and withSlow also carries one sample of the slow clock.
+// Each frame reuses the series of the frames before it.
+type clockFrames struct {
+	plain, withSlow      frame.Frame
+	fastStamp, slowStamp []telem.TimeStamp
+	// fastSeries is the count of series of the fast clock in each frame.
+	fastSeries int
+	n          int
+	interval   telem.TimeSpan
+	twoClocks  bool
+}
+
+func newClockFrames(
+	indexes, bases []channel.Channel,
+	rate int,
+	twoClocks bool,
+) clockFrames {
+	var (
+		n        = rate / 10
+		fastTime = telem.NewSeries(make([]telem.TimeStamp, n))
+		slowTime = telem.NewSeries(make([]telem.TimeStamp, 1))
+		keys     = []channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()}
+		series   = []telem.Series{
+			fastTime,
+			telem.NewSeries(make([]float32, n)),
+			telem.NewSeries(make([]float32, n)),
+		}
+	)
+	if twoClocks {
+		keys = []channel.Key{indexes[0].Key(), bases[0].Key()}
+		series = series[:2]
+	}
+	return clockFrames{
+		plain: frame.NewMulti(keys, series),
+		withSlow: frame.NewMulti(
+			append(slices.Clone(keys), indexes[len(indexes)-1].Key(), bases[1].Key()),
+			append(
+				slices.Clone(series),
+				slowTime,
+				telem.NewSeries(make([]float32, 1)),
+			),
+		),
+		fastStamp:  unsafe.CastSlice[byte, telem.TimeStamp](fastTime.Data),
+		slowStamp:  unsafe.CastSlice[byte, telem.TimeStamp](slowTime.Data),
+		fastSeries: len(keys),
+		n:          n,
+		interval:   telem.Second / telem.TimeSpan(rate),
+		twoClocks:  twoClocks,
+	}
+}
+
+// at returns frame i of the benchmark, which holds the samples of the 100 ms from
+// start. One frame in 10 carries a sample of the slow clock.
+func (f clockFrames) at(i int, start telem.TimeStamp) frame.Frame {
+	for k := range f.fastStamp {
+		f.fastStamp[k] = start + telem.TimeStamp(k)*telem.TimeStamp(f.interval)
+	}
+	fr := f.plain
+	if f.twoClocks && i%10 == 0 {
+		fr = f.withSlow
+		f.slowStamp[0] = start
+	}
+	fastAlignment := telem.NewAlignment(1, uint32(i*f.n))
+	for k, ser := range fr.RawSeries() {
+		ser.Alignment = fastAlignment
+		if k >= f.fastSeries {
+			ser.Alignment = telem.NewAlignment(2, uint32(i/10))
+		}
+		fr.SetRawSeriesAt(k, ser)
+	}
+	return fr
 }

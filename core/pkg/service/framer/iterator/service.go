@@ -306,28 +306,11 @@ func (s *Service) openCalculated(
 			return nil, nil, nil, err
 		}
 	}
-	byKey := make(map[channel.Key]channel.Channel, len(bases))
-	for _, ch := range bases {
-		byKey[ch.Key()] = ch
-	}
 	keep, storedCfg := splitStored(cfg, calcGraph.CalculatedKeys())
 	pc, err := openPacer(ctx, pacerConfig{
-		framer:  s.cfg.Framer,
-		modules: modules,
-		bases: func(key channel.Key) ([]channel.Channel, error) {
-			keys, err := calcGraph.BaseKeys(key)
-			if err != nil {
-				return nil, err
-			}
-			out := make([]channel.Channel, 0, len(keys))
-			// A fixed order steps the clocks of each read in the same order.
-			sorted := keys.Slice()
-			slices.Sort(sorted)
-			for _, k := range sorted {
-				out = append(out, byKey[k])
-			}
-			return out, nil
-		},
+		framer:    s.cfg.Framer,
+		modules:   modules,
+		bases:     sortedBases(calcGraph, bases),
 		keep:      keep,
 		untimed:   set.New(cfg.UntimedKeys...),
 		bounds:    cfg.Bounds,
@@ -343,6 +326,31 @@ func (s *Service) openCalculated(
 		}
 	}
 	return pc, sizer, sizes, nil
+}
+
+// sortedBases returns a function that gives the channels of bases that the calculation
+// of a key reads, in key order, so the clocks of each read step in the same order.
+func sortedBases(
+	calcGraph *graph.Graph,
+	bases []channel.Channel,
+) func(channel.Key) ([]channel.Channel, error) {
+	byKey := make(map[channel.Key]channel.Channel, len(bases))
+	for _, ch := range bases {
+		byKey[ch.Key()] = ch
+	}
+	return func(key channel.Key) ([]channel.Channel, error) {
+		keys, err := calcGraph.BaseKeys(key)
+		if err != nil {
+			return nil, err
+		}
+		sorted := keys.Slice()
+		slices.Sort(sorted)
+		out := make([]channel.Channel, 0, len(sorted))
+		for _, k := range sorted {
+			out = append(out, byKey[k])
+		}
+		return out, nil
+	}
 }
 
 // splitStored returns the channels of cfg that the pacer keeps: the calculated ones and

@@ -204,10 +204,40 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	if cfg.chunkSize > 0 {
 		chunk = min(chunk, cfg.chunkSize)
 	}
-	var (
-		groups   = clockKeys{byIndex: make(map[channel.Key]int)}
-		byOutput = make(map[channel.Key]int, len(cfg.modules))
-	)
+	groups := clockKeys{byIndex: make(map[channel.Key]int)}
+	byOutput, err := p.paceModules(cfg, &groups)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range groups.keys {
+		it, err := cfg.framer.OpenIterator(ctx, framer.IteratorConfig{
+			Keys:      k,
+			Bounds:    cfg.bounds,
+			ChunkSize: chunk,
+		})
+		if err != nil {
+			return nil, err
+		}
+		p.clocks = append(p.clocks, &clock{it: it, index: k[0]})
+	}
+	leads := make(set.Set[int])
+	for i, m := range p.modules {
+		if cfg.keep.Contains(m.Channel.Key()) || cfg.keep.Contains(m.Channel.Index()) {
+			p.addLeads(leads, i, byOutput, groups.byIndex)
+		}
+	}
+	p.leads = leads.Slice()
+	slices.Sort(p.leads)
+	return p, nil
+}
+
+// paceModules sets the clocks that each module of cfg reads, grouped in groups, and the
+// window that it reads back. It returns the position of each module by its output.
+func (p *pacer) paceModules(
+	cfg pacerConfig,
+	groups *clockKeys,
+) (map[channel.Key]int, error) {
+	byOutput := make(map[channel.Key]int, len(cfg.modules))
 	for i, mod := range cfg.modules {
 		byOutput[mod.Channel.Key()] = i
 		m := pacedModule{Module: mod}
@@ -230,26 +260,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		}
 		p.modules[i] = m
 	}
-	for _, k := range groups.keys {
-		it, err := cfg.framer.OpenIterator(ctx, framer.IteratorConfig{
-			Keys:      k,
-			Bounds:    cfg.bounds,
-			ChunkSize: chunk,
-		})
-		if err != nil {
-			return nil, err
-		}
-		p.clocks = append(p.clocks, &clock{it: it, index: k[0]})
-	}
-	leads := make(set.Set[int])
-	for i, m := range p.modules {
-		if cfg.keep.Contains(m.Channel.Key()) || cfg.keep.Contains(m.Channel.Index()) {
-			p.addLeads(leads, i, byOutput, groups.byIndex)
-		}
-	}
-	p.leads = leads.Slice()
-	slices.Sort(p.leads)
-	return p, nil
+	return byOutput, nil
 }
 
 // window returns the duration of op's window, or zero when op has none.
