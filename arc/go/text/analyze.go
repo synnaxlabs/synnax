@@ -3531,9 +3531,13 @@ func analyzeOutputRoutingTable(
 			}
 
 			if result.transition != nil {
-				shell.applyTransitionIntent(
-					prevOutputHandle, edgeKinds[i], *result.transition,
-				)
+				kind := edgeKinds[i]
+				// A bare stage, sequence, or next starts only on a true value.
+				if len(flowNodes) == 1 && (flowNode.Identifier() != nil ||
+					flowNode.Function() != nil || flowNode.NEXT() != nil) {
+					kind = ir.EdgeKindConditional
+				}
+				shell.applyTransitionIntent(prevOutputHandle, kind, *result.transition)
 				continue
 			}
 
