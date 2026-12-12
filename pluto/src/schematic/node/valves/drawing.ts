@@ -24,10 +24,9 @@ const COIL = { width: 34, height: 19 };
 const DOME = 16;
 /** MOTOR is the radius of a motor. */
 const MOTOR = 14;
-/** BOARD is the half length the design board draws a valve at. Springs, sense lines,
- * and handles keep the board's size next to the body. */
-const BOARD = 17.5;
-const S = L / BOARD;
+/** S scales the sizes of springs, sense lines, handles, and arrows, which are given for
+ * a body of half length 17.5, to a body of half length L. */
+const S = L / 17.5;
 /** SENSE is how far past the body a regulator's sense line meets the pipe. */
 const SENSE = 14 * S;
 /** PIPE is half the width of the pipe a sense line drops onto. */
@@ -78,7 +77,8 @@ const arm = (l: number, a: number): string => {
     `M0 0L${p(l + ux * t, -h + uy * t)}` +
     `C${p(l + ux * t * k, -h + uy * t * k)} ${p(l, -h + t * k)} ${p(l, -h + t)}` +
     `L${p(l, h - t)}` +
-    `C${p(l, h - t * k)} ${p(l + ux * t * k, h - uy * t * k)} ${p(l + ux * t, h - uy * t)}Z`
+    `C${p(l, h - t * k)} ${p(l + ux * t * k, h - uy * t * k)} ` +
+    `${p(l + ux * t, h - uy * t)}Z`
   );
 };
 
@@ -222,7 +222,9 @@ const BODIES = {
     ],
     mark: () => {
       const r = L * 0.4;
-      const arc = `M${n(-r)} 0A${n(r)} ${n(r)} 0 0 0 0 ${n(-r)}M${n(r)} 0A${n(r)} ${n(r)} 0 0 0 0 ${n(r)}`;
+      const arc =
+        `M${n(-r)} 0A${n(r)} ${n(r)} 0 0 0 0 ${n(-r)}` +
+        `M${n(r)} 0A${n(r)} ${n(r)} 0 0 0 0 ${n(r)}`;
       return { markup: inset(ring(r)) + line(arc) };
     },
   },
@@ -272,7 +274,9 @@ const coil = (y0: number, top: number): Drive => {
 
 const dome = (y0: number, top: number): Drive => ({
   lines: `M0 ${n(y0)}V${n(top)}`,
-  shape: `M${n(-DOME)} ${n(top)}A${n(DOME)} ${n(DOME * 0.9)} 0 0 1 ${n(DOME)} ${n(top)}Z`,
+  shape:
+    `M${n(-DOME)} ${n(top)}` +
+    `A${n(DOME)} ${n(DOME * 0.9)} 0 0 1 ${n(DOME)} ${n(top)}Z`,
   box: { x0: -DOME, x1: DOME, y0: top - DOME * 0.9, y1: y0 },
   handles: {
     left: { x: -DOME, y: top },
@@ -293,7 +297,10 @@ const senseBox = (side: 1 | -1): Box =>
 
 const spring = (y0: number): string => {
   const p = (dx: number, dy: number): string => `l${n(dx * S)} ${n(dy * S)}`;
-  return `M0 ${n(y0)}V${n(y0 - 5 * S)}${p(4, -2)}${p(-8, -3)}${p(8, -3)}${p(-8, -3)}${p(4, -2)}`;
+  return (
+    `M0 ${n(y0)}V${n(y0 - 5 * S)}` +
+    `${p(4, -2)}${p(-8, -3)}${p(8, -3)}${p(-8, -3)}${p(4, -2)}`
+  );
 };
 
 /** ACTUATORS draw what drives a valve, above a stem that leaves the body at y0. */
@@ -360,7 +367,8 @@ const ACTUATORS = {
       ...drive,
       lines:
         `M0 ${n(y0)}V${n(base)}M${n(-b)} ${n(base)}V${n(top)}H${n(b)}V${n(base)}` +
-        `M${n(-b * 2.2)} ${n(top + 6)}H${n(b * 2.2)}M${n(-b * 2.2)} ${n(top + 12)}H${n(b * 2.2)}`,
+        `M${n(-b * 2.2)} ${n(top + 6)}H${n(b * 2.2)}` +
+        `M${n(-b * 2.2)} ${n(top + 12)}H${n(b * 2.2)}`,
     };
   },
   manual: (y0: number): Drive => ({
@@ -399,7 +407,9 @@ const ACTUATORS = {
     const top = lift - 6 * S;
     return {
       ...drive,
-      lines: `${drive.lines}M0 ${n(lift)}V${n(top)}M${n(-L * 0.42)} ${n(top)}H${n(L * 0.42)}`,
+      lines:
+        `${drive.lines}M0 ${n(lift)}V${n(top)}` +
+        `M${n(-L * 0.42)} ${n(top)}H${n(L * 0.42)}`,
       box: union(drive.box, { x0: -L * 0.42, x1: L * 0.42, y0: top, y1: lift }),
       handles: { top: { x: 0, y: top } },
     };
@@ -423,15 +433,15 @@ export type ActuatorKind = keyof typeof ACTUATORS;
  * had other keys before it was drawn from a body and actuator keeps them. */
 export type Keys = Partial<Record<"left" | "top" | "right" | "in" | "out", string>>;
 
-/** Behavior is what a valve does: the family its states and commands come from, or
- * none for a valve that nothing commands. */
-export type Behavior = "valve" | "normallyOpenValve" | "static";
+/** Family names the families whose states and commands a valve can take. */
+type Family = Extract<Custom.FamilyKey, "valve" | "normallyOpenValve">;
 
-/** Valve picks a body, an actuator, and the behavior of a built-in valve. */
+/** Valve picks a body, an actuator, and the family of a built-in valve. */
 export interface Valve {
   body: BodyKind;
   actuator: ActuatorKind;
-  behavior: Behavior;
+  /** family gives the valve its states and commands. A valve with none is static. */
+  family?: Family;
   keys?: Keys;
   /** extra are more handles on the actuator, kept for a valve whose stored pipes use
    * them, by key. */
@@ -464,7 +474,7 @@ const ACTIVE = "active";
  * round at rest for a normally open valve.
  */
 const looksOf = (
-  behavior: Behavior,
+  family: Family | undefined,
   markup: string,
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const actuator = markup.includes(ACTUATOR);
@@ -474,7 +484,7 @@ const looksOf = (
     ...(actuator ? [ACTUATOR_PART] : []),
     ...(solid ? [SOLID_PART] : []),
   ];
-  if (behavior === "static")
+  if (family == null)
     return {
       parts,
       looks: [
@@ -484,7 +494,7 @@ const looksOf = (
           : []),
       ],
     };
-  const open = behavior === "normallyOpenValve" ? 0 : 1;
+  const open = family === "normallyOpenValve" ? 0 : 1;
   return {
     parts,
     looks: [
@@ -514,7 +524,7 @@ const MARGIN = 1.5;
 export const draw = ({
   body: kind,
   actuator,
-  behavior,
+  family,
   keys = {},
   extra = {},
 }: Valve): schematic.symbol.Spec => {
@@ -587,7 +597,7 @@ export const draw = ({
   return Custom.createBuiltin({
     svg,
     handles,
-    ...(behavior === "static" ? {} : { family: behavior }),
-    ...looksOf(behavior, shapes),
+    family,
+    ...looksOf(family, shapes),
   });
 };
