@@ -137,15 +137,14 @@ func (w *Writer) Close() error {
 // Write writes fr except the channels for which skip returns true, and returns it
 // without them. Each written series has its alignment set, and its time range when fr
 // carries the series' index. A skipped index also skips the data channels it indexes in
-// the writer. The returned bool is true when Write skipped a series of fr, and the next
-// commit of that index then commits nothing. With EnableAutoCommit, Write commits right
-// after it writes, and the bool is also true when that commit skips. Write validates
-// the series of the channels of the writer, and returns the series of other channels
-// unwritten. A call to skip with no lock held that returns true skips at once.
-// Otherwise, Write calls skip again under the lock of the channel's claim. A nil skip
-// skips nothing. An auto commit that syncs ends as Sync does when ctx ends in the wait
-// for stamps: Write returns the written frame with the error, and its commit stays
-// visible.
+// the writer. The returned bool is true when Write skipped a series of fr. With
+// EnableAutoCommit, Write commits right after it writes, and the bool is also true when
+// that commit skips. Write validates the series of the channels of the writer, and
+// returns the series of other channels unwritten. A call to skip with no lock held that
+// returns true skips at once. Otherwise, Write calls skip again under the lock of the
+// channel's claim. A nil skip skips nothing. An auto commit that syncs ends as Sync
+// does when ctx ends in the wait for stamps: Write returns the written frame with the
+// error, and its commit stays visible.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -196,13 +195,14 @@ func (w *Writer) Write(
 // with samples to commit. The end is then zero on the old layout. On the pointer log
 // layout, it is the end of the last commit, or the start of the writer before its first
 // commit. The samples of a skipped channel stay uncommitted, and a later commit that
-// does not skip the channel stores them. On the old layout, a write that skips the
-// channel and lands in another keeps them uncommitted until a write lands in the
-// channel. On the old layout, Commit also leaves a channel whose samples a commit
-// already stored, and does not call skip for it. A nil skip skips nothing. The first
-// commit after a write that skipped a channel commits nothing, unless a later write
-// landed in the group. A Commit that syncs ends as Sync does when ctx ends in the wait
-// for stamps: its commit stays visible.
+// does not skip the channel stores them. On the old layout, after a write that skips
+// the channel and lands in another, that commit ends the channel at the stamp of its
+// own last sample. On the old layout, Commit also leaves a channel whose samples a
+// commit already stored, and does not call skip for it. A nil skip skips nothing. On
+// the old layout, after a write that skipped a channel and landed in no channel, the
+// next commit commits nothing, unless a later write landed in a channel. A Commit that
+// syncs ends as Sync does when ctx ends in the wait for stamps: its commit stays
+// visible.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

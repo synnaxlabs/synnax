@@ -22,12 +22,11 @@ const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
     )
   ).map(({ key }) => ({ key, configured: true }));
 
-export const { INTEGRATION, COMMANDS, ContextMenuItems, TASK_ITEMS } =
-  Bus.createIntegration({
-    prefix: PREFIX,
-    name: "UDP",
-    network: Socket.NETWORK,
-    retrieveDevices,
-    read: READ_SCHEMAS,
-    write: WRITE_SCHEMAS,
-  });
+export const { INTEGRATION, COMMANDS, TASK_ITEMS } = Bus.createIntegration({
+  prefix: PREFIX,
+  name: "UDP",
+  network: Socket.NETWORK,
+  retrieveDevices,
+  read: READ_SCHEMAS,
+  write: WRITE_SCHEMAS,
+});

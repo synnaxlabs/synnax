@@ -130,7 +130,6 @@ protected:
         read_task->stop("stop_cmd", true);
     }
 
-    // Helper to create a basic task configuration
     [[nodiscard]] x::json::json create_base_config() const {
         return {
             {"data_saving_disabled", true},
@@ -791,10 +790,8 @@ TEST_F(ModbusReadTest, testModbusDriverSetsAutoCommitTrue) {
     ASSERT_TRUE(writer_cfg.enable_auto_commit);
 }
 
-/// Regression test for buffer size calculation bug with UINT8 registers.
-/// This test ensures that multiple sequential UINT8 input registers are read correctly,
-/// especially the last channel which was previously always zero due to an off-by-one
-/// error in the buffer size calculation (density / 2 should be ceiling division).
+/// @brief it should read each of several sequential UINT8 input registers, including
+/// the last. The buffer size rounds density / 2 up.
 TEST_F(ModbusReadTest, testMultipleUint8InputRegisters) {
     // Set up mock slave with multiple UINT8 input register values
     testutil::SlaveConfig slave_cfg;
