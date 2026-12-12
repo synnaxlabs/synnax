@@ -11,6 +11,7 @@ import { box, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
+import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -32,7 +33,7 @@ describe("Diagram", () => {
     });
   });
 
-  it("scissors and rescissors via the render closure on a state change", () => {
+  it("asks the loop for a frame on a state change", () => {
     const recorder = canvasTest.record();
     const h = renderAether(diagram.Diagram, {
       state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
@@ -117,10 +118,59 @@ describe("Diagram", () => {
     expect(h.child<aetherTest.Composite>("e1").updateCalls).toHaveLength(1);
   });
 
+  it.each([
+    ["data", "low"],
+    ["layout", "high"],
+  ] as const)(
+    "asks for a %s render from a child at %s priority",
+    (reason, priority) => {
+      const recorder = canvasTest.record();
+      const h = renderAether(diagram.Diagram, {
+        state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+        render: recorder,
+        registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+        children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+      });
+      recorder.clear();
+      h.setChildState("r", canvasTest.Requester.TYPE, { reason });
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ priority, reason });
+    },
+  );
+
+  it.each([
+    ["the view's requestor", false],
+    ["its own requestor", true],
+  ] as const)(
+    "asks for a tool render at the low priority that a child asks for through %s",
+    (_, keyed) => {
+      const recorder = canvasTest.record();
+      const h = renderAether(diagram.Diagram, {
+        state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+        render: recorder,
+        registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+        children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+      });
+      recorder.clear();
+      h.setChildState("r", canvasTest.Requester.TYPE, {
+        reason: "tool",
+        priority: "low",
+        keyed,
+      });
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+        priority: "low",
+        reason: "tool",
+      });
+    },
+  );
+
   describe("elements", () => {
+    // A value with no text draws nothing, so each value shows one.
     const valueAt = (y: number) => ({
       type: value.Value.TYPE,
-      state: { box: box.construct({ x: 0, y }, { width: 60, height: 30 }) },
+      state: {
+        box: box.construct({ x: 0, y }, { width: 60, height: 30 }),
+        telem: telemTest.stringSourceSpec(telemTest.source<string>("1")),
+      },
     });
 
     const mount = (children: Parameters<typeof renderAether>[1]["children"]) => {

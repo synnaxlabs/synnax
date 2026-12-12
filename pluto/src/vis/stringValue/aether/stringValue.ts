@@ -38,7 +38,7 @@ interface LayoutContext extends render.LayoutContext {
   viewportScale: scale.XY;
 }
 
-interface Layout {
+interface Layout extends render.BoxedLayout {
   transform: scale.XY;
   text: string;
   position: xy.XY;
@@ -76,7 +76,7 @@ export class StringValue
     const { internal: i } = this;
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
-    i.requestRender = render.useRequestor(ctx);
+    i.requestRender = render.useRequestor(ctx, this.key);
     i.fontString = theme.fontString(i.theme, {
       level: this.state.level,
       variant: "numeric",
@@ -86,7 +86,7 @@ export class StringValue
     i.stopListening?.();
     i.stopListening = i.source.onChange(() => {
       i.staleness.received();
-      i.requestRender("layout");
+      i.requestRender("data");
     });
     i.requestRender("layout");
   }
@@ -107,10 +107,17 @@ export class StringValue
     if (text.length === 0) return null;
     const width = box.width(b);
     const fits = renderCtx.text.dimensions(text, fontString).width <= width;
+    const position = xy.construct(box.left(b), box.center(b).y);
+    const drawn = renderCtx.text.box(text, fontString, position, {
+      baseline: "middle",
+    });
     return {
+      // WebKit fills faded text up to two device pixels past its measured ink, so a
+      // value that overflows claims the whole box that clips it.
+      box: viewportScale.box(fits ? drawn : b),
       transform: viewportScale,
       text,
-      position: xy.construct(box.left(b), box.center(b).y),
+      position,
       color: this.state.color ?? theme.colors.text,
       overflow: fits
         ? null

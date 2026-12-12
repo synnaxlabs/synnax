@@ -15,6 +15,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/opcua/connection/connection.h"
@@ -792,16 +793,11 @@ TEST_F(ConnectionPoolTest, AcquireKeepsConnectionOpenedAfterDeadline) {
 /// deadline passes.
 TEST_F(ConnectionPoolTest, AcquireStopsWaitingAtDeadline) {
     Pool pool(testutil::create_store());
-    server->probe_delay = 200 * x::telem::MILLISECOND;
+    server->pause_after_next_session();
     std::jthread first([&] { ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); });
-    // A created session shows that the first caller is mid-connect, which the slow
-    // server keeps it in for several more requests.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        server->sessions_created.load(),
-        size_t{1},
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    // Declared after first, so the server resumes before first joins.
+    x::defer::defer resume([&] { server->resume(); });
+    ASSERT_TRUE(server->wait_paused());
     ASSERT_OCCURRED_AS_P(
         pool.acquire(
             conn_cfg,
@@ -993,20 +989,27 @@ TEST_F(SessionLimitPoolTest, DroppedConnectionStaysLost) {
 
 /// @brief it should double the cooldown each time the breaker opens again.
 TEST_F(SessionLimitPoolTest, CooldownDoubles) {
+    auto now = std::chrono::steady_clock::now();
     Pool pool(
         testutil::create_store(),
         {.min_cooldown = std::chrono::milliseconds(200),
-         .max_cooldown = std::chrono::seconds(1)}
+         .max_cooldown = std::chrono::seconds(1),
+         .now = [&now] { return now; }}
     );
-    this->server->stop();
-    this->server.reset();
+    auto held1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    auto held2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
     for (int i = 0; i < 3; ++i)
-        ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(conn_cfg, "[test] "),
+            errors::SESSION_REJECTED
+        );
+    now += std::chrono::milliseconds(200);
+    ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::SESSION_REJECTED);
+    now += std::chrono::milliseconds(399);
     auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
     EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
+    now += std::chrono::milliseconds(1);
+    ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::SESSION_REJECTED);
 }
 
 /// @brief it should close a connection that no one used for the idle timeout, with no
@@ -1078,22 +1081,23 @@ TEST_F(SessionLimitPoolTest, ReadOnLostConnection) {
 /// With the update: after three failures, the breaker opens and acquire() returns an
 /// error instantly during the cooldown window.
 TEST_F(SessionLimitPoolTest, CircuitBreakerTripsAfterFailures) {
-    Pool pool(testutil::create_store());
+    const auto now = std::chrono::steady_clock::now();
+    Pool pool(testutil::create_store(), {.now = [now] { return now; }});
 
-    // Stop server so all connection attempts fail
-    this->server->stop();
-    this->server.reset();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-    Config bad_cfg = conn_cfg;
+    // Fill the server's Session table so all connection attempts fail.
+    auto held1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    auto held2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 
     // First 3 failures should attempt connection (and fail)
     for (int i = 0; i < 3; ++i)
-        ASSERT_OCCURRED_AS_P(pool.acquire(bad_cfg, "[test] "), errors::UNREACHABLE);
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(conn_cfg, "[test] "),
+            errors::SESSION_REJECTED
+        );
 
     // 4th attempt: breaker should be tripped — reject instantly
     auto start = std::chrono::steady_clock::now();
-    auto [conn, err] = pool.acquire(bad_cfg, "[test] ");
+    auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
     auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - start
     );
@@ -1113,20 +1117,24 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerTripsAfterFailures) {
 /// pool holds a lost connection, since connecting that connection again waits on the
 /// network.
 TEST_F(SessionLimitPoolTest, CircuitBreakerSkipsCleanupWhenTripped) {
-    Pool pool(testutil::create_store());
+    const auto now = std::chrono::steady_clock::now();
+    Pool pool(testutil::create_store(), {.now = [now] { return now; }});
 
-    // Prime pool with one cached connection
-    { auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); }
-    EXPECT_EQ(pool.available_count(conn_cfg.endpoint), 1);
-
-    // Stop the server — cached connection is now stale, new connections fail
-    this->server->stop();
-    this->server.reset();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // Fill the server's Session table so new connections fail.
+    auto held1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    auto held2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 
     // Trip the breaker via three consecutive failures
     for (int i = 0; i < 3; ++i)
-        ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(conn_cfg, "[test] "),
+            errors::SESSION_REJECTED
+        );
+
+    // Return a lost connection to the pool. Connecting it again would succeed.
+    UA_Client_disconnectSecureChannel(held1.get());
+    held1 = Pool::Connection(nullptr, nullptr, "");
+    EXPECT_EQ(pool.available_count(conn_cfg.endpoint), 1);
 
     // The breaker is open, and the pool still holds the lost entry.
     auto start = std::chrono::steady_clock::now();
@@ -1141,6 +1149,7 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerSkipsCleanupWhenTripped) {
         << "Breaker should reject before reconnecting, but took " << elapsed.count()
         << "ms";
     EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
+    EXPECT_EQ(pool.available_count(conn_cfg.endpoint), 1);
 }
 
 /// @brief After the circuit breaker trips and the cooldown expires, a
@@ -1150,19 +1159,22 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerSkipsCleanupWhenTripped) {
 /// On main: no breaker, so this test structure doesn't apply — but it
 /// validates that the breaker doesn't permanently lock out an endpoint.
 TEST_F(SessionLimitPoolTest, CircuitBreakerResetsOnSuccess) {
+    auto now = std::chrono::steady_clock::now();
     Pool pool(
         testutil::create_store(),
-        {.min_cooldown = std::chrono::milliseconds(200)}
+        {.min_cooldown = std::chrono::milliseconds(200), .now = [&now] { return now; }}
     );
 
-    // Stop server to trip the breaker
-    this->server->stop();
-    this->server.reset();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // Fill the server's Session table to trip the breaker
+    auto held1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    auto held2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 
     // Trip the breaker: 3 consecutive failures
     for (int i = 0; i < 3; ++i)
-        ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(conn_cfg, "[test] "),
+            errors::SESSION_REJECTED
+        );
 
     {
         auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
@@ -1170,17 +1182,17 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerResetsOnSuccess) {
         EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
     }
 
-    // Restart server
-    server_cfg.max_sessions = 2;
-    this->server = std::make_unique<testutil::Server>(server_cfg);
-    ASSERT_TRUE(this->server->start_and_wait());
+    // Return a lost connection to the pool, so the next acquire connects it again.
+    const auto client = held1.shared();
+    UA_Client_disconnectSecureChannel(client.get());
+    held1 = Pool::Connection(nullptr, nullptr, "");
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    now += std::chrono::milliseconds(200);
 
     // Now acquire should succeed — breaker enters half-open, probe succeeds,
     // breaker resets
     auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
-    ASSERT_NE(conn.get(), nullptr);
+    ASSERT_EQ(conn.get(), client.get());
 
     // Verify connection is functional
     UA_SessionState ss = UA_SESSIONSTATE_CLOSED;
@@ -1188,9 +1200,13 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerResetsOnSuccess) {
     UA_Client_getState(conn.get(), &cs, &ss, nullptr);
     EXPECT_EQ(ss, UA_SESSIONSTATE_ACTIVATED);
 
-    // Subsequent acquires should also succeed (breaker fully reset)
-    auto conn2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
-    ASSERT_NE(conn2.get(), nullptr);
+    // The breaker counts failures from zero again, so it stays closed after one more
+    // failure.
+    for (int i = 0; i < 2; ++i)
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(conn_cfg, "[test] "),
+            errors::SESSION_REJECTED
+        );
 }
 
 /// @brief 4 threads race to reconnect after a server restart with

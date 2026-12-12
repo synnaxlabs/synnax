@@ -86,7 +86,6 @@ class StatusesClient(ResourceClient):
         return self.layout.locator_exists(self.get_explorer_item(name))
 
     def wait_for_removed_from_explorer(self, name: str) -> None:
-        """Wait for a status to be removed from the explorer."""
         self.layout.wait_for_hidden(self.get_explorer_item(name))
 
     def get_labels_in_explorer(self, name: str) -> list[str]:
@@ -171,7 +170,6 @@ class StatusesClient(ResourceClient):
         self.layout.show_resource_toolbar("Statuses")
 
     def hide_toolbar(self) -> None:
-        """Hide the statuses toolbar."""
         self.layout.close_left_toolbar()
 
     def get_toolbar_item(self, name: str) -> Locator:
@@ -184,7 +182,6 @@ class StatusesClient(ResourceClient):
         return self.layout.locator_exists(self.get_toolbar_item(name))
 
     def wait_for_removed_from_toolbar(self, name: str) -> None:
-        """Wait for a status to be removed from the toolbar."""
         self.show_toolbar()
         self.layout.wait_for_hidden(self.get_toolbar_item(name))
 

@@ -23,7 +23,6 @@ from framework.models import STATUS
 from framework.test_case import TestCase
 
 _RECORDS = [
-    "devices",
     "ethercat.masters",
     "ethercat.slaves",
     "http.servers",
@@ -99,7 +98,6 @@ class _Case(HardwareCase):
     def __init__(self, client: Any) -> None:
         self.client = client
         self._test_rack_keys = []
-        self._test_device_keys = []
         self._test_ni_device_keys = []
         self._test_opcua_server_keys = []
         self._test_modbus_server_keys = []
@@ -178,7 +176,6 @@ class Case(HardwareCase):
         self.metrics = {}
         self.log_client = LogClient(name=self.name)
         self._test_rack_keys = []
-        self._test_device_keys = []
         self._test_ni_device_keys = []
         self._test_opcua_server_keys = []
         self._test_modbus_server_keys = []
