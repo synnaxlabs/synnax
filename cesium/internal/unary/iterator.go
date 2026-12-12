@@ -134,10 +134,10 @@ type Iterator struct {
 	timeSeriesArr [1]telem.Series
 }
 
-// sought holds the positions that the last seek looked up in a domain, so the read
-// after it does not look them up again: start is the first sample of the domain at or
-// after at.Start, and end the first at or after at.End. They hold while the cuts of the
-// resolver equal cuts. A zero domain holds no positions.
+// sought holds the positions that a seek looked up in a domain, so a later read does
+// not look them up again: start is the first sample of the domain at or after at.Start,
+// and end the first at or after at.End. They hold while the cuts of the resolver equal
+// cuts. A zero domain holds no positions.
 type sought struct {
 	domain, at telem.TimeRange
 	start, end int64
@@ -212,7 +212,6 @@ const AutoSpan telem.TimeSpan = -1
 // valid until a seeking call is made.
 func (i *Iterator) SetBounds(tr telem.TimeRange) {
 	i.bounds = tr
-	i.sought = sought{}
 	i.groupSize, i.groups = 0, i.groups[:0]
 	i.internal.SetBounds(tr)
 	i.seekReset(i.bounds.End)
@@ -337,7 +336,6 @@ func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 // seekForward moves the cursor to the first domain that holds a sample in tr, and
 // returns false when none does.
 func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, error) {
-	i.sought = sought{}
 	if tr.End <= tr.Start {
 		return false, nil
 	}
@@ -353,7 +351,6 @@ func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, e
 // seekBackward moves the cursor to the last domain that holds a sample in tr, and
 // returns false when none does.
 func (i *Iterator) seekBackward(ctx context.Context, tr telem.TimeRange) (bool, error) {
-	i.sought = sought{}
 	if tr.End <= tr.Start {
 		return false, nil
 	}
@@ -1828,8 +1825,7 @@ func (i *Iterator) sliceDomain(ctx context.Context) (start, end int64, err error
 }
 
 // samples returns the positions of the first sample of the current domain in tr and of
-// the sample after its last one. A position that the last seek looked up comes from
-// sought.
+// the sample after its last one. A position that a seek looked up comes from sought.
 func (i *Iterator) samples(
 	ctx context.Context,
 	tr telem.TimeRange,
