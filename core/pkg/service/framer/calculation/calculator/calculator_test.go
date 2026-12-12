@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // saveReport saves every status a Group reports.
@@ -125,6 +126,45 @@ var _ = Describe("Calculator", Ordered, func() {
 			append([]calculator.Config{{Module: mod}}, cfgs...)...,
 		)), out
 	}
+
+	Describe("History", func() {
+		It("Should fail a step that leaves an input with more samples than the join "+
+			"holds, with an error that names its channel", func(ctx SpecContext) {
+			indexes := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
+			}
+			bases := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T},
+				{Name: UniqueChannelName(), DataType: telem.Int64T},
+			}
+			c, _ := open(ctx, &indexes, &bases, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+			}, calculator.Config{
+				Until: func() telem.TimeStamp { return telem.TimeStampMax },
+			})
+			const n = 1<<16 + 1
+			stamps := make([]telem.TimeStamp, n)
+			for i := range stamps {
+				stamps[i] = telem.TimeStamp(i + 1)
+			}
+			time := telem.NewSeries(stamps)
+			time.Alignment = telem.NewAlignment(1, 0)
+			data := telem.NewSeries(make([]int64, n))
+			data.Alignment = time.Alignment
+			Expect(c.Next(ctx, frame.NewMulti(
+				[]channel.Key{indexes[1].Key(), bases[1].Key()},
+				[]telem.Series{time, data},
+			), frame.Frame{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channel "+bases[1].Name+" would hold more than 65536 samples",
+				)),
+			))
+		})
+	})
 
 	Describe("Loop budget", func() {
 		It("Should fail a step whose expression never stops", func(ctx SpecContext) {

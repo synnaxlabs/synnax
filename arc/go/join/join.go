@@ -23,6 +23,7 @@ package join
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -110,6 +111,25 @@ type Stale struct {
 	// had no sample at or before the stamp.
 	Limit telem.TimeSpan
 }
+
+// BacklogError is the error of a history Push that would leave Input, an input other
+// than the primary, with more than Limit samples that the join has not passed. It
+// matches validate.ErrValidation.
+type BacklogError struct {
+	// Input is the index of the input.
+	Input int
+	// Limit is the most samples that the join holds for an input.
+	Limit int
+}
+
+// Error implements error.
+func (e BacklogError) Error() string {
+	return "input " + strconv.Itoa(e.Input) + " would hold more than " +
+		strconv.Itoa(e.Limit) + " samples that the join has not passed"
+}
+
+// Unwrap returns validate.ErrValidation.
+func (e BacklogError) Unwrap() error { return validate.ErrValidation }
 
 // Reset empties o and keeps its buffers.
 func (o *Output) Reset() {
@@ -426,12 +446,7 @@ func (j *Join) validate(i int, data, t telem.Series) error {
 			t.Len(),
 		)
 	case !j.live && i != j.primary && len(in.stamps)-in.first+int(t.Len()) > most:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"input %d would hold more than %d samples that the join has not passed",
-			i,
-			most,
-		)
+		return BacklogError{Input: i, Limit: most}
 	case i == j.primary && t.Multiple() != 1:
 		return errors.Wrapf(
 			validate.ErrValidation,

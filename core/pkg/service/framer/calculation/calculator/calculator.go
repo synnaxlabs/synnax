@@ -255,11 +255,26 @@ func newCalculator(
 	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
 		func(_ context.Context, _ string, err error) {
 			if c.err == nil {
-				c.err = err
+				c.err = c.nameInput(err)
 			}
 		},
 	))
 	return c
+}
+
+// nameInput returns err, or for a join.BacklogError, the same error with the channel
+// of the input in place of its index.
+func (c *Calculator) nameInput(err error) error {
+	b, ok := errors.AsType[join.BacklogError](err)
+	if !ok {
+		return err
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"channel %s would hold more than %d samples that the calculation has not used",
+		c.cfg.Module.JoinInputs[b.Input].Name,
+		b.Limit,
+	)
 }
 
 // newHostFactory returns a factory of the nodes that the host modules of the calculator
