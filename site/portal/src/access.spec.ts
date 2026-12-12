@@ -111,6 +111,13 @@ describe("access", () => {
         message: "License not found",
       });
     });
+
+    it("should throw a 404 for a key that is not a UUID", async () => {
+      await expect(licenseFor(portal, STAFF, "not-a-key")).rejects.toMatchObject({
+        status: 404,
+        message: "License not found",
+      });
+    });
   });
 
   describe("activationFor", () => {
@@ -138,6 +145,13 @@ describe("access", () => {
 
     it("should throw a 404 for an unknown machine", async () => {
       await expect(activationFor(portal, STAFF, uuid.create())).rejects.toMatchObject({
+        status: 404,
+        message: "Activation not found",
+      });
+    });
+
+    it("should throw a 404 for a key that is not a UUID", async () => {
+      await expect(activationFor(portal, STAFF, "not-a-key")).rejects.toMatchObject({
         status: 404,
         message: "Activation not found",
       });

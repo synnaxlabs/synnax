@@ -1569,6 +1569,18 @@ func (w *Writer) ended(dw *sharedWriter) bool {
 	return s != nil && s != dw.session
 }
 
+// ownStored reports whether the writer stores its samples, its last write was in the
+// session of dw, and a commit stored each sample of that write. When the last write
+// dropped, the samples of its domain at the drop stand in for the series.
+func (w *Writer) ownStored(dw *sharedWriter) bool {
+	to := w.wroteTo
+	if w.dropped {
+		to = w.dropTo
+	}
+	return !*w.cfg.Unstored && w.lastSession() == dw.session &&
+		dw.session.committed.Load() >= to
+}
+
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. It commits the samples that Commit commits, and
 // ends past the stamp of the last of them when that is after end. It leaves the commit
@@ -1578,11 +1590,15 @@ func (w *Writer) ended(dw *sharedWriter) bool {
 // stored the series of the write through a non-zero end, in the domain that the writer
 // shares with the other holders of its claim, and the domain reaches end or starts at
 // or after it, unless a commit asked to store samples of that domain that no commit
-// stored. When the last write dropped, the samples of its domain at the drop stand in
-// for the series. It checks whether to leave the commit before it calls skip, and calls
-// skip under the claim's lock, so the decision holds for the commit. When g is not nil,
-// readers see the commit only once g publishes. It returns true for left when it leaves
-// the commit, and true for skipped when it skips the commit for skip.
+// stored. For a data channel, a zero end stands for the end of a commit of the samples
+// of the domain that the index stamps. When the last write dropped, the samples of its
+// domain at the drop stand in for the series. It checks whether to leave the commit
+// before it calls skip, and calls skip under the claim's lock, so the decision holds
+// for the commit. When skip holds a data channel at a zero end, a writer whose own
+// samples of the domain a commit stored leaves the commit in place of a skip, as the
+// later samples of other holders wait for their own commits. When g is not nil, readers
+// see the commit only once g publishes. It returns true for left when it leaves the
+// commit, and true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -1696,11 +1712,23 @@ func (w *Writer) commitWithEnd(
 			left, end = true, max(end, w.lastSession().end)
 			return nil
 		}
-		if leaveHeld && w.stored(dw, end) && !dw.session.held() {
-			left = true
-			return nil
+		if leaveHeld {
+			storedEnd := end
+			if end.IsZero() && !w.Channel.IsIndex {
+				p, err := w.stampedPrefix(ctx, dw)
+				if err != nil {
+					return err
+				}
+				storedEnd = p.end
+			}
+			if w.stored(dw, storedEnd) && !dw.session.held() {
+				left = true
+				return nil
+			}
 		}
 		if skipped = skip != nil && skip(w.Channel.Key); skipped {
+			left = end.IsZero() && !w.Channel.IsIndex && w.ownStored(dw)
+			skipped = !left
 			return nil
 		}
 		end, err = w.commitTo(ctx, dw, end, g, false)
