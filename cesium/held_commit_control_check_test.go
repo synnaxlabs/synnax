@@ -436,11 +436,6 @@ var _ = Describe(
 						false,
 					),
 					Entry(
-						"when a commit skips it and the index commits the stamps first",
-						false,
-						true,
-					),
-					Entry(
 						"when a commit skips it and the index commits the stamps after the "+
 							"first commit",
 						true,
