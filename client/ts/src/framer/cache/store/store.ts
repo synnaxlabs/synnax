@@ -88,8 +88,8 @@ interface Live {
 interface Mark {
   time: TimeStamp;
   alignment: bigint;
-  // pending is true while history refills the block of the mark, whose stamps then
-  // find the alignment of the mark by its time.
+  // pending is true while history refills the block of the mark, whose stamps then find
+  // the alignment of the mark by its time.
   pending?: boolean;
 }
 
@@ -605,6 +605,7 @@ export class Store {
     this.clockOf.clear();
     this.floors.clear();
     this.channelsOf.clear();
+    this.streamedTiles.clear();
     this.holders.clear();
     this.bytes = 0;
   }
@@ -634,10 +635,11 @@ export class Store {
 
   /**
    * Drops the streamed samples of the raw blocks of a calculation at the tile once the
-   * stream has left each of them, so a read fetches them again from history. The data
-   * and its stamps go together, and each floor mark of the tile then finds its alignment
-   * in the stamps of the read. A calculation with no history keeps them, and so does a
-   * block that history already replaced. Call it once the commit point passes the tile.
+   * stream has left each of them and the commit point has passed the tile, so a read
+   * fetches them again from history. The data and its stamps go together, and each
+   * floor mark of the tile then finds its alignment in the stamps of the read. A
+   * calculation with no history keeps them, and so does a block that history already
+   * replaced.
    * @param ch - The calculated channel, or its index.
    * @param tile - The raw tile of the blocks.
    */
@@ -645,6 +647,9 @@ export class Store {
     const clock = this.clockOf.get(ch);
     const tiles = clock == null ? undefined : this.streamedTiles.get(clock);
     if (clock == null || tiles?.has(tile) !== true) return;
+    // The reader trusts history only up to the commit point.
+    const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
+    if (end.after(this.now().sub(reader.COMMIT_MARGIN))) return;
     const blocks: cacheBlock.Raw[] = [];
     for (const key of this.channelsOf.get(clock) ?? []) {
       const b = this.peekRaw(key, tile);

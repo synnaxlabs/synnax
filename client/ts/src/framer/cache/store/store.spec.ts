@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { UnexpectedError } from "@/index";
 import { ManualClock } from "@/testutil";
@@ -759,8 +760,8 @@ describe("Store", () => {
       return seconds.map((s) => start.add(TimeSpan.seconds(s)));
     };
 
-    // Streams a sample at each of seconds into raw block tile of each of keys, from
-    // the block offset.
+    // Streams a sample at each of seconds into raw block tile of each of keys, from the
+    // block offset.
     const stream = (
       store: cacheStore.Store,
       tile: number,
@@ -822,6 +823,18 @@ describe("Store", () => {
       }
     });
 
+    it("should keep a calculation's left blocks until the commit point passes them", () => {
+      const clock = new ManualClock(BLOCK.end.add(TimeSpan.milliseconds(500)));
+      const store = createStore({ now: clock.now });
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [0.25]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
+      clock.advance(cacheReader.COMMIT_MARGIN);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+    });
+
     it("should give a calculation's blocks to history after the stream stops", () => {
       const store = createStore();
       stream(store, 100, 0, [1, 2]);
@@ -869,51 +882,61 @@ describe("Store", () => {
       }
     });
 
-    it("should find each floor mark of a block that history refills by its time", () => {
-      const store = createStore({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end.add(TimeSpan.seconds(2)),
-      });
-      const streamed = Array.from({ length: 400 }, (_, i) =>
-        BLOCK.start.add(TimeSpan.milliseconds(i)),
-      );
-      for (let offset = 0; offset < 400; offset += 4) {
-        const stamps = streamed.slice(offset, offset + 4);
-        for (const key of [index.key, calc.key])
-          store.append(
-            store.raw(key, 100),
-            createAt(key, 100, offset, stamps, [0, 0, 0, 0]),
+    const STREAMED = Array.from({ length: 400 }, (_, i) =>
+      BLOCK.start.add(TimeSpan.milliseconds(i)),
+    );
+
+    it.each([
+      [
+        "ten stamps that the stream missed",
+        [
+          ...STREAMED,
+          ...STREAMED.slice(0, 10).map((s) => s.add(TimeSpan.microseconds(500))),
+        ].sort((a, b) => Number(a.valueOf() - b.valueOf())),
+      ],
+      ["ten fewer stamps than the stream", STREAMED.slice(10)],
+    ])(
+      "should find each floor mark of a block by its time when history holds %s",
+      (_, history) => {
+        const store = createStore({
+          liveSamples: 64,
+          dynamicBufferSize: 8,
+          now: () => BLOCK.end.add(TimeSpan.seconds(2)),
+        });
+        for (let offset = 0; offset < 400; offset += 4) {
+          const stamps = STREAMED.slice(offset, offset + 4);
+          for (const key of [index.key, calc.key])
+            store.append(
+              store.raw(key, 100),
+              createAt(key, 100, offset, stamps, [0, 0, 0, 0]),
+            );
+        }
+        stream(store, 101, 0, [1]);
+        const floor = store.floor(index.key);
+        expect(floor?.kept?.after(history[0])).toBe(true);
+        store.yieldToHistory(calc.key, 100);
+        const positions = history.map((_, i) => i);
+        // The data block lands first, while the floor marks still wait for the stamps.
+        for (const key of [calc.key, index.key]) {
+          const block = store.raw(key, 100);
+          block.fill(
+            [createAt(key, 100, 0, history, positions)],
+            BLOCK.end,
+            new Map([[index.key, history.length]]),
           );
-      }
-      stream(store, 101, 0, [1]);
-      const floor = store.floor(index.key);
-      expect(floor?.kept).toBeDefined();
-      store.yieldToHistory(calc.key, 100);
-      // History holds ten stamps that the stream missed, all before the floor.
-      const history = [
-        ...streamed,
-        ...streamed.slice(0, 10).map((s) => s.add(TimeSpan.microseconds(500))),
-      ].sort((a, b) => Number(a.valueOf() - b.valueOf()));
-      const positions = history.map((_, i) => i);
-      for (const key of [calc.key, index.key]) {
-        const block = store.raw(key, 100);
-        block.fill(
-          [createAt(key, 100, 0, history, positions)],
-          BLOCK.end,
-          new Map([[index.key, history.length]]),
-        );
-        store.set(cacheBlock.rawKey(key, 100), block);
-      }
-      // A floor mark starts at the first stamp at or after its time.
-      const offsetOf = (t: TimeStamp): number => history.findIndex((s) => !s.before(t));
-      const kept = offsetOf(floor!.kept!);
-      const firsts = store.raw(calc.key, 100).fetched.map((s) => s.at(0) as number);
-      expect(firsts[0]).toBe(kept);
-      expect(firsts).toContain(offsetOf(floor!.start));
-      const stamps = store.raw(index.key, 100).fetched.map((s) => s.at(0) as bigint);
-      expect(stamps[0]).toBe(history[kept].valueOf());
-    });
+          store.set(cacheBlock.rawKey(key, 100), block);
+        }
+        // A floor mark starts at the first stamp at or after its time.
+        const offsetOf = (t: TimeStamp): number =>
+          history.findIndex((s) => !s.before(t));
+        const kept = offsetOf(floor!.kept!);
+        const firsts = store.raw(calc.key, 100).fetched.map((s) => s.at(0) as number);
+        expect(firsts[0]).toBe(kept);
+        expect(firsts).toContain(offsetOf(floor!.start));
+        const stamps = store.raw(index.key, 100).fetched.map((s) => s.at(0) as bigint);
+        expect(stamps[0]).toBe(history[kept].valueOf());
+      },
+    );
   });
 
   describe("live samples", () => {
