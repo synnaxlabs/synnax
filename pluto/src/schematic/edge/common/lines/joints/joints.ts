@@ -10,41 +10,445 @@
 import { xy } from "@synnaxlabs/x";
 
 import type { Crossings } from "@/schematic/edge/common/lines/crossings";
+import { Path } from "@/schematic/edge/common/path";
 
-/** Tube is the drawn center line of one line and its full width. */
+/** WALL is the stroke of a tube wall or a jacket, in diagram units. */
+export const WALL = 1.5;
+
+/** FILLET is the radius of the inside corners where a branch meets its main. */
+const FILLET = 3;
+
+/** TAPER is the length over which a line narrows to meet a thinner line. */
+const TAPER = 6;
+
+/** OVERLAP is how far one of two ends that meet runs on under the other, so no seam
+ * shows between them. */
+const OVERLAP = 1;
+
+/** Tube is the drawn center line of one tubular line and its sizes. */
 export interface Tube {
   key: string;
   points: xy.XY[];
+  /** width is the full width the line draws, its jacket included. */
   width: number;
+  /** inner is the width of the tube inside the line's jacket. It equals width for a
+   * line with no jacket. */
+  inner: number;
+  /** radius is the radius of the line's corners on its center line. */
+  radius: number;
 }
 
-/** Hub is a point where two or more tubes end, drawn as one joint. */
-export interface Hub {
-  at: xy.XY;
-  /** tube is the widest tube that ends at the hub. */
+/** Bend is the part of a corner that a line draws where one other line meets it. */
+export interface Bend {
+  /** toward is the direction the other line leaves the corner. */
+  toward: xy.XY;
+  /** radius is the radius of the corner on the center line. Both lines use it. */
+  radius: number;
+  /** share is how much of the corner the line draws. Two lines of one size draw half
+   * each. At a size step, the wide line draws all of it, and the thin line draws none
+   * and starts where the corner ends. */
+  share: "half" | "whole" | "none";
+}
+
+/** End is how one end of a line meets the lines that end at the same point. */
+export interface End {
+  /** bend is the part of a corner the end draws where one other line meets it at an
+   * angle. */
+  bend?: Bend;
+  /** overlap is how far the end runs on past its point, under the line it meets. */
+  overlap: number;
+  /** stop is how far from its point the end's tint starts: at the edge of the bore of
+   * the main it joins, so its medium never tints the main. */
+  stop: number;
+}
+
+/** Shape is a piece a line draws where it meets other lines: the fillet of an inside
+ * corner, or the taper where it meets a wider line. */
+export interface Shape {
+  /** wall is the outline filled in the line's color. */
+  wall: string;
+  /** bore is the outline filled with the ground of a bore, and with the line's tint. */
+  bore: string;
+  /** jacket is true for a shape of the jackets of two jacketed lines. */
+  jacket: boolean;
+}
+
+/** Joint is what one line draws where it meets other lines. */
+export interface Joint {
+  /** ends are how the line's first and last ends meet other lines. */
+  ends: [End, End];
+  /** shapes are the fillets and tapers the line draws. */
+  shapes: Shape[];
+}
+
+/** Arm is one line that leaves a point where lines meet. */
+interface Arm {
   tube: Tube;
+  /** order is the place of the tube in the input. Lines draw in this order. */
+  order: number;
+  end: 0 | 1;
+  /** u is the direction the arm leaves the point. */
+  u: xy.XY;
+  /** len is the length of the arm's first segment. */
+  len: number;
+  /** room is how far the arm runs straight before its first corner starts to curve. */
+  room: number;
+  /** half is half the arm's full width at the point. */
+  half: number;
+  /** inner is half the width of the arm's tube at the point. */
+  inner: number;
 }
 
 const keyOf = (p: xy.XY): string => `${Math.round(p.x * 2)},${Math.round(p.y * 2)}`;
 
-/** hubs finds the points where two or more tubes end. */
-export const hubs = (tubes: Tube[]): Hub[] => {
-  const ends = new Map<string, Hub & { n: number }>();
-  for (const tube of tubes) {
-    if (tube.points.length < 2) continue;
-    for (const at of [tube.points[0], tube.points[tube.points.length - 1]]) {
-      const k = keyOf(at);
-      const prev = ends.get(k);
-      if (prev == null) ends.set(k, { at, tube, n: 1 });
-      else {
-        prev.n++;
-        if (tube.width > prev.tube.width) prev.tube = tube;
-      }
-    }
+const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+const pt = (p: xy.XY): string => `${round(p.x)},${round(p.y)}`;
+
+const cross = (a: xy.XY, b: xy.XY): number => a.x * b.y - a.y * b.x;
+
+/** jacketed is true when either arm has a jacket. Where one does, the outer sizes meet
+ * as jackets, and the tubes inside meet as tubes. */
+const jacketed = (a: Arm, b: Arm): boolean =>
+  a.tube.inner < a.tube.width || b.tube.inner < b.tube.width;
+
+/** away returns the direction from the end of points into the line, the length of the
+ * segment it starts, and how much of that segment runs straight before a corner of the
+ * given radius curves, or null when every point is the same. */
+const away = (
+  points: xy.XY[],
+  end: 0 | 1,
+  radius: number,
+): { at: xy.XY; u: xy.XY; len: number; room: number } | null => {
+  const step = end === 0 ? 1 : -1;
+  const from = end === 0 ? 0 : points.length - 1;
+  const at = points[from];
+  const inside = (i: number): boolean => i >= 0 && i < points.length;
+  for (let i = from + step; inside(i); i += step) {
+    const len = xy.distance(at, points[i]);
+    if (len === 0) continue;
+    let next = 0;
+    for (let j = i + step; inside(j) && next === 0; j += step)
+      next = xy.distance(points[i], points[j]);
+    const room = next === 0 ? len : len - Math.min(radius, len / 2, next / 2);
+    return { at, u: xy.scale(xy.sub(points[i], at), 1 / len), len, room };
   }
-  return [...ends.values()]
-    .filter((h) => h.n > 1)
-    .map(({ at, tube }) => ({ at, tube }));
+  return null;
+};
+
+/**
+ * fillet rounds the inside corner between arms a and b, which leave at at a right
+ * angle with walls wa and wb out from their center lines. It returns null when an arm
+ * is too short to hold a fillet.
+ */
+const fillet = (
+  at: xy.XY,
+  a: Arm,
+  b: Arm,
+  wa: number,
+  wb: number,
+  jacket: boolean,
+): Shape | null => {
+  const c = WALL / 2;
+  const r = Math.min(FILLET, a.len - (wb - c), b.len - (wa - c));
+  if (r < 1) return null;
+  const p = (x: number, y: number): string =>
+    pt(xy.translate(at, xy.scale(a.u, x), xy.scale(b.u, y)));
+  const sweep = cross(a.u, b.u) > 0 ? 0 : 1;
+  const [ox, oy] = [wb - c + r, wa - c + r];
+  const [outer, inner] = [round(r + c), round(r - c)];
+  return {
+    wall:
+      `M${p(ox, wa - 2 * c)}A${outer},${outer} 0 0 ${sweep} ${p(wb - 2 * c, oy)}` +
+      `L${p(wb, oy)}A${inner},${inner} 0 0 ${1 - sweep} ${p(ox, wa)}Z`,
+    bore:
+      `M${p(wb - 2 * c, wa - 2 * c)}L${p(ox, wa - 2 * c)}` +
+      `A${outer},${outer} 0 0 ${sweep} ${p(wb - 2 * c, oy)}Z`,
+    jacket,
+  };
+};
+
+/**
+ * taper keeps arm at the half width wide out to hold, past the fillets of any branch
+ * at the point, then narrows it to the half width thin over TAPER.
+ */
+const taper = (
+  at: xy.XY,
+  arm: Arm,
+  wide: number,
+  thin: number,
+  hold: number,
+  jacket: boolean,
+): Shape => {
+  // Past a corner the arm turns away, so the taper ends where the corner curves.
+  const from = Math.min(hold, arm.room);
+  const to = Math.max(from, Math.min(from + TAPER, arm.room));
+  const n = { x: -arm.u.y, y: arm.u.x };
+  const poly = (corners: Array<[number, number]>): string =>
+    `M${corners
+      .map(([x, y]) => pt(xy.translate(at, xy.scale(arm.u, x), xy.scale(n, y))))
+      .join("L")}Z`;
+  const [w, o] = [WALL, OVERLAP];
+  return {
+    wall: poly([
+      [-o / 2, -wide],
+      [from, -wide],
+      [to, -thin],
+      [to, thin],
+      [from, wide],
+      [-o / 2, wide],
+    ]),
+    bore: poly([
+      [-o, w - wide],
+      [from, w - wide],
+      [to + o / 2, w - thin],
+      [to + o / 2, thin - w],
+      [from, wide - w],
+      [-o, wide - w],
+    ]),
+    jacket,
+  };
+};
+
+type JointOf = (key: string) => Joint;
+
+const endOf = (jointOf: JointOf, a: Arm): End => jointOf(a.tube.key).ends[a.end];
+
+const sameSize = (a: Arm, b: Arm): boolean => a.half === b.half && a.inner === b.inner;
+
+/** bySize returns the wider arm, then the thinner one. */
+const bySize = (a: Arm, b: Arm): [Arm, Arm] =>
+  a.half > b.half || (a.half === b.half && a.inner > b.inner) ? [a, b] : [b, a];
+
+/** step tapers the thin arm from the wide arm's size. The taper starts from out along
+ * the arm from at. */
+const step = (
+  at: xy.XY,
+  wide: Arm,
+  thin: Arm,
+  from: number,
+  jointOf: JointOf,
+): void => {
+  const jacket = jacketed(wide, thin);
+  const { shapes } = jointOf(thin.tube.key);
+  shapes.push(taper(at, thin, wide.half, thin.half, from, jacket));
+  if (jacket && wide.inner !== thin.inner)
+    shapes.push(taper(at, thin, wide.inner, thin.inner, from, false));
+};
+
+/**
+ * straight joins two arms that meet head on. Ends of one size overlap. At a step, the
+ * thin arm tapers from the wide arm's size, clear of the fillets of the branches
+ * among others.
+ */
+const straight = (at: xy.XY, a: Arm, b: Arm, others: Arm[], jointOf: JointOf): void => {
+  if (sameSize(a, b)) {
+    // The line drawn first runs under the other, so the later line keeps its color
+    // up to the point.
+    endOf(jointOf, a.order <= b.order ? a : b).overlap = OVERLAP;
+    return;
+  }
+  const [wide, thin] = bySize(a, b);
+  const from = Math.max(0, ...others.map((o) => o.half - WALL / 2 + FILLET));
+  step(at, wide, thin, from, jointOf);
+  // The taper holds the thin arm at the wide size past the fillets.
+  thin.half = wide.half;
+  thin.inner = wide.inner;
+};
+
+/**
+ * bend gives two arms that meet at an angle one corner. Arms of one size draw half of
+ * it each. At a step, the wide arm draws all of it, and the thin arm tapers from the
+ * wide size where the corner ends.
+ */
+const bend = (at: xy.XY, a: Arm, b: Arm, jointOf: JointOf): void => {
+  const radius = Math.min(Math.max(a.tube.radius, b.tube.radius), a.len / 2, b.len / 2);
+  if (sameSize(a, b)) {
+    endOf(jointOf, a).bend = { toward: b.u, radius, share: "half" };
+    endOf(jointOf, b).bend = { toward: a.u, radius, share: "half" };
+    endOf(jointOf, a.order <= b.order ? a : b).overlap = OVERLAP;
+    return;
+  }
+  const [wide, thin] = bySize(a, b);
+  endOf(jointOf, wide).bend = { toward: thin.u, radius, share: "whole" };
+  endOf(jointOf, thin).bend = { toward: wide.u, radius, share: "none" };
+  const end = xy.translate(at, xy.scale(thin.u, radius));
+  step(
+    end,
+    wide,
+    { ...thin, len: thin.len - radius, room: thin.room - radius },
+    0,
+    jointOf,
+  );
+};
+
+const headOn = (a: Arm, b: Arm): boolean => xy.dot(a.u, b.u) < -0.99;
+
+/**
+ * mainOf returns the main of a tee or cross: the pair of arms that meet head on. At a
+ * cross it is the wider pair, then the more level one.
+ */
+const mainOf = (arms: Arm[]): [Arm, Arm] | null => {
+  const size = ([a, b]: [Arm, Arm]): number => Math.max(a.half, b.half);
+  const steep = ([a]: [Arm, Arm]): number => Math.abs(a.u.y);
+  let main: [Arm, Arm] | null = null;
+  for (let i = 0; i < arms.length; i++)
+    for (let j = i + 1; j < arms.length; j++) {
+      const pair: [Arm, Arm] = [arms[i], arms[j]];
+      if (!headOn(arms[i], arms[j])) continue;
+      if (
+        main == null ||
+        size(pair) > size(main) ||
+        (size(pair) === size(main) && steep(pair) < steep(main))
+      )
+        main = pair;
+    }
+  return main;
+};
+
+/** join decides what each arm at one point draws. */
+const join = (at: xy.XY, arms: Arm[], jointOf: JointOf): void => {
+  if (arms.length === 2) {
+    const [a, b] = arms;
+    const d = xy.dot(a.u, b.u);
+    // Two arms that leave the same way lie on each other and need nothing.
+    if (d < -0.99) straight(at, a, b, [], jointOf);
+    else if (d < 0.99) bend(at, a, b, jointOf);
+    return;
+  }
+  const main = mainOf(arms);
+  if (main != null) {
+    const branches = arms.filter((a) => !main.includes(a));
+    straight(at, main[0], main[1], branches, jointOf);
+    const reach = Math.min(main[0].inner, main[1].inner) - WALL;
+    for (const b of branches) endOf(jointOf, b).stop = Math.min(reach, b.len);
+  }
+  const sorted = [...arms].sort(
+    (p, q) => Math.atan2(p.u.y, p.u.x) - Math.atan2(q.u.y, q.u.x),
+  );
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i];
+    const b = sorted[(i + 1) % sorted.length];
+    if (a.tube === b.tube || Math.abs(xy.dot(a.u, b.u)) > 0.01) continue;
+    // A corner takes the color of its branch.
+    const { shapes } = jointOf((main?.includes(a) === true ? b : a).tube.key);
+    const jacket = jacketed(a, b);
+    const outer = fillet(at, a, b, a.half, b.half, jacket);
+    if (outer != null) shapes.push(outer);
+    if (!jacket) continue;
+    const inner = fillet(at, a, b, a.inner, b.inner, false);
+    if (inner != null) shapes.push(inner);
+  }
+};
+
+/**
+ * meet finds the points where two or more tubes end, and returns what each tube that
+ * ends at one draws there. At a tee or cross, the main is the pair of arms that meet
+ * head on, each inside corner rounds with a fillet in the branch's color, and the
+ * branch's tint stops at the main's bore. Two tubes that meet at an angle draw one
+ * bend, two that meet head on in one size overlap, and at a size step the thin tube
+ * tapers from the wide one.
+ */
+export const meet = (tubes: Tube[]): Map<string, Joint> => {
+  const points = new Map<string, { at: xy.XY; arms: Arm[] }>();
+  tubes.forEach((tube, order) => {
+    for (const end of [0, 1] as const) {
+      const leaves = away(tube.points, end, tube.radius);
+      if (leaves == null) continue;
+      const { at, u, len, room } = leaves;
+      const k = keyOf(at);
+      const point = points.get(k) ?? { at, arms: [] };
+      point.arms.push({
+        tube,
+        order,
+        end,
+        u,
+        len,
+        room,
+        half: tube.width / 2,
+        inner: tube.inner / 2,
+      });
+      points.set(k, point);
+    }
+  });
+  const joints = new Map<string, Joint>();
+  const jointOf = (key: string): Joint => {
+    let joint = joints.get(key);
+    if (joint == null) {
+      joint = {
+        ends: [
+          { overlap: 0, stop: 0 },
+          { overlap: 0, stop: 0 },
+        ],
+        shapes: [],
+      };
+      joints.set(key, joint);
+    }
+    return joint;
+  };
+  for (const { at, arms } of points.values())
+    if (arms.length > 1) join(at, arms, jointOf);
+  return joints;
+};
+
+/** corner returns the part of a bend that an end draws, up to where the line runs
+ * straight. first is true for the line's first end. */
+const corner = (
+  at: xy.XY,
+  u: xy.XY,
+  { bend, overlap }: End,
+  first: boolean,
+): string => {
+  if (bend == null || bend.share === "none") return "";
+  const { toward, radius: r } = bend;
+  const flat = xy.translate(at, xy.scale(u, r));
+  if (bend.share === "whole") {
+    const far = pt(xy.translate(at, xy.scale(toward, r)));
+    return first ? `M${far}Q${pt(at)} ${pt(flat)}` : `Q${pt(at)} ${far}`;
+  }
+  const control = xy.translate(at, xy.scale(u, r / 2));
+  const middle = xy.translate(at, xy.scale(xy.translate(u, toward), r / 4));
+  const past =
+    overlap === 0
+      ? ""
+      : pt(
+          xy.translate(
+            middle,
+            xy.scale(xy.normalize(xy.sub(middle, control)), overlap),
+          ),
+        );
+  const curve = `Q${pt(control)} ${pt(first ? flat : middle)}`;
+  if (first)
+    return past === "" ? `M${pt(middle)}${curve}` : `M${past}L${pt(middle)}${curve}`;
+  return past === "" ? curve : `${curve}L${past}`;
+};
+
+/**
+ * centerline returns the path of a line's center, rounded at its corners. Each end
+ * draws its part of a bend, or runs on past its point by its overlap. With tint true,
+ * an end with a stop starts there instead, so the path holds the line's tint.
+ */
+export const centerline = (
+  points: xy.XY[],
+  radius: number,
+  ends?: [End, End],
+  tint: boolean = false,
+): string => {
+  if (ends == null) return Path.rounded(points, radius);
+  const head = away(points, 0, radius);
+  const tail = away(points, 1, radius);
+  if (head == null || tail == null) return Path.rounded(points, radius);
+  const trim = ({ bend, overlap, stop }: End): number => {
+    if (bend != null) return bend.radius;
+    if (tint && stop > 0) return stop;
+    return -overlap;
+  };
+  const body = Path.rounded(points, radius, [trim(ends[0]), trim(ends[1])]);
+  return (
+    corner(head.at, head.u, ends[0], true) +
+    body +
+    corner(tail.at, tail.u, ends[1], false)
+  );
 };
 
 const nearest = (points: xy.XY[], at: xy.XY): { u: xy.XY; d: number } => {
@@ -71,7 +475,7 @@ export const GAP = 3;
  * inside it. Its sides run along both lines, so it fits a crossing at any angle.
  */
 export const bridge = (
-  over: Tube,
+  over: Pick<Tube, "points" | "width">,
   { at, under, direction }: Crossings.Bridge,
 ): string => {
   const { u } = nearest(over.points, at);

@@ -66,7 +66,7 @@ describe("Drawing", () => {
     expect(widths(draw([line("a", "jacketed", across)]))).toEqual([19, 16, 10, 7]);
   });
 
-  it("should join the jackets of jacketed lines where they meet", () => {
+  it("should draw no disc where lines meet", () => {
     const svg = draw([
       line("a", "jacketed", across),
       line("b", "jacketed", [
@@ -74,6 +74,31 @@ describe("Drawing", () => {
         { x: 200, y: 200 },
       ]),
     ]);
-    expect(radii(svg)).toEqual([9.5, 8, 5, 3.5]);
+    expect(radii(svg)).toEqual([]);
+  });
+
+  const OPEN = { overlap: 0, stop: 0 };
+  const shape = { wall: "M0,0L4,0L4,4Z", bore: "M1,1L3,1L3,3Z" };
+  const joined = (variant: string, jacket: boolean): Lines.Line => ({
+    ...line("a", variant, across),
+    joint: { ends: [OPEN, OPEN], shapes: [{ ...shape, jacket }] },
+  });
+  /** passOf returns the index of the pass that draws the path d: jackets, linings,
+   * walls, cores, tints, ribs, then paths. */
+  const passOf = (svg: SVGElement, d: string): number =>
+    Array.from(svg.querySelectorAll(":scope > g > g")).findIndex(
+      (g) => g.querySelector(`path[d="${d}"]`) != null,
+    );
+
+  it("should draw a joint's shapes with the walls and cores of its line", () => {
+    const svg = draw([joined("pipe", false)]);
+    expect(passOf(svg, shape.wall)).toBe(2);
+    expect(passOf(svg, shape.bore)).toBe(3);
+  });
+
+  it("should draw a jacket's shapes with the jackets and linings", () => {
+    const svg = draw([joined("jacketed", true)]);
+    expect(passOf(svg, shape.wall)).toBe(0);
+    expect(passOf(svg, shape.bore)).toBe(1);
   });
 });
