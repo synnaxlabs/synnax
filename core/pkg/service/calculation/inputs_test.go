@@ -81,17 +81,6 @@ var _ = Describe("Service", func() {
 			return err
 		})).To(Succeed())
 	}
-	// unsaved returns a calculation of expression whose output is not stored.
-	unsaved := func(expression string) calculation.Unsaved {
-		return calculation.Unsaved{
-			Output: channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Int64T,
-				Virtual:  true,
-			},
-			Expression: expression,
-		}
-	}
 	Describe("Inputs", func() {
 		// write runs f with a writer in a transaction of its own.
 		write := func(ctx SpecContext, f func(channel.Writer) error) {
@@ -110,13 +99,9 @@ var _ = Describe("Service", func() {
 			createChannel(ctx, &ch, expression)
 			return ch
 		}
-		inputs := func(
-			ctx SpecContext,
-			outputs channel.Keys,
-			unsaved ...calculation.Unsaved,
-		) channel.Keys {
+		inputs := func(ctx SpecContext, outputs channel.Keys) channel.Keys {
 			GinkgoHelper()
-			return MustSucceed(svc.Inputs(ctx, db, outputs, unsaved))
+			return MustSucceed(svc.Inputs(ctx, db, outputs))
 		}
 		keys := channel.KeysFromChannels
 		It(
@@ -178,13 +163,6 @@ var _ = Describe("Service", func() {
 					To(ConsistOf(kept.Key()))
 			},
 		)
-		It("Should return the inputs of a calculation that is not stored", func(
-			ctx SpecContext,
-		) {
-			base := create(ctx, "")
-			Expect(inputs(ctx, nil, unsaved("return "+base.Name+" * 2"))).
-				To(ConsistOf(base.Key()))
-		})
 		It("Should read through the given snapshot", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			base := channel.Channel{
@@ -193,42 +171,35 @@ var _ = Describe("Service", func() {
 				Virtual:  true,
 			}
 			Expect(channels.NewWriter(tx).Create(ctx, &base)).To(Succeed())
-			calc := unsaved("return " + base.Name + " * 2")
-			Expect(svc.Inputs(ctx, tx, nil, []calculation.Unsaved{calc})).
-				To(ConsistOf(base.Key()))
-			Expect(inputs(ctx, nil, calc)).To(BeEmpty())
+			c := calculation.Calculation{Expression: "return " + base.Name + " * 2"}
+			calc := MustSucceed(svc.NewWriter(tx).CreateOutput(
+				ctx,
+				&c,
+				channel.Channel{Name: UniqueChannelName()},
+			))
+			Expect(svc.Inputs(ctx, tx, keys(calc))).To(ConsistOf(base.Key()))
+			Expect(inputs(ctx, keys(calc))).To(BeEmpty())
 		})
 		DescribeTable(
 			"Should return nothing",
-			func(
-				ctx SpecContext,
-				given func(SpecContext) (channel.Keys, []calculation.Unsaved),
-			) {
-				outputs, calcs := given(ctx)
-				Expect(inputs(ctx, outputs, calcs...)).To(BeEmpty())
+			func(ctx SpecContext, given func(SpecContext) channel.Keys) {
+				Expect(inputs(ctx, given(ctx))).To(BeEmpty())
 			},
 			Entry("for a channel that is not calculated", func(
 				ctx SpecContext,
-			) (channel.Keys, []calculation.Unsaved) {
-				return channel.Keys{create(ctx, "").Key()}, nil
-			}),
-			Entry("for a given channel that is not stored", func(
-				ctx SpecContext,
-			) (channel.Keys, []calculation.Unsaved) {
-				base := unsaved("return 1")
-				calc := unsaved("return " + base.Output.Name + " * 2")
-				return nil, []calculation.Unsaved{base, calc}
+			) channel.Keys {
+				return channel.Keys{create(ctx, "").Key()}
 			}),
 			Entry("for a calculation that fails analysis", func(
 				ctx SpecContext,
-			) (channel.Keys, []calculation.Unsaved) {
+			) channel.Keys {
 				GinkgoHelper()
 				base := create(ctx, "")
 				calc := create(ctx, "return "+base.Name+" * 2")
 				write(ctx, func(w channel.Writer) error {
 					return w.Delete(ctx, base.Key(), false)
 				})
-				return channel.Keys{calc.Key()}, nil
+				return channel.Keys{calc.Key()}
 			}),
 		)
 	})
