@@ -1106,19 +1106,22 @@ func (i *Iterator) readStamps(
 	}
 	cursor := idx.DB.OpenCursor(domain.IterRange(seg.TimeRange))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
-	// A delete after the move can cut or remove the domain of seg from a live idx.
-	// readTime then reads the version of idx at the count of the move.
+	// A delete and a write after the move can cut, remove, or replace the domain of seg
+	// in a live idx. readTime then reads the version of idx at the count of the move.
+	noStamps := func() error {
+		return errors.Newf("has no stamps for the samples in %s", series.TimeRange)
+	}
 	if !cursor.SeekFirst(ctx) ||
 		cursor.TimeRange().Start != seg.TimeRange.Start ||
 		!cursor.TimeRange().ContainsRange(seg.TimeRange) {
-		return segmentRead{}, errors.Newf(
-			"has no stamps for the samples in %s",
-			series.TimeRange,
-		)
+		return segmentRead{}, noStamps()
 	}
 	offset := int64(seg.Alignment.SampleIndex() - cursor.Alignment().SampleIndex())
 	density := series.DataType.Density()
 	size := density.SampleCount(cursor.Size())
+	if size < offset+seg.Len {
+		return segmentRead{}, noStamps()
+	}
 	r, err := cursor.OpenReader(ctx)
 	if err != nil {
 		return segmentRead{}, err
