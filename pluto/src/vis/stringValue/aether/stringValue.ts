@@ -86,7 +86,7 @@ export class StringValue
     i.stopListening?.();
     i.stopListening = i.source.onChange(() => {
       i.staleness.received();
-      i.requestRender("layout");
+      i.requestRender("data");
     });
     i.requestRender("layout");
   }

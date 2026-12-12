@@ -144,6 +144,65 @@ var _ = Describe(
 			},
 		)
 
+		It("Should quote no folder that the expression does not spell when a path "+
+			"opens the expression", func(ctx SpecContext) {
+			ch, _ := inUnreadableFolder(ctx, "{stand_d")
+			Expect(analyze(ctx, "stand_d."+ch.Name+" * 2")).To(MatchError(SatisfyAll(
+				ContainSubstring("stand_d."+ch.Name),
+				Not(ContainSubstring("{stand_d")),
+			)))
+		})
+
+		DescribeTable(
+			"Should keep the folder rename for a path that opens a later line through "+
+				"a folder that starts with a digit",
+			func(ctx SpecContext, folderName, separator string) {
+				ch, _ := inUnreadableFolder(ctx, folderName)
+				Expect(analyze(
+					ctx,
+					"x := 1.0"+separator+folderName+"."+ch.Name+" * x",
+				)).To(MatchError(ContainSubstring(
+					"folder %q cannot be read in Arc yet. rename the folder",
+					folderName,
+				)))
+			},
+			Entry("a line feed", "3rd_g", "\n"),
+			Entry("a carriage return and a line feed", "3rd_h", "\r\n"),
+			Entry("a carriage return alone", "3rd_i", "\r"),
+		)
+
+		DescribeTable(
+			"Should keep the folder rename, quoted as written, for a path in a "+
+				"placeholder of a format string",
+			func(ctx SpecContext, folderName, before string) {
+				ch, _ := inUnreadableFolder(ctx, folderName)
+				Expect(analyze(
+					ctx,
+					before+`return f"{`+folderName+"."+ch.Name+`}"`,
+				)).To(MatchError(ContainSubstring(
+					"folder %q cannot be read in Arc yet. rename the folder",
+					folderName,
+				)))
+			},
+			Entry("on the first line", "stand-p", ""),
+			Entry("on a later line", "stand-s", "x := 1.0\n"),
+			Entry("after a carriage return alone", "stand-t", "x := 1.0\r"),
+		)
+
+		It("Should name no channel for a misspelled name in a child scope",
+			func(ctx SpecContext) {
+				near, path := inUnreadableFolder(ctx, "stand_e")
+				Expect(analyze(
+					ctx,
+					"if 1 > 0 {\n\treturn "+near.Name+"x * 2\n}\nreturn 0.0",
+				)).To(MatchError(SatisfyAll(
+					ContainSubstring("undefined symbol: "+near.Name+"x"),
+					Not(ContainSubstring(path)),
+					Not(ContainSubstring("did you mean")),
+				)))
+			},
+		)
+
 		It("Should resolve a bare name at the top level only, and a channel of the "+
 			"same name in a folder by its path", func(ctx SpecContext) {
 			g := folder(ctx, "repeat_a")

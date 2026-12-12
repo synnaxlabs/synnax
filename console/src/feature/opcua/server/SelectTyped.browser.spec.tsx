@@ -26,7 +26,6 @@ const renderSelect = async (
 ) =>
   await renderSelectInForm(
     {
-      make: OPCUA.Device.MAKE,
       icon: OPCUA.Device.NETWORK.icon,
       onConfigure,
       variant,
@@ -96,7 +95,6 @@ describe("OPCUA.Server.TYPED_SOURCE", async () => {
     await create();
     await renderWithDeviceForm(
       <Device.NoneSelected
-        make={OPCUA.Device.MAKE}
         emptyContent="No OPC UA servers connected"
         connect={{ title: "OPC UA", open: vi.fn() }}
         source={OPCUA.Server.TYPED_NONE_SELECTED_SOURCE}

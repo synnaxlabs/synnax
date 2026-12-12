@@ -56,20 +56,8 @@ func (g *Graph) announceRepick(
 		return
 	}
 	read := slices.Contains(c.Reads, r.From)
-	if read && from.Index() != 0 {
-		unclocked, err := g.calculations.Unclocked(ctx, tx, channel.Keys{r.From})
-		if err != nil {
-			g.L.Warn(
-				"failed to read the inputs of a replaced primary input",
-				zap.Stringer("output", c.Output),
-				zap.Stringer("channel", r.From),
-				zap.Error(err),
-			)
-			return
-		}
-		if !unclocked.Contains(r.From) {
-			return
-		}
+	if read && g.hasClock(ctx, tx, c, from) {
+		return
 	}
 	description := fmt.Sprintf(
 		"The expression no longer reads %s, and it reads no other channel, so the "+
@@ -103,6 +91,31 @@ func (g *Graph) announceRepick(
 		Description: description,
 		Time:        telem.Now(),
 	})
+}
+
+// hasClock returns true when ch, a read of c, has a clock: it has an index, and it is
+// not a calculation whose reads reach no stored channel. A failed read of ch's inputs
+// logs a warning and returns true, so no status names ch.
+func (g *Graph) hasClock(
+	ctx context.Context,
+	tx gorp.Tx,
+	c calculation.Calculation,
+	ch channel.Channel,
+) bool {
+	if ch.Index() == 0 {
+		return false
+	}
+	unclocked, err := g.calculations.Unclocked(ctx, tx, channel.Keys{ch.Key()})
+	if err != nil {
+		g.L.Warn(
+			"failed to read the inputs of a replaced primary input",
+			zap.Stringer("output", c.Output),
+			zap.Stringer("channel", ch.Key()),
+			zap.Error(err),
+		)
+		return true
+	}
+	return !unclocked.Contains(ch.Key())
 }
 
 // holdsRepick reports whether the stored status of c is the one that announceRepick
