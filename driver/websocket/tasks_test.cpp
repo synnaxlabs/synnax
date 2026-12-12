@@ -99,9 +99,9 @@ class Feed {
     Received received;
 
 public:
-    testutil::Server server;
     std::atomic<int> connections = 0;
     std::atomic<int> closed = 0;
+    testutil::Server server;
 
     Feed() {
         this->server.http().WebSocket(

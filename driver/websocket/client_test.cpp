@@ -126,8 +126,8 @@ void sends(
 /// @brief ClientEcho runs a spec against an echo server in plain text and over TLS.
 class ClientEcho : public ::testing::TestWithParam<bool> {
 protected:
-    testutil::Server server{GetParam()};
     Received received;
+    testutil::Server server{GetParam()};
 
     void SetUp() override {
         echo(this->server, this->received, "/echo");
@@ -174,8 +174,8 @@ INSTANTIATE_TEST_SUITE_P(
 
 /// @brief it should refuse a server whose certificate it does not trust.
 TEST(Client, VerifiesServerCertificate) {
-    testutil::Server server(true);
     Received received;
+    testutil::Server server(true);
     echo(server, received, "/echo");
     server.start();
     const auto err = Client::connect(config(server.url("/echo"))).second;
@@ -186,8 +186,8 @@ TEST(Client, VerifiesServerCertificate) {
 /// @brief it should connect to a server with any certificate when verification is
 /// disabled.
 TEST(Client, AcceptsAnyCertificateWithoutVerification) {
-    testutil::Server server(true);
     Received received;
+    testutil::Server server(true);
     echo(server, received, "/echo");
     server.start();
     auto cfg = config(server.url("/echo"));
@@ -237,8 +237,8 @@ TEST(Client, OffersSubprotocolThroughHeader) {
 
 /// @brief it should return an empty chunk when no message arrives before the timeout.
 TEST(Client, ReturnsEmptyChunkAtTimeout) {
-    testutil::Server server;
     Received received;
+    testutil::Server server;
     echo(server, received, "/echo");
     server.start();
     auto client = ASSERT_NIL_P(Client::connect(config(server.url("/echo"))));
@@ -337,8 +337,8 @@ TEST(Client, ReadsMessagesBeforeServerClose) {
 /// @brief it should fail the connection when the server does not answer a ping in
 /// time.
 TEST(Client, FailsWhenPongIsLate) {
-    testutil::Server server;
     std::atomic<bool> done = false;
+    testutil::Server server;
     // cpp-httplib answers pings only inside a read, so this route never does.
     server.http().WebSocket(
         "/silent",
@@ -364,8 +364,8 @@ TEST(Client, FailsWhenPongIsLate) {
 
 /// @brief it should keep a connection whose server answers each ping.
 TEST(Client, StaysUpWhileServerAnswersPings) {
-    testutil::Server server;
     Received received;
+    testutil::Server server;
     echo(server, received, "/echo");
     server.start();
     auto cfg = config(server.url("/echo"));

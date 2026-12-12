@@ -53,7 +53,9 @@ UbdlOjoe5iYccLEWSQOYD/bJsyZ7TasnAdfRVw+6hbBbBmjO6YpJODHM
 )";
 
 /// @brief Server is a cpp-httplib WebSocket server on the loopback interface that
-/// plays the device. Register routes and settings on http() before start.
+/// plays the device. Register routes and settings on http() before start. Declare
+/// any state a route captures before the server, so the server stops its handler
+/// threads before that state is destroyed.
 class Server {
     bool secure;
     std::unique_ptr<httplib::Server> svr;

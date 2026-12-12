@@ -68,9 +68,9 @@ var _ = Describe("Server", func() {
 			"name": "Feed",
 			"address": {"host": "feed.example.com"}
 		}`), &got)).To(Succeed())
-		Expect(got.Transport.Variant).To(Equal(tls.TLSTransport{TLS: tls.TLS{
+		Expect(got.Transport.Variant).To(Equal(tls.TLSTransport{
 			ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
-		}}))
+		}))
 		Expect(got.Auth).To(Equal(auth.Auth{Variant: auth.NoneAuth{}}))
 		Expect(got.MaxMessageSize).To(BeEquivalentTo(16777216))
 		Expect(got.Path).To(BeEmpty())
