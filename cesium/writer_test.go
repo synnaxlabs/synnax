@@ -4535,16 +4535,19 @@ var _ = Describe("Writer Behavior", func() {
 
 			Describe("Open Errors", func() {
 				Specify("Channel that does not exist", func(ctx SpecContext) {
+					key := GenerateChannelKey()
 					Expect(db.OpenWriter(
 						ctx,
 						cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{55000},
-							Clock:    55000,
+							Channels: []cesium.ChannelKey{key},
+							Clock:    key,
 							Start:    10 * telem.SecondTS,
 						},
 					)).Error().To(SatisfyAll(
 						MatchError(channel.ErrNotFound),
-						MatchError("channel <55000>: "+channel.ErrNotFound.Error()),
+						MatchError(
+							fmt.Sprintf("channel <%d>: %v", key, channel.ErrNotFound),
+						),
 					))
 				})
 				Specify(
