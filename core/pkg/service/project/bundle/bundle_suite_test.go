@@ -56,6 +56,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
 	db          *gorp.DB
+	channelSvc  *channel.Service
 	resourceSvc *resource.Service
 	svc         *bundle.Service
 	groupSvc    *group.Service
@@ -143,7 +144,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &testRack)
 	})).To(Succeed())
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
 		Framer:  node.Framer,
@@ -186,6 +187,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:    groupSvc,
 		Panel:    panelSvc,
 		ImEx:     imexSvc,
+		Channel:  channelSvc,
+		DB:       db,
 	}))
 })
 
@@ -196,3 +199,6 @@ func textOf(b arc.Base) text.Text {
 	Expect(ok).To(BeTrue(), "expected a text source, got %T", b.Source.Variant)
 	return src.Text
 }
+
+// readAll lets the exporting subject retrieve every record.
+func readAll(resource.ID) bool { return true }

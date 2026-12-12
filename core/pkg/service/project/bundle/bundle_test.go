@@ -10,6 +10,7 @@
 package bundle_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"maps"
 	"slices"
@@ -227,13 +228,15 @@ func descendants(ctx SpecContext, key group.Key) []resource.ID {
 
 var _ = Describe("Export", func() {
 	It("Should return NotFound for a missing project", func(ctx SpecContext) {
-		Expect(svc.Export(ctx, db, uuid.New(), xjson.Codec)).Error().
+		Expect(svc.Export(ctx, db, uuid.New(), xjson.Codec, readAll)).Error().
 			To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should export an empty project as a manifest alone", func(ctx SpecContext) {
 		proj := createProject(ctx, "Empty")
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(1))
 		manifest := decode(files["manifest.json"])
 		Expect(manifest).To(HaveKeyWithValue("version", BeNumerically("==", 1)))
@@ -248,7 +251,9 @@ var _ = Describe("Export", func() {
 		p := createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(l.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(3))
 		Expect(decode(files["Metrics Log.json"])).To(HaveKeyWithValue("type", "log"))
 		panelBody := decode(files["Controls.json"])
@@ -270,7 +275,9 @@ var _ = Describe("Export", func() {
 		createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(l.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveKey("Propulsion/Tanks/Pressure.json"))
 		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
@@ -283,7 +290,9 @@ var _ = Describe("Export", func() {
 	It("Should drop a group with no exported members", func(ctx SpecContext) {
 		proj := createProject(ctx, "Sparse")
 		createGroup(ctx, "Empty Group", proj.ResourceID())
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(1))
 		Expect(members).To(BeEmpty())
 	})
@@ -307,7 +316,9 @@ var _ = Describe("Export", func() {
 			draft.Owner = &u.Key
 			return panelSvc.NewWriter(tx).Create(ctx, &draft)
 		})).To(Succeed())
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(1))
 		Expect(members).To(BeEmpty())
 	})
@@ -322,7 +333,9 @@ var _ = Describe("Export", func() {
 			proj.Key,
 			leaf(resourceTab(l.ResourceID()), resourceTab(lp.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(3))
 		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
@@ -338,7 +351,9 @@ var _ = Describe("Export", func() {
 		p := createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(t.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveKey("Sequence.json"))
 		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
@@ -356,7 +371,9 @@ var _ = Describe("Export", func() {
 		p := createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(a.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveKey("Startup.json"))
 		Expect(decode(files["Startup.json"])).To(SatisfyAll(
 			HaveKeyWithValue("type", "arc-automation"),
@@ -382,7 +399,9 @@ var _ = Describe("Export", func() {
 		createPanel(
 			ctx, "Second", proj.Key, leaf(resourceTab(t.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(4))
 		Expect(files).To(HaveKey("Sequence.json"))
 		for _, name := range []string{"First.json", "Second.json"} {
@@ -402,7 +421,7 @@ var _ = Describe("Export", func() {
 			Key:  uuid.New().String(),
 		}
 		createPanel(ctx, "Controls", proj.Key, leaf(resourceTab(dangling)))
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveLen(2))
 		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
@@ -415,7 +434,7 @@ var _ = Describe("Export", func() {
 		proj := createProject(ctx, "Colliding")
 		createLog(ctx, proj.Key, "Pressure")
 		createLog(ctx, proj.Key, "pressure")
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveKey("Pressure.json"))
 		Expect(files).To(HaveKey("pressure (1).json"))
 	})
@@ -428,7 +447,7 @@ var _ = Describe("Export", func() {
 		l2 := createLog(ctx, proj.Key, "B")
 		moveToGroup(ctx, l1, g1)
 		moveToGroup(ctx, l2, g2)
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveKey("Valves/A.json"))
 		Expect(files).To(HaveKey("valves (1)/B.json"))
 	})
@@ -439,7 +458,7 @@ var _ = Describe("Export", func() {
 		outerLog := createLog(ctx, proj.Key, "Pressure")
 		innerLog := createLog(ctx, proj.Key, "Pressure")
 		moveToGroup(ctx, innerLog, g)
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveKey("Pressure.json"))
 		Expect(files).To(HaveKey("Propulsion/Pressure.json"))
 		Expect(outerLog.Key).ToNot(Equal(innerLog.Key))
@@ -450,7 +469,7 @@ var _ = Describe("Export", func() {
 	) {
 		proj := createProject(ctx, "Reserved")
 		createLog(ctx, proj.Key, "manifest")
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveKey("manifest.json"))
 		Expect(files).To(HaveKey("manifest (1).json"))
 	})
@@ -460,7 +479,7 @@ var _ = Describe("Export", func() {
 	) {
 		proj := createProject(ctx, "Layout Member")
 		createLog(ctx, proj.Key, "LAYOUT")
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveKey("LAYOUT.json"))
 	})
 
@@ -469,7 +488,7 @@ var _ = Describe("Export", func() {
 		g := createGroup(ctx, "Configs", proj.ResourceID())
 		l := createLog(ctx, proj.Key, "manifest")
 		moveToGroup(ctx, l, g)
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
+		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveKey("Configs/manifest.json"))
 	})
 })
@@ -551,17 +570,19 @@ func childOfType(
 	return resource.Resource{}
 }
 
-// importFiles decodes files and imports them on the per-spec tx, so created rows roll
-// back and the shared DB's counts stay intact for the other specs.
+// importFiles decodes files, then opens the per-spec tx and imports them on it, so
+// created rows roll back and the shared DB's counts stay intact for the other specs.
+// Decode reads a snapshot of the DB, which waits for each open transaction.
 func importFiles(
 	ctx SpecContext,
 	files zip.Files,
 	filename string,
 ) (project.Project, error) {
-	b, err := svc.Decode(ctx, files, filename)
+	b, err := svc.Decode(ctx, files, filename, readAll)
 	if err != nil {
 		return project.Project{}, err
 	}
+	tx = DeferClose(db.OpenTx())
 	return svc.Import(ctx, tx, b)
 }
 
@@ -572,7 +593,6 @@ var _ = Describe("Import", func() {
 	}
 
 	Describe("A whole bundle directory", func() {
-		BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
 		// The fixture is a bundle as the Console writes one to disk: nested group
 		// directories, panels referencing members across them, an Arc and a task that
 		// only a panel tab pulls in, suffixed name collisions, and a stray file.
@@ -728,8 +748,7 @@ var _ = Describe("Import", func() {
 			src.Key,
 			leaf(resourceTab(grouped.ResourceID())),
 		)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec))
-		tx = DeferClose(db.OpenTx())
+		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
 		proj := importProject(ctx, files)
 		Expect(proj.Key).ToNot(Equal(src.Key))
 		Expect(proj.Name).To(Equal("Test Stand 12"))
@@ -750,7 +769,6 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should name the project from the manifest", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{"manifest.json": bundleManifest("Named")})
 		Expect(proj.Name).To(Equal("Named"))
 		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(BeEmpty())
@@ -759,7 +777,6 @@ var _ = Describe("Import", func() {
 	It("Should fall back to the filename when the manifest is nameless", func(
 		ctx SpecContext,
 	) {
-		tx = DeferClose(db.OpenTx())
 		proj := MustSucceed(importFiles(
 			ctx,
 			zip.Files{"manifest.json": bundleManifest("")},
@@ -769,7 +786,6 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should recreate nested directories as nested groups", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":     bundleManifest("Grouped"),
 			"A/B/Pressure.json": bundleLog("Pressure"),
@@ -789,7 +805,6 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should place a panel under its directory's group", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":      bundleManifest("Paneled"),
 			"Deck/Pressure.json": bundleLog("Pressure"),
@@ -822,7 +837,6 @@ var _ = Describe("Import", func() {
 				"root":    map[string]any{"variant": "leaf", "tabs": []any{}},
 				"color":   named,
 			}))
-			tx = DeferClose(db.OpenTx())
 			proj := importProject(ctx, zip.Files{
 				"manifest.json": bundleManifest("Colored"),
 				"Controls.json": member,
@@ -845,8 +859,7 @@ var _ = Describe("Import", func() {
 		createPanel(
 			ctx, "Controls", src.Key, leaf(resourceTab(t.ResourceID())),
 		)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec))
-		tx = DeferClose(db.OpenTx())
+		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
 		proj := importProject(ctx, files)
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(1))
@@ -865,7 +878,7 @@ var _ = Describe("Import", func() {
 		createPanel(
 			ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())),
 		)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec))
+		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
 		// The import lands beside the original, where the name is taken.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return arcSvc.NewWriter(tx).Apply(
@@ -876,7 +889,6 @@ var _ = Describe("Import", func() {
 				),
 			)
 		})).To(Succeed())
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, files)
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(1))
@@ -907,14 +919,12 @@ var _ = Describe("Import", func() {
 		createPanel(
 			ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())),
 		)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec))
-		tx = DeferClose(db.OpenTx())
+		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
 		Expect(importFiles(ctx, files, "Fallback.zip")).Error().
 			To(MatchError(ContainSubstring(`name "Startup" is already used`)))
 	})
 
 	It("Should ignore files that are not members", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{
 			"manifest.json": bundleManifest("Tidy"),
 			"Metrics.json":  bundleLog("Metrics"),
@@ -927,7 +937,6 @@ var _ = Describe("Import", func() {
 	It("Should allow equal member names in different directories", func(
 		ctx SpecContext,
 	) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":   bundleManifest("Shadowed"),
 			"Pressure.json":   bundleLog("Pressure"),
@@ -937,7 +946,6 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should reject a member with no registered importer", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		files := zip.Files{
 			"manifest.json": bundleManifest("Plots"),
 			"Plot.json":     []byte(`{"version":1,"type":"lineplot","name":"Plot"}`),
@@ -952,7 +960,6 @@ var _ = Describe("Import", func() {
 	It("Should reject a panel referencing a file outside the bundle", func(
 		ctx SpecContext,
 	) {
-		tx = DeferClose(db.OpenTx())
 		files := zip.Files{
 			"manifest.json": bundleManifest("Dangling"),
 			"Controls.json": bundlePanel("Controls", "Missing.json"),
@@ -968,10 +975,13 @@ var _ = Describe("Import", func() {
 var _ = Describe("Decode", func() {
 	DescribeTable("Should reject an invalid bundle",
 		func(ctx SpecContext, files zip.Files, reason string) {
-			Expect(svc.Decode(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(reason)),
-			))
+			Expect(
+				svc.Decode(ctx, files, "Fallback.zip", readAll),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(reason)),
+				))
 		},
 		Entry("no manifest or legacy layout",
 			zip.Files{"Metrics.json": []byte("{}")}, "bundle holds no manifest.json"),
@@ -1005,10 +1015,24 @@ var _ = Describe("Decode", func() {
 		files := zip.Files{"manifest.json": []byte(
 			`{"version":2,"type":"project","name":"Future"}`,
 		)}
-		Expect(svc.Decode(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
+		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("project version 2")),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		))
+	})
+
+	It("Should stop the decode of its members once the context ends", func(
+		ctx SpecContext,
+	) {
+		files := zip.Files{
+			"manifest.json": bundleManifest("Ended"),
+			"A.json":        []byte(`{"version":2,"type":"log","name":"A"}`),
+		}
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(svc.Decode(ended, files, "Fallback.zip", readAll)).Error().
+			To(MatchError(context.Canceled))
+		Expect(db.WithTx(ctx, func(gorp.Tx) error { return nil })).To(Succeed())
 	})
 
 	It("Should reject a member that does not decode to an envelope", func(
@@ -1018,7 +1042,7 @@ var _ = Describe("Decode", func() {
 			"manifest.json": bundleManifest("Broken"),
 			"Bad.json":      []byte("not json"),
 		}
-		Expect(svc.Decode(ctx, files, "Fallback.zip")).Error().
+		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().
 			To(MatchError(ContainSubstring("Bad.json")))
 	})
 
@@ -1028,7 +1052,7 @@ var _ = Describe("Decode", func() {
 		files := zip.Files{"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
 			"k1": {"key": "k1", "type": "log", "name": "Metrics"},
 		})}
-		Expect(svc.Decode(ctx, files, "Legacy.zip")).Error().To(SatisfyAll(
+		Expect(svc.Decode(ctx, files, "Legacy.zip", readAll)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(`data for layout "k1" not found`)),
 		))
@@ -1043,7 +1067,7 @@ var _ = Describe("Decode", func() {
 				`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
 			),
 		}
-		Expect(svc.Decode(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
+		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("Metrics.json")),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		))
@@ -1058,7 +1082,7 @@ var _ = Describe("Decode", func() {
 			}),
 			"Metrics.json": legacyLogState(map[string]any{"version": 99}),
 		}
-		Expect(svc.Decode(ctx, files, "Legacy.zip")).Error().To(SatisfyAll(
+		Expect(svc.Decode(ctx, files, "Legacy.zip", readAll)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("Metrics.json")),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		))
@@ -1092,7 +1116,6 @@ var _ = Describe("Legacy import", func() {
 	}
 
 	It("Should name the project after the filename", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importLegacy(ctx, zip.Files{
 			"LAYOUT.json": legacyLayoutFile(nil),
 		})
@@ -1102,7 +1125,6 @@ var _ = Describe("Legacy import", func() {
 
 	DescribeTable("Should name a layout's component file after the layout",
 		func(ctx SpecContext, filename string, extra map[string]any) {
-			tx = DeferClose(db.OpenTx())
 			proj := importLegacy(ctx, zip.Files{
 				"LAYOUT.json": legacyLayoutFile(logLayout),
 				filename:      legacyLogState(extra),
@@ -1121,7 +1143,6 @@ var _ = Describe("Legacy import", func() {
 
 	DescribeTable("Should import a lone surrogate escape as U+FFFD",
 		func(ctx SpecContext, layout, member []byte, name string) {
-			tx = DeferClose(db.OpenTx())
 			proj := importLegacy(
 				ctx,
 				zip.Files{"LAYOUT.json": layout, "k1.json": member},
@@ -1146,7 +1167,6 @@ var _ = Describe("Legacy import", func() {
 	It("Should skip layouts whose type is not a frozen legacy type", func(
 		ctx SpecContext,
 	) {
-		tx = DeferClose(db.OpenTx())
 		proj := importLegacy(ctx, zip.Files{
 			"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
 				"m1": {"key": "m1", "type": "mosaic", "name": "Main"},
@@ -1160,7 +1180,6 @@ var _ = Describe("Legacy import", func() {
 	) {
 		t := createTask(ctx)
 		env := MustSucceed(imexSvc.Export(ctx, db, task.ResourceID(t.Key)))
-		tx = DeferClose(db.OpenTx())
 		proj := importLegacy(ctx, zip.Files{
 			"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
 				"t1": {"key": "t1", "type": "pagerduty_alert", "name": "Sequence"},
@@ -1197,7 +1216,6 @@ func legacyLeaf(keys ...string) map[string]any {
 }
 
 var _ = Describe("Legacy tiling", func() {
-	BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
 	importTiling := func(ctx SpecContext, files zip.Files) project.Project {
 		GinkgoHelper()
 		return MustSucceed(importFiles(ctx, files, "Legacy Project.zip"))

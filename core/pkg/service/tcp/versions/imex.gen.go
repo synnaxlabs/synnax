@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/versions/v0"
@@ -36,10 +37,11 @@ func decodeReadConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ReadConfig, error) {
 	switch version {
 	case v0.Version:
-		return imex.DecodeBlob[ReadConfig](data, "tcp.ReadConfig", version)
+		return imex.DecodeBlob[ReadConfig](data, "tcp.ReadConfig", version, opts...)
 	}
 	return ReadConfig{}, imex.NewErrUnsupportedVersion("tcp.ReadConfig", version, Latest)
 }
@@ -56,10 +58,11 @@ func decodeWriteConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (WriteConfig, error) {
 	switch version {
 	case v0.Version:
-		return imex.DecodeBlob[WriteConfig](data, "tcp.WriteConfig", version)
+		return imex.DecodeBlob[WriteConfig](data, "tcp.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("tcp.WriteConfig", version, Latest)
 }
