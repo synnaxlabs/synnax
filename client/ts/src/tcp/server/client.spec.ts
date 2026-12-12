@@ -15,7 +15,12 @@ import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { tcp } from "@/tcp";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  describeNameOrder,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -140,43 +145,13 @@ describe("TCP server", async () => {
     });
   });
 
-  describe("order", () => {
-    const createNamed = async (
-      r: number,
-      names: string[],
-    ): Promise<tcp.server.Server[]> =>
-      await client.tcp.servers.create(
-        names.map((name): tcp.server.New => ({
-          rack: r,
-          name,
-          address: { host: "10.0.0.2", port: 502 },
-        })),
-      );
-
-    it("should retrieve servers by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: "tcp-order" });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
-      const servers = await client.tcp.servers.retrieve({
-        rack: r.key,
-        order: { field: "name" },
-      });
-      expect(servers.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
-    });
-
-    it("should place a created server in a watched list by name", async () => {
-      const r = await client.racks.create({ name: "tcp-order-watch" });
-      await createNamed(r.key, ["alpha", "Gamma"]);
-      const list = client.tcp.servers.watch({
-        rack: r.key,
-        order: { field: "name", descending: true },
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
-    });
+  describeNameOrder(client, client.tcp.servers, {
+    prefix: "tcp",
+    createNew: (rack, name): tcp.server.New => ({
+      rack,
+      name,
+      address: { host: "10.0.0.2", port: 502 },
+    }),
   });
 
   describe("optimistic writes", () => {
