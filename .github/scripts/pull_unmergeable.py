@@ -15,7 +15,10 @@ request.
 Under ALLGREEN, an entry whose merge group failed stays in the queue as UNMERGEABLE
 until it reaches the front, and the groups behind it build on its changes. The script
 looks at the UNMERGEABLE entry with the lowest position. An entry behind it can fail
-only because of it, so the script never looks further. It removes the entry when:
+only because of it, so the script never looks further. GitHub removes a stacked
+pull request, one whose base is not main, only with its stack. When that entry is
+first, the script comments on it once each time it enters the queue, prints one line,
+and removes nothing. Otherwise it removes the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
 - the Review gate or the CodeQL gate of its merge group failed, or
@@ -51,7 +54,8 @@ QUERY = """query($owner: String!, $name: String!) {
         nodes {
           position
           state
-          pullRequest { id number mergeable }
+          enqueuedAt
+          pullRequest { id number mergeable baseRefName }
           headCommit {
             oid
             status { context(name: "Review gate") { state } }
@@ -73,6 +77,7 @@ QUEUED = """query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) { mergeQueueEntry { position } }
   }
 }"""
+STACKED = "<!-- queue:stacked {} -->"
 DEQUEUE = """mutation($id: ID!) {
   dequeuePullRequest(input: {id: $id}) { clientMutationId }
 }"""
@@ -102,6 +107,42 @@ def failed_gates(commit: dict[str, Any]) -> list[str]:
     return failed
 
 
+def stalled_stack(entries: list[Entry]) -> Entry | None:
+    """Returns the first UNMERGEABLE entry when its pull request is stacked, or None."""
+    for entry in sorted(entries, key=lambda e: e["position"]):
+        if entry["state"] == "UNMERGEABLE":
+            return entry if entry["pullRequest"]["baseRefName"] != "main" else None
+    return None
+
+
+def _flag_stack(read: Api, write: Api, repo: str, entry: Entry) -> str | None:
+    """Comments once on a stacked entry that holds the queue, each time it enters the
+    queue. Returns a line that names it, or None when an earlier run already commented
+    on this queue entry."""
+    pull = entry["pullRequest"]
+    mark = STACKED.format(entry["enqueuedAt"])
+    marks = read(
+        f"repos/{repo}/issues/{pull['number']}/comments",
+        "--paginate",
+        "--jq",
+        f'.[] | select(.body | startswith("{mark}")) | .id',
+    )
+    if marks.strip():
+        return None
+    why = (
+        f"It is stacked on `{pull['baseRefName']}` and cannot merge, so the entries "
+        "behind it wait. GitHub removes it only with its stack."
+    )
+    held = f"#{pull['number']} holds the merge queue at position {entry['position']}."
+    line = f"{held} {why}"
+    body = f"{mark}\n{why} Fix the stack, or remove the stack from the queue."
+    try:
+        write(f"repos/{repo}/issues/{pull['number']}/comments", "-f", f"body={body}")
+    except subprocess.CalledProcessError as e:
+        raise CommentFailed(line) from e
+    return line
+
+
 def choose(
     entries: list[Entry], run_of: Callable[[str], Run | None], now: datetime
 ) -> tuple[Entry, Run | None] | None:
@@ -110,6 +151,10 @@ def choose(
     for entry in sorted(entries, key=lambda e: e["position"]):
         if entry["state"] != "UNMERGEABLE":
             continue
+        # GitHub removes a stacked pull request only with the stack, and the API
+        # cannot remove it alone.
+        if entry["pullRequest"]["baseRefName"] != "main":
+            return None
         commit = entry["headCommit"]
         if entry["pullRequest"]["mergeable"] == "CONFLICTING" or commit is None:
             return entry, None
@@ -177,15 +222,19 @@ def _queued(read: Api, repo: str, number: int) -> bool:
 
 
 def sweep(read: Api, write: Api, repo: str, now: datetime) -> str | None:
-    """Removes the entry that choose picks and comments the reason. Returns a line
-    that names it, or None. Raises CommentFailed, with the line, when only the comment
-    failed. Read calls may be retried; write calls must not be."""
+    """Removes the entry that choose picks and comments the reason, or flags a stacked
+    entry that holds the queue. Returns a line that names it, or None. Raises
+    CommentFailed, with the line, when only the comment failed. Read calls may be
+    retried; write calls must not be."""
     owner, name = repo.split("/")
     out = read(
         "graphql",
         *("-f", f"query={QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"),
     )
     entries = json.loads(out)["data"]["repository"]["mergeQueue"]["entries"]["nodes"]
+    stack = stalled_stack(entries)
+    if stack is not None:
+        return _flag_stack(read, write, repo, stack)
 
     def run_of(sha: str) -> Run | None:
         runs = read(

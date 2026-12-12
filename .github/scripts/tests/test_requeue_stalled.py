@@ -30,6 +30,7 @@ def entry(
     created: str = "2026-12-02T17:06:11Z",
     suites: int = 7,
     actions: int = 0,
+    base: str = "main",
 ) -> dict[str, Any]:
     return {
         "position": position,
@@ -38,6 +39,7 @@ def entry(
             "id": f"PR_{number}",
             "number": number,
             "headRefOid": f"{number:040d}",
+            "baseRefName": base,
         },
         "headCommit": {
             "oid": f"{position:040x}",
@@ -116,6 +118,12 @@ def test_stalled_skips_entries_not_awaiting_checks() -> None:
     unbuilt = entry(1, 9065, state="QUEUED")
     unbuilt["headCommit"] = None
     assert stalled([unbuilt], NOW) is None
+
+
+def test_stalled_skips_a_stacked_pull_request() -> None:
+    child = entry(1, 9065, base="parent")
+    later = entry(2, 8476)
+    assert stalled([child, later], NOW) is later
 
 
 def test_stalled_returns_the_lowest_position() -> None:
