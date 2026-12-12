@@ -1523,9 +1523,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				_, err := calcSvc.NewWriter(tx).Apply(
 					ctx,
 					record.Key,
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: expression,
 					}),
 				)
 				return err
