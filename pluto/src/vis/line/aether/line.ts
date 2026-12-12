@@ -321,10 +321,7 @@ export class GLProgram extends render.GLProgram {
   }
 }
 
-/**
- * @returns the width in device pixels of a line of strokeWidth: three eighths of it in
- * CSS pixels plus five eighths of a device pixel, and never less than one device pixel.
- */
+/** @returns the width in device pixels of a line of strokeWidth. */
 const lineWidth = (strokeWidth: number, dpr: number): number =>
   Math.max((3 * strokeWidth * dpr + 5) / 8, 1);
 

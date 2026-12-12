@@ -69,13 +69,11 @@ struct Config {
 /// scaled interval, with a set number of maximum retries before giving up.
 /// @see breaker::Config for information on configuring the breaker.
 class Breaker {
-    /// @brief configuration parameters for the breaker.
     Config config;
     /// @brief the current number of retries. Guarded by mu.
     size_t retries;
     /// @brief the current number of unlimited retries. Guarded by mu.
     size_t unlimited_retries = 0;
-    /// @brief a flag to indicate if the breaker is currently running.
     std::atomic<bool> is_running;
     /// @brief a condition variable used to notify the breaker to shut down immediately.
     std::condition_variable shutdown_cv;
@@ -218,7 +216,6 @@ public:
 
     /// @brief starts the breaker, using it as a signaling mechanism for a thread to
     /// operate. A breaker that is started must be stopped before it is destroyed.
-    /// @throws std::runtime_error inside the destructor if hte breaker is not stopped.
     /// @returns true if the breaker was not already started, and false if it was.
     bool start() { return !this->is_running.exchange(true); }
 
@@ -257,9 +254,8 @@ public:
         this->unlimited_retries = 0;
     }
 
-    /// @brief resets the retry count and the retry interval on the breaker, allowing it
-    /// to be re-used. It's typically to call this method after the breaker has been
-    /// triggered, but the request has succeeded.
+    /// @brief resets the retry count and the retry interval on the breaker. Call it
+    /// after a request that triggered the breaker succeeds.
     void reset() {
         std::lock_guard lock(this->mu);
         this->reset_locked();

@@ -291,13 +291,11 @@ export class Measure
     return this.internal.renderCtx.upper2d;
   }
 
-  // labelWidth is the width of the widest of labels.
   private labelWidth(...labels: string[]): number {
     const { renderCtx, labelFont } = this.internal;
     return Math.max(...labels.map((l) => renderCtx.text.width(l, labelFont)));
   }
 
-  // valueWidth is the width of the widest of values.
   private valueWidth(...values: string[]): number {
     const { renderCtx, valueFont } = this.internal;
     return Math.max(...values.map((v) => renderCtx.text.width(v, valueFont)));
@@ -446,7 +444,6 @@ export class Measure
     return { point: `${pointNumber}`, x, y };
   }
 
-  // pointWidth is the width of a point's card.
   private pointWidth({ point, x, y }: PointText): number {
     return (
       this.labelWidth(point) +

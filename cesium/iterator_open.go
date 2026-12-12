@@ -269,7 +269,6 @@ type logChannel struct {
 	reads *unary.Reads
 }
 
-// newLogChannel returns the logChannel of ch.
 func (db *DB) newLogChannel(ch Channel) logChannel {
 	return logChannel{Channel: ch, reads: unary.NewReads(db.Instrumentation, ch)}
 }

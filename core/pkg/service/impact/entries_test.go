@@ -107,6 +107,257 @@ var _ = Describe("Entries", func() {
 		)).Error().To(MatchError(entriesErr))
 	})
 
+	It("Should apply with no token and no picks without calling Entries", func(
+		ctx SpecContext,
+	) {
+		entriesErr = errors.New("entries failed")
+		records := []resource.ID{labelOf("1")}
+		var applied impact.Plan
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			applied, err = svc.Apply(ctx, tx, records, impact.ApplyOptions{})
+			return err
+		})).To(Succeed())
+		Expect(applied).To(Equal(impact.Plan{Records: records}))
+	})
+
+	It("Should list the records to stop with no token without calling Entries",
+		func(ctx SpecContext) {
+			entriesErr = errors.New("entries failed")
+			Expect(svc.Stopping(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				impact.ApplyOptions{},
+			)).To(BeEmpty())
+		},
+	)
+
+	DescribeTable("Should fail an apply that returns or checks its entries with the "+
+		"error of Entries",
+		func(ctx SpecContext, opts impact.ApplyOptions) {
+			entriesErr = errors.New("entries failed")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Apply(ctx, tx, []resource.ID{labelOf("1")}, opts)
+				return err
+			})).To(MatchError(entriesErr))
+		},
+		Entry("with a token", impact.ApplyOptions{Token: "stale"}),
+		Entry("with picks", impact.ApplyOptions{
+			Picks: map[resource.ID]impact.Effect{labelOf("2"): impact.EffectDelete},
+		}),
+	)
+
+	Describe("A noted record that the delete holds", func() {
+		var (
+			noteSvc *impact.Service
+			kind    func(e gorp.DeleteEffect) gorp.DeleteEffects
+		)
+		held := gorp.Target{Table: "range", Key: "r"}
+		note := impact.Entry{
+			Record: rangeOf("r"),
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteBareRebind},
+		}
+		BeforeEach(func() {
+			noteSvc = MustSucceed(impact.OpenService(impact.ServiceConfig{
+				Deleters: map[resource.Type]impact.Deleter{
+					label: {
+						Plan: func(
+							_ context.Context,
+							_ gorp.Snapshot,
+							ids []resource.ID,
+						) ([]resource.ID, gorp.DeleteEffects, error) {
+							e := gorp.DeleteEffect{
+								Target: gorp.Target{Table: "label"},
+								Holder: held,
+							}
+							return ids, kind(e), nil
+						},
+						Delete: func(
+							context.Context,
+							gorp.Tx,
+							[]resource.ID,
+							gorp.DeleteEffects,
+						) error {
+							return nil
+						},
+						// Each delete notes the range that holds the label.
+						Entries: func(
+							_ context.Context,
+							_ gorp.Snapshot,
+							_ []resource.ID,
+							_ gorp.DeleteEffects,
+						) ([]impact.Entry, error) {
+							return []impact.Entry{note}, nil
+						},
+					},
+					rng: {
+						Plan: func(
+							_ context.Context,
+							_ gorp.Snapshot,
+							ids []resource.ID,
+						) ([]resource.ID, gorp.DeleteEffects, error) {
+							return ids, gorp.DeleteEffects{}, nil
+						},
+						Delete: func(
+							context.Context,
+							gorp.Tx,
+							[]resource.ID,
+							gorp.DeleteEffects,
+						) error {
+							return nil
+						},
+					},
+				},
+				RecordOf: func(t gorp.Target) resource.ID {
+					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
+				},
+				Names: noNames,
+			}))
+		})
+		plan := func(ctx SpecContext) impact.Plan {
+			GinkgoHelper()
+			return MustSucceed(noteSvc.Plan(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				impact.PlanOptions{},
+			))
+		}
+
+		DescribeTable(
+			"Should give the note to the entry of the record's effect",
+			func(
+				ctx SpecContext,
+				k func(gorp.DeleteEffect) gorp.DeleteEffects,
+				effect impact.Effect,
+			) {
+				kind = k
+				entries := plan(ctx).Entries
+				Expect(entries).To(HaveLen(1))
+				Expect(entries[0].Effect).To(Equal(effect))
+				Expect(entries[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
+			},
+			Entry("a restrict", func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Restricts: []gorp.DeleteEffect{e}}
+			}, impact.EffectRestrict),
+			Entry("a detach", func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Detaches: []gorp.DeleteEffect{e}}
+			}, impact.EffectDetach),
+		)
+
+		It("Should leave the note off the entry of a record that the delete cascades "+
+			"to", func(ctx SpecContext) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Cascades: []gorp.DeleteEffect{e}}
+			}
+			Expect(plan(ctx).Entries).To(Equal([]impact.Entry{
+				{Record: rangeOf("r"), Effect: impact.EffectCascade},
+			}))
+		})
+
+		It("Should list a record that keeps a weak link once, as the noted entry", func(
+			ctx SpecContext,
+		) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Weak: []gorp.DeleteEffect{e}}
+			}
+			p := plan(ctx)
+			Expect(p.Entries).To(Equal([]impact.Entry{note}))
+			Expect(p.Kept).To(BeZero())
+		})
+
+		It("Should leave the notes off the entry of a record that a pick deletes", func(
+			ctx SpecContext,
+		) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Restricts: []gorp.DeleteEffect{e}}
+			}
+			records := []resource.ID{labelOf("1")}
+			picks := map[resource.ID]impact.Effect{rangeOf("r"): impact.EffectDelete}
+			deleted := []impact.Entry{{
+				Record:  rangeOf("r"),
+				Effect:  impact.EffectRestrict,
+				Choices: []impact.Effect{impact.EffectCancel, impact.EffectDelete},
+				Default: new(impact.EffectCancel),
+			}}
+			planned := MustSucceed(noteSvc.Plan(
+				ctx,
+				db,
+				records,
+				impact.PlanOptions{Picks: picks},
+			))
+			Expect(planned.Entries).To(Equal(deleted))
+			var applied impact.Plan
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				applied, err = noteSvc.Apply(ctx, tx, records, impact.ApplyOptions{
+					Token: planned.Token,
+					Picks: picks,
+				})
+				return err
+			})).To(Succeed())
+			Expect(applied.Entries).To(Equal(deleted))
+		})
+	})
+
+	Describe("A noted record that the delete removes", func() {
+		var noted resource.ID
+		BeforeEach(func() {
+			plain := impact.Deleter{
+				Plan: func(
+					_ context.Context,
+					_ gorp.Snapshot,
+					ids []resource.ID,
+				) ([]resource.ID, gorp.DeleteEffects, error) {
+					return ids, gorp.DeleteEffects{}, nil
+				},
+				Delete: func(
+					context.Context,
+					gorp.Tx,
+					[]resource.ID,
+					gorp.DeleteEffects,
+				) error {
+					return nil
+				},
+			}
+			noting := plain
+			noting.Entries = func(
+				context.Context,
+				gorp.Snapshot,
+				[]resource.ID,
+				gorp.DeleteEffects,
+			) ([]impact.Entry, error) {
+				return []impact.Entry{{
+					Record: noted,
+					Effect: impact.EffectKeep,
+					Notes:  []impact.Note{impact.NoteBareRebind},
+				}}, nil
+			}
+			svc = MustSucceed(impact.OpenService(impact.ServiceConfig{
+				Deleters: map[resource.Type]impact.Deleter{label: noting, rng: plain},
+				RecordOf: func(t gorp.Target) resource.ID {
+					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
+				},
+				Names: noNames,
+			}))
+		})
+
+		DescribeTable(
+			"Should leave the record out of the entries",
+			func(ctx SpecContext, record resource.ID) {
+				noted = record
+				Expect(MustSucceed(svc.Plan(
+					ctx,
+					db,
+					[]resource.ID{labelOf("1"), rangeOf("1")},
+					impact.PlanOptions{},
+				)).Entries).To(BeEmpty())
+			},
+			Entry("of the batch that notes it", labelOf("1")),
+			Entry("of another batch", rangeOf("1")),
+		)
+	})
+
 	Describe("Token", func() {
 		records := []resource.ID{labelOf("1")}
 		withPath := func(path *string) impact.Plan {
@@ -124,6 +375,27 @@ var _ = Describe("Entries", func() {
 			Expect(impact.Token("delete", records, withPath(nil))).
 				ToNot(Equal(impact.Token("delete", records, withPath(new("")))))
 		})
+
+		DescribeTable(
+			"Should change when only the notes of an entry change",
+			func(a, b []impact.Note) {
+				withNotes := func(notes []impact.Note) impact.Plan {
+					return impact.Plan{Entries: []impact.Entry{{
+						Record: rangeOf("1"),
+						Effect: impact.EffectKeep,
+						Notes:  notes,
+					}}}
+				}
+				Expect(impact.Token("rename_group", records, withNotes(a))).
+					ToNot(Equal(impact.Token("rename_group", records, withNotes(b))))
+			},
+			Entry("none and one", nil, []impact.Note{impact.NoteUnparsed}),
+			Entry(
+				"two kinds",
+				[]impact.Note{impact.NoteUnparsed},
+				[]impact.Note{impact.NoteBareRebind},
+			),
+		)
 
 		It("Should give each kind of change its own token", func() {
 			Expect(impact.Token("delete_groups", records, impact.Plan{})).
