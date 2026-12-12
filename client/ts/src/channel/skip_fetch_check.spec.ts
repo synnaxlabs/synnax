@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Middleware } from "@synnaxlabs/freighter";
 import { DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import {
@@ -21,19 +20,32 @@ import {
 
 const RETRIEVE = "/channel/retrieve";
 
-/** Holds each response of a target that comes between hold() and close(). */
+/** Returns whether the body of a request names key. */
+const names = (req: unknown, key: channel.Key): boolean =>
+  new RegExp(`\\b${key}\\b`).test(JSON.stringify(req));
+
+/**
+ * Holds each response to a matching request of client that comes between hold() and
+ * close(). The client also fetches channels that other clients change, so a hold
+ * matches on the request body.
+ */
 class ResponseHold {
-  readonly middleware: Middleware;
   private holding = false;
   private readonly waiting: Array<() => void> = [];
 
-  constructor(target: RegExp) {
-    this.middleware = async (ctx, next) => {
-      const out = await next(ctx);
-      if (this.holding && target.test(ctx.target))
+  constructor(
+    client: ReturnType<typeof createTestClient>,
+    matches: (target: string, req: unknown) => boolean,
+    field: "transport" = "transport",
+  ) {
+    const { unary } = client[field];
+    const send = unary.send.bind(unary);
+    vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+      const out = await send(...args);
+      if (this.holding && matches(args[0], args[1]))
         await new Promise<void>((resolve) => this.waiting.push(resolve));
       return out;
-    };
+    });
   }
 
   /** The number of responses held now. */
@@ -69,8 +81,11 @@ describe("Check: the fetch after reads that a write kept out", () => {
 
   beforeEach(async () => {
     pending = [];
-    retrieves = new ResponseHold(/\/channel\/retrieve(\?|$)/);
-    client = createTestClient({ middleware: [retrieves.middleware] });
+    client = createTestClient();
+    retrieves = new ResponseHold(
+      client,
+      (target, req) => target === RETRIEVE && names(req, ch.key),
+    );
     ch = await client.channels.create({
       name: id.create(),
       virtual: true,
@@ -106,9 +121,7 @@ describe("Check: the fetch after reads that a write kept out", () => {
       const { store } = client.channels;
       const requests = await countRequests(client);
       const reads = (): unknown[] =>
-        requests
-          .to(RETRIEVE)
-          .filter((req) => JSON.stringify(req).includes(`${ch.key}`));
+        requests.to(RETRIEVE).filter((req) => names(req, ch.key));
       retrieves.hold();
       const refreshes = [refresh(), refresh()];
       await expect.poll(() => heldIn(requests)).toBe(1);
@@ -130,9 +143,7 @@ describe("Check: the fetch after reads that a write kept out", () => {
       const { store } = client.channels;
       const requests = await countRequests(client);
       const reads = (): unknown[] =>
-        requests
-          .to(RETRIEVE)
-          .filter((req) => JSON.stringify(req).includes(`${ch.key}`));
+        requests.to(RETRIEVE).filter((req) => names(req, ch.key));
       retrieves.hold();
       const first = refresh();
       await expect.poll(() => heldIn(requests)).toBe(1);

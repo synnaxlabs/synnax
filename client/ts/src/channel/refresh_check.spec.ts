@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Middleware } from "@synnaxlabs/freighter";
 import { DataType, errors, id } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
 import type { framer } from "@/framer";
@@ -23,23 +22,36 @@ import {
 
 const RETRIEVE = "/channel/retrieve";
 
-/** Holds each response of a target from hold() until release(). */
+/** Returns whether the body of a request names key. */
+const names = (req: unknown, key: channel.Key): boolean =>
+  new RegExp(`\\b${key}\\b`).test(JSON.stringify(req));
+
+/**
+ * Holds each response to a matching request of client from hold() until release(). The
+ * client also fetches channels that other clients change, so a hold matches on the
+ * request body.
+ */
 class ResponseHold {
-  readonly middleware: Middleware;
   held = 0;
   private gate: Promise<void> | null = null;
   private open: () => void = () => {};
 
-  constructor(target: RegExp) {
-    this.middleware = async (ctx, next) => {
-      const out = await next(ctx);
+  constructor(
+    client: ReturnType<typeof createTestClient>,
+    matches: (target: string, req: unknown) => boolean,
+    field: "transport" = "transport",
+  ) {
+    const { unary } = client[field];
+    const send = unary.send.bind(unary);
+    vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+      const out = await send(...args);
       const { gate } = this;
-      if (gate != null && target.test(ctx.target)) {
+      if (gate != null && matches(args[0], args[1])) {
         this.held++;
         await gate;
       }
       return out;
-    };
+    });
   }
 
   hold(): void {
@@ -159,9 +171,12 @@ describe("Check: a refresh read and an older echo", () => {
   let ch: channel.Channel;
 
   beforeEach(async () => {
-    retrieves = new ResponseHold(/\/channel\/retrieve(\?|$)/);
     frames = new FrameHold();
-    client = createTestClient({ middleware: [retrieves.middleware] });
+    client = createTestClient();
+    retrieves = new ResponseHold(
+      client,
+      (target, req) => target === RETRIEVE && names(req, ch.key),
+    );
     const open = client.openStreamer.bind(client);
     client.openStreamer = async (config) => frames.wrap(await open(config));
     other = createTestClient();
