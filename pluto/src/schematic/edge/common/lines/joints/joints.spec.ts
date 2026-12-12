@@ -132,6 +132,18 @@ describe("meet", () => {
       expect(shapes.map((s) => s.jacket)).toEqual([true, false, true, false]);
     });
 
+    it("should round a plain branch as a jacket where the main holds a jacket's size", () => {
+      const met = joints.meet([
+        jacketed("a", 10, LEFT, P),
+        tube("b", 10, P, RIGHT),
+        tube("c", 10, P, DOWN),
+      ]);
+      const shapes = met.get("c")!.shapes;
+      // Each corner rounds the jacket's size, then the tubes inside it.
+      expect(shapes.filter((s) => s.jacket)).toHaveLength(2);
+      expect(shapes.filter((s) => !s.jacket)).toHaveLength(2);
+    });
+
     it("should round a jacket into a plain branch, and the tubes inside", () => {
       const met = joints.meet([
         jacketed("a", 10, LEFT, P),

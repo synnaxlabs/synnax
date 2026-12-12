@@ -15,8 +15,8 @@ import { createSynnaxWrapper } from "@/testutil";
 
 const wrapper = createSynnaxWrapper({ client: null });
 
-const drawOf = (variant: string): "tube" | "jacketed" =>
-  variant === "jacketed" ? "jacketed" : "tube";
+const drawOf = (variant: string): "tube" | "jacketed" | "hose" =>
+  variant === "jacketed" || variant === "hose" ? variant : "tube";
 
 const line = (
   key: string,
@@ -100,5 +100,19 @@ describe("Drawing", () => {
     const svg = draw([joined("jacketed", true)]);
     expect(passOf(svg, shape.wall)).toBe(0);
     expect(passOf(svg, shape.bore)).toBe(1);
+  });
+
+  it("should keep a hose's ribs out of a bend that another line draws", () => {
+    const bend = { toward: { x: 0, y: 1 }, radius: 30, share: "none" as const };
+    const hose: Lines.Line = {
+      ...line("a", "hose", across),
+      joint: { ends: [{ ...OPEN, bend }, OPEN], shapes: [] },
+    };
+    const ribs = draw([hose]).querySelector("path[opacity='0.6']");
+    const xs = [...(ribs?.getAttribute("d") ?? "").matchAll(/M([\d.]+),/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(xs.length).toBeGreaterThan(0);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(bend.radius);
   });
 });

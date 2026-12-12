@@ -107,10 +107,9 @@ const pt = (p: xy.XY): string => `${round(p.x)},${round(p.y)}`;
 
 const cross = (a: xy.XY, b: xy.XY): number => a.x * b.y - a.y * b.x;
 
-/** jacketed is true when either arm has a jacket. Where one does, the outer sizes meet
- * as jackets, and the tubes inside meet as tubes. */
-const jacketed = (a: Arm, b: Arm): boolean =>
-  a.tube.inner < a.tube.width || b.tube.inner < b.tube.width;
+/** jacketed is true when either arm has a jacket at the point. Where one does, the
+ * outer sizes meet as jackets, and the tubes inside meet as tubes. */
+const jacketed = (a: Arm, b: Arm): boolean => a.inner < a.half || b.inner < b.half;
 
 /** away returns the direction from the end of points into the line, the length of the
  * segment it starts, and how much of that segment runs straight before a corner of the
