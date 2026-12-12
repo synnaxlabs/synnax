@@ -41,6 +41,18 @@ func sessionCookieName(host string, tls bool) string {
 	return sessionCookiePrefix + port
 }
 
+// apiBase starts the path of every route.
+const apiBase = "/api/v1"
+
+// route is a unary server that knows the path of its route below apiBase.
+type route[RQ, RS freighter.Payload] struct {
+	freighter.UnaryServer[RQ, RS]
+	path string
+}
+
+// Route returns the path of the route below apiBase.
+func (r *route[RQ, RS]) Route() string { return r.path }
+
 func unary[RQ, RS freighter.Payload](
 	router *http.Router,
 	path string,
@@ -48,7 +60,7 @@ func unary[RQ, RS freighter.Payload](
 ) freighter.UnaryServer[RQ, RS] {
 	s := router.NewUnaryServer[RQ, RS](path, opts...)
 	s.Use(sessionCookieMiddleware())
-	return s
+	return &route[RQ, RS]{UnaryServer: s, path: strings.TrimPrefix(path, apiBase)}
 }
 
 func stream[RQ, RS freighter.Payload](

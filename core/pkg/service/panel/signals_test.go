@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -87,7 +88,7 @@ var _ = Describe("Signals", func() {
 			for len(decoded) < 2 {
 				var res framer.StreamerResponse
 				Eventually(responses.Outlet(), time.Second*5).Should(Receive(&res))
-				for sample := range res.Frame.SeriesAt(0).Samples() {
+				for sample := range SeriesAt(res.Frame, 0).Samples() {
 					var sa actions.Scoped[panel.Key, panel.Action]
 					Expect(json.Unmarshal(sample, &sa)).To(Succeed())
 					decoded = append(decoded, sa)
@@ -134,7 +135,7 @@ var _ = Describe("Signals", func() {
 			var res framer.StreamerResponse
 			Eventually(responses.Outlet(), time.Second*5).Should(Receive(&res))
 			var keys []uuid.UUID
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				keys = append(keys, uuid.UUID(sample))
 			}
 			Expect(keys).To(ContainElement(p.Key))

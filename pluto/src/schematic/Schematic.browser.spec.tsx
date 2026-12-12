@@ -1115,7 +1115,9 @@ describe("Schematic", () => {
     },
   );
 
-  it("should hide the tooltip while a node shows its command menu", async () => {
+  // Renders a valve whose state matches no command, hovers it until the tooltip shows,
+  // and clicks it to open its command menu.
+  const openValveMenu = async () => {
     const { utils } = await renderSchematic(
       [
         {
@@ -1124,7 +1126,6 @@ describe("Schematic", () => {
           config: {
             variant: "symbol",
             spec: { type: "builtin", name: "valve" },
-            // A value that matches neither command makes a click open the menu.
             states: [
               {
                 key: "active",
@@ -1147,41 +1148,18 @@ describe("Schematic", () => {
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
     fireEvent.click(button);
     const close = await utils.findByRole("menuitem", { name: "Close", hidden: true });
+    return { utils, button, close };
+  };
+
+  it("should hide the tooltip while a node shows its command menu", async () => {
+    const { utils, close } = await openValveMenu();
     expect(utils.queryByText("Stale timeout")).toBeNull();
     fireEvent.click(close);
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
   });
 
   it("should keep the tooltip hidden after a pick off the node", async () => {
-    const { utils } = await renderSchematic(
-      [
-        {
-          key: "v1",
-          position: xy.ZERO,
-          config: {
-            variant: "symbol",
-            spec: { type: "builtin", name: "valve" },
-            states: [
-              {
-                key: "active",
-                source: { type: "local", value: 3 },
-                match: { type: "exact" },
-              },
-            ],
-          },
-        },
-      ],
-      { editable: false, registry: symbolNode.REGISTRY },
-    );
-    const button = await waitFor(() => {
-      const el = utils.container.querySelector<HTMLElement>(".react-flow__node button");
-      if (el == null) throw new Error("no symbol button yet");
-      return el;
-    });
-    fireEvent.mouseMove(button);
-    await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
-    fireEvent.click(button);
-    const close = await utils.findByRole("menuitem", { name: "Close", hidden: true });
+    const { utils, button, close } = await openValveMenu();
     fireEvent.mouseMove(close);
     fireEvent.click(close);
     await act(async () => {});

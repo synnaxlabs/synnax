@@ -302,8 +302,6 @@ def _load_env(
         return opts, None, deprecated
     if (insecure := _env_bool(env, "SYNNAX_CLIENT_INSECURE")) is not None:
         opts["insecure"] = insecure
-    # The Core reads SYNNAX_ variables as its own flags, so in a shared shell the old
-    # name can hold a value meant for the Core.
     elif (secure := _env_bool(env, "SYNNAX_SECURE")) is not None:
         opts["secure"] = secure
     variable, ca_cert = values["SYNNAX_CLIENT_CA_CERT"]

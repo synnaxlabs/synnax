@@ -43,8 +43,8 @@ func CoreOnlyError(what string) error {
 type Scoped[K comparable, A any] struct {
 	// Key identifies the entry the action sequence targets.
 	Key K `json:"key"`
-	// DispatchKey is the client-generated batch identifier carried verbatim
-	// from the originating dispatch onto every echo.
+	// DispatchKey is the client-generated batch identifier carried verbatim from the
+	// originating dispatch onto every echo.
 	DispatchKey string `json:"dispatch_key"`
 	// Seq is the gorp.Commit.Seq of the commit that applied the batch. The batches of
 	// one commit share it.
@@ -64,9 +64,8 @@ type Scoped[K comparable, A any] struct {
 type DispatchRequest[K comparable, A any] struct {
 	// Key identifies the entry the action sequence targets.
 	Key K `json:"key"`
-	// DispatchKey is a client-generated batch identifier. It is carried
-	// verbatim onto the resulting Scoped envelope so the originator can
-	// recognize its own echo.
+	// DispatchKey is a client-generated batch identifier. It is carried verbatim onto
+	// the resulting Scoped envelope so the originator can recognize its own echo.
 	DispatchKey string `json:"dispatch_key"`
 	// Actions is the action sequence to apply.
 	Actions []A `json:"actions"`

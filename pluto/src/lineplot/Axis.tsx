@@ -13,7 +13,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { useUniqueKey } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Text } from "@synnaxlabs/lyra/text";
-import { direction, type location, type text } from "@synnaxlabs/x";
+import { direction, type text } from "@synnaxlabs/x";
 import {
   type FC,
   type MouseEvent,
@@ -95,15 +95,14 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
       { loc: location, key: trackKey, order: lineplot.frame.AXIS_ORDER },
       component,
     );
-    const { toggleBreak, track } = useContext(component);
+    const { breaksShown, whenPicked, toggleBreak } = useContext(component);
+    // Only x1 holds breaks, so only a click on its ticks can meet the mark of one.
+    const holdsBreaks = dir === "x" && axisKey === "x1";
     const handleClick = (e: MouseEvent<HTMLDivElement>) => {
-      // Only x1 holds breaks, and its marks sit on the ticks, not on the label.
-      if (
-        dir === "x" &&
-        axisKey === "x1" &&
-        onTicks(e, location, track(trackKey)?.ticks ?? 0)
-      )
-        toggleBreak(e.clientX, "axis");
+      if (holdsBreaks && breaksShown)
+        whenPicked((picked) => {
+          if (picked?.variant === "break") toggleBreak(picked.lower);
+        });
       onClick?.(e);
     };
 
@@ -140,17 +139,6 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
   };
   C.displayName = `${dir.toUpperCase()}Axis`;
   return C;
-};
-
-// onTicks returns whether a click lands on the ticks of an x axis of size pixels, which
-// sit next to the plot.
-const onTicks = (
-  e: MouseEvent<HTMLDivElement>,
-  loc: location.Outer,
-  size: number,
-): boolean => {
-  const { top, bottom } = e.currentTarget.getBoundingClientRect();
-  return loc === "top" ? bottom - e.clientY <= size : e.clientY - top <= size;
 };
 
 export const XAxis = axisFactory("x");

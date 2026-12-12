@@ -802,18 +802,18 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(frame.Count()).To(Equal(2))
 						Expect(
-							frame.SeriesAt(0).TimeRange.End,
+							SeriesAt(frame, 0).TimeRange.End,
 						).To(Equal(leftEnd(11*telem.SecondTS, 12*telem.SecondTS)))
 
-						series0Data := frame.SeriesAt(0).Unmarshal[int64]()
+						series0Data := SeriesAt(frame, 0).Unmarshal[int64]()
 						Expect(series0Data).To(ContainElement(int64(0)))
 						Expect(series0Data).To(ContainElement(int64(1)))
 						Expect(series0Data).ToNot(ContainElement(int64(2)))
 
 						Expect(
-							frame.SeriesAt(1).TimeRange.Start,
+							SeriesAt(frame, 1).TimeRange.Start,
 						).To(Equal(17 * telem.SecondTS))
-						series1Data := frame.SeriesAt(1).Unmarshal[int64]()
+						series1Data := SeriesAt(frame, 1).Unmarshal[int64]()
 
 						Expect(series1Data).ToNot(ContainElement(int64(6)))
 						Expect(series1Data).To(ContainElement(int64(7)))
@@ -893,7 +893,7 @@ var _ = Describe("Delete", func() {
 							)
 							Expect(frame.Count()).To(Equal(2))
 
-							series0Data := frame.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+							series0Data := SeriesAt(frame, 0).Unmarshal[telem.TimeStamp]()
 							Expect(series0Data).To(ContainElement(10 * telem.SecondTS))
 							Expect(series0Data).To(ContainElement(11 * telem.SecondTS))
 							Expect(
@@ -901,9 +901,9 @@ var _ = Describe("Delete", func() {
 							).ToNot(ContainElement(12 * telem.SecondTS))
 
 							Expect(
-								frame.SeriesAt(1).TimeRange.Start,
+								SeriesAt(frame, 1).TimeRange.Start,
 							).To(Equal(17 * telem.SecondTS))
-							series1Data := frame.SeriesAt(1).Unmarshal[telem.TimeStamp]()
+							series1Data := SeriesAt(frame, 1).Unmarshal[telem.TimeStamp]()
 
 							Expect(
 								series1Data,
@@ -1234,10 +1234,10 @@ var _ = Describe("Delete", func() {
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 
 							Expect(
-								f.SeriesAt(0).TimeRange,
+								SeriesAt(f, 0).TimeRange,
 							).To(Equal((11 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 							Expect(
-								f.SeriesAt(0).Data,
+								SeriesAt(f, 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](11, 12, 13).Data))
 						},
 					)
@@ -1263,7 +1263,7 @@ var _ = Describe("Delete", func() {
 							Expect(i.SeekFirst()).To(BeTrue())
 							Expect(i.Next(10 * telem.Second)).To(BeTrue())
 							Expect(
-								i.Value().SeriesAt(0).Data,
+								SeriesAt(i.Value(), 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13).Data))
 
 							Expect(
@@ -1276,7 +1276,7 @@ var _ = Describe("Delete", func() {
 							Expect(i.SeekFirst()).To(BeTrue())
 							Expect(i.Next(10 * telem.Second)).To(BeTrue())
 							Expect(
-								i.Value().SeriesAt(0).Data,
+								SeriesAt(i.Value(), 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](11, 12, 13).Data))
 
 							Expect(i.Close()).To(Succeed())

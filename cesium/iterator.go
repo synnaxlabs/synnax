@@ -42,6 +42,14 @@ type IteratorConfig struct {
 	// A limit reduces each channel in Bounds to about PointLimit points. Either way,
 	// every channel on one index keeps the same alignments.
 	Reduction telem.Reduction
+	// Timed are the channels whose stamps each frame also holds: for each series of a
+	// timed channel, a series of its clock with the same alignment bounds and multiple,
+	// under the key of the clock. A frame holds stamps once when a series of stamps
+	// that it holds covers them. A reduced point takes the stamp of the samples of the
+	// clock in its group within the bounds, cut at the last seek, so the points of a
+	// group take the same stamp in every channel. Each timed channel must be a data
+	// channel of Channels whose index Channels does not hold.
+	Timed []channel.Key
 }
 
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
@@ -51,6 +59,10 @@ type Iterator struct {
 	// each index lookup once. It is reset before each call and each chunk, because
 	// writes can change the index between them.
 	cache *index.Cache
+	// stamps is shared by every iterator in internal, so timed channels on one clock
+	// read the stamps of each segment once. It is nil when no channel is timed. Only a
+	// Next or a Prev reads it, so each of their steps resets it, and a seek does not.
+	stamps *unary.StampCache
 	// clocks holds the view and the index of each clock of a read on the pointer log.
 	// Each step loads the views again with the reset of cache. clockArr backs it for a
 	// read on one clock.
@@ -268,12 +280,13 @@ func (i *Iterator) read(
 	}
 	i.frame = Frame{}
 	i.reset()
+	i.stamps.Reset()
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
 	var (
-		fr Frame
-		ok bool
+		fr, stamps Frame
+		ok         bool
 	)
 	for j, u := range i.internal {
 		if u.Error() != nil {
@@ -291,6 +304,12 @@ func (i *Iterator) read(
 		}
 		ok = true
 		fr = fr.Extend(u.Value())
+		if i.stamps != nil {
+			stamps = addStamps(stamps, u.Time())
+		}
+	}
+	if i.stamps != nil {
+		fr = fr.Extend(stamps)
 	}
 	if err := emitFrame(emit, fr); err != nil {
 		return false, err
@@ -316,6 +335,7 @@ func (i *Iterator) readInChunks(
 	)
 	for {
 		i.reset()
+		i.stamps.Reset()
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
@@ -328,7 +348,7 @@ func (i *Iterator) readInChunks(
 			}
 			end = min(end, chunkEnd)
 		}
-		var chunk Frame
+		var chunk, stamps Frame
 		for j, u := range i.internal {
 			stop := min(end, ends[j])
 			if stop <= u.View().End {
@@ -343,6 +363,12 @@ func (i *Iterator) readInChunks(
 			}
 			ok = true
 			chunk = chunk.Extend(u.Value())
+			if i.stamps != nil {
+				stamps = addStamps(stamps, u.Time())
+			}
+		}
+		if i.stamps != nil {
+			chunk = chunk.Extend(stamps)
 		}
 		if err = emitFrame(emit, chunk); err != nil {
 			return false, err
@@ -411,6 +437,35 @@ func (i *Iterator) startChunks(
 		last = max(last, tr.End)
 	}
 	return ends, last
+}
+
+// addStamps adds to stamps each series of src that no series of the same clock in
+// stamps covers.
+func addStamps(stamps, src Frame) Frame {
+	for clock, s := range src.Entries() {
+		if !holdsStamps(stamps, clock, s) {
+			stamps = stamps.Append(clock, s)
+		}
+	}
+	return stamps
+}
+
+// holdsStamps reports whether stamps holds a series of clock that covers s.
+func holdsStamps(stamps Frame, clock channel.Key, s telem.Series) bool {
+	for key, held := range stamps.Entries() {
+		if key == clock && covers(held, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// covers reports whether held holds a sample at every alignment of s, at the same step.
+func covers(held, s telem.Series) bool {
+	h, bounds := held.AlignmentBounds(), s.AlignmentBounds()
+	return held.Multiple() == s.Multiple() &&
+		h.Lower <= bounds.Lower && h.Upper >= bounds.Upper &&
+		uint32(bounds.Lower-h.Lower)%s.Multiple() == 0
 }
 
 // emitFrame hands fr to emit unless it holds no series.

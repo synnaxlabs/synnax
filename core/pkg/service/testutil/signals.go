@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
+	telemtestutil "github.com/synnaxlabs/x/telem/testutil"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -161,7 +162,7 @@ func ReceiveJSON[T any](responses confluence.Outlet[framer.StreamerResponse]) T 
 	var res framer.StreamerResponse
 	gomega.Eventually(responses.Outlet(), 5*time.Second).Should(gomega.Receive(&res))
 	var v T
-	for sample := range res.Frame.SeriesAt(0).Samples() {
+	for sample := range telemtestutil.SeriesAt(res.Frame, 0).Samples() {
 		gomega.Expect(json.Unmarshal(sample, &v)).To(gomega.Succeed())
 	}
 	return v
@@ -185,7 +186,7 @@ func ReceiveDeletedKeys(
 	var res framer.StreamerResponse
 	gomega.Eventually(responses.Outlet(), 5*time.Second).Should(gomega.Receive(&res))
 	var keys []uuid.UUID
-	for sample := range res.Frame.SeriesAt(0).Samples() {
+	for sample := range telemtestutil.SeriesAt(res.Frame, 0).Samples() {
 		keys = append(keys, uuid.UUID(sample))
 	}
 	return keys

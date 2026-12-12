@@ -349,3 +349,22 @@ export const holdBatches = (client: Synnax) => {
   onTestFinished(() => held.mockRestore());
   return { held, release };
 };
+
+/**
+ * @returns a new ICD with one text message, whose one delimited field "level" sits at
+ * position 1.
+ * @param name - Prefixes the names of the message and the ICD.
+ */
+export const createTextFormat = async (client: Synnax, name = "line") => {
+  const level = icd.textFieldZ.parse({
+    name: "level",
+    encoding: "delimited",
+    position: 1,
+  });
+  const message = icd.messageZ.parse({
+    name: uniqueName(name),
+    payload: { format: "text", fields: [level] },
+  });
+  const ic = await client.icds.create({ name: uniqueName(name), messages: [message] });
+  return { level, message, ic };
+};

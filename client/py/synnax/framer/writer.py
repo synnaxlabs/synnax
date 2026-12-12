@@ -280,11 +280,12 @@ class Writer:
         There are a few important rules to keep in mind when writing data to a Synnax
         cluster:
 
-            1. Have exactly one array for each key in the list of keys provided to the
-            writer's open method.
-            2. Have equal length arrays for each key.
-            3. When writing to an index (i.e. Timestamp) channel, the values must be
-            monotonically increasing.
+            1. An index channel and each of its data channels have the same number of
+            samples, and each channel of the writer that shares the index is in the
+            write.
+            2. The writer writes an index channel before or together with its data
+            channels, unless auto_index is on.
+            3. The values of an index channel increase monotonically.
 
         :raises: If the writer has accumulated an error. Once write throws,
         all subsequent calls to write and/or commit will also fail. At this point,
@@ -401,10 +402,12 @@ class Writer:
         self._exec(WriterRequest(command=WriterCommand.SET_AUTHORITY, config=cfg))
 
     def commit(self) -> Timestamp:
-        """Commits the written frames to the database. Commit is synchronous, meaning
-        that it will not return until all frames have been committed to the database.
+        """Commits the written frames to the database, and returns once the Core
+        answers.
 
-        :returns: The timestamp of the last sample written to the writer.
+        :returns: The end of the committed time range. Zero if the commit lacked control
+            or the writer writes only virtual channels. Use commit_result to learn
+            whether the Core refused data.
         :raises: An exception if the commit fails or any calls to previous writer
             methods have thrown an exception. Once commit fails, the writer must be
             closed and re-opened to continue use.

@@ -114,6 +114,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
@@ -484,7 +485,7 @@ var _ = Describe("Layer", func() {
 			var written struct {
 				Key uuid.UUID `json:"key"`
 			}
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				Expect(json.Unmarshal(sample, &written)).To(Succeed())
 			}
 			Expect(written.Key).To(Equal(key))
@@ -494,7 +495,7 @@ var _ = Describe("Layer", func() {
 			})).To(Succeed())
 			Eventually(deletes.Outlet(), 5*time.Second).Should(Receive(&res))
 			var removed []uuid.UUID
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				removed = append(removed, uuid.UUID(sample))
 			}
 			Expect(removed).To(ContainElement(key))

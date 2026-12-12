@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -109,7 +110,7 @@ var _ = Describe("ReadUnary", func() {
 			db,
 			(11 * telem.SecondTS).Range(13*telem.SecondTS),
 		))
-		Expect(frame.SeriesAt(0).Data).
+		Expect(SeriesAt(frame, 0).Data).
 			To(Equal(telem.NewSeriesSecondsTSV(11, 12).Data))
 	})
 
