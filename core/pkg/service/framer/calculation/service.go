@@ -490,7 +490,10 @@ func (s *Service) rejectedReaders(
 			Entries(&readers).
 			Exec(ctx, snap)
 	})
-	return readers, calcs, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return readers, calcs, nil
 }
 
 // readsAny reports whether c reads a channel in keys, directly or through the
