@@ -129,11 +129,12 @@ the name, the expression, or the operation, then click **Save**.
 
   <Fragment slot="python">
 
-Retrieve the calculation that writes the channel, then call `set_expression` with its
-key. The Core sets the data type from the new expression.
+Call `set_expression` with the key of the calculation. To find the calculation of a
+channel, retrieve it by its output. The Core sets the data type from the new expression.
 
 ```python
-calc = client.calculations.retrieve(output=pressure_drop.key, one=True)
+ch = client.channels.retrieve("filter_pressure_drop")
+calc = client.calculations.retrieve(output=ch.key, one=True)
 client.calculations.set_expression(
     calc.key,
     "return (inlet_pressure - outlet_pressure) * 0.0689",
@@ -144,15 +145,14 @@ client.calculations.set_expression(
 
   <Fragment slot="typescript">
 
-Call `client.calculations.setExpression` with the key of the calculation that writes the
-channel. The channel holds that key. The Core sets the data type from the new
-expression.
+Call `setExpression` with the key of the calculation. To find the calculation of a
+channel, retrieve it by its output. The Core sets the data type from the new expression.
 
 ```typescript
-const key = pressureDrop.payload.calculation;
-if (key == null) throw new Error("You cannot retrieve the calculation.");
+const ch = await client.channels.retrieve("filter_pressure_drop");
+const [calc] = await client.calculations.retrieve({ output: ch.key });
 await client.calculations.setExpression(
-  key,
+  calc.key,
   "return (inlet_pressure - outlet_pressure) * 0.0689",
 );
 ```
