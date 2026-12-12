@@ -89,6 +89,12 @@ describe("Lines.tubeWidth", () => {
 });
 
 describe("Lines.layout", () => {
+  it("should give a line the fitting of the part at each of its ends", () => {
+    const flanged = { ...end("a", 40, 20, "right"), fitting: "flanged" as const };
+    const laid = layout([A, B], [pipe("ab", flanged, end("b", 400, 20, "left"))]);
+    expect(laid.get("ab")?.fittings).toEqual(["flanged", undefined]);
+  });
+
   it("should draw a straight line between two facing handles", () => {
     expect(layout([A, B], [A_TO_B]).get("ab")?.points).toEqual([
       { x: 38, y: 20 },

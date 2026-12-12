@@ -42,6 +42,7 @@ import {
   useAllEdges,
   useAllNodes,
   useConfigs,
+  useEnds,
   useElementConfig,
   useLocked,
   useParentOf,
@@ -278,6 +279,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const nodes = useAllNodes({ key });
   const configs = useConfigs({ key, keys: edges.map((e) => e.key) });
   const nodeConfigs = useConfigs({ key, keys: nodes.map((n) => n.key) });
+  const ends = useEnds({ key });
   const { nodesStore } = useReactFlowStoreApi();
   const [lines] = useState(Edge.Lines.createStore);
   const [keepouts] = useState(Keepout.createStore);
@@ -330,6 +332,14 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         deltas.set(node.id, xy.sub(node.position, at));
     }
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
+    // A pipe draws the ends look of the symbol or tank it meets at a handle. A line
+    // part or a junction takes the pipe to its center and draws its own look.
+    const fittingOf = (node: string): schematic.Ends | undefined => {
+      const config = nodeConfigs.get(node) as Node.Config | undefined;
+      if (config == null || bodies.get(node)?.routing !== "around") return undefined;
+      if (config.variant !== "symbol" && config.variant !== "tank") return undefined;
+      return config.ends ?? ends;
+    };
     const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
     for (const edge of full) {
@@ -345,8 +355,16 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       const size = theme.typography[level].size * theme.sizes.base;
       pipes.push({
         key: edge.key,
-        source: { node: edge.source.node, handle: source },
-        target: { node: edge.target.node, handle: target },
+        source: {
+          node: edge.source.node,
+          handle: source,
+          fitting: fittingOf(edge.source.node),
+        },
+        target: {
+          node: edge.target.node,
+          handle: target,
+          fitting: fittingOf(edge.target.node),
+        },
         variant: config.variant,
         bends: lines.dragged(edge.key) ?? carried.get(edge.key) ?? config.bends,
         replaced: edge.key === draft?.replaces,

@@ -57,6 +57,8 @@ export interface Body {
 export interface End {
   node: string;
   handle: diagram.EdgeEndpoint;
+  /** fitting is how the part at the end joins pipes, which the pipe draws there. */
+  fitting?: schematic.Ends;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -114,6 +116,9 @@ export interface Line {
   /** joint is what the line draws where it meets other tubular lines. Absent for a line
    * that meets none. */
   joint?: joints.Joint;
+  /** fittings are how the parts at the line's first and last points join pipes, which
+   * the line draws there. */
+  fittings?: [schematic.Ends | undefined, schematic.Ends | undefined];
 }
 
 export interface LayoutParams {
@@ -465,6 +470,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       color: pipe.color,
       tubular: pipe.tubular,
       labels: [],
+      fittings: [pipe.source.fitting, pipe.target.fitting],
     });
   }
   const met = joints.meet(

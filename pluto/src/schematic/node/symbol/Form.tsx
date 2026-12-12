@@ -25,6 +25,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
+import { PARTS } from "@/schematic/node/builtins";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
@@ -544,20 +545,26 @@ const ControlForm = (): ReactElement => {
   );
 };
 
-const StyleForm = (): ReactElement => (
-  <Base.Sections x>
-    <Base.Section title="Appearance">
-      <NodeForm.ColorField path={path.color} label="Color" />
-      <NodeForm.ScaleField path={path.scale} />
-      <NodeForm.NegatedSwitchField
-        path={path.motionDisabled}
-        label="Motion"
-        padHelpText={false}
-      />
-      <Orientation.Field path={path} hideOuter label="Orientation" />
-    </Base.Section>
-  </Base.Sections>
-);
+const StyleForm = (): ReactElement => {
+  const ref = Base.useFieldValue(path.spec);
+  // A line part takes its pipe to its center and draws its own ends.
+  const part = ref.type === "builtin" && PARTS.has(ref.name);
+  return (
+    <Base.Sections x>
+      <Base.Section title="Appearance">
+        <NodeForm.ColorField path={path.color} label="Color" />
+        <NodeForm.ScaleField path={path.scale} />
+        <NodeForm.NegatedSwitchField
+          path={path.motionDisabled}
+          label="Motion"
+          padHelpText={false}
+        />
+        <Orientation.Field path={path} hideOuter label="Orientation" />
+        {!part && <NodeForm.EndsField />}
+      </Base.Section>
+    </Base.Sections>
+  );
+};
 
 /**
  * Edits a symbol node: the source and the display of each state of its symbol, the
