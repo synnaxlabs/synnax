@@ -754,23 +754,31 @@ func (c *clockWriter) syncEntry(ctx context.Context) error {
 // EndDomain ends the domain of the clock as cesium.Writer.EndDomain does, when decide
 // reports that the session writes the clock's index and does not refuse the end. It
 // commits the clock when decide refuses the end. The decision and the call run under
-// one hold of the entry's read lock, so no transfer on the clock lands between them.
-// EndDomain returns false when decide refuses the end, when the session lacks control
-// of one of its channels on the clock, or when the clock keeps its domain: for skip, or
-// when the session does not hold the clock. A refusal for a lacked channel commits as a
-// refusal by decide does. A session that holds the clock before its first write returns
-// true, since the handoff at that write ends the domain. A session that does not write
-// the clock ends nothing, and returns false while it lacks control of one of its
-// channels on the clock or while another session leads the control of the clock. With
-// no entry, in persist only mode off the pointer log, it returns true. A session that
-// joined the clock but did not take it yet also ends nothing, and returns false, while
-// another session leads.
+// one hold of the entry's read lock, so no transfer on the clock lands between them. A
+// session that writes data against the stamps of the clock holds the lock to write
+// instead, and syncs the writers of the clock before the call, as a take does, since a
+// sync in the call would otherwise wait on SyncClock, which takes the lock. EndDomain
+// returns false when decide refuses the end, when the session lacks control of one of
+// its channels on the clock, or when the clock keeps its domain: for skip, or when the
+// session does not hold the clock. A refusal for a lacked channel commits as a refusal
+// by decide does. A session that holds the clock before its first write returns true,
+// since the handoff at that write ends the domain. A session that does not write the
+// clock ends nothing, and returns false while it lacks control of one of its channels
+// on the clock or while another session leads the control of the clock. With no entry,
+// in persist only mode off the pointer log, it returns true. A session that joined the
+// clock but did not take it yet also ends nothing, and returns false, while another
+// session leads.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
 	decide func(cesium.ChannelKey) (writes, refused bool),
 ) (bool, error) {
-	if c.entry != nil {
+	syncs := c.entry != nil && c.deferred != nil && c.own != nil
+	switch {
+	case syncs:
+		c.entry.mu.Lock()
+		defer c.entry.mu.Unlock()
+	case c.entry != nil:
 		c.entry.mu.RLock()
 		defer c.entry.mu.RUnlock()
 	}
@@ -783,6 +791,11 @@ func (c *clockWriter) EndDomain(
 	// cannot keep the domain before then.
 	if c.deferred != nil && c.entry.ledByOther(c.member) {
 		return false, nil
+	}
+	if syncs {
+		if err := c.entry.syncAll(ctx); err != nil {
+			return false, err
+		}
 	}
 	if refused || lacks {
 		_, _, err := c.commitLocked(ctx, skip)
