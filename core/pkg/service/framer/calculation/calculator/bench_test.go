@@ -588,6 +588,7 @@ func (e *benchEnv) createClockIndexes(
 const clockFrameSpan = 100 * telem.Millisecond
 
 func benchClocks(b *testing.B, rate int, twoClocks bool) {
+	b.Helper()
 	env := newBenchEnv(b)
 	defer env.close(b)
 	indexes, bases := env.createClockIndexes(b, twoClocks)
