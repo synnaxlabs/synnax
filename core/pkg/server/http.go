@@ -12,14 +12,11 @@ package server
 import (
 	"cmp"
 	"context"
-	"io"
 	"net"
 	"net/http"
 	"net/http/pprof"
-	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/soheilhy/cmux"
@@ -39,11 +36,12 @@ type SecureHTTPBranch struct {
 	// Fallback serves every request outside /api/, such as the Console. A nil Fallback
 	// answers 404.
 	Fallback http.Handler
-	// BodyReadTimeout bounds the read of a request body, counted from when its handler
-	// starts. The rest of the handler has no time limit.
+	// ReadTimeout bounds the read of a request, counted from its first byte on HTTP/1.1
+	// and from its headers on HTTP/2. A handler that reads its body to the end has no
+	// time limit after that.
 	//
-	// [OPTIONAL] - Defaults to 5 seconds.
-	BodyReadTimeout time.Duration
+	// [OPTIONAL] - Defaults to 10 seconds.
+	ReadTimeout time.Duration
 	// ShutdownTimeout bounds how long Stop waits for the requests in flight before it
 	// closes their connections.
 	//
@@ -73,7 +71,7 @@ func (*SecureHTTPBranch) Key() string { return "http" }
 const (
 	maxHeaderBytes    = int(100 * telem.Kilobyte)
 	readHeaderTimeout = 5 * time.Second
-	bodyReadTimeout   = 5 * time.Second
+	readTimeout       = 10 * time.Second
 	shutdownTimeout   = 10 * time.Second
 	// A client that reuses a keep-alive connection as the Core closes it for idleness
 	// loses the request, so this must outlast the 30s connectivity poll that keeps a
@@ -103,10 +101,11 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	protocols.SetUnencryptedHTTP2(ctx.TLS != nil)
 	b.server = &http.Server{
 		Protocols: &protocols,
-		Handler: b.boundBodyRead(
-			cmp.Or(b.BodyReadTimeout, bodyReadTimeout),
-			allowAnyOrigin(mux),
-		),
+		Handler:   allowAnyOrigin(mux),
+		// net/http clears the read deadline of an HTTP/1.1 connection once the body
+		// reaches EOF, and an HTTP/2 read timer that fires after the body ends does
+		// nothing, so the timeout never cancels a long handler.
+		ReadTimeout:       cmp.Or(b.ReadTimeout, readTimeout),
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
@@ -154,90 +153,6 @@ func bindPprof(mux *http.ServeMux) {
 	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
 	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
-}
-
-// boundBodyRead gives the body of each request timeout to arrive. net/http's
-// ReadTimeout cannot do this: its deadline stays on the connection after the body is
-// read, and when it passes, it cancels the context of a handler that is still running.
-// So the deadline here ends once the body reaches EOF. A body that the handler does not
-// read keeps the deadline while net/http discards it. On HTTP/2, a timer closes the
-// body instead: each stream deadline costs a round trip through the serve loop of its
-// connection.
-func (b *SecureHTTPBranch) boundBodyRead(
-	timeout time.Duration,
-	next http.Handler,
-) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body == nil || r.Body == http.NoBody {
-			next.ServeHTTP(w, r)
-			return
-		}
-		if r.ProtoMajor >= 2 {
-			body := &timedBody{ReadCloser: r.Body, ins: b.ins}
-			body.timer = time.AfterFunc(timeout, body.expire)
-			defer body.timer.Stop()
-			r.Body = body
-			next.ServeHTTP(w, r)
-			return
-		}
-		rc := http.NewResponseController(w)
-		if err := rc.SetReadDeadline(time.Now().Add(timeout)); err != nil {
-			b.ins.L.Warn("failed to bound the read of a request body", zap.Error(err))
-			next.ServeHTTP(w, r)
-			return
-		}
-		r.Body = &deadlineBody{
-			ReadCloser: r.Body,
-			clear: func() {
-				if err := rc.SetReadDeadline(time.Time{}); err != nil {
-					b.ins.L.Warn("failed to clear a read deadline", zap.Error(err))
-				}
-			},
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// deadlineBody clears the read deadline of its connection once the body reaches EOF.
-type deadlineBody struct {
-	io.ReadCloser
-	clear     func()
-	clearOnce sync.Once
-}
-
-func (b *deadlineBody) Read(p []byte) (int, error) {
-	n, err := b.ReadCloser.Read(p)
-	if errors.Is(err, io.EOF) {
-		b.clearOnce.Do(b.clear)
-	}
-	return n, err
-}
-
-// timedBody fails a read with os.ErrDeadlineExceeded once its timer closes it, and
-// stops its timer once the body reaches EOF.
-type timedBody struct {
-	io.ReadCloser
-	ins     alamos.Instrumentation
-	timer   *time.Timer
-	expired atomic.Bool
-}
-
-func (b *timedBody) expire() {
-	b.expired.Store(true)
-	if err := b.Close(); err != nil {
-		b.ins.L.Warn("failed to close a request body that timed out", zap.Error(err))
-	}
-}
-
-func (b *timedBody) Read(p []byte) (int, error) {
-	n, err := b.ReadCloser.Read(p)
-	if err != nil && b.expired.Load() {
-		return n, os.ErrDeadlineExceeded
-	}
-	if errors.Is(err, io.EOF) {
-		b.timer.Stop()
-	}
-	return n, err
 }
 
 // corsMethods are the methods that a preflight request may ask for.

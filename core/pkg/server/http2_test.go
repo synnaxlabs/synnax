@@ -104,7 +104,7 @@ var _ = Describe("HTTP/2", func() {
 								bodies <- bodyRead{Proto: r.ProtoMajor, Err: err}
 								return
 							}
-							// Outlast the body timeout, and fail if it ended the
+							// Outlast the read timeout, and fail if it ended the
 							// request or changed the result of a later read.
 							select {
 							case <-r.Context().Done():
@@ -124,7 +124,7 @@ var _ = Describe("HTTP/2", func() {
 							w.WriteHeader(http.StatusOK)
 						},
 					),
-					BodyReadTimeout: 100 * time.Millisecond,
+					ReadTimeout: 100 * time.Millisecond,
 				},
 			},
 		}))
@@ -167,7 +167,7 @@ var _ = Describe("HTTP/2", func() {
 	)
 
 	DescribeTable(
-		"Should not end an HTTP/2 handler that runs past the body timeout",
+		"Should not end an HTTP/2 handler that runs past the read timeout",
 		func(ctx SpecContext, stalls bool) {
 			t := &http.Transport{
 				TLSClientConfig:   &tls.Config{RootCAs: anchors},
