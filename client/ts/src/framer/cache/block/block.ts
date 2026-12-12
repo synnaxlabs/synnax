@@ -300,8 +300,11 @@ export class Raw implements Block {
   // marks holds the offsets at which each clock's stretches start, in offset order.
   // Each write marks the offsets it covers, so a cut keeps its samples' stretches.
   private readonly marks = new Map<number, Mark[]>();
-  /** The channel's live buffer while a stream writes into the block. */
-  buffer: dynamic.Dynamic | null = null;
+  private _buffer: dynamic.Dynamic | null = null;
+  // liveStamps holds the stamps of the live buffer when no one series of the clock
+  // holds them. It grows with the buffer, so a reader that caches by series keeps its
+  // cache while the buffer grows.
+  private liveStamps: { of: Series; stamps: Series } | null = null;
   /** Settles when the fetch that fills the block lands. */
   pending: Promise<void> | null = null;
 
@@ -313,6 +316,16 @@ export class Raw implements Block {
     this.range = grid.tileRange({ level: RAW_LEVEL, tile });
     this.coveredStart = this.range.start;
     this.coveredEnd = this.range.start;
+  }
+
+  /** The channel's live buffer while a stream writes into the block. */
+  get buffer(): dynamic.Dynamic | null {
+    return this._buffer;
+  }
+
+  set buffer(buffer: dynamic.Dynamic | null) {
+    this._buffer = buffer;
+    this.liveStamps = null;
   }
 
   /** The fetched series of every clock, in time order. */
@@ -345,7 +358,7 @@ export class Raw implements Block {
 
   get bytes(): number {
     const live = this.buffer?.leadingBuffer?.byteCapacity.valueOf() ?? 0;
-    let bytes = live;
+    let bytes = live + (this.liveStamps?.stamps.byteCapacity.valueOf() ?? 0);
     for (const series of this._fetched.values()) bytes += sumBytes(series);
     return bytes;
   }
@@ -575,6 +588,47 @@ export class Raw implements Block {
       alignment: s.alignment,
       clock: this.channel,
     });
+  }
+
+  /**
+   * @param s - A series of the block's channel.
+   * @param clock - The block of the series' clock in the same tile.
+   * @returns the stamps of the series' samples, or undefined when the clock block does
+   * not hold a stamp of each sample. The stamps of the live buffer stay one series
+   * while the buffer grows.
+   */
+  timeOf(s: Series, clock: Raw): Series | undefined {
+    // A variable-length buffer counts its capacity in bytes, not samples.
+    if (s !== this.buffer?.leadingBuffer || s.dataType.isVariable)
+      return clock.stampsOf(s);
+    if (this.liveStamps?.of !== s) {
+      this.liveStamps = null;
+      const all = clock.stampsOf(s);
+      if (all == null || clock.owns(all)) return all;
+      const stamps = Series.alloc({
+        capacity: s.capacity,
+        dataType: DataType.TIMESTAMP,
+        timeRange: s.timeRange,
+        glBufferUsage: "dynamic",
+        alignment: s.alignment,
+        clock: clock.channel,
+      });
+      stamps.write(all);
+      this.liveStamps = { of: s, stamps };
+      return stamps;
+    }
+    const { stamps } = this.liveStamps;
+    if (stamps.length < s.length) {
+      const rest = clock.stampsOf(s.sub(stamps.length));
+      if (rest == null) return undefined;
+      stamps.write(rest);
+    }
+    return stamps;
+  }
+
+  // Returns true when s is one of the series the block holds of its own channel.
+  private owns(s: Series): boolean {
+    return s === this.buffer?.leadingBuffer || this.fetchedOf(this.channel).includes(s);
   }
 
   /** Records the stretch of the placed series' samples. */
