@@ -37,6 +37,7 @@ Config::load_config_file(x::args::Parser &args, x::breaker::Breaker &breaker) {
     this->retry.override(retry_config);
     auto outage_config = p.optional_child("outage");
     this->override_outage(outage_config);
+    this->outage.override(outage_config);
     auto arc_config = p.optional_child("arc");
     this->arc.override(arc_config);
     this->integrations = p.field("integrations", this->integrations);

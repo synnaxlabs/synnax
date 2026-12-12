@@ -60,9 +60,20 @@ public:
     x::errors::Error close() override { return x::errors::NIL; }
 };
 
-/// @brief a bypass writer to a CopyWriter, with a bus subscription to its channels. It
-/// registers the channels and their authority as WriterFactory::open_writer does, with
-/// the first channel as the index of the rest.
+/// @brief opens a CopyWriter for each Core writer that a forwarder opens.
+class CopyFactory final : public driver::pipeline::WriterFactory {
+public:
+    std::pair<std::unique_ptr<driver::pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<CopyWriter>(), x::errors::NIL};
+    }
+};
+
+/// @brief a bypass writer that forwards to a CopyWriter, with a bus subscription to
+/// its channels. It registers the channels and their authority as
+/// WriterFactory::open_writer does, with the first channel as the index of the rest.
 struct EndToEnd {
     std::shared_ptr<driver::bypass::Bus> bus = std::make_shared<driver::bypass::Bus>();
     std::shared_ptr<driver::control::States>
@@ -84,7 +95,10 @@ struct EndToEnd {
         for (const auto key: this->keys)
             this->states->apply_increase(subject, key, x::control::AUTHORITY_ABSOLUTE);
         this->writer = std::make_unique<driver::bypass::pipeline::Writer>(
-            std::make_unique<CopyWriter>(),
+            std::make_unique<driver::bypass::pipeline::Forwarder>(
+                std::make_shared<CopyFactory>(),
+                synnax::framer::WriterConfig{.channels = this->keys}
+            ),
             this->bus,
             this->states,
             synnax::framer::WriterConfig{.channels = this->keys, .subject = subject}

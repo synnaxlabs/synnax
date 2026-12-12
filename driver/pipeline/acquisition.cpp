@@ -31,6 +31,10 @@ x::errors::Error SynnaxWriter::close() {
     return this->internal.close();
 }
 
+void SynnaxWriter::cancel() {
+    this->internal.cancel();
+}
+
 SynnaxWriterFactory::SynnaxWriterFactory(std::shared_ptr<synnax::Synnax> client):
     client(std::move(client)) {}
 
@@ -109,17 +113,9 @@ void Acquisition::stopped_with_err(const x::errors::Error &err) {
 }
 
 bool Acquisition::wait_to_reopen(Run &run, const x::errors::Error &err) {
-    if (!err.matches(x::errors::SUBJECT_TAKEN)) {
-        run.refused_since.reset();
-        return this->wait_for_core(err);
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (!run.refused_since) {
-        run.refused_since = now;
-        this->breaker.reset_unlimited();
-    } else if (now - *run.refused_since >= this->subject_wait.chrono())
-        return false;
-    return this->breaker.wait_unlimited(err);
+    if (run.refusals.record(err)) this->breaker.reset_unlimited();
+    if (!err.matches(x::errors::SUBJECT_TAKEN)) return this->wait_for_core(err);
+    return run.refusals.within(this->subject_wait) && this->breaker.wait_unlimited(err);
 }
 
 void Acquisition::waiting(const x::errors::Error &err) {
@@ -142,9 +138,10 @@ bool Acquisition::run_once(Run &run) {
         this->breaker.stop();
         return false;
     }
-    run.refused_since.reset();
+    run.refusals.record(x::errors::NIL);
     this->breaker.reset_unlimited();
     this->source->writer_opened();
+    this->set_writer(writer.get());
     x::errors::Error source_err;
     // A running breaker means the pipeline user has not called stop.
     while (this->breaker.running()) {
@@ -186,7 +183,8 @@ bool Acquisition::run_once(Run &run) {
             authorities = Authorities{};
         }
         if (!fr.empty()) {
-            if (auto err = run.rewrite ? writer->rewrite(fr) : writer->write(fr)) {
+            if (auto err = run.rewrite ? writer->rewrite(fr)
+                                       : writer->write_and_clear(fr)) {
                 LOG(ERROR) << "[acquisition] failed to write frame" << err;
                 run.rewrite = true;
                 break;
@@ -196,6 +194,7 @@ bool Acquisition::run_once(Run &run) {
         }
         this->breaker.reset();
     }
+    this->set_writer(nullptr);
     writer_err = writer->close();
     // A stop that came as the writer opened cancels the writer as well.
     if (cancelled && writer_err.matches(x::errors::CANCELLED))

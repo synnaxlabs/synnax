@@ -41,6 +41,7 @@
 #include "driver/modbus/modbus.h"
 #endif
 
+#include "driver/bypass/outage.h"
 #include "driver/common/common.h"
 #include "driver/common/sample_clock.h"
 #include "driver/ethercat/ethercat.h"
@@ -213,6 +214,8 @@ struct Config {
     task::ManagerConfig manager;
     /// @brief how the Driver retries a transient Core error.
     RetryConfig retry;
+    /// @brief how tasks hold frames for the Core while it is slow or unreachable.
+    bypass::OutageConfig outage;
     /// @brief settings of the Arc integration.
     arc::Config arc;
     /// @brief connection parameters to the Synnax cluster.
@@ -281,6 +284,7 @@ struct Config {
            << ": " << cfg.outbox.send_timeout.seconds() << "s\n"
            << "  " << x::log::SHALE() << "outbox stuck after" << x::log::RESET() << ": "
            << cfg.outbox.stuck_after.seconds() << "s\n"
+           << cfg.outage << "\n"
            << "  " << x::log::SHALE() << "enabled integrations" << x::log::RESET()
            << ": ";
         for (size_t i = 0; i < cfg.integrations.size(); ++i) {
