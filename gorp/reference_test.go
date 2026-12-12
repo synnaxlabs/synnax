@@ -775,14 +775,14 @@ var _ = Describe("Reference", func() {
 	})
 
 	Describe("FilterFunc", func() {
-		keysAt := func(ctx SpecContext, snap gorp.Snapshot, f gorp.Filter[string, refDevice]) []string {
+		keysAt := func(ctx SpecContext, snap gorp.Snapshot, f gorp.Filter[string, *refDevice]) []string {
 			GinkgoHelper()
-			var res []refDevice
+			var res []*refDevice
 			Expect(devices.NewRetrieve().Where(f).Entries(&res).Exec(ctx, snap)).
 				To(Succeed())
-			return lo.Map(res, func(d refDevice, _ int) string { return d.Key })
+			return lo.Map(res, func(d *refDevice, _ int) string { return d.Key })
 		}
-		holdingFunc := func(labels ...string) gorp.Filter[string, refDevice] {
+		holdingFunc := func(labels ...string) gorp.Filter[string, *refDevice] {
 			return deviceRef.labels.FilterFunc(func(gorp.Context) ([]string, error) {
 				return labels, nil
 			})
@@ -792,9 +792,12 @@ var _ = Describe("Reference", func() {
 			createRack(ctx, 1)
 			createLabels(ctx, "l1", "l2", "l3")
 			Expect(
-				createDevice(ctx, refDevice{Key: "a", Rack: 1, Labels: []string{"l1"}}),
+				createDevice(
+					ctx,
+					&refDevice{Key: "a", Rack: 1, Labels: []string{"l1"}},
+				),
 			).To(Succeed())
-			Expect(createDevice(ctx, refDevice{
+			Expect(createDevice(ctx, &refDevice{
 				Key:    "b",
 				Rack:   1,
 				Labels: []string{"l1", "l2"},
@@ -838,10 +841,10 @@ var _ = Describe("Reference", func() {
 			func(ctx SpecContext) {
 				tx := DeferClose(db.OpenTx())
 				Expect(devices.NewCreate().
-					Entry(&refDevice{Key: "c", Rack: 1, Labels: []string{"l3"}}).
+					Entry(new(&refDevice{Key: "c", Rack: 1, Labels: []string{"l3"}})).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(devices.NewCreate().
-					Entry(&refDevice{Key: "b", Rack: 1, Labels: []string{"l1"}}).
+					Entry(new(&refDevice{Key: "b", Rack: 1, Labels: []string{"l1"}})).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(keysAt(ctx, tx, holdingFunc("l2", "l3"))).To(ConsistOf("c"))
 				Expect(keysAt(ctx, db, holdingFunc("l2", "l3"))).To(ConsistOf("b"))
@@ -853,14 +856,14 @@ var _ = Describe("Reference", func() {
 			f := deviceRef.labels.FilterFunc(func(gorp.Context) ([]string, error) {
 				return nil, errTargets
 			})
-			var res []refDevice
+			var res []*refDevice
 			Expect(devices.NewRetrieve().Where(f).Entries(&res).Exec(ctx, db)).
 				To(MatchError(errTargets))
 		})
 
 		It("Should allocate at most once to build the filter", func(ctx SpecContext) {
 			targets := func(gorp.Context) ([]string, error) { return []string{"l2"}, nil }
-			var f gorp.Filter[string, refDevice]
+			var f gorp.Filter[string, *refDevice]
 			Expect(testing.AllocsPerRun(100, func() {
 				f = deviceRef.labels.FilterFunc(targets)
 			})).To(BeNumerically("<=", 1))

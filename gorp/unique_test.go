@@ -655,7 +655,7 @@ var _ = Describe("UniqueIndex", func() {
 				values := func(gorp.Context) ([]uniqueSibling, error) {
 					return []uniqueSibling{{Name: "pt"}}, nil
 				}
-				var f gorp.Filter[uint32, uniqueItem]
+				var f gorp.Filter[uint32, *uniqueItem]
 				Expect(testing.AllocsPerRun(100, func() {
 					f = itemIndex.FilterFunc(values)
 				})).To(BeNumerically("<=", 1))
