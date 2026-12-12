@@ -108,32 +108,39 @@ var _ = Describe("Channel dispatch text checks", func() {
 		},
 	)
 
-	It("Should edit a calculation that names the channel by name and by path",
-		func(ctx SpecContext) {
+	DescribeTable("Should edit a calculation that names the channel twice, by bare "+
+		"name or by path", func(ctx SpecContext, inFolder bool) {
+		ref := func(name string) string { return name }
+		var g *group.Key
+		if inFolder {
 			f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Group.NewWriter(tx).Create(ctx, &f)
 			})).To(Succeed())
-			x := createData(ctx, &f.Key)
-			calc := calculation.Calculation{
-				Expression: "return " + x.Name + " + " + f.Name + "." + x.Name,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.Calculation.NewWriter(tx).CreateOutput(
-					ctx,
-					&calc,
-					channel.Channel{Name: UniqueChannelName()},
-				)
-				return err
-			})).To(Succeed())
-			y := UniqueChannelName()
-			Expect(
-				post(rootToken, "/api/v1/channel/dispatch", rename(x.Key(), y), nil),
-			).
-				To(Succeed())
-			src, ok := MustSucceed2(svc.Calculation.ReadText(ctx, db, calc.Key))
-			Expect(ok).To(BeTrue())
-			Expect(src).To(Equal("return " + y + " + " + f.Name + "." + y))
-		},
+			g = &f.Key
+			ref = func(name string) string { return f.Name + "." + name }
+		}
+		x := createData(ctx, g)
+		calc := calculation.Calculation{
+			Expression: "return " + ref(x.Name) + " + " + ref(x.Name),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&calc,
+				channel.Channel{Name: UniqueChannelName()},
+			)
+			return err
+		})).To(Succeed())
+		y := UniqueChannelName()
+		Expect(
+			post(rootToken, "/api/v1/channel/dispatch", rename(x.Key(), y), nil),
+		).To(Succeed())
+		src, ok := MustSucceed2(svc.Calculation.ReadText(ctx, db, calc.Key))
+		Expect(ok).To(BeTrue())
+		Expect(src).To(Equal("return " + ref(y) + " + " + ref(y)))
+	},
+		Entry("a bare name of a channel at the top", false),
+		Entry("a path of a channel in a folder", true),
 	)
 })
