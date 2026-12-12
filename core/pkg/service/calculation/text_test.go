@@ -56,6 +56,9 @@ var _ = Describe("Text holder", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 			Group:   groups,
+			Retargets: func(id gorp.ReferenceID) bool {
+				return id == gorp.ReferenceID{Table: "calculation", Name: "reads"}
+			},
 		}))
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
@@ -160,6 +163,33 @@ var _ = Describe("Text holder", func() {
 			})).To(Succeed())
 			Expect(written(ctx, since)).To(Equal([]calculation.Key{c.Key}))
 		})
+
+		It("Should list a calculation after a heal moves its reads to a new channel",
+			func(ctx SpecContext) {
+				Expect(channels.Heal(ctx)).To(Succeed())
+				data := createData(ctx)
+				c := create(ctx, "return "+data.Name)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Delete(ctx, data.Key(), false)
+				})).To(Succeed())
+				since := stamp(ctx)
+				live := createChannel(ctx, channel.Channel{
+					Name:     data.Name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+				})
+				Expect(written(ctx, since)).To(Equal([]calculation.Key{c.Key}))
+				var healed calculation.Calculation
+				Expect(svc.NewRetrieve().
+					Where(calculation.MatchKeys(c.Key)).
+					Entry(&healed).
+					Exec(ctx, db)).To(Succeed())
+				Expect(healed.Reads).To(Equal([]channel.Key{live.Key()}))
+				text, ok := MustSucceed2(svc.ReadText(ctx, db, c.Key))
+				Expect(ok).To(BeTrue())
+				Expect(text).To(Equal("return " + data.Name))
+			},
+		)
 
 		It("Should list a calculation that the start migration creates", func(
 			ctx SpecContext,
