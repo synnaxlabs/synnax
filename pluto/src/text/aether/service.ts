@@ -20,6 +20,8 @@ import { dimensionsFromMetrics } from "@/text/aether/dimensions";
 
 export type { MeasureContext };
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 export interface DimensionsOptions {
   /**
    * useAtlas measures text as an atlas draws it: the sum of its glyphs' advances, and
@@ -167,7 +169,7 @@ export class Service {
           return;
         }
         if (line !== "") lines.push(line);
-        let rest = Array.from(word);
+        let rest = Array.from(GRAPHEMES.segment(word), (s) => s.segment);
         while (rest.length > 1 && !fits(rest.join(""))) {
           let n = rest.length - 1;
           while (n > 1 && !fits(rest.slice(0, n).join(""))) n--;

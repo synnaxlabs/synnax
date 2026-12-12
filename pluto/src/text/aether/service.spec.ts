@@ -119,6 +119,14 @@ describe("Service", () => {
       expect(wrap("ab😀cd", 18)).toEqual(["ab", "😀c", "d"]);
     });
 
+    it("should not split a flag between lines", () => {
+      expect(wrap("ab🇺🇸cd", 30)).toEqual(["ab", "🇺🇸c", "d"]);
+    });
+
+    it("should not split a joined emoji between lines", () => {
+      expect(wrap("a👨‍👩‍👧b", 48)).toEqual(["a", "👨‍👩‍👧", "b"]);
+    });
+
     it("should keep text that fits on one line", () => {
       expect(wrap("short", 66)).toEqual(["short"]);
     });
