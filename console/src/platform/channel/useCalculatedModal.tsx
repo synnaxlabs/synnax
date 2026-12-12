@@ -9,7 +9,13 @@
 
 import "@/platform/channel/CalculatedModal.css";
 
-import { type channel, DataType, status, TimeSpan } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  type group,
+  status,
+  TimeSpan,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -23,10 +29,11 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Channel, Code } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
+import { FolderSelect } from "@/platform/channel/FolderSelect";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -35,6 +42,8 @@ const path = Channel.calculatedFormPath;
 
 export interface CalculatedModalParams {
   channelKey?: channel.Key;
+  /** The folder that a new channel sits in. Absent, it sits at the top. */
+  group?: group.Key;
 }
 
 const BOOLEAN_QUERY: Channel.ListQuery = {
@@ -51,8 +60,32 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
+const ExpressionEditor = ({ value, onChange }: Input.Control<string>) => {
+  const editor = useRef<Code.EditorHandle>(null);
+  // The editor reads its value only on mount, so it takes each value the form sets,
+  // such as the stored expression after a refused save.
+  useEffect(() => {
+    editor.current?.setValue(value);
+  }, [value]);
+  return (
+    <Flex.Box grow className={CSS.B("calculated", "editor")}>
+      <Code.Editor
+        ref={editor}
+        initialValue={value}
+        language={Arc.NAME}
+        onValueChange={onChange}
+        extraMenuItems={EXTRA_MENU_ITEMS}
+        isBlock
+        bordered
+        rounded
+      />
+    </Flex.Box>
+  );
+};
+
 const Calculated = ({
   channelKey,
+  group,
   close,
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
@@ -65,21 +98,20 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    afterSave: ({ reset }) => {
+    initialValues: { ...Channel.ZERO_FORM_VALUES, group },
+    afterSave: ({ reset, get }) => {
       if (!isEdit) capture("channel_created", { calculated: true });
       if (!createMore) {
         close();
         return;
       }
-      reset();
-      // The editor reads its value only on mount. Remounting it drops focus.
-      setResets((n) => n + 1);
+      // The next channel goes into the same folder.
+      reset({ ...Channel.ZERO_FORM_VALUES, group: get(path.group).value });
       nameRef.current?.focus();
     },
   });
   Modals.useBusy(variant === "loading");
   const [createMore, setCreateMore] = useState(false);
-  const [resets, setResets] = useState(0);
   const operationType = Form.useFieldValue(path.operations[0].type, {
     optional: true,
     ctx: form,
@@ -98,20 +130,16 @@ const Calculated = ({
             padHelpText={false}
             inputProps={{ ...NAME_INPUT_PROPS, ref: nameRef }}
           />
+          {!isEdit && (
+            <Form.Field path={path.group} label="Folder">
+              {({ value, onChange }) => (
+                <FolderSelect value={value} onChange={onChange} />
+              )}
+            </Form.Field>
+          )}
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
-              <Flex.Box grow className={CSS.B("calculated", "editor")}>
-                <Code.Editor
-                  key={resets}
-                  initialValue={value}
-                  language={Arc.NAME}
-                  onValueChange={onChange}
-                  extraMenuItems={EXTRA_MENU_ITEMS}
-                  isBlock
-                  bordered
-                  rounded
-                />
-              </Flex.Box>
+              <ExpressionEditor value={value} onChange={onChange} />
             )}
           </Form.Field>
           <Flex.Box x className={CSS.B("operations")} align="start">

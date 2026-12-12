@@ -27,6 +27,9 @@ const (
 	ActionTypeInsert = "insert"
 	// ActionTypeMove is the Type of an Action that carries MovePayload.
 	ActionTypeMove = "move"
+	// ActionTypeSetExpression is the Type of an Action that carries
+	// SetExpressionPayload.
+	ActionTypeSetExpression = "set_expression"
 )
 
 // CreatePayload replaces the calculation with the given created state. Emitted by the
@@ -49,15 +52,23 @@ type InsertPayload patch.Insert
 // MovePayload moves an entry in a list. It does nothing when the entry is missing.
 type MovePayload patch.Move
 
+// SetExpressionPayload sets the expression of the calculation. A later action of the
+// same dispatch compares its base with the expression that this action sets.
+type SetExpressionPayload struct {
+	Expression string  `json:"expression" msgpack:"expression"`
+	Base       *string `json:"base,omitzero" msgpack:"base,omitempty"`
+}
+
 // Action is a discriminated union for all Calculation mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type          string                `json:"type" msgpack:"type"`
+	Create        *CreatePayload        `json:"create,omitzero" msgpack:"create,omitempty"`
+	Set           *SetPayload           `json:"set,omitzero" msgpack:"set,omitempty"`
+	Remove        *RemovePayload        `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert        *InsertPayload        `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move          *MovePayload          `json:"move,omitzero" msgpack:"move,omitempty"`
+	SetExpression *SetExpressionPayload `json:"set_expression,omitzero" msgpack:"set_expression,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -93,6 +104,11 @@ func Reduce(state Calculation, actions ...Action) (Calculation, error) {
 				return Calculation{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Move.Handle(state)
+		case ActionTypeSetExpression:
+			if a.SetExpression == nil {
+				return Calculation{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.SetExpression.Handle(state)
 		default:
 			return Calculation{}, union.UnknownVariant(a.Type)
 		}
@@ -126,4 +142,9 @@ func NewInsertAction(p InsertPayload) Action {
 // NewMoveAction wraps a MovePayload in an Action envelope.
 func NewMoveAction(p MovePayload) Action {
 	return Action{Type: ActionTypeMove, Move: &p}
+}
+
+// NewSetExpressionAction wraps a SetExpressionPayload in an Action envelope.
+func NewSetExpressionAction(p SetExpressionPayload) Action {
+	return Action{Type: ActionTypeSetExpression, SetExpression: &p}
 }

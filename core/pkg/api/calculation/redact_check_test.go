@@ -94,12 +94,13 @@ var _ = Describe("Check: a denial on a channel that the subject cannot see", fun
 		})).To(Succeed())
 		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
-			Actions: []calculation.Action{calculation.NewSetAction(
-				calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return " + middle.Name,
-				},
-			)},
+			Actions: []calculation.Action{
+				calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{
+						Expression: "return " + middle.Name,
+					},
+				),
+			},
 		})).Error().To(hidesSecret())
 	})
 
@@ -161,12 +162,11 @@ var _ = Describe("Check: a write on a calculation with a hidden output", func() 
 		"calculation reads", func(ctx SpecContext) {
 		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
-			Actions: []calculation.Action{calculation.NewSetAction(
-				calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return 4",
-				},
-			)},
+			Actions: []calculation.Action{
+				calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{Expression: "return 4"},
+				),
+			},
 		})).Error().To(hidesOut())
 	})
 

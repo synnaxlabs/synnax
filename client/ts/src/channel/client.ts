@@ -859,8 +859,8 @@ export class Client extends query.Retriever<
   /**
    * Applies the actions to the cached channel until the Core echoes them, and sends
    * them to the Core to apply in one transaction. The cached channel also takes the
-   * fields that the Core sets itself, such as the data type of a calculated channel. A
-   * refused send drops the actions from the cached channel.
+   * actions that the Core adds to the dispatch. A refused send drops the actions from
+   * the cached channel.
    * @throws {Error} if the cached channel cannot hold an action, before any send.
    * @throws {ValidationError} if the channel cannot hold an action.
    * @throws {NotFoundError} if the channel does not exist.

@@ -7,8 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, channel, DataType, query } from "@synnaxlabs/client";
-import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
+import {
+  AccessDeniedError,
+  actions,
+  calculation,
+  channel,
+  DataType,
+  ExpressionChangedError,
+  query,
+} from "@synnaxlabs/client";
+import {
+  control,
+  deep,
+  errors,
+  primitive,
+  scheduler,
+  TimeSpan,
+  verbs,
+} from "@synnaxlabs/x";
 import { useEffect } from "react";
 import * as z from "zod";
 
@@ -188,11 +204,54 @@ const getCachedFormValues = ({
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: Pick<channel.Payload, "key">): boolean => primitive.isZero(key);
 
+type FormValues = z.infer<typeof formSchema | typeof calculatedFormSchema>;
+
+/**
+ * @returns the actions that save the expression and the operations of values to the
+ * calculation that writes the channel. The set of the expression carries the stored
+ * expression that its edit started from, so the Core refuses it when the stored
+ * expression changed since.
+ */
+const calculationEdits = (
+  stored: FormValues | undefined,
+  base: FormValues | undefined,
+  values: FormValues,
+): calculation.Action[] => {
+  const edits: calculation.Action[] = [];
+  if (stored?.expression !== values.expression)
+    edits.push(
+      calculation.setExpression({
+        expression: values.expression,
+        base: base?.expression,
+      }),
+    );
+  if (!deep.equal(stored?.operations, values.operations))
+    edits.push(
+      calculation.set({
+        path: ["operations"],
+        value: calculation.fromChannelOperations(values.operations),
+      }),
+    );
+  return edits;
+};
+
+/** @throws {AccessDeniedError} if the Core sent no key, as it does to a subject that
+ * cannot retrieve the calculation. */
+const calculationOf = (values: FormValues): calculation.Key => {
+  if (values.calculation == null)
+    throw new AccessDeniedError(
+      "cannot retrieve the calculation that writes the channel",
+    );
+  return values.calculation;
+};
+
 const updateForm = async ({
   client,
   set,
   value,
   stored,
+  base,
+  discard,
 }: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
@@ -202,14 +261,31 @@ const updateForm = async ({
     set(formPath.key, ch.key);
     return;
   }
-  const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
-    "expression",
-    "operations",
-    "description",
-  ]);
+  const channelEdits: channel.Action[] = actions.diffFields(
+    channel.payloadZ,
+    stored,
+    values,
+    ["description"],
+  );
   if (stored?.name !== values.name)
-    edits.unshift(channel.rename({ name: values.name }));
-  if (edits.length > 0) await client.channels.dispatch(values.key, edits);
+    channelEdits.unshift(channel.rename({ name: values.name }));
+  const edits = calculationEdits(stored, base, values);
+  if (edits.length === 0) {
+    if (channelEdits.length > 0)
+      await client.channels.dispatch(values.key, channelEdits);
+    return;
+  }
+  const key = calculationOf(values);
+  // The channel edits carry no base, so when the calculation edit after them fails, no
+  // base that the Core no longer holds stays in the form.
+  if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
+  try {
+    await client.calculations.dispatch(key, edits);
+  } catch (e) {
+    if (e instanceof ExpressionChangedError)
+      discard(calculatedFormPath.expression, e.expression);
+    throw errors.fromUnknown(e);
+  }
 };
 
 export type FormQuery = RetrieveQuery;

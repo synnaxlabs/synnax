@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType } from "@synnaxlabs/client";
+import { DataType, type group } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -23,7 +23,7 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { MONACO_TIMEOUT } from "@/testutil";
+import { getInputItem, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
@@ -36,12 +36,21 @@ const openModal = async (
     analytics,
   });
   await screen.findByPlaceholderText("Channel name");
-  // The expression editor suspends until Monaco loads. A suspension during the
-  // synchronous act of a later fireEvent fails the test.
-  await waitFor(() => expect(document.querySelector(".pluto-editor")).not.toBeNull(), {
-    timeout: MONACO_TIMEOUT,
-  });
+  // The expression editor suspends until Monaco loads, and Monaco draws its text layer
+  // after the editor mounts. A suspension during the synchronous act of a later
+  // fireEvent fails the test.
+  await waitFor(
+    () => expect(document.querySelector(".pluto-editor .view-lines")).not.toBeNull(),
+    { timeout: MONACO_TIMEOUT },
+  );
   return handle;
+};
+
+// Create more clears the name before Monaco clears the expression, so a spec that
+// types again waits for both.
+const expectCleared = (): void => {
+  expect(screen.getByPlaceholderText<HTMLInputElement>("Channel name").value).toBe("");
+  expect(document.querySelector(".pluto-editor .view-lines")?.textContent).toBe("");
 };
 
 describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
@@ -132,12 +141,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         const created = await client.channels.retrieve(name);
         expect(created.expression).toBe("return 1");
       });
-      await waitFor(() =>
-        expect(
-          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
-        ).toBe(""),
-      );
-      expect(document.querySelector(".pluto-editor .view-lines")?.textContent).toBe("");
+      await waitFor(() => expectCleared());
     });
 
     it("should focus the name field after a create from the editor", async () => {
@@ -214,6 +218,50 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       );
     });
 
+    it("should show the stored expression when the Core changed it during the edit", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      const key = ch.payload.calculation;
+      if (key == null) throw new Error("the test user cannot retrieve the calculation");
+      await openModal({ channelKey: ch.key });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      const text = () => editor.textContent.replaceAll("\u00a0", " ");
+      await waitFor(() => expect(text()).toBe("return 2"));
+      await userEvent.click(editor);
+      await userEvent.keyboard("{End} + 1");
+      await createTestClient().calculations.setExpression(key, "return 5");
+      await act(async () => {
+        fireEvent.click(findButton("Save"));
+      });
+      await waitFor(() => expect(text()).toBe("return 5"));
+      expect(screen.getByPlaceholderText("Channel name")).not.toBeNull();
+      const stored = await createTestClient().channels.retrieve(ch.key);
+      expect(stored.expression).toBe("return 5");
+    });
+
+    it("should show a Core change to an untouched expression in the editor", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      const key = ch.payload.calculation;
+      if (key == null) throw new Error("the test user cannot retrieve the calculation");
+      await openModal({ channelKey: ch.key });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      const text = () => editor.textContent.replaceAll("\u00a0", " ");
+      await waitFor(() => expect(text()).toBe("return 2"));
+      await createTestClient().calculations.setExpression(key, "return 5");
+      await waitFor(() => expect(text()).toBe("return 5"));
+    });
+
     it("should not report an edited channel as created", async () => {
       const ch = await client.channels.create({
         name: uniqueName("calc"),
@@ -238,6 +286,81 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
       expect(analytics.capture).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("folders", () => {
+    const createFolder = async (): Promise<group.Group> =>
+      await client.groups.create({ name: uniqueName("folder"), scope: "channel" });
+
+    const fill = async (name: string): Promise<void> => {
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard("return 1");
+    };
+
+    const clickCreate = async (): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
+    };
+
+    /** @returns the folder of the channel of the name, wherever the channel is. */
+    const folderOf = async (name: string): Promise<group.Key | undefined> => {
+      const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+      return ch.group;
+    };
+
+    it("should create the channel in the folder that opens the modal", async () => {
+      const folder = await createFolder();
+      await openModal({ group: folder.key });
+      expect(await screen.findByText(folder.name)).toBeTruthy();
+      const name = uniqueName("calc_folder");
+      await fill(name);
+      await clickCreate();
+      await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
+    });
+
+    it("should put each field one field gap below the field above it", async () => {
+      await openModal({ group: (await createFolder()).key });
+      const folder = getInputItem("Folder").getBoundingClientRect();
+      const expression = getInputItem("Expression").getBoundingClientRect();
+      const operation = getInputItem("Operation").getBoundingClientRect();
+      // A field's help text fills the gap below it, so each field ends where the next
+      // one starts.
+      expect(expression.top).toBeCloseTo(folder.bottom, 0);
+      expect(operation.top).toBeCloseTo(expression.bottom, 0);
+    });
+
+    it("should keep the folder for the next channel when create more is enabled", async () => {
+      const folder = await createFolder();
+      await openModal({ group: folder.key });
+      fireEvent.click(getSwitch("Create more"));
+      const first = uniqueName("calc_folder");
+      await fill(first);
+      await clickCreate();
+      await waitFor(async () => expect(await folderOf(first)).toEqual(folder.key));
+      await waitFor(() => expectCleared());
+      const second = uniqueName("calc_folder");
+      await fill(second);
+      await clickCreate();
+      await waitFor(async () => expect(await folderOf(second)).toEqual(folder.key));
+    });
+
+    it("should not offer a folder when editing a channel", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      await openModal({ channelKey: ch.key });
+      expect(await screen.findByDisplayValue(ch.name)).toBeTruthy();
+      expect(screen.queryByText("Folder")).toBeNull();
     });
   });
 });

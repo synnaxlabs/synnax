@@ -420,10 +420,11 @@ var _ = Describe("Calculation", func() {
 			req := apicalculation.DispatchRequest{
 				Key: c.Key,
 				Actions: []calculation.Action{
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return " + x.Name + " * 2",
-					}),
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return " + x.Name + " * 2",
+						},
+					),
 				},
 			}
 			Expect(dispatch(AuthedCtx(ctx, limited), req)).Error().
@@ -552,12 +553,13 @@ var _ = Describe("Calculation", func() {
 			c := createCalculation(ctx, createVirtual(ctx))
 			Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 				Key: c.Key,
-				Actions: []calculation.Action{calculation.NewSetAction(
-					calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return " + middle.Name,
-					},
-				)},
+				Actions: []calculation.Action{
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return " + middle.Name,
+						},
+					),
+				},
 			})).Error().To(MatchError(deniedSecret()))
 		})
 	})
@@ -577,12 +579,13 @@ var _ = Describe("Calculation", func() {
 		c := createCalculation(ctx, createVirtual(ctx))
 		res := MustSucceed(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
-			Actions: []calculation.Action{calculation.NewSetAction(
-				calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return " + input.Name,
-				},
-			)},
+			Actions: []calculation.Action{
+				calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{
+						Expression: "return " + input.Name,
+					},
+				),
+			},
 		}))
 		Expect(res.Actions).To(Equal([]calculation.Action{calculation.NewSetAction(
 			calculation.SetPayload{
@@ -598,12 +601,55 @@ var _ = Describe("Calculation", func() {
 		c := createCalculation(ctx, createVirtual(ctx))
 		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
-			Actions: []calculation.Action{calculation.NewSetAction(
-				calculation.SetPayload{Path: []string{"expression"}, Value: "return 4"},
+			Actions: []calculation.Action{calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: "return 4"},
 			)},
 		})).Error().To(Succeed())
 		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
 		Expect(got.Calculations[0].Expression).To(Equal("return 4"))
+	})
+
+	It("Should refuse a dispatch whose base differs from the expression, with the "+
+		"expression", func(ctx SpecContext) {
+		u := createUser(ctx)
+		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
+		c := createCalculation(ctx, createVirtual(ctx))
+		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
+			Key: c.Key,
+			Actions: []calculation.Action{calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{
+					Expression: "return 4",
+					Base:       new("return 1"),
+				},
+			)},
+		})).Error().To(MatchError(
+			calculation.ExpressionChangedError{Key: c.Key, Expression: "return 2"},
+		))
+		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
+		Expect(got.Calculations[0].Expression).To(Equal("return 2"))
+	})
+
+	Describe("ErrorProvider", func() {
+		codec := errors.NewCodec(apicalculation.ErrorProvider())
+
+		It("Should send a changed expression with its key and expression", func() {
+			changed := calculation.ExpressionChangedError{
+				Key:        uuid.New(),
+				Expression: "return 2",
+			}
+			pld := codec.Encode(changed, false)
+			Expect(pld.Type).To(Equal("sy.calculation.expression_changed"))
+			Expect(codec.Decode(pld)).To(MatchError(changed))
+		})
+
+		It("Should return an error for a changed expression that does not decode",
+			func() {
+				Expect(codec.Decode(errors.Payload{
+					Type: "sy.calculation.expression_changed",
+					Data: "{",
+				})).To(MatchError(ContainSubstring("decode a changed expression")))
+			},
+		)
 	})
 
 	It("Should delete a calculation", func(ctx SpecContext) {

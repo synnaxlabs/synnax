@@ -132,9 +132,8 @@ var _ = Describe("Text holder", func() {
 			since := stamp(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).Apply(ctx, c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return " + data.Name + " * 2",
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return " + data.Name + " * 2",
 					}),
 				)
 				return err

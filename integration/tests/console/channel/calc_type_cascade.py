@@ -155,8 +155,9 @@ class CalcTypeCascade(ConsoleCase):
         self.console.notifications.close_all()
 
         scaled_ch = self.client.channels.retrieve(self.calcs["scaled"])
-        self.client.channels.set_expression(
-            scaled_ch.key, f"return {self.raw['precision']} * 2"
+        scaled = self.client.calculations.retrieve(output=scaled_ch.key, one=True)
+        self.client.calculations.set_expression(
+            scaled.key, f"return {self.raw['precision']} * 2"
         )
 
         def widened() -> bool | None:
@@ -218,8 +219,9 @@ class CalcTypeCascade(ConsoleCase):
         self.console.notifications.close_all()
 
         combined_ch = self.client.channels.retrieve(self.calcs["combined"])
-        self.client.channels.set_expression(
-            combined_ch.key,
+        combined = self.client.calculations.retrieve(output=combined_ch.key, one=True)
+        self.client.calculations.set_expression(
+            combined.key,
             f"return f32({self.calcs['scaled']}) + {self.raw['reference']}",
         )
         hold(2, reason="checks that no error shows")
