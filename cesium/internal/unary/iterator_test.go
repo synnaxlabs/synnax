@@ -3362,6 +3362,132 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 						)
 
+						Context("Of a seek", func() {
+							var (
+								d       *unary.DB
+								i       *unary.Iterator
+								held    *holdFS
+								release func()
+							)
+							BeforeEach(func(ctx SpecContext) {
+								held = &holdFS{
+									FS:      MustSucceed(fs.Sub("clock")),
+									name:    "1.domain",
+									reached: make(chan struct{}),
+									release: make(chan struct{}),
+								}
+								release = sync.OnceFunc(func() { close(held.release) })
+								DeferCleanup(release)
+								clock := MustOpen(unary.Open(ctx, unary.Config{
+									FS: held,
+									Channel: channel.Channel{
+										Key:      index,
+										DataType: telem.TimestampT,
+										IsIndex:  true,
+										Index:    index,
+									},
+									Instrumentation: PanicLogger(),
+								}))
+								d = MustOpen(unary.Open(ctx, unary.Config{
+									FS: MustSucceed(fs.Sub("seek")),
+									Channel: channel.Channel{
+										Key:      data,
+										DataType: telem.Int64T,
+										Index:    index,
+									},
+									Instrumentation: PanicLogger(),
+								}))
+								d.SetIndex(clock.Index())
+								Expect(unary.Write(
+									ctx,
+									clock,
+									20*telem.SecondTS,
+									telem.NewSeriesSecondsTSV(20, 21, 23, 30),
+								)).To(Succeed())
+								w := MustSucceed(d.OpenWriter(ctx, unary.WriterConfig{
+									Start: 20 * telem.SecondTS,
+									End:   25 * telem.SecondTS,
+								}))
+								MustSucceed2(
+									w.WriteUnless(telem.NewSeriesV[int64](20, 21), nil),
+								)
+								MustSucceed(w.Commit(ctx))
+								Expect(w.Close()).To(Succeed())
+								i = MustSucceed(
+									d.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
+								)
+							})
+							// seek starts a SeekGE to 22 s, and deletes the data of the
+							// domain that the seek loaded while it looks up the clock.
+							seek := func(ctx context.Context) <-chan bool {
+								GinkgoHelper()
+								held.armed.Store(true)
+								sought := make(chan bool, 1)
+								go func() {
+									defer GinkgoRecover()
+									sought <- i.SeekGE(ctx, 22*telem.SecondTS)
+								}()
+								Eventually(held.reached).Should(BeClosed())
+								Expect(deleteRange(
+									ctx,
+									d,
+									(20 * telem.SecondTS).Range(25*telem.SecondTS),
+								)).To(Succeed())
+								return sought
+							}
+							It(
+								"Should read on Prev the part of a domain that a "+
+									"seek passed, when a delete and a write of the "+
+									"data land during the seek",
+								func(ctx SpecContext) {
+									sought := seek(ctx)
+									Expect(unary.Write(
+										ctx,
+										d,
+										20*telem.SecondTS,
+										telem.NewSeriesV[int64](100, 101, 102, 103),
+									)).To(Succeed())
+									release()
+									Eventually(sought).Should(Receive(BeTrue()))
+									Expect(i.Next(ctx, 3*telem.Second)).To(BeFalse())
+									Expect(i.Next(ctx, 3*telem.Second)).To(BeFalse())
+									Expect(i.Prev(ctx, 3*telem.Second)).To(BeTrue())
+									Expect(i.Value().Count()).To(Equal(1))
+									Expect(
+										SeriesAt(i.Value(), 0),
+									).To(MatchSeriesDataV[int64](102))
+									Expect(i.Error()).To(Succeed())
+									Expect(i.Close()).To(Succeed())
+								},
+							)
+							It(
+								"Should not find a sample in the part of a domain "+
+									"that a seek passed, when a delete and a write of "+
+									"the data land during the seek",
+								func(ctx SpecContext) {
+									sought := seek(ctx)
+									w := MustSucceed(
+										d.OpenWriter(ctx, unary.WriterConfig{
+											Start: 23 * telem.SecondTS,
+											End:   27 * telem.SecondTS,
+										}),
+									)
+									MustSucceed2(
+										w.WriteUnless(
+											telem.NewSeriesV[int64](100),
+											nil,
+										),
+									)
+									MustSucceed(w.Commit(ctx))
+									Expect(w.Close()).To(Succeed())
+									release()
+									Eventually(sought).Should(Receive(BeFalse()))
+									Expect(i.Error()).To(Succeed())
+									Expect(i.Close()).To(Succeed())
+								},
+							)
+						})
+
 						It(
 							"Should read on Next the old stamps of an index, then the new "+
 								"stamps after them",
