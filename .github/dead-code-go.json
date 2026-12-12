@@ -3,7 +3,6 @@
     "KeysFromResourceIDs"
   ],
   "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role": ["KeysFromResourceIDs"],
-  "github.com/synnaxlabs/synnax/pkg/service/arc": ["KeysFromResourceIDs"],
   "github.com/synnaxlabs/synnax/pkg/service/group": ["KeysFromGroups"],
   "github.com/synnaxlabs/synnax/pkg/service/legacy/device": [
     "KeysFromResourceIDs",

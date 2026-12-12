@@ -686,6 +686,81 @@ func (w *idxWriter) commitPromised(ctx context.Context) error {
 	return err
 }
 
+// validateHeld returns a validation error for the first key of keys that the group does
+// not write.
+func (w *idxWriter) validateHeld(keys []ChannelKey) error {
+	for _, key := range keys {
+		if _, ok := w.internal[key]; !ok {
+			return channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"the writer does not write the channel",
+			))
+		}
+	}
+	return nil
+}
+
+// commitHeld commits the samples of each channel of keys as CommitHeld does. A channel
+// that it commits keeps no promise of a held commit, as after a commit. It commits
+// every data channel, and returns the first error.
+func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
+	clock := w.idx.ch.Key
+	withClock := slices.Contains(keys, clock) && w.internal[clock].Wrote()
+	if withClock {
+		// A data channel reads the stamp of its last sample, which a reader sees only
+		// once the commit of the clock is visible, as in endDomain. The clock commits
+		// through its last stamp, as Commit does, so it leaves the stamps that a later
+		// commit of another holder stored.
+		if _, _, err := w.internal[clock].CommitHeldUnless(
+			ctx,
+			w.idx.highWaterMark+1,
+			nil,
+			nil,
+		); err != nil {
+			return err
+		}
+	}
+	// Close drops the uncommitted stamps of a clock that the group writes, and the
+	// samples that wait for them.
+	ownStamps := w.writingToIdx && !withClock
+	defer w.group.Publish()
+	var err error
+	for _, key := range keys {
+		chW := w.internal[key]
+		if key == clock || !chW.Wrote() {
+			continue
+		}
+		// A zero end commits only the samples that the clock stamps, so the channel
+		// commits only once the clock stamps its last sample.
+		_, stamped, cErr := w.resolveCommitEnd(ctx, chW.landedCount)
+		if cErr == nil && !stamped {
+			cErr = index.ErrDiscontinuous
+		}
+		if cErr == nil {
+			_, _, cErr = chW.CommitHeldUnless(ctx, 0, &w.group, nil)
+		}
+		// Uncommitted stamps of the writer's own clock can leave samples uncommitted.
+		if cErr == nil && !ownStamps {
+			chW.uncommitted = false
+			delete(w.promised, key)
+			delete(w.changed, key)
+		}
+		if errors.IsAny(cErr, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
+			// An unstored group's samples only stream, so it has nothing to wait for.
+			if ownStamps || w.unstored {
+				cErr = nil
+			} else {
+				cErr = channel.Wrap(key, unfinishedHeldCommitError(w.lastCommitEnd))
+			}
+		}
+		if err == nil {
+			err = cErr
+		}
+		delete(w.held, key)
+	}
+	return err
+}
+
 // commitData commits every data channel of the group with end, except the channels for
 // which skip returns true. A held channel commits through the stamp of the last sample
 // that the commit stores, after the group publishes the other channels. A channel that

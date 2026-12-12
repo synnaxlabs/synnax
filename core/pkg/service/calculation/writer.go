@@ -98,6 +98,7 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(*c, NewCreateAction(CreatePayload{Calculation: *c}))
 	w.svc.announce(w.tx, w.channelWriter(), *c, true)
 	return nil
@@ -278,6 +279,9 @@ func (w Writer) ApplyTo(
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
+	if next.Expression != c.Expression {
+		w.svc.moveStamps(w.tx, c.Key)
+	}
 	var computed []Action
 	if !slices.Equal(next.Reads, c.Reads) {
 		computed = append(computed, NewSetAction(SetPayload{
@@ -345,6 +349,7 @@ func (w Writer) compile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	if err != nil {
 		return validate.PathedError(err, "expression")
@@ -389,12 +394,12 @@ func (w Writer) compileAnalyzed(
 	return nil
 }
 
-// rewrite compiles c, which a heal of a channel path rewrote in the transaction of w,
-// as a save does, stores it with the reads that the compile finds, and sends it as a
-// create. When the expression of c does not analyze, c keeps the reads that the heal
-// wrote, and only the cycle check runs. Any other failure refuses the heal with an
-// error that names no channel, since the subject of the request that heals may not see
-// the channels of c.
+// rewrite compiles c, which a heal of a channel path or EditText rewrote in the
+// transaction of w, as a save does, stores it with the reads that the compile finds,
+// and sends it as a create. When the expression of c does not analyze, c keeps its
+// reads, and only the cycle check runs. Any other failure refuses the write with an
+// error that names no channel, since the subject of the request may not see the
+// channels of c.
 func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().
@@ -409,6 +414,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
 	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
 	return nil
@@ -426,6 +432,7 @@ func (w Writer) recompile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
@@ -553,24 +560,26 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 }
 
 // newAnalyzer returns an analyzer that resolves every channel. When the writer has
-// allowed, its hints find similar channels only among those that allowed admits.
+// allowed, the analyzer names only a channel that a subject with allowed sees, and
+// otherwise none that the expression does not.
 func (w Writer) newAnalyzer() *compiler.Analyzer {
 	symbols := resolver.New(w.channels, w.tx)
-	if w.allowed != nil {
-		symbols = suggesting{
-			SymbolResolver: symbols,
-			search: resolver.NewSubject(w.channels, w.tx, func(
-				context.Context,
-			) (func(resource.ID) bool, error) {
-				return w.allowed, nil
-			}),
-		}
+	if w.allowed == nil {
+		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
-	return w.svc.newAnalyzer(symbols)
+	symbols = suggesting{
+		SymbolResolver: symbols,
+		search: resolver.NewSubject(w.channels, w.tx, func(
+			context.Context,
+		) (func(resource.ID) bool, error) {
+			return w.allowed, nil
+		}),
+	}
+	return w.svc.newAnalyzer(w.tx, symbols, nil).WithAllowed(w.allowed)
 }
 
-// suggesting resolves as its SymbolResolver does and searches as search does, so the
-// hint of an undefined name points to a similar channel only when search finds one.
+// suggesting resolves as its SymbolResolver does and searches as search does, so a "did
+// you mean" hint names only a channel that search finds.
 type suggesting struct {
 	arc.SymbolResolver
 	search arc.SymbolResolver
@@ -624,6 +633,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, keys...)
 	for _, c := range deleted {
 		w.svc.announce(w.tx, w.channelWriter(), c, false)
 	}

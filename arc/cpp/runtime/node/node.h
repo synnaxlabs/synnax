@@ -83,12 +83,11 @@ public:
     /// Default implementation does nothing.
     virtual void reset(Context &) {}
 
-    /// @brief reports whether the output at the given 0-based ordinal is
-    /// truthy. Used by the scheduler to evaluate conditional edges and
-    /// sequential-scope transitions — both fire only when the source
-    /// output is truthy (non-zero for numeric types). A node that holds a
-    /// state::Node can return state.is_output_truthy, which reads the output cache
-    /// with no string lookup.
+    /// @brief reports whether the output at the given 0-based ordinal is truthy. Used
+    /// by the scheduler to evaluate conditional edges and sequential-scope
+    /// transitions — both fire only when the source output is truthy (non-zero for
+    /// numeric types). A node that holds a state::Node can return
+    /// state.is_output_truthy, which reads the output cache with no string lookup.
     [[nodiscard]] virtual bool is_output_truthy(size_t output_idx) const = 0;
 };
 }
