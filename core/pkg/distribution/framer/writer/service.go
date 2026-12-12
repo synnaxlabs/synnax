@@ -75,6 +75,16 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys
+	// Clocks are the indexes outside Keys that the requests to the writer may carry. On
+	// the pointer log, the service writer takes a series of the index of a stored
+	// channel in Keys, and with it a join of the control of that index, or an end of
+	// the domain of that index, only when Clocks holds the index. It stops with an
+	// error that denies access otherwise. Clocks does not limit the stamps of
+	// AutoIndex, which are the Core's own writes: the API checks access on those
+	// indexes when it opens the writer. The distribution writer ignores Clocks.
+	//
+	// [OPTIONAL] - Defaults to no indexes.
+	Clocks channel.Keys
 	// Authorities sets the control authority the writer has on each channel for the
 	// write. This should either be a single authority for all channels or a slice of
 	// authorities with the same length as the number of channels where each authority
@@ -205,6 +215,7 @@ func (c Config) Override(other Config) Config {
 		other.ControlSubject.Group,
 	)
 	c.Keys = override.Slice(c.Keys, other.Keys.Unique())
+	c.Clocks = override.Slice(c.Clocks, other.Clocks)
 	c.Start = override.Zero(c.Start, other.Start)
 	c.Authorities = override.Slice(c.Authorities, other.Authorities)
 	c.ErrOnUnauthorized = override.Nil(c.ErrOnUnauthorized, other.ErrOnUnauthorized)

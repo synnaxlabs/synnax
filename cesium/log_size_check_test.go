@@ -84,7 +84,7 @@ func openClock(
 		if _, _, err := w.Commit(ctx, nil); err != nil {
 			return err
 		}
-		return w.Sync()
+		return w.Sync(ctx)
 	}
 }
 
