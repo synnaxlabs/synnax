@@ -48,13 +48,13 @@ export const Openings = ({
         strokeWidth={strokeWidth}
         vectorEffect="non-scaling-stroke"
       />
-      {openings.map(({ rings, seam }) =>
-        rings.length === 0 ? null : (
-          <g key={seam}>
-            {rings.map((d) => (
+      {openings.map(({ flange }) =>
+        flange == null ? null : (
+          <g key={flange.transform} transform={flange.transform}>
+            {flange.rings.map((d) => (
               <path key={d} className={CSS.BE("nozzle", "ring")} d={d} />
             ))}
-            <path className={CSS.BE("nozzle", "ground")} d={seam} />
+            <path className={CSS.BE("nozzle", "ground")} d={flange.seam} />
           </g>
         ),
       )}
