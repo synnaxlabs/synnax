@@ -226,8 +226,9 @@ When you save a calculated channel and do not name a primary input, Synnax picks
 3. If every input is virtual, the first input that has stored timestamps.
 4. If no input has stored timestamps, the first input in the expression.
 
-A virtual channel has no stored timestamps. A calculated channel has them only when its
-expression reads a stored channel, directly or through other calculated channels.
+A virtual channel has no stored timestamps. A calculated channel and its `<name>_time`
+index have them only when its expression reads a stored channel, directly or through
+other calculated channels.
 
 Synnax keeps the primary input when you change the expression, if the expression still
 reads it. If the new expression does not read it, or the primary input has no stored
