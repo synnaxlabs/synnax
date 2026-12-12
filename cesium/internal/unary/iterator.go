@@ -1075,16 +1075,9 @@ func (i *Iterator) readTime(
 		res.series.TimeRange = tr.BoundBy(seg.TimeRange)
 		return res, nil
 	}
-	var (
-		res segmentRead
-		err error
-	)
-	stale := idx.Deletes() != i.internal.snap
-	if !stale {
-		res, err = i.readStamps(ctx, idx, seg, tr)
-		stale = idx.Deletes() != i.internal.snap
-	}
-	if stale {
+	// A delete can race the live read, so the count is checked after it.
+	res, err := i.readStamps(ctx, idx, seg, tr)
+	if idx.Deletes() != i.internal.snap {
 		v, vErr := idx.Version(i.internal.snap)
 		if vErr != nil {
 			return segmentRead{}, channel.Wrap(idx.Channel.Key, vErr)
@@ -1113,14 +1106,15 @@ func (i *Iterator) readStamps(
 	}
 	cursor := idx.DB.OpenCursor(domain.IterRange(seg.TimeRange))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
-	// seg comes from idx at the same count of deletes, and a commit only extends a
-	// domain, so idx holds the domain of seg.
-	if !cursor.SeekFirst(ctx) {
-		panic(errors.Newf(
-			"cesium: clock %d has no domain at %s",
-			idx.Channel.Key,
-			seg.TimeRange,
-		))
+	// A delete after the move can cut or remove the domain of seg from a live idx.
+	// readTime then reads the version of idx at the count of the move.
+	if !cursor.SeekFirst(ctx) ||
+		cursor.TimeRange().Start != seg.TimeRange.Start ||
+		!cursor.TimeRange().ContainsRange(seg.TimeRange) {
+		return segmentRead{}, errors.Newf(
+			"has no stamps for the samples in %s",
+			series.TimeRange,
+		)
 	}
 	offset := int64(seg.Alignment.SampleIndex() - cursor.Alignment().SampleIndex())
 	density := series.DataType.Density()
