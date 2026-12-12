@@ -233,8 +233,8 @@ func outputError(format string, ch channel.Channel) error {
 
 // Apply applies the actions to the calculation with the given key. The commit
 // broadcasts an action for each field that they changed, with its new value, in place
-// of the actions. When the expression or the operations change, the commit also sends
-// all the calculation fields of the output on the channel stream to each subject who
+// of the actions. When the channels that the calculation links change, the commit also
+// sends the calculation key of the output on the channel stream to each subject who
 // reads the calculation. It returns an error wrapping validate.ErrValidation when an
 // action is a create or the result is not valid, an error wrapping query.ErrNotFound
 // when no calculation has the key, and an ExpressionChangedError when the base of a
@@ -286,8 +286,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		}))
 	}
 	w.attach(next, slices.Concat(changes(c, next), computed)...)
-	if next.Expression != c.Expression || !sameOperations(next, c) {
-		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
+	if !slices.Equal(w.svc.Channels(next), w.svc.Channels(c)) {
+		w.svc.announceKey(w.tx, w.channelWriter(), next, true)
 	}
 	return computed, nil
 }
@@ -338,13 +338,6 @@ func changes(c, next Calculation) []Action {
 		}))
 	}
 	return acts
-}
-
-func sameOperations(a, b Calculation) bool {
-	return slices.Equal(
-		ToChannelOperations(a.Operations),
-		ToChannelOperations(b.Operations),
-	)
 }
 
 // compile analyzes c as the calculation that writes output. It returns the analysis
@@ -430,7 +423,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	}
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
+	w.svc.announceKey(w.tx, w.channelWriter(), c, true)
 	return nil
 }
 
@@ -516,12 +509,12 @@ func (w Writer) checkCycle(
 			continue
 		}
 		visited.Add(s.key)
-		level, err := w.svc.pendingOf(ctx, w.tx, channel.Keys{s.key})
+		calcs, err := w.svc.Outputs(ctx, w.tx, s.key)
 		if err != nil {
 			return err
 		}
-		for _, p := range level {
-			reads, err := calculationReads(ctx, analyzer, p)
+		for _, c := range calcs {
+			reads, err := calculationReads(ctx, analyzer, c)
 			if err != nil {
 				return err
 			}

@@ -91,7 +91,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		RBAC:        rbacSvc,
 		Channel:     channelSvc,
-		Status:      statusSvc,
 		Calculation: layer.Calculation,
 		Holders:     layer.TaskHolders,
 		Impact:      layer.Impact,
@@ -107,11 +106,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Mirrors:           channel.MirrorTables(),
 		}),
 	)
-	createChannels = apitestutil.BindCreateRetrievable(
-		binder,
-		apiSvc.Create,
-		apiSvc.Replay(),
-	)
+	createChannels = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)

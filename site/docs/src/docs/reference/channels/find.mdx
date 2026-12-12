@@ -173,9 +173,7 @@ floats = client.channels.retrieve(data_types=[sy.DataType.FLOAT32], is_index=Fal
 ```
 
 The filters are `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
-`builtin`, `node_key`, and `limit`. Results match all the filters. Set
-`include_status=True` to attach each channel's status; a channel with no status gets
-`None`.
+`builtin`, `node_key`, and `limit`. Results match all the filters.
 
 To read past the first page, sort with `order` and pass the position of the last channel
 as `after`:

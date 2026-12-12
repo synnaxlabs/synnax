@@ -71,10 +71,7 @@ const inputs = {
   isIndex: filter.boolInputZ.exactOptional(),
   /** builtin matches the built-in channels, or every other channel when false. */
   builtin: filter.boolInputZ.exactOptional(),
-  /**
-   * virtual matches virtual channels, or every other channel when false. The channel
-   * API counts the output of a calculation as not virtual.
-   */
+  /** virtual matches virtual channels, or every other channel when false. */
   virtual: z.boolean().exactOptional(),
   /**
    * path matches the channels at full paths: the names of the folders from the top,

@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
-import { createTestClient, waitForCacheCurrent } from "@/testutil";
+import { countRequests, createTestClient } from "@/testutil";
 
 /**
  * Holds each response of a target whose request went out after hold(), until release().
@@ -156,17 +156,18 @@ describe("Check: the re-read of a calculation dispatch", () => {
     client = createTestClient({ middleware: [retrieves.middleware] });
     const open = client.openStreamer.bind(client);
     client.openStreamer = async (config) => frames.wrap(await open(config));
-    output = await client.channels.create({
+    const created = await client.calculations.create({
       name: id.create(),
-      dataType: DataType.INT32,
       expression: INITIAL,
     });
+    calculation = created.key;
+    output = await client.channels.retrieve(created.output);
     expect(output.dataType).toEqual(DataType.INT32);
-    const key = output.payload.calculation;
-    if (key == null) throw new Error("the output names no calculation");
-    calculation = key;
-    await client.channels.retrieve(output.key);
-    await waitForCacheCurrent(client);
+    // The dispatch re-reads only the cached outputs that name their calculation.
+    expect(output.payload.calculation).toEqual(calculation);
+    // The read of the output is a cache miss. Wait out the refetch that a miss can
+    // start, or a case can hold that refetch in place of the re-read.
+    await countRequests(client);
     expect(frames.opened).toBe(true);
   });
 

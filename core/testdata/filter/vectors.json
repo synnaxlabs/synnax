@@ -1430,8 +1430,7 @@
         "is_index": false,
         "index": 1048578,
         "virtual": false,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "b": {
         "key": 1048578,
@@ -1441,8 +1440,7 @@
         "is_index": true,
         "index": 1048578,
         "virtual": false,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "c": {
         "key": 1048579,
@@ -1453,7 +1451,6 @@
         "index": 0,
         "virtual": true,
         "builtin": false,
-        "expression": "return pressure_1 * 2",
         "calculated": true
       },
       "d": {
@@ -1464,8 +1461,7 @@
         "is_index": false,
         "index": 0,
         "virtual": true,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "e": {
         "key": 2097153,
@@ -1475,8 +1471,7 @@
         "is_index": false,
         "index": 2097154,
         "virtual": false,
-        "builtin": true,
-        "expression": ""
+        "builtin": true
       }
     },
     "cases": [
@@ -1606,18 +1601,18 @@
         "expected": ["e"]
       },
       {
-        "name": "virtual leaves out calculated channels",
+        "name": "virtual keeps calculated channels",
         "where": {
           "virtual": true
         },
-        "expected": ["d"]
+        "expected": ["c", "d"]
       },
       {
-        "name": "not virtual keeps calculated channels",
+        "name": "not virtual leaves out calculated channels",
         "where": {
           "virtual": false
         },
-        "expected": ["a", "b", "c", "e"]
+        "expected": ["a", "b", "e"]
       },
       {
         "name": "calculated keeps only the outputs of calculations",
@@ -1677,7 +1672,7 @@
             }
           ]
         },
-        "expected": ["a", "c"]
+        "expected": ["a"]
       },
       {
         "name": "or of name and builtin",

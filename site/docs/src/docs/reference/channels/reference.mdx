@@ -79,13 +79,21 @@ it can have, and the errors that channel operations can return.
 
 <Divider.Divider x />
 
-## Calculated channel properties
+## Calculation properties
 
-A [calculated channel](/reference/channels/calculated) has a name and the properties
-below. Synnax sets its data type, its index, and its `virtual` property. You can change
-all of these properties after you create the channel.
+A [calculation](/reference/channels/calculated) writes the values of one calculated
+channel, its output. Synnax sets the data type, the index, and the `virtual` property of
+the output. You can change the expression and the operations after you create the
+calculation.
 
 <Field.List>
+
+<Field.Item label="Output" field="output" type="number" changeable={false}>
+  The key of the channel that the calculation writes. When you create a calculation with
+  a name in place of an output, Synnax creates a virtual channel with that name. A
+  channel has at most one calculation, and a delete of the channel deletes its
+  calculation.
+</Field.Item>
 
 <Field.Item label="Expression" field="expression" type="string" required>
   The [Arc](/reference/control/arc) expression that computes each value. See [write an
@@ -121,7 +129,7 @@ all of these properties after you create the channel.
 
 <Field.Item label="Reset channel" field="reset" type="number">
   The key of a `boolean` channel. `min`, `max`, or `avg` resets when this channel
-  receives `true`. Leave it unset for no reset channel.
+  receives `true`. With no reset channel, only the window resets the operation.
 </Field.Item>
 
 </Field.List>
@@ -226,11 +234,6 @@ only in their Unicode form are the same name.
 ### Calculated channels
 
 <Problem.List>
-
-<Problem.Item message={"calculated channels cannot specify an index manually"}>
-  <Problem.Cause>A calculated channel has an index setting.</Problem.Cause>
-  <Problem.Fix>Remove the index setting. Synnax creates the index.</Problem.Fix>
-</Problem.Item>
 
 <Problem.Item message={"undefined symbol: <name>"}>
   <Problem.Cause>An expression uses a channel name that does not exist.</Problem.Cause>

@@ -36,8 +36,6 @@ const FAILED: channel.Payload = {
   index: 0,
   virtual: true,
   builtin: false,
-  expression: "",
-  operations: [],
   concurrency: control.Concurrency.exclusive,
   calculated: false,
   description: "",

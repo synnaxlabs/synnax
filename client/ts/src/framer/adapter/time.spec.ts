@@ -31,7 +31,7 @@ const CALC = new channel.Channel({
   name: "calc",
   dataType: DataType.FLOAT64,
   virtual: true,
-  expression: "return d * 2",
+  calculated: true,
 }).payload;
 
 const retrieveChannels: ChannelRetriever = async (params) => {

@@ -51,20 +51,19 @@ const statusOf = (client: Synnax, key: calculation.Key) =>
 
 describe("Check: a calculation", () => {
   describe("read by a reader that cannot retrieve it", () => {
-    it("should show the output as calculated, with no key or expression", async () => {
+    it("should show the output as calculated, with no calculation key", async () => {
       const src = await newVirtualChannel(root);
       const calc = await createCalculation(`return ${src.name} * 2`);
       const reader = await createReader([channel.TYPE_RESOURCE_ID]);
       const ch = await reader.channels.retrieve(calc.output);
       expect(ch.calculated).toBe(true);
       expect(ch.payload.calculation).toBeUndefined();
-      expect(ch.expression).toEqual("");
       await expect(reader.calculations.retrieve({ key: calc.key })).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
     });
 
-    it("should get no key or expression from the stream when it changes", async () => {
+    it("should get no calculation key from the stream when it changes", async () => {
       const src = await newVirtualChannel(root);
       const calc = await createCalculation(`return ${src.name} * 2`);
       const reader = await createReader([channel.TYPE_RESOURCE_ID]);
@@ -79,7 +78,6 @@ describe("Check: a calculation", () => {
         const ch = expectLive(watched.getCached());
         expect(ch.calculated).toBe(true);
         expect(ch.payload.calculation).toBeUndefined();
-        expect(ch.expression).toEqual("");
       } finally {
         stop();
       }

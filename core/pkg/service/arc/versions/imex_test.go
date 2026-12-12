@@ -172,6 +172,14 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(textOf(a).Doc.Inserts).To(BeEmpty())
 	})
 
+	It("Should decode a v4 export that holds the calculations of its program", func(
+		ctx SpecContext,
+	) {
+		a := decode(ctx, "testdata/import_v4_calculations.json")
+		Expect(a.Type()).To(Equal(versions.TypeAutomation))
+		Expect(textOf(a.Base()).Raw).To(Equal("sensor -> scale(factor=2.0) -> out"))
+	})
+
 	It("Should put inline on an anonymous stage of a v4 export", func(ctx SpecContext) {
 		a := decode(ctx, "testdata/import_v4_anonymous.json").Base()
 		Expect(a.Source.Mode()).To(Equal(versions.ModeText))

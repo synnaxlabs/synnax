@@ -351,7 +351,7 @@ var _ = Describe("Name upgrade", func() {
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
-			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{stored[2].Key()}, nil)).
+			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{stored[2].Key()})).
 				To(ConsistOf(bound))
 			prog := MustSucceed(arc.CompileText(
 				ctx,

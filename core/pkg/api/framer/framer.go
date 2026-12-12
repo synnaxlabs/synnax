@@ -593,7 +593,7 @@ func (s *Service) enforceInputs(
 	subject resource.ID,
 	keys channel.Keys,
 ) error {
-	inputs, err := s.calculation.Inputs(ctx, snap, keys, nil)
+	inputs, err := s.calculation.Inputs(ctx, snap, keys)
 	if err != nil {
 		return err
 	}

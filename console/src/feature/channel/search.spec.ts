@@ -27,6 +27,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { focusResource } from "@/platform/panel/testutil";
 import { renderPane, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
@@ -218,11 +219,7 @@ describe("channel/search", () => {
   });
 
   it("creates a line plot for a calculated channel", async () => {
-    const ch = await createChannel({
-      isIndex: false,
-      virtual: true,
-      expression: "return 1",
-    });
+    const ch = await createTestCalculatedChannel(client);
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });

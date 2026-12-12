@@ -1814,8 +1814,8 @@ describe("StreamMultiChannelLog with a Core", () => {
       actions: ["retrieve"],
     });
     const seen = await reader.channels.retrieve(output.key);
-    expect(seen.expression).toBe("");
     expect(seen.calculated).toBe(true);
+    expect(seen.payload.calculation).toBeUndefined();
     const log = open(reader, [output.key]);
     await expect
       .poll(() => log.timeRange?.start.valueOf(), { timeout: 10_000, interval: 20 })

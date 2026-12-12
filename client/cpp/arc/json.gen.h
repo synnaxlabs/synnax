@@ -234,10 +234,6 @@ inline AutomationArc AutomationArc::parse(x::json::Parser parser) {
         "changes",
         std::vector<Change>{}
     );
-    result.calculations = parser.field<std::vector<Calculation>>(
-        "calculations",
-        std::vector<Calculation>{}
-    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -247,7 +243,6 @@ inline x::json::json AutomationArc::to_json() const {
     if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
     if (this->program.has_value()) j["program"] = this->program->to_json();
     j["changes"] = x::json::to_array(this->changes);
-    j["calculations"] = x::json::to_array(this->calculations);
     j["type"] = this->type;
     return j;
 }

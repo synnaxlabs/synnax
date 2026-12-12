@@ -122,14 +122,11 @@ message SourceGraphPayload {
   .arc.graph.pb.Graph graph = 1;
 }
 message ArcAutomationPayload {
-  reserved 2;
+  reserved 2, 3;
   // program is the compiled module output including IR and WebAssembly bytecode.
   optional .arc.program.pb.Program program = 1;
   // changes is what changed in the automation since its task was deployed.
   repeated Change changes = 4;
-  // calculations are the calculated channels that the program reads, nested ones
-  // included. Dependencies come before the channels that read them.
-  repeated Calculation calculations = 3;
 }
 message ArcModulePayload {
   // status is the result of the module's last compile on the Core.

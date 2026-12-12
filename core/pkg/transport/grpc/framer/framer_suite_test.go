@@ -53,7 +53,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		RBAC:        svc.RBAC,
 		Channel:     svc.Channel,
-		Status:      svc.Status,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
 		Impact:      svc.Impact,

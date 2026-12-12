@@ -13,7 +13,6 @@ from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import (
     CommandStatePair,
     Cursor,
-    Operation,
     Order,
     Payload,
     Where,
@@ -28,7 +27,6 @@ __all__ = [
     "Cursor",
     "Key",
     "Lookup",
-    "Operation",
     "Order",
     "Params",
     "Payload",

@@ -135,22 +135,6 @@ func (c Change) Validate() error {
 	return v.Error()
 }
 
-// Calculation is a calculated channel that an automation reads, compiled to a module.
-type Calculation struct {
-	// Channel is the key of the calculated channel.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Program is the compiled module that computes the channel.
-	Program program.Program `json:"program" msgpack:"program"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c Calculation) Validate() error {
-	v := validate.New("Calculation")
-	v.Exec(func() error { return validate.PathedError(c.Program.Validate(), "program") })
-	return v.Error()
-}
-
 // ArcVariant is implemented by every Arc variant.
 type ArcVariant interface {
 	isArcVariant()
@@ -163,9 +147,6 @@ type AutomationArc struct {
 	Program *program.Program `json:"program,omitzero" msgpack:"program,omitempty"`
 	// Changes is what changed in the automation since its task was deployed.
 	Changes []Change `json:"changes" msgpack:"changes"`
-	// Calculations are the calculated channels that the program reads, nested ones
-	// included. Dependencies come before the channels that read them.
-	Calculations []Calculation `json:"calculations" msgpack:"calculations"`
 }
 
 func (AutomationArc) isArcVariant() {}
@@ -185,11 +166,6 @@ func (a AutomationArc) Validate() error {
 	}
 	for i := range a.Changes {
 		v.Exec(func() error { return validate.PathedError(a.Changes[i].Validate(), "changes", strconv.Itoa(i)) })
-	}
-	for i := range a.Calculations {
-		v.Exec(func() error {
-			return validate.PathedError(a.Calculations[i].Validate(), "calculations", strconv.Itoa(i))
-		})
 	}
 	return v.Error()
 }

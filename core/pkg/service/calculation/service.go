@@ -71,7 +71,7 @@ type Service struct {
 	// checks holds the check of each action batch that a transaction attaches.
 	checks *gorp.Attachment[batchCheck[Key]]
 	// outputChecks holds the check of each channel action batch that announces the
-	// calculation fields of an output.
+	// calculation key of an output.
 	outputChecks *gorp.Attachment[batchCheck[channel.Key]]
 	// written stamps each calculation whose expression a commit writes.
 	written *stamp.Set[Key]

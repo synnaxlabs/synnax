@@ -10,12 +10,15 @@
 package channel_test
 
 import (
+	"context"
 	"fmt"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -24,163 +27,191 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Calculation status checks", func() {
-	// A1: a subject that cannot read a calculation sees its output as a plain virtual
-	// channel, so the status must not name what the calculation reads.
+	newUser := func(
+		ctx SpecContext,
+		prefix string,
+		actions []access.Action,
+		objects ...resource.ID,
+	) user.User {
+		GinkgoHelper()
+		r := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc,
+			user.User{Name: prefix + uuid.New().String()}))
+		grantOn(ctx, r.ResourceID(), actions, objects...)
+		return r
+	}
+	// createAs makes a channel that a calculation of input writes, through the
+	// calculation API as owner.
+	createAs := func(
+		ctx SpecContext,
+		owner user.User,
+		input channel.Channel,
+	) calculation.Calculation {
+		GinkgoHelper()
+		return MustSucceed(createCalculations(
+			AuthedCtx(ctx, owner),
+			apicalculation.CreateRequest{Calculations: []apicalculation.Input{{
+				Name: UniqueChannelName(),
+				Calculation: calculation.Calculation{
+					Expression: fmt.Sprintf("return %s * 2", input.Name),
+				},
+			}}},
+		)).Calculations[0]
+	}
+	// retrieveAs retrieves what where selects, with statuses, as subject.
+	retrieveAs := func(
+		ctx context.Context,
+		subject user.User,
+		where calculation.Where,
+	) (apicalculation.RetrieveResponse, error) {
+		return retrieveCalculations(AuthedCtx(ctx, subject),
+			apicalculation.RetrieveRequest{Where: &where, IncludeStatus: true})
+	}
+	byOutput := func(c calculation.Calculation) calculation.Where {
+		return calculation.Where{Output: &filter.Set[channel.Key]{Eq: &c.Output}}
+	}
+	byKey := func(c calculation.Calculation) calculation.Where {
+		return calculation.Where{Key: &filter.Set[calculation.Key]{Eq: &c.Key}}
+	}
+	ownerObjects := []resource.ID{
+		{Type: resource.TypeChannel},
+		{Type: resource.TypeCalculation},
+		{Type: resource.TypeFramer},
+		{Type: resource.TypeGroup},
+	}
+
+	// A subject that cannot read a calculation sees its output as a plain virtual
+	// channel, so it must not see the status, which can name what the calculation
+	// reads.
 	It("Should join no status for a calculation hidden from the subject", func(
 		ctx SpecContext,
 	) {
-		newUser := func(prefix string, objects ...resource.ID) user.User {
-			r := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc,
-				user.User{Name: prefix + uuid.New().String()}))
-			grantOn(ctx, r.ResourceID(), access.AllActions, objects...)
-			return r
-		}
-		owner := newUser(
-			"status-owner-",
-			resource.ID{Type: resource.TypeChannel},
-			resource.ID{Type: resource.TypeCalculation},
-			resource.ID{Type: resource.TypeFramer},
-			resource.ID{Type: resource.TypeGroup},
-		)
+		owner := newUser(ctx, "status-owner-", access.AllActions, ownerObjects...)
 		input := createChannel(ctx, telem.Float32T)
-		ch := MustSucceed(createChannels(
-			AuthedCtx(ctx, owner),
-			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
-			}}},
-		)).Channels[0]
+		c := createAs(ctx, owner, input)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Delete(ctx, input.Key(), false)
 		})).To(Succeed())
-		retrieve := func(subject user.User) (apichannel.Channel, error) {
-			res, err := retrieveChannels(AuthedCtx(ctx, subject),
-				apichannel.RetrieveRequest{
-					Where: &channel.Where{
-						Key: &filter.Set[channel.Key]{Eq: &ch.Key},
-					},
-					IncludeStatus: true,
-				})
-			if err != nil || len(res.Channels) != 1 {
-				return apichannel.Channel{}, err
-			}
-			return res.Channels[0], nil
-		}
 		Eventually(func(g Gomega) {
-			got, err := retrieve(owner)
+			res, err := retrieveAs(ctx, owner, byOutput(c))
 			g.Expect(err).ToNot(HaveOccurred())
-			g.Expect(got.Status).ToNot(BeNil())
+			g.Expect(res.Calculations).To(HaveLen(1))
+			g.Expect(res.Calculations[0].Status).ToNot(BeNil())
+			g.Expect(res.Calculations[0].Status.Owner).
+				To(Equal(new(calculation.ResourceID(c.Key))))
 		}).Should(Succeed())
-		reader := newUser("status-reader-", resource.ID{Type: resource.TypeChannel})
-		got := MustSucceed(retrieve(reader))
-		Expect(got.Expression).To(BeEmpty())
-		Expect(got.Status).To(BeNil())
+		reader := newUser(
+			ctx,
+			"status-reader-",
+			[]access.Action{access.ActionRetrieve},
+			resource.ID{Type: resource.TypeChannel},
+		)
+		res := MustSucceed(retrieveAs(ctx, reader, byOutput(c)))
+		Expect(res.Calculations).To(BeEmpty())
+		Expect(retrieveAs(ctx, reader, byKey(c))).Error().
+			To(MatchError(access.ErrDenied))
+		ch := retrieveChannelAs(ctx, reader, c.Output)
+		Expect(ch.Calculated).To(BeTrue())
+		Expect(ch.Calculation).To(BeNil())
 	})
 
 	It("Should join no status for a calculation whose input the subject cannot read",
 		func(ctx SpecContext) {
-			owner := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc,
-				user.User{Name: "status-input-owner-" + uuid.New().String()}))
-			grantOn(ctx, owner.ResourceID(), access.AllActions,
-				resource.ID{Type: resource.TypeChannel},
-				resource.ID{Type: resource.TypeCalculation},
-				resource.ID{Type: resource.TypeFramer},
-			)
+			owner := newUser(ctx, "status-input-owner-", access.AllActions,
+				ownerObjects...)
 			input := createChannel(ctx, telem.Float32T)
-			ch := MustSucceed(createChannels(
-				AuthedCtx(ctx, owner),
-				apichannel.CreateRequest{Channels: []apichannel.Channel{{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Virtual:    true,
-					Expression: fmt.Sprintf("return %s * 2", input.Name),
-				}}},
-			)).Channels[0]
-			calcs := MustSucceed(layer.Calculation.Outputs(ctx, db, ch.Key))
+			c := createAs(ctx, owner, input)
 			// A runtime error names what the calculation reads.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statusSvc.NewWriter(tx).Set(ctx, &apichannel.Status{
-					Owner:       new(calculation.ResourceID(calcs[ch.Key].Key)),
-					Name:        ch.Name,
-					Variant:     status.VariantError,
-					Message:     "Failed to run calculation",
-					Description: "cannot read " + input.Name,
-					Time:        telem.Now(),
-				})
+				return statusSvc.NewWriter(tx).Set(ctx, calculation.StatusFromError(
+					c.Key,
+					"status check",
+					errors.New("cannot read "+input.Name),
+				))
 			})).To(Succeed())
-			reader := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc,
-				user.User{Name: "status-input-reader-" + uuid.New().String()}))
-			grantOn(ctx, reader.ResourceID(), []access.Action{access.ActionRetrieve},
-				channel.ResourceID(ch.Key),
+			reader := newUser(
+				ctx,
+				"status-input-reader-",
+				[]access.Action{access.ActionRetrieve},
+				channel.ResourceID(c.Output),
 				resource.ID{Type: resource.TypeCalculation},
 			)
-			res := MustSucceed(retrieveChannels(AuthedCtx(ctx, reader),
-				apichannel.RetrieveRequest{
-					Where: &channel.Where{
-						Key: &filter.Set[channel.Key]{Eq: &ch.Key},
-					},
-					IncludeStatus: true,
-				}))
-			Expect(res.Channels).To(HaveLen(1))
-			Expect(res.Channels[0].Expression).To(BeEmpty())
-			Expect(res.Channels[0].Status).To(BeNil())
+			res := MustSucceed(retrieveAs(ctx, reader, byOutput(c)))
+			Expect(res.Calculations).To(BeEmpty())
+			Expect(retrieveAs(ctx, reader, byKey(c))).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				Not(MatchError(ContainSubstring(input.Name))),
+				Not(MatchError(ContainSubstring(strconv.Itoa(int(input.Key()))))),
+			))
+			ch := retrieveChannelAs(ctx, reader, c.Output)
+			Expect(ch.Calculated).To(BeTrue())
+			Expect(ch.Calculation).To(BeNil())
 		},
 	)
 
-	// The old API calls the output of a hidden calculation calculated, so its virtual
-	// filter must leave that output out for the same subject.
-	It("Should leave a hidden calculation's output out of a virtual retrieve", func(
+	// The output of a calculation is virtual. A subject that cannot read the
+	// calculation must get the same answer from each filter as one that can, or the
+	// filters tell it what the access check hides.
+	It("Should filter a hidden calculation's output as it does for its owner", func(
 		ctx SpecContext,
 	) {
-		owner := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc,
-			user.User{Name: "virtual-owner-" + uuid.New().String()}))
-		grantOn(ctx, owner.ResourceID(), access.AllActions,
-			resource.ID{Type: resource.TypeChannel},
-			resource.ID{Type: resource.TypeCalculation},
-			resource.ID{Type: resource.TypeFramer},
-			resource.ID{Type: resource.TypeGroup},
-		)
+		owner := newUser(ctx, "virtual-owner-", access.AllActions, ownerObjects...)
 		input := createChannel(ctx, telem.Float32T)
-		ch := MustSucceed(createChannels(
-			AuthedCtx(ctx, owner),
-			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
-			}}},
-		)).Channels[0]
-		reader := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc,
-			user.User{Name: "virtual-reader-" + uuid.New().String()}))
-		grantOn(ctx, reader.ResourceID(), []access.Action{access.ActionRetrieve},
-			resource.ID{Type: resource.TypeChannel})
-		virtual := true
-		res := MustSucceed(retrieveChannels(AuthedCtx(ctx, reader),
-			apichannel.RetrieveRequest{Where: &channel.Where{
-				Key:     &filter.Set[channel.Key]{Eq: &ch.Key},
-				Virtual: &virtual,
-			}}))
-		Expect(res.Channels).To(BeEmpty())
-		virtual = false
-		res = MustSucceed(retrieveChannels(AuthedCtx(ctx, reader),
-			apichannel.RetrieveRequest{Where: &channel.Where{
-				Key:     &filter.Set[channel.Key]{Eq: &ch.Key},
-				Virtual: &virtual,
-			}}))
-		Expect(res.Channels).To(ConsistOf(SatisfyAll(
-			HaveField("Key", ch.Key),
-			HaveField("Expression", BeEmpty()),
-			HaveField("Calculated", BeTrue()),
-		)))
+		c := createAs(ctx, owner, input)
+		reader := newUser(
+			ctx,
+			"virtual-reader-",
+			[]access.Action{access.ActionRetrieve},
+			resource.ID{Type: resource.TypeChannel},
+		)
+		keys := func(subject user.User, where channel.Where) []channel.Key {
+			GinkgoHelper()
+			where.Key = &filter.Set[channel.Key]{Eq: &c.Output}
+			res := MustSucceed(retrieveChannels(
+				AuthedCtx(ctx, subject),
+				apichannel.RetrieveRequest{Where: &where},
+			))
+			out := make([]channel.Key, len(res.Channels))
+			for i, ch := range res.Channels {
+				out[i] = ch.Key
+			}
+			return out
+		}
+		for _, f := range []struct {
+			where channel.Where
+			want  []channel.Key
+		}{
+			{channel.Where{Virtual: new(true)}, []channel.Key{c.Output}},
+			{channel.Where{Virtual: new(false)}, []channel.Key{}},
+			{channel.Where{Calculated: new(true)}, []channel.Key{c.Output}},
+			{channel.Where{Calculated: new(false)}, []channel.Key{}},
+		} {
+			Expect(keys(owner, f.where)).To(Equal(f.want), "%+v", f.where)
+			Expect(keys(reader, f.where)).To(Equal(f.want), "%+v", f.where)
+		}
 	})
 })
+
+// retrieveChannelAs retrieves the channel with key through the channel API as subject.
+func retrieveChannelAs(
+	ctx context.Context,
+	subject user.User,
+	key channel.Key,
+) apichannel.Channel {
+	GinkgoHelper()
+	res := MustSucceed(retrieveChannels(
+		AuthedCtx(ctx, subject),
+		apichannel.RetrieveRequest{
+			Where: &channel.Where{Key: &filter.Set[channel.Key]{Eq: &key}},
+		},
+	))
+	Expect(res.Channels).To(HaveLen(1))
+	return res.Channels[0]
+}

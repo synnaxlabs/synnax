@@ -104,20 +104,6 @@ func requestKey(ctx context.Context) (string, bool, error) {
 	return idempotency.Key(md.Params)
 }
 
-// CreateRetrievable binds apply to server as Create does, for an apply that takes the
-// records the subject may retrieve, as WriteRetrievable passes them.
-func CreateRetrievable[RQ freighter.Payload, RS interface {
-	freighter.Payload
-	Returns
-}, K gorp.Key](
-	s *Service,
-	server freighter.UnaryServer[RQ, RS],
-	apply func(context.Context, gorp.Tx, Retrievable, RQ) (RS, error),
-	replay Replay[RS, K],
-) {
-	Create(s, server, withRetrievable(s, apply), replay)
-}
-
 // keyedCreate runs one create request that carries an idempotency key.
 type keyedCreate[RQ freighter.Payload, RS interface {
 	freighter.Payload
