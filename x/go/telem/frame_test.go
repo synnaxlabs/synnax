@@ -1024,7 +1024,7 @@ var _ = Describe("Frame", func() {
 						telem.NewSeriesV[int32](7, 8, 9),
 					},
 				)
-				Expect(func() { SeriesAt(fr, 4) }).To(Panic())
+				Expect(func() { fr.SetSeriesAt(3, telem.Series{}) }).To(Panic())
 			},
 		)
 	})
