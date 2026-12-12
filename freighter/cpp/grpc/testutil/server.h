@@ -15,9 +15,12 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <grpc/grpc.h>
 #include <grpcpp/security/server_credentials.h>
+#include <grpcpp/security/tls_certificate_provider.h>
+#include <grpcpp/security/tls_credentials_options.h>
 #include <grpcpp/server.h>
 #include <grpcpp/server_builder.h>
 #include <grpcpp/server_context.h>
@@ -34,10 +37,9 @@ public:
         const test::Message *request,
         test::Message *reply
     ) override {
-        // get the key 'test' from metadata
         const auto test = context->client_metadata().find("test");
         const std::string rep("Read request: ");
-        // if the test value exists, set the reply key back to the same value.
+        // A request with a "test" key gets a "test" key back.
         if (test != context->client_metadata().end()) {
             context->AddInitialMetadata("test", "dog");
         }
@@ -129,6 +131,29 @@ tls_credentials(const std::string &cert_path, const std::string &key_path) {
     ::grpc::SslServerCredentialsOptions opts;
     opts.pem_key_cert_pairs.push_back({read_file(key_path), read_file(cert_path)});
     return ::grpc::SslServerCredentials(opts);
+}
+
+/// @brief returns TLS credentials with the PEM certificate and key at the given paths
+/// that accept only the given key exchange groups.
+inline std::shared_ptr<::grpc::ServerCredentials> tls_credentials(
+    const std::string &cert_path,
+    const std::string &key_path,
+    const std::vector<grpc_tls_key_exchange_group> &groups
+) {
+    const auto identity = std::make_shared<
+        ::grpc::experimental::InMemoryCertificateProvider>();
+    if (const auto status = identity->UpdateIdentityKeyCertPair(
+            std::vector<::grpc::experimental::IdentityKeyOrSignerCertPair>{
+                {read_file(key_path), read_file(cert_path)}
+            }
+        );
+        !status.ok())
+        throw std::runtime_error(std::string(status.message()));
+    auto opts = ::grpc::experimental::TlsServerCredentialsOptions::Create(identity);
+    if (!opts.ok()) throw std::runtime_error(std::string(opts.status().message()));
+    opts->set_min_tls_version(TLS1_3);
+    opts->set_key_exchange_groups(groups);
+    return ::grpc::experimental::TlsServerCredentials(*opts);
 }
 
 /// @brief an address that no server listens on.

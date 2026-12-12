@@ -551,7 +551,6 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 	return telem.TimeStamp(stamp), err
 }
 
-// close closes the handle of the segment that r reads.
 func (r *stampReader) close() error {
 	if r.h == nil {
 		return nil

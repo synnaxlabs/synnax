@@ -21,7 +21,7 @@ import {
 import { Toolbar } from "@/feature/lineplot/toolbar";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { getIconButton, getLabeledInput } from "@/testutil";
+import { dragHandle, getIconButton, getLabeledInput } from "@/testutil";
 
 const renderRulesTab = async () => {
   const name = uniqueName("plot");
@@ -122,6 +122,19 @@ describe("lineplot/toolbar/Annotations", () => {
     });
   });
 
+  it("rounds a line width drag to a whole number of pixels", async () => {
+    const { key } = await createRule();
+    const input = getLabeledInput("Line width");
+    // Past the 15 px threshold, the width changes by 0.09 per pixel.
+    const { release } = dragHandle(input, 15 + 10);
+    await waitFor(() => expect(input.value).toBe("2"));
+    release();
+    await waitFor(async () => {
+      const plot = await client.lineplots.retrieve(key);
+      expect(plot.rules[0].lineWidth).toBe(2);
+    });
+  });
+
   it("persists a rule position change to the server", async () => {
     const { key } = await createRule();
     const input = getLabeledInput("Position");
@@ -141,6 +154,19 @@ describe("lineplot/toolbar/Annotations", () => {
     await waitFor(async () => {
       const plot = await client.lineplots.retrieve(key);
       expect(plot.rules[0].lineDash).toBe(8);
+    });
+  });
+
+  it("rounds a line dash drag to a whole number of pixels", async () => {
+    const { key } = await createRule();
+    const input = getLabeledInput("Line dash");
+    // Past the 15 px threshold, the dash changes by half of each pixel.
+    const { release } = dragHandle(input, 15 + 5);
+    await waitFor(() => expect(input.value).toBe("3"));
+    release();
+    await waitFor(async () => {
+      const plot = await client.lineplots.retrieve(key);
+      expect(plot.rules[0].lineDash).toBe(3);
     });
   });
 

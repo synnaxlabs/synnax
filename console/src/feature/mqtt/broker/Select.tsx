@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { net } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -58,7 +58,7 @@ const DIALOG_PROPS = { className: CSS.BE("mqtt-broker-select", "dialog") };
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = mqtt.broker.brokerZ.safeParse(entry);
   return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
+    <Status.ConnectionBadge status={parsed.data.status} />
   ) : undefined;
 };
 
@@ -128,7 +128,6 @@ const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
 
 /** @returns what a task form with no broker offers. */
 const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
   source: NONE_SELECTED_SOURCE,
@@ -144,7 +143,6 @@ export const Select = () => {
       onConfigure={(key) => void openConnect({ deviceKey: key })}
       emptyContent={EMPTY_CONTENT}
       label="MQTT broker"
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
     />
@@ -165,6 +163,7 @@ export const wrapTaskForm = (
 ): FC<{}> =>
   Device.wrapTaskForm({
     use: useBroker,
+    resourceID: mqtt.broker.resourceID,
     useConfigure: useConnectModal,
     useNoneSelected,
     Content,

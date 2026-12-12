@@ -7,16 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack } from "@synnaxlabs/client";
+import { rack } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 
 import { useConnectModal } from "@/feature/device/Connect";
 import { FIND_HARDWARE } from "@/feature/device/integrations";
 import { Command } from "@/platform/command";
+import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 
-const useVisible = () => Access.useCreateGranted(device.TYPE_RESOURCE_ID);
+const useVisible = () => Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
 
 const ConnectCommand = Command.create({
   key: "device_connect",

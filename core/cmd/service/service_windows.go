@@ -76,161 +76,82 @@ func install() (err error) {
 		return errors.Wrap(err, "failed to write config")
 	}
 
-	m, err := mgr.Connect()
-	if err != nil {
-		return errors.Wrap(
-			err,
-			"failed to connect to service manager (are you running as administrator?)",
+	return withManager(func(m *mgr.Mgr) (err error) {
+		autoStart := viper.GetBool(flagAutoStart)
+		delayedStart := viper.GetBool(flagDelayedStart)
+
+		startType := lo.Ternary(
+			autoStart || delayedStart,
+			uint32(mgr.StartAutomatic),
+			uint32(mgr.StartManual),
 		)
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrap(m.Disconnect(), "failed to disconnect from service manager"),
-		)
-	}()
 
-	autoStart := viper.GetBool(flagAutoStart)
-	delayedStart := viper.GetBool(flagDelayedStart)
+		s, err := m.CreateService(name, exePath, mgr.Config{
+			StartType:        startType,
+			ErrorControl:     mgr.ErrorNormal,
+			DisplayName:      "Synnax Core",
+			Description:      "Synnax telemetry engine for hardware systems",
+			DelayedAutoStart: delayedStart,
+		})
+		if err != nil {
+			return errors.Wrap(err, "failed to create service")
+		}
+		defer func() {
+			err = errors.Combine(
+				err,
+				errors.Wrap(s.Close(), "failed to close service handle"),
+			)
+		}()
 
-	startType := lo.Ternary(
-		autoStart || delayedStart,
-		uint32(mgr.StartAutomatic),
-		uint32(mgr.StartManual),
-	)
-
-	s, err := m.CreateService(name, exePath, mgr.Config{
-		StartType:        startType,
-		ErrorControl:     mgr.ErrorNormal,
-		DisplayName:      "Synnax Core",
-		Description:      "Synnax telemetry engine for hardware systems",
-		DelayedAutoStart: delayedStart,
+		return errors.Wrap(s.SetRecoveryActions([]mgr.RecoveryAction{
+			{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+			{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+			{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
+		}, 86400), "failed to set recovery actions")
 	})
-	if err != nil {
-		return errors.Wrap(err, "failed to create service")
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrap(s.Close(), "failed to close service handle"),
-		)
-	}()
-
-	return errors.Wrap(s.SetRecoveryActions([]mgr.RecoveryAction{
-		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
-	}, 86400), "failed to set recovery actions")
 }
 
-func uninstall() (err error) {
-	m, err := mgr.Connect()
-	if err != nil {
-		return errors.Wrap(
-			err,
-			"failed to connect to service manager (are you running as administrator?)",
-		)
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrap(m.Disconnect(), "failed to disconnect from service manager"),
-		)
-	}()
-
-	s, err := m.OpenService(name)
-	if err != nil {
-		return errors.Wrapf(err, "service %s is not installed", name)
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrapf(s.Close(), "failed to close %s handle", name),
-		)
-	}()
-	return errors.Wrapf(s.Delete(), "failed to delete %s", name)
+func uninstall() error {
+	return withService(func(s *mgr.Service) error {
+		return errors.Wrapf(s.Delete(), "failed to delete %s", name)
+	})
 }
 
 // Start starts the Core service.
-func Start() (err error) {
-	m, err := mgr.Connect()
-	if err != nil {
-		return errors.Wrap(
-			err,
-			"failed to connect to service manager (are you running as administrator?)",
-		)
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrap(m.Disconnect(), "failed to disconnect from service manager"),
-		)
-	}()
-
-	s, err := m.OpenService(name)
-	if err != nil {
-		return errors.Wrapf(err, "service %s is not installed", name)
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrapf(s.Close(), "failed to close %s handle", name),
-		)
-	}()
-	return errors.Wrapf(s.Start(), "failed to start %s", name)
+func Start() error {
+	return withService(func(s *mgr.Service) error {
+		return errors.Wrapf(s.Start(), "failed to start %s", name)
+	})
 }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running.
-func Stop() (err error) {
-	m, err := mgr.Connect()
-	if err != nil {
-		return errors.Wrap(
-			err,
-			"failed to connect to service manager (are you running as administrator?)",
-		)
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrap(m.Disconnect(), "failed to disconnect from service manager"),
-		)
-	}()
-
-	s, err := m.OpenService(name)
-	if err != nil {
-		return errors.Wrapf(err, "service %s is not installed", name)
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrapf(s.Close(), "failed to close %s handle", name),
-		)
-	}()
-
-	st, err := s.Query()
-	if err != nil {
-		return errors.Wrap(err, "failed to query service status")
-	}
-	if st.State == svc.Stopped {
-		return nil
-	}
-	if st.State != svc.StopPending {
-		if st, err = s.Control(svc.Stop); err != nil {
-			return errors.Wrap(err, "failed to stop service")
-		}
-	}
-	deadline := time.Now().Add(stopTimeout)
-	for st.State != svc.Stopped {
-		if time.Now().After(deadline) {
-			return errors.Newf("%s did not stop within %s", name, stopTimeout)
-		}
-		time.Sleep(stopPollInterval)
-		if st, err = s.Query(); err != nil {
+func Stop() error {
+	return withService(func(s *mgr.Service) error {
+		st, err := s.Query()
+		if err != nil {
 			return errors.Wrap(err, "failed to query service status")
 		}
-	}
-	return nil
+		if st.State == svc.Stopped {
+			return nil
+		}
+		if st.State != svc.StopPending {
+			if st, err = s.Control(svc.Stop); err != nil {
+				return errors.Wrap(err, "failed to stop service")
+			}
+		}
+		deadline := time.Now().Add(stopTimeout)
+		for st.State != svc.Stopped {
+			if time.Now().After(deadline) {
+				return errors.Newf("%s did not stop within %s", name, stopTimeout)
+			}
+			time.Sleep(stopPollInterval)
+			if st, err = s.Query(); err != nil {
+				return errors.Wrap(err, "failed to query service status")
+			}
+		}
+		return nil
+	})
 }
 
 // Lookup returns the Core service on this host, or false when none is installed. It
@@ -487,4 +408,39 @@ func Run() error {
 		return errors.Wrap(err, "failed to read service configuration")
 	}
 	return svc.Run(name, &synnaxService{ins: cmdinst.Configure()})
+}
+
+// withManager connects to the service manager and calls f with it.
+func withManager(f func(m *mgr.Mgr) error) (err error) {
+	m, err := mgr.Connect()
+	if err != nil {
+		return errors.Wrap(
+			err,
+			"failed to connect to service manager (are you running as administrator?)",
+		)
+	}
+	defer func() {
+		err = errors.Combine(
+			err,
+			errors.Wrap(m.Disconnect(), "failed to disconnect from service manager"),
+		)
+	}()
+	return f(m)
+}
+
+// withService opens the Core service and calls f with it.
+func withService(f func(s *mgr.Service) error) error {
+	return withManager(func(m *mgr.Mgr) (err error) {
+		s, err := m.OpenService(name)
+		if err != nil {
+			return errors.Wrapf(err, "service %s is not installed", name)
+		}
+		defer func() {
+			err = errors.Combine(
+				err,
+				errors.Wrapf(s.Close(), "failed to close %s handle", name),
+			)
+		}()
+		return f(s)
+	})
 }

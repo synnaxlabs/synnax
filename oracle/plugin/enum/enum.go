@@ -61,8 +61,8 @@ func collectEnumsFromTypeRef(
 		collectEnumsFromTypeRef(arg, table, seen, enums, files)
 	}
 
-	// Handle type parameters with defaults (e.g., V extends Variant = Variant)
-	// When a field has a type param, check if it has a default and collect from that
+	// A type param with a default, such as V extends Variant = Variant, collects enums
+	// from its default.
 	if ref.IsTypeParam() && ref.TypeParam != nil && ref.TypeParam.HasDefault() {
 		collectEnumsFromTypeRef(*ref.TypeParam.Default, table, seen, enums, files)
 		return

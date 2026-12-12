@@ -21,6 +21,12 @@ type customNamed struct{}
 
 func (c customNamed) CustomTypeName() string { return "CustomName" }
 
+// derefNamed reads its receiver in CustomTypeName, so a call on a nil *derefNamed
+// panics.
+type derefNamed struct{ name string }
+
+func (d derefNamed) CustomTypeName() string { return "Deref" + d.name }
+
 type (
 	regularType struct{}
 	yEndingType struct{}
@@ -62,6 +68,25 @@ var _ = Describe("Name", func() {
 			Expect(types.Name[string]()).To(Equal("string"))
 			Expect(types.Name[int]()).To(Equal("int"))
 		})
+		DescribeTable(
+			"Should return the name of the element type for a pointer",
+			func(pointerName, valueName string) {
+				Expect(pointerName).To(Equal(valueName))
+			},
+			Entry(
+				"regular struct",
+				types.Name[*regularType](),
+				types.Name[regularType](),
+			),
+			Entry("custom name", types.Name[*customNamed](), types.Name[customNamed]()),
+			Entry(
+				"custom name with a dereferencing receiver",
+				types.Name[*derefNamed](),
+				types.Name[derefNamed](),
+			),
+			Entry("built-in type", types.Name[*int](), types.Name[int]()),
+			Entry("unnamed type", types.Name[*[]int](), types.Name[[]int]()),
+		)
 	})
 
 	Context("PluralName", func() {

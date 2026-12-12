@@ -1270,6 +1270,24 @@ describe("log/aether/Log", () => {
       expect(rows[0].day).toBe(true);
       expect(rows.at(-1)?.entry).toBe(49);
     });
+
+    it.each(["layout", "draw", "afterDraw"] as const)(
+      "should report a throw from %s and clear the scissor",
+      (method) => {
+        const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
+        const { h, leaf, recorder } = setup(entries);
+        const clearScissor = vi.fn();
+        vi.spyOn(recorder, "scissor").mockReturnValue(clearScissor);
+        vi.spyOn(leaf, method).mockImplementation(() => {
+          throw new Error(`${method} failed`);
+        });
+        expect(() => leaf.render()).not.toThrow();
+        expect(clearScissor).toHaveBeenCalledOnce();
+        expect(h.providers.status?.state.statuses.at(-1)?.message).toEqual(
+          "Failed to render log",
+        );
+      },
+    );
   });
 
   describe("render with scrollback", () => {

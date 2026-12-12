@@ -3313,6 +3313,11 @@ var _ = Describe("Compiler", func() {
 				t := s[:2]
 				return f64(len(t)) + t[1]
 			}`, 4.0),
+			Entry("series slice with no bounds", `{
+				s series f64 := [1.0, 2.0, 3.0, 4.0, 5.0]
+				t := s[:]
+				return f64(len(t)) + t[4]
+			}`, 10.0),
 			Entry("series slice with a negative end", `{
 				s series f64 := [1.0, 2.0, 3.0, 4.0, 5.0]
 				t := s[0:-1]
@@ -3610,6 +3615,30 @@ var _ = Describe("Compiler", func() {
 				r := (a > b) or false
 				return r[1]
 			}`, false),
+			Entry("scalar true and series (identity)", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := true and a > b
+				return r[0]
+			}`, true),
+			Entry("scalar false or series (identity)", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := false or a > b
+				return r[0]
+			}`, true),
+			Entry("scalar or series between scalars", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := false or a > b or false
+				return f64(len(r)) + f64(r[1])
+			}`, 2.0),
+			Entry("scalars and series", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := true and true and a > b
+				return f64(len(r)) + f64(r[0])
+			}`, 3.0),
 			Entry("negate series", `{
 				x series f64 := [1.0, 2.0, 3.0]
 				r := -x
@@ -4500,6 +4529,25 @@ var _ = Describe("Compiler", func() {
 				Expect(results).To(HaveLen(1))
 				Expect(results[0]).To(Equal(uint64(15))) // 5 + 10 (default)
 			},
+		)
+
+		DescribeTable(
+			"Should use the default of a parameter in a unit of time",
+			func(ctx SpecContext, param string, expected int64) {
+				output := MustSucceed(compile(ctx, fmt.Sprintf(`
+			func wait() {%s} i64 ms {
+				return d
+			}
+
+			func main() i64 {
+				return i64(wait())
+			}
+			`, param)))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(expected))
+			},
+			Entry("a duration in its own unit", "d i64 ms = 250ms", int64(250)),
+			Entry("a duration in another unit", "d i64 ms = 2s", int64(2000)),
+			Entry("a rate", "d i64 ms = 100Hz", int64(10)),
 		)
 
 		It(

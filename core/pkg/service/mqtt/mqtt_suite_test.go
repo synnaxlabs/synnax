@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -145,16 +146,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  statusSvc,
 		Group:   groups,
 	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
-		Status:  statusSvc,
-		Group:   groups,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          db,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,
 		Framer:       core.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
 	enumerationSvc = MustOpen(enumeration.OpenService(
@@ -221,6 +228,9 @@ type testBroker struct {
 	refusing atomic.Bool
 	// refused counts the connections that the broker refused while refusing was set.
 	refused atomic.Int64
+	// refusedTopics holds the topic filters that an open broker refuses to subscribe
+	// to.
+	refusedTopics atomic.Pointer[[]string]
 	// early is a message that the broker publishes as each client subscribes, before it
 	// sends the client its retained messages.
 	early atomic.Pointer[received]
@@ -333,10 +343,11 @@ func (h *connectHook) OnConnect(cl *mochi.Client, pk packets.Packet) error {
 	return nil
 }
 
-// openHook lets every client connect, and refuses each subscription to one of refused.
+// openHook lets every client connect, and refuses each subscription to a topic filter
+// that the broker refuses.
 type openHook struct {
 	mochi.HookBase
-	refused []string
+	broker *testBroker
 }
 
 func (h *openHook) ID() string { return "open" }
@@ -350,7 +361,16 @@ func (h *openHook) OnConnectAuthenticate(*mochi.Client, packets.Packet) bool {
 }
 
 func (h *openHook) OnACLCheck(_ *mochi.Client, topic string, write bool) bool {
-	return write || !slices.Contains(h.refused, topic)
+	if write {
+		return true
+	}
+	refused := h.broker.refusedTopics.Load()
+	return refused == nil || !slices.Contains(*refused, topic)
+}
+
+// refuseTopics makes an open broker refuse each later subscription to one of filters.
+func (b *testBroker) refuseTopics(filters ...string) {
+	b.refusedTopics.Store(&filters)
 }
 
 // refusingHook answers each connect with reason and closes the connection.
@@ -510,11 +530,8 @@ type brokerOptions struct {
 	tls *tls.Config
 	// username and password, when set, are the only credentials the broker accepts.
 	username, password string
-	// refused holds the topic filters that an open broker refuses to subscribe to.
-	refused []string
 	// refusal, when set, is the reason with which the broker refuses each connect.
 	refusal packets.Code
-	port    int
 }
 
 // startSilentServer starts a TCP server on a free port that never answers, and returns
@@ -529,11 +546,11 @@ func startSilentServer() int {
 	return addr.Port
 }
 
-// startBroker starts an open broker on port, or on a free port when port is zero. It
-// stops the broker after the tasks of the spec.
-func startBroker(port int) *testBroker {
+// startBroker starts an open broker on a free port. It stops the broker after the tasks
+// of the spec.
+func startBroker() *testBroker {
 	GinkgoHelper()
-	return startBrokerWith(brokerOptions{port: port})
+	return startBrokerWith(brokerOptions{})
 }
 
 func startBrokerWith(opts brokerOptions) *testBroker {
@@ -544,7 +561,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 		Logger:       slog.New(slog.DiscardHandler),
 	})
 	if opts.username == "" {
-		Expect(b.server.AddHook(&openHook{refused: opts.refused}, nil)).To(Succeed())
+		Expect(b.server.AddHook(&openHook{broker: b}, nil)).To(Succeed())
 	} else {
 		Expect(b.server.AddHook(new(auth.Hook), &auth.Options{
 			Ledger: &auth.Ledger{Auth: auth.AuthRules{{
@@ -563,7 +580,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 	Expect(b.server.AddHook(&subscribeHook{broker: b}, nil)).To(Succeed())
 	tcp := newTCPListener(listeners.Config{
 		ID:        "tcp",
-		Address:   net.JoinHostPort("127.0.0.1", strconv.Itoa(opts.port)),
+		Address:   "127.0.0.1:0",
 		TLSConfig: opts.tls,
 	})
 	b.listener = tcp
@@ -589,7 +606,7 @@ func (b *testBroker) stop() {
 var _ = Describe("Test broker", func() {
 	It("Should stop while clients keep dialing", func(ctx SpecContext) {
 		for range 50 {
-			b := startBroker(0)
+			b := startBroker()
 			addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(b.port))
 			dialCtx, stopDialing := context.WithCancel(ctx)
 			var connected sync.Once
@@ -621,7 +638,7 @@ var _ = Describe("Test broker", func() {
 	})
 
 	It("Should stop with a connection that never sends CONNECT", func() {
-		b := startBroker(0)
+		b := startBroker()
 		c := MustSucceed(net.Dial(
 			"tcp",
 			net.JoinHostPort("127.0.0.1", strconv.Itoa(b.port)),
@@ -652,7 +669,7 @@ var _ = Describe("Test broker", func() {
 		DeferCleanup(func() {
 			Expect(MustSucceed(net.Dial("tcp", addr)).Close()).To(Succeed())
 		})
-		addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(startBroker(0).port))
+		addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(startBroker().port))
 	})
 })
 
