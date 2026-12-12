@@ -1125,16 +1125,54 @@ type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 // DispatchResponse carries the actions that the Core added to a dispatch.
 type DispatchResponse = actions.DispatchResponse[channel.Action]
 
-// Dispatch applies the action sequence to the target channel atomically, and heals the
-// tombstone at each new path that it gives with the defaults. Subscribers to the
-// channel action channel receive the sequence after the transaction commits. It edits
-// no calculation: the calculation API edits the expression and the operations.
+// PrepareDispatch prepares the text part of a dispatch, outside the write lock, for
+// DispatchPrepared. It returns an error that wraps access.ErrDenied, and reads no
+// channel, when the subject cannot update the channel of req, whether or not it exists.
+func (s *Service) PrepareDispatch(
+	ctx context.Context,
+	req DispatchRequest,
+) (*tree.TextPass, error) {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{channel.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return s.tree.PrepareDispatch(ctx, req.Key, req.Actions...)
+}
+
+// Dispatch applies the action sequence to the target channel atomically. When it
+// changes a channel's path, it edits the Arc and calculation text that names the old
+// path, and heals the tombstone at each new path with the defaults. Subscribers to the
+// channel action channel receive the sequence after the transaction commits. Only the
+// calculation API edits the expression and the operations of a calculation.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	computed, err := s.tree.Dispatch(ctx, tx, req.DispatchKey, req.Key, req.Actions...)
+	return s.DispatchPrepared(ctx, tx, req, nil)
+}
+
+// DispatchPrepared applies the action sequence as Dispatch does, with the text part
+// that PrepareDispatch prepared, or nil.
+func (s *Service) DispatchPrepared(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+	pass *tree.TextPass,
+) (DispatchResponse, error) {
+	computed, err := s.tree.Dispatch(
+		ctx,
+		tx,
+		req.DispatchKey,
+		req.Key,
+		pass,
+		req.Actions...,
+	)
 	if err != nil {
 		return DispatchResponse{}, err
 	}

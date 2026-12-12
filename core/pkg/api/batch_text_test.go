@@ -16,7 +16,6 @@ import (
 	"strings"
 	"uuid"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
@@ -97,9 +96,9 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 				{"endpoint": "/group/dispatch", "payload": %s}
 			]}`, write, move)),
 		)
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+rootToken)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Authorization", "Bearer "+rootToken)
 		res := send(req)
 		Expect(res.Body.Close()).To(Succeed())
 		Expect(res.StatusCode).To(Equal(http.StatusOK))

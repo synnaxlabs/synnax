@@ -552,7 +552,8 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   the quoted form, with `\` and `'` escaped. A quoted token stays quoted. Two entries of
   one key merge into one.
 - **Text that does not parse**: An edit rewrites its lexer tokens, and the plan notes
-  it. The LSP rename plans through `channel/tree` (§4.11).
+  it. An LSP rename of a channel goes through the channel dispatch route, which edits
+  stored text this way (§4.11).
 
 ### 4.6 Files
 
@@ -777,14 +778,17 @@ or without the flag.
   replaces the link mechanism of this RFC and migrates the link data that a stable
   release stored: tombstones, the Arc lists, and the deployed keys. Until then the API
   routes and the LSP rename plan through `impact` and `channel/tree`, and every other
-  caller keeps the plain writers, as on `main`. Until Phase 30, the channel dispatch
-  route heals with the defaults and edits no text, since the LSP rename that calls it
-  returns its own edits to the editor. So until then a channel rename or move through
-  that route from the Console's channel rename and form, or from a client's rename and
-  move, leaves stored text as it is. The group dispatch route edits text, as the LSP
-  never renames a folder. Creates stay on the plain writers: a create changes no path
-  that stored text names, text that names its path binds at its next compile (§4.5), and
-  the channel writer heals at every create (§4.12). Migrations keep their own writers.
+  caller keeps the plain writers, as on `main`. The channel dispatch route heals with
+  the defaults and edits the Arc and calculation text that names each path it changes.
+  It prepares the text pass before the write lock, as the delete route does. The LSP
+  rename calls that route, so it gives no edits to an editor of a stored Arc's text,
+  whose URI has a `stored` query: the route edits that text. It gives every other
+  document, such as a calculated channel form before its save, the edits of the same
+  helper and Form (§4.5). So a channel rename or move from the Console's channel rename
+  and form, from a client, or from the LSP edits stored text once. The group dispatch
+  route edits text too. Creates stay on the plain writers: a create changes no path that
+  stored text names, text that names its path binds at its next compile (§4.5), and the
+  channel writer heals at every create (§4.12). Migrations keep their own writers.
   Today's rename, delete, and folder routes call apply with no picks. That runs the
   action with the defaults and returns no entries; a plan is made only when picks come.
   The group delete route stays `main`'s one `Delete`: the group writer runs each scope's
@@ -1006,7 +1010,7 @@ RFC 0121 moves the storage half of create, rename, and delete out of the commit 
 | 27    | Show the used-by-nothing filter in the explorer             | `console/src/feature/channel`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 20, 21, 26    |
 | 28    | Name channels by path in exported files                     | `oracle/plugin/go`, `core/pkg/service/imex`, `core/pkg/service/imex/session`, `core/pkg/service/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 16, 25        |
 | 29    | Edit Arc and calculation text in rename plans               | `arc/go/text`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `core/pkg/service/channel/tree`, `core/pkg/api/calculation`, `client/ts/src/calculation`, `client/py/synnax/calculation`, `schemas/synnax/calculation.oracle`, `pluto/src/calculation`, `console/src/platform/channel`, `arc/go/parser`, `arc/go/symbol`, `arc/go/lsp`, `x/go/stamp`, `core/pkg/service`, `core/pkg/service/channel`, `core/pkg/service/impact`, `schemas/synnax/impact.oracle`, `core/pkg/api/impact`, `core/pkg/api/group`, `core/pkg/api/channel`, `client/ts/src/impact`, `client/py/synnax/impact`, `gorp`, `core/pkg/api` | 18, 25        |
-| 30    | Plan every channel rename and move, the LSP rename included | `arc/go/lsp`, `core/pkg/service/channel`, `core/pkg/service/channel/tree`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 29            |
+| 30    | Plan every channel rename and move, the LSP rename included | `arc/go/lsp`, `core/pkg/service/channel/tree`, `core/pkg/api`, `core/pkg/api/channel`, `pluto/src/code`, `pluto/src/arc/text`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 29            |
 | 31    | Make channel names unique only within their folder          | `core/pkg/service/channel`, `core/pkg/service/channel/resolver`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `core/pkg/service/metrics`, `schemas/synnax/arc.oracle`                                                                                                                                                                                                                                                                                                                                                                                                                                       | 9, 23, 26, 30 |
 | 32    | Drop naming rules on folders from the RFC                   | `docs/tech/rfc/0119-channel-names-references-and-records.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | -             |
 | 33    | Keep dead channel keys in line plots and logs               | `core/pkg/service/lineplot`, `core/pkg/service/log`, `schemas/synnax/log.oracle`, `pluto/src/lineplot`, `pluto/src/log`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 1, 18         |

@@ -125,7 +125,7 @@ var _ = Describe("A full log", func() {
 			if _, _, err := w.Commit(ctx, nil); err != nil {
 				return err
 			}
-			return w.Sync()
+			return w.Sync(ctx)
 		}
 		w := MustSucceed(open(1))
 		i := 1
@@ -184,7 +184,7 @@ var _ = Describe("A full log", func() {
 			if _, _, err := w.Commit(ctx, nil); err != nil {
 				return err
 			}
-			return w.Sync()
+			return w.Sync(ctx)
 		}
 		first := MustSucceed(open(idx, 1))
 		Expect(write(first, idx, 1)).To(Succeed())
