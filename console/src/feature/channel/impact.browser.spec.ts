@@ -441,8 +441,12 @@ describe("impact dialog", () => {
       fireEvent.click(findLastButton("Delete"));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await expectGone(async () => await client.channels.retrieve(ch.key));
-      const { config } = await client.tasks.retrieve({ key: task.key });
-      expect(configZ.parse(config).channels.map((c) => c.channel)).toEqual([kept.key]);
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({ key: task.key });
+        expect(configZ.parse(config).channels.map((c) => c.channel)).toEqual([
+          kept.key,
+        ]);
+      });
     });
 
     it("sets every task to Delete task with Delete all too, and puts back each pick without it", async () => {
@@ -647,7 +651,7 @@ describe("impact dialog", () => {
       expect(check).toBeChecked();
       expect(choice).toHaveAccessibleName(`${task.name} ${DELETE_TASK}`);
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(await taskDeleted(task.key)).toBe(true);
+      await waitFor(async () => expect(await taskDeleted(task.key)).toBe(true));
     });
 
     it("dims the label of a check while the delete applies", async () => {
