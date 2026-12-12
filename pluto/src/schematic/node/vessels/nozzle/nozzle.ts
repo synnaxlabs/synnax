@@ -92,6 +92,9 @@ export const opening = (
   const fillet = FILLET / scale;
   // The middle and the inner edge of each pipe wall.
   const [sp, s0] = [half - pipeWall / 2, half - pipeWall];
+  // The wall opens across the bore. In a jacket, the bore is the inner tube's, so the
+  // inner tube's walls run on into the vessel wall.
+  const bore = (tube.inner == null ? half : tube.inner / 2 / scale) - pipeWall;
   // How far into the vessel a cover reaches past the middle of its wall, so it hides
   // the whole stroke.
   const deep = (strokeWidth / 2 + 0.5) / scale;
@@ -107,9 +110,9 @@ export const opening = (
   const neck = Math.max(...sides.map(({ start }) => start));
   const covers = [
     poly([
-      ...range(-s0, s0, SAMPLES).map((s) => P(s, wall(s) - deep)),
-      P(s0, neck),
-      P(-s0, neck),
+      ...range(-bore, bore, SAMPLES).map((s) => P(s, wall(s) - deep)),
+      P(bore, neck),
+      P(-bore, neck),
     ]),
   ];
   let fillets = "";

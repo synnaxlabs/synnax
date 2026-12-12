@@ -294,7 +294,11 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       const spec = Edge.resolveSpec(config.variant);
       if (!Edge.tubular(spec.draw)) return { key, source, target };
       const width = spec.renderedWidth(config.strokeWidth);
-      return { key, source, target, tube: { width, wall: Edge.Lines.joints.WALL } };
+      const wall = Edge.Lines.joints.WALL;
+      if (spec.draw !== "jacketed")
+        return { key, source, target, tube: { width, wall } };
+      const inner = Edge.Lines.tubeWidth(config.strokeWidth);
+      return { key, source, target, tube: { width, wall, inner } };
     }),
   );
   const fullRef = useSyncedRef(full);

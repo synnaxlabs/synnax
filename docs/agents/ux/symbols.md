@@ -45,7 +45,8 @@
 - Line widths 1 to 4 draw pipes 6, 10, 14, and 20 px wide.
 - Where a pipe meets a tank or a cylinder, the wall opens between the pipe walls, and
   each pipe wall turns into the vessel wall through a 5 px fillet in the vessel's color.
-  A box and a wire never open a wall.
+  A box, a wire, and the valve of a cylinder never open a wall. A jacketed pipe opens
+  the wall across its inner tube only, so the inner tube runs into the vessel.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
   the level, or darker where the level is already light.
 
