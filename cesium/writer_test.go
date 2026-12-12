@@ -27,6 +27,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -193,6 +194,20 @@ var _ = Describe("Writer Behavior", func() {
 				fs = openFS()
 				db = mustOpenDBOnFS(ctx, fs)
 			})
+			// layoutDB returns db for the old layout, and for the pointer log a new
+			// database in a directory of fs, which closes when the spec ends.
+			layoutDB := func(ctx SpecContext, pointerLog bool) *cesium.DB {
+				GinkgoHelper()
+				if !pointerLog {
+					return db
+				}
+				dir := "pointer-log-" + strconv.Itoa(int(GenerateChannelKey()))
+				return mustOpenDBOnFS(
+					ctx,
+					MustSucceed(fs.Sub(dir)),
+					cesium.WithPointerLog(),
+				)
+			}
 
 			Describe("Happy Path", func() {
 				Context("Indexed", func() {
@@ -268,7 +283,11 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					)
 
-					Context("Time Range Stamping", func() {
+					DescribeTableSubtree("Time Range Stamping", func(pointerLog bool) {
+						var db *cesium.DB
+						BeforeEach(
+							func(ctx SpecContext) { db = layoutDB(ctx, pointerLog) },
+						)
 						It(
 							"Should stamp written series with the index series' time range",
 							func(ctx SpecContext) {
@@ -336,7 +355,7 @@ var _ = Describe("Writer Behavior", func() {
 								Expect(w.Close()).To(Succeed())
 							},
 						)
-					})
+					}, Entry("old layout", false), Entry("pointer log", true))
 
 					Context("Disjoint Domain Alignment", func() {
 						It(
@@ -395,7 +414,97 @@ var _ = Describe("Writer Behavior", func() {
 						)
 					})
 
-					Context("Index-less Data Write Alignment", func() {
+					DescribeTableSubtree("Index-less Data Write Alignment", func(
+						pointerLog bool,
+					) {
+						var db *cesium.DB
+						BeforeEach(
+							func(ctx SpecContext) { db = layoutDB(ctx, pointerLog) },
+						)
+						// alignments returns the alignment and length of each series.
+						alignments := func(series []telem.Series) [][2]uint64 {
+							out := make([][2]uint64, len(series))
+							for i, s := range series {
+								out[i] = [2]uint64{uint64(s.Alignment), uint64(s.Len())}
+							}
+							return out
+						}
+						// The old layout streams a write without its index in a leading
+						// domain, so only the pointer log streams the alignment of a
+						// read.
+						if pointerLog {
+							DescribeTable(
+								"Should stream each series of a data-only write with the "+
+									"alignment that a read returns",
+								func(ctx SpecContext, crossing bool) {
+									idx, data := GenerateChannelKey(), GenerateChannelKey()
+									Expect(db.CreateChannel(
+										ctx,
+										cesium.Channel{
+											Key:      idx,
+											IsIndex:  true,
+											DataType: telem.TimestampT,
+										},
+										cesium.Channel{
+											Key:      data,
+											Index:    idx,
+											DataType: telem.Int64T,
+										},
+									)).To(Succeed())
+									stamps := func(seconds ...telem.TimeStamp) {
+										GinkgoHelper()
+										w := MustSucceed(
+											db.OpenWriter(ctx, cesium.WriterConfig{
+												Channels: []cesium.ChannelKey{idx},
+												Clock:    idx,
+												Start:    seconds[0] * telem.SecondTS,
+											}),
+										)
+										mustWrite(ctx, w, telem.UnaryFrame(
+											idx,
+											telem.NewSeriesSecondsTSV(seconds...),
+										))
+										mustCommit(ctx, w)
+										Expect(w.Close()).To(Succeed())
+									}
+									// A gap of more than three steps breaks the
+									// stretch, so the second session starts a run.
+									if crossing {
+										stamps(10, 11)
+										stamps(20, 21)
+									} else {
+										stamps(10, 11, 12, 13)
+									}
+									w := MustSucceed(
+										db.OpenWriter(ctx, cesium.WriterConfig{
+											Channels: []cesium.ChannelKey{data},
+											Clock:    idx,
+											Start:    10 * telem.SecondTS,
+										}),
+									)
+									streamed := mustWrite(ctx, w, telem.UnaryFrame(
+										data,
+										telem.NewSeriesV[int64](1, 2, 3, 4),
+									)).Get(data).Series
+									mustCommit(ctx, w)
+									Expect(w.Close()).To(Succeed())
+									read := MustSucceed(
+										db.Read(ctx, telem.TimeRangeMax, data),
+									).Get(data).Series
+									Expect(
+										alignments(streamed),
+									).To(Equal(alignments(read)))
+									if crossing {
+										Expect(
+											streamed,
+										).To(HaveLen(2), "one series per run")
+									}
+								},
+								Entry("within one run", false),
+								Entry("across the end of a run", true),
+							)
+						}
+
 						It(
 							"Should keep streamed alignment monotonic when a data channel is written without its index",
 							func(ctx SpecContext) {
@@ -461,11 +570,17 @@ var _ = Describe("Writer Behavior", func() {
 								))
 								dataDomain := fC.Get(data).Series[0].Alignment
 
-								Expect(
-									dataDomain.DomainIndex(),
-								).To(BeNumerically(">", idxDomain.DomainIndex()),
-									"a data channel written without its index must draw a domain from the "+
-										"index's authority, not regress onto its own counter")
+								if pointerLog {
+									Expect(dataDomain).To(Equal(idxDomain),
+										"data written without its index takes the "+
+											"alignment of the stamp at its start")
+								} else {
+									Expect(
+										dataDomain.DomainIndex(),
+									).To(BeNumerically(">", idxDomain.DomainIndex()),
+										"a data channel written without its index must draw a domain from the "+
+											"index's authority, not regress onto its own counter")
+								}
 								Expect(wC.Close()).To(Succeed())
 							},
 						)
@@ -683,10 +798,21 @@ var _ = Describe("Writer Behavior", func() {
 										telem.NewSeriesV[int64](2, 3),
 									},
 								))
-								Expect(
-									fF.Get(data).Series[0].Alignment,
-								).To(BeNumerically(">", first),
-									"a co-write after a virgin index-less session must stream above it")
+								later := fF.Get(data).Series[0].Alignment
+								if pointerLog {
+									Expect(first.DomainIndex()).To(
+										BeNumerically(">=", telem.LeadingDomain),
+										"data with no stored stamp takes a number of data "+
+											"that is not stored",
+									)
+									Expect(later.DomainIndex()).To(
+										BeNumerically("<", telem.LeadingDomain),
+										"the co-write takes a stored number",
+									)
+								} else {
+									Expect(later).To(BeNumerically(">", first),
+										"a co-write after a virgin index-less session must stream above it")
+								}
 								Expect(wF.Close()).To(Succeed())
 							},
 						)
@@ -837,13 +963,25 @@ var _ = Describe("Writer Behavior", func() {
 								By(
 									"Opening a co-writer over both channels, which joins the data channel's region",
 								)
-								wBoth := MustSucceed(
-									db.OpenWriter(ctx, cesium.WriterConfig{
-										Channels: []cesium.ChannelKey{idx, data},
-										Clock:    idx,
-										Start:    10 * telem.SecondTS,
-									}),
-								)
+								both := cesium.WriterConfig{
+									Channels: []cesium.ChannelKey{idx, data},
+									Clock:    idx,
+									Start:    10 * telem.SecondTS,
+								}
+								if pointerLog {
+									Expect(
+										db.OpenWriter(ctx, both),
+									).Error().
+										To(SatisfyAll(
+											MatchError(claim.ErrHeld),
+											MatchError(ContainSubstring(
+												"reaches the claim of another writer",
+											)),
+										), "the framer, not Cesium, joins a second writer "+
+											"to the region")
+									return
+								}
+								wBoth := MustSucceed(db.OpenWriter(ctx, both))
 								fr := mustWrite(ctx, wBoth, telem.MultiFrame(
 									[]cesium.ChannelKey{idx, data},
 									[]telem.Series{
@@ -975,13 +1113,25 @@ var _ = Describe("Writer Behavior", func() {
 										Start:    10 * telem.SecondTS,
 									}),
 								)
-								wB := MustSucceed(
-									db.OpenWriter(ctx, cesium.WriterConfig{
-										Channels: []cesium.ChannelKey{idx, d1},
-										Clock:    idx,
-										Start:    10 * telem.SecondTS,
-									}),
-								)
+								second := cesium.WriterConfig{
+									Channels: []cesium.ChannelKey{idx, d1},
+									Clock:    idx,
+									Start:    10 * telem.SecondTS,
+								}
+								if pointerLog {
+									Expect(
+										db.OpenWriter(ctx, second),
+									).Error().
+										To(SatisfyAll(
+											MatchError(claim.ErrHeld),
+											MatchError(ContainSubstring(
+												"reaches the claim of another writer",
+											)),
+										), "the framer keeps one Cesium writer per clock")
+									Expect(wA.Close()).To(Succeed())
+									return
+								}
+								wB := MustSucceed(db.OpenWriter(ctx, second))
 
 								ts := 10 * telem.SecondTS
 								write := func(
@@ -1137,12 +1287,18 @@ var _ = Describe("Writer Behavior", func() {
 									data    = GenerateChannelKey()
 									reports = make(chan error, 4)
 								)
+								opts := []cesium.Option{cesium.WithErrorHandler(
+									func(err error) { reports <- err },
+								)}
+								dir := "advanced"
+								if pointerLog {
+									dir = "advanced-pointer-log"
+									opts = append(opts, cesium.WithPointerLog())
+								}
 								adb := mustOpenDBOnFS(
 									ctx,
-									MustSucceed(fs.Sub("advanced")),
-									cesium.WithErrorHandler(
-										func(err error) { reports <- err },
-									),
+									MustSucceed(fs.Sub(dir)),
+									opts...,
 								)
 								createWithIndex(ctx, adb, idx, data, telem.Int64T)
 
@@ -1168,13 +1324,28 @@ var _ = Describe("Writer Behavior", func() {
 								By(
 									"Joining the data channel's advanced region from a later start",
 								)
-								wData := MustSucceed(
-									adb.OpenWriter(ctx, cesium.WriterConfig{
-										Channels: []cesium.ChannelKey{data},
-										Clock:    idx,
-										Start:    13 * telem.SecondTS,
-									}),
-								)
+								join := cesium.WriterConfig{
+									Channels: []cesium.ChannelKey{data},
+									Clock:    idx,
+									Start:    13 * telem.SecondTS,
+								}
+								if pointerLog {
+									Expect(
+										adb.OpenWriter(ctx, join),
+									).Error().
+										To(SatisfyAll(
+											MatchError(validate.ErrValidation),
+											MatchError(
+												ContainSubstring(
+													"inside its stored data",
+												),
+											),
+										), "the framer, not Cesium, joins a second writer "+
+											"to the region")
+									Expect(wBoth.Close()).To(Succeed())
+									return
+								}
+								wData := MustSucceed(adb.OpenWriter(ctx, join))
 								dataFrame := func(values ...int64) cesium.Frame {
 									return telem.MultiFrame(
 										[]cesium.ChannelKey{data},
@@ -1269,7 +1440,7 @@ var _ = Describe("Writer Behavior", func() {
 									To(Equal([]int64{6, 7}))
 							},
 						)
-					})
+					}, Entry("old layout", false), Entry("pointer log", true))
 				})
 
 				Context("Multiple Indexes", func() {
@@ -2268,7 +2439,9 @@ var _ = Describe("Writer Behavior", func() {
 					)
 				})
 
-				Context("Variable Channels", func() {
+				DescribeTableSubtree("Variable Channels", func(pointerLog bool) {
+					var db *cesium.DB
+					BeforeEach(func(ctx SpecContext) { db = layoutDB(ctx, pointerLog) })
 					Specify("Exclusively variable", func(ctx SpecContext) {
 						var (
 							idx     = GenerateChannelKey()
@@ -2541,7 +2714,11 @@ var _ = Describe("Writer Behavior", func() {
 					)
 					DescribeTable(
 						"Multi-sample commit without index whose start is not an index sample",
-						func(ctx SpecContext, start telem.TimeStamp, message string) {
+						func(
+							ctx SpecContext,
+							start telem.TimeStamp,
+							message, logMessage string,
+						) {
 							var (
 								idx  = GenerateChannelKey()
 								data = GenerateChannelKey()
@@ -2561,7 +2738,9 @@ var _ = Describe("Writer Behavior", func() {
 							discontinuous := SatisfyAll(
 								MatchError(index.ErrDiscontinuous),
 								MatchError(validate.ErrValidation),
-								MatchError(ContainSubstring(message)),
+								MatchError(ContainSubstring(
+									lo.Ternary(pointerLog, logMessage, message),
+								)),
 							)
 							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{data},
@@ -2575,14 +2754,17 @@ var _ = Describe("Writer Behavior", func() {
 							"inside the index",
 							80*telem.SecondTS+500*telem.MillisecondTS,
 							"does not exist in the index",
+							"does not exist in the index",
 						),
+						// The pointer log first finds that no stamp equals the start.
 						Entry(
 							"with samples past the end of the index",
 							82*telem.SecondTS+500*telem.MillisecondTS,
 							"failed to resolve position",
+							"does not exist in the index",
 						),
 					)
-				})
+				}, Entry("old layout", false), Entry("pointer log", true))
 
 				Describe("Commit after each write", func() {
 					Describe("Indexed channels", func() {
@@ -3033,7 +3215,7 @@ var _ = Describe("Writer Behavior", func() {
 								func(ctx SpecContext) {
 									w := DeferClose(open(ctx))
 									writeAndCommit(ctx, w)
-									Expect(w.Sync()).To(Succeed())
+									Expect(w.Sync(ctx)).To(Succeed())
 									expectPersisted()
 								},
 							)
@@ -4676,16 +4858,19 @@ var _ = Describe("Writer Behavior", func() {
 
 			Describe("Open Errors", func() {
 				Specify("Channel that does not exist", func(ctx SpecContext) {
+					key := GenerateChannelKey()
 					Expect(db.OpenWriter(
 						ctx,
 						cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{55000},
-							Clock:    55000,
+							Channels: []cesium.ChannelKey{key},
+							Clock:    key,
 							Start:    10 * telem.SecondTS,
 						},
 					)).Error().To(SatisfyAll(
 						MatchError(channel.ErrNotFound),
-						MatchError("channel <55000>: "+channel.ErrNotFound.Error()),
+						MatchError(
+							fmt.Sprintf("channel <%d>: %v", key, channel.ErrNotFound),
+						),
 					))
 				})
 				Specify(
@@ -4693,13 +4878,14 @@ var _ = Describe("Writer Behavior", func() {
 					func(ctx SpecContext) {
 						idx := GenerateChannelKey()
 						data := GenerateChannelKey()
+						missing := GenerateChannelKey()
 
 						createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 						Expect(db.OpenWriter(
 							ctx,
 							cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{idx, 88888},
+								Channels: []cesium.ChannelKey{idx, missing},
 								Clock:    idx,
 								Start:    10 * telem.SecondTS,
 							},
@@ -4962,7 +5148,9 @@ var _ = Describe("Writer Behavior", func() {
 			})
 
 			Describe("Index Errors", func() {
-				Context("Discontinuous Index", func() {
+				DescribeTableSubtree("Discontinuous Index", func(pointerLog bool) {
+					var db *cesium.DB
+					BeforeEach(func(ctx SpecContext) { db = layoutDB(ctx, pointerLog) })
 					var (
 						disc1      = GenerateChannelKey()
 						disc1Index = GenerateChannelKey()
@@ -5007,6 +5195,23 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
+						// Until SY-7605, the pointer log fails a commit of samples that
+						// the clock does not all stamp.
+						if pointerLog {
+							discontinuous := SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(
+									ContainSubstring("failed to resolve position"),
+								),
+							)
+							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
+							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
+							Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
+							Expect(MustSucceed(
+								db.Read(ctx, telem.TimeRangeMax, disc1),
+							).Get(disc1).Series).To(BeEmpty())
+							return
+						}
 						By("Committing the samples that the index stamps")
 						Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
 						Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
@@ -5032,14 +5237,28 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-						Expect(w.Close()).To(Succeed())
+						// Until SY-7605, only the old layout holds this commit.
+						if pointerLog {
+							discontinuous := SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(
+									ContainSubstring("does not exist in the index"),
+								),
+							)
+							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
+							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
+							Expect(w.Close()).To(discontinuous)
+							Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
+						} else {
+							Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+							Expect(w.Close()).To(Succeed())
+						}
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc2),
 						).Get(disc2).Series).To(BeEmpty())
 					})
-				})
+				}, Entry("old layout", false), Entry("pointer log", true))
 				Context("Index Behind Written Data", func() {
 					var (
 						idx, data cesium.ChannelKey
@@ -5460,7 +5679,7 @@ var _ = Describe("Writer commit order", func() {
 			}))
 			mustWrite(ctx, w, telem.MultiFrame(keys, series))
 			mustCommit(ctx, w)
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(w.Close()).To(Succeed())
 			Expect(readErrs).To(BeEmpty())
 		}
@@ -5532,7 +5751,7 @@ var _ = Describe("Writer commit order", func() {
 			for i := range 3 {
 				mustWrite(ctx, w, frame(10+i))
 				mustCommit(ctx, w)
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 			}
 			Expect(w.Close()).To(Succeed())
 			Expect(len(counts)).To(BeNumerically(">=", 6))
@@ -5555,19 +5774,19 @@ var _ = Describe("Writer commit order", func() {
 				first := openWriter(ctx)
 				mustWrite(ctx, first, frame(10))
 				mustCommit(ctx, first)
-				Expect(first.Sync()).To(Succeed())
+				Expect(first.Sync(ctx)).To(Succeed())
 				// second commits to the domain that first wrote.
 				second := openWriter(ctx)
 				mustWrite(ctx, second, frame(11))
 				mustCommit(ctx, second)
-				Expect(second.Sync()).To(Succeed())
+				Expect(second.Sync(ctx)).To(Succeed())
 				Expect(count(ctx, indexKey)).To(Equal(int64(2)))
 				Expect(count(ctx, dataKey)).To(Equal(int64(2)))
 				Expect(second.Close()).To(Succeed())
 				// first commits to the same domain again.
 				mustWrite(ctx, first, frame(12))
 				mustCommit(ctx, first)
-				Expect(first.Sync()).To(Succeed())
+				Expect(first.Sync(ctx)).To(Succeed())
 				Expect(first.Close()).To(Succeed())
 				Expect(len(counts)).To(BeNumerically(">=", 6))
 				for _, c := range counts {
@@ -5594,7 +5813,7 @@ var _ = Describe("Writer commit order", func() {
 				w := openWriter(ctx)
 				mustWrite(ctx, w, frame(10))
 				mustCommit(ctx, w)
-				Expect(w.Sync()).To(MatchError(errPersist))
+				Expect(w.Sync(ctx)).To(MatchError(errPersist))
 				// The commit published what it committed, so nothing waits on a
 				// publish.
 				Expect(count(ctx, indexKey)).To(Equal(int64(1)))
