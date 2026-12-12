@@ -380,26 +380,30 @@ fields carry the layout of §4.2 (`core/pkg/transport/grpc/framer/framer.proto:5
   name one clock; an XY plot across clocks pairs by time (§4.7).
 - **Order**: A reader orders the stretches of a channel by time and uses alignment only
   inside one, since from RFC 0121 Phase 8 a backfill takes a higher number than later
-  data, and a stream-only session or a clock move can step a stream's number down. Four
-  readers compare numbers across stretches today and change: the floor walk of the
-  TypeScript cache (`client/ts/src/framer/cache/store/store.ts:585-607`) goes to time at
-  Phase 14; the Python frame, which sorts the shared alignments of a channel that
-  skipped a session (`client/py/synnax/framer/frame.py:339-353`), pairs each data series
-  with its own time series in the data's order at Phase 9; the CSV and TDMS walks
-  (`core/pkg/transport/http/framer/csv.go:144-147`, `tdms.go:463-466`) compare numbers
-  only inside one stretch at Phase 19; and the Arc `on` nodes, Go and C++ at Phase 9
-  (`arc/go/stl/channels/channels.go:273`, `arc/cpp/stl/channels/channels.h:129`),
-  compare their mark only inside one stretch, by the high 32 bits of the alignment, as
-  Sift does, and mark, as a cursor, the ingest number that the program state gives each
-  series of a key, taking only a series after the last one it took, so neither a re-pass
-  in one cycle nor a series already taken fires again, and inside one stretch they also
-  keep the alignment compare; a Reset and a rebind move the cursor to the newest
-  buffered series, while the entry stamp still drops samples from before a stage's entry
-  (`channels.go:196-198`). Phase 41 keeps that rule per clock. Each of those phases has
-  a spec that reads across a backfill with a higher number and a channel that skipped a
-  session; the `on` node specs stream an `Unstored` session, then a stored one, and fire
-  on each later sample, and read a buffer of two stretches on two passes of one cycle,
-  and across a Reset, and fire on each series once. RFC 0121 Phase 8 waits for all four.
+  data, and a stream-only session or a clock move can step a stream's number down. Five
+  readers compared numbers across stretches, and each now compares them only inside one:
+  the floor of the TypeScript cache goes by tile and time from Phase 14
+  (`client/ts/src/framer/cache/store/store.ts:399-414`); the cache's join decides that a
+  series comes first only inside its stretch
+  (`client/ts/src/framer/cache/join/join.ts:144-152`); the Python frame, which sorted
+  the shared alignments of a channel that skipped a session, pairs each data series with
+  its own clock's time series in the data's order from Phase 9
+  (`client/py/synnax/framer/frame.py:369-377`); the CSV and TDMS walks compare numbers
+  only inside one stretch from Phase 19 (`core/pkg/transport/http/framer/csv.go:140`,
+  `tdms.go:669`); and the Arc `on` nodes, Go and C++ from Phase 9
+  (`arc/go/stl/channels/channels.go:273-278`,
+  `arc/cpp/stl/channels/channels.h:126-131`), compare their mark only inside one
+  stretch, by the high 32 bits of the alignment, as Sift does, and mark, as a cursor,
+  the ingest number that the program state gives each series of a key, taking only a
+  series after the last one it took, so neither a re-pass in one cycle nor a series
+  already taken fires again, and inside one stretch they also keep the alignment
+  compare; a Reset and a rebind move the cursor to the newest buffered series, while the
+  entry stamp still drops samples from before a stage's entry (`channels.go:343-372`).
+  Phase 41 keeps that rule per clock. Each of those phases has a spec that reads across
+  a backfill with a higher number and a channel that skipped a session; the `on` node
+  specs stream an `Unstored` session, then a stored one, and fire on each later sample,
+  and read a buffer of two stretches on two passes of one cycle, and across a Reset, and
+  fire on each series once. RFC 0121 Phase 8 waits for all five.
 - **Reader API**: `frame.time(channel)` gives one time series per data series of the
   channel, with the same lengths, and `frame.time(series)` the times of one series: the
   time series under `series.clock` whose alignments hold the data's. Each fails when the
