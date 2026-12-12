@@ -3329,6 +3329,53 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(series[2]).To(MatchSeriesDataV[int64](20, 21, 22))
 					},
 				)
+				DescribeTable(
+					"Should end a domain whose samples a later commit of a "+
+						"stream-only writer stored",
+					func(ctx SpecContext, committed bool) {
+						live := openLive(ctx)
+						mustWrite(ctx, live, frame(10))
+						if committed {
+							Expect(mustCommit(ctx, live)).
+								To(Equal(10*telem.SecondTS + 1))
+						}
+						cfg := config(keys, 10*telem.SecondTS)
+						cfg.Unstored = true
+						stream := MustSucceed(db.OpenWriter(ctx, cfg))
+						mustWrite(ctx, stream, frame(11))
+						Expect(mustCommit(ctx, stream)).To(Equal(11*telem.SecondTS + 1))
+						Expect(stream.Close()).To(Succeed())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
+						mustWrite(ctx, live, frame(20))
+						Expect(mustCommit(ctx, live)).To(Equal(20*telem.SecondTS + 1))
+						Expect(live.Close()).To(Succeed())
+						series := read(ctx, data).Series
+						Expect(series).To(HaveLen(2))
+						Expect(series[0]).To(MatchSeriesDataV[int64](10))
+						Expect(series[1]).To(MatchSeriesDataV[int64](20))
+					},
+					Entry("with no commit of its own", false),
+					Entry("after a commit of its own", true),
+				)
+				It(
+					"Should keep the samples of a domain that another writer started "+
+						"after it ended the domain of the writer",
+					func(ctx SpecContext) {
+						first := openLive(ctx)
+						mustWrite(ctx, first, frame(10))
+						second := openLive(ctx)
+						Expect(second.EndDomain(ctx, nil)).To(BeFalse())
+						mustWrite(ctx, second, frame(20))
+						Expect(first.EndDomain(ctx, nil)).To(BeFalse())
+						Expect(first.Close()).To(Succeed())
+						mustCommit(ctx, second)
+						Expect(second.Close()).To(Succeed())
+						series := read(ctx, data).Series
+						Expect(series).To(HaveLen(2))
+						Expect(series[0]).To(MatchSeriesDataV[int64](10))
+						Expect(series[1]).To(MatchSeriesDataV[int64](20))
+					},
+				)
 				It(
 					"Should keep a data channel aligned with its index",
 					func(ctx SpecContext) {
@@ -5336,6 +5383,56 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 				values = append(values, series.Unmarshal[int64]()...)
 			}
 			Expect(values).To(Equal([]int64{10, 11, 12, 16, 17, 18}))
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable(
+		"Should commit the samples of a writer that stores behind the end of a commit "+
+			"of a stream-only writer",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10)
+			write(ctx, u, 12)
+			Expect(mustCommit(ctx, u)).To(Equal(12*telem.SecondTS + 1))
+			write(ctx, s, 11)
+			Expect(mustCommit(ctx, s)).To(Equal(11*telem.SecondTS + 1))
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(stored.Series).To(HaveLen(1))
+			Expect(stored.Series[0]).To(MatchSeriesDataV[int64](10, 11))
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable(
+		"Should write the data of a writer past a gap that a skip left, behind the "+
+			"end of a commit of a stream-only writer",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10)
+			half := 11*telem.SecondTS + 500*telem.MillisecondTS
+			MustSucceed2(u.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{telem.NewSeriesV(half), telem.NewSeriesV[int64](11)},
+			), nil))
+			Expect(mustCommit(ctx, u)).To(Equal(half + 1))
+			MustSucceed2(s.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(11),
+					telem.NewSeriesV[int64](11),
+				},
+			), func(k cesium.ChannelKey) bool { return k == data }))
+			write(ctx, s, 12)
+			Expect(mustCommit(ctx, s)).To(Equal(12*telem.SecondTS + 1))
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(stored.Series).To(HaveLen(2))
+			Expect(stored.Series[0]).To(MatchSeriesDataV[int64](10))
+			Expect(stored.Series[1]).To(MatchSeriesDataV[int64](12))
 		},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
