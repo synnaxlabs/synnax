@@ -105,7 +105,7 @@ func (s *Service) AnalyzeText(
 		return nil, false, err
 	}
 	symbols := resolver.NewChecked(s.channels, snap, lookups)
-	result, err := s.newAnalyzer(snap, symbols).AnalyzeExpression(
+	result, err := s.newAnalyzer(snap, symbols, lookups).AnalyzeExpression(
 		ctx,
 		output,
 		src,

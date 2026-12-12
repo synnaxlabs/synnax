@@ -30,10 +30,10 @@ import (
 // choice. A record that holds the deleted channel only through links that a heal leaves
 // counts in Plan.Kept. A free index that the move deletes, as channel.Service.Displaced
 // reports, is an entry with the effect delete, and offers no choice. Each Arc and
-// calculation whose text names a moved channel by its path is an entry, as
-// PlanRenameGroup lists it; a bare name keeps its text. A pick that no entry of its
-// record offers, or a folder that is not a channel folder, fails with a validation
-// error. pass is what PrepareMove prepared, or nil.
+// calculation whose text names a moved channel by its path, or by a bare name when the
+// move puts the channel in a folder, is an entry, as PlanRenameGroup lists it. A pick
+// that no entry of its record offers, or a folder that is not a channel folder, fails
+// with a validation error. pass is what PrepareMove prepared, or nil.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,

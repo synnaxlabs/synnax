@@ -273,7 +273,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			return planned
 		}
 
-		DescribeTable("Should edit a bare and a dotted reference in an Arc and a "+
+		DescribeTable("Should edit a bare or a dotted reference in an Arc and a "+
 			"calculation", func(ctx SpecContext, dotted, prepared bool) {
 			var f *group.Group
 			ref := func(name string) string { return name }

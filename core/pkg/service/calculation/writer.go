@@ -565,7 +565,7 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 func (w Writer) newAnalyzer() *compiler.Analyzer {
 	symbols := resolver.New(w.channels, w.tx)
 	if w.allowed == nil {
-		return w.svc.newAnalyzer(w.tx, symbols)
+		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
 	symbols = suggesting{
 		SymbolResolver: symbols,
@@ -575,7 +575,7 @@ func (w Writer) newAnalyzer() *compiler.Analyzer {
 			return w.allowed, nil
 		}),
 	}
-	return w.svc.newAnalyzer(w.tx, symbols).WithAllowed(w.allowed)
+	return w.svc.newAnalyzer(w.tx, symbols, nil).WithAllowed(w.allowed)
 }
 
 // suggesting resolves as its SymbolResolver does and searches as search does, so a "did
