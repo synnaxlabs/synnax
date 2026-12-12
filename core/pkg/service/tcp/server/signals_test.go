@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/net"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -146,7 +147,7 @@ var _ = Describe("Signals", Ordered, func() {
 		Eventually(func(g Gomega) {
 			var res framer.StreamerResponse
 			g.Expect(acts.Outlet()).To(Receive(&res))
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				var f scopedFrame
 				g.Expect(json.Unmarshal(sample, &f)).To(Succeed())
 				frames = append(frames, f)

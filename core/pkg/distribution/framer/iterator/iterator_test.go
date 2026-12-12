@@ -76,12 +76,12 @@ var _ = Describe("Iterator", func() {
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(4 * telem.Second)).To(BeTrue())
 					Expect(
-						iter.Value().SeriesAt(0),
+						SeriesAt(iter.Value(), 0),
 					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
 					Expect(iter.SeekLast()).To(BeTrue())
 					Expect(iter.Prev(6 * telem.Second)).To(BeTrue())
 					Expect(
-						iter.Value().SeriesAt(0),
+						SeriesAt(iter.Value(), 0),
 					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(17, 18, 19, 20, 21, 22)))
 
 					Expect(iter.SeekGE(100 * telem.SecondTS)).To(BeFalse())
@@ -89,7 +89,7 @@ var _ = Describe("Iterator", func() {
 					Expect(iter.SeekLE(22*telem.SecondTS + 1)).To(BeTrue())
 					Expect(iter.Prev(2 * telem.Second)).To(BeTrue())
 					Expect(
-						iter.Value().SeriesAt(0),
+						SeriesAt(iter.Value(), 0),
 					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(21, 22)))
 
 					Expect(iter.SeekLE(0 * telem.SecondTS)).To(BeFalse())
@@ -97,7 +97,7 @@ var _ = Describe("Iterator", func() {
 					Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
 					Expect(iter.Next(20 * telem.Second)).To(BeTrue())
 					Expect(
-						iter.Value().SeriesAt(0),
+						SeriesAt(iter.Value(), 0),
 					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(13, 14, 15, 16, 17, 18, 19, 20, 21, 22)))
 
 					Expect(iter.Close()).To(Succeed())
@@ -134,15 +134,15 @@ var _ = Describe("Iterator", func() {
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12)))
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(13, 14, 15)))
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(16, 17, 18)))
 
 				Expect(iter.Close()).To(Succeed())
@@ -157,23 +157,23 @@ var _ = Describe("Iterator", func() {
 				Expect(iter.SeekLast()).To(BeTrue())
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(20, 21, 22)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(17, 18, 19)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(14, 15, 16)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(11, 12, 13)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
 				Expect(iter.Close()).To(Succeed())
@@ -190,10 +190,10 @@ var _ = Describe("Iterator", func() {
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(20 * telem.Second)).To(BeTrue())
 				Expect(
-					iter.Value().SeriesAt(0),
+					SeriesAt(iter.Value(), 0),
 				).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 13, 16, 19, 22)))
 				Expect(
-					iter.Value().SeriesAt(0).AlignmentMultiple,
+					SeriesAt(iter.Value(), 0).AlignmentMultiple,
 				).To(Equal(uint32(3)))
 				Expect(iter.Close()).To(Succeed())
 			})

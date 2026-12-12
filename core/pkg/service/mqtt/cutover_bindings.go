@@ -36,7 +36,6 @@ type bindings struct {
 	edge   []broker.EdgeCommand
 }
 
-// retrieveAll returns every stored entry of type E.
 func retrieveAll[E gorp.Entry[uuid.UUID]](
 	ctx context.Context,
 	tx gorp.Tx,
