@@ -1211,7 +1211,10 @@ func (w *idxWriter) lastStamped(
 		run = n
 	}
 	approx, err := w.idx.Stamp(ctx, ref, run-1, index.MustBeContinuous)
-	return approx, run, err
+	if err != nil {
+		return index.TimeStampApproximation{}, 0, err
+	}
+	return approx, run, nil
 }
 
 // unstampedYet returns nil when err, the error of lastStamp for the n samples from the
