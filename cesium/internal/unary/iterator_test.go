@@ -3239,16 +3239,6 @@ var _ = Describe("Chunked Iteration", func() {
 					)).To(Succeed())
 				})
 
-				// values returns the samples in the frame of iter, in order.
-				values := func(iter *unary.Iterator) []int64 {
-					series := iter.Value().Get(iter.Channel.Key)
-					out := make([]int64, 0, series.Len())
-					for _, s := range series.Series {
-						out = append(out, s.Unmarshal[int64]()...)
-					}
-					return out
-				}
-
 				DescribeTable(
 					"Should move the view to ts and read forward from it after any read",
 					func(
@@ -3266,7 +3256,7 @@ var _ = Describe("Chunked Iteration", func() {
 						Expect(iter.View()).To(Equal(ts.SpanRange(0)))
 						Expect(iter.Value().Empty()).To(BeTrue())
 						Expect(iter.Continue(ctx, end)).To(BeTrue())
-						Expect(values(iter)).To(Equal(expected))
+						Expect(valuesOf(iter)).To(Equal(expected))
 						Expect(iter.View()).To(Equal(ts.Range(end)))
 					},
 					Entry(
@@ -3298,7 +3288,7 @@ var _ = Describe("Chunked Iteration", func() {
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					iter.MoveTo(ctx, 20*telem.SecondTS)
 					Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
-					Expect(values(iter)).To(Equal([]int64{1, 2, 3, 4, 10, 11}))
+					Expect(valuesOf(iter)).To(Equal([]int64{1, 2, 3, 4, 10, 11}))
 				})
 			})
 
@@ -3323,6 +3313,179 @@ var _ = Describe("Chunked Iteration", func() {
 		})
 	}
 })
+
+var _ = Describe("Seek", func() {
+	for fsName, openFS := range FileSystems {
+		Context("FS: "+fsName, func() {
+			var dataDB *unary.DB
+			BeforeEach(func(ctx SpecContext) {
+				fs := openFS()
+				indexKey := GenerateChannelKey()
+				indexDB := MustOpen(unary.Open(ctx, unary.Config{
+					FS: MustSucceed(fs.Sub("index")),
+					Channel: channel.Channel{
+						Key:      indexKey,
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+						Index:    indexKey,
+					},
+				}))
+				dataDB = MustOpen(unary.Open(ctx, unary.Config{
+					FS: MustSucceed(fs.Sub("data")),
+					Channel: channel.Channel{
+						Key:      GenerateChannelKey(),
+						DataType: telem.Int64T,
+						Index:    indexKey,
+					},
+				}))
+				dataDB.SetIndex(indexDB.Index())
+				Expect(unary.Write(
+					ctx,
+					indexDB,
+					telem.SecondTS,
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+				)).To(Succeed())
+				Expect(unary.Write(
+					ctx,
+					dataDB,
+					telem.SecondTS,
+					telem.NewSeriesV[int64](1, 2, 3, 4),
+				)).To(Succeed())
+				Expect(unary.Write(
+					ctx,
+					indexDB,
+					10*telem.SecondTS,
+					telem.NewSeriesSecondsTSV(10, 11),
+				)).To(Succeed())
+				Expect(unary.Write(
+					ctx,
+					dataDB,
+					10*telem.SecondTS,
+					telem.NewSeriesV[int64](10, 11),
+				)).To(Succeed())
+			})
+
+			// open opens an iterator over bounds. A reused iterator reads all the data
+			// before it takes bounds.
+			open := func(
+				ctx SpecContext,
+				bounds telem.TimeRange,
+				reused bool,
+			) *unary.Iterator {
+				GinkgoHelper()
+				if !reused {
+					return MustOpen(dataDB.OpenIterator(unary.IterRange(bounds)))
+				}
+				iter := MustOpen(dataDB.OpenIterator(unary.IterRange(
+					telem.TimeRangeMax,
+				)))
+				Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+				iter.SetBounds(bounds)
+				return iter
+			}
+
+			DescribeTable(
+				"Should read back from the end of the data after a SeekGE past it",
+				func(ctx SpecContext, reused bool) {
+					iter := open(ctx, telem.TimeRangeMax, reused)
+					Expect(iter.SeekGE(ctx, 20*telem.SecondTS)).To(BeFalse())
+					Expect(iter.View()).To(Equal((11*telem.SecondTS + 1).SpanRange(0)))
+					Expect(iter.Prev(ctx, 20*telem.Second)).To(BeTrue())
+					Expect(valuesOf(iter)).To(Equal([]int64{1, 2, 3, 4, 10, 11}))
+				},
+				Entry("on a fresh iterator", false),
+				Entry("on a reused iterator", true),
+			)
+
+			DescribeTable(
+				"Should read on from the start of the data after a SeekLE before it",
+				func(ctx SpecContext, reused bool) {
+					iter := open(ctx, telem.TimeRangeMax, reused)
+					Expect(iter.SeekLE(ctx, telem.SecondTS/2)).To(BeFalse())
+					Expect(iter.View()).To(Equal(telem.SecondTS.SpanRange(0)))
+					Expect(iter.Next(ctx, 20*telem.Second)).To(BeTrue())
+					Expect(valuesOf(iter)).To(Equal([]int64{1, 2, 3, 4, 10, 11}))
+				},
+				Entry("on a fresh iterator", false),
+				Entry("on a reused iterator", true),
+			)
+
+			var (
+				seekFirst = func(ctx context.Context, iter *unary.Iterator) bool {
+					return iter.SeekFirst(ctx)
+				}
+				seekLast = func(ctx context.Context, iter *unary.Iterator) bool {
+					return iter.SeekLast(ctx)
+				}
+				seekLE = func(ctx context.Context, iter *unary.Iterator) bool {
+					return iter.SeekLE(ctx, 6*telem.SecondTS)
+				}
+				seekGE = func(ctx context.Context, iter *unary.Iterator) bool {
+					return iter.SeekGE(ctx, 6*telem.SecondTS)
+				}
+			)
+
+			DescribeTable(
+				"Should move the view to the seek within bounds that hold no domain",
+				func(
+					ctx SpecContext,
+					reused bool,
+					seek func(context.Context, *unary.Iterator) bool,
+					view telem.TimeStamp,
+				) {
+					iter := open(
+						ctx,
+						(5 * telem.SecondTS).Range(8*telem.SecondTS),
+						reused,
+					)
+					Expect(seek(ctx, iter)).To(BeFalse())
+					Expect(iter.View()).To(Equal(view.SpanRange(0)))
+					Expect(iter.Next(ctx, telem.Second)).To(BeFalse())
+					Expect(iter.Value().Empty()).To(BeTrue())
+				},
+				Entry(
+					"SeekFirst on a fresh iterator",
+					false,
+					seekFirst,
+					5*telem.SecondTS,
+				),
+				Entry(
+					"SeekFirst on a reused iterator",
+					true,
+					seekFirst,
+					5*telem.SecondTS,
+				),
+				Entry(
+					"SeekLast on a fresh iterator",
+					false,
+					seekLast,
+					8*telem.SecondTS,
+				),
+				Entry(
+					"SeekLast on a reused iterator",
+					true,
+					seekLast,
+					8*telem.SecondTS,
+				),
+				Entry("SeekLE on a fresh iterator", false, seekLE, 6*telem.SecondTS),
+				Entry("SeekLE on a reused iterator", true, seekLE, 6*telem.SecondTS),
+				Entry("SeekGE on a fresh iterator", false, seekGE, 6*telem.SecondTS),
+				Entry("SeekGE on a reused iterator", true, seekGE, 6*telem.SecondTS),
+			)
+		})
+	}
+})
+
+// valuesOf returns the samples in the frame of iter, in order.
+func valuesOf(iter *unary.Iterator) []int64 {
+	series := iter.Value().Get(iter.Channel.Key)
+	out := make([]int64, 0, series.Len())
+	for _, s := range series.Series {
+		out = append(out, s.Unmarshal[int64]()...)
+	}
+	return out
+}
 
 var _ = Describe("Iterator cache", func() {
 	var (

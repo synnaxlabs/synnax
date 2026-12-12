@@ -256,7 +256,7 @@ func (i *Iterator) SeekFirst(ctx context.Context) bool {
 		return false
 	}
 	ok := i.internal.SeekFirst(ctx)
-	i.seekReset(i.internal.TimeRange().BoundBy(i.bounds).Start)
+	i.seekView(i.bounds.Start)
 	i.seek = i.bounds.Start
 	return ok
 }
@@ -268,30 +268,40 @@ func (i *Iterator) SeekLast(ctx context.Context) bool {
 		return false
 	}
 	ok := i.internal.SeekLast(ctx)
-	i.seekReset(i.internal.TimeRange().BoundBy(i.bounds).End)
+	i.seekView(i.bounds.End)
 	i.seek = i.bounds.End
 	return ok
 }
 
+// SeekLE moves the view to ts, or to the end of the last domain before ts. With no such
+// domain in the bounds, it returns false and moves the view to the start of the first
+// domain after ts, from which a Next reads.
 func (i *Iterator) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
 		return false
 	}
-
 	ok := i.internal.SeekLE(ctx, ts)
+	if !ok {
+		i.internal.SeekGE(ctx, ts)
+	}
 	i.seekView(ts)
 	i.seek = ts
 	return ok
 }
 
+// SeekGE moves the view to ts, or to the start of the first domain after ts. With no
+// such domain in the bounds, it returns false and moves the view to the end of the last
+// domain before ts, from which a Prev reads.
 func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
 		return false
 	}
-
 	ok := i.internal.SeekGE(ctx, ts)
+	if !ok {
+		i.internal.SeekLE(ctx, ts)
+	}
 	i.seekView(ts)
 	i.seek = ts
 	return ok
@@ -1813,9 +1823,14 @@ func (i *Iterator) seekReset(ts telem.TimeStamp) {
 }
 
 // seekView moves the view to ts, or to the nearest edge of the seeked domain within the
-// bounds.
+// bounds. With no domain in the bounds, the view moves to ts within the bounds, since
+// the cursor then holds no range, or the range of an earlier move.
 func (i *Iterator) seekView(ts telem.TimeStamp) {
-	tr := i.internal.TimeRange().BoundBy(i.bounds)
+	tr := ts.SpanRange(0)
+	if i.internal.Valid() {
+		tr = i.internal.TimeRange()
+	}
+	tr = tr.BoundBy(i.bounds)
 	i.seekReset(min(max(ts, tr.Start), tr.End))
 }
 
