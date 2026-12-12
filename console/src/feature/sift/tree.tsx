@@ -153,7 +153,6 @@ const TreeItem = Tree.createItem({
 
 export const TREE_ITEMS = { sift_environment: TreeItem } satisfies Tree.Items;
 
-/** Lists the records that sit in a group. */
 export const GROUP_MEMBER = Group.createMember(
   "sift_environment",
   (c) => c.sift.environments,

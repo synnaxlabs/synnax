@@ -56,6 +56,17 @@ class TestRequireNamedParams:
         with pytest.raises(TypeError, match="unsupported operand"):
             bad(n=1)
 
+    def test_inner_positional_type_error_propagates(self) -> None:
+        def inner() -> None: ...
+
+        @require_named_params
+        def outer(*, n: int) -> None:
+            untyped(inner)(n, n)
+
+        with pytest.raises(TypeError, match="takes 0 positional") as exc:
+            outer(n=1)
+        assert not isinstance(exc.value, Error)
+
 
 RELEASED_POSITIONAL_FORMS: dict[str, Callable[[], object]] = {
     "Series": lambda: untyped(Series)([1, 2], "float32"),

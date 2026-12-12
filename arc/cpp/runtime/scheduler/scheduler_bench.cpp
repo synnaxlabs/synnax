@@ -211,15 +211,10 @@ Program build_settle_noop(size_t n) {
     return p;
 }
 
-/// @brief builds an n-node chain, one node per stratum, wired forward and then
-/// closed with a backward edge from the last node to the first. Every node
-/// marks every cycle, so each pass lands a change on the already-visited head
-/// and the cycle runs to the settle bound of n+1 passes.
-///
-/// This is the bound, not a workload: no compiled Arc program re-fires
-/// unconditionally like BenchNode does, and measured Arc counter chains stay
-/// linear. Read the result as a guard on the bound logic, not as a cost real
-/// programs pay.
+/// @brief builds an n-node chain, one node per stratum, closed by an edge from the last
+/// node to the first. Every node marks every cycle, so the cycle runs to the settle
+/// bound of n+1 passes. No compiled Arc program fires this way, so read the result as a
+/// guard on the bound logic, not as a cost that real programs pay.
 Program build_settle_chain(size_t n) {
     n = std::max<size_t>(n, 2);
     Program p = build_settle_noop(n);

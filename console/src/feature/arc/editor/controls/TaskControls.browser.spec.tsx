@@ -45,6 +45,13 @@ const client = createTestClient();
 const createArcRack = async () =>
   await client.racks.create({ name: uniqueName("rack"), integrations: ["arc"] });
 
+const createAutomation = async () =>
+  await client.arcs.create({
+    name: uniqueName("arc"),
+    type: "automation",
+    source: { mode: "text" },
+  });
+
 const renderControls = async (
   arcKey: arc.Key,
   as: Client = client,
@@ -66,11 +73,7 @@ const renderControls = async (
 describe("TaskControls", () => {
   it("should bind the rack when one is picked", async () => {
     const rck = await createArcRack();
-    const a = await client.arcs.create({
-      name: uniqueName("arc"),
-      type: "automation",
-      source: { mode: "text" },
-    });
+    const a = await createAutomation();
     const { container } = await renderControls(a.key);
     await waitFor(() =>
       expect(getIconButton(container, "play").getAttribute("aria-disabled")).toBe(
@@ -92,11 +95,7 @@ describe("TaskControls", () => {
 
   it("should start the arc from the play button", async () => {
     const rck = await createArcRack();
-    const a = await client.arcs.create({
-      name: uniqueName("arc"),
-      type: "automation",
-      source: { mode: "text" },
-    });
+    const a = await createAutomation();
     const tsk = await client.arcs.updateTask(a.key, { rack: rck.key });
     if (tsk == null) throw new Error("expected a deployment task");
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
@@ -117,11 +116,7 @@ describe("TaskControls", () => {
 
   it("should report the automation it deployed", async () => {
     const rck = await createArcRack();
-    const a = await client.arcs.create({
-      name: uniqueName("arc"),
-      type: "automation",
-      source: { mode: "text" },
-    });
+    const a = await createAutomation();
     await client.arcs.updateTask(a.key, { rack: rck.key });
     const analytics = createTestSink();
     const { container } = await renderControls(a.key, client, analytics);
@@ -136,11 +131,7 @@ describe("TaskControls", () => {
 
   it("should offer a start that picks up the synced config when the arc drifts", async () => {
     const rck = await createArcRack();
-    const a = await client.arcs.create({
-      name: uniqueName("arc"),
-      type: "automation",
-      source: { mode: "text" },
-    });
+    const a = await createAutomation();
     const tsk = await client.arcs.updateTask(a.key, { rack: rck.key });
     if (tsk == null) throw new Error("expected a deployment task");
     await reportTaskRunning(client, tsk);
@@ -166,11 +157,7 @@ describe("TaskControls", () => {
 
   it("should say the automation was edited in the redeploy tooltip", async () => {
     const rck = await createArcRack();
-    const a = await client.arcs.create({
-      name: uniqueName("arc"),
-      type: "automation",
-      source: { mode: "text" },
-    });
+    const a = await createAutomation();
     const tsk = await client.arcs.updateTask(a.key, { rack: rck.key });
     if (tsk == null) throw new Error("expected a deployment task");
     await reportTaskRunning(client, tsk);
@@ -250,11 +237,7 @@ describe("TaskControls", () => {
 
   describe("performance", () => {
     it("should disable the select while no rack is bound", async () => {
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await renderControls(a.key);
       const trigger = await findDialogTriggerByText("Auto");
       expect(trigger.getAttribute("aria-disabled")).toBe("true");
@@ -262,11 +245,7 @@ describe("TaskControls", () => {
 
     it("should show the stored level with its glyph as the trigger icon", async () => {
       const rck = await createArcRack();
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await client.arcs.updateTask(a.key, { rack: rck.key, performance: "medium" });
       await renderControls(a.key);
       const trigger = await findDialogTriggerByText("Medium");
@@ -275,11 +254,7 @@ describe("TaskControls", () => {
 
     it("should list every level with no search", async () => {
       const rck = await createArcRack();
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await client.arcs.updateTask(a.key, { rack: rck.key });
       await renderControls(a.key);
       const trigger = await findDialogTriggerByText("Auto");
@@ -298,11 +273,7 @@ describe("TaskControls", () => {
 
     it("should name the level in the tooltip of a collapsed trigger", async () => {
       const rck = await createArcRack();
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await client.arcs.updateTask(a.key, { rack: rck.key, performance: "medium" });
       await renderControls(a.key);
       const trigger = await findDialogTriggerByText("Medium");
@@ -314,11 +285,7 @@ describe("TaskControls", () => {
 
     it("should set the level of a bound arc", async () => {
       const rck = await createArcRack();
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await client.arcs.updateTask(a.key, { rack: rck.key });
       await renderControls(a.key);
       const trigger = await findDialogTriggerByText("Auto");
@@ -336,11 +303,7 @@ describe("TaskControls", () => {
   describe("without permission to command the task", () => {
     it("should show the settings read-only and no start", async () => {
       const rck = await createArcRack();
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await client.arcs.updateTask(a.key, { rack: rck.key, autoStart: true });
       const viewer = await createTestClientWithRole(client, "Viewer");
       const { container } = await renderControls(a.key, viewer);
@@ -359,22 +322,14 @@ describe("TaskControls", () => {
       await screen.findByRole("button", { name: "Auto start" });
 
     it("should disable the toggle while no rack is bound", async () => {
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await renderControls(a.key);
       expect((await findToggle()).getAttribute("aria-disabled")).toBe("true");
     });
 
     it("should show the stored value", async () => {
       const rck = await createArcRack();
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await client.arcs.updateTask(a.key, { rack: rck.key, autoStart: true });
       await renderControls(a.key);
       await waitFor(async () => expect((await findToggle()).textContent).toBe("On"));
@@ -382,11 +337,7 @@ describe("TaskControls", () => {
 
     it("should turn on auto start of a bound arc", async () => {
       const rck = await createArcRack();
-      const a = await client.arcs.create({
-        name: uniqueName("arc"),
-        type: "automation",
-        source: { mode: "text" },
-      });
+      const a = await createAutomation();
       await client.arcs.updateTask(a.key, { rack: rck.key });
       await renderControls(a.key);
       const toggle = await findToggle();

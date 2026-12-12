@@ -152,3 +152,66 @@ func BenchmarkStream(b *testing.B) {
 		}
 	}
 }
+
+// readTimed reads cfg through one iterator with one Next of its bounds, and returns the
+// samples of index and the samples of the other channels.
+func readTimed(
+	b *testing.B,
+	dist testutil.Node,
+	cfg iterator.Config,
+	index channel.Key,
+) (stamps, held int64) {
+	b.Helper()
+	iter, err := dist.Framer.OpenIterator(b.Context(), cfg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if iter.SeekFirst() && iter.Next(cfg.Bounds.Span()) {
+		for key, s := range iter.Value().Entries() {
+			if key == index {
+				stamps += s.Len()
+			} else {
+				held += s.Len()
+			}
+		}
+	}
+	if err = iter.Close(); err != nil {
+		b.Fatal(err)
+	}
+	return stamps, held
+}
+
+// BenchmarkTimed reads data channels without their index through the framer's iterator,
+// with one Next of the whole range, so each frame holds the stamps of its series. A
+// limited read reduces the stamps as it reduces the data.
+func BenchmarkTimed(b *testing.B) {
+	const samples = 1_000_000
+	for _, data := range []int{1, 16} {
+		for _, limit := range []uint32{0, 1000} {
+			name := fmt.Sprintf("samples=%d/channels=%d/limit=%d", samples, data, limit)
+			b.Run(name, func(b *testing.B) {
+				dist, keys, tr := openStreamData(b, data, samples)
+				cfg := iterator.Config{Keys: keys[1:], Bounds: tr}
+				if limit > 0 {
+					cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
+						PointLimit:  limit,
+						Aggregation: telem.AggregationAverage,
+					}}
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					stamps, held := readTimed(b, dist, cfg, keys[0])
+					if stamps == 0 || stamps*int64(data) != held {
+						b.Fatalf(
+							"read %d stamps for %d samples of %d channels",
+							stamps,
+							held,
+							data,
+						)
+					}
+				}
+			})
+		}
+	}
+}

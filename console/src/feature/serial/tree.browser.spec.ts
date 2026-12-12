@@ -33,7 +33,6 @@ import { createTestStore, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
-// Renders a live tree whose host lists the record with the key.
 const renderTree = async (key: serial.port.Key) =>
   await renderLiveTree({
     client,

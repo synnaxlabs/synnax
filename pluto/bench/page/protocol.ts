@@ -45,7 +45,7 @@ export const CONTEND_LINES = 10;
 export const BROADCAST = "pluto-bench";
 
 const channelCount = ({ name, lines }: Case): number => {
-  if (name === "values") return 1;
+  if (name === "values" || name === "log") return 1;
   if (name === "table") return TABLE_ROWS * TABLE_COLUMNS;
   if (name === "contend") return CONTEND_PLOTS * CONTEND_LINES;
   return lines;

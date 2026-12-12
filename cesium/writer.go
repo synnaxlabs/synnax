@@ -304,6 +304,35 @@ func (w *Writer) EndDomain(
 	return kept, nil
 }
 
+// CommitHeld commits the uncommitted samples of each channel of keys with no skip, as
+// EndDomain commits a channel that a write held: the clock first, then each data
+// channel through the stamp of its own last sample. It leaves a channel that the writer
+// did not write, a channel with nothing to commit, and a channel whose samples another
+// holder's commit already stored. When keys leave out the clock that the writer writes,
+// the samples of a data channel that wait for its uncommitted stamps stay uncommitted,
+// and Close drops them with the stamps. When another writer's clock does not stamp the
+// samples of a data channel yet, CommitHeld still commits the other channels, then
+// returns an error that wraps index.ErrDiscontinuous and breaks the writer. An unstored
+// writer returns no such error. A key that is not a channel of the writer is a
+// validation error, and CommitHeld then commits nothing. On the pointer log layout,
+// CommitHeld commits nothing.
+func (w *Writer) CommitHeld(ctx context.Context, keys []ChannelKey) error {
+	w.guard.check()
+	if err := w.check(); err != nil {
+		return err
+	}
+	if w.log != nil {
+		return nil
+	}
+	if err := w.idx.validateHeld(keys); err != nil {
+		return err
+	}
+	if err := w.idx.commitHeld(ctx, keys); err != nil {
+		return w.fail(err)
+	}
+	return nil
+}
+
 // guardSkip returns skip, called with the goroutine marked in a test build.
 func (w *Writer) guardSkip(skip func(ChannelKey) bool) func(ChannelKey) bool {
 	if !invariants.Enabled || skip == nil {

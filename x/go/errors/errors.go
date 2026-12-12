@@ -50,11 +50,7 @@ var ErrUnsupported = stderrors.ErrUnsupported
 // If this is used while encoding, use CheapIs instead.
 func Is(err, ref error) bool { return errors.Is(err, ref) }
 
-// IsAny determines whether any causes the given error or any of its causes is
-// equivalent to one of the reference errors.
-//
-// IsAny returns true if err matches errors.Is for any of the reference errors, not all
-// of them.
+// IsAny returns true if err matches errors.Is for any of the reference errors.
 //
 // As in the Go standard library, an error is considered to match a reference error if
 // it is equal to that target or if it implements a method Is(error) bool such that
