@@ -337,31 +337,44 @@ var _ = Describe("Join", func() {
 		)
 
 		DescribeTable(
-			"Should join stamps in one call as it joins them one call each",
+			"Should join a stretch in bulk as it joins each of its stamps alone",
 			func(primary []float64, others [][]float64) {
-				read := func(each bool) join.Output {
-					j := newJoin(len(others)+1, 0, 0)
+				// A text input on the primary's clock keeps Next on its one-stamp path.
+				// Its column leaves the output.
+				read := func(alone bool) join.Output {
+					GinkgoHelper()
+					inputs := floatInputs(len(others) + 1)
+					if alone {
+						inputs = append(inputs, join.Input{DataType: telem.StringT})
+					}
+					j := MustSucceed(join.New(join.Config{Inputs: inputs}))
 					Expect(j.Push(0, values(primary...), stamps(0, primary...))).
 						To(Succeed())
 					for i, o := range others {
 						Expect(j.Push(i+1, values(o...), stamps(0, o...))).To(Succeed())
 					}
-					var out join.Output
-					if each {
-						for _, s := range primary {
-							j.Next(telem.TimeStamp(s*float64(telem.Second)), &out)
-						}
+					if alone {
+						text := slices.Repeat([]string{"a"}, len(primary))
+						Expect(j.Push(
+							len(inputs)-1,
+							texts(telem.StringT, text...),
+							stamps(0, primary...),
+						)).To(Succeed())
 					}
+					var out join.Output
 					j.Next(telem.TimeStampMax, &out)
+					for r := range out.Runs {
+						out.Runs[r].Values = out.Runs[r].Values[:len(others)+1]
+					}
 					return out
 				}
-				once, each := read(false), read(true)
-				onceSamples, onceRuns := samples(once)
-				eachSamples, eachRuns := samples(each)
-				Expect(onceSamples).To(Equal(eachSamples))
-				Expect(onceRuns).To(Equal(eachRuns))
-				Expect(once.Dropped).To(Equal(each.Dropped))
-				Expect(once.Stale).To(Equal(each.Stale))
+				bulk, alone := read(false), read(true)
+				bulkSamples, bulkRuns := samples(bulk)
+				aloneSamples, aloneRuns := samples(alone)
+				Expect(bulkSamples).To(Equal(aloneSamples))
+				Expect(bulkRuns).To(Equal(aloneRuns))
+				Expect(bulk.Dropped).To(Equal(alone.Dropped))
+				Expect(bulk.Stale).To(Equal(alone.Stale))
 			},
 			Entry(
 				"an input on the primary's clock that misses one stamp",
@@ -436,11 +449,10 @@ var _ = Describe("Join", func() {
 				func() {
 					j := newJoin(2, 0, 0)
 					// 16 intervals that alternate 3 s and 1 s have a median of 2 s, so
-					// the
-					// limit is 6 s. Without the oldest one, the rate is not steady.
-					ss := []float64{0}
+					// the limit is 6 s. Without the oldest one, the rate is not steady.
+					ss := make([]float64, 17)
 					for i := range 16 {
-						ss = append(ss, ss[i]+float64(3-2*(i%2)))
+						ss[i+1] = ss[i] + float64(3-2*(i%2))
 					}
 					Expect(j.Push(1, values(ss...), stamps(0, ss...))).To(Succeed())
 					ps := append(slices.Clone(ss), 36, 38, 39)
@@ -607,8 +619,9 @@ var _ = Describe("Join", func() {
 		)
 	})
 
-	It("Should drop a live primary stamp before the samples that the cap passed",
-		func() {
+	DescribeTable(
+		"Should drop a live primary stamp before the samples that the cap passed",
+		func(next float64, want sample) {
 			var now telem.TimeStamp
 			j := MustSucceed(join.New(join.Config{
 				Inputs: floatInputs(2),
@@ -623,12 +636,23 @@ var _ = Describe("Join", func() {
 			Expect(j.Push(1, values(vs...), stamps(0, ss...))).To(Succeed())
 			var out join.Output
 			j.Next(0, &out)
-			Expect(j.Push(0, values(1, 2), stamps(0, 1.001, 1.5))).To(Succeed())
+			Expect(j.Push(0, values(1, 2), stamps(0, 1.001, next))).To(Succeed())
 			j.Next(telem.TimeStampMax, &out)
 			got, _ := samples(out)
-			Expect(got).To(Equal([]sample{{1.5, 1, []float64{2, 500}}}))
+			Expect(got).To(Equal([]sample{want}))
 			Expect(out.Dropped).To(Equal(1))
-		})
+		},
+		Entry(
+			"and join a stamp past the input's next sample",
+			1.5,
+			sample{1.5, 1, []float64{2, 500}},
+		),
+		Entry(
+			"and join a stamp before the input's next sample",
+			1.0095,
+			sample{1.0095, 1, []float64{2, 9}},
+		),
+	)
 
 	Describe("A history read whose primary ends first", func() {
 		// A 1 Hz primary to 10 s and a 1 kHz input to 100 s, read in chunks of 4,096.

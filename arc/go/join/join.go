@@ -528,13 +528,26 @@ func (j *Join) stretch(until telem.TimeStamp) int {
 			return 0
 		}
 	}
-	n := 0
+	if !j.joinable(k, 0, until) {
+		return 0
+	}
+	// A held sample that is not valid for the stamp, as one that bound stepped to after
+	// it, leaves the stamp to a join of its own.
+	for i, in := range j.inputs {
+		if i != j.primary && !j.shares(in, p.stamps[k]) {
+			if valid, _ := j.judge(in, p.stamps[k]); !valid {
+				return 0
+			}
+		}
+	}
+	n := 1
 	for k+n < len(p.stamps) && j.joinable(k, n, until) {
 		n++
 	}
 	for i, in := range j.inputs {
 		if i != j.primary && !j.shares(in, p.stamps[k]) {
-			// A held sample stays valid up to some stamp, and is not valid after it.
+			// From a stamp it is valid for, a held sample stays valid up to some stamp,
+			// and is not valid after it.
 			n = sort.Search(n, func(d int) bool {
 				valid, _ := j.judge(in, p.stamps[k+d])
 				return !valid
