@@ -20,6 +20,7 @@ from registry import RunnerRegistry
 
 FIRST = "ubuntu-build-bot-i-0f44"
 SECOND = "ubuntu-build-bot-i-0a21"
+FOUND: dict[str, dict] = {"i-0f44": {}, "i-0a21": {}}
 
 
 class Stored(ChannelStore):
@@ -82,7 +83,7 @@ class TestListener:
     ) -> None:
         client = Core()
         registry = RunnerRegistry(tmp_path / "registry.json")
-        registry.add({FIRST: set()})
+        registry.add({FIRST: set()}, found=FOUND)
         first = create_command_channel(client, FIRST)
         stopped: list[str] = []
         listening = listener(
@@ -92,7 +93,7 @@ class TestListener:
         )
         listening.step(0.0)
         assert client.opened == [[first]]
-        registry.add({SECOND: set()})
+        registry.add({SECOND: set()}, found=FOUND)
         second = create_command_channel(client, SECOND)
         client.streamed.append({second: [False]})
         listening.step(REFRESH)
@@ -104,7 +105,7 @@ class TestListener:
     ) -> None:
         client = Core()
         registry = RunnerRegistry(tmp_path / "registry.json")
-        registry.add({FIRST: set()})
+        registry.add({FIRST: set()}, found=FOUND)
         listening = listener(client, registry=registry.path, commands={"ec2_cmd": {}})
         listening.step(0.0)
         assert client.written("log") == [["listening on 0/1 channels"]]
