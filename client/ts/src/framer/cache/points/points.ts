@@ -945,6 +945,10 @@ export class Points {
       const b = i <= current ? store.raw(this.key, i) : store.findRaw(this.key, i);
       if (b != null) blocks.push(b);
     }
+    // A calculation's block that the stream left yields to history once the commit
+    // point passes it. Its samples stay drawn until the read lands.
+    for (const b of blocks)
+      if (b.tile < joinFrom) store.yieldToHistory(this.key, b.tile);
     const joined = this.props.joins.joined(this.key);
     const filling = new Set(
       blocks
