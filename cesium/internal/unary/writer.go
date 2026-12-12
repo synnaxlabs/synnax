@@ -863,6 +863,22 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
 
+// Stored reports whether a commit after the writer's last write stored its series
+// through end, as CommitHeldUnless checks before it leaves a commit. It fails when the
+// writer is closed.
+func (w *Writer) Stored(end telem.TimeStamp) (stored bool, err error) {
+	if w.closed {
+		return false, w.wrapError(ErrWriterClosed)
+	}
+	if err = w.claim.Use(func(dw *sharedWriter) error {
+		stored = w.stored(dw, end)
+		return nil
+	}); err != nil {
+		return false, w.wrapError(err)
+	}
+	return stored, nil
+}
+
 // ownStored reports whether the writer stores its samples, its last write was in the
 // domain of dw, and a commit stored each sample of that write.
 func (w *Writer) ownStored(dw *sharedWriter) bool {
