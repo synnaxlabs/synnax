@@ -244,6 +244,40 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       expect(stored.expression).toBe("return 5");
     });
 
+    it("should refuse a save when another client renamed an input during the edit", async () => {
+      const input = await client.channels.create({
+        name: uniqueName("calc_in"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: `return ${input.name} * 2`,
+      });
+      await openModal({ channelKey: ch.key });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      const text = () => editor.textContent.replaceAll("\u00a0", " ");
+      await waitFor(() => expect(text()).toBe(`return ${input.name} * 2`));
+      await userEvent.click(editor);
+      await userEvent.keyboard("{End} + 1");
+      await waitFor(() => expect(text()).toBe(`return ${input.name} * 2 + 1`));
+      const renamed = uniqueName("calc_in_renamed");
+      await createTestClient().channels.rename(input.key, renamed);
+      await waitFor(async () => {
+        const stored = await createTestClient().channels.retrieve(ch.key);
+        expect(stored.expression).toBe(`return ${renamed} * 2`);
+      });
+      await act(async () => {
+        fireEvent.click(findButton("Save"));
+      });
+      await waitFor(() => expect(text()).toBe(`return ${renamed} * 2`));
+      const stored = await createTestClient().channels.retrieve(ch.key);
+      expect(stored.expression).toBe(`return ${renamed} * 2`);
+    });
+
     it("should show a Core change to an untouched expression in the editor", async () => {
       const ch = await client.channels.create({
         name: uniqueName("calc"),

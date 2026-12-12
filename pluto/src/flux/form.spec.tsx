@@ -1893,6 +1893,17 @@ describe("useForm", () => {
       });
     });
 
+    it("should take the stored value as the base of an edit that a listener matches", async () => {
+      const { result, saves, listenerReset } = await renderBaseForm(async () => {});
+      act(() => result.current.form.set(path.name, "Edited Name"));
+      const remote = { key: "1", name: "Edited Name", age: 30 };
+      act(() => listenerReset(remote));
+      expect(result.current.form.get(path.name).touched).toBe(false);
+      act(() => result.current.form.set(path.age, 40));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect(saves[0]).toEqual({ stored: remote, base: remote });
+    });
+
     it("should take the saved value as the base of the next edit", async () => {
       const { result, saves } = await renderBaseForm(async () => {});
       act(() => result.current.form.set(path.name, "First Edit"));
