@@ -15,10 +15,20 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	. "github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
+
+type pet struct {
+	Key  int32
+	Kind string
+}
+
+func (p pet) GorpKey() int32 { return p.Key }
 
 var _ = Describe("Read", func() {
 	It("Should read the records and cases of an entity", func() {
@@ -52,4 +62,38 @@ var _ = Describe("Entries", func() {
 		v := MustSucceed(Read[ranger.Range, ranger.Where]("ranges"))
 		Expect(v.Entries()).To(HaveLen(len(v.Cases)))
 	})
+})
+
+var _ = Describe("DescribeCases", func() {
+	var tx gorp.Tx
+	v := Vectors[pet, string]{
+		Records: map[string]pet{
+			"rex":   {Key: 1, Kind: "dog"},
+			"fido":  {Key: 2, Kind: "dog"},
+			"felix": {Key: 3, Kind: "cat"},
+		},
+		Cases: []Case[string]{
+			{Name: "dogs", Where: "dog", Expected: []string{"rex", "fido"}},
+			{Name: "cats", Where: "cat", Expected: []string{"felix"}},
+			{Name: "none", Where: "fish", Expected: []string{}},
+		},
+	}
+
+	BeforeEach(func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		tx = DeferClose(db.OpenTx())
+		Expect(gorp.WrapWriter[int32, pet](tx).Set(ctx, lo.Values(v.Records)...)).
+			To(Succeed())
+	})
+
+	DescribeCases(
+		v,
+		func(kind string) (gorp.Filter[int32, pet], error) {
+			return gorp.Match(func(_ gorp.Context, p *pet) (bool, error) {
+				return p.Kind == kind, nil
+			}), nil
+		},
+		gorp.NewRetrieve[int32, pet],
+		func() gorp.Snapshot { return tx },
+	)
 })

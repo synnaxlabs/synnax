@@ -20,8 +20,8 @@ export const nodeIdentity = (ch: { nodeId: string; field?: string }) =>
 
 export const SCAN_TYPE = "opc_scan";
 
-/** The OPC UA scanner for the task notification rule. A rack has a configured
- * server once it holds one. */
+/** The OPC UA scanner for the task notification rule. A rack has a configured server
+ * once it holds one. */
 export const SCANNER = {
   scanType: SCAN_TYPE,
   hasConfiguredDevice: async (client: Synnax, rack: rack.Key): Promise<boolean> =>

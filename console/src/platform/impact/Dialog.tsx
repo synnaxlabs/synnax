@@ -320,9 +320,13 @@ const unreachableOf = (step: Step, { verb }: ChangeSpec): string =>
     ? "Check the connection to the Core, then try again."
     : `Check the connection to the Core, then press ${verb} again.`;
 
-/** The next step when the Core may have the change but no answer came back. */
-const unansweredOf = ({ noun }: ChangeSpec): string =>
-  `The Core can still apply the ${noun}. The Channels list shows the outcome.`;
+/**
+ * The next step when the Core may have the change but no answer came back. A browser
+ * cannot tell a Core that is down from one that got the change, so this covers both.
+ */
+const unansweredOf = ({ noun, verb }: ChangeSpec): string =>
+  `The Core can still apply the ${noun}, or it did not get it. Check the connection ` +
+  `to the Core and the Channels list before you press ${verb} again.`;
 
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
