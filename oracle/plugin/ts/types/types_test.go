@@ -1000,6 +1000,19 @@ var _ = Describe("TS Types Plugin", func() {
 				ExpectContent(resp, "types.gen.ts").
 					ToContain(`import { binary } from "@synnaxlabs/x";`)
 			})
+
+			It("Should default a bytes field to a new empty Uint8Array", func() {
+				source := `
+					@ts output "out"
+
+					Test struct {
+						field bytes = ""
+					}
+				`
+				resp := MustGenerate(source, "test", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain("field: binary.bytesZ.default(() => new Uint8Array())")
+			})
 		})
 
 		Context("@ts to_number directive", func() {

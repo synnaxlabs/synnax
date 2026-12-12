@@ -48,10 +48,11 @@ const x::telem::TimeSpan REPLY_TIMEOUT = 100 * x::telem::MILLISECOND;
 
 /// @brief Receiver reads the messages that the entries of a task receive on one
 /// transport into their channels. One decoder matches each frame against the messages
-/// of all entries, as if one entry read them all. It sends one poll query at a time, so
-/// replies on a shared bus do not collide: the next query waits until a frame of the
-/// entry that sent the last one arrives, or until REPLY_TIMEOUT passes. It is not safe
-/// for concurrent use.
+/// of all entries, as if one entry read them all. Before its first read, and before the
+/// first read after each reopen, it sends the start request of each entry in task
+/// order. It sends one poll query at a time, so replies on a shared bus do not collide:
+/// the next query waits until a frame of the entry that sent the last one arrives, or
+/// until REPLY_TIMEOUT passes. It is not safe for concurrent use.
 class Receiver {
     /// @brief Poll sends the query of one entry at its rate.
     struct Poll {
@@ -82,6 +83,12 @@ class Receiver {
     /// each message of reader.
     std::vector<std::size_t> owners;
     std::vector<Poll> polls;
+    /// @brief starts holds the transport bytes of the start request of each entry that
+    /// has one, in task order.
+    std::vector<std::vector<std::uint8_t>> starts;
+    /// @brief started is the number of start requests that went out since the receiver
+    /// was created or the transport reopened.
+    std::size_t started = 0;
     /// @brief reply holds back the next poll query, and is empty when no reply is due.
     std::optional<Reply> reply;
     /// @brief received is the time at which the bytes in the framer arrived.
@@ -113,8 +120,17 @@ class Receiver {
     /// @returns the number of frames.
     std::size_t decode(x::telem::Frame &fr, common::Warning &warning);
 
+    /// @brief drops the bytes that the framer holds.
+    void drop();
+
     /// @brief drops the bytes in the framer after the error err of the transport.
     common::ReadResult fail(const x::errors::Error &err);
+
+    /// @brief sends on t each start request that has not gone out since the receiver
+    /// was created or the transport reopened.
+    /// @returns the error of t, after which the request that failed and those after it
+    /// stay due.
+    x::errors::Error start(transport::Transport &t);
 
     /// @brief sends on t the query that has been due the longest, when no reply is due.
     /// @returns the longest that the next transport read can wait, and the error of t.
@@ -131,8 +147,8 @@ public:
     /// @param now is the steady clock that schedules the queries.
     /// @returns CONFIGURATION_ERROR when icds has no ICD that an entry names, a stream
     /// ICD has no framing, two ICDs frame the bytes differently, the framing cannot
-    /// hold a poll query, or an icd::Reader of the messages of all entries fails to
-    /// create.
+    /// hold a poll query or a start request, or an icd::Reader of the messages of all
+    /// entries fails to create.
     static std::pair<Receiver, x::errors::Error> create(
         const std::vector<synnax::bus::ReadEntry> &entries,
         const std::vector<synnax::icd::ICD> &icds,
@@ -145,12 +161,14 @@ public:
     /// @brief returns each channel that the receiver writes, index channels included.
     [[nodiscard]] std::vector<synnax::channel::Key> channels() const;
 
-    /// @brief drops the bytes that the receiver holds, including frames that no read
-    /// has decoded yet. Call it when the transport reopens.
-    void clear();
+    /// @brief tells the receiver that the transport reopened. It drops the bytes that
+    /// it holds, including frames that no read has decoded yet, and sends each start
+    /// request again at its next read.
+    void reopen();
 
-    /// @brief sends the poll query on t that has been due the longest when no reply to
-    /// the last query is due, and then reads into fr up to BATCH frames: the frames
+    /// @brief sends the start requests on t when they are due, then the poll query on
+    /// t that has been due the longest when no reply to the last query is due, and
+    /// then reads into fr up to BATCH frames: the frames
     /// left from the last read, or else the frames of the bytes that arrive on t within
     /// READ_TIMEOUT or before the next query. A frame takes the time its bytes arrived,
     /// or 1 ns after the last frame when that is later. After READ_TIMEOUT with no

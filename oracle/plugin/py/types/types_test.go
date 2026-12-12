@@ -3471,6 +3471,21 @@ ChannelStatus = status.Status<nil>
 			})
 		})
 
+		Context("bytes default values", func() {
+			It("Should generate the empty bytes literal", func() {
+				source := `
+					@py output "out"
+
+					Config struct {
+						data bytes = ""
+					}
+				`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(`data: Bytes = b""`)
+			})
+		})
+
 		Context("constrained type param with enum", func() {
 			It("Should use enum name as TypeVar bound", func() {
 				source := `

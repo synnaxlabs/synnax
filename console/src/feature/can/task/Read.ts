@@ -15,6 +15,6 @@ import { Bus } from "@/platform/bus";
 export const Read = Bus.createRead({
   device: DEVICE,
   schemas: READ_SCHEMAS,
-  pollUnsupported: true,
+  requestsUnsupported: true,
   identifier: "can",
 });

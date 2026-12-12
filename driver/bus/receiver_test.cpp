@@ -66,8 +66,12 @@ public:
     std::vector<x::telem::TimeSpan> timeouts;
     /// @brief writes holds the bytes of each write.
     std::vector<std::vector<std::uint8_t>> writes;
-    /// @brief write_err is the error of each write, which then keeps no bytes.
+    /// @brief write_err is the error of each write after the first allowed writes,
+    /// which then keeps no bytes.
     x::errors::Error write_err;
+    /// @brief allowed is the number of writes that keep their bytes before write_err
+    /// applies.
+    std::size_t allowed = 0;
 
     std::pair<transport::Chunk, x::errors::Error>
     read(const x::telem::TimeSpan timeout) override {
@@ -89,7 +93,8 @@ public:
         const std::span<const std::uint8_t> data,
         x::telem::TimeSpan /*timeout*/
     ) override {
-        if (this->write_err) return this->write_err;
+        if (this->write_err && this->writes.size() >= this->allowed)
+            return this->write_err;
         this->writes.emplace_back(data.begin(), data.end());
         return x::errors::NIL;
     }
@@ -521,21 +526,21 @@ TEST(Receiver, WarnsAboutLineErrorsBeforeDecodeErrors) {
     ASSERT_EQ(res.warning.message, "Received serial line errors");
 }
 
-/// @brief it should drop the bytes of a partial frame on clear.
-TEST(Receiver, DropsPartialFrameOnClear) {
+/// @brief it should drop the bytes of a partial frame on reopen.
+TEST(Receiver, DropsPartialFrameOnReopen) {
     auto r = fixed();
     Memory t;
     t.push(std::vector<std::uint8_t>{0});
     t.push(std::vector<std::uint8_t>{0, 7});
     x::telem::Frame fr;
     ASSERT_NIL(r.read(t, fr).error);
-    r.clear();
+    r.reopen();
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
 }
 
-/// @brief it should drop the frames past BATCH that no read has decoded on clear.
-TEST(Receiver, DropsUndecodedFramesOnClear) {
+/// @brief it should drop the frames past BATCH that no read has decoded on reopen.
+TEST(Receiver, DropsUndecodedFramesOnReopen) {
     auto r = fixed();
     Memory t;
     std::vector<std::uint8_t> chunk;
@@ -544,7 +549,7 @@ TEST(Receiver, DropsUndecodedFramesOnClear) {
     t.push(chunk);
     x::telem::Frame first;
     ASSERT_NIL(r.read(t, first).error);
-    r.clear();
+    r.reopen();
     t.push(std::vector<std::uint8_t>{0, 200});
     x::telem::Frame second;
     ASSERT_NIL(r.read(t, second).error);
@@ -760,6 +765,120 @@ std::map<synnax::channel::Key, synnax::channel::Channel> merged(
 ) {
     a.insert(b.begin(), b.end());
     return a;
+}
+
+using Writes = std::vector<std::vector<std::uint8_t>>;
+
+/// @returns the entry of cfg, which sends request when the transport opens and poll.
+synnax::bus::ReadEntry starting(
+    const Config &cfg,
+    const std::string &request,
+    std::optional<synnax::bus::Poll> poll = std::nullopt
+) {
+    auto entry = cfg.entry(std::move(poll));
+    entry.start_request.assign(request.begin(), request.end());
+    return entry;
+}
+
+/// @brief it should send the start request once, at the first read.
+TEST(Receiver, SendsStartRequestAtFirstRead) {
+    const auto cfg = lines();
+    auto r = ASSERT_NIL_P(
+        receiver({starting(cfg, "go")}, {cfg.ic}, cfg.channels, false)
+    );
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'g', 'o', '\n'}}));
+}
+
+/// @brief it should send the start request again at the first read after a reopen.
+TEST(Receiver, SendsStartRequestAgainAfterReopen) {
+    const auto cfg = lines();
+    auto r = ASSERT_NIL_P(
+        receiver({starting(cfg, "go")}, {cfg.ic}, cfg.channels, false)
+    );
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    r.reopen();
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'g', 'o', '\n'}, {'g', 'o', '\n'}}));
+}
+
+/// @brief it should send the start request of each entry in task order, before the
+/// first poll query.
+TEST(Receiver, SendsStartRequestsInTaskOrderBeforeFirstQuery) {
+    const auto a = lines("A", 2, 1, "first");
+    const auto b = lines("B", 3, 4, "second");
+    const auto c = lines("C", 5, 6, "third");
+    Steady clock;
+    auto r = ASSERT_NIL_P(receiver(
+        {starting(
+             a,
+             "a",
+             synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(10)}
+         ),
+         b.entry(),
+         starting(c, "c")},
+        {a.ic, b.ic, c.ic},
+        merged(merged(a.channels, b.channels), c.channels),
+        false,
+        clock.clock()
+    ));
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'a', '\n'}, {'c', '\n'}, {'?', '\n'}}));
+}
+
+/// @brief it should send the start request of a datagram ICD with no framing whole.
+TEST(Receiver, SendsStartRequestWholeOnDatagram) {
+    const auto cfg = pairs(std::nullopt);
+    auto r = ASSERT_NIL_P(
+        receiver({starting(cfg, "{\"op\":\"sub\"}")}, {cfg.ic}, cfg.channels, true)
+    );
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    const std::string want = "{\"op\":\"sub\"}";
+    ASSERT_EQ(t.writes, (Writes{{want.begin(), want.end()}}));
+}
+
+/// @brief it should reject a start request that the framing cannot hold.
+TEST(Receiver, RejectsStartRequestThatFramingCannotHold) {
+    const auto cfg = pairs();
+    const auto err = refused({starting(cfg, "abc")}, {cfg.ic}, cfg.channels);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "the framing of ICD " + cfg.ic.name +
+            " cannot hold the start request of the entry that reads message "
+            "\"frame\": the frame has 3 bytes, not the fixed length of 2"
+    );
+}
+
+/// @brief it should return the error of a start request that fails to send, and send
+/// that request and those after it at the next read, but not those that went out.
+TEST(Receiver, SendsStartRequestsThatFailedAtNextRead) {
+    const auto a = lines("A", 2, 1, "first");
+    const auto b = lines("B", 3, 4, "second");
+    auto r = ASSERT_NIL_P(receiver(
+        {starting(a, "a"), starting(b, "b")},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
+    Memory t;
+    t.write_err = x::errors::Error(transport::UNREACHABLE_ERROR, "the port is busy");
+    t.allowed = 1;
+    x::telem::Frame fr;
+    ASSERT_OCCURRED_AS(r.read(t, fr).error, transport::UNREACHABLE_ERROR);
+    t.write_err = x::errors::NIL;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'a', '\n'}, {'b', '\n'}}));
 }
 
 /// @brief it should give each frame to the entry with a message that matches it.

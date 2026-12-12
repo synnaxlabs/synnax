@@ -83,6 +83,9 @@ class ReadEntry(BaseModel):
         icd: Is the key of the ICD that holds the messages of the entry.
         messages: Are the messages the device sends. Each frame is read as the message
             whose match rule it meets.
+        start_request: Is the request that the device must receive once each time the
+            connection opens, before it sends, such as a subscribe message. The task
+            frames it with the framing of the ICD. Empty when the device needs none.
         poll: Is the query that asks the device to send. Absent when the device sends on
             its own.
     """
@@ -91,6 +94,7 @@ class ReadEntry(BaseModel):
     disabled: bool = False
     icd: icd_.Key
     messages: list[icd_.ReadMessage] = Field(default_factory=list)
+    start_request: Bytes = b""
     poll: Poll | None = None
 
     @_override

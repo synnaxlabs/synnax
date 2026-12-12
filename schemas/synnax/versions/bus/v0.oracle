@@ -26,23 +26,30 @@ Poll struct {
 }
 
 ReadEntry struct {
-    key      string = create {
+    key           string = create {
         @doc value "uniquely identifies the entry within the task."
         @key
     }
-    disabled bool = false {
+    disabled      bool = false {
         @doc value "is true when the entry is excluded from the task."
     }
-    icd      icd.Key           {
+    icd           icd.Key           {
         @doc value "is the key of the ICD that holds the messages of the entry."
     }
-    messages icd.ReadMessage[] = [] {
+    messages      icd.ReadMessage[] = [] {
         @doc value """
             are the messages the device sends. Each frame is read as the message whose
             match rule it meets.
         """
     }
-    poll     Poll?             {
+    start_request bytes = "" {
+        @doc value """
+            is the request that the device must receive once each time the connection
+            opens, before it sends, such as a subscribe message. The task frames it with
+            the framing of the ICD. Empty when the device needs none.
+        """
+    }
+    poll          Poll?             {
         @doc value """
             is the query that asks the device to send. Absent when the device sends on
             its own.

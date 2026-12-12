@@ -150,7 +150,7 @@ class Factory final : public task::Factory {
         auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
         if (std::ranges::any_of(entries, [](const auto &e) {
-                return e.poll.has_value();
+                return e.poll.has_value() || !e.start_request.empty();
             }))
             if (const auto check_err = this->cfg.check_send(dev))
                 return {common::ConfigureResult{}, check_err};

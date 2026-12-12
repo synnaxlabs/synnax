@@ -69,21 +69,24 @@ var _ = Describe("Codec", func() {
 						},
 					},
 				},
-				Poll: new(v0.Poll{Query: []byte{12, 13, 14}, Rate: telem.Rate(13.5)}),
+				StartRequest: []byte{11, 12, 13},
+				Poll:         new(v0.Poll{Query: []byte{13, 14, 15}, Rate: telem.Rate(14.5)}),
 			}),
 			Entry("zero values", v0.ReadEntry{
-				Key:      "",
-				Disabled: false,
-				ICD:      uuid.Nil(),
-				Messages: []icd.ReadMessage{},
-				Poll:     nil,
+				Key:          "",
+				Disabled:     false,
+				ICD:          uuid.Nil(),
+				Messages:     []icd.ReadMessage{},
+				StartRequest: nil,
+				Poll:         nil,
 			}),
 			Entry("empty collections", v0.ReadEntry{
-				Key:      "test_1",
-				Disabled: false,
-				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-				Messages: []icd.ReadMessage{},
-				Poll:     new(v0.Poll{Query: []byte{6, 7, 8}, Rate: telem.Rate(7.5)}),
+				Key:          "test_1",
+				Disabled:     false,
+				ICD:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Messages:     []icd.ReadMessage{},
+				StartRequest: []byte{5, 6, 7},
+				Poll:         new(v0.Poll{Query: []byte{7, 8, 9}, Rate: telem.Rate(8.5)}),
 			}),
 		)
 	})
@@ -162,7 +165,8 @@ func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 				},
 			},
 		},
-		Poll: new(v0.Poll{Query: []byte{12, 13, 14}, Rate: telem.Rate(13.5)}),
+		StartRequest: []byte{11, 12, 13},
+		Poll:         new(v0.Poll{Query: []byte{13, 14, 15}, Rate: telem.Rate(14.5)}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -271,7 +275,8 @@ func FuzzDecodeReadEntry(f *testing.F) {
 					},
 				},
 			},
-			Poll: new(v0.Poll{Query: []byte{12, 13, 14}, Rate: telem.Rate(13.5)}),
+			StartRequest: []byte{11, 12, 13},
+			Poll:         new(v0.Poll{Query: []byte{13, 14, 15}, Rate: telem.Rate(14.5)}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -281,11 +286,12 @@ func FuzzDecodeReadEntry(f *testing.F) {
 	}
 	{
 		seed := v0.ReadEntry{
-			Key:      "",
-			Disabled: false,
-			ICD:      uuid.Nil(),
-			Messages: []icd.ReadMessage{},
-			Poll:     nil,
+			Key:          "",
+			Disabled:     false,
+			ICD:          uuid.Nil(),
+			Messages:     []icd.ReadMessage{},
+			StartRequest: nil,
+			Poll:         nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -295,11 +301,12 @@ func FuzzDecodeReadEntry(f *testing.F) {
 	}
 	{
 		seed := v0.ReadEntry{
-			Key:      "test_1",
-			Disabled: false,
-			ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-			Messages: []icd.ReadMessage{},
-			Poll:     new(v0.Poll{Query: []byte{6, 7, 8}, Rate: telem.Rate(7.5)}),
+			Key:          "test_1",
+			Disabled:     false,
+			ICD:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Messages:     []icd.ReadMessage{},
+			StartRequest: []byte{5, 6, 7},
+			Poll:         new(v0.Poll{Query: []byte{7, 8, 9}, Rate: telem.Rate(8.5)}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

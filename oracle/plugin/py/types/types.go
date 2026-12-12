@@ -1475,6 +1475,12 @@ func appendDefault(
 			),
 		)
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return append(
+				constraints,
+				distinctDefault("%s", `b""`, typeRef, table, data),
+			)
+		}
 		return append(
 			constraints,
 			distinctDefault("%q", defaultVal.StringValue, typeRef, table, data),
@@ -1615,6 +1621,9 @@ func pyDefaultLiteral(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return `b""`
+		}
 		return fmt.Sprintf("%q", val.StringValue)
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(val.IntValue, 10)

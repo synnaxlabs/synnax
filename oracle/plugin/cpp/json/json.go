@@ -1659,6 +1659,9 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 	v := *field.Default
 	switch v.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(field.Type, table) == "bytes" {
+			return "{}"
+		}
 		return literal.CppString(v.StringValue)
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(v.IntValue, 10)

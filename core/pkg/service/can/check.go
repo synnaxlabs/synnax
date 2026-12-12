@@ -43,10 +43,10 @@ type bound struct {
 	icd     icd.ICD
 }
 
-// read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it. A
-// CAN FD message needs a bus with CAN FD, and no two messages can match the same
-// frame. A message with no CAN identifier passes, and readStart refuses it. read goes
-// on past each error that keep, when not nil, keeps.
+// read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it or
+// send it a start request. A CAN FD message needs a bus with CAN FD, and no two
+// messages can match the same frame. A message with no CAN identifier passes, and
+// readStart refuses it. read goes on past each error that keep, when not nil, keeps.
 func (c checker) read(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -54,16 +54,32 @@ func (c checker) read(
 	keep config.Keep,
 ) error {
 	for i, e := range cfg.Entries {
-		if e.Disabled || e.Poll == nil {
+		if e.Disabled {
 			continue
 		}
-		if err := pass(keep, validate.PathedError(
-			validate.Errorf("a CAN device sends frames on its own, so remove the poll"),
-			"entries",
-			strconv.Itoa(i),
-			"poll",
-		)); err != nil {
-			return err
+		if e.Poll != nil {
+			if err := pass(keep, validate.PathedError(
+				validate.Errorf(
+					"a CAN device sends frames on its own, so remove the poll",
+				),
+				"entries",
+				strconv.Itoa(i),
+				"poll",
+			)); err != nil {
+				return err
+			}
+		}
+		if len(e.StartRequest) > 0 {
+			if err := pass(keep, validate.PathedError(
+				validate.Errorf(
+					"a CAN device sends frames on its own, so remove the start request",
+				),
+				"entries",
+				strconv.Itoa(i),
+				"start_request",
+			)); err != nil {
+				return err
+			}
 		}
 	}
 	b, err := c.bus(ctx, snap, cfg.Device)

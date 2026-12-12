@@ -59,7 +59,7 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
     if (err) return {.error = err};
     if (const auto opens = guard.opens(); opens != this->opens) {
         this->opens = opens;
-        this->receiver.clear();
+        this->receiver.reopen();
     }
     auto res = this->receiver.read(*t, fr);
     if (res.error) guard.fail(res.error);
