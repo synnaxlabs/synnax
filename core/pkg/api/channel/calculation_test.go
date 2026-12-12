@@ -371,6 +371,44 @@ var _ = Describe("Calculation records", func() {
 		}),
 	)
 
+	DescribeTable("Should refuse a set of the expression from a subject that cannot "+
+		"update the channel, as it refuses a plain channel and a key that names no "+
+		"channel",
+		func(ctx SpecContext, keyOf func(ctx SpecContext) channel.Key) {
+			key := keyOf(ctx)
+			before := recordsOf(ctx, key)
+			limited := MustSucceed(rbactestutil.CreateUser(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				user.User{Name: "limited-" + uuid.New().String()},
+			))
+			Expect(dispatch(AuthedCtx(ctx, limited), apichannel.DispatchRequest{
+				Key: key,
+				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"expression"},
+					Value: "return 3",
+				})},
+			})).Error().To(
+				Denied(limited, access.ActionUpdate, channel.ResourceID(key)),
+			)
+			Expect(recordsOf(ctx, key)).To(Equal(before))
+		},
+		Entry("a calculated channel", func(ctx SpecContext) channel.Key {
+			input := createChannel(ctx, telem.Float32T)
+			return create(ctx, apichannel.CreateRequest{
+				Channels: []apichannel.Channel{calculated(input)},
+			}).Key
+		}),
+		Entry("a plain channel", func(ctx SpecContext) channel.Key {
+			return createChannel(ctx, telem.Float32T).Key()
+		}),
+		Entry("a key that names no channel", func(SpecContext) channel.Key {
+			return channel.Key(1 << 30)
+		}),
+	)
+
 	Describe("Errors that name channels", func() {
 		var limited user.User
 		BeforeEach(func(ctx SpecContext) {
