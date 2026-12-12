@@ -3828,7 +3828,9 @@ var _ = Describe("Seek", func() {
 						Start: 20 * telem.SecondTS,
 						End:   25 * telem.SecondTS,
 					}))
-					MustSucceed2(w.WriteUnless(telem.NewSeriesV[int64](20, 21), nil))
+					MustSucceed2(
+						w.WriteUnless(ctx, telem.NewSeriesV[int64](20, 21), nil),
+					)
 					MustSucceed(w.Commit(ctx))
 					Expect(w.Close()).To(Succeed())
 					Expect(unary.Write(
@@ -3881,6 +3883,7 @@ var _ = Describe("Seek", func() {
 						Start: 15 * telem.SecondTS,
 					}))
 					align, _ := MustSucceed2(iw.WriteUnless(
+						ctx,
 						telem.NewSeriesSecondsTSV(18, 19),
 						nil,
 					))
@@ -3890,9 +3893,10 @@ var _ = Describe("Seek", func() {
 						Start: 15 * telem.SecondTS,
 					}))
 					MustSucceed2(dw.WriteAtUnless(
+						ctx,
 						telem.NewSeriesV[int64](18, 19),
 						align,
-						0,
+						unary.Stamps{},
 						nil,
 					))
 					MustSucceed2(
