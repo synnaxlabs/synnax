@@ -657,7 +657,9 @@ alignment and inputs of two clocks by sample time:
   operation, which starts at the read start in history and at the open live (below). The
   TypeScript cache replaces the alignment range that a historical read of a calculation
   output covered, and keeps the live samples past it, so one plot can show a running
-  operation from more than one start, which decision 13 accepts.
+  operation from more than one start, which decision 13 accepts. A block that a stream
+  still fills keeps its live samples, and takes the historical read once the stream
+  leaves it.
 - **Inputs with no clock**: A live-only input pairs by arrival with hold. Such a
   calculation has no historical values, and its live blocks are not replaced.
 - **Running operations**: An operation that keeps state across samples with no window,
