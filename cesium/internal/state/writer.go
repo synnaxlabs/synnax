@@ -152,6 +152,9 @@ type Writer struct {
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
+	// number is the alignment number of the stretch that the writer took last, from
+	// NewAlignment or a Continue that goes on, or zero before its first.
+	number uint32
 }
 
 // call queues r for the owner and waits for its error.
@@ -470,6 +473,7 @@ func (r *alignmentRequest) run(s *State) {
 	switch {
 	case s.nextAlign < s.core.limits.Alignments:
 		r.number = s.nextAlign
+		r.w.number = uint32(r.number)
 		s.nextAlign++
 		s.reserveAhead()
 		r.w.done <- nil
@@ -1214,6 +1218,7 @@ func (r *continueRequest) run(s *State) {
 	r.continues = r.stretch.continues(r.first) && r.w.extends(r.stretch) &&
 		s.free(r.w, gap, r.first-1)
 	if r.continues {
+		r.w.number = r.stretch.Number
 		for _, c := range r.w.claims {
 			c.start = min(c.start, gap)
 		}
@@ -1295,6 +1300,40 @@ func (w *Writer) Cursor(at telem.TimeStamp) (telem.Alignment, bool, error) {
 		return 0, false, err
 	}
 	return r.cursor, r.ok, nil
+}
+
+type endedRequest struct {
+	w      *Writer
+	number uint32
+	ended  bool
+}
+
+func (r *endedRequest) fail(err error) { r.w.done <- err }
+
+func (r *endedRequest) run(s *State) {
+	r.ended = s.core.stretches[r.w.cfg.Clock].Number != r.number
+	if ch := s.core.channels[r.w.cfg.Clock]; r.ended && ch != nil {
+		for _, c := range ch.claims {
+			if c.w != nil && c.w.number == r.number {
+				r.ended = false
+				break
+			}
+		}
+	}
+	r.w.done <- nil
+}
+
+// Ended returns true when no writer of the clock of w can stamp the stretch with
+// alignment number n again: no open writer of the clock took n last, and the clock
+// keeps no stretch n for its next session. A writer that ends its stretch counts as a
+// writer of n until it takes another number, so Ended can return false for a stretch
+// that has ended, but never true for one that has not.
+func (w *Writer) Ended(n uint32) (bool, error) {
+	r := &endedRequest{w: w, number: n}
+	if err := w.call(r); err != nil {
+		return false, err
+	}
+	return r.ended, nil
 }
 
 type handOnRequest struct {

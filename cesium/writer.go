@@ -85,7 +85,7 @@ func (w *Writer) Sync(ctx context.Context) error {
 		return w.fail(w.idx.persist())
 	}
 	err := w.log.sync(ctx)
-	if waitEnded(ctx, err) {
+	if waitEnded(err) {
 		return err
 	}
 	return w.fail(err)
@@ -160,13 +160,15 @@ func (w *Writer) Close() error {
 // series of it, unless skip returns true for the clock. The take commits the samples
 // that the writer wrote before, of every channel and with no skip, then claims the
 // clock. It fails where that commit fails, or where an open of the clock at the write's
-// first stamp fails. The writer took its clock when Write returns no error and a frame
-// that holds a series of the clock. Skip refused the take when Write returns true and a
-// frame that holds no series of the channels of the writer. A call to skip with no lock
-// held that returns true skips at once. Otherwise, Write calls skip again under the
-// lock of the channel's claim. A nil skip skips nothing. An auto commit that syncs ends
-// as Sync does when ctx ends in the wait for stamps: Write returns the written frame
-// with the error, and its commit stays visible.
+// first stamp fails. When ctx ends in the wait for stamps of that commit, Write writes
+// nothing and returns the error, the commit stays visible, and the next write that
+// holds a series of the clock takes it. The writer took its clock when Write returns no
+// error and a frame that holds a series of the clock. Skip refused the take when Write
+// returns true and a frame that holds no series of the channels of the writer. A call
+// to skip with no lock held that returns true skips at once. Otherwise, Write calls
+// skip again under the lock of the channel's claim. A nil skip skips nothing. An auto
+// commit that syncs ends as Sync does when ctx ends in the wait for stamps: Write
+// returns the written frame with the error, and its commit stays visible.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -179,7 +181,10 @@ func (w *Writer) Write(
 	skip = w.guardSkip(skip)
 	if w.log != nil {
 		fr, skipped, err := w.log.write(ctx, fr, skip)
-		if err != nil {
+		switch {
+		case waitEnded(err):
+			return Frame{}, false, err
+		case err != nil:
 			return Frame{}, false, w.fail(err)
 		}
 		if !w.autoCommit {
@@ -187,7 +192,7 @@ func (w *Writer) Write(
 		}
 		_, commitSkipped, err := w.log.commit(ctx, skip)
 		switch {
-		case waitEnded(ctx, err):
+		case waitEnded(err):
 			return fr, skipped || commitSkipped, err
 		case err != nil:
 			return Frame{}, false, w.fail(err)
@@ -263,7 +268,7 @@ func (w *Writer) Commit(
 	if w.log != nil {
 		end, skipped, err := w.log.commit(ctx, skip)
 		switch {
-		case waitEnded(ctx, err):
+		case waitEnded(err):
 			return 0, false, err
 		case err != nil:
 			return 0, false, w.fail(err)
@@ -306,7 +311,7 @@ func (w *Writer) EndDomain(
 	if w.log != nil {
 		kept, err := w.log.endStretch(ctx, skip)
 		switch {
-		case waitEnded(ctx, err):
+		case waitEnded(err):
 			return false, err
 		case err != nil:
 			return false, w.fail(err)

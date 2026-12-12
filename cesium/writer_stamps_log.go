@@ -63,6 +63,9 @@ type placer struct {
 	// sample had an alignment. They stream on a number that is never stored. asked
 	// counts those of them that a commit asked to store.
 	unplaced, asked uint32
+	// dropped counts the samples that a commit asked to store and that a drop took out
+	// once none of them could store, for the report at Close.
+	dropped uint32
 	// stored is true for a writer that stores its samples.
 	stored bool
 	// stopped is true once a sample can have no place on the stamps of the clock, and
@@ -226,6 +229,19 @@ func (p *placer) locate(ctx context.Context) error {
 	}
 	p.started, p.ahead, p.anchor, p.next, p.from = true, true, cursor, cursor, p.start
 	return nil
+}
+
+// final returns true when no held sample can store: a commit found another stamp at
+// the anchor, or the samples are ahead on a stretch that no writer of the clock can
+// stamp again.
+func (p *placer) final() (bool, error) {
+	if p.misplaced {
+		return true, nil
+	}
+	if !p.ahead {
+		return false, nil
+	}
+	return p.st.Ended(p.next.DomainIndex())
 }
 
 // anchored reports whether the clock stamps start at the anchor of the first sample,

@@ -126,4 +126,26 @@ var _ = Describe("Point", func() {
 		Entry("samples across several blocks", 1, 4),
 		Entry("each sample to the end", 0, 7),
 	)
+
+	DescribeTable(
+		"Should read back the written bytes past the last commit, across the trailers "+
+			"between blocks",
+		func(c segment.Config, stream []byte, cut int64) {
+			h, w := open(c, "uncommitted.seg")
+			Expect(w.Write(stream)).To(Succeed())
+			w.CommitTo(MustSucceed(w.PointAt(cut)))
+			buf := make([]byte, 0, 8)
+			Expect(w.Uncommitted(buf)).To(Equal(stream[cut:]))
+			Expect(h.Close()).To(Succeed())
+		},
+		Entry("fixed density, from the start", cfg, fixed, int64(0)),
+		Entry("fixed density, from inside a block", cfg, fixed, int64(4000)),
+		Entry(
+			"fixed density, with nothing past the commit",
+			cfg,
+			fixed,
+			int64(len(fixed)),
+		),
+		Entry("variable density, from a later sample", varCfg, variable, starts[2]),
+	)
 })

@@ -487,6 +487,23 @@ func (w *Writer) After(from int64, n uint32) (int64, error) {
 	return from, nil
 }
 
+// Uncommitted returns the written bytes past the last commit, read back from the file
+// into buf, which it grows when it is too short. Its errors are those of
+// Committed.ReadStored.
+func (w *Writer) Uncommitted(buf []byte) ([]byte, error) {
+	from := w.committed.length
+	if n := int(w.at.length - from); cap(buf) < n {
+		buf = make([]byte, n)
+	} else {
+		buf = buf[:n]
+	}
+	s := Committed{Config: w.cfg, Length: w.at.length}
+	if err := s.ReadStored(w.handle, buf, from); err != nil {
+		return buf[:0], err
+	}
+	return buf, nil
+}
+
 // CommitTo marks the written bytes up to p as committed. The bytes past p stay written
 // for a later Commit or CommitTo. p must come from PointAt, with no PutBack or commit
 // past it since.

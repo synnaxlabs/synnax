@@ -1728,6 +1728,61 @@ var _ = Describe("Writer", func() {
 			return nextFrom(first, first)
 		}
 
+		Describe("Ended", func() {
+			// ended returns what Ended gives a writer of data against clock 5 for the
+			// stretch with alignment number n.
+			ended := func(n uint32) bool {
+				GinkgoHelper()
+				w := open(state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 1000,
+					Drops: s.Drops(),
+				})
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				return MustSucceed(w.Ended(n))
+			}
+			// session opens a writer of clock 5 at first, and returns it with whether
+			// its Continue at first went on with the kept stretch.
+			session := func(first int64) (*state.Writer, bool) {
+				GinkgoHelper()
+				cfg := clockWriter(first, false, 5)
+				cfg.Drops = s.Drops()
+				w := open(cfg)
+				_, ok := MustSucceed2(w.Continue(telem.TimeStamp(first)))
+				return w, ok
+			}
+
+			It("Should report a stretch that the clock keeps as not ended", func() {
+				keep(kept)
+				Expect(ended(kept.Number)).To(BeFalse())
+			})
+
+			It("Should report a stretch as not ended while a session that went on "+
+				"with it is open, before its first commit", func() {
+				keep(kept)
+				w, ok := session(130)
+				Expect(ok).To(BeTrue())
+				Expect(ended(kept.Number)).To(BeFalse())
+				Expect(w.Close()).To(Succeed())
+				Expect(ended(kept.Number)).To(BeTrue())
+			})
+
+			It("Should report the kept stretch as ended once the next session starts "+
+				"another, and the new one as not ended while that session is open",
+				func() {
+					keep(kept)
+					w, ok := session(200)
+					Expect(ok).To(BeFalse())
+					number := MustSucceed(w.NewAlignment())
+					Expect(ended(kept.Number)).To(BeTrue())
+					Expect(ended(number)).To(BeFalse())
+					Expect(w.Close()).To(Succeed())
+					Expect(ended(number)).To(BeTrue())
+				},
+			)
+		})
+
 		It("Should give no stretch to the first session of a clock", func() {
 			st, ok := next(100)
 			Expect(st).To(BeZero())
@@ -2134,6 +2189,7 @@ var _ = Describe("Writer", func() {
 			Expect(s.Snapshot()).Error().To(MatchError(s.Err()))
 			Expect(w.Held(5)).Error().To(MatchError(s.Err()))
 			Expect(w.Continue(0)).Error().To(MatchError(s.Err()))
+			Expect(w.Ended(1)).Error().To(MatchError(s.Err()))
 			Expect(w.CloseKeeping(state.Stretch{})).To(MatchError(s.Err()))
 		})
 	})
