@@ -14,7 +14,12 @@ import { can } from "@/can";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  describeNameOrder,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -200,36 +205,9 @@ describe("CAN bus", async () => {
     });
   });
 
-  describe("order", () => {
-    const createNamed = async (r: number, names: string[]): Promise<can.bus.Bus[]> =>
-      await client.can.buses.create(
-        names.map((name): can.bus.New => ({ ...createNew(name), rack: r })),
-      );
-
-    it("should retrieve buses by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: "can-order" });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
-      const buses = await client.can.buses.retrieve({
-        rack: r.key,
-        order: { field: "name" },
-      });
-      expect(buses.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
-    });
-
-    it("should place a created bus in a watched list by name", async () => {
-      const r = await client.racks.create({ name: "can-order-watch" });
-      await createNamed(r.key, ["alpha", "Gamma"]);
-      const list = client.can.buses.watch({
-        rack: r.key,
-        order: { field: "name", descending: true },
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
-    });
+  describeNameOrder(client, client.can.buses, {
+    prefix: "can",
+    createNew: (rack, name): can.bus.New => ({ ...createNew(name), rack }),
   });
 
   describe("dispatch", () => {
