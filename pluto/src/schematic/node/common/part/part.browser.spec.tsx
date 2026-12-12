@@ -234,6 +234,21 @@ describe("Line parts", () => {
     expect(two.y).toBeCloseTo(center(rest, "2").y, 0);
   });
 
+  it.each([6, 10, 14, 20])(
+    "should narrow the bore of a pipe %i wide with the orifice's lips",
+    async (tube) => {
+      const svg = await renderPart("orifice", tube);
+      const lips = svg.querySelector<SVGPathElement>("path.pluto--solid");
+      if (lips == null) throw new Error("no lips");
+      const bore = tube / 2 - 1.5;
+      const inLips = (y: number): boolean => lips.isPointInFill(new DOMPoint(0, y));
+      // Each lip reaches in from a wall of the bore, and the middle stays open.
+      expect(inLips(-0.75 * bore)).toBe(true);
+      expect(inLips(0.75 * bore)).toBe(true);
+      expect(inLips(0)).toBe(false);
+    },
+  );
+
   it("should draw a wider part on a wider pipe", async () => {
     const thin = await renderPart("filter", 6);
     const thinHeight = thin.viewBox.baseVal.height;
