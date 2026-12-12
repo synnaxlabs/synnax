@@ -54,17 +54,18 @@ const createFolder = async (parent?: group.Group, name?: string) =>
     name: name ?? uniqueName("folder"),
   });
 
-const createChannel = async (folder: group.Group): Promise<channel.Channel> =>
+/** Creates a channel in folder, or at the top when folder is absent. */
+const createChannel = async (folder?: group.Group): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.FLOAT32,
     virtual: true,
-    group: folder.key,
+    ...(folder == null ? {} : { group: folder.key }),
   });
 
 const pathOf = (...names: string[]): string => names.join(".");
 
-const programText = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
+const programText = (path: string): string => `func a() f32 {\n    return ${path}\n}`;
 
 const createProgram = async (path: string): Promise<arc.Arc> =>
   await client.arcs.create({
@@ -72,6 +73,19 @@ const createProgram = async (path: string): Promise<arc.Arc> =>
     type: "automation",
     source: { mode: "text", text: { raw: programText(path) } },
   });
+
+/** Waits until program reads ch, which the Core stores after it compiles the text. */
+const awaitReads = async (program: arc.Arc, ch: channel.Channel): Promise<void> =>
+  await waitFor(async () =>
+    expect((await client.arcs.retrieve(program.key)).reads).toEqual([ch.key]),
+  );
+
+/** Moves ch into folder, through a plan of what the move changes. */
+const moveInto = async (ch: channel.Channel, folder: group.Group): Promise<void> => {
+  const change = impact.moveChannels([ch.key], folder.key);
+  const { token } = await client.impact.plan(change);
+  await client.impact.apply(change, { token });
+};
 
 const textOf = async (program: arc.Arc): Promise<string> => {
   const { source } = await client.arcs.retrieve(program.key);
@@ -350,22 +364,29 @@ describe("channel folder rename and move checks", () => {
     await waitFor(() => expect(countRows(ch.name)).toBe(0));
   });
 
-  it("should list a program that names a channel of the ungrouped folder by a bare name", async () => {
+  it("should edit a kept bare name to the path that the ungroup gives its channel", async () => {
     const parent = await createFolder();
     const folder = await createFolder(parent, `rig ${uniqueName("folder")}`);
-    const ch = await createChannel(folder);
+    const ch = await createChannel();
     const program = await createProgram(ch.name);
+    await awaitReads(program, ch);
+    // Arc cannot read the path of folder, so the move keeps the bare name.
+    await moveInto(ch, folder);
+    expect(await textOf(program)).toBe(programText(ch.name));
     await pressUngroup(folder, parent);
     await findDialog(`Ungroup ${folder.name}`);
-    const kept = await screen.findByRole("region", {
-      name: "Text that cannot be edited",
+    const edited = await screen.findByRole("region", {
+      name: "Text edited to the new paths",
     });
-    await within(kept).findByText(program.name);
-    expect(within(kept).getByText("Bare name")).toBeTruthy();
+    await within(edited).findByText(program.name);
+    expect(within(edited).queryByText("Bare name")).toBeNull();
     fireEvent.click(await findEnabled("Ungroup"));
+    await waitFor(async () =>
+      expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name))),
+    );
     await waitFor(async () =>
       expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
     );
-    expect(await textOf(program)).toBe(programText(ch.name));
+    await awaitReads(program, ch);
   });
 });
