@@ -27,6 +27,7 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    calculation,
     can as can_,
     certificate,
     channel,
@@ -295,6 +296,7 @@ class Synnax(framer.Client):
         )
         registry = exceptions.create_registry(impact_.EXCEPTION_PROVIDER)
         self._registry = registry
+        replayable = connection.Replayable()
         self._transport = _configure_transport(
             opts=opts,
             open_timeout=open_timeout,
@@ -304,6 +306,7 @@ class Synnax(framer.Client):
             max_retries=max_retries,
             instrumentation=instrumentation,
             registry=registry,
+            replayable=replayable.allows,
         )
         self.auth = auth.Client(
             transport=self._transport.unary,
@@ -335,6 +338,7 @@ class Synnax(framer.Client):
             client_version=VERSION,
             clock_skew_threshold=clock_skew_threshold,
             embedded=embedded,
+            replayable=replayable,
         )
         # Not __del__: interpreter finalization would run it after daemon threads
         # are frozen, deadlocking stop()'s join. finalize runs at atexit, before
@@ -484,6 +488,10 @@ class Synnax(framer.Client):
         return enumeration.Client(self._transport.unary)
 
     @_Lazy
+    def calculations(self) -> calculation.Client:
+        return calculation.Client(self._transport.unary)
+
+    @_Lazy
     def views(self) -> view.Client:
         return view.Client(client=self._transport.unary)
 
@@ -594,6 +602,9 @@ def _configure_transport(
     max_retries: int,
     registry: Registry,
     instrumentation: Instrumentation = NOOP,
+    replayable: Callable[[str, dict[str, str] | None], bool] = (
+        lambda _target, _params: False
+    ),
 ) -> Transport:
     return Transport(
         instrumentation=instrumentation,
@@ -606,4 +617,5 @@ def _configure_transport(
         keep_alive=keep_alive,
         keep_alive_timeout=keep_alive_timeout,
         max_retries=max_retries,
+        replayable=replayable,
     )

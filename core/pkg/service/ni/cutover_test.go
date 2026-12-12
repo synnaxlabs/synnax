@@ -66,15 +66,7 @@ var _ = Describe("Cutover", func() {
 			),
 		}))
 		rackKey = rackSvc.EmbeddedKey
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channels = channeltestutil.OpenService(ctx, node, stat, groups)
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,

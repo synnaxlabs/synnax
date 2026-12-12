@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, color, scale as xScale, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -242,6 +242,15 @@ describe("scale/aether/Scale", () => {
 
     const STALE = color.hex(THEME.colors.warning.m1);
 
+    it("should ask for a low frame when the source sends a new value", () => {
+      const { source, recorder } = setup();
+      recorder.clear();
+      source.setValue(60);
+      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        expect.objectContaining({ priority: "low", reason: "data" }),
+      ]);
+    });
+
     it("should report each staleness transition through its state", () => {
       const { component, source } = setup({
         stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
@@ -415,6 +424,20 @@ describe("scale/aether/Scale", () => {
         caretSide: "bottom",
       });
       expect(caretFill(recorder)).toEqual(color.hex(ACCENT));
+    });
+  });
+
+  describe("layout", () => {
+    // The track strokes its outline on the bar's edge, so half the line falls outside.
+    it("should hold the half of the track's outline that falls outside the bar", () => {
+      const { component } = setup({ showCaret: false });
+      const { box: b } = component.layout({
+        region: REGION,
+        canvases: ["lower2d", "upper2d"],
+        pointer: null,
+        viewportScale: xScale.XY.IDENTITY,
+      });
+      expect(box.left(b)).toEqual(box.left(BOX) - 0.5);
     });
   });
 

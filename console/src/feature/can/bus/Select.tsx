@@ -123,7 +123,6 @@ const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
 
 /** @returns what a task form with no CAN bus offers. */
 export const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
   source: NONE_SELECTED_SOURCE,
@@ -139,7 +138,6 @@ export const Select = () => {
       onConfigure={(key) => void openConnect({ deviceKey: key })}
       emptyContent={EMPTY_CONTENT}
       label={NETWORK.title}
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
     />

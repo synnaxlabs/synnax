@@ -30,6 +30,7 @@ import (
 var (
 	db         *gorp.DB
 	channelSvc *channel.Service
+	groups     *group.Service
 	creator    calctestutil.Creator
 )
 
@@ -43,7 +44,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+	groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
 		NameRules: NameRules(),
 	}))
@@ -54,7 +55,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
-		Group:   groupSvc,
+		Group:   groups,
 	}))
 	creator = calctestutil.Creator{
 		DB:      db,
@@ -267,7 +268,7 @@ var _ = Describe("Check", func() {
 		c calculation.Calculation,
 	) error {
 		GinkgoHelper()
-		a := compiler.NewAnalyzer(resolver.New(channelSvc, db))
+		a := compiler.NewAnalyzer(resolver.New(channelSvc, db), db)
 		result := MustSucceed(a.AnalyzeExpression(
 			ctx,
 			out,
@@ -320,6 +321,41 @@ var _ = Describe("Check", func() {
 		})).To(MatchError(ContainSubstring(
 			"type mismatch: str is not compatible with numeric in edge from " +
 				"'calculation' output 'output' to 'avg' input 'input'",
+		)))
+	})
+
+	It("Should name no channel in the hint when a channel that the expression "+
+		"writes is renamed after the analysis", func(ctx SpecContext) {
+		target := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &target)
+		})).To(Succeed())
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float64T,
+			Expression: "return 1.0",
+		}))
+		c := calculation.Calculation{
+			Expression: target.Name + " = 1.0\nreturn 2.0",
+			Output:     out.Key(),
+		}
+		result := MustSucceed(compiler.NewAnalyzer(resolver.New(channelSvc, db), db).
+			AnalyzeExpression(ctx, out, c.Expression, false))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).
+				Rename(ctx, target.Key(), target.Name+"x", false)
+		})).To(Succeed())
+		Expect(compiler.Check(ctx, db, result, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        out,
+			Calculation:    c,
+		})).To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: "+target.Name),
+			Not(ContainSubstring(target.Name+"x")),
 		)))
 	})
 })

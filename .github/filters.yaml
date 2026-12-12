@@ -516,6 +516,7 @@ ci_scripts:
   - *py
   - .agents/skills/**
   - .github/agents/**
+  - .github/filters.yaml
   - .github/flakes.json
   - .github/scripts/**
   - .github/workflows/**

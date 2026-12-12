@@ -15,8 +15,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -220,8 +220,9 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 	})
 
 	It("Should go on with the stretch when a file size cap sealed the segment of a "+
-		"data channel and not the segment of the clock, and refuse a writer of the "+
-		"data channel alone in its gap at open", func(ctx SpecContext) {
+		"data channel and not the segment of the clock, and store nothing of a writer "+
+		"of the data channel alone that starts in its gap, where the clock has no "+
+		"stamp", func(ctx SpecContext) {
 		// Two stamps fill 16 bytes of the clock's segment, and two samples of wide fill
 		// 32 bytes of its segment.
 		capped := cesium.WithFileSizeCap(32)
@@ -233,15 +234,16 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		Expect(of).To(HaveLen(4))
 		Expect(of[second(13)]).To(Equal(of[second(10)].AddSamples(2)))
 		Expect(of[second(14)]).To(Equal(of[second(10)].AddSamples(3)))
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{wide},
-			Clock:    idx,
-			Start:    second(12),
-			Bounded:  true,
-		})).Error().To(SatisfyAll(
-			MatchError(errors.ErrUnsupported),
-			MatchError(ContainSubstring("writes its clock")),
-		))
+		gap := []cesium.ChannelKey{wide}
+		w := writerAt(ctx, gap, second(12), true)
+		MustSucceed2(w.Write(ctx, frame(gap, second(12)), nil))
+		noStamp := SatisfyAll(
+			MatchError(index.ErrDiscontinuous),
+			MatchError(ContainSubstring("does not exist in the index")),
+		)
+		Expect(w.Commit(ctx, nil)).Error().To(noStamp)
+		Expect(w.Commit(ctx, nil)).Error().To(noStamp)
+		Expect(w.Close()).To(noStamp)
 		Expect(alignments(ctx)).To(Equal(of))
 		reopen(ctx, capped)
 		Expect(alignments(ctx)).To(Equal(of))

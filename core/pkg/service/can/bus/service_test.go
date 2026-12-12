@@ -28,6 +28,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -301,7 +302,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 		})
-		names := func(ctx context.Context, o bus.Order) []string {
+		names := func(ctx SpecContext, o bus.Order) []string {
 			GinkgoHelper()
 			var res []bus.Bus
 			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, env.DB)).
@@ -310,30 +311,13 @@ var _ = Describe("Service", func() {
 				return strings.CutPrefix(p.Name, prefix)
 			})
 		}
-		DescribeTable(
-			"Should walk the buses by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, bus.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"buses",
+			bus.OrderByName,
+			func(dir gorp.Direction) bus.Order {
+				return bus.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := bus.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 	})
 })
@@ -361,15 +345,7 @@ var _ = Describe("Channels", func() {
 		}))
 		rackKey = rackSvc.EmbeddedKey
 		svc = MustOpen(bus.OpenService(ctx, bus.ServiceConfig{DB: db, Status: stat}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 	})
 

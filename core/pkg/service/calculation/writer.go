@@ -64,13 +64,6 @@ func (w Writer) WithAllowed(allowed func(resource.ID) bool) Writer {
 	return w
 }
 
-// Announce attaches a set of the expression and the operations of c for its output to
-// the transaction of w on the channel stream, as one batch that goes only to a subject
-// who reads c.
-func (w Writer) Announce(c Calculation) {
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
-}
-
 func (w Writer) channelWriter() channel.Writer {
 	return w.channels.NewWriter(w.tx).WithDispatchKey(w.dispatchKey)
 }
@@ -105,6 +98,7 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(*c, NewCreateAction(CreatePayload{Calculation: *c}))
 	w.svc.announce(w.tx, w.channelWriter(), *c, true)
 	return nil
@@ -235,12 +229,15 @@ func outputError(format string, ch channel.Channel) error {
 	)
 }
 
-// Apply applies the actions to the calculation with the given key, and the commit
-// broadcasts them. It returns an error wrapping validate.ErrValidation when an action
-// is a create or the result is not valid, and an error wrapping query.ErrNotFound when
-// no calculation has the key. It fails as compile does, and sets the data type of the
-// output to the type of the expression. It returns the actions it adds to acts, such as
-// a set of the reads that the new expression changed.
+// Apply applies the actions to the calculation with the given key. The commit
+// broadcasts an action for each field that they changed, with its new value, in place
+// of the actions. When the expression or the operations change, the commit also sends
+// all the calculation fields of the output on the channel stream to each subject who
+// reads the calculation. It returns an error wrapping validate.ErrValidation when an
+// action is a create or the result is not valid, and an error wrapping
+// query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
+// the data type of the output to the type of the expression. It returns the actions it
+// adds to acts, such as a set of the reads that the new expression changed.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := w.table.NewRetrieve().
@@ -249,39 +246,41 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	_, computed, err := w.ApplyTo(ctx, c, acts...)
-	return computed, err
+	return w.ApplyTo(ctx, c, acts...)
 }
 
 // ApplyTo applies the actions to c, which the caller read in the transaction of w, as
-// Apply does. It also returns the calculation that it stores.
+// Apply does.
 func (w Writer) ApplyTo(
 	ctx context.Context,
 	c Calculation,
 	acts ...Action,
-) (Calculation, []Action, error) {
+) ([]Action, error) {
 	next, err := Reduce(c, acts...)
 	if err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	if err = next.Validate(); err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	var output channel.Channel
 	if err = w.channels.NewRetrieve().
 		Where(channel.MatchKeys(next.Output)).
 		Entry(&output).
 		Exec(ctx, w.tx); err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	if err = w.compile(ctx, output, &next); err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	if err = w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Calculation](c.Key)).
 		Change(func(gorp.Context, Calculation) Calculation { return next }).
 		Exec(ctx, w.tx); err != nil {
-		return Calculation{}, nil, err
+		return nil, err
+	}
+	if next.Expression != c.Expression {
+		w.svc.moveStamps(w.tx, c.Key)
 	}
 	var computed []Action
 	if !slices.Equal(next.Reads, c.Reads) {
@@ -290,8 +289,47 @@ func (w Writer) ApplyTo(
 			Value: next.Reads,
 		}))
 	}
-	w.attach(next, slices.Concat(acts, computed)...)
-	return next, computed, nil
+	w.attach(next, slices.Concat(changes(c, next), computed)...)
+	if next.Expression != c.Expression || !sameOperations(next, c) {
+		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
+	}
+	return computed, nil
+}
+
+// changes returns an action for each editable field that differs between c and next,
+// with its value in next. The broadcast carries no value of a state before next, which
+// a reader of next may not read.
+func changes(c, next Calculation) []Action {
+	var acts []Action
+	if next.Expression != c.Expression {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"expression"},
+			Value: next.Expression,
+		}))
+	}
+	if !sameOperations(next, c) {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"operations"},
+			Value: next.Operations,
+		}))
+	}
+	switch {
+	case next.Primary == nil && c.Primary != nil:
+		acts = append(acts, NewRemoveAction(RemovePayload{Key: "primary"}))
+	case next.Primary != nil && (c.Primary == nil || *next.Primary != *c.Primary):
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"primary"},
+			Value: *next.Primary,
+		}))
+	}
+	return acts
+}
+
+func sameOperations(a, b Calculation) bool {
+	return slices.Equal(
+		ToChannelOperations(a.Operations),
+		ToChannelOperations(b.Operations),
+	)
 }
 
 // compile analyzes c as the calculation that writes output. It returns the analysis
@@ -311,6 +349,7 @@ func (w Writer) compile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	if err != nil {
 		return validate.PathedError(err, "expression")
@@ -355,12 +394,12 @@ func (w Writer) compileAnalyzed(
 	return nil
 }
 
-// rewrite compiles c, which a heal of a channel path rewrote in the transaction of w,
-// as a save does, stores it with the reads that the compile finds, and sends it as a
-// create. When the expression of c does not analyze, c keeps the reads that the heal
-// wrote, and only the cycle check runs. Any other failure refuses the heal with an
-// error that names no channel, since the subject of the request that heals may not see
-// the channels of c.
+// rewrite compiles c, which a heal of a channel path or EditText rewrote in the
+// transaction of w, as a save does, stores it with the reads that the compile finds,
+// and sends it as a create. When the expression of c does not analyze, c keeps its
+// reads, and only the cycle check runs. Any other failure refuses the write with an
+// error that names no channel, since the subject of the request may not see the
+// channels of c.
 func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().
@@ -375,6 +414,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
 	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
 	return nil
@@ -392,6 +432,7 @@ func (w Writer) recompile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
@@ -519,20 +560,22 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 }
 
 // newAnalyzer returns an analyzer that resolves every channel. When the writer has
-// allowed, the analyzer suggests only a channel that a subject with allowed sees.
+// allowed, the analyzer names only a channel that a subject with allowed sees, and
+// otherwise none that the expression does not.
 func (w Writer) newAnalyzer() *compiler.Analyzer {
 	symbols := resolver.New(w.channels, w.tx)
-	if w.allowed != nil {
-		symbols = suggesting{
-			SymbolResolver: symbols,
-			search: resolver.NewSubject(w.channels, w.tx, func(
-				context.Context,
-			) (func(resource.ID) bool, error) {
-				return w.allowed, nil
-			}),
-		}
+	if w.allowed == nil {
+		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
-	return w.svc.newAnalyzer(symbols)
+	symbols = suggesting{
+		SymbolResolver: symbols,
+		search: resolver.NewSubject(w.channels, w.tx, func(
+			context.Context,
+		) (func(resource.ID) bool, error) {
+			return w.allowed, nil
+		}),
+	}
+	return w.svc.newAnalyzer(w.tx, symbols, nil).WithAllowed(w.allowed)
 }
 
 // suggesting resolves as its SymbolResolver does and searches as search does, so a "did
@@ -590,6 +633,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.svc.moveStamps(w.tx, keys...)
 	for _, c := range deleted {
 		w.svc.announce(w.tx, w.channelWriter(), c, false)
 	}

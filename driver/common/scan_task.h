@@ -24,6 +24,7 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/loop/loop.h"
@@ -414,23 +415,26 @@ public:
             return;
         }
 
-        if (const auto err = this->start_signal_monitoring())
-            LOG(WARNING) << this->log_prefix
-                         << "failed to start signal monitoring: " << err;
+        {
+            // A scan can throw, and a signal thread left running ends the Driver on the
+            // next start or on destruction.
+            x::defer::defer stop_signals([this] { this->stop_signal_monitoring(); });
+            if (const auto err = this->start_signal_monitoring())
+                LOG(WARNING) << this->log_prefix
+                             << "failed to start signal monitoring: " << err;
 
-        this->set_running(true);
-        this->send_status(
-            this->take_cmd(this->start_cmd),
-            synnax::status::VARIANT_SUCCESS,
-            "Started scan task"
-        );
-        while (this->breaker.running()) {
-            const bool replaced = this->status_replaced.exchange(false);
-            this->report_scan(this->scan(), replaced);
-            this->timer.wait(this->breaker);
+            this->set_running(true);
+            this->send_status(
+                this->take_cmd(this->start_cmd),
+                synnax::status::VARIANT_SUCCESS,
+                "Started scan task"
+            );
+            while (this->breaker.running()) {
+                const bool replaced = this->status_replaced.exchange(false);
+                this->report_scan(this->scan(), replaced);
+                this->timer.wait(this->breaker);
+            }
         }
-
-        this->stop_signal_monitoring();
         this->set_running(false);
         if (const auto err = this->scanner->stop())
             this->send_status(

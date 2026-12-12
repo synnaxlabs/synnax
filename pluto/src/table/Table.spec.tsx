@@ -21,11 +21,26 @@ import { Errors } from "@/errors";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
+import { telem } from "@/telem/aether";
+import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
+
+const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
+
+// Serves each channel a value, so a value cell shows text. A cell with no text draws
+// nothing.
+class ValueFactory implements telem.Factory {
+  type = "remote";
+
+  create(spec: telem.Spec): telem.Telem | null {
+    if (spec.type !== STREAM_VALUE_TYPE) return null;
+    return telemTest.source<number>(1);
+  }
+}
 
 const SURFACE_WIDTH = 1000;
 const SURFACE_HEIGHT = 600;
@@ -109,7 +124,7 @@ describe("Table", () => {
       client,
       additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
       renderContext: recorder,
-      telemFactories: [],
+      telemFactories: [new ValueFactory()],
     });
     const project = await client.projects.create({ name: "center" });
     // A value cell, not a text cell: value is the variant that draws on the
@@ -211,11 +226,13 @@ describe("Table", () => {
 
     it("clamps to zero on an axis the table overflows", async () => {
       const { frame } = renderTable(true);
-      await resizeRow(SURFACE_HEIGHT * 2);
+      // The indicators push a row as tall as the surface past its bottom, and the cell
+      // centers its text, so the text stays in view.
+      await resizeRow(SURFACE_HEIGHT);
       await expectPlacement(
         frame,
-        { ...expectedOffset(COL_SIZE, SURFACE_HEIGHT * 2), y: 0 },
-        SURFACE_HEIGHT * 2,
+        { ...expectedOffset(COL_SIZE, SURFACE_HEIGHT), y: 0 },
+        SURFACE_HEIGHT,
       );
     });
 

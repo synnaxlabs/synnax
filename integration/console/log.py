@@ -176,7 +176,6 @@ class Log(ConsolePage):
         return self._hold_toggle().get_attribute("aria-pressed") == "true"
 
     def wait_until_scrolling_paused(self) -> bool:
-        """Wait until log scrolling is paused."""
         try:
             expect(self._hold_toggle()).to_have_attribute("aria-pressed", "true")
             return True

@@ -84,10 +84,15 @@ describe("canvasTest.record", () => {
       ]);
     });
 
-    it("measures each character 8 wide and all text 12 tall", () => {
+    it("measures each character 8 wide and text 12 tall", () => {
       const r = canvasTest.record();
       expect(r.lower2d.textDimensions("abcd")).toEqual({ width: 32, height: 12 });
       expect(r.text.width("abcd", "12px mono")).toEqual(32);
+    });
+
+    it("measures empty text as no ink, as a canvas does", () => {
+      const r = canvasTest.record();
+      expect(r.lower2d.textDimensions("")).toEqual({ width: 0, height: 0 });
     });
   });
 

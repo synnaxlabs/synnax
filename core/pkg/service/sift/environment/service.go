@@ -156,6 +156,9 @@ func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Environment]] 
 	return s.table.Observe()
 }
 
+// Idempotency returns the idempotency index of Sift environments.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query over the stored environments.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}

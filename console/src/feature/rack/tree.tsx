@@ -9,15 +9,7 @@
 
 import "@/feature/rack/tree.css";
 
-import {
-  arc,
-  device,
-  group,
-  rack,
-  type resource,
-  status,
-  task,
-} from "@synnaxlabs/client";
+import { arc, group, rack, type resource, status, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -126,7 +118,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const resourceIDs = ids.map((id) => rack.resourceID(Number(id.key)));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
-  const hasDeviceCreatePermission = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
+  const hasDeviceCreatePermission = Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
   const handleDelete = useDelete(props);
   const resources = Tree.useResources(state, ids);
   const first = resources[0];
@@ -195,7 +187,6 @@ export const GROUP_MEMBER: Group.Member = {
 
 const DROPPABLE_TYPES = new Set<resource.Type>([
   "group",
-  "device",
   "ni_chassis",
   "ni_device",
   "opcua_server",
@@ -217,11 +208,6 @@ const TreeItem = Tree.createItem({
   typeName: "Driver",
   children: ({ client, id }) => [
     Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
-    Tree.createSource(
-      client.devices,
-      { where: { rack: { eq: Number(id.key) }, grouped: false, nested: false } },
-      Tree.toResource("device"),
-    ),
     Tree.createSource(
       client.ni.chassis,
       { where: { rack: { eq: Number(id.key) }, grouped: false } },

@@ -35,7 +35,6 @@ const renderSelect = async (onConfigure: (key: string) => void) =>
   await renderWithDeviceForm(
     <>
       <Device.Select
-        make={Modbus.Server.NETWORK.make}
         icon={Modbus.Server.NETWORK.icon}
         onConfigure={onConfigure}
         source={Modbus.Server.TYPED_SOURCE}

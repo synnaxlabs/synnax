@@ -22,7 +22,6 @@ import {
 } from "@/sift/environment/actions.gen";
 import { type Environment, transportZ } from "@/sift/environment/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),

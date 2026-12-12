@@ -591,7 +591,6 @@ class Schematic(ConsolePage):
         control_authority: int | None = None,
         show_control_legend: bool | None = None,
     ) -> None:
-        """Set schematic properties."""
         click_past(self.page.get_by_text("Control", exact=True).first)
 
         if control_authority is not None:

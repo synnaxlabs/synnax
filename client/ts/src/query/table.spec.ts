@@ -2004,6 +2004,119 @@ describe("delete rollback", () => {
   });
 });
 
+describe("set rollback", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (name: string): Doc => ({ key: "k1", name });
+
+  const newTable = (fetch: (keys: string[]) => Promise<Doc[]>) =>
+    new query.Table<string, Doc>({ name: "documents", onError: noopError, fetch });
+
+  it("should keep a stream set that landed after the set", () => {
+    const table = newTable(async () => [doc("c")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
+  it("should keep a stream set that landed after a create", () => {
+    const table = newTable(async () => [doc("c")]);
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
+  it("should keep a fetched record and fetch its key again", async () => {
+    const table = newTable(async () => [doc("d")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.ingest(doc("c"));
+    rollback();
+    await expect.poll(() => table.get("k1")).toEqual(doc("d"));
+  });
+
+  it("should undo a set that a later local set replaced", async () => {
+    const fetch = vi.fn(async () => [doc("d")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.set("k1", doc("c"));
+    rollback();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
+  it("should not fetch a key that no later write replaced", async () => {
+    const fetch = vi.fn(async () => [doc("c")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    table.set("k1", doc("b"))();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
+  it("should keep a stream set equal to the set", async () => {
+    const fetch = vi.fn(async () => [doc("b")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("b"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("b"));
+    await expect.poll(() => fetch).toHaveBeenCalled();
+  });
+
+  it("should keep a stream set that a later local set replaced", () => {
+    const table = newTable(async () => [doc("d")]);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    table.set("k1", doc("d"));
+    rollback();
+    expect(table.get("k1")).toEqual(doc("d"));
+  });
+
+  it("should keep a stream set between two sets that roll back", () => {
+    const table = newTable(async () => [doc("c")]);
+    table.ingest(doc("a"));
+    const first = table.set("k1", doc("b"));
+    table.mirrorSet("k1", doc("c"));
+    const second = table.set("k1", doc("d"));
+    second();
+    first();
+    expect(table.get("k1")).toEqual(doc("c"));
+  });
+
+  it("should roll back a set after a delete on the key rolls back", () => {
+    const table = newTable(async () => [doc("a")]);
+    table.ingest(doc("a"));
+    const set = table.set("k1", doc("b"));
+    const del = table.delete("k1");
+    del();
+    set();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
+  it("should not fetch a key that the stream deleted", async () => {
+    const fetch = vi.fn(async () => [doc("c")]);
+    const table = newTable(fetch);
+    table.ingest(doc("a"));
+    const rollback = table.set("k1", doc("b"));
+    table.mirrorDelete(["k1"]);
+    rollback();
+    await sleep.sleep(TimeSpan.milliseconds(30));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(table.status("k1")).toBe("tombstoned");
+  });
+});
+
 describe("seqOf", () => {
   interface Doc extends record.Keyed<string> {
     key: string;
@@ -2564,6 +2677,38 @@ describe("a fetch against a write during it", () => {
       await expectSkipped(table, skipped, before);
     });
 
+    it.each([
+      {
+        kind: "refresh",
+        start: async (table: query.Table<string, Doc>) =>
+          await table.retrieve(["k1"], { refresh: true }),
+      },
+      {
+        kind: "refetch",
+        start: async (table: query.Table<string, Doc>) => table.refetch(["k1"]),
+      },
+    ])(
+      "should tell each holder of a key that a frame kept out of a fetch again after a $kind spanned it",
+      async ({ start }) => {
+        const { table, answers, skipped } = newHeld();
+        const started = start(table);
+        await expect.poll(() => answers.length).toBe(1);
+        const reconciled = table.reconcile();
+        await expect.poll(() => answers.length).toBe(2);
+        answers[1]({ records: [doc("a")], seq: 3 });
+        await reconciled;
+        answers[0]({ records: [doc("a")], seq: 3 });
+        await started;
+        await expect.poll(() => answers.length).toBe(3);
+        const before = await table.track(async (since) => await Promise.resolve(since));
+        table.mirrorSet("k1", doc("frame"), 5);
+        answers[2]({ records: [doc("read")], seq: 4 });
+        await expect.poll(() => skipped.mock.calls.length).toBe(1);
+        expect(table.get("k1")).toEqual(doc("frame"));
+        await expectSkipped(table, skipped, before);
+      },
+    );
+
     it("should not tell a holder of a key whose entry holds the read", async () => {
       const { table, answers, skipped } = newHeld();
       const reconciled = table.reconcile();
@@ -2646,6 +2791,50 @@ describe("refetch", () => {
         { key: "k1", name: "b" },
         { key: "k2", name: "b" },
       ]);
+  });
+
+  it("should count a record that only the fetch after a reconcile finds as a change", async () => {
+    const answers: Array<(docs: Doc[]) => void> = [];
+    const fetch = vi.fn(
+      async () => await new Promise<Doc[]>((resolve) => answers.push(resolve)),
+    );
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+    const listener = vi.fn();
+    table.subscribe(listener);
+    const retrieved = table.retrieve(["k1"]);
+    await expect.poll(() => answers.length).toBe(1);
+    await table.reconcile();
+    answers[0]([]);
+    await retrieved;
+    await expect.poll(() => answers.length).toBe(2);
+    answers[1]([doc("a")]);
+    await expect.poll(() => listener.mock.calls.length).toBe(1);
+    expect(listener).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: doc("a"),
+      origin: "fetch",
+      added: true,
+    });
+  });
+
+  it("should not tell a holder of a key that a frame during it kept out", async () => {
+    const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+    const table = new query.Table<string, Doc>({
+      ...TABLE_PARAMS,
+      fetch: async () =>
+        await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+    });
+    const skipped = vi.fn();
+    table.hold({ held: () => [], skipped });
+    table.ingest([doc("a")], { seq: 3 });
+    table.refetch(["k1", "k2"]);
+    await expect.poll(() => answers.length).toBe(1);
+    table.mirrorSet("k1", doc("frame"), 5);
+    answers[0]({ records: [doc("read"), { key: "k2", name: "b" }], seq: 4 });
+    await expect.poll(() => table.get("k2")).toEqual({ key: "k2", name: "b" });
+    expect(table.get("k1")).toEqual(doc("frame"));
+    expect(skipped).not.toHaveBeenCalled();
   });
 });
 

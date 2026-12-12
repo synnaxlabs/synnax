@@ -177,7 +177,8 @@ export class Coordinates {
 
   /**
    * @returns the gap whose mark is within tolerance of a decimal position across the
-   * viewport, or null. A closed gap marks its seam, and an open one its middle.
+   * viewport, or null. A closed gap marks its seam, and an open one its middle. A mark
+   * at or past an edge of the viewport does not show, so its gap is never found.
    * @param closedOnly - set to find only the gaps that collapse into breaks.
    */
   gapAt(position: number, tolerance: number, closedOnly = false): Gap | null {
@@ -185,7 +186,9 @@ export class Coordinates {
     let distance = tolerance;
     this.gaps.forEach((g) => {
       if (closedOnly && g.open) return;
-      const d = Math.abs(this.mark(g) - position);
+      const mark = this.mark(g);
+      if (mark <= 0 || mark >= 1) return;
+      const d = Math.abs(mark - position);
       if (d > distance) return;
       found = g;
       distance = d;

@@ -28,7 +28,6 @@ import {
 import { rack } from "@/rack";
 import { tls } from "@/tls";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),

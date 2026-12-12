@@ -1846,8 +1846,8 @@ var _ = Describe("Graph", func() {
 					Expression: "return rt_hold_dep + 1",
 				}))
 				// The graph can write the status once per batch, and each write can
-				// carry a different "did you mean" note. Waiting for the last batch
-				// leaves no write to race the clear.
+				// carry a different note. Waiting for the last batch leaves no write to
+				// race the clear.
 				var (
 					depDeleted = make(chan struct{})
 					once       sync.Once

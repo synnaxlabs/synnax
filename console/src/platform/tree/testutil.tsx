@@ -7,14 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  device,
-  group,
-  rack,
-  resource,
-  type Synnax,
-} from "@synnaxlabs/client";
+import { channel, group, rack, resource, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -38,6 +31,7 @@ import {
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
 import { Modals } from "@/platform/modals";
@@ -797,7 +791,7 @@ export const describeResourceItem = <R extends { key: string; name: string }>(
       await renderTreeContextMenu(ItemMenu, {
         client,
         resources: [createResource(id, created.name)],
-        rootID: device.TYPE_RESOURCE_ID,
+        rootID: Device.SCOPE_RESOURCE_ID,
         parentID: rack.resourceID(rackKey),
         items: cfg.items,
       });

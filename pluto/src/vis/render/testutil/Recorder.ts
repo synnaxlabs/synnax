@@ -105,11 +105,14 @@ const recordContext = (width = 800, height = 600): RecordedContext => {
 
 /** Width of each character the recorder measures, in pixels. */
 export const GLYPH_WIDTH = 8;
-/** Height of all text the recorder measures, in pixels. */
+/** Height of the text that the recorder measures, in pixels. Empty text has none. */
 export const TEXT_HEIGHT = 12;
 const ASCENT = 9;
 
-/** @returns a measure context that gives each character {@link GLYPH_WIDTH}. */
+/**
+ * @returns a measure context that gives each character {@link GLYPH_WIDTH}. Like a
+ * canvas, it gives empty text no ink box.
+ */
 const createMeasureContext = (): text.MeasureContext => ({
   font: "",
   textBaseline: "alphabetic",
@@ -118,8 +121,8 @@ const createMeasureContext = (): text.MeasureContext => ({
       width: value.length * GLYPH_WIDTH,
       actualBoundingBoxLeft: 0,
       actualBoundingBoxRight: value.length * GLYPH_WIDTH,
-      actualBoundingBoxAscent: ASCENT,
-      actualBoundingBoxDescent: TEXT_HEIGHT - ASCENT,
+      actualBoundingBoxAscent: value.length > 0 ? ASCENT : 0,
+      actualBoundingBoxDescent: value.length > 0 ? TEXT_HEIGHT - ASCENT : 0,
     }) as TextMetrics,
 });
 
@@ -155,6 +158,11 @@ export class RecordingCanvas extends draw2d.Canvas {
     this.calls.push({ op: "scissor", args: [region, overScan, radius] });
     return () => {};
   }
+
+  override clip(boxes: readonly box.Box[]): destructor.Destructor {
+    this.calls.push({ op: "clip", args: [boxes] });
+    return () => {};
+  }
 }
 
 /** A single `scissor()` call recorded on the recorder. */
@@ -176,7 +184,7 @@ export interface LoopCall {
  * recording drawing surfaces, so components that draw work unchanged;
  * recorded data is available on the recorder for assertion afterward. */
 export class Recorder {
-  /** Measures each character as {@link GLYPH_WIDTH} wide, and all text as
+  /** Measures each character as {@link GLYPH_WIDTH} wide, and text as
    * {@link TEXT_HEIGHT} tall. */
   readonly text = new text.Service(createMeasureContext);
   readonly upper2d: RecordingCanvas;
@@ -209,14 +217,23 @@ export class Recorder {
   };
 
   /**
-   * Runs the render of the last loop request whose key starts with prefix.
+   * Runs the render of the last loop request whose key starts with prefix, as the loop
+   * does: inside the damage of the request in its region, or in its whole region when
+   * it has no damage. A request whose damage misses its region does not draw.
    * @throws if no request has such a key.
    */
   renderLast(prefix: string): void {
     const req = this.loopCalls.findLast(({ args: [r] }) => r.key.startsWith(prefix));
     if (req == null)
       throw new Error(`no render request with a key that starts with ${prefix}`);
-    req.args[0].render();
+    const { region, damage } = req.args[0];
+    const inside =
+      damage == null
+        ? [region]
+        : damage()
+            .map((b) => box.intersection(b, region))
+            .filter((b) => !box.areaIsZero(b));
+    if (inside.length > 0) req.args[0].render(inside);
   }
 
   /**

@@ -87,7 +87,6 @@ func (m *Multi[S, K, V]) setCommitted(key K, values []V) {
 	m.put(key, values)
 }
 
-// deleteCommitted removes key from committed state.
 func (m *Multi[S, K, V]) deleteCommitted(key K) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

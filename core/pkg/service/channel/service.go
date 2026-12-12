@@ -153,7 +153,6 @@ type Service struct {
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
 	indexes      indexes
-	names        *gorp.UniqueIndex[Key, Channel, string]
 	index        *gorp.KeyReference[Key, Channel, Key]
 	state        *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
@@ -194,7 +193,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
-		names:   newNameIndex(),
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
@@ -214,7 +212,22 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); !ok(err, s.pendingDrops) {
 		return nil, err
 	}
-	if err = s.checkStorage(ctx); !ok(err, nil) {
+	// The channel limit counts each non-virtual channel, and checkStorage raises the
+	// key counters above each key. Declare takes the built-ins out after the scan. This
+	// is the only walk of the table: no index holds Virtual.
+	var channels []Channel
+	if err = s.table.NewRetrieve().Entries(&channels).Exec(ctx, cfg.DB); !ok(err, nil) {
+		return nil, err
+	}
+	keys := KeysFromChannels(channels)
+	nonVirtual := make(Keys, 0, len(keys))
+	for i, c := range channels {
+		if !c.Virtual {
+			nonVirtual = append(nonVirtual, keys[i])
+		}
+	}
+	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
 	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
@@ -226,18 +239,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); err != nil || !ok(nil, s.tombstones.table) {
 		return nil, err
 	}
-	// The channel limit counts each non-virtual channel. Declare takes the built-ins
-	// out after the scan. This is the only walk of the table: no index holds Virtual.
-	var externalNonVirtualChannels []Channel
-	if err = s.table.NewRetrieve().
-		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
-			return !c.Virtual, nil
-		})).
-		Entries(&externalNonVirtualChannels).
-		Exec(ctx, cfg.DB); !ok(err, nil) {
-		return nil, err
-	}
-	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
 }
@@ -254,17 +255,15 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], err
 			),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		// The name index runs first, so a clash of two channels names the rule that
-		// holds across the Core.
-		Indexes: append(
-			[]gorp.Index[Key, Channel]{s.names},
-			s.indexes.all()...,
-		),
+		Indexes:         s.indexes.all(),
 		References:      append(s.indexes.references(), s.index),
 		Issued:          s.cfg.Channel.Issued,
 		Instrumentation: s.cfg.Instrumentation,
 	})
 }
+
+// Idempotency returns the idempotency index of channels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a retrieve query for channels.
 func (s *Service) NewRetrieve() Retrieve {
