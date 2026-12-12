@@ -16,7 +16,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -111,10 +110,10 @@ var (
 )
 
 func tryParseToken(params freighter.Params) (string, error) {
-	tkParam, ok := params.Get(fiber.HeaderAuthorization)
+	tkParam, ok := params.Get("Authorization")
 	if !ok {
 		// gRPC sends a lowercase header
-		tkParam, ok = params.Get(strings.ToLower(fiber.HeaderAuthorization))
+		tkParam, ok = params.Get("authorization")
 		if !ok {
 			return "", errNoAuthenticationParam
 		}

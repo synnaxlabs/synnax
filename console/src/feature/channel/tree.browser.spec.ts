@@ -49,7 +49,7 @@ import {
   waitForDelete,
 } from "@/feature/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
-import { findLastButton, findSurface } from "@/platform/modals/testutil";
+import { findLastButton, findSurface, isModalDrawn } from "@/platform/modals/testutil";
 import {
   createResource,
   findTreeRow,
@@ -309,8 +309,7 @@ describe("channel/tree", () => {
       await renderChannelTree(hostChannels(ch));
       await openTreeRowContextMenu(ch.name);
       fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText(`Delete channel ${ch.name}`);
-      screen.getByRole("dialog", { name: `Delete channel ${ch.name}` });
+      await screen.findByRole("dialog", { name: `Delete channel ${ch.name}` });
       await screen.findByText(
         "Deletes the channel and its data. Nothing else uses it. " +
           "This action cannot be undone.",
@@ -376,13 +375,10 @@ describe("channel/tree", () => {
       await renderChannelTree(hostChannels(ch));
       await openTreeRowContextMenu(ch.name);
       fireEvent.click(await screen.findByText("Delete"));
-      // The opacity reads the reveal: vitest's toBeVisible counts an opacity of 0 as
-      // visible, as Playwright does.
-      const surface = findSurface();
-      expect(getComputedStyle(surface).opacity).toBe("0");
+      expect(isModalDrawn()).toBe(false);
       await screen.findByRole("region", { name: "Blocks the delete" });
-      await waitFor(() => expect(getComputedStyle(surface).opacity).toBe("1"));
-      expect(screen.getByRole("dialog")).toHaveFocus();
+      expect(isModalDrawn()).toBe(true);
+      expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
     });
 
     it("shows the spinner when the plan is slow, then the records", async () => {
@@ -394,11 +390,9 @@ describe("channel/tree", () => {
       // Everything under fake timers runs at once, so the plan is still in flight when
       // the spinner delay ends.
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      let surface: HTMLElement;
       try {
         fireEvent.click(item);
-        surface = findSurface();
-        expect(getComputedStyle(surface).opacity).toBe("0");
+        expect(isModalDrawn()).toBe(false);
         act(() => {
           vi.advanceTimersByTime(1000);
         });
@@ -406,7 +400,7 @@ describe("channel/tree", () => {
         vi.useRealTimers();
       }
       screen.getByText("Listing the records that this delete touches");
-      await waitFor(() => expect(getComputedStyle(surface).opacity).toBe("1"));
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
       await screen.findByRole("region", { name: "Blocks the delete" });
       expect(
         screen.queryByText("Listing the records that this delete touches"),
@@ -549,6 +543,8 @@ describe("channel/tree", () => {
       fireEvent.click(item);
       const failed = "Failed to list the records that this delete touches";
       await screen.findByText(failed);
+      // The user can press Try again only once the dialog draws.
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
       expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
       await grantRetrieve();
       const retry = findLastButton("Try again");

@@ -691,7 +691,7 @@ var _ = Describe("Delete", func() {
 							Expect(
 								db.DeleteTimeRange(
 									ctx,
-									[]cesium.ChannelKey{9999},
+									[]cesium.ChannelKey{GenerateChannelKey()},
 									telem.TimeRangeMax,
 								),
 							).To(MatchError(channel.ErrNotFound))

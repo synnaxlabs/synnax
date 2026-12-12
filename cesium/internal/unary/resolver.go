@@ -241,6 +241,9 @@ type offsetResolver struct {
 	// to finish and share its result rather than each opening their own reader
 	// and walking the same length prefixes. Unused for fixed-density channels.
 	rebuilds singleflight.Group
+	// cuts counts the deletes and truncations of the channel, after which the time
+	// range of a domain can hold other samples.
+	cuts atomic.Uint64
 }
 
 func newOffsetResolver(
@@ -305,6 +308,7 @@ func (r *offsetResolver) domainSampleCount(
 }
 
 func (r *offsetResolver) invalidate() {
+	r.cuts.Add(1)
 	if r.cache != nil {
 		r.cache.invalidateAll()
 	}
