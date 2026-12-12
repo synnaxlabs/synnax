@@ -838,12 +838,12 @@ TEST(Receiver, SendsStartRequestsInTaskOrderBeforeFirstQuery) {
 TEST(Receiver, SendsStartRequestWholeOnDatagram) {
     const auto cfg = pairs(std::nullopt);
     auto r = ASSERT_NIL_P(
-        receiver({starting(cfg, "{\"op\":\"sub\"}")}, {cfg.ic}, cfg.channels, true)
+        receiver({starting(cfg, R"({"op":"sub"})")}, {cfg.ic}, cfg.channels, true)
     );
     Memory t;
     x::telem::Frame fr;
     ASSERT_NIL(r.read(t, fr).error);
-    const std::string want = "{\"op\":\"sub\"}";
+    const std::string want = R"({"op":"sub"})";
     ASSERT_EQ(t.writes, (Writes{{want.begin(), want.end()}}));
 }
 
