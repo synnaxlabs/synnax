@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { record } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -126,8 +127,17 @@ const around = (a: number, x: number): Extent => ({
 /** body draws a closed body, such as a filter's, that hides the pipe inside it. */
 const body = (d: string, inner: string): string => fill(d) + fill(inner, true);
 
+interface ArrestorOptions {
+  /** elements is the count of flame elements: two for a detonation arrestor. */
+  elements?: number;
+  /** heavy doubles the walls, so the body withstands an explosion inside it. */
+  heavy?: boolean;
+  /** hood domes the outlet, for an element rated to hold a flame that burns on it. */
+  hood?: boolean;
+}
+
 const arrestor =
-  ({ n: elements = 1, heavy = false, hood = false }) =>
+  ({ elements = 1, heavy = false, hood = false }: ArrestorOptions) =>
   (a: number): Drawn => {
     const wall = heavy ? 2 * WALL : WALL;
     const [L, T, bore] = [4 * a + 5 * (elements - 1), 6, a - WALL];
@@ -153,8 +163,8 @@ const arrestor =
       (_, k) => -r + ((k + 1) * 2 * r) / steps,
     );
     const element = (x: number): string => {
-      const steps = rungs.map((y) => `M${n(x - 2.5)} ${n(y)}H${n(x + 2.5)}`).join("");
-      return `M${n(x - 2.5)} ${n(-r)}V${n(r)}M${n(x + 2.5)} ${n(-r)}V${n(r)}${steps}`;
+      const bars = rungs.map((y) => `M${n(x - 2.5)} ${n(y)}H${n(x + 2.5)}`).join("");
+      return `M${n(x - 2.5)} ${n(-r)}V${n(r)}M${n(x + 2.5)} ${n(-r)}V${n(r)}${bars}`;
     };
     const xs = Array.from({ length: elements }, (_, k) => -5 * (elements - 1) + 10 * k);
     return {
@@ -428,10 +438,10 @@ const PARTS = {
     };
   },
   flameArrestor: arrestor({}),
-  detonationArrestor: arrestor({ n: 2 }),
+  detonationArrestor: arrestor({ elements: 2 }),
   explosionArrestor: arrestor({ heavy: true }),
   fireArrestor: arrestor({ hood: true }),
-  fireDetonationArrestor: arrestor({ n: 2, hood: true }),
+  fireDetonationArrestor: arrestor({ elements: 2, hood: true }),
 } as const satisfies Record<string, Part>;
 
 function spectacle(a: number, closed: boolean): Drawn {
@@ -511,18 +521,16 @@ export type Line = Record<string, readonly [Kind, readonly Port[]]>;
 export const specs = <L extends Line>(
   line: L,
 ): Record<keyof L, schematic.symbol.Spec> =>
-  Object.fromEntries(
-    Object.entries(line).map(([name, [kind, ports]]) => [name, draw(kind, ports)]),
-  ) as Record<keyof L, schematic.symbol.Spec>;
+  record.map(line, ([kind, ports]) => draw(kind, ports));
 
 /** sized returns, for each part of line, the function that draws it for a pipe of a
  * given outer width. */
 export const sized = <L extends Line>(
   line: L,
 ): Record<keyof L, (tube: number) => schematic.symbol.Spec> =>
-  Object.fromEntries(
-    Object.entries(line).map(([name, [kind, ports]]) => [
-      name,
-      (tube: number) => draw(kind, ports, tube),
-    ]),
-  ) as Record<keyof L, (tube: number) => schematic.symbol.Spec>;
+  record.map(
+    line,
+    ([kind, ports]) =>
+      (tube: number) =>
+        draw(kind, ports, tube),
+  );

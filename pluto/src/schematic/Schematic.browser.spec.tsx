@@ -16,7 +16,7 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import {
   afterAll,
   beforeAll,
@@ -1008,6 +1008,59 @@ describe("Schematic", () => {
       expect(port("b", "1")?.classList.contains("pluto-handle--occupied")).toBe(true);
       expect(port("a", "2")?.classList.contains("pluto-handle--occupied")).toBe(false);
     });
+  });
+
+  // Every symbol reads what its ports hold, so a change in bends alone, as on each
+  // frame of a drag, must not render the symbols again.
+  it("should keep what the ports hold while a pipe's bends change", async () => {
+    const held: ReadonlyMap<string, Schematic.Node.Handle.Held>[] = [];
+    const Probe = (): null => {
+      const h = Schematic.Node.Handle.useHeld("a");
+      useEffect(() => {
+        held.push(h);
+      });
+      return null;
+    };
+    const { key, utils } = await renderSchematic(
+      [
+        { key: "a", position: { x: 0, y: 0 }, config: { variant: "tank" } },
+        { key: "b", position: { x: 300, y: 0 }, config: { variant: "tank" } },
+      ],
+      {
+        edges: [
+          {
+            key: "e",
+            source: { node: "a", param: "1" },
+            target: { node: "b", param: "1" },
+            config: { variant: "pipe" },
+          },
+        ],
+        children: <Probe />,
+      },
+    );
+    await waitFor(() => expect(held.at(-1)?.get("1")?.tube?.width).toBe(10));
+    const before = held.at(-1);
+    const remote = createTestClient();
+    await remote.schematics.retrieve({ key });
+    await act(async () => {
+      await remote.schematics.dispatch(key, [
+        schematic.set({ path: ["edges", "e", "config", "bends"], value: [xy.ZERO] }),
+        schematic.set({ path: ["nodes", "b", "zIndex"], value: 5 }),
+      ]);
+    });
+    await waitFor(() => {
+      const b = utils.container.querySelector<HTMLElement>(
+        ".react-flow__node[data-id='b']",
+      );
+      expect(b?.style.zIndex).toBe("5");
+    });
+    expect(held.at(-1)).toBe(before);
+    await act(async () => {
+      await remote.schematics.dispatch(key, [
+        schematic.set({ path: ["edges", "e", "config", "strokeWidth"], value: 4 }),
+      ]);
+    });
+    await waitFor(() => expect(held.at(-1)?.get("1")?.tube?.width).toBe(20));
   });
 
   it("should open a tank wall where a pipe holds a port, but not where a wire does", async () => {

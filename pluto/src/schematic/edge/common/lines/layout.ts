@@ -185,6 +185,18 @@ const endOf = (end: End, body: Body): xy.XY =>
   body.routing === "center" ? box.center(body.box) : end.handle.position;
 
 /**
+ * under runs the end of a line at a body that routes "under" on to the body's center,
+ * along the run out of its handle. Every other end stays.
+ */
+const under = (at: xy.XY, end: End, body: Body): xy.XY => {
+  if (body.routing !== "under") return at;
+  const center = box.center(body.box);
+  return Route.OUTWARD[end.handle.orientation].x !== 0
+    ? { x: center.x, y: at.y }
+    : { x: at.x, y: center.y };
+};
+
+/**
  * settle slides the end corners of a drawn pipe onto the lines out of its handles, so a
  * symbol or tee that moves alone drags the parts beside it at their angles. A pipe
  * leaves a tee from its center, out of the port it joins. A handle that moves past a
@@ -406,7 +418,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   const obstacles: Route.Obstacle[] = [];
   for (const b of bodies.values()) {
     if (b.routing === "through") continue;
-    if (b.routing === "around" && box.area(b.box) > 0)
+    if ((b.routing === "around" || b.routing === "under") && box.area(b.box) > 0)
       obstacles.push({ key: b.key, box: b.box });
     b.keepouts.forEach((k, i) => obstacles.push({ key: `${b.key}:${i}`, box: k }));
   }
@@ -521,9 +533,13 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   }
   const joined = Route.join(square, tees);
   const lines: Line[] = [];
-  for (const { pipe } of resolved) {
-    const points = joined.get(pipe.key);
-    if (points == null) continue;
+  for (const { pipe, source, target } of resolved) {
+    const routed = joined.get(pipe.key);
+    if (routed == null) continue;
+    const points = [...routed];
+    const last = points.length - 1;
+    points[0] = under(points[0], pipe.source, source);
+    points[last] = under(points[last], pipe.target, target);
     lines.push({
       key: pipe.key,
       points,

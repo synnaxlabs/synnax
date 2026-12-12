@@ -279,7 +279,8 @@ const isPart = (config: Config): boolean =>
   PARTS.has(config.spec.name);
 
 /** @returns how lines treat the symbol that the config draws. */
-export const routingOf = (config: Config): Routing =>
-  isJunction(config) || isPart(config)
-    ? "center"
-    : (resolveSpec(config.variant).routing ?? "around");
+export const routingOf = (config: Config): Routing => {
+  if (isJunction(config)) return "center";
+  if (isPart(config)) return "under";
+  return resolveSpec(config.variant).routing ?? "around";
+};

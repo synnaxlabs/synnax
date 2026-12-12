@@ -517,7 +517,9 @@ export const heal = (
     const pipes = held(key);
     pipes.forEach(drop);
     const node = nodes.get(key);
-    if (node == null || Node.routingOf(node.config) !== "around") continue;
+    if (node == null) continue;
+    const routing = Node.routingOf(node.config);
+    if (routing !== "around" && routing !== "under") continue;
     if (pipes.length !== 2 || !joinable(key, pipes)) continue;
     const pipe = join(key, [pipes[0], pipes[1]], null, estimate(nodes));
     edges.set(pipe.key, pipe);

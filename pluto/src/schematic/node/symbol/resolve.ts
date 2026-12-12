@@ -8,14 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import type { dimensions } from "@synnaxlabs/x";
 
 import { BUILTINS, PARTS } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
+import { Region } from "@/schematic/node/common/region";
 import { Symbol } from "@/schematic/symbol";
 
 /** The symbol that a node draws, before the node's bindings apply. */
 export interface Resolved {
   spec?: schematic.symbol.Spec;
+  /** frame is the size of the drawing the symbol keeps its box at, when the spec drew
+   * for its pipe at another size. */
+  frame?: dimensions.Dimensions;
   builtin: boolean;
   missing: boolean;
   failed: boolean;
@@ -30,10 +35,14 @@ export const useResolved = (ref: schematic.symbol.Ref, tube?: number): Resolved 
   const custom = Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   switch (ref.type) {
     case "builtin": {
+      const base = BUILTINS.get(ref.name);
       const sized = tube == null ? undefined : PARTS.get(ref.name);
-      const spec = sized == null || tube == null ? BUILTINS.get(ref.name) : sized(tube);
+      const spec = sized == null || tube == null ? base : sized(tube);
+      const frame =
+        spec === base || base == null ? undefined : Region.measure(base.drawing.markup);
       return {
         spec,
+        ...(frame == null ? {} : { frame }),
         builtin: true,
         missing: spec == null,
         failed: false,
