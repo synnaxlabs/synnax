@@ -242,6 +242,15 @@ inline ir::Transition done_transition(const std::string &node_key, ir::Target ta
     return t;
 }
 
+/// @brief builds a transition to target on the output of node_key.
+inline ir::Transition
+output_transition(const std::string &node_key, ir::Target target) {
+    ir::Transition t;
+    t.on = ir::Handle{node_key, "output"};
+    t.target = std::move(target);
+    return t;
+}
+
 /// @brief builds an IR program from the given nodes, edges, and root
 /// scope. Output names are declared per node via ir_node — the
 /// scheduler reads them exclusively from ir::Node::outputs.
