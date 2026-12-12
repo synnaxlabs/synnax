@@ -224,11 +224,12 @@ holder, and blinks when taken from you until a click acknowledges it. That click
 acknowledges: it never takes control back, so another operator keeps a valve they took
 in the middle of a sequence. The stored flags keep their jobs: `hidden` hides the
 square, `orientation` places it, `chip_hidden` turns off the click, `indicator_hidden`
-turns off the holder color, and with both of those set no square draws. The value
-element of RFC 0130 phase 12 (`pluto/src/vis/value`) draws the state word. A
-controller's readout adds a setpoint cell and a mode cell behind 1 px dividers (guide
-chapter 05). They read their own channels, so phase 30 stores more bindings on `value`;
-§9 holds the shape.
+turns off the holder color, and with both of those set no square draws. A square with no
+click never blinks, since nothing could stop it; its holder color still fades to the new
+holder. The value element of RFC 0130 phase 12 (`pluto/src/vis/value`) draws the state
+word. A controller's readout adds a setpoint cell and a mode cell behind 1 px dividers
+(guide chapter 05). They read their own channels, so phase 30 stores more bindings on
+`value`; §9 holds the shape.
 
 ### 4.8 Live lines
 
