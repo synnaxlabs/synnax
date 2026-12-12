@@ -5033,8 +5033,8 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						// Only the old layout holds a commit whose samples the clock
-						// does not stamp yet.
+						// Until SY-7605, only the old layout holds a commit whose
+						// samples the clock does not stamp yet.
 						if pointerLog {
 							discontinuous := SatisfyAll(
 								MatchError(index.ErrDiscontinuous),
@@ -5069,6 +5069,7 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
+						// Until SY-7605, only the old layout holds this commit.
 						if pointerLog {
 							discontinuous := SatisfyAll(
 								MatchError(index.ErrDiscontinuous),
