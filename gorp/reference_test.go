@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -770,6 +771,100 @@ var _ = Describe("Reference", func() {
 					To(ConsistOf("a"))
 				return nil
 			})).To(Succeed())
+		})
+	})
+
+	Describe("FilterFunc", func() {
+		keysAt := func(ctx SpecContext, snap gorp.Snapshot, f gorp.Filter[string, refDevice]) []string {
+			GinkgoHelper()
+			var res []refDevice
+			Expect(devices.NewRetrieve().Where(f).Entries(&res).Exec(ctx, snap)).
+				To(Succeed())
+			return lo.Map(res, func(d refDevice, _ int) string { return d.Key })
+		}
+		holdingFunc := func(labels ...string) gorp.Filter[string, refDevice] {
+			return deviceRef.labels.FilterFunc(func(gorp.Context) ([]string, error) {
+				return labels, nil
+			})
+		}
+		BeforeEach(func(ctx SpecContext) {
+			open(ctx)
+			createRack(ctx, 1)
+			createLabels(ctx, "l1", "l2", "l3")
+			Expect(
+				createDevice(ctx, refDevice{Key: "a", Rack: 1, Labels: []string{"l1"}}),
+			).To(Succeed())
+			Expect(createDevice(ctx, refDevice{
+				Key:    "b",
+				Rack:   1,
+				Labels: []string{"l1", "l2"},
+			})).To(Succeed())
+		})
+
+		It("Should find the entries holding a target", func(ctx SpecContext) {
+			Expect(keysAt(ctx, db, holdingFunc("l2"))).To(ConsistOf("b"))
+			Expect(keysAt(ctx, db, holdingFunc("l1", "l2"))).To(ConsistOf("a", "b"))
+		})
+
+		It("Should match nothing when no entry holds a target", func(ctx SpecContext) {
+			Expect(keysAt(ctx, db, holdingFunc("l3"))).To(BeEmpty())
+			Expect(keysAt(ctx, db, holdingFunc())).To(BeEmpty())
+		})
+
+		It("Should read the targets when the query runs", func(ctx SpecContext) {
+			var labels []string
+			f := deviceRef.labels.FilterFunc(func(gorp.Context) ([]string, error) {
+				return labels, nil
+			})
+			labels = []string{"l2"}
+			Expect(keysAt(ctx, db, f)).To(ConsistOf("b"))
+		})
+
+		It("Should pass the snapshot of the query to the function", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			var seen gorp.Snapshot
+			f := deviceRef.labels.FilterFunc(func(c gorp.Context) ([]string, error) {
+				seen = c.Snapshot
+				return []string{"l2"}, nil
+			})
+			Expect(keysAt(ctx, tx, f)).To(ConsistOf("b"))
+			Expect(seen).To(BeIdenticalTo(tx))
+		})
+
+		It(
+			"Should see a holder staged in the transaction, and only there",
+			func(ctx SpecContext) {
+				tx := DeferClose(db.OpenTx())
+				Expect(devices.NewCreate().
+					Entry(&refDevice{Key: "c", Rack: 1, Labels: []string{"l3"}}).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(devices.NewCreate().
+					Entry(&refDevice{Key: "b", Rack: 1, Labels: []string{"l1"}}).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(keysAt(ctx, tx, holdingFunc("l2", "l3"))).To(ConsistOf("c"))
+				Expect(keysAt(ctx, db, holdingFunc("l2", "l3"))).To(ConsistOf("b"))
+			},
+		)
+
+		It("Should return the error of the function", func(ctx SpecContext) {
+			errTargets := errors.New("targets")
+			f := deviceRef.labels.FilterFunc(func(gorp.Context) ([]string, error) {
+				return nil, errTargets
+			})
+			var res []refDevice
+			Expect(devices.NewRetrieve().Where(f).Entries(&res).Exec(ctx, db)).
+				To(MatchError(errTargets))
+		})
+
+		It("Should allocate at most once to build the filter", func(ctx SpecContext) {
+			targets := func(gorp.Context) ([]string, error) { return []string{"l2"}, nil }
+			var f gorp.Filter[string, refDevice]
+			Expect(testing.AllocsPerRun(100, func() {
+				f = deviceRef.labels.FilterFunc(targets)
+			})).To(BeNumerically("<=", 1))
+			Expect(keysAt(ctx, db, f)).To(ConsistOf("b"))
 		})
 	})
 

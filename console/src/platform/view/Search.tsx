@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { plural } from "pluralize";
@@ -18,11 +19,13 @@ import { useContext, useSearchContext } from "@/platform/view/context";
 
 /**
  * The search field of a frame, which holds the term. It saves nothing, so every reader
- * gets it. Esc or the clear button ends the search.
+ * gets it. Esc or the clear button ends the search. A spinner takes the place of its
+ * icon while the open view reads slowly.
  */
 export const Search = (): ReactElement => {
   const { resourceType } = useContext("View.Search");
-  const { term, setTerm } = useSearchContext("View.Search");
+  const { term, setTerm, loading } = useSearchContext("View.Search");
+  const spinning = useSpinner(loading);
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <div
@@ -35,7 +38,7 @@ export const Search = (): ReactElement => {
         size="small"
         level="h5"
         color={9}
-        startContent={startContent}
+        startContent={spinning ? loadingIcon : searchIcon}
         endContent={
           term === "" ? undefined : (
             <Button.Button
@@ -68,4 +71,5 @@ export const Search = (): ReactElement => {
   );
 };
 
-const startContent = <Icon.Search color={9} />;
+const searchIcon = <Icon.Search color={9} />;
+const loadingIcon = <Icon.Loading color={9} aria-label="Loading" />;

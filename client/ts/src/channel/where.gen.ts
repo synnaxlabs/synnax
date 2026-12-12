@@ -28,7 +28,7 @@ import { node } from "@/node";
 export type Lines = filter.Lines<
   Payload,
   Where,
-  "builtin" | "virtual" | "path" | "groups" | "grouped"
+  "builtin" | "virtual" | "path" | "groups" | "within" | "grouped"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -67,7 +67,7 @@ const inputs = {
   leaseholder: filter.setInputZ(node.keyZ).exactOptional(),
   /** dataType selects by data_type. */
   dataType: filter.setInputZ(telem.dataTypeZ).exactOptional(),
-  /** isIndex selects by is_index. */
+  /** isIndex matches the index channels, or every other channel when false. */
   isIndex: filter.boolInputZ.exactOptional(),
   /** builtin matches the built-in channels, or every other channel when false. */
   builtin: filter.boolInputZ.exactOptional(),
@@ -83,6 +83,10 @@ const inputs = {
   path: filter.setInputZ(z.string()).exactOptional(),
   /** groups matches the channels in any of the given groups. */
   groups: filter.listInputZ(group.keyZ).exactOptional(),
+  /**
+   * within matches the channels in any of the given groups or in any group under them.
+   */
+  within: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the channels in a group, or in no group when false. */
   grouped: z.boolean().exactOptional(),
 };
@@ -121,6 +125,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "virtual",
         "path",
         "groups",
+        "within",
         "grouped",
       ]),
     );

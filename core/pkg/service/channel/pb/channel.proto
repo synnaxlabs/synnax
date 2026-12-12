@@ -152,7 +152,7 @@ message Where {
   optional NodeKeySet leaseholder = 6;
   // data_type selects by data_type.
   optional TelemDataTypeSet data_type = 7;
-  // is_index selects by is_index.
+  // is_index matches the index channels, or every other channel when false.
   optional .x.filter.pb.Bool is_index = 8;
   // builtin matches the built-in channels, or every other channel when false.
   optional .x.filter.pb.Bool builtin = 9;
@@ -164,6 +164,8 @@ message Where {
   optional StringSet path = 11;
   // groups matches the channels in any of the given groups.
   GroupKeyList groups = 12;
+  // within matches the channels in any of the given groups or in any group under them.
+  GroupKeyList within = 13;
   // grouped matches the channels in a group, or in no group when false.
-  optional bool grouped = 13;
+  optional bool grouped = 14;
 }

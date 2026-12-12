@@ -928,8 +928,9 @@ to every lookup.
 - **Phase 22: Uses.** The inspector builds on the shared used-by list
   (`console/src/platform/settings/UsedBy.tsx`), which learns to group uses by direction,
   with no copy.
-- **Phase 21: A view version.** The `channel` view type mints view v4 from v3, which
-  `core/v0.62.0` shipped.
+- **Phase 21: A view variant.** The `channel` view type adds a variant to view v3 in
+  place, with no new version and no migration, because no stored view changes its bytes.
+  The shipped check lets a union gain members.
 - **Phase 27: Used by nothing.** The explorer's "used by nothing" filter reads Phase
   20's Core filter. It lands with the explorer, after Phase 26 fills the Arc's lists,
   since before that a channel that only an Arc reads looks unused.

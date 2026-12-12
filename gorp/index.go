@@ -168,6 +168,44 @@ func indexFilter[K Key, E Entry[K], V comparable](
 	}
 }
 
+// funcIndex is an index that a FilterFunc probes and checks.
+type funcIndex[K Key, E any, V comparable] interface {
+	// readSide returns the read side of the engine behind the index.
+	readSide() indexStore[K, V]
+	// holds reports whether e holds a value that in accepts.
+	holds(e *E, in func(V) bool) bool
+}
+
+// indexFilterFunc is indexFilter for the values that f returns when the query runs.
+// When the index failed to populate, idx checks every entry. idx is a type parameter
+// so that a filter allocates only its closure: a method value allocates on each call.
+func indexFilterFunc[K Key, E Entry[K], V comparable, I funcIndex[K, E, V]](
+	idx I,
+	f func(ctx Context) ([]V, error),
+) Filter[K, E] {
+	return Filter[K, E]{
+		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+			values, err := f(newContext(ctx, snap))
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			values = lo.Uniq(values)
+			in := index.AnyOf(values)
+			eval := func(_ Context, e *E, _, _ []byte) (bool, error) {
+				return idx.holds(e, in), nil
+			}
+			keys, err := probe(ctx, idx.readSide(), snap, values)
+			if errors.Is(err, ErrIndexInvalid) {
+				return resolved[K, E]{eval: eval}, nil
+			}
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			return resolved[K, E]{keys: keyset.Hashed(keys), eval: eval}, nil
+		},
+	}
+}
+
 // holdsValue returns a predicate reporting whether in holds the field that extract
 // reads.
 func holdsValue[E any, V comparable](extract func(e *E) V) func(*E, func(V) bool) bool {

@@ -275,6 +275,14 @@ describe("channel/tree", () => {
       expect(await screen.findByText(ch.name)).toBeTruthy();
     });
 
+    it("leaves the data type out of the sidebar", async () => {
+      const ch = await createChannel();
+      await renderChannelTree(hostChannels(ch));
+      const row = await screen.findByRole("treeitem", { name: new RegExp(ch.name) });
+      expect(within(row).getByText(ch.name)).toBeVisible();
+      expect(within(row).getByText("Timestamp")).not.toBeVisible();
+    });
+
     it("renames a channel from the context menu", async () => {
       const ch = await createChannel();
       const host = hostChannels(ch);

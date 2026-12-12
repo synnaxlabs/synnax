@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/ranger/v3"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/color/v2"
@@ -25,7 +26,24 @@ Base struct extends v1.Base {
     }
 }
 
-Type = v2.Type
+Type enum {
+    range   = "range"
+    status  = "status"
+    channel = "channel"
+
+    @doc value "names the resource that a view lists."
+}
+
+ChannelLayout enum {
+    tree = "tree" {
+        @doc value "shows each channel under the group it sits in."
+    }
+    list = "list" {
+        @doc value "shows the channels in one flat list."
+    }
+
+    @doc value "is how a channel view shows its channels."
+}
 
 RangeSort enum {
     newest = "newest" {
@@ -77,6 +95,18 @@ View union on type Type extends Base {
         }
 
         @doc value "is a saved view of statuses."
+    }
+    channel {
+        where  channel.Where? {
+            @doc value """
+                selects the channels the view shows. An absent where shows all.
+            """
+        }
+        layout ChannelLayout = tree {
+            @doc value "is how the view lays out the channels."
+        }
+
+        @doc value "is a saved view of channels."
     }
 
     @doc value     """

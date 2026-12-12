@@ -1250,6 +1250,27 @@ class TestChannelGroup:
         assert ch.group == g.key
         assert [c.key for c in client.channels.retrieve(groups=[g.key])] == [ch.key]
 
+    def test_retrieve_within(self, client: sy.Synnax) -> None:
+        """Should retrieve the channels in a group and in the groups under it, and
+        leave out the channels beside it."""
+        top = client.groups.create(channel_name(), scope="channel")
+        child = client.groups.create(
+            channel_name(), parent=sy.group.resource_id(top.key)
+        )
+        beside = client.groups.create(channel_name(), scope="channel")
+        direct, nested, _ = (
+            client.channels.create(
+                name=channel_name(),
+                data_type=sy.DataType.FLOAT32,
+                virtual=True,
+                group=g.key,
+            )
+            for g in (top, child, beside)
+        )
+        got = client.channels.retrieve(within=top.key)
+        assert sorted(c.key for c in got) == sorted([direct.key, nested.key])
+        assert [c.key for c in client.channels.retrieve(groups=top.key)] == [direct.key]
+
     def test_set_group(self, client: sy.Synnax) -> None:
         """Should move a channel into a group and back out of it."""
         g = client.groups.create(channel_name(), scope="channel")

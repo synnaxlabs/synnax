@@ -279,6 +279,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		indexes: s.indexes,
 		folders: &folderAccess{},
 		builtin: &s.builtinFilters,
+		groups:  s.cfg.Group,
 	}
 }
 
