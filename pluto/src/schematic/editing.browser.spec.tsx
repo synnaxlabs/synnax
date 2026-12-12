@@ -66,6 +66,17 @@ const valve = (
 });
 
 /** junction is a tee's junction, centered on at. */
+/** part is a flame arrestor, a line part whose pipes run on under it. */
+const part = (key: string, position: xy.XY): NewNode => ({
+  key,
+  position,
+  config: {
+    variant: "symbol",
+    spec: { type: "builtin", name: "flame_arrestor" },
+    orientation: "left",
+  },
+});
+
 const junction = (key: string, at: xy.XY): NewNode => ({
   key,
   position: xy.translate(at, { x: -16, y: -16 }),
@@ -915,6 +926,36 @@ describe("Schematic editing", () => {
       expect(document.querySelector(ERROR)).toBeNull();
       await glide(past, xy.translate(from, { x: 360, y: 0 }), 1);
       await waitFor(() => expect(document.querySelector(ERROR)).not.toBeNull());
+    });
+
+    it("should mark a line invalid where it runs through a line part", async () => {
+      await renderSchematic([
+        valve("a", { x: 100, y: 100 }),
+        part("f", { x: 300, y: 90 }),
+      ]);
+      const ERROR = `.${CSS.B("lines")} path[stroke="var(--pluto-error-z)"]`;
+      const from = port("a", "2");
+      const short = xy.translate(from, { x: 60, y: 0 });
+      await step("pointerdown", from, 1);
+      await glide(from, short, 1);
+      expect(document.querySelector(ERROR)).toBeNull();
+      await glide(short, xy.translate(from, { x: 360, y: 0 }), 1);
+      await waitFor(() => expect(document.querySelector(ERROR)).not.toBeNull());
+    });
+
+    it("should set the end grip of a pipe back from a line part it runs under", async () => {
+      await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), part("f", { x: 300, y: 90 })],
+        [pipe("e", ["a", "2"], ["f", "1"])],
+        ["e"],
+      );
+      const grip = await waitFor(() =>
+        query(`[${Schematic.Edge.Segmented.END_ATTRIBUTE}="target"]`),
+      );
+      // The pipe runs on to the part's center, and its grip sits back along it.
+      const end = pointsOf("e").at(-1)!;
+      expect(xy.distance(end, body("f"))).toBeLessThan(1);
+      expect(xy.distance(center(grip), end)).toBeGreaterThan(8);
     });
 
     const MOVED = [
