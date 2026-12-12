@@ -70,12 +70,9 @@ class AnalogReadTask(
         auto_start: bool = False,
         channels: Sequence[AIChannel] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = AnalogReadConfig.model_validate(internal.config)
+        if self._wrap(internal, name, AnalogReadConfig):
             return
         _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = AnalogReadConfig(
             sample_rate=Rate(sample_rate),
             stream_rate=Rate(stream_rate),
@@ -120,12 +117,9 @@ class AnalogWriteTask(
         auto_start: bool = False,
         channels: Sequence[AOChannel] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = AnalogWriteConfig.model_validate(internal.config)
+        if self._wrap(internal, name, AnalogWriteConfig):
             return
         _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = AnalogWriteConfig(
             state_rate=Rate(state_rate),
             execution_rate=Rate(execution_rate),
@@ -170,12 +164,9 @@ class CounterReadTask(
         auto_start: bool = False,
         channels: Sequence[CIChannel] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = CounterReadConfig.model_validate(internal.config)
+        if self._wrap(internal, name, CounterReadConfig):
             return
         _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = CounterReadConfig(
             sample_rate=Rate(sample_rate),
             stream_rate=Rate(stream_rate),
@@ -219,12 +210,9 @@ class DigitalReadTask(
         auto_start: bool = False,
         channels: Sequence[DIChannel] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = DigitalReadConfig.model_validate(internal.config)
+        if self._wrap(internal, name, DigitalReadConfig):
             return
         _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = DigitalReadConfig(
             sample_rate=Rate(sample_rate),
             stream_rate=Rate(stream_rate),
@@ -269,12 +257,9 @@ class DigitalWriteTask(
         auto_start: bool = False,
         channels: Sequence[DOChannel] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = DigitalWriteConfig.model_validate(internal.config)
+        if self._wrap(internal, name, DigitalWriteConfig):
             return
         _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = DigitalWriteConfig(
             state_rate=Rate(state_rate),
             execution_rate=Rate(execution_rate),

@@ -39,13 +39,10 @@ class Task(task.StarterStopperMixin, task.JSONConfigMixin[Config], task.Protocol
         :param auto_start: Whether to start the task automatically.
         :param performance: How closely the task holds its timing deadlines.
         """
-        if internal is not None:
-            self._internal = internal
-            self.config = Config.model_validate(internal.config)
+        if self._wrap(internal, name, Config):
             return
         if arc_key is None:
             raise ValueError("arc_key is required when creating a new Arc task")
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = Config(
             arc_key=UUID(str(arc_key)), auto_start=auto_start, performance=performance
         )
