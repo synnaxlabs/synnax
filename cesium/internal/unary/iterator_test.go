@@ -2665,13 +2665,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(seek(ctx)).To(BeTrue())
 									Expect(move(ctx, unary.AutoSpan)).To(BeTrue())
 									Expect(
-										i.Value().SeriesAt(0),
+										SeriesAt(i.Value(), 0),
 									).To(MatchSeriesDataV[int64](1, 2, 3, 4, 5))
 									rewrite(ctx, start.SpanRange(5*telem.Second))
 									Expect(move(ctx, unary.AutoSpan)).To(BeTrue())
 									Expect(i.Value().Count()).To(Equal(1))
 									Expect(
-										i.Value().SeriesAt(0),
+										SeriesAt(i.Value(), 0),
 									).To(MatchSeriesDataV(want...))
 									Expect(move(ctx, unary.AutoSpan)).To(BeFalse())
 									Expect(i.Close()).To(Succeed())
@@ -2708,7 +2708,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.SeekFirst(ctx)).To(BeTrue())
 									Expect(i.Next(ctx, 3*telem.Second)).To(BeTrue())
 									Expect(
-										i.Value().SeriesAt(0),
+										SeriesAt(i.Value(), 0),
 									).To(MatchSeriesDataV[int64](1, 2, 3))
 									rewrite(
 										ctx,
@@ -2717,14 +2717,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Next(ctx, 3*telem.Second)).To(BeTrue())
 									Expect(i.Value().Count()).To(Equal(2))
 									Expect(
-										i.Value().SeriesAt(0),
+										SeriesAt(i.Value(), 0),
 									).To(MatchSeriesDataV[int64](4, 5))
 									Expect(
-										i.Value().SeriesAt(1),
+										SeriesAt(i.Value(), 1),
 									).To(MatchSeriesDataV[int64](105))
 									Expect(i.Next(ctx, 5*telem.Second)).To(BeTrue())
 									Expect(i.Value().Count()).To(Equal(1))
-									Expect(i.Value().SeriesAt(0)).To(
+									Expect(SeriesAt(i.Value(), 0)).To(
 										MatchSeriesDataV[int64](106, 107, 108, 109),
 									)
 									Expect(i.Close()).To(Succeed())
@@ -2749,7 +2749,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.SeekLast(ctx)).To(BeTrue())
 									Expect(i.Prev(ctx, 3*telem.Second)).To(BeTrue())
 									Expect(
-										i.Value().SeriesAt(0),
+										SeriesAt(i.Value(), 0),
 									).To(MatchSeriesDataV[int64](8, 9, 10))
 									rewrite(
 										ctx,
@@ -2760,14 +2760,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Prev(ctx, 3*telem.Second)).To(BeTrue())
 									Expect(i.Value().Count()).To(Equal(2))
 									Expect(
-										i.Value().SeriesAt(0),
+										SeriesAt(i.Value(), 0),
 									).To(MatchSeriesDataV[int64](104))
 									Expect(
-										i.Value().SeriesAt(1),
+										SeriesAt(i.Value(), 1),
 									).To(MatchSeriesDataV[int64](6, 7))
 									Expect(i.Prev(ctx, 5*telem.Second)).To(BeTrue())
 									Expect(i.Value().Count()).To(Equal(1))
-									Expect(i.Value().SeriesAt(0)).To(
+									Expect(SeriesAt(i.Value(), 0)).To(
 										MatchSeriesDataV[int64](100, 101, 102, 103),
 									)
 									Expect(i.Close()).To(Succeed())
@@ -3318,7 +3318,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
 										Expect(i.Value().Count()).To(Equal(1))
 										Expect(
-											i.Value().SeriesAt(0),
+											SeriesAt(i.Value(), 0),
 										).To(MatchSeriesDataV[int64](0, 1, 2, 3, 4))
 										Expect(
 											i.Next(ctx, unary.AutoSpan),
@@ -3346,7 +3346,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								)
 								Expect(i.SeekFirst(ctx)).To(BeTrue())
 								Expect(i.Next(ctx, 3*telem.Second)).To(BeTrue())
-								Expect(i.Value().SeriesAt(0)).To(
+								Expect(SeriesAt(i.Value(), 0)).To(
 									MatchSeriesData(
 										telem.NewSeriesSecondsTSV(10, 11, 12),
 									),
@@ -3372,10 +3372,10 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								)).To(Succeed())
 								Expect(i.Next(ctx, 3*telem.Second)).To(BeTrue())
 								Expect(i.Value().Count()).To(Equal(2))
-								Expect(i.Value().SeriesAt(0)).To(
+								Expect(SeriesAt(i.Value(), 0)).To(
 									MatchSeriesData(telem.NewSeriesSecondsTSV(13, 14)),
 								)
-								Expect(i.Value().SeriesAt(1)).To(MatchSeriesDataV(
+								Expect(SeriesAt(i.Value(), 1)).To(MatchSeriesDataV(
 									14*telem.SecondTS+half,
 									15*telem.SecondTS+half,
 								))
