@@ -609,6 +609,42 @@ var _ = Describe("Calculation", func() {
 		Expect(got.Calculations[0].Expression).To(Equal("return 4"))
 	})
 
+	It("Should set the expression for a subject that can update the calculation but "+
+		"not its output channel", func(ctx SpecContext) {
+		input, output := createVirtual(ctx), createVirtual(ctx)
+		c := calculation.Calculation{
+			Output:     output.Key(),
+			Expression: "return " + input.Name + " * 2",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		u := createUser(ctx)
+		grant(
+			ctx,
+			[]access.Action{access.ActionRetrieve},
+			u.ResourceID(),
+			channel.ResourceID(output.Key()),
+			channel.ResourceID(input.Key()),
+		)
+		grant(
+			ctx,
+			access.AllActions,
+			u.ResourceID(),
+			anyCalculation,
+			resource.ID{Type: resource.TypeFramer},
+		)
+		expression := "return " + input.Name + " * 3"
+		MustSucceed(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
+			Key: c.Key,
+			Actions: []calculation.Action{calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: expression},
+			)},
+		}))
+		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
+		Expect(got.Calculations[0].Expression).To(Equal(expression))
+	})
+
 	It("Should refuse a dispatch whose base differs from the expression, with the "+
 		"expression", func(ctx SpecContext) {
 		u := createUser(ctx)

@@ -77,8 +77,8 @@ func openBenchService(
 	return svc
 }
 
-// openBenchSubject creates a user that can take every action on channels, and returns
-// a context that carries it.
+// openBenchSubject creates a user that can take every action on channels, and returns a
+// context that carries it.
 func openBenchSubject(
 	b *testing.B,
 	db *gorp.DB,
