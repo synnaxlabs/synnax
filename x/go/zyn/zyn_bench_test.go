@@ -16,8 +16,6 @@ import (
 	"github.com/synnaxlabs/x/zyn"
 )
 
-// --- Realistic schemas matching production usage ---
-
 // Channel: 9 fields, the largest real schema.
 var channelSchema = zyn.Object(map[string]zyn.Schema{
 	"key":         zyn.Uint32().Coerce(),
@@ -76,8 +74,6 @@ var rangeSchema = zyn.Object(map[string]zyn.Schema{
 	"color":      colorSchema,
 	"time_range": timeRangeSchema,
 })
-
-// --- Realistic test data ---
 
 func channelPayload() map[string]any {
 	return map[string]any{
@@ -138,8 +134,6 @@ func rangePayload() map[string]any {
 		},
 	}
 }
-
-// --- Primitive benchmarks ---
 
 func BenchmarkStringParse(b *testing.B) {
 	schema := zyn.String()
@@ -259,8 +253,6 @@ func BenchmarkBoolDump(b *testing.B) {
 		}
 	}
 }
-
-// --- Object benchmarks (real schemas) ---
 
 func BenchmarkObjectDump(b *testing.B) {
 	b.Run("workspace_2f", func(b *testing.B) {
@@ -385,8 +377,6 @@ func BenchmarkObjectValidate(b *testing.B) {
 		}
 	})
 }
-
-// --- End-to-end: NewResource simulation (Dump from map) ---
 
 func BenchmarkNewResourceSimulation(b *testing.B) {
 	b.Run("channel", func(b *testing.B) {
