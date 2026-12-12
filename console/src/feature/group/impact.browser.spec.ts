@@ -305,7 +305,7 @@ describe("folder impact dialog", () => {
       const folder = await createFolder(parent);
       await pressInMenu("Delete", folder, parent);
       await expectFolderGone(folder);
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
     it("should draw no backdrop while a folder that holds nothing deletes", async () => {
@@ -487,7 +487,7 @@ describe("folder impact dialog", () => {
       const { deleted, holder } = await createDeleted(folder);
       await pressInMenu("Ungroup", folder, parent);
       await expectFolderGone(folder);
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       const created = await createChannel(parent, deleted.name);
       await waitFor(async () => expect(await shownBy(holder)).toBe(created.key));
     });
@@ -552,7 +552,7 @@ describe("folder impact dialog", () => {
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
     it("should edit a program that names a channel of the folder on Rename", async () => {
@@ -632,23 +632,33 @@ describe("folder impact dialog", () => {
       expect(await textOf(program)).toBe(text);
     });
 
-    it("should note a program that names a channel of a folder without its group", async () => {
+    it("should edit a program that names a channel of a folder without its group", async () => {
       const top = await createFolder();
       const folder = await client.groups.create({
         parent: group.resourceID(top.key),
         name: `rig ${uniqueName("folder")}`,
       });
-      const ch = await createChannel(folder);
+      const ch = await client.channels.create({
+        name: uniqueName("ch"),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      });
       const program = await createProgram(ch.name);
+      await expect
+        .poll(async () => (await client.arcs.retrieve(program.key)).reads)
+        .toEqual([ch.key]);
+      const move = impact.moveChannels([ch.key], folder.key);
+      const { token } = await client.impact.plan(move);
+      await client.impact.apply(move, { token });
+      expect(await textOf(program)).toBe(programText(ch.name));
       await renderChannelTree(top);
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
-      const kept = await findGroupOf("Text that cannot be edited");
-      await within(kept).findByText(program.name);
-      expect(within(kept).getByText("Bare name")).toBeTruthy();
+      const edits = await findGroupOf("Text edited to the new paths");
+      await within(edits).findByText(program.name);
       fireEvent.click(await findEnabled("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
-      expect(await textOf(program)).toBe(programText(ch.name));
+      expect(await textOf(program)).toBe(programText(pathOf(top.name, name, ch.name)));
     });
 
     it("should edit a program whose text does not parse, with a note", async () => {
@@ -680,7 +690,7 @@ describe("folder impact dialog", () => {
       await openRow(from.name, ch.name);
       dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
       await waitFor(async () => expect(await channelKeysIn(to)).toEqual([ch.key]));
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
     it("should edit a program that names a channel of a moved folder on Move", async () => {
@@ -867,6 +877,6 @@ describe("folder impact dialog", () => {
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
       ).toEqual([grandchild.key]),
     );
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });

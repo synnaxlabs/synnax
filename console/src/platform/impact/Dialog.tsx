@@ -249,6 +249,10 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
       { effect: "cascade", title: plural ? "Deleted with them" : "Deleted with it" },
       { effect: "detach", title: plural ? "Loses a channel" : "Loses the channel" },
       {
+        effect: "keep",
+        title: plural ? "Text that still names them" : "Text that still names it",
+      },
+      {
         effect: "delete",
         title: plural ? "Older deleted channels" : "Older deleted channel",
         note: plural ? NO_RECONNECT : NO_RECONNECT_ONE,

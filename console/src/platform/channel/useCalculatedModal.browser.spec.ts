@@ -358,7 +358,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitFor(() =>
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       const saved = await client.channels.retrieve(ch.key);
       expect(saved.name).toBe(ch.name);
       expect(saved.expression).toBe("return 2 + 1");
@@ -382,7 +382,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitFor(() =>
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       const saved = await client.channels.retrieve(ch.key);
       expect(saved.name).toBe(next);
       expect(saved.expression).toBe("return 2 + 1");
