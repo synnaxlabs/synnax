@@ -17,7 +17,7 @@ import { CSS } from "@/css";
 import { Border } from "@/schematic/node/common/border";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
-import { clamp, path, radii } from "@/schematic/node/vessels/tank/wall";
+import { clamp, ring } from "@/schematic/node/vessels/tank/wall";
 
 interface RenderProps extends Partial<
   Pick<schematic.TankNodeConfig, "dimensions" | "borderRadius">
@@ -72,6 +72,8 @@ export const Tank = ({
     height,
     // The radius keeps presses inside the wall.
     borderRadius: boxBorderRadius ?? radiusCSS,
+    // A background, so a selected symbol's inset tint paints over it.
+    backgroundColor: color.cssString(fillColor),
     [Primitive.SYMBOL_COLOR]: color.rgbaString(strokeColor),
   };
   return (
@@ -81,13 +83,9 @@ export const Tank = ({
     >
       <svg className={CSS.BE("tank", "wall")} viewBox={`0 0 ${width} ${height}`}>
         <path
-          d={path(
-            dimensions,
-            radii(detailedRadius, dimensions, strokeWidth),
-            strokeWidth,
-          )}
-          strokeWidth={strokeWidth}
-          fill={color.cssString(fillColor) ?? "none"}
+          className={CSS.BE("tank", "ring")}
+          d={ring(detailedRadius, dimensions, strokeWidth)}
+          fillRule="evenodd"
         />
       </svg>
       <Handle.Boundary refreshDeps={refreshDeps} orientation="left">
