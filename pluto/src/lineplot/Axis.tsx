@@ -13,7 +13,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { useUniqueKey } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { direction, type location, type text } from "@synnaxlabs/x";
 import {
   type FC,
@@ -21,7 +20,6 @@ import {
   type PropsWithChildren,
   type ReactElement,
   useEffect,
-  useRef,
 } from "react";
 import type { z } from "zod";
 
@@ -29,12 +27,11 @@ import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { lineplot } from "@/lineplot/aether";
 import { useContext, useGridEntry } from "@/lineplot/Frame";
-import { text as aetherText } from "@/text/aether";
 
 export interface AxisProps
   extends
     PropsWithChildren,
-    Omit<z.input<typeof lineplot.xAxisStateZ>, "position" | "size">,
+    Omit<z.input<typeof lineplot.xAxisStateZ>, "position">,
     Omit<Flex.BoxProps, "color">,
     Aether.ComponentProps {
   label?: string;
@@ -56,7 +53,6 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     labelDirection = dir,
     onLabelChange,
     color,
-    labelSize: propsLabelSize,
     showGrid,
     type,
     bounds,
@@ -78,12 +74,13 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
       bounds,
       axisKey,
       label,
+      labelLevel,
       labelDirection,
       tickSpacing,
       manualBounds,
     });
 
-    const [{ path }, { size, labelSize }, setState] = Aether.use({
+    const [{ path }, , setState] = Aether.use({
       aetherKey: cKey,
       type: aetherType,
       schema: lineplot.baseAxisStateZ,
@@ -93,42 +90,24 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     useEffect(() => setState((state) => ({ ...state, ...aetherProps })), [aetherProps]);
 
     const component = `LinePlot.${dir.toUpperCase()}Axis`;
+    const trackKey = `${aetherType}-${cKey}`;
     const gridStyle = useGridEntry(
-      { loc: location, key: `${aetherType}-${cKey}`, size: size + labelSize, order: 1 },
+      { loc: location, key: trackKey, order: lineplot.frame.AXIS_ORDER },
       component,
     );
-    const { toggleBreak } = useContext(component);
+    const { toggleBreak, track } = useContext(component);
     const handleClick = (e: MouseEvent<HTMLDivElement>) => {
       // Only x1 holds breaks, and its marks sit on the ticks, not on the label.
-      if (dir === "x" && axisKey === "x1" && onTicks(e, location, size))
+      if (
+        dir === "x" &&
+        axisKey === "x1" &&
+        onTicks(e, location, track(trackKey)?.ticks ?? 0)
+      )
         toggleBreak(e.clientX, "axis");
       onClick?.(e);
     };
 
-    const font = Theming.useTypography(labelLevel).toString();
-
     const axisStyle = { ...style, ...gridStyle };
-
-    const prevLabelSize = useRef(0);
-
-    useEffect(() => {
-      if (dir === "y") {
-        if (label == null) return;
-        const dims = aetherText.dimensions(label, font);
-        let labelSize = dims[direction.dimension(direction.construct(labelDirection))];
-        if (labelSize > 0) labelSize += 9;
-        setState((state) => ({ ...state, labelSize }));
-      } else {
-        const dims = aetherText.dimensions(label, font);
-        let labelSize = dims.height * 1.3;
-        if (labelSize > 0) labelSize += 12;
-        const prevSize = prevLabelSize.current;
-        if (!lineplot.withinSizeThreshold(prevSize, labelSize)) {
-          prevLabelSize.current = labelSize;
-          setState((state) => ({ ...state, labelSize }));
-        }
-      }
-    }, [label, labelDirection, font]);
 
     return (
       <>

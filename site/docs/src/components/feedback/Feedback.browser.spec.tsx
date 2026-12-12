@@ -80,6 +80,19 @@ describe("feedback", () => {
     expect(body.get("description")).toBe("Rename undone on deploy");
   });
 
+  it("tells the reader and stops loading when the network fails", async () => {
+    fetch.mockRejectedValue(new TypeError("Failed to fetch"));
+    const alert = vi.fn();
+    vi.stubGlobal("alert", alert);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const send = open();
+    fill("Gaal", "gaal@streeling.edu", "Rename undone on deploy");
+    fireEvent.click(send);
+    await waitFor(() => expect(alert).toHaveBeenCalledOnce());
+    await waitFor(() => expect(disabled(send)).toBe(false));
+    error.mockRestore();
+  });
+
   describe("after a successful send", () => {
     beforeEach(() => {
       // Vitest's browser runner needs real timers of its own, so fake only the form's.

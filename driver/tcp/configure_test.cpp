@@ -137,8 +137,7 @@ protected:
 
     /// @returns the last status that the tasks set on the TCP server.
     synnax::tcp::server::Status status() {
-        EXPECT_TRUE(this->ctx->device_snapshot().empty());
-        const auto statuses = this->ctx->resource_snapshot();
+        const auto statuses = this->ctx->device_snapshot();
         EXPECT_FALSE(statuses.empty());
         if (statuses.empty()) return synnax::tcp::server::Status{};
         EXPECT_EQ(
@@ -287,7 +286,7 @@ TEST_F(TCPConfigure, WritesServerStatusToCore) {
         ASSERT_NIL_P(retrieve(*this->client, this->server.key.to_string()))
     );
     report(transport::Reach::REACHED, x::errors::NIL);
-    const auto reported = this->ctx->resource_snapshot();
+    const auto reported = this->ctx->device_snapshot();
     ASSERT_EQ(reported.size(), 1);
     task::DeviceStatusCache cache(this->client, this->server.rack);
     cache.set(reported[0]);

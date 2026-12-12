@@ -37,10 +37,9 @@ public:
         const test::Message *request,
         test::Message *reply
     ) override {
-        // get the key 'test' from metadata
         const auto test = context->client_metadata().find("test");
         const std::string rep("Read request: ");
-        // if the test value exists, set the reply key back to the same value.
+        // A request with a "test" key gets a "test" key back.
         if (test != context->client_metadata().end()) {
             context->AddInitialMetadata("test", "dog");
         }

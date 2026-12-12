@@ -85,6 +85,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Chassis, func(e chassis.Chassis, _ int) resource.ID {
+		return chassis.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the NI chassis of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, chassis.Key] {
+	return bind.Replay[CreateResponse, chassis.Key]{
+		Index: s.cfg.Chassis.Idempotency(),
+		Keys: func(res CreateResponse) []chassis.Key {
+			return lo.Map(
+				res.Chassis,
+				func(e chassis.Chassis, _ int) chassis.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[chassis.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Chassis.NewRetrieve().
+				Where(chassis.MatchKeys(rec.Keys...)).
+				Entries(&res.Chassis).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Chassis {
+				res.Chassis[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given chassis.
 func (s *Service) Create(
 	ctx context.Context,
