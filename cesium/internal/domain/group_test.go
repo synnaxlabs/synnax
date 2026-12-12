@@ -321,6 +321,36 @@ var _ = Describe("Group", func() {
 				seconds(30, 40),
 			}))
 		})
+
+		It(
+			"Should hide the commit of a group after a later commit of another group "+
+				"to the same domain publishes, until the group publishes",
+			func(ctx SpecContext) {
+				var first, second domain.Group
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 20, &first)
+				commitIn(ctx, w, 25, &second)
+				second.Publish()
+				Expect(visible(ctx)).To(BeEmpty())
+				first.Publish()
+				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 25)}))
+			},
+		)
+
+		It("Should show the commit of a group that publishes before a later commit of "+
+			"another group to the same domain, and hide the later one until its group "+
+			"publishes", func(ctx SpecContext) {
+			var first, second domain.Group
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 15, nil)
+			commitIn(ctx, w, 20, &first)
+			commitIn(ctx, w, 25, &second)
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 15)}))
+			first.Publish()
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+			second.Publish()
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 25)}))
+		})
 	})
 
 	Describe("Iterators", func() {
@@ -497,6 +527,20 @@ var _ = Describe("Group", func() {
 				}))
 			},
 		)
+
+		It("Should report the change of a group's commit only when the group "+
+			"publishes, after a later commit of another group to the same domain "+
+			"publishes", func(ctx SpecContext) {
+			var first, second domain.Group
+			commitIn(ctx, openWriter(ctx, 30), 40, nil)
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 15, &first)
+			commitIn(ctx, w, 20, &second)
+			second.Publish()
+			Expect(changes).To(BeEmpty())
+			first.Publish()
+			Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+		})
 
 		It(
 			"Should report an unpublished change with a later commit outside the group",

@@ -61,7 +61,7 @@ func (g *Group) Publish() {
 func (g *Group) Reveal() {
 	g.published.Add(1)
 	for i, d := range g.commits {
-		if change := d.idx.revealPublished(d.start, g); change.ctx != nil {
+		if change := d.idx.revealPublished(d.start); change.ctx != nil {
 			g.revealed = append(g.revealed, revealedChange{idx: d.idx, change: change})
 		}
 		g.commits[i] = stagedDomain{}
@@ -91,20 +91,39 @@ func (c historyChange) then(next historyChange) historyChange {
 	}
 }
 
-// staged is what readers see of a domain that a commit in a Group changed, until the
-// Group reveals the commit.
+// staged is what readers see of a domain that commits in Groups changed, until each
+// Group reveals its commit. Readers see a commit only once they see every earlier one.
 type staged struct {
 	start telem.TimeStamp
-	group *Group
-	// publish is the count of reveals of group that makes the commit visible.
-	publish uint64
-	// inserted is true when the commit added the domain, so readers see no domain.
-	// Otherwise readers see the domain with end and size.
+	// inserted is true when readers see no domain. Otherwise they see the domain with
+	// end and size, unless they see a commit.
 	inserted bool
 	end      telem.TimeStamp
 	size     uint32
+	// commits holds the commits to the domain that readers do not see yet, oldest
+	// first.
+	commits []stagedCommit
+}
+
+// seen returns the count of commits of s that readers see.
+func (s staged) seen() int {
+	n := 0
+	for n < len(s.commits) && s.commits[n].visible() {
+		n++
+	}
+	return n
+}
+
+// stagedCommit is a commit in a Group to a staged domain.
+type stagedCommit struct {
+	group *Group
+	// publish is the count of reveals of group that makes the commit visible.
+	publish uint64
+	// end and size are those of the domain after the commit.
+	end  telem.TimeStamp
+	size uint32
 	// change is the history change to report once readers see the commit.
 	change historyChange
 }
 
-func (s staged) visible() bool { return s.group.published.Load() >= s.publish }
+func (c stagedCommit) visible() bool { return c.group.published.Load() >= c.publish }
