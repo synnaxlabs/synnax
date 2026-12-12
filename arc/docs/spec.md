@@ -72,9 +72,13 @@ mask := data > 2.0 // [false, false, true] (series bool)
 **Rules**:
 
 - An index or slice bound must be an integer type
+- A slice bound can be left out: `data[:2]` starts at 0, `data[1:]` runs to the end, and
+  `data[:]` copies the whole series
 - `data[-1]` is the last element. Out-of-bounds access = runtime error
 - Binary ops require equal-length series
 - Comparisons return `series bool` elementwise
+- `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
+  side applies to each element
 - Empty `[]` without a type takes its element type from its first typed write or use.
   `y[0] = n` with `n i32` gives `series i32`, `y = [true]` gives `series bool`, and
   `not y` gives `series bool`. Number literals and arithmetic keep the element numeric:
@@ -277,6 +281,9 @@ LogicalOp ::= 'and' | 'or'
 6. `==`, `!=`
 7. `and` (short-circuit)
 8. `or` (short-circuit)
+
+Comparisons do not chain. `1.0 < x < 3.0` and `a == 1 == 5` fail to compile: join each
+comparison with `and`, as in `1.0 < x and x < 3.0`.
 
 Examples:
 
