@@ -92,61 +92,76 @@ var _ = Describe("LastSamples", func() {
 		return data, index
 	}
 
-	// samples returns the samples of key in fr, in order.
-	samples := func(fr frame.Frame, key channel.Key) []float64 {
-		var out []float64
-		for _, s := range fr.Get(key).Series {
-			out = append(out, s.Unmarshal[float64]()...)
+	// seconds returns the stamps of i seconds for each i from first to last.
+	seconds := func(first, last int) []telem.TimeStamp {
+		out := make([]telem.TimeStamp, 0, last-first+1)
+		for i := first; i <= last; i++ {
+			out = append(out, telem.TimeStamp(i)*telem.SecondTS)
 		}
 		return out
 	}
-	stamps := func(fr frame.Frame, key channel.Key) []telem.TimeStamp {
-		var out []telem.TimeStamp
-		for _, s := range fr.Get(key).Series {
-			out = append(out, s.Unmarshal[telem.TimeStamp]()...)
+	// values returns the values from first to last.
+	values := func(first, last int) []float64 {
+		out := make([]float64, 0, last-first+1)
+		for i := first; i <= last; i++ {
+			out = append(out, float64(i))
 		}
 		return out
 	}
 
 	It("Should return the last 17 samples of a channel with the stamps of its index",
 		func(ctx SpecContext) {
-			data, index := stored(ctx, 20)
-			fr := MustSucceed(
-				calculation.LastSamples(ctx, node.Framer, channel.Keys{data.Key()}),
+			data, _ := stored(ctx, 20)
+			d, t := MustSucceed2(
+				calculation.LastSamples(ctx, node.Framer, data, telem.TimeStampMax),
 			)
-			Expect(samples(fr, data.Key())).To(HaveLen(17))
-			Expect(samples(fr, data.Key())[0]).To(Equal(4.0))
-			Expect(samples(fr, data.Key())[16]).To(Equal(20.0))
-			Expect(stamps(fr, index.Key())).To(HaveLen(17))
-			Expect(stamps(fr, index.Key())[0]).To(Equal(4 * telem.SecondTS))
-			Expect(stamps(fr, index.Key())[16]).To(Equal(20 * telem.SecondTS))
+			Expect(d.Unmarshal[float64]()).To(Equal(values(4, 20)))
+			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(4, 20)))
 		})
+
+	It("Should return only the samples before the end", func(ctx SpecContext) {
+		data, _ := stored(ctx, 20)
+		d, t := MustSucceed2(
+			calculation.LastSamples(ctx, node.Framer, data, 11*telem.SecondTS),
+		)
+		Expect(d.Unmarshal[float64]()).To(Equal(values(1, 10)))
+		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 10)))
+	})
 
 	It("Should return every sample of a channel with fewer than 17", func(
 		ctx SpecContext,
 	) {
-		data, index := stored(ctx, 5)
-		fr := MustSucceed(
-			calculation.LastSamples(ctx, node.Framer, channel.Keys{data.Key()}),
+		data, _ := stored(ctx, 5)
+		d, t := MustSucceed2(
+			calculation.LastSamples(ctx, node.Framer, data, telem.TimeStampMax),
 		)
-		Expect(samples(fr, data.Key())).To(Equal([]float64{1, 2, 3, 4, 5}))
-		Expect(stamps(fr, index.Key())).To(Equal([]telem.TimeStamp{
-			1 * telem.SecondTS,
-			2 * telem.SecondTS,
-			3 * telem.SecondTS,
-			4 * telem.SecondTS,
-			5 * telem.SecondTS,
-		}))
+		Expect(d.Unmarshal[float64]()).To(Equal(values(1, 5)))
+		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 5)))
 	})
 
-	It("Should return the last 17 samples of an index read alone", func(
-		ctx SpecContext,
-	) {
-		_, index := stored(ctx, 20)
-		fr := MustSucceed(
-			calculation.LastSamples(ctx, node.Framer, channel.Keys{index.Key()}),
+	It("Should return the stamps of an index as both its samples and its stamps",
+		func(ctx SpecContext) {
+			_, index := stored(ctx, 20)
+			d, t := MustSucceed2(
+				calculation.LastSamples(ctx, node.Framer, index, telem.TimeStampMax),
+			)
+			Expect(d.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(4, 20)))
+			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(4, 20)))
+		})
+
+	It("Should return no samples for a virtual channel", func(ctx SpecContext) {
+		virtual := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).Create(ctx, &virtual)
+		})).To(Succeed())
+		d, t := MustSucceed2(
+			calculation.LastSamples(ctx, node.Framer, virtual, telem.TimeStampMax),
 		)
-		Expect(stamps(fr, index.Key())).To(HaveLen(17))
-		Expect(stamps(fr, index.Key())[0]).To(Equal(4 * telem.SecondTS))
+		Expect(d.Len()).To(BeZero())
+		Expect(t.Len()).To(BeZero())
 	})
 })

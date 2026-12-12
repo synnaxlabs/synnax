@@ -32,18 +32,37 @@ import (
 // of their 16 intervals.
 const rateSamples = 17
 
-// LastSamples returns the last 17 stored samples of each of keys, or fewer when fewer
-// exist: the samples whose newest 16 intervals rate a channel. Each series of a data
-// channel comes with the stamps of its index for the same alignments, unless keys holds
-// the index.
+// LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
+// exist, with the stamps of its index: the samples that a join holds for ch at its
+// first stamp, which rate ch by their 16 intervals. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
 	frm *framer.Service,
+	ch channel.Channel,
+	end telem.TimeStamp,
+) (data, time telem.Series, err error) {
+	if ch.Virtual {
+		return data, time, nil
+	}
+	fr, err := lastSamples(ctx, frm, channel.Keys{ch.Key()}, end)
+	if err != nil {
+		return data, time, err
+	}
+	return flatten(fr.Get(ch.Key())), flatten(fr.Get(ch.Index())), nil
+}
+
+// lastSamples returns the last 17 stored samples of each of keys before end, or fewer
+// when fewer exist. Each series of a data channel comes with the stamps of its index
+// for the same alignments, unless keys holds the index.
+func lastSamples(
+	ctx context.Context,
+	frm *framer.Service,
 	keys channel.Keys,
+	end telem.TimeStamp,
 ) (framer.Frame, error) {
 	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      keys,
-		Bounds:    telem.TimeRangeMax,
+		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
 		ChunkSize: rateSamples,
 	})
 	if err != nil {
@@ -57,6 +76,18 @@ func LastSamples(
 		return framer.Frame{}, err
 	}
 	return fr, nil
+}
+
+// flatten returns the samples of m in one series, with the alignment of its first.
+func flatten(m telem.MultiSeries) telem.Series {
+	if len(m.Series) == 0 {
+		return telem.Series{}
+	}
+	s := m.Series[0]
+	if len(m.Series) > 1 {
+		s.Data, s.TimeRange = m.Data(), m.TimeRange()
+	}
+	return s
 }
 
 // medianInterval returns the median interval between the stamps of series, a read of an
@@ -117,7 +148,12 @@ func (s *Service) pick(
 		if in.Virtual {
 			continue
 		}
-		fr, err := LastSamples(ctx, s.framer, channel.Keys{in.Index()})
+		fr, err := lastSamples(
+			ctx,
+			s.framer,
+			channel.Keys{in.Index()},
+			telem.TimeStampMax,
+		)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
@@ -224,12 +260,14 @@ func (w Writer) inputs(
 // setPrimary keeps the primary of c, which result analyzes, or picks one. A primary
 // that named marks as the user's must be a read of c, and it must have a clock when
 // another read has one. A primary that c no longer reads, or a kept one with no clock
-// beside a read with one, gives way to a pick, as does none.
+// beside a read with one, gives way to a pick, as does none. unclocked holds the
+// calculations among the reads of c that have no clock.
 func (w Writer) setPrimary(
 	ctx context.Context,
 	c *Calculation,
 	result compiler.AnalysisResult,
 	named bool,
+	unclocked set.Set[channel.Key],
 ) error {
 	read := c.Primary != nil && slices.Contains(result.Deps, *c.Primary)
 	if named && !read {
@@ -240,10 +278,6 @@ func (w Writer) setPrimary(
 		), "primary")
 	}
 	inputs, err := w.inputs(ctx, result.TextOrder)
-	if err != nil {
-		return err
-	}
-	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
 	}

@@ -19,9 +19,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
@@ -198,7 +196,13 @@ func (s *Service) NewStream(
 			return nil, errors.Combine(err, calcs.close())
 		}
 	}
-	routeInletsTo, routeOutletFrom := addCalculationSegments(p, cfg, calcs, sizer, sizes)
+	routeInletsTo, routeOutletFrom := addCalculationSegments(
+		p,
+		cfg,
+		calcs,
+		sizer,
+		sizes,
+	)
 	return &plumber.Segment[Request, Response]{
 		Pipeline:         p,
 		RouteInletsTo:    []address.Address{routeInletsTo},

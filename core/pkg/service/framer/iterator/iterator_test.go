@@ -1679,10 +1679,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(w.Close()).To(Succeed())
 					out := read(ctx, iterator.AutoSpan, c.sum.Key(), c.sum.Index())
 					Expect(merged(out[c.sum.Key()])).To(
-						MatchSeriesDataV[float32](12, 22, 32),
+						MatchSeriesDataV[float32](22, 32),
 					)
 					Expect(merged(out[c.sum.Index()])).To(MatchSeriesData(
-						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesSecondsTSV(2, 3),
 					))
 				})
 
@@ -2958,7 +2958,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			}))
 			v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
 			Expect(v.Series).To(HaveLen(1))
-			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(groupEnds(ramp(1), 20)))
+			// The calculation gives no output before the first slow sample at 5 s, so
+			// the first group starts at the sample of 5 s.
+			want := groupEnds(ramp(1), 20)
+			want[0] = 5
+			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(want))
 			Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
 		})
 
@@ -3012,7 +3016,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor * 3",
 				}))
-				fr := read(ctx, iteratorSvc, aggregated(calc.Key(), calc.Index()))
+				// A calculation steps its inputs in chunks of ChunkSize samples.
+				cfg := aggregated(calc.Key(), calc.Index())
+				cfg.ChunkSize = 7
+				fr := read(ctx, iteratorSvc, cfg)
 				v := fr.Get(calc.Key())
 				Expect(values(v)).To(Equal(groupEnds(ramp(3), 20)))
 				Expect(fr.Get(calc.Index()).AlignmentBounds()).

@@ -245,20 +245,18 @@ func validateInput(cfg Config, i int) error {
 	return nil
 }
 
-// Load adds stored samples of input i from before a live open, with their stamps in t,
-// which must rise. They fill the input's hold limit and held sample, count as no frame,
-// and never get an output. Until the input's first live frame, its held sample is valid
-// for each primary stamp within one hold limit of its own stamp. Only a live join loads
-// samples, never for an arrival-timed input, and only before the input's first live
-// frame.
+// Load adds stored samples of input i from before a live open or before From, with
+// their stamps in t, which must rise. They fill the input's hold limit and held sample,
+// count as no frame, and never get an output. Until the input's first live frame, its
+// held sample is valid for each primary stamp within one hold limit of its own stamp. A
+// join loads no samples for an arrival-timed input, and none after the input's first
+// live frame.
 func (j *Join) Load(i int, data, t telem.Series) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
 	}
 	in := j.inputs[i]
 	switch {
-	case !j.live:
-		return errors.Wrap(validate.ErrValidation, "only a live join loads samples")
 	case in.arrivalTimed:
 		return errors.Wrapf(
 			validate.ErrValidation,

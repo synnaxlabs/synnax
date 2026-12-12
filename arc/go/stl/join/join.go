@@ -99,12 +99,12 @@ type Config struct {
 	//
 	// [REQUIRED] when not Live.
 	Until func() telem.TimeStamp
-	// Load returns the stored samples of an input from before a live open, with their
-	// stamps. A join calls it once for each input other than its primary that has a
-	// clock, before its first push. It runs on the scheduler's goroutine, so the join's
-	// first pass waits for it.
+	// Load returns the stored samples of an input from before a live open, or before
+	// From for a history read, with their stamps. A join calls it once for each input
+	// other than its primary that has a clock, before its first push. It runs on the
+	// scheduler's goroutine, so the join's first pass waits for it.
 	//
-	// [OPTIONAL] - Only when Live.
+	// [OPTIONAL]
 	Load func(ctx context.Context, input int) (data, time telem.Series, err error)
 	// Stale receives the inputs that left a primary stamp with no output, after each
 	// pass of a join that found one once the join settled. While runs of joined samples
@@ -125,7 +125,6 @@ func NewHost(cfg Config) (*Host, error) {
 		v.NotNil("now", cfg.Now)
 	} else {
 		v.NotNil("until", cfg.Until)
-		v.Ternary("load", cfg.Load != nil, "only a live host loads samples")
 	}
 	if err := v.Error(); err != nil {
 		return nil, err

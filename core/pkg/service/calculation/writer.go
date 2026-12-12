@@ -400,13 +400,18 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
-	if err := w.setPrimary(ctx, c, result, named); err != nil {
+	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
+	if err != nil {
 		return err
 	}
-	if err := validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
+	if err = w.setPrimary(ctx, c, result, named, unclocked); err != nil {
+		return err
+	}
+	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
+		Unclocked:      unclocked,
 	}), "operations"); err != nil {
 		return err
 	}

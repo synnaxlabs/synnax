@@ -783,14 +783,29 @@ var _ = Describe("Join", func() {
 		)
 
 		Describe("Load", func() {
-			It("Should refuse a load in a history join", func() {
-				Expect(
-					newJoin(2, 0, 0).Load(1, storedValues, storedStamps),
-				).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("only a live join loads samples")),
-				))
-			})
+			It(
+				"Should hold the samples that a history join loads as pushed ones",
+				func() {
+					primary := []float64{18, 18.5, 19, 19.5, 20}
+					pushed := newJoin(2, 0, seconds(18))
+					Expect(pushed.Push(1, storedValues, storedStamps)).To(Succeed())
+					Expect(pushed.Push(0, values(primary...), stamps(0, primary...))).
+						To(Succeed())
+					var want join.Output
+					pushed.Next(telem.TimeStampMax, &want)
+					loaded := newJoin(2, 0, seconds(18))
+					Expect(loaded.Load(1, storedValues, storedStamps)).To(Succeed())
+					Expect(loaded.Push(0, values(primary...), stamps(0, primary...))).
+						To(Succeed())
+					var got join.Output
+					loaded.Next(telem.TimeStampMax, &got)
+					wantSamples, _ := samples(want)
+					gotSamples, _ := samples(got)
+					Expect(gotSamples).To(HaveLen(3))
+					Expect(gotSamples).To(Equal(wantSamples))
+					Expect(got.Dropped).To(Equal(want.Dropped))
+				},
+			)
 			It("Should refuse a load of an arrival-timed input", func() {
 				inputs := floatInputs(2)
 				inputs[1].ArrivalTimed = true
