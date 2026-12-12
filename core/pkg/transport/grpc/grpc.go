@@ -28,6 +28,7 @@ import (
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
+	apidevice "github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
@@ -66,7 +67,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/control"
-	"github.com/synnaxlabs/synnax/pkg/transport/grpc/device"
 	grpcenumeration "github.com/synnaxlabs/synnax/pkg/transport/grpc/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/slave"
@@ -107,7 +107,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		ranger.New(&t, errs),
 		rack.New(&t, errs),
 		task.New(&t, errs),
-		device.New(&t, errs),
 		status.New(&t, errs),
 		arc.New(&t, errs),
 		control.New(&t, errs),
@@ -233,6 +232,20 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		httpserver.DispatchResponse,
 	]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
+	// DEVICE
+	t.DeviceCreate = noop.UnaryServer[
+		apidevice.CreateRequest,
+		apidevice.CreateResponse,
+	]{}
+	t.DeviceRetrieve = noop.UnaryServer[
+		apidevice.RetrieveRequest,
+		apidevice.RetrieveResponse,
+	]{}
+	t.DeviceDelete = noop.UnaryServer[apidevice.DeleteRequest, struct{}]{}
+	t.DeviceDispatch = noop.UnaryServer[
+		apidevice.DispatchRequest,
+		apidevice.DispatchResponse,
+	]{}
 	// KAFKA CLUSTER
 	t.KafkaClusterCreate = noop.UnaryServer[
 		kafkacluster.CreateRequest,
