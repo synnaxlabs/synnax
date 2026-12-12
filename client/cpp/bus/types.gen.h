@@ -69,6 +69,10 @@ struct ReadEntry {
     /// @brief messages are the messages the device sends. Each frame is read as the
     /// message whose match rule it meets.
     std::vector<::synnax::icd::ReadMessage> messages = {};
+    /// @brief start_request is the request that the device must receive once each time
+    /// the connection opens, before it sends, such as a subscribe message. The task
+    /// frames it with the framing of the ICD. Empty when the device needs none.
+    std::vector<std::uint8_t> start_request = {};
     /// @brief poll is the query that asks the device to send. Absent when the device
     /// sends on its own.
     std::optional<Poll> poll;

@@ -7,6 +7,7 @@
   [RFC 0079 - Kafka integration](0079-kafka-integration.md),
   [RFC 0100 - Gorp references](0100-gorp-references.md),
   [RFC 0103 - Strongly typed task fields](0103-typed-task-fields.md),
+  [RFC 0131 - WebSocket integration](0131-websocket-integration.md),
   [PR #4417 - SY-4970: Add a general-purpose ICD service, clients, and Console editor](https://github.com/synnaxlabs/synnax/pull/4417)
 
 ## 0 Summary
@@ -101,7 +102,10 @@ command on any bound channel, with the last value of each other bound channel. S
 of each channel in one frame shares message i. An HTTP write endpoint holds `icd` and
 `message`, and sends requests the same way. A polled serial, TCP, or UDP entry holds its
 `query`, the request the device must receive before it answers, as an HTTP endpoint
-holds its request.
+holds its request. A bus read entry also holds an optional `start_request`, the command
+the device must receive once each time the connection opens before it sends, such as a
+subscribe message. The task sends it after each open and each task start, before any
+poll query, in the framing of the ICD (RFC 0131 §3.0).
 
 A write task binds each field to a channel or to a fixed `value` that the task picks,
 such as a unit ID. Two tasks on one ICD can then send different values. A field with no
@@ -366,3 +370,7 @@ real adapter (§6.16).
 24. **Stored data migrates; client code does not**: Every stored task and import from a
     shipped release migrates (2026-11-23). A 0.62 client script is not lifted on save,
     because a client and the Core share major.minor.
+25. **A command sent on each open lives on the read entry** (2026-12-12): A device that
+    waits for a start or subscribe command gets `start_request` beside `poll`, by
+    decision 17: the rig chooses what it sends. A message on the device was rejected,
+    because it would go out while no read task runs (RFC 0131 decision 1).

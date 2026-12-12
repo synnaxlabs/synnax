@@ -135,6 +135,30 @@ task.start()
 
 <Divider.Divider x />
 
+## Send a start request
+
+Some devices send nothing until they receive one command, such as a start or subscribe
+command, and send again only after they receive it on each new port. Give the entry of
+such a device a start request:
+
+1. Select the entry.
+2. In **Start request**, enter the command. For an entry of text or JSON messages, enter
+   text, such as `START`, with escapes such as `\r\n` for a carriage return and a new
+   line. For an entry of binary messages, enter pairs of hex digits, such as `01 03`.
+
+The task sends the start request of each entry once each time the port opens, and each
+time the task starts, before it sends any query. The task puts the start request in the
+framing of the ICD before it sends it, so a delimited framing adds the delimiter. The
+task does not wait for a reply. A reply that is not data, such as an acknowledgment, is
+read like any other message, so give each message a match rule that the reply does not
+meet. To stop sending the start request, clear **Start request**.
+
+The start request must fit the framing, as a [query](#poll-a-device) must.
+
+In Python, set `start_request=b"START"` on the entry.
+
+<Divider.Divider x />
+
 ## Poll a device
 
 Some devices send a message only after they receive a request. Give the entry of such a
@@ -170,13 +194,14 @@ In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
 
 An entry has these settings:
 
-| Setting                             | Default | Notes                                                                    |
-| ----------------------------------- | ------- | ------------------------------------------------------------------------ |
-| Message format <small>`icd`</small> |         | The ICD that holds the messages.                                         |
-| Messages <small>`messages`</small>  |         | The messages that the entry reads, and the channel of each field.        |
-| Query <small>`poll.query`</small>   |         | The request that the task sends. Empty when the device sends on its own. |
-| Rate <small>`poll.rate`</small>     | 1 Hz    | How often the task sends the query.                                      |
-| <small>`disabled`</small>           | Off     | The task does not read a disabled entry.                                 |
+| Setting                                      | Default | Notes                                                                                       |
+| -------------------------------------------- | ------- | ------------------------------------------------------------------------------------------- |
+| Message format <small>`icd`</small>          |         | The ICD that holds the messages.                                                            |
+| Messages <small>`messages`</small>           |         | The messages that the entry reads, and the channel of each field.                           |
+| Start request <small>`start_request`</small> |         | The command that the task sends each time the port opens. Empty when the device needs none. |
+| Query <small>`poll.query`</small>            |         | The request that the task sends. Empty when the device sends on its own.                    |
+| Rate <small>`poll.rate`</small>              | 1 Hz    | How often the task sends the query.                                                         |
+| <small>`disabled`</small>                    | Off     | The task does not read a disabled entry.                                                    |
 
 <Divider.Divider x />
 
@@ -243,6 +268,20 @@ same message.
 <Problem.Fix>
 
 Read messages of one format in each task, and read each message once.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the framing of ICD <name> cannot hold the start request of the entry that reads message \"<message>\": <reason>"}>
+<Problem.Cause>
+
+The start request of an entry does not fit the framing of its ICD, such as a request
+that is not the fixed length.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the start request so that it [fits the framing](#poll-a-device).
 
 </Problem.Fix>
 </Problem.Item>

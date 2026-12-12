@@ -526,6 +526,27 @@ func checkUnitDefaults(c *analysisCtx) {
 	})
 }
 
+// checkBytesDefaults enforces that a bytes field, or a type over bytes, defaults only
+// to "", the empty bytes. Each language spells empty bytes its own way, and no
+// generator spells a string as bytes.
+func checkBytesDefaults(c *analysisCtx) {
+	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
+		if resolution.PrimitiveBase(f.Type, c.table) != "bytes" {
+			return
+		}
+		if f.Default.Kind == resolution.ValueKindString && f.Default.StringValue == "" {
+			return
+		}
+		c.diag.Add(diagnostics.Errorf(
+			nil,
+			"default of field %q in %q must be \"\", the empty bytes: a bytes field "+
+				"takes no other default",
+			f.Name,
+			typ.Name,
+		))
+	})
+}
+
 // unit names the kind of a unit literal and the telem type that takes it.
 type unit struct{ name, typ string }
 

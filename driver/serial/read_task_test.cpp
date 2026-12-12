@@ -80,17 +80,19 @@ protected:
     Device device;
     std::unique_ptr<common::ReadTask> task;
 
-    /// @brief creates the task of an entry that reads Lines on the port of props, and
-    /// sends poll.
+    /// @brief creates the task of an entry that reads Lines on the port of props, sends
+    /// poll, and sends start each time the port opens.
     void create(
         const Settings &props,
-        std::optional<synnax::bus::Poll> poll = std::nullopt
+        std::optional<synnax::bus::Poll> poll = std::nullopt,
+        const std::string &start = ""
     ) {
         const Lines lines;
         auto receiver = ASSERT_NIL_P(
             bus::Receiver::create(
                 {{.icd = lines.ic.key,
                   .messages = {lines.read},
+                  .start_request = {start.begin(), start.end()},
                   .poll = std::move(poll)}},
                 {lines.ic},
                 lines.channels,
@@ -176,6 +178,38 @@ TEST_F(SerialReadTask, DropsPartialFrameWhenAnotherTaskReopensPort) {
     this->peer_write("2.5\nT,7\n");
     ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 2);
     ASSERT_EQ(this->writes->writes->at(1).at<double>(2, 0), 7);
+}
+
+/// @brief it should send the start request when the port opens, and again after the
+/// port reopens.
+TEST_F(SerialReadTask, SendsStartRequestEachTimePortOpens) {
+    this->create(this->props(), std::nullopt, "S");
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    ASSERT_EQ(this->peer_read(2), "S\n");
+    const auto conn = ASSERT_NIL_P(this->ports->acquire(this->device));
+    conn->lock().fail(x::errors::Error(transport::UNREACHABLE_ERROR, "hung up"));
+    std::this_thread::sleep_until(conn->retry_at());
+    ASSERT_NIL_P(conn->lock().transport());
+    std::string again;
+    const x::telem::Stopwatch sw;
+    while (again.size() < 2 && sw.elapsed() < 5 * x::telem::SECOND)
+        again += this->peer_read(2 - again.size());
+    ASSERT_EQ(again, "S\n");
+    this->peer_write("T,7\n");
+    ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 1);
+    ASSERT_EQ(this->writes->writes->at(0).at<double>(2, 0), 7);
+}
+
+/// @brief it should send the start request again when the task restarts on a port that
+/// another holder keeps open.
+TEST_F(SerialReadTask, SendsStartRequestAgainWhenTaskRestarts) {
+    this->create(this->props(), std::nullopt, "S");
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    ASSERT_EQ(this->peer_read(2), "S\n");
+    const auto conn = ASSERT_NIL_P(this->ports->acquire(this->device));
+    this->task->stop("stop", true);
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    ASSERT_EQ(this->peer_read(2), "S\n");
 }
 
 /// @brief it should warn when the port fails while the task reads, and read again once
