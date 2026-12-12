@@ -276,11 +276,18 @@ the Start menu does not read the variables of your shell. On macOS, set the vari
 with `launchctl setenv`. On Windows, set it as a system variable. Other Cores keep the
 TLS of the webview.
 
-If the file is missing or is not PEM, the proxy does not start. The Console shows no
-error. **Security** has no **TLS (CNSA 2.0)** item for a new Core, and a `cnsa2` Core
-that you added before cannot connect. Make sure that the path is correct, that the
-Console can read the file, and that the file is PEM. Then restart the Console. See
-[troubleshooting](/reference/enterprise/troubleshooting#security-has-no-tls-cnsa-20).
+The Console shows no error for a bad file:
+
+- If the Console cannot read the file, or a PEM block in it is damaged, the proxy does
+  not start. **Security** has no **TLS (CNSA 2.0)** item for a new Core, and a `cnsa2`
+  Core that you added before cannot connect. See
+  [troubleshooting](/reference/enterprise/troubleshooting#security-has-no-tls-cnsa-20).
+- If the file has no PEM certificate, such as a DER file or an empty file, the proxy
+  starts but does not trust your CA. A Core that your CA signed then fails the
+  certificate check.
+
+Make sure that the path is correct, that the Console can read the file, and that the
+file holds `-----BEGIN CERTIFICATE-----` blocks. Then restart the Console.
 
 The proxy serves only the pages of the Console, with a secret path that changes at each
 start. It offers MLKEM1024, not SecP384r1MLKEM1024, because rustls has no
