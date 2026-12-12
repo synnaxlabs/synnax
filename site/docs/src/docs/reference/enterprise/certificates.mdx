@@ -16,8 +16,7 @@ A computer must trust the CA certificate of a Synnax Core that uses a
 Install the CA certificate on each computer that runs the Console, a browser, a
 standalone Driver, a Python client, or a TypeScript client in Node.js. A Core with a
 certificate from a public CA, or from a CA that your computers already trust, needs none
-of this. The Python client reads the operating system store on Linux, Windows, and
-macOS.
+of this.
 
 <Divider.Divider x />
 
@@ -57,10 +56,10 @@ sudo install -m 0644 synnax-ca.crt /etc/pki/ca-trust/source/anchors/synnax-ca.cr
 sudo update-ca-trust
 ```
 
-The Console, Chrome, a standalone Driver, and the TypeScript client in Node.js use this
-store. Firefox on Linux does not: in Firefox, open **Settings**, search for
-"certificates", click **View Certificates**, and import the file on the **Authorities**
-tab.
+The Console, Chrome, a standalone Driver, the Python client, and the TypeScript client
+in Node.js use this store. Firefox on Linux does not: in Firefox, open **Settings**,
+search for "certificates", click **View Certificates**, and import the file on the
+**Authorities** tab.
 
 </Fragment>
 
@@ -73,8 +72,8 @@ Import-Certificate -FilePath synnax-ca.crt `
   -CertStoreLocation Cert:\LocalMachine\Root
 ```
 
-The Console, browsers, a standalone Driver, and the TypeScript client in Node.js use
-this store.
+The Console, browsers, a standalone Driver, the Python client, and the TypeScript client
+in Node.js use this store.
 
 </Fragment>
 
@@ -85,9 +84,9 @@ sudo security add-trusted-cert -d -r trustRoot \
   -k /Library/Keychains/System.keychain synnax-ca.crt
 ```
 
-The Console, browsers, and the TypeScript client in Node.js use the Keychain. The Driver
-does not. Run `sudo synnax-driver login --ca-cert /path/to/synnax-ca.crt`, then restart
-the service.
+The Console, browsers, the Python client, and the TypeScript client in Node.js use the
+Keychain. The Driver does not. Run
+`sudo synnax-driver login --ca-cert /path/to/synnax-ca.crt`, then restart the service.
 
 </Fragment>
 

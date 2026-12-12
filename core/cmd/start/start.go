@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -82,6 +83,7 @@ type CoreConfig struct {
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
 	sessionIdleTimeout   time.Duration
+	idempotencyTTL       time.Duration
 	apiKeyMaxLifetime    time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
@@ -95,6 +97,7 @@ func defaultCoreConfig() CoreConfig {
 		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
+		idempotencyTTL:     idempotency.DefaultTTL,
 		streamPartSize:     defaultStreamPartSize,
 		keyExchange:        security.KeyExchangeAny,
 		authMethods: []auth.Method{
@@ -138,12 +141,6 @@ func (c CoreConfig) Validate() error {
 			c.keyExchange.IsValid() && c.keyExchange != security.KeyExchangeAny,
 		"must be any with insecure, which turns off TLS",
 	)
-	// The embedded Driver offers no ML-KEM-1024 group, so the Core would refuse it.
-	v.Ternary(
-		"key_exchange",
-		c.driverEnabled() && c.keyExchange == security.KeyExchangeCNSA2,
-		"cannot be cnsa2 while the embedded Driver is on. Set no_driver",
-	)
 	v.NotNil("debug", c.debug)
 	v.NotNil("auto_cert", c.autoCert)
 	v.NotNil("mem_backed", c.memBacked)
@@ -155,6 +152,7 @@ func (c CoreConfig) Validate() error {
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
 	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
+	v.Positive("idempotency_ttl", c.idempotencyTTL)
 	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
@@ -210,6 +208,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.sessionIdleTimeout,
 			other.sessionIdleTimeout,
 		),
+		idempotencyTTL: override.Numeric(c.idempotencyTTL, other.idempotencyTTL),
 		apiKeyMaxLifetime: override.Numeric(
 			c.apiKeyMaxLifetime,
 			other.apiKeyMaxLifetime,
@@ -465,6 +464,7 @@ func BootupCore(
 		FIPS:               cfg.fips,
 		WeakPasswordHashes: cfg.weakPasswordHashes,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
+		IdempotencyTTL:     cfg.idempotencyTTL,
 		APIKeyMaxLifetime:  cfg.apiKeyMaxLifetime,
 		AuthMethods:        cfg.authMethods,
 		OIDCProviders:      cfg.oidcProviders,

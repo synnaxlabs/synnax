@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
-	"github.com/synnaxlabs/oracle/plugin/output"
+	"github.com/synnaxlabs/oracle/plugin/common"
 	"github.com/synnaxlabs/oracle/plugin/py/keywords"
 	pytypes "github.com/synnaxlabs/oracle/plugin/py/types"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -55,27 +55,13 @@ func (*Plugin) Requires() []string { return []string{"py/types"} }
 // hand-writes or omits.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	req = req.OmitFields("py")
-	resp := &plugin.Response{Files: make([]plugin.File, 0)}
-	types := append(req.Resolutions.StructTypes(), req.Resolutions.UnionTypes()...)
-	for _, typ := range types {
-		actions := typ.Actions()
-		if len(actions) == 0 || omit.IsSkipped(typ, "py") {
-			continue
-		}
-		outputPath := output.GetPath(typ, "py")
-		if outputPath == "" {
-			continue
-		}
-		content, err := p.generateFile(typ, actions, outputPath, req)
-		if err != nil {
-			return nil, err
-		}
-		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.opts.FilenamePattern,
-			Content: content,
-		})
-	}
-	return resp, nil
+	return common.GenerateActions(
+		req,
+		"py",
+		p.opts.FilenamePattern,
+		omit.IsSkipped,
+		p.generateFile,
+	)
 }
 
 func (p *Plugin) generateFile(

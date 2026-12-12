@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<SpaceSystem>0<TelemetryMetaData><ParameterTypeSet><EnumeratedParameterType A000=\"0\">00000000000000000000000<EnumerationList>0000000000000000000000000000000000</EnumerationList>0</EnumeratedParameterType>0</ParameterTypeSet>0<ParameterSet>0000000000000000000000000000000000000000000</ParameterSet>0<ContainerSet><SequenceContainer></SequenceContainer></ContainerSet></TelemetryMetaData></SpaceSystem>")

@@ -214,6 +214,7 @@ export class SyntheticCore {
         index: this.calculatedIndex.key,
         virtual: true,
         expression: "return data_0 * 2",
+        calculated: true,
       });
       this.virtual = new channel.Channel({
         key: INDEX_KEY + 2 + channels,
@@ -534,7 +535,8 @@ export class SyntheticCore {
   }
 
   private checkConnected(): void {
-    if (this.disconnected) throw new Unreachable({ message: "synthetic core is down" });
+    if (this.disconnected)
+      throw new Unreachable({ message: "synthetic core is down", delivered: false });
   }
 
   private all(): channel.Channel[] {

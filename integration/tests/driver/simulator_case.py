@@ -27,12 +27,14 @@ Usage:
 import os
 from multiprocessing.process import BaseProcess
 
+from examples.can_sim import CANSim
 from examples.http_sim import HTTPSim
 from examples.modbus import ModbusGatewaySim, ModbusSerialSim, ModbusSim
 from examples.opcua.sim import OPCUASim
 from examples.serial_sim import SerialSim
 from examples.simulators.device_sim import DeviceSim
 from examples.tcp_sim import TCPSim
+from examples.udp_sim import UDPSim
 
 import synnax as sy
 from framework import resources
@@ -148,6 +150,9 @@ class SimulatorCase(HardwareCase):
         if issubclass(sim_cls, (ModbusSim, ModbusGatewaySim, ModbusSerialSim)):
             self._connect_modbus_server_for(sim_cls, rack)
             return
+        if issubclass(sim_cls, CANSim):
+            self._connect_can_bus_for(sim_cls, rack)
+            return
         if issubclass(sim_cls, HTTPSim):
             self._connect_http_server_for(sim_cls, rack)
             return
@@ -157,20 +162,13 @@ class SimulatorCase(HardwareCase):
         if issubclass(sim_cls, TCPSim):
             self._connect_tcp_server_for(sim_cls, rack)
             return
-        device_instance = sim_cls.create_device(self.client, rack)
-        try:
-            existing = self.client.devices.retrieve(name=device_instance.name)
-            # A sim device only exists for its sim, so one found here is a leftover from
-            # a killed teardown; adopt it so this run's teardown reclaims it. Its rack
-            # can be the rack of a Driver that is gone.
-            if existing.rack != rack:
-                self.client.devices.dispatch(
-                    existing.key,
-                    sy.device.set_rack(sy.device.SetRackPayload(rack=rack)),
-                )
-            self.track_test_devices([existing])
-        except sy.NotFoundError:
-            self.create_test_devices([device_instance])
+        if issubclass(sim_cls, UDPSim):
+            self._connect_udp_socket_for(rack)
+            return
+        raise TypeError(
+            f"{sim_cls.__name__} has no device to connect. Override "
+            "_connect_device_for to create its device."
+        )
 
     def _connect_opcua_server_for(
         self, sim_cls: type[OPCUASim], rack: sy.rack.Key
@@ -249,6 +247,27 @@ class SimulatorCase(HardwareCase):
             created = self.client.modbus.servers.create(server)
             self.track_test_modbus_servers([created.key])
 
+    def _connect_can_bus_for(self, sim_cls: type[CANSim], rack: sy.rack.Key) -> None:
+        """Get or create the CAN bus for a given simulator class."""
+        bus = sim_cls.create_bus(self.client, rack)
+        try:
+            existing = self.client.can.buses.retrieve(name=bus.name)
+            # A sim bus only exists for its sim, so one found here is a leftover from a
+            # killed teardown; adopt it so this run's teardown reclaims it.
+            self.client.can.buses.dispatch(
+                existing.key,
+                [
+                    sy.can.bus.set(sy.can.bus.SetPayload(path=["rack"], value=rack)),
+                    sy.can.bus.set(
+                        sy.can.bus.SetPayload(path=["interface"], value=bus.interface)
+                    ),
+                ],
+            )
+            self.track_test_can_buses([existing.key])
+        except sy.NotFoundError:
+            created = self.client.can.buses.create(bus)
+            self.track_test_can_buses([created.key])
+
     def _connect_http_server_for(
         self, sim_cls: type[HTTPSim], rack: sy.rack.Key
     ) -> None:
@@ -318,6 +337,22 @@ class SimulatorCase(HardwareCase):
         except sy.NotFoundError:
             created = self.client.tcp.servers.create(server)
             self.track_test_tcp_servers([created.key])
+
+    def _connect_udp_socket_for(self, rack: sy.rack.Key) -> None:
+        """Get or create the socket of the UDP simulator."""
+        socket = UDPSim.create_socket(rack)
+        try:
+            existing = self.client.udp.sockets.retrieve(name=socket.name)
+            # A sim socket only exists for its sim, so one found here is a leftover
+            # from a killed teardown; adopt it so this run's teardown reclaims it.
+            self.client.udp.sockets.dispatch(
+                existing.key,
+                sy.udp.socket.set(sy.udp.socket.SetPayload(path=["rack"], value=rack)),
+            )
+            self.track_test_udp_sockets([existing.key])
+        except sy.NotFoundError:
+            created = self.client.udp.sockets.create(socket)
+            self.track_test_udp_sockets([created.key])
 
     def _reclaim_channels(self, sim_cls: type[DeviceSim]) -> None:
         """Delete channels an earlier test left behind under the sim's names."""

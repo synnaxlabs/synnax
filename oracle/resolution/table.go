@@ -196,7 +196,7 @@ func (t *Table) TopologicalSort(types []Type) []Type {
 		inDegree[qname] = len(dependencies[qname])
 	}
 
-	// Build initial queue in declaration order by iterating over original slice
+	// Iterate over the slice, not the map, to keep the declaration order.
 	var queue []string
 	for _, typ := range types {
 		if inDegree[typ.QualifiedName] == 0 {
@@ -262,11 +262,9 @@ func (t *Table) collectDependencies(typ Type) []string {
 			}
 			return
 		}
-		// Try to resolve the type - first by qualified name, then by looking up
-		// in the same namespace as the type we're collecting dependencies for
+		// Look up the qualified name first, then the name in the namespace of typ.
 		resolved, ok := t.Get(ref.Name)
 		if !ok {
-			// Try namespace-qualified lookup
 			resolved, ok = t.Lookup(typ.Namespace, ref.Name)
 		}
 		if ok {

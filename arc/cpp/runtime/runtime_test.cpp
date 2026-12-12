@@ -60,6 +60,42 @@ std::shared_ptr<Runtime> create_test_runtime(
     );
 }
 
+/// @returns the config of a test runtime whose queues hold 256 frames.
+Config runtime_config() {
+    return Config{
+        .program = {},
+        .breaker = x::breaker::Config{},
+        .retrieve_channels = nullptr,
+        .input_queue_capacity = 256,
+        .output_queue_capacity = 256,
+        .loop = {},
+    };
+}
+
+/// @brief creates a runtime that runs node_impls, the nodes of prog, on loop.
+std::shared_ptr<Runtime> create_runtime(
+    const arc::ir::IR &prog,
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> &node_impls,
+    std::unique_ptr<loop::Loop> loop,
+    const Config &cfg = runtime_config(),
+    arc::runtime::errors::Handler error_handler = arc::runtime::errors::noop_handler
+) {
+    const auto state = ASSERT_NIL_P(
+        state::State::open(state::Config{.ir = prog, .channels = {}})
+    );
+    return std::make_shared<Runtime>(
+        cfg,
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::move(loop),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{},
+        std::vector<arc::types::ChannelKey>{},
+        std::move(error_handler)
+    );
+}
+
 /// @brief Creates a Runtime for lifecycle testing with MockLoop and minimal components.
 /// @param loop Unique pointer to the MockLoop (ownership transferred).
 /// @returns Pair of (runtime, raw pointer to loop for inspection).
@@ -68,35 +104,10 @@ std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *> create_lifecycle_runti
     std::function<bool()> exited = nullptr
 ) {
     auto *loop_ptr = loop.get();
-
-    state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
-
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
-
-    Config cfg{
-        .program = {},
-        .breaker = x::breaker::Config{},
-        .retrieve_channels = nullptr,
-        .input_queue_capacity = 256,
-        .output_queue_capacity = 256,
-        .loop = {},
-        .exited = std::move(exited),
-    };
-
-    auto runtime = std::make_shared<Runtime>(
-        cfg,
-        testutil::empty_module(),
-        state,
-        std::move(scheduler),
-        std::move(loop),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{},
-        std::vector<arc::types::ChannelKey>{},
-        arc::runtime::errors::noop_handler
-    );
-    return {runtime, loop_ptr};
+    auto cfg = runtime_config();
+    cfg.exited = std::move(exited);
+    return {create_runtime(arc::ir::IR{}, node_impls, std::move(loop), cfg), loop_ptr};
 }
 
 /// @brief load should reject a program whose scope activation has no kind.
@@ -370,32 +381,14 @@ TEST(RuntimeLifecycleTest, LoopStartFailureCallsErrorHandler) {
     mock->start_error = x::errors::Error("epoll_create failed");
     auto *loop_ptr = mock.get();
 
-    state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
-
     std::atomic<bool> error_called{false};
     x::errors::Error captured_error;
-
-    Config cfg{
-        .program = {},
-        .breaker = x::breaker::Config{},
-        .retrieve_channels = nullptr,
-        .input_queue_capacity = 256,
-        .output_queue_capacity = 256,
-        .loop = {},
-    };
-
-    auto runtime = std::make_shared<Runtime>(
-        cfg,
-        testutil::empty_module(),
-        state,
-        std::move(scheduler),
+    auto runtime = create_runtime(
+        arc::ir::IR{},
+        node_impls,
         std::move(mock),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{},
-        std::vector<arc::types::ChannelKey>{},
+        runtime_config(),
         [&](const x::errors::Error &err) {
             captured_error = err;
             error_called = true;
@@ -512,34 +505,9 @@ struct DeadlineRuntimeFixture {
                         .strata({{"deadline"}})
                         .build();
 
-        state::Config state_cfg{.ir = prog, .channels = {}};
-        const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
-
         std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
         node_impls["deadline"] = std::move(deadline_node);
-
-        auto scheduler = std::make_unique<scheduler::Scheduler>(prog, node_impls);
-
-        Config cfg{
-            .program = {},
-            .breaker = x::breaker::Config{},
-            .retrieve_channels = nullptr,
-            .input_queue_capacity = 256,
-            .output_queue_capacity = 256,
-            .loop = {},
-        };
-
-        auto rt = std::make_shared<Runtime>(
-            cfg,
-            testutil::empty_module(),
-            state,
-            std::move(scheduler),
-            std::move(mock_loop),
-            make_time_module(),
-            std::vector<arc::types::ChannelKey>{},
-            std::vector<arc::types::ChannelKey>{},
-            arc::runtime::errors::noop_handler
-        );
+        auto rt = create_runtime(prog, node_impls, std::move(mock_loop));
 
         return {rt, loop_ptr, node_ptr};
     }
@@ -577,33 +545,12 @@ TEST(RuntimeClockTest, ResumesAboveReservedStamps) {
                     .node("reserve")
                     .strata({{"reserve"}})
                     .build();
-    const auto state = ASSERT_NIL_P(
-        state::State::open(state::Config{.ir = prog, .channels = {}})
-    );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     node_impls["reserve"] = std::move(reserve_node);
-    auto scheduler = std::make_unique<scheduler::Scheduler>(prog, node_impls);
     const auto start = x::telem::Timestamp(10 * x::telem::SECOND);
-    Config cfg{
-        .program = {},
-        .breaker = x::breaker::Config{},
-        .retrieve_channels = nullptr,
-        .input_queue_capacity = 256,
-        .output_queue_capacity = 256,
-        .loop = {},
-        .now = [start] { return start; },
-    };
-    auto runtime = std::make_shared<Runtime>(
-        cfg,
-        testutil::empty_module(),
-        state,
-        std::move(scheduler),
-        std::move(mock_loop),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{},
-        std::vector<arc::types::ChannelKey>{},
-        arc::runtime::errors::noop_handler
-    );
+    auto cfg = runtime_config();
+    cfg.now = [start] { return start; };
+    auto runtime = create_runtime(prog, node_impls, std::move(mock_loop), cfg);
     ASSERT_TRUE(runtime->start());
     x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node_ptr->cycles(), 2);
