@@ -768,11 +768,18 @@ var _ = Describe("Calculation", Ordered, func() {
 			Specify("Output keeps the alignment of its stored primary", func(
 				ctx SpecContext,
 			) {
-				indexes := []channel.Channel{{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}}
+				indexes := []channel.Channel{
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+				}
 				bases := []channel.Channel{
 					{Name: UniqueChannelName(), DataType: telem.Float32T},
 					{Name: UniqueChannelName(), DataType: telem.Float32T},
@@ -791,31 +798,37 @@ var _ = Describe("Calculation", Ordered, func() {
 						),
 					}},
 					func(calcs []channel.Channel) channel.Keys {
-						return channel.Keys{
-							calcs[0].Key(),
-							calcs[0].Index(),
-							indexes[0].Key(),
-						}
+						return channel.Keys{calcs[0].Key(), indexes[0].Key()}
 					},
 				)
 				defer cancel()
 				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()},
+					[]channel.Key{
+						indexes[0].Key(),
+						bases[0].Key(),
+						indexes[1].Key(),
+						bases[1].Key(),
+					},
 					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2),
-						telem.NewSeriesV[float32](1, 2),
+						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesV[float32](1, 2, 3),
+						telem.NewSeriesSecondsTSV(2, 3),
 						telem.NewSeriesV[float32](2, 4),
 					},
 				))).To(BeTrue())
 				got := make(map[channel.Key]telem.Series)
-				for len(got) < 3 {
+				for got[calcs[0].Key()].Len() == 0 ||
+					got[calcs[0].Index()].Len() == 0 ||
+					got[indexes[0].Key()].Len() == 0 {
 					var res framer.StreamerResponse
 					Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
 					for k, s := range res.Frame.Entries() {
 						got[k] = s
 					}
 				}
-				primary := got[indexes[0].Key()].Alignment
+				// The output starts at the primary's second sample.
+				Expect(got[calcs[0].Key()]).To(MatchSeriesDataV[float32](4, 12))
+				primary := got[indexes[0].Key()].Alignment.AddSamples(1)
 				Expect(got[calcs[0].Key()].Alignment).To(Equal(primary))
 				Expect(got[calcs[0].Index()].Alignment).To(Equal(primary))
 			})
