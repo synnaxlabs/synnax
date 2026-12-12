@@ -736,8 +736,10 @@ describe("impact dialog", () => {
       await createPlot(client, ch.key);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(CHANGED);
-      await createReadTask(client, [ch.key]);
+      // The dialog plans again after the refusal. A task made during that plan fails
+      // the plan, so the task comes after it, and only the next press meets it.
       await waitForDelete();
+      await createReadTask(client, [ch.key]);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(`Cannot delete channel ${renamed}`);
     });
