@@ -16,7 +16,6 @@ import { SELECT_SOURCE } from "@/feature/ethercat/slave/Select";
 import { Device } from "@/platform/device";
 
 export interface SelectSlaveProps extends Pick<Device.SelectProps, "onChange"> {
-  /** Path to the slave field in the form. */
   path: deep.Target<ethercat.slave.Key | undefined>;
 }
 

@@ -122,6 +122,7 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 // Cesium writers, and otherwise cause.
 func (s *session) close(ctx context.Context, cause error) error {
 	unlock := lockEntries(s.ws)
+	lost := s.lost()
 	transfers := s.gates.release()
 	err := leaveClocks(ctx, s.ws)
 	followAll(ctx, s.ts, s.ws)
@@ -131,12 +132,27 @@ func (s *session) close(ctx context.Context, cause error) error {
 	if s.release != nil {
 		s.release()
 	}
-	err = errors.Combine(s.err, errors.Join(err, closeOwn(s.ws)))
+	err = errors.Combine(s.err, errors.Join(err, closeOwn(s.ws, lost)))
 	s.releaseStored()
 	if err != nil {
 		return err
 	}
 	return cause
+}
+
+// lost returns, at the position of each handle of the session, every key of the handle
+// that the session lacks control of: the keys whose control moved off the session, and
+// the keys that it never controlled. The caller calls it before the gates release.
+func (s *session) lost() [][]cesium.ChannelKey {
+	lost := make([][]cesium.ChannelKey, len(s.ws))
+	for i, c := range s.ws {
+		for _, key := range c.member.keys {
+			if s.lacks(key) {
+				lost[i] = append(lost[i], key)
+			}
+		}
+	}
+	return lost
 }
 
 func (s *session) exec(

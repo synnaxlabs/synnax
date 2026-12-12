@@ -478,7 +478,6 @@ export const Frame = ({
     pickedRef.current = picked;
   };
 
-  // takePicked resolves to what the plot drew on top under the last press, once.
   const takePicked = (): Promise<lineplot.Picked | null> => {
     const picked = pickedRef.current ?? Promise.resolve(null);
     pickedRef.current = null;

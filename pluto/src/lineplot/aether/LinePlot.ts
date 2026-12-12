@@ -150,7 +150,6 @@ interface Placed extends Placement {
   axes: Axis[];
 }
 
-// findByXValue returns the value of each line of axes at the x value x.
 const findByXValue = (axes: Axis[], x: number): line.FindResult[] =>
   axes.flatMap(({ layout }) =>
     layout.yAxes.flatMap(({ element, layout: y }) => element.findByXValue(y, x)),
@@ -372,7 +371,6 @@ export class LinePlot
     });
   }
 
-  // layoutAxes lays out each x axis with the plot box and tracks of placed.
   private layoutAxes(
     { tracks, plot }: Placement,
     canvases: render.CanvasVariant[],
