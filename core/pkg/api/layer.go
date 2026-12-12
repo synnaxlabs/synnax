@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
@@ -248,6 +249,21 @@ type Transport struct {
 	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
+	// CALCULATION
+	CalculationCreate freighter.UnaryServer[
+		calculation.CreateRequest,
+		calculation.CreateResponse,
+	]
+	CalculationRetrieve freighter.UnaryServer[
+		calculation.RetrieveRequest,
+		calculation.RetrieveResponse,
+	]
+	CalculationDelete freighter.UnaryServer[calculation.DeleteRequest, struct{}]
+	// CalculationDispatch applies path actions to a calculation.
+	CalculationDispatch freighter.UnaryServer[
+		calculation.DispatchRequest,
+		calculation.DispatchResponse,
+	]
 	// ENUMERATION
 	EnumerationCreate freighter.UnaryServer[
 		enumeration.CreateRequest,
@@ -523,6 +539,7 @@ type Layer struct {
 	Label          *label.Service
 	Color          *color.Service
 	Enumeration    *enumeration.Service
+	Calculation    *calculation.Service
 	Rack           *rack.Service
 	Task           *task.Service
 	Device         *device.Service
@@ -741,6 +758,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.ColorDelete,
 		t.ColorDispatch,
 		t.ColorRetrieveBuiltins,
+
+		// CALCULATION
+		t.CalculationCreate,
+		t.CalculationRetrieve,
+		t.CalculationDelete,
+		t.CalculationDispatch,
 
 		// ENUMERATION
 		t.EnumerationCreate,
@@ -1117,6 +1140,16 @@ func (l *Layer) BindTo(t Transport) {
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
 
+	// CALCULATION
+	t.CalculationCreate.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Calculation.Create),
+	)
+	t.CalculationRetrieve.BindHandler(bind.Read(l.binder, l.Calculation.Retrieve))
+	t.CalculationDelete.BindHandler(bind.Write(l.binder, l.Calculation.Delete))
+	t.CalculationDispatch.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Calculation.Dispatch),
+	)
+
 	// ENUMERATION
 	bind.Create(
 		l.binder,
@@ -1393,6 +1426,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Mirrors:           svcchannel.MirrorTables(),
+		Compound:          calculation.CompoundTables(),
 		Vouched:           secret.Vouched(cfg.Service.Certificate),
 		Holders:           cfg.Service.TaskHolders,
 	}); err != nil {
@@ -1582,6 +1616,13 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Enumeration, err = enumeration.NewService(enumeration.ServiceConfig{
 		Enumeration: cfg.Service.Enumeration,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Calculation, err = calculation.NewService(calculation.ServiceConfig{
+		Calculation: cfg.Service.Calculation,
+		Status:      cfg.Service.Status,
+		RBAC:        cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}

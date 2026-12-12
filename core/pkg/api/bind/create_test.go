@@ -604,3 +604,80 @@ var _ = Describe("Create of an owned record", func() {
 		Expect(second.Panels[0].Key).To(Equal(first.Panels[0].Key))
 	})
 })
+
+var _ = Describe("CreateRetrievable", func() {
+	It("Should pass apply what the subject can retrieve and replay a retry", func(
+		ctx SpecContext,
+	) {
+		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+			IdempotencySecret: []byte("secret"),
+			Holders:           svc.TaskHolders,
+			DB:                db,
+			RBAC:              svc.RBAC,
+			Held:              []string{"held"},
+			Now:               func() telem.TimeStamp { return 42 },
+		}))
+		u := newUser(ctx)
+		allLabel := resource.ID{Type: resource.TypeLabel}
+		grant(ctx, u, access.ActionCreate, allLabel)
+		seen, hidden := createLabel(ctx), createLabel(ctx)
+		grant(ctx, u, access.ActionRetrieve, seen.ResourceID())
+		network := fmock.NewNetwork[labelsRequest, labelsResponse]()
+		server := network.UnaryServer("")
+		client := network.UnaryClient()
+		key := `"` + uuid.New().String() + `"`
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			ctx.Set("Subject", u.ResourceID())
+			ctx.Set(idempotency.Header, key)
+			return next(ctx)
+		}))
+		var shown [][]bool
+		bind.CreateRetrievable(
+			binder,
+			server,
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				retrievable bind.Retrievable,
+				req labelsRequest,
+			) (labelsResponse, error) {
+				shown = append(shown, []bool{
+					retrievable(seen.ResourceID()),
+					retrievable(hidden.ResourceID()),
+				})
+				err := svc.Label.NewWriter(tx).CreateMany(ctx, &req.Labels)
+				return labelsResponse{Labels: req.Labels}, err
+			},
+			bind.Replay[labelsResponse, label.Key]{
+				Index: svc.Label.Idempotency(),
+				Keys: func(res labelsResponse) []label.Key {
+					return lo.Map(res.Labels, func(l label.Label, _ int) label.Key {
+						return l.Key
+					})
+				},
+				Retrieve: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					rec gorp.IdempotencyRecord[label.Key],
+				) (labelsResponse, error) {
+					var res labelsResponse
+					err := svc.Label.NewRetrieve().
+						Where(label.MatchKeys(rec.Keys...)).
+						Entries(&res.Labels).
+						Exec(ctx, tx)
+					return res, err
+				},
+			},
+		)
+		req := func() labelsRequest {
+			return labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+		}
+		first := MustSucceed(client.Send(ctx, server.Address(), req()))
+		grant(ctx, u, access.ActionRetrieve, allLabel)
+		Expect(client.Send(ctx, server.Address(), req())).To(Equal(first))
+		Expect(shown).To(Equal([][]bool{{true, false}}))
+	})
+})
