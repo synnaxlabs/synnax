@@ -40,7 +40,6 @@ using ::arc::stl::testutil::make_context;
 using ::arc::stl::testutil::str_input;
 using testutil::noopReporter;
 using testutil::recordingReporter;
-using testutil::Report;
 using testutil::Reports;
 using testutil::unique_name;
 
