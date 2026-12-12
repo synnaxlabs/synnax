@@ -210,6 +210,19 @@ that differ only in their Unicode form are the same name.
   <Problem.Fix>Remove the `.` or the invalid text from the name.</Problem.Fix>
 </Problem.Item>
 
+<Problem.Item
+  message={
+    "group name '<name>' must hold a visible character, and no '.' or invisible character"
+  }
+>
+  <Problem.Cause>
+    You created or renamed a group, and its name is only spaces, or holds a `.`, an
+    invisible character such as a tab or a zero-width space, or text that is not valid
+    UTF-8. A `.` separates the groups of a channel path.
+  </Problem.Cause>
+  <Problem.Fix>Give the group a name without these characters.</Problem.Fix>
+</Problem.Item>
+
 </Problem.List>
 
 ### Indexes

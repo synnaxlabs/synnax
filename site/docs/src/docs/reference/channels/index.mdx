@@ -196,8 +196,10 @@ When a channel moves into another group, or a group in its path gets a new name,
 path changes. A script or an expression that uses the old path or name no longer finds
 the channel. Update it to the new path.
 
-A group name can hold spaces, but no `.`. Arc reads a path only when each group name in
-it is also a valid Arc identifier, so use the channel name rules for groups too.
+A group name can hold spaces, but it needs at least one visible character, and no `.` or
+invisible character, such as a tab or a zero-width space. Arc reads a path only when
+each group name in it is also a valid Arc identifier, so use the channel name rules for
+groups too.
 
 <Divider.Divider x />
 
