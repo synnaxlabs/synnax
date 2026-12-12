@@ -337,7 +337,10 @@ func (s *Service) openPacer(
 				return nil, err
 			}
 			out := make([]channel.Channel, 0, len(keys))
-			for k := range keys {
+			// A fixed order steps the clocks of each read in the same order.
+			sorted := keys.Slice()
+			slices.Sort(sorted)
+			for _, k := range sorted {
 				out = append(out, byKey[k])
 			}
 			return out, nil

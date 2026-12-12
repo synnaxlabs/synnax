@@ -27,6 +27,8 @@ type Calculation struct {
 	Expression string
 	// Operations are the operations of the calculation.
 	Operations []calculation.Operation
+	// Primary is the input that times the calculation. When nil, the Core picks one.
+	Primary *channel.Key
 	// DataType is not read: the data type of Expression types the output.
 	DataType telem.DataType
 }
@@ -66,6 +68,7 @@ func (c Creator) CreateMany(
 			record := calculation.Calculation{
 				Expression: calc.Expression,
 				Operations: calc.Operations,
+				Primary:    calc.Primary,
 			}
 			created, err := w.CreateOutput(
 				ctx,

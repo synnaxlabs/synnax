@@ -26,8 +26,9 @@ import (
 
 var _ = Describe("Creator", Ordered, func() {
 	var (
-		creator Creator
-		input   string
+		creator  Creator
+		input    string
+		inputKey channel.Key
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -66,7 +67,7 @@ var _ = Describe("Creator", Ordered, func() {
 			Where(channel.MatchKeys(keys...)).
 			Entry(&ch).
 			Exec(ctx, dist.DB)).To(Succeed())
-		input = ch.Name
+		input, inputKey = ch.Name, ch.Key()
 	})
 
 	Describe("Create", func() {
@@ -109,6 +110,15 @@ var _ = Describe("Creator", Ordered, func() {
 				Expect(out.DataType).To(Equal(telem.Float64T))
 			},
 		)
+		It("Should store the named primary input", func(ctx SpecContext) {
+			out := MustSucceed(creator.Create(ctx, Calculation{
+				Name:       channeltestutil.UniqueChannelName(),
+				Expression: "return " + input + " * 2",
+				Primary:    new(inputKey),
+			}))
+			Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+				To(HaveValue(Equal(inputKey)))
+		})
 		It(
 			"Should return the error of a calculation that does not compile",
 			func(ctx SpecContext) {

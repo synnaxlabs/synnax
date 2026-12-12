@@ -138,6 +138,9 @@ type pacer struct {
 	pass     pass
 	// until is the last stamp that a join passes in the current request.
 	until telem.TimeStamp
+	// held is the last stamp before the samples that the running calculator has not
+	// taken yet.
+	held telem.TimeStamp
 	// pending holds output past the end of the last Next with a span.
 	pending framer.Frame
 	err     error
@@ -170,6 +173,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		untimed: cfg.untimed,
 		bounds:  cfg.bounds,
 		modules: make([]pacedModule, len(cfg.modules)),
+		held:    telem.TimeStampMax,
 	}
 	defer func() {
 		if err != nil {
@@ -697,7 +701,7 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 // clock of its chain that has not ended has read, capped at the request's until.
 func (p *pacer) untilOf(m *pacedModule) func() telem.TimeStamp {
 	return func() telem.TimeStamp {
-		until := p.until
+		until := min(p.until, p.held)
 		for _, c := range m.clocks {
 			if cl := p.clocks[c]; !cl.ended {
 				until = min(until, cl.through)
@@ -784,16 +788,49 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 		if m := p.modules[i]; m.from > p.pass.from {
 			_, in = split(fr, m.from)
 		}
-		var err error
-		if fr, _, err = c.Next(ctx, in, fr); err != nil {
-			return framer.Frame{}, err
+		for {
+			now, later, next := layer(in)
+			if p.held = telem.TimeStampMax; next != telem.TimeStampMax {
+				p.held = next - 1
+			}
+			var err error
+			if fr, _, err = c.Next(ctx, now, fr); err != nil {
+				return framer.Frame{}, err
+			}
+			if later.Count() == 0 {
+				break
+			}
+			in = later
 		}
+		p.held = telem.TimeStampMax
 	}
 	out := fr.KeepTimed(p.keep, nil)
 	if p.pass.from < p.pass.start {
 		_, out = split(out, p.pass.start)
 	}
 	return out, nil
+}
+
+// layer splits fr at next, the start of the second series of any channel, or returns
+// all of fr and telem.TimeStampMax when no channel has two. A calculation takes one
+// series of each input per cycle, so its join must not pass the stamps of a second
+// series before that series arrives.
+func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
+	next = telem.TimeStampMax
+	seen := make(set.Set[channel.Key], fr.Count())
+	for key, s := range fr.Entries() {
+		if seen.Contains(key) {
+			next = min(next, s.TimeRange.Start)
+		}
+		seen.Add(key)
+	}
+	if next == telem.TimeStampMax {
+		return fr, framer.Frame{}, next
+	}
+	if now, later = split(fr, next); now.Count() == 0 {
+		return fr, framer.Frame{}, telem.TimeStampMax
+	}
+	return now, later, next
 }
 
 func (p *pacer) closeCalculators() error {
