@@ -229,8 +229,7 @@ func (i *Iterator) MoveTo(ctx context.Context, ts telem.TimeStamp) {
 }
 
 // place moves the cursor to the domain at or before ts, or else to the first domain
-// after ts. A domain at or before ts keeps the cursor on a domain when none follows ts,
-// so a later Prev still finds the earlier ones.
+// after ts.
 func (i *Iterator) place(ctx context.Context, ts telem.TimeStamp) {
 	if !i.internal.SeekLE(ctx, ts) {
 		i.internal.SeekGE(ctx, ts)

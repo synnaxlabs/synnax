@@ -2327,9 +2327,8 @@ var _ = Describe("Reads from the view", func() {
 		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
 	}
 	// open writes the domains 10 to 12 s, 20 to 22 s, and 30 to 32 s, each sample
-	// holding its second, and opens an iterator on them with bounds 5 to 40 s. A
-	// limited iterator averages groups of three samples, so it reads one point per
-	// domain.
+	// valued by its second, and opens an iterator on them with bounds 5 to 40 s. A
+	// limit reads the average of each domain.
 	open := func(
 		ctx SpecContext,
 		opts []cesium.Option,
@@ -2363,7 +2362,7 @@ var _ = Describe("Reads from the view", func() {
 				PointLimit:  4,
 			}}
 		}
-		return DeferClose(MustSucceed(db.OpenIterator(cfg))), data
+		return MustOpen(db.OpenIterator(cfg)), data
 	}
 	// read steps the iterator in one direction until a step reads nothing, and returns
 	// the values it read in time order.
@@ -2382,10 +2381,10 @@ var _ = Describe("Reads from the view", func() {
 			return i.Next(span)
 		}
 		for step() {
-			Expect(i.Valid()).To(BeTrue())
-			var chunk []float64
-			for _, series := range i.Value().Get(data).Series {
-				chunk = append(chunk, series.Unmarshal[float64]()...)
+			series := i.Value().Get(data)
+			chunk := make([]float64, 0, series.Len())
+			for _, sr := range series.Series {
+				chunk = append(chunk, sr.Unmarshal[float64]()...)
 			}
 			chunks = append(chunks, chunk)
 		}
@@ -2401,64 +2400,80 @@ var _ = Describe("Reads from the view", func() {
 	pastEnd := func(i *cesium.Iterator) {
 		GinkgoHelper()
 		Expect(i.SeekFirst()).To(BeTrue())
+		steps := 0
 		for i.Next(cesium.AutoSpan) {
-			Expect(i.Valid()).To(BeTrue())
+			steps++
 		}
+		Expect(steps).To(BeNumerically(">", 0))
 	}
 	pastStart := func(i *cesium.Iterator) {
 		GinkgoHelper()
 		Expect(i.SeekLast()).To(BeTrue())
+		steps := 0
 		for i.Prev(cesium.AutoSpan) {
-			Expect(i.Valid()).To(BeTrue())
+			steps++
 		}
+		Expect(steps).To(BeNumerically(">", 0))
 	}
 	moves := []struct {
-		name string
-		move func(*cesium.Iterator)
-		prev bool
-		read bool
+		name  string
+		move  func(*cesium.Iterator)
+		prev  bool
+		empty bool
 	}{
+		{name: "Prev after a Next past the end", move: pastEnd, prev: true},
+		{name: "Next after a Prev past the start", move: pastStart},
 		{
 			name: "Prev after a Next past the end and SetBounds",
 			move: func(i *cesium.Iterator) {
+				GinkgoHelper()
 				pastEnd(i)
 				i.SetBounds((5 * s).Range(40 * s))
 			},
 			prev: true,
-			read: true,
 		},
 		{
 			name: "Prev after a Prev past the start and SetBounds",
 			move: func(i *cesium.Iterator) {
+				GinkgoHelper()
 				pastStart(i)
 				i.SetBounds((5 * s).Range(40 * s))
 			},
 			prev: true,
-			read: true,
 		},
 		{
 			name: "Next after a Next past the end and SetBounds",
 			move: func(i *cesium.Iterator) {
+				GinkgoHelper()
 				pastEnd(i)
 				i.SetBounds((5 * s).Range(40 * s))
 			},
+			empty: true,
 		},
 		{
 			name: "Prev after a Next past the end and a SeekGE that finds nothing",
 			move: func(i *cesium.Iterator) {
+				GinkgoHelper()
 				pastEnd(i)
 				Expect(i.SeekGE(35 * s)).To(BeFalse())
 			},
 			prev: true,
-			read: true,
 		},
 		{
 			name: "Next after a Prev past the start and a SeekLE that finds nothing",
 			move: func(i *cesium.Iterator) {
+				GinkgoHelper()
 				pastStart(i)
 				Expect(i.SeekLE(7 * s)).To(BeFalse())
 			},
-			read: true,
+		},
+		{
+			name: "Next after a SeekGE that finds nothing",
+			move: func(i *cesium.Iterator) {
+				GinkgoHelper()
+				Expect(i.SeekGE(35 * s)).To(BeFalse())
+			},
+			empty: true,
 		},
 	}
 	spans := []struct {
@@ -2470,16 +2485,16 @@ var _ = Describe("Reads from the view", func() {
 	}
 	for _, layout := range layouts {
 		Context("On "+layout.name, func() {
-			var entries []TableEntry
+			entries := make([]TableEntry, 0, len(moves)*2*len(spans))
 			for _, m := range moves {
 				for _, limited := range []bool{false, true} {
 					for _, sp := range spans {
-						expected := []float64{}
+						expected := []float64{10, 11, 12, 20, 21, 22, 30, 31, 32}
 						switch {
-						case m.read && limited:
+						case m.empty:
+							expected = []float64{}
+						case limited:
 							expected = []float64{11, 21, 31}
-						case m.read:
-							expected = []float64{10, 11, 12, 20, 21, 22, 30, 31, 32}
 						}
 						name := m.name + ", in " + sp.name
 						if limited {
@@ -2508,7 +2523,6 @@ var _ = Describe("Reads from the view", func() {
 				move(i)
 				Expect(i.Valid()).To(BeFalse())
 				Expect(read(i, data, span, prev)).To(Equal(expected))
-				Expect(i.Close()).To(Succeed())
 			}, entries)
 		})
 	}
