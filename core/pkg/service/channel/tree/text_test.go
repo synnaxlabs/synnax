@@ -379,14 +379,17 @@ var _ = Describe("Text pass", Ordered, func() {
 				To(Equal("func a() f64 {\n    return " + f.Name + "." + name + " +\n"))
 		})
 
-		It("Should note a bare name of a channel in a folder whose path Arc cannot "+
-			"read", func(ctx SpecContext) {
-			ch, a := keep(ctx, createFolder(ctx, spaced(), nil))
-			name := UniqueChannelName()
-			planned := rename(ctx, ch.Key(), name)
-			Expect(planned.Entries).To(ConsistOf(updateText(a, impact.NoteBareRebind)))
-			Expect(arcText(ctx, a)).To(Equal(fn32(name)))
-		})
+		It("Should note, and keep, a bare name that a rename in a folder whose path "+
+			"Arc cannot read takes from the guard, with a top channel of the name",
+			func(ctx SpecContext) {
+				ch, a := keep(ctx, createFolder(ctx, spaced(), nil))
+				createData(ctx, ch.Name, nil)
+				planned := rename(ctx, ch.Key(), UniqueChannelName())
+				Expect(planned.Entries).To(ConsistOf(
+					noted(a, impact.NoteBareRebind, impact.NoteUnreadablePath),
+				))
+				Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
+			})
 	})
 
 	Describe("Channel move", func() {
@@ -452,7 +455,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		})
 
 		It("Should note, and keep, a bare name that a move into a folder whose path "+
-			"Arc cannot read rebinds, and refuse its next compile", func(
+			"Arc cannot read would edit, and refuse its next compile", func(
 			ctx SpecContext,
 		) {
 			g := createFolder(ctx, spaced(), nil)
@@ -460,7 +463,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			a := createArc(ctx, fn32(ch.Name))
 			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
-			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteBareRebind)))
+			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteUnreadablePath)))
 			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
 			Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().To(MatchError(
 				ContainSubstring(`"` + ch.Name + `" read a channel in a folder that ` +
@@ -525,7 +528,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			if notes {
 				Expect(planned.Entries).To(ContainElement(SatisfyAll(
 					HaveField("Record", a),
-					HaveField("Notes", ContainElement(impact.NoteBareRebind)),
+					HaveField("Notes", ContainElement(impact.NoteUnreadablePath)),
 				)))
 			} else {
 				Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
@@ -733,7 +736,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		calc := createCalculation(ctx, "return "+ch.Name+" * 2")
 		Expect(calc.Reads).To(Equal([]channel.Key{ch.Key()}))
 		Expect(move(ctx, []channel.Key{ch.Key()}, &f).Entries).To(ContainElement(
-			noted(calculation.ResourceID(calc.Key), impact.NoteBareRebind),
+			noted(calculation.ResourceID(calc.Key), impact.NoteUnreadablePath),
 		))
 		Expect(expression(ctx, calc.Key)).To(Equal("return " + ch.Name + " * 2"))
 		Expect(planDelete(ctx, ch).Entries).To(ContainElement(
@@ -749,7 +752,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		calc := createCalculation(ctx, "return "+ch.Name+" * 2")
 		Expect(calc.Reads).To(Equal([]channel.Key{ch.Key()}))
 		Expect(move(ctx, []channel.Key{ch.Key()}, &f).Entries).To(ContainElement(
-			noted(calculation.ResourceID(calc.Key), impact.NoteBareRebind),
+			noted(calculation.ResourceID(calc.Key), impact.NoteUnreadablePath),
 		))
 		Expect(expression(ctx, calc.Key)).To(Equal("return " + ch.Name + " * 2"))
 		planned := MustSucceed(layer.Impact.Plan(

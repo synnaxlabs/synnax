@@ -645,7 +645,8 @@ func join(path, name string) string {
 }
 
 // renamePaths returns the change of the rename of the channel key to name, as snap sees
-// it.
+// it. A bare reference to the channel takes its new path. When Arc cannot read that
+// path, the reference keeps its text and takes the unreadable_path note.
 func (s *Service) renamePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -667,7 +668,8 @@ func (s *Service) renamePaths(
 	if err != nil {
 		return change{}, err
 	}
-	m := pathMove{from: join(dir, ch.Name), to: join(dir, name), bare: name}
+	m := pathMove{from: join(dir, ch.Name), to: join(dir, name)}
+	m.bare = m.to
 	c := change{channels: map[channel.Key]pathMove{key: m}}
 	if !s.readable(m.from) || !s.readable(m.to) {
 		c.rebind = addRebind(c.rebind, ch.Name, key)
@@ -678,8 +680,8 @@ func (s *Service) renamePaths(
 // movePaths returns the change of the move of the channels keys to the folder to, or to
 // the top for nil, with each index that a moved channel takes along, as snap sees it. A
 // bare reference to a channel that the move puts in a folder takes the channel's new
-// path when Arc can read it. Otherwise it keeps its text and takes the bare_rebind
-// note, and the guard of each compile refuses it.
+// path. When Arc cannot read that path, the reference keeps its text and takes the
+// unreadable_path note.
 func (s *Service) movePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -727,14 +729,10 @@ func (s *Service) movePaths(
 		if m.from == m.to {
 			continue
 		}
-		readable := s.readable(m.to)
-		if next != "" && readable {
+		if next != "" {
 			m.bare = m.to
 		}
 		c.channels[ch.Key()] = m
-		if !readable {
-			c.rebind = addRebind(c.rebind, ch.Name, ch.Key())
-		}
 	}
 	return c, nil
 }
