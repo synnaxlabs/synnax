@@ -28,6 +28,7 @@ cc_test(
     name = "selector_test",
     srcs = ["selector_test.cpp"],
     deps = [
+        "//arc/cpp/stl/testutil",
         ":selector",
         "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/node",

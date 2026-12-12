@@ -29,6 +29,7 @@ cc_test(
     name = "constant_test",
     srcs = ["constant_test.cpp"],
     deps = [
+        "//arc/cpp/stl/testutil",
         ":constant",
         "//arc/cpp/ir",
         "//arc/cpp/runtime/errors",
