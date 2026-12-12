@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn(async (cmd: string, args?: unknown): Promise<unknown> => {
@@ -18,21 +18,30 @@ const tauri = vi.hoisted(() => ({
   }),
   calls: [] as Array<{ cmd: string; args: unknown }>,
   proofs: [] as unknown[],
+  tokenless: [] as unknown[],
   opened: [] as string[],
   state: "",
   query: undefined as string | undefined,
 }));
-const runtime = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
+const runtime = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
+  engine: "tauri",
+}));
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
   return await mockRuntimeEngine(importOriginal, runtime);
 });
 vi.mock("@synnaxlabs/client", async (importOriginal) => {
-  const client = await importOriginal<{ auth: object }>();
+  const client = await importOriginal<{
+    auth: { createTokenlessClient: (params: unknown) => unknown };
+  }>();
   return {
     ...client,
     auth: {
       ...client.auth,
+      createTokenlessClient: (params: unknown) => {
+        tauri.tokenless.push(params);
+        return client.auth.createTokenlessClient(params);
+      },
       createSession: async (_: unknown, proof: unknown) => {
         tauri.proofs.push(proof);
         return { token: "sys_token", session: {} };
@@ -52,6 +61,7 @@ vi.mock("@/platform/runtime/openExternal", () => ({
 }));
 
 import { Core } from "@/platform/core";
+import { TLS_PROXY } from "@/testutil";
 
 const LOGIN = {
   provider: "idp",
@@ -115,6 +125,20 @@ describe("oidc", () => {
       expect(tauri.calls).toContainEqual({
         cmd: "keychain_set",
         args: { account: "http://@localhost:9090#alpha", secret: "sys_token" },
+      });
+    });
+
+    it("should open the session of a CNSA 2.0 Core through the TLS proxy", async () => {
+      runtime.tlsProxy = TLS_PROXY;
+      onTestFinished(() => {
+        runtime.tlsProxy = undefined;
+      });
+      await Core.logInDesktop({ ...core, insecure: false, cnsa2: true }, LOGIN);
+      expect(tauri.tokenless[tauri.tokenless.length - 1]).toEqual({
+        host: "localhost",
+        port: 9090,
+        insecure: false,
+        tlsProxy: TLS_PROXY,
       });
     });
 
