@@ -301,7 +301,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(called).To(BeTrue())
 							Expect(live.Close()).To(Succeed())
 							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
-							Expect(f.SeriesAt(0)).
+							Expect(SeriesAt(f, 0)).
 								To(MatchSeriesData(telem.NewSeriesSecondsTSV(10)))
 						},
 						Entry("with no commit of its own", false),
