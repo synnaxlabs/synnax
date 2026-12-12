@@ -267,12 +267,13 @@ describe("impact", () => {
         dataType: DataType.FLOAT32,
         expression: `return ${source.name} * 2`,
       });
+      const { calculation } = (await client.channels.retrieve(calc.key)).payload;
       const name = id.create();
       const change = impact.renameChannel(source.key, name);
       const planned = await client.impact.plan(change);
       expect(planned.entries).toEqual([
         {
-          record: channel.resourceID(calc.key),
+          record: { type: "calculation", key: calculation },
           effect: "update_text",
           choices: [],
           notes: [],
