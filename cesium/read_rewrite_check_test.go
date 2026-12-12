@@ -133,9 +133,8 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						Expect(w.Close()).To(Succeed())
 					}
 					write(telem.Second, 10, 0)
-					iter := MustSucceed(
-						db.OpenIterator(config([]cesium.ChannelKey{a, b})),
-					)
+					cfg := config([]cesium.ChannelKey{a, b})
+					iter := MustSucceed(db.OpenIterator(cfg))
 					Expect(iter.SeekFirst()).To(BeTrue())
 					next, done := make(chan bool, 1), make(chan struct{})
 					DeferCleanup(func() {
@@ -203,6 +202,50 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					}
 					oneVersion(version(a), 1000)
 					oneVersion(version(b), 2000)
+					// stampsOf returns the stamps of the samples of s, from the series
+					// of
+					// the clock in fr that covers the alignment bounds of s.
+					stampsOf := func(s telem.Series) []telem.TimeStamp {
+						GinkgoHelper()
+						sb := s.AlignmentBounds()
+						for _, c := range fr.Get(idx).Series {
+							cb := c.AlignmentBounds()
+							if cb.Lower.DomainIndex() != sb.Lower.DomainIndex() ||
+								sb.Lower < cb.Lower || sb.Upper > cb.Upper {
+								continue
+							}
+							from := int(sb.Lower - cb.Lower)
+							return c.Unmarshal[telem.TimeStamp]()[from : from+int(s.Len())]
+						}
+						Fail(
+							"no series of the clock covers the alignment bounds of a series",
+						)
+						return nil
+					}
+					instants := func(s telem.Series, base int64) []telem.TimeStamp {
+						v := s.Unmarshal[int64]()
+						out := make([]telem.TimeStamp, len(v))
+						for i, x := range v {
+							out[i] = telem.TimeStamp(10+x) * telem.SecondTS
+							if x >= base {
+								out[i] = 10*telem.SecondTS +
+									telem.TimeStamp(
+										x-base,
+									)*telem.TimeStamp(
+										500*telem.Millisecond,
+									)
+							}
+						}
+						return out
+					}
+					if len(cfg.Timed) > 0 {
+						By("Stamping each sample with the instant of its own version")
+						for key, base := range map[cesium.ChannelKey]int64{a: 1000, b: 2000} {
+							for _, s := range fr.Get(key).Series {
+								Expect(stampsOf(s)).To(Equal(instants(s, base)))
+							}
+						}
+					}
 					Expect(iter.Close()).To(Succeed())
 					By("Storing the rewrite")
 					stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a, b))
@@ -219,6 +262,15 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					return cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
 						Channels: channels,
+					}
+				}),
+				Entry("a read that holds the stamps of each channel", func(
+					channels []cesium.ChannelKey,
+				) cesium.IteratorConfig {
+					return cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: channels,
+						Timed:    channels,
 					}
 				}),
 			)
