@@ -284,7 +284,7 @@ func (i *Domain) AppendSegments(
 		}
 		prevEnd := iter.TimeRange().End
 		if !iter.Next() || iter.TimeRange().Start != prevEnd {
-			return nil, newDiscontinuousOffsetError(end, base)
+			return nil, NewDiscontinuousOffsetError(end, base)
 		}
 	}
 }
@@ -451,7 +451,7 @@ func (m miss) err() error {
 	case missStamp:
 		return NewDiscontinuousStampError(m.stamp)
 	case missOffset:
-		return newDiscontinuousOffsetError(m.offset, m.length)
+		return NewDiscontinuousOffsetError(m.offset, m.length)
 	case missNone:
 	}
 	return nil
