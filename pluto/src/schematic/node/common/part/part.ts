@@ -179,7 +179,7 @@ const arrestor =
     };
   };
 
-/** PARTS draws each line part by its kind, after the D19 and D26 boards. */
+/** PARTS draws each line part by its kind. */
 const PARTS = {
   flange: (a) => ({ shapes: flanges(0, a), ...around(a, HALF) }),
   cap: (a) => {
