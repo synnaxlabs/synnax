@@ -12,6 +12,7 @@ package bind_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1731,8 +1732,8 @@ var _ = Describe("WritePreparedRetrievable", func() {
 				) ([]string, error) {
 					return []string{
 						prepared,
-						fmt.Sprint(retrievable(seen.ResourceID())),
-						fmt.Sprint(retrievable(hidden.ResourceID())),
+						strconv.FormatBool(retrievable(seen.ResourceID())),
+						strconv.FormatBool(retrievable(hidden.ResourceID())),
 					}, nil
 				},
 			)(AuthedCtx(ctx, u), "request")).
