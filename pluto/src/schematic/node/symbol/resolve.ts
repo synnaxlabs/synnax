@@ -28,9 +28,14 @@ export interface Resolved {
 
 /**
  * Resolves a symbol reference to its spec, reading a custom symbol from the Core. A
- * line part draws for a pipe of outer width tube when one holds it.
+ * line part draws for a pipe of outer width tube when one holds it, and a valve for
+ * that pipe at the scale of its node.
  */
-export const useResolved = (ref: schematic.symbol.Ref, tube?: number): Resolved => {
+export const useResolved = (
+  ref: schematic.symbol.Ref,
+  tube?: number,
+  scale?: number,
+): Resolved => {
   const custom = Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   switch (ref.type) {
     case "builtin": {
@@ -40,7 +45,7 @@ export const useResolved = (ref: schematic.symbol.Ref, tube?: number): Resolved 
       let spec = sized == null || tube == null ? base : sized(tube);
       let frame: Custom.Frame | undefined;
       if (framed != null) {
-        spec = framed.draw(tube);
+        spec = framed.draw(tube, scale);
         frame = framed.frame;
       } else if (spec !== base && base != null) {
         const dimensions = Region.measure(base.drawing.markup);

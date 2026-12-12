@@ -12,7 +12,7 @@ import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import type { location, xy } from "@synnaxlabs/x";
+import { type location, xy } from "@synnaxlabs/x";
 import {
   type Edge,
   type EdgeProps,
@@ -206,13 +206,20 @@ describe("Valve symbols", () => {
   });
 
   describe("on a pipe", () => {
+    interface Placement {
+      orientation?: location.Outer;
+      scale?: number;
+      mirrored?: boolean;
+    }
+
     /** ports returns the centers of a valve's line ports on a pipe of outer width
-     * tube, from the top left of its node. */
-    const ports = async (name: string, tube: number) => {
+     * tube, and the end of a regulator's sense line, from the top left of its node. */
+    const ports = async (name: string, tube: number, placement: Placement = {}) => {
       const SymbolNode = Node.REGISTRY.symbol.Node;
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name },
+        ...placement,
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (
@@ -267,28 +274,68 @@ describe("Valve symbols", () => {
         const n = node.getBoundingClientRect();
         return { x: r.x + r.width / 2 - n.x, y: r.y + r.height / 2 - n.y };
       };
-      return { left: center("1"), right: center("2") };
+      // The sense line is the one path that ends with a run out and a drop.
+      const SENSE = /H(-?[\d.]+)V(-?[\d.]+)$/;
+      const sense = [...node.querySelectorAll("path")].find((p) =>
+        SENSE.test(p.getAttribute("d") ?? ""),
+      );
+      let senseEnd: xy.XY | undefined;
+      if (sense != null) {
+        const [, x, y] = SENSE.exec(sense.getAttribute("d") ?? "")!;
+        const p = new DOMPoint(Number(x), Number(y)).matrixTransform(
+          sense.getScreenCTM()!,
+        );
+        const n = node.getBoundingClientRect();
+        senseEnd = { x: p.x - n.x, y: p.y - n.y };
+      }
+      return { left: center("1"), right: center("2"), senseEnd };
     };
 
-    it.each([6, 10, 20])(
-      "should reach 1.75 pipe widths each side of its body on a pipe %i wide",
-      async (tube) => {
-        const { left, right } = await ports("solenoid_valve", tube);
-        expect(right.x - left.x).toBeCloseTo(2 * 1.75 * tube, 0);
+    /** WAS is the outer width of the pipe a valve draws at the size it had before it
+     * sized to its pipe: a half length of 41.5 at the built-in scale of 0.8. */
+    const WAS = (HALF * 0.8) / 1.75;
+
+    it.each([1, 2])(
+      "should drop a regulator's sense line onto the top wall of its pipe at scale %d",
+      async (scale) => {
+        for (const tube of [6, 10, 20]) {
+          const { left, senseEnd } = await ports("regulator", tube, { scale });
+          expect(senseEnd?.y).toBeCloseTo(left.y - tube / 2, 0);
+        }
       },
     );
 
-    it("should keep its body's center where it was at every width", async () => {
-      const at = async (tube: number) => {
-        const { left, right } = await ports("solenoid_valve", tube);
-        return { x: (left.x + right.x) / 2, y: left.y };
-      };
-      const rest = await at(10);
-      for (const tube of [6, 20]) {
-        const p = await at(tube);
-        expect(p.x).toBeCloseTo(rest.x, 0);
-        expect(p.y).toBeCloseTo(rest.y, 0);
-      }
+    const PLACEMENTS: Array<[name: string, placement: Placement]> = [
+      ["solenoid_valve", {}],
+      ["solenoid_valve", { orientation: "top" }],
+      ["solenoid_valve", { orientation: "right", scale: 2 }],
+      ["solenoid_valve", { orientation: "bottom", scale: 2 }],
+      ["regulator", { mirrored: true }],
+      ["regulator", { orientation: "top", mirrored: true, scale: 2 }],
+    ];
+
+    describe.each(PLACEMENTS)("%s at %o", (name, placement) => {
+      const scale = placement.scale ?? 1;
+
+      it("should reach 1.75 pipe widths times its scale each side of its body", async () => {
+        for (const tube of [6, 10, 20]) {
+          const { left, right } = await ports(name, tube, placement);
+          expect(xy.distance(left, right)).toBeCloseTo(2 * 1.75 * tube * scale, 0);
+        }
+      });
+
+      it("should keep its body's center and its ports' line where they were", async () => {
+        const at = async (tube: number) => {
+          const { left, right } = await ports(name, tube, placement);
+          return xy.scale(xy.translate(left, right), 0.5);
+        };
+        const was = await at(WAS);
+        for (const tube of [6, 10, 20]) {
+          const p = await at(tube);
+          expect(p.x).toBeCloseTo(was.x, 1);
+          expect(p.y).toBeCloseTo(was.y, 1);
+        }
+      });
     });
   });
 });

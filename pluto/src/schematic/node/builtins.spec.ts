@@ -270,7 +270,7 @@ describe("Schematic.Node.BUILTINS", () => {
         return result.current;
       };
 
-      it("should keep the built-in valve enumeration's entries uncolored", async () => {
+      it("should read its state from the built-in valve enumeration", () => {
         const spec = Node.BUILTINS.get("solenoid_valve");
         expect(spec?.states[0]).toMatchObject({ enumeration: VALVE });
       });

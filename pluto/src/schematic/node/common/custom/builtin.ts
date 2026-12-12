@@ -9,6 +9,7 @@
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
 
+import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import { Primitive } from "@/schematic/node/common/primitive";
 
 const ACTIVE = "active";
@@ -178,6 +179,20 @@ const createBehavior = (key: FamilyKey): Behavior => {
     ],
   };
 };
+
+/**
+ * Sized is a built-in symbol that draws for the width of its pipe, inside a box that
+ * keeps the size the symbol had before, so the positions schematics stored keep their
+ * meaning.
+ */
+export interface Sized {
+  frame: Frame;
+  /**
+   * draw returns the spec of the symbol on a pipe of outer width tube, for a node
+   * drawn at scale.
+   */
+  draw: (tube?: number, scale?: number) => schematic.symbol.Spec;
+}
 
 export interface BuiltinParams
   extends

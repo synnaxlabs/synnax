@@ -9,6 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
+import type { Custom } from "@/schematic/node/common/custom";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
@@ -44,7 +45,7 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
  * FRAMED maps the name of each valve that draws for the width of its pipe, inside a box
  * of a fixed size, to how it draws.
  */
-export const FRAMED: ReadonlyMap<string, Valves.Sized> = new Map(
+export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries(Valves.SIZED),
 );
 
