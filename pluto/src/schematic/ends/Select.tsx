@@ -36,6 +36,9 @@ export interface SelectProps extends Omit<
   /** inherits adds an option that takes the schematic's ends, which reads as an
    * absent value. */
   inherits?: boolean;
+  /** mixed is whether the ends differ across the items, so no option is marked and the
+   * field shows Mixed. */
+  mixed?: boolean;
 }
 
 /** Select picks how pipes join a part: one of the ends looks, or the schematic's. */
@@ -43,13 +46,16 @@ export const Select = ({
   value,
   onChange,
   inherits = false,
+  mixed = false,
+  triggerProps,
   ...rest
 }: SelectProps): ReactElement => (
   <Base.Simple<Key>
     {...rest}
     resourceName="pipe end"
-    value={value ?? (inherits ? DEFAULT : undefined)}
+    value={mixed ? undefined : (value ?? (inherits ? DEFAULT : undefined))}
     onChange={(key: Key) => onChange(key === DEFAULT ? undefined : key)}
+    triggerProps={mixed ? { ...triggerProps, placeholder: "Mixed" } : triggerProps}
   >
     {inherits && <Base.Item itemKey={DEFAULT}>Schematic default</Base.Item>}
     {(Object.keys(NAMES) as schematic.Ends[]).map((key) => (

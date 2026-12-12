@@ -516,7 +516,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   useLayoutEffect(() => {
     recomputeRef.current(FRAME_BUDGET);
     if (Edge.Route.owes(cache)) scheduleRef.current?.(false);
-  }, [edges, configs, nodeConfigs, theme, recomputeRef, cache]);
+  }, [edges, configs, nodeConfigs, ends, theme, recomputeRef, cache]);
 
   return (
     <Keepout.Context value={keepouts}>
