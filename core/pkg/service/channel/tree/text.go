@@ -72,8 +72,8 @@ type pathMove struct{ from, to, bare string }
 
 // change is what a change does to the paths that text names.
 type change struct {
-	// channels maps each live channel whose path changes on its own, and each below a
-	// folder of prefixes whose path Arc cannot read, to its move.
+	// channels maps to its move each live channel whose path changes on its own, and
+	// each channel that Arc cannot read by its path below a folder of prefixes.
 	channels map[channel.Key]pathMove
 	// prefixes maps the path of each folder whose path changes to its new path. Every
 	// channel below it moves with it.

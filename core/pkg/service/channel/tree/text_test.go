@@ -655,6 +655,50 @@ var _ = Describe("Text pass", Ordered, func() {
 			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
 		})
 
+		It("Should note, and keep, a bare name that a folder Arc cannot read kept "+
+			"below a folder that a rename gives another path", func(ctx SpecContext) {
+			f := createFolder(ctx, UniqueChannelName(), nil)
+			ch, a := keep(ctx, createFolder(ctx, spaced(), &f))
+			planned := renameFolder(ctx, f, UniqueChannelName())
+			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteUnreadablePath)))
+			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
+		})
+
+		It("Should edit a bare name that a folder Arc cannot read kept to the path "+
+			"that a move of a folder below it gives it, and never bind a top "+
+			"channel of the name", func(ctx SpecContext) {
+			u := createFolder(ctx, spaced(), nil)
+			f := createFolder(ctx, UniqueChannelName(), &u)
+			to := createFolder(ctx, UniqueChannelName(), nil)
+			ch, a := keep(ctx, f)
+			namesake := createData(ctx, ch.Name, nil)
+			keys := []group.Key{f.Key}
+			pass := MustSucceed(svc.PrepareMoveGroups(ctx, keys, &to.Key))
+			planned := MustSucceed(svc.PlanMoveGroups(
+				ctx,
+				db,
+				keys,
+				&to.Key,
+				pass,
+				impact.PlanOptions{},
+			))
+			Expect(planned.Entries).To(ConsistOf(updateText(a)))
+			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
+				return svc.ApplyMoveGroups(ctx, tx, keys, &to.Key, pass,
+					impact.ApplyOptions{Token: planned.Token},
+				)
+			})).To(Succeed())
+			Expect(arcText(ctx, a)).
+				To(Equal(fn32(to.Name + "." + f.Name + "." + ch.Name)))
+			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+			Expect(compiled.Program.Functions).To(SatisfyAll(
+				ContainElement(HaveField("Channels.Read", HaveKey(uint32(ch.Key())))),
+				Not(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(namesake.Key()))),
+				)),
+			))
+		})
+
 		It("Should leave a bare name that a folder Arc cannot read kept, with no "+
 			"entry, when an ungroup puts its channel at the top", func(
 			ctx SpecContext,
