@@ -120,9 +120,9 @@ type Service struct {
 	cfg      ServiceConfig
 }
 
-// OpenService opens the HTTP service with the provided configuration. If error is
-// nil, the service is ready for use and must be closed by calling Close to prevent
-// resource leaks.
+// OpenService opens the HTTP service with the provided configuration. If error is nil,
+// the service is ready for use and must be closed by calling Close to prevent resource
+// leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
