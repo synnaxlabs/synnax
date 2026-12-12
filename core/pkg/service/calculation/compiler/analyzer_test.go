@@ -310,7 +310,8 @@ var _ = Describe("Analyze", func() {
 		Expect(err).To(MatchError(
 			ContainSubstring(`calculated channel "calc" returns no value`),
 		))
-		Expect(res).To(Equal(compiler.AnalysisResult{Deps: channel.Keys{}}))
+		Expect(res.Deps).To(Equal(channel.Keys{}))
+		Expect(res.ChanDataType).To(BeZero())
 	})
 
 	It("Should reject a derivative of an expression that returns no value", func(
@@ -325,7 +326,8 @@ var _ = Describe("Analyze", func() {
 			},
 		})
 		Expect(err).To(MatchError(ContainSubstring("returns no value")))
-		Expect(res).To(Equal(compiler.AnalysisResult{Deps: channel.Keys{}}))
+		Expect(res.Deps).To(Equal(channel.Keys{}))
+		Expect(res.ChanDataType).To(BeZero())
 	})
 
 	Describe("Type Inference", func() {
@@ -759,7 +761,8 @@ var _ = Describe("Analyze", func() {
 				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
 				MatchError(ContainSubstring(`"calc" returns no value`)),
 			))
-			Expect(res).To(Equal(compiler.AnalysisResult{Deps: channel.Keys{}}))
+			Expect(res.Deps).To(Equal(channel.Keys{}))
+			Expect(res.ChanDataType).To(BeZero())
 		})
 
 		It("Should return the channels that an expression with no value reads",
@@ -778,7 +781,8 @@ var _ = Describe("Analyze", func() {
 					Expression: "x := sensor * 2.0",
 				})
 				Expect(err).To(MatchError(ContainSubstring(`"calc" returns no value`)))
-				Expect(res).To(Equal(compiler.AnalysisResult{Deps: channel.Keys{10}}))
+				Expect(res.Deps).To(Equal(channel.Keys{10}))
+				Expect(res.ChanDataType).To(BeZero())
 			},
 		)
 
@@ -954,3 +958,81 @@ func disappearingEntries() []TableEntry {
 	}
 	return entries
 }
+
+var _ = Describe("Scopes", func() {
+	sensor := symbol.Symbol{
+		Name: "sensor",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.F64()),
+		ID:   10,
+	}
+
+	It("Should give the scope at a position, where a local variable binds", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "sensor := 1.0\nreturn sensor",
+		}))
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+	})
+
+	It("Should bind a channel on the first line", func(ctx SpecContext) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "return sensor",
+		}))
+		sym := MustSucceed(res.ScopeAt(1, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).To(Equal(symbol.KindChannel))
+	})
+
+	It("Should hold the scopes of an expression that does not compile", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res, err := analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "x := missing\nreturn sensor",
+		})
+		Expect(err).To(MatchError(ContainSubstring("missing")))
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).To(Equal(symbol.KindChannel))
+	})
+
+	It("Should hold only the scopes of an expression that returns no value", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res, err := analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "sensor := 1.0\nsensor + 1",
+		})
+		Expect(err).To(MatchError(ContainSubstring("returns no value")))
+		Expect(res.ChanDataType).To(BeZero())
+		Expect(res.ExpressionReturnType).To(BeZero())
+		Expect(res.Deps).To(BeEmpty())
+		Expect(res.Reads).To(BeEmpty())
+		Expect(res.Unresolved).To(BeEmpty())
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 0).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+	})
+
+	It("Should hold no scope for an expression that does not parse", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		res, err := analyze(ctx, a, formula{Name: "calc", Expression: "return ("})
+		Expect(err).To(And(
+			BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
+			MatchError(ContainSubstring("syntax error")),
+		))
+		Expect(res.Scoped()).To(BeFalse())
+		Expect(res.ScopeAt(1, 0)).To(BeNil())
+	})
+})

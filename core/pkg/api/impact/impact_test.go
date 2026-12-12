@@ -11,10 +11,16 @@ package impact_test
 
 import (
 	"context"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -23,9 +29,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -41,18 +50,20 @@ import (
 
 var _ = Describe("Routes", Ordered, func() {
 	var (
-		layer *service.Layer
-		db    *gorp.DB
-		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
-		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
+		layer  *service.Layer
+		db     *gorp.DB
+		binder *bind.Service
+		plan   freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
+		apply  freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		svc, binder := openRoutes(db, layer)
-		plan = planOf(bind.Read(binder, svc.Plan))
+		var svc *apiimpact.Service
+		svc, binder = openRoutes(db, layer)
+		plan = planOf(svc.PlanHandler(binder))
 		apply = planOf(svc.ApplyHandler(binder))
 	})
 
@@ -112,6 +123,133 @@ var _ = Describe("Routes", Ordered, func() {
 			Where(channel.MatchKeys(k)).
 			Exists(ctx, db))
 	}
+
+	It("Should plan a bare_rebind note on a delete and apply the delete with the "+
+		"plan's token", func(ctx SpecContext) {
+		g := group.Group{
+			Name:  "rig " + UniqueChannelName(),
+			Scope: resource.TypeChannel,
+		}
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: UniqueChannelName(),
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "func a() f32 {\n    return " + ch.Name + "\n}",
+			}}},
+		}}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			return layer.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		// The bare name keeps the channel through the lists of a compile that read it
+		// at the top.
+		Eventually(func(gm Gomega) []channel.Key {
+			var stored arc.Arc
+			gm.Expect(layer.Arc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			return stored.Base().Reads
+		}).Should(Equal([]channel.Key{ch.Key()}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
+		})).To(Succeed())
+		u := CreateUser(ctx, db, layer)
+		grant(ctx, u, access.AllActions, channel.ResourceID(ch.Key()), g.ResourceID())
+		grant(ctx, u, retrieve, a.ResourceID())
+		noted := impact.Entry{
+			Record: a.ResourceID(),
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteBareRebind},
+		}
+		planned := MustSucceed(plan(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: deleteOf(ch.Key())},
+		))
+		Expect(planned.Entries).To(ContainElement(noted))
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: deleteOf(ch.Key()),
+			Token:  planned.Token,
+		}))
+		Expect(applied.Token).To(Equal(planned.Token))
+		Expect(applied.Entries).To(ContainElement(noted))
+		Expect(exists(ctx, ch.Key())).To(BeFalse())
+	})
+
+	It("Should plan a delete while a transaction waits for the write lock", func(
+		ctx SpecContext,
+	) {
+		ch := createChannel(ctx)
+		u := CreateUser(ctx, db, layer)
+		grant(ctx, u, retrieve, channel.ResourceID(ch))
+		var (
+			armed   atomic.Bool
+			started sync.Once
+			written = make(chan error, 1)
+		)
+		// The first holder that the armed refresh reads starts a transaction inside the
+		// refresh's snapshot, and returns once the transaction waits for the lock. The
+		// next holder's snapshot then opens behind the waiting transaction.
+		holder := tree.TextHolder{Written: func(
+			_ context.Context,
+			_ gorp.Snapshot,
+			since uint64,
+		) ([]resource.ID, uint64, error) {
+			if armed.Load() {
+				started.Do(func() {
+					go func() {
+						written <- db.WithTx(ctx, func(gorp.Tx) error { return nil })
+					}()
+					Eventually(lockWaiters).Should(BeNumerically(">=", 1))
+				})
+			}
+			return nil, since, nil
+		}}
+		tr := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			Channel:  layer.Channel,
+			Group:    layer.Group,
+			RecordOf: layer.TaskHolders.RecordOf,
+			DB:       db,
+			TextHolders: map[resource.Type]tree.TextHolder{
+				resource.TypeArc:     holder,
+				resource.TypeChannel: holder,
+			},
+		}))
+		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
+			RBAC:     layer.RBAC,
+			Impact:   layer.Impact,
+			Tree:     tr,
+			Channel:  layer.Channel,
+			Resource: layer.Resource,
+		}))
+		planned := make(chan error, 1)
+		armed.Store(true)
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PlanHandler(binder)(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: deleteOf(ch)},
+			)
+			planned <- err
+		}()
+		Eventually(planned).WithTimeout(10*time.Second).Should(
+			Receive(BeNil()),
+			func() string {
+				stacks := make([]byte, 1<<22)
+				return string(stacks[:runtime.Stack(stacks, true)])
+			},
+		)
+		Eventually(written).Should(Receive(BeNil()))
+	})
 
 	It("Should list a record that the subject can retrieve", func(ctx SpecContext) {
 		ch := createChannel(ctx)
@@ -397,6 +535,7 @@ var _ = Describe("Routes", Ordered, func() {
 					impact.EffectDelete,
 				},
 				Default: new(impact.EffectCancel),
+				Notes:   []impact.Note{},
 			}},
 			Token: "0123456789abcdef0123456789abcdef",
 		}}
@@ -408,3 +547,18 @@ var _ = Describe("Routes", Ordered, func() {
 		Expect(got.Plan).To(Equal(changed.Plan))
 	})
 })
+
+// lockWaiters returns the count of goroutines parked in gorp.DB.OpenTx on the write
+// lock, each of which blocks a new snapshot of its DB until it gets the lock.
+func lockWaiters() int {
+	stacks := make([]byte, 1<<22)
+	stacks = stacks[:runtime.Stack(stacks, true)]
+	n := 0
+	for g := range strings.SplitSeq(string(stacks), "\n\n") {
+		if strings.Contains(g, "[sync.RWMutex.Lock") &&
+			strings.Contains(g, "gorp.(*DB).OpenTx") {
+			n++
+		}
+	}
+	return n
+}
