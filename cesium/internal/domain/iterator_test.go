@@ -712,6 +712,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					)
 				})
 				Context("Turning back", func() {
+					middle := (30 * telem.SecondTS).SpanRange(10 * telem.Second)
 					It(
 						"Should move back from the last domain after a Next past it",
 						func(ctx SpecContext) {
@@ -725,9 +726,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(iter.Valid()).To(BeFalse())
 							Expect(iter.Next()).To(BeFalse())
 							Expect(iter.Prev()).To(BeTrue())
-							Expect(
-								iter.TimeRange(),
-							).To(Equal((30 * telem.SecondTS).SpanRange(10 * telem.Second)))
+							Expect(iter.TimeRange()).To(Equal(middle))
 							Expect(iter.Close()).To(Succeed())
 						},
 					)
@@ -744,9 +743,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(iter.Valid()).To(BeFalse())
 							Expect(iter.Prev()).To(BeFalse())
 							Expect(iter.Next()).To(BeTrue())
-							Expect(
-								iter.TimeRange(),
-							).To(Equal((30 * telem.SecondTS).SpanRange(10 * telem.Second)))
+							Expect(iter.TimeRange()).To(Equal(middle))
 							Expect(iter.Close()).To(Succeed())
 						},
 					)

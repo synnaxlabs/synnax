@@ -322,9 +322,9 @@ type logCursor struct {
 	// cur is the range of the last valid move, which a failed Next or Prev keeps, as on
 	// the old layout. A seek loads again, so one that finds no range leaves none.
 	cur state.Range
-	// off is 1 after a Next, and -1 after a Prev, that found no range. A step the other
-	// way moves on from cur.
-	off int
+	// edge is 1 after a Next, and -1 after a Prev, that found no range. A step the
+	// other way moves on from cur.
+	edge int
 	// rd is the segment reader that c lends to each of its range readers, so the block
 	// that one range reader holds stays held for the next. It is nil until the first
 	// checked OpenReader, and resets at Close. open counts the range readers that hold
@@ -386,7 +386,7 @@ func (c *logCursor) seek(pos int) bool {
 	if !c.valid || pos < c.pos-1 || pos > c.pos+1 {
 		c.seeked = true
 	}
-	c.off = 0
+	c.edge = 0
 	if !c.at(pos) {
 		c.pos, c.cur = pos, state.Range{}
 	}
@@ -396,7 +396,7 @@ func (c *logCursor) seek(pos int) bool {
 // SetBounds implements domain.Ranges.
 func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 	c.live()
-	c.bounds, c.valid, c.off = bounds, false, 0
+	c.bounds, c.valid, c.edge = bounds, false, 0
 }
 
 // SeekLE implements domain.Ranges.
@@ -431,15 +431,15 @@ func (c *logCursor) Prev() bool {
 	return c.step(-1)
 }
 
-// step moves the cursor d positions from its range. A step that finds no range keeps
-// cur.
+// step moves the cursor one range in direction d, 1 or -1. A step that finds no range
+// keeps cur.
 func (c *logCursor) step(d int) bool {
-	if !c.valid && c.off != -d {
+	if !c.valid && c.edge != -d {
 		return false
 	}
-	c.off = 0
+	c.edge = 0
 	if !c.at(c.pos + d) {
-		c.off = d
+		c.edge = d
 	}
 	return c.valid
 }

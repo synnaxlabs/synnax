@@ -589,7 +589,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
 	})
 
-	It("Should read back the earlier range after a Next past the last range", func(
+	It("Should read back across both ranges after a step past either end", func(
 		ctx SpecContext,
 	) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
@@ -616,7 +616,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			Expect(w.Close()).To(Succeed())
 		}
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:        (10 * telem.SecondTS).Range(40 * telem.SecondTS),
+			Bounds:        (5 * telem.SecondTS).Range(40 * telem.SecondTS),
 			Channels:      []cesium.ChannelKey{data},
 			AutoChunkSize: 2,
 		}))
@@ -630,6 +630,13 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series).
 			To(ConsistOf(MatchSeriesDataV[int64](10, 11)))
+		Expect(iter.Prev(cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).
+			To(ConsistOf(MatchSeriesDataV[int64](10, 11)))
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).
+			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
 	})
 
 	It("Should give the next read of an iterator open at a Delete its data, and "+
