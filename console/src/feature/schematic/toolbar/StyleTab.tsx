@@ -160,8 +160,9 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         >
           <Input.Item label="Ends" align="start" padHelpText={false}>
             <Schematic.Ends.Select
-              value={MultiEdit.common(ends)}
+              value={ends[0]}
               inherits
+              mixed={ends.some((e) => e !== ends[0])}
               onChange={(v) => joined.set("ends", v)}
             />
           </Input.Item>
