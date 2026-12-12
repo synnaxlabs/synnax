@@ -19,6 +19,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -164,7 +165,7 @@ func (s *Server) tokenRenameEdits(
 	if channel {
 		name = name[strings.LastIndexByte(name, '.')+1:]
 	}
-	imports := importContextIdents(tokens)
+	imports := text.ImportNames(tokens)
 	channels := pathChannelIdents(ctx, tokens, imports, doc.IR)
 	var edits []protocol.TextEdit
 	if channel {
@@ -183,7 +184,7 @@ func (s *Server) tokenRenameEdits(
 		scope := doc.findScopeAtPosition(start)
 		sym, err := scope.ResolveName(
 			ctx,
-			parser.Name{Head: tokenText, Callee: calleeAt(tokens, i)},
+			parser.Name{Head: tokenText, Callee: text.CalleeAt(tokens, i)},
 			symbol.WithoutUsageTracking,
 		)
 		if !isRenameable(sym, err) {
@@ -218,14 +219,14 @@ func pathRenameEdits(
 	newName string,
 ) []protocol.TextEdit {
 	var edits []protocol.TextEdit
-	for _, p := range barePaths(tokens, imports) {
-		last := tokens[p.idents[len(p.idents)-1]]
+	for _, p := range text.Paths(tokens, imports) {
+		last := tokens[p.Idents[len(p.Idents)-1]]
 		if last.GetText() != name {
 			continue
 		}
-		first := tokens[p.idents[0]]
+		first := tokens[p.Idents[0]]
 		scope := symbol.ScopeAt(doc.IR.Symbols, first.GetLine(), first.GetColumn())
-		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		sym, err := scope.ResolveName(ctx, p.Name, symbol.WithoutUsageTracking)
 		if err != nil || sym.Kind != symbol.KindChannel || sym.ID != target.ID {
 			continue
 		}
