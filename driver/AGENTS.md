@@ -5,7 +5,7 @@ Status text: @../docs/agents/status.md
 # Driver system
 
 C++ real-time hardware integration connecting industrial hardware (LabJack, NI, OPC UA,
-Modbus TCP/IP) to Synnax.
+Modbus TCP/IP, EtherCAT, HTTP, serial, TCP, UDP, CAN) to Synnax.
 
 ## Architecture (4 layers)
 
@@ -20,10 +20,11 @@ Modbus TCP/IP) to Synnax.
    (discovery).
 3. **Pipelines** (`/driver/pipeline/`) — generic streaming: **Acquisition** (Source →
    Writer → Synnax) and **Control** (Synnax → Streamer → Sink). Automatic retry when
-   `synnax::errors::classify` returns `TRANSIENT`, and for up to 1 min when the Core
-   refuses a writer for a control subject that another writer holds
-   (`x::errors::SUBJECT_TAKEN`), breaker pattern (exponential backoff), thread
-   management.
+   `synnax::errors::classify` returns `TRANSIENT` (or `INTERRUPTED` for the control
+   streamer), and for up to 1 min when the Core refuses a writer for a control subject
+   that another writer holds (`x::errors::SUBJECT_TAKEN`). No retry after an error of
+   the source or sink stopped the pipeline. Breaker pattern (exponential backoff),
+   thread management.
 4. **Device integrations** — each implements
    `Factory → {Read|Write|Scan}Task → Source/Sink → Device API`.
 
