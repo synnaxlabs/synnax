@@ -179,7 +179,7 @@ var _ = Describe("Loader", func() {
 
 		DescribeTable(
 			"Should record the channels that a module reads in the root of the module "+
-				"when a flow calls it",
+				"and not in the root of the flow that calls it",
 			func(ctx SpecContext, flow string) {
 				sources["m"] = "export func f() i64 {\n\treturn i64(trig)\n}"
 				loader := text.NewLoader(text.LoaderConfig{
