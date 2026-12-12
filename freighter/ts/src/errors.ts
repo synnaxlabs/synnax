@@ -46,7 +46,10 @@ export interface UnreachableParams {
   /** Underlying error that caused the target to be unreachable (e.g. the original fetch
    * failure). Preserved on Error.cause for stack-trace continuity. */
   cause?: unknown;
-  /** True when the target received the request, so a resend could repeat it. */
+  /**
+   * False only when the failure proves that the target did not receive the request.
+   * Defaults to true, so a resend could repeat it.
+   */
   delivered?: boolean;
   /** A possible cause and what to do, which the message ends with. */
   hint?: string;
@@ -55,7 +58,10 @@ export interface UnreachableParams {
 /** Thrown when a network target is unreachable. */
 export class Unreachable extends /* @__PURE__ */ FreighterError.sub("unreachable") {
   url: url.URL;
-  /** True when the target received the request, so a resend could repeat it. */
+  /**
+   * False only when the failure proves that the target did not receive the request.
+   * Defaults to true, so a resend could repeat it.
+   */
   readonly delivered: boolean;
   /** A possible cause and what to do, which the message ends with. */
   readonly hint?: string;
@@ -65,7 +71,7 @@ export class Unreachable extends /* @__PURE__ */ FreighterError.sub("unreachable
       message = "Unreachable",
       url: endpoint = url.URL.UNKNOWN,
       cause,
-      delivered = false,
+      delivered = true,
       hint,
     } = params;
     super(

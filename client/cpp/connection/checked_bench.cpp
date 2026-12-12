@@ -65,7 +65,7 @@ void run(benchmark::State &state, Client &client) {
     latency.report(state);
 }
 
-/// @brief a send with no check, as the client made before the check.
+/// @brief a send with no check, the baseline of the checked sends.
 void BM_Unchecked(benchmark::State &state) {
     Reply client(state.range(0));
     run(state, client);

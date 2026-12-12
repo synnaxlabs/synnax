@@ -36,7 +36,6 @@ import {
 
 const client = createTestClient();
 
-// Renders a live tree whose host lists the record with the key.
 const renderTree = async (key: udp.socket.Key) =>
   await renderLiveTree({
     client,

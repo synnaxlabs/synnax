@@ -82,19 +82,11 @@ var _ = Describe("Where", func() {
 		return retrieve(ctx, MustSucceed(ranger.MatchWhere(w)))
 	}
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[ranger.Where]) {
-			f := MustSucceed(ranger.MatchWhere(c.Where))
-			var res []ranger.Range
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, tx)).To(Succeed())
-			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
-		},
-		v.Entries(),
+	vectors.DescribeCases(
+		v,
+		ranger.MatchWhere,
+		func() ranger.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return tx },
 	)
 
 	Describe("Time", func() {

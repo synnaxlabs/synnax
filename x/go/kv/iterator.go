@@ -33,11 +33,10 @@ type Iterator interface {
 	// pointing to a valid key-value pair (i.e. a reverse-exhausted Iterator will return
 	// false).
 	Prev() bool
-	// Valid returns true if the iterator is currently positioned at a valid
-	// key-value pair.
+	// Valid returns true if the iterator is currently positioned at a valid key-value
+	// pair.
 	Valid() bool
-	// Key returns the key of the current key-value pair. Returns true if the iterator
-	// is currently positioned at a valid key-value pair.
+	// Key returns the key of the current key-value pair.
 	Key() []byte
 	// Value returns the value of the current key-value pair, or nil if the Iterator
 	// is not pointing at a valid key. The caller must not modify the contents of the
