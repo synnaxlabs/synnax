@@ -140,6 +140,8 @@ describe("Tank.Symbol named colors", () => {
   };
   const stroke = (tank: HTMLElement): string =>
     tank.style.getPropertyValue("--pluto-symbol-color");
+  const fill = (tank: HTMLElement): string | null | undefined =>
+    tank.querySelector(".pluto-tank__wall path")?.getAttribute("fill");
 
   it("should paint and repaint its named stroke and fill", async () => {
     const client = createTestClient();
@@ -152,7 +154,7 @@ describe("Tank.Symbol named colors", () => {
       fillColor: { type: "named", key: f.key },
     });
     await waitFor(() => expect(stroke(tank)).toBe("18, 52, 86, 1"));
-    expect(tank.style.backgroundColor).toBe("rgb(101, 67, 33)");
+    expect(fill(tank)).toBe("#654321");
     await client.colors.dispatch(
       s.key,
       color.set({ path: ["light"], value: xcolor.construct("#abcdef") }),
@@ -162,7 +164,7 @@ describe("Tank.Symbol named colors", () => {
       color.set({ path: ["light"], value: xcolor.construct("#fedcba") }),
     );
     await waitFor(() => expect(stroke(tank)).toBe("171, 205, 239, 1"));
-    await waitFor(() => expect(tank.style.backgroundColor).toBe("rgb(254, 220, 186)"));
+    await waitFor(() => expect(fill(tank)).toBe("#fedcba"));
   });
 
   it("should paint no fill for a named color the Core does not hold", async () => {
@@ -177,6 +179,6 @@ describe("Tank.Symbol named colors", () => {
     });
     // The stroke resolving shows that the color library has loaded.
     await waitFor(() => expect(stroke(tank)).toBe("18, 52, 86, 1"));
-    expect(tank.style.backgroundColor).toBe("");
+    expect(fill(tank)).toBe("none");
   });
 });

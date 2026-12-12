@@ -1,0 +1,86 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { border, dimensions, xy } from "@synnaxlabs/x";
+
+/**
+ * clamp scales every corner radius down where two on one side overlap, as CSS does.
+ * The radii are in percent of the tank's size.
+ */
+export const clamp = (r: border.Radius): border.Radius => {
+  const { topLeft: tl, topRight: tr, bottomLeft: bl, bottomRight: br } = r;
+  const scale = Math.min(
+    1,
+    100 / (tl.x + tr.x),
+    100 / (bl.x + br.x),
+    100 / (tl.y + bl.y),
+    100 / (tr.y + br.y),
+  );
+  const s = (c: xy.XY): xy.XY => ({ x: c.x * scale, y: c.y * scale });
+  return { topLeft: s(tl), topRight: s(tr), bottomLeft: s(bl), bottomRight: s(br) };
+};
+
+/**
+ * radii returns the radii of the wall's corners in pixels, measured on the middle of
+ * its stroke, from radii in percent of the tank's size.
+ */
+export const radii = (
+  r: border.Radius,
+  dims: dimensions.Dimensions,
+  strokeWidth: number,
+): border.Radius => {
+  const inset = strokeWidth / 2;
+  const px = (c: xy.XY): xy.XY => ({
+    x: Math.max(0, (c.x / 100) * dims.width - inset),
+    y: Math.max(0, (c.y / 100) * dims.height - inset),
+  });
+  const { topLeft, topRight, bottomLeft, bottomRight } = clamp(r);
+  return {
+    topLeft: px(topLeft),
+    topRight: px(topRight),
+    bottomLeft: px(bottomLeft),
+    bottomRight: px(bottomRight),
+  };
+};
+
+const n = (v: number): number => Math.round(v * 100) / 100;
+
+/** corner draws a corner of radii c that ends at x, y. A corner with one radius of zero
+ * is a straight line, and one with both of zero is the point it starts from. */
+const corner = (c: xy.XY, x: number, y: number): string => {
+  if (c.x > 0 && c.y > 0) return `A${n(c.x)},${n(c.y)} 0 0 1 ${n(x)},${n(y)}`;
+  if (c.x > 0 || c.y > 0) return `L${n(x)},${n(y)}`;
+  return "";
+};
+
+/**
+ * path returns the outline of the wall through the middle of its stroke, clockwise
+ * from the end of the top left corner. r holds the radii that radii returns.
+ */
+export const path = (
+  dims: dimensions.Dimensions,
+  r: border.Radius,
+  strokeWidth: number,
+): string => {
+  const h = strokeWidth / 2;
+  const [left, top, right, bottom] = [h, h, dims.width - h, dims.height - h];
+  const { topLeft: tl, topRight: tr, bottomRight: br, bottomLeft: bl } = r;
+  return [
+    `M${n(left + tl.x)},${n(top)}`,
+    `H${n(right - tr.x)}`,
+    corner(tr, right, top + tr.y),
+    `V${n(bottom - br.y)}`,
+    corner(br, right - br.x, bottom),
+    `H${n(left + bl.x)}`,
+    corner(bl, left, bottom - bl.y),
+    `V${n(top + tl.y)}`,
+    corner(tl, left + tl.x, top),
+    "Z",
+  ].join("");
+};

@@ -17,6 +17,7 @@ import { CSS } from "@/css";
 import { Border } from "@/schematic/node/common/border";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { clamp, path, radii } from "@/schematic/node/vessels/tank/wall";
 
 interface RenderProps extends Partial<
   Pick<schematic.TankNodeConfig, "dimensions" | "borderRadius">
@@ -41,20 +42,6 @@ const depth = ({ x, y }: { x: number; y: number }): number => {
   return y * (1 - Math.sqrt(1 - u * u));
 };
 
-/** clampRadius scales every radius down when two on one side overlap, as CSS does. */
-const clampRadius = (r: border.Radius): border.Radius => {
-  const { topLeft: tl, topRight: tr, bottomLeft: bl, bottomRight: br } = r;
-  const scale = Math.min(
-    1,
-    100 / (tl.x + tr.x),
-    100 / (bl.x + br.x),
-    100 / (tl.y + bl.y),
-    100 / (tr.y + br.y),
-  );
-  const s = (c: { x: number; y: number }) => ({ x: c.x * scale, y: c.y * scale });
-  return { topLeft: s(tl), topRight: s(tr), bottomLeft: s(bl), bottomRight: s(br) };
-};
-
 export const Tank = ({
   className,
   dimensions = Border.DEFAULT_DIMENSIONS,
@@ -64,31 +51,45 @@ export const Tank = ({
   fillColor,
   strokeWidth = Border.DEFAULT_STROKE_WIDTH,
 }: RenderProps): ReactElement => {
-  const detailedRadius = border.constructRadius(borderRadius);
-  const hasCornerBoundaries = boxBorderRadius == null;
   const { width, height } = dimensions;
+  const hasCornerBoundaries = boxBorderRadius == null;
+  const detailedRadius =
+    boxBorderRadius == null
+      ? border.constructRadius(borderRadius)
+      : border.constructRadius({
+          x: Border.pixelToPercent(boxBorderRadius, width),
+          y: Border.pixelToPercent(boxBorderRadius, height),
+        });
   const radiusCSS = Border.cssRadius(detailedRadius);
   const refreshDeps = `${width} ${height} ${radiusCSS}`;
   const leftOffset = Border.pixelToPercent(1, width);
   const rightOffset = 100 - leftOffset;
   const topOffset = Border.pixelToPercent(1, height);
   const bottomOffset = 100 - topOffset;
-  const cssBorderRadius = boxBorderRadius ?? radiusCSS;
-  const drawn = clampRadius(detailedRadius);
-  const fillCSS = color.cssString(fillColor);
+  const drawn = clamp(detailedRadius);
   const style: CSSProperties = {
     width,
     height,
-    borderRadius: cssBorderRadius,
+    // The radius keeps presses inside the wall.
+    borderRadius: boxBorderRadius ?? radiusCSS,
     [Primitive.SYMBOL_COLOR]: color.rgbaString(strokeColor),
-    backgroundColor: fillCSS,
-    borderWidth: strokeWidth,
   };
   return (
     <Primitive.Div
       className={CSS.cls(className, CSS.B("tank"), CSS.symbolColored)}
       style={style}
     >
+      <svg className={CSS.BE("tank", "wall")} viewBox={`0 0 ${width} ${height}`}>
+        <path
+          d={path(
+            dimensions,
+            radii(detailedRadius, dimensions, strokeWidth),
+            strokeWidth,
+          )}
+          strokeWidth={strokeWidth}
+          fill={color.cssString(fillColor) ?? "none"}
+        />
+      </svg>
       <Handle.Boundary refreshDeps={refreshDeps} orientation="left">
         <Handle.Handle
           location="top"

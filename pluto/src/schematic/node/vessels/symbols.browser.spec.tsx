@@ -259,5 +259,22 @@ describe("Vessel symbols", () => {
       expect(nozzle(container, "5")).toEqual({ x: 25, ...bottom });
       expect(nozzle(container, "6")).toEqual({ x: 75, ...bottom });
     });
+
+    it("should draw its wall in its symbol color over its whole box", async () => {
+      const container = await renderTank({ x: 50, y: 10 });
+      const tank = container.querySelector<HTMLElement>(`.${CSS.B("tank")}`);
+      const wall = container.querySelector(`.${CSS.BE("tank", "wall")}`);
+      const path = wall?.querySelector("path");
+      if (tank == null || wall == null || path == null) throw new Error("no tank wall");
+      const { x, y, width, height } = tank.getBoundingClientRect();
+      expect(wall.getBoundingClientRect()).toMatchObject({ x, y, width, height });
+      const probe = document.createElement("div");
+      probe.style.color = "var(--pluto-symbol-display)";
+      tank.appendChild(probe);
+      const symbolColor = getComputedStyle(probe).color;
+      probe.remove();
+      expect(getComputedStyle(path).stroke).toBe(symbolColor);
+      expect(getComputedStyle(tank).borderTopWidth).toBe("0px");
+    });
   });
 });

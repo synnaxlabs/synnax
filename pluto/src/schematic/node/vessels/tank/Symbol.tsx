@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, box, type dimensions, primitive, xy } from "@synnaxlabs/x";
+import { border, box, primitive, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
@@ -21,32 +21,13 @@ import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank/Primitive";
+import { radii } from "@/schematic/node/vessels/tank/wall";
 import { Scale as VisScale } from "@/vis/scale";
 
 const STROKE_WIDTH = 2;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
 const OVERLAP = STROKE_WIDTH / 2;
-
-// Converts the tank's percentage-based CSS border radius into the pixel radii of the
-// curve the fill is clipped to, inset by the same overlap.
-const cornerRadii = (
-  borderRadius: schematic.TankNodeConfig["borderRadius"],
-  dims: dimensions.Dimensions,
-): border.Radius => {
-  const detailed = border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS);
-  const radius = (corner: xy.XY): xy.XY =>
-    xy.construct(
-      Math.max(0, (corner.x / 100) * dims.width - OVERLAP),
-      Math.max(0, (corner.y / 100) * dims.height - OVERLAP),
-    );
-  return {
-    topLeft: radius(detailed.topLeft),
-    topRight: radius(detailed.topRight),
-    bottomLeft: radius(detailed.bottomLeft),
-    bottomRight: radius(detailed.bottomRight),
-  };
-};
 
 interface BodyProps extends NodeProps<schematic.TankNodeConfig> {
   staleIndicated: boolean;
@@ -116,7 +97,11 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     }),
     direction: "y",
     externalScale: true,
-    cornerRadii: cornerRadii(borderRadius, dims),
+    cornerRadii: radii(
+      border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS),
+      dims,
+      STROKE_WIDTH,
+    ),
   });
   return <Body {...props} staleIndicated={stale} />;
 };
