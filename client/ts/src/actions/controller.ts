@@ -324,6 +324,20 @@ export interface ControllerParams<
   now?: () => TimeStamp;
 }
 
+type CacheHooks = Pick<
+  ControllerParams<record.Key, query.Data, unknown>,
+  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied"
+>;
+
+/** The hooks of a controller whose store the cache owns. */
+export const cacheHooks = (cache: query.Cache): CacheHooks => ({
+  onError: cache.onError,
+  onEpoch: (callback) => cache.onEpoch(callback),
+  onStreamDown: (callback) => cache.onStreamDown(callback),
+  onMissed: (callback) => cache.onMissed(callback),
+  applied: async () => await cache.applied(),
+});
+
 /** A read that wrote a doc, with the seq of the Core read and the tick of the write. */
 interface Read {
   seq: number;

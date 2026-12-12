@@ -172,11 +172,7 @@ export class Client<
     const dispatcher = new actions.Controller<Key, S, A>({
       store,
       listed: (action) => actions.changesField(action, spec.listFields),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send,
       reduce: spec.actions.reduceAll,
       createOf: (action) => {
