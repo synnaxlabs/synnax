@@ -34,9 +34,10 @@ stream or read the channel, and it stops when nothing uses the channel.
   in that range.
 - **Edits** -> because Synnax stores no values, an edit also changes all past data. If
   you change `pressure * 3` to `pressure * 10`, all of the data shows `pressure * 10`.
-- **Samples** -> the expression runs once for each new sample of any input, after every
-  input has at least one sample. Each channel name gives one value, and an input with no
-  new sample gives its last value.
+- **Samples** -> the expression runs once for each sample of the
+  [primary input](#primary-input), at the timestamp of that sample. Each other input
+  gives its last sample at or before that timestamp. See
+  [pair inputs by sample time](#pair-inputs-by-sample-time).
 - **Data type** -> Synnax gets the data type from the value that the expression returns.
   `return 1` gives an `int64` channel, and `return 1.0` gives a `float64` channel.
 - **Index** -> Synnax creates a virtual index channel named `<name>_time` for each
@@ -202,12 +203,25 @@ The Arc reference describes [operators](/reference/control/arc/reference/operato
 [variables](/reference/control/arc/reference/variables), and
 [if statements](/reference/control/arc/reference/statements#if-statements).
 
-### Use inputs that share an index
+### Pair inputs by sample time
 
-Synnax pairs the samples of the input channels in the order that they arrive. It does
-not match them by time. When the inputs share an index, each pair of samples has the
-same timestamp. When the inputs have different indexes, a pair can have samples from
-different times. For correct results, use inputs that share an index.
+Synnax gives a calculated channel one value for each sample of its primary input, with
+the timestamp of that sample. For each other input, it uses the last sample at or before
+that timestamp. Live data and past data pair the same way, and the inputs do not need to
+share an index.
+
+An input keeps its last sample for at most its hold limit: 3 times the median interval
+between its last 16 samples. An input with no steady rate has no hold limit. When an
+input has no sample yet, or none within its hold limit, Synnax gives no value for that
+timestamp. The values continue in a new series when the input has samples again.
+
+In live data, Synnax also stops using the last sample of an input when the newest data
+of the input arrived too long before the newest data of the primary input. The channel
+then shows the status "Input stale", which names the input. The status changes to
+"Calculation running" when the input has samples again.
+
+When no input has stored timestamps, Synnax pairs the samples in the order that they
+arrive, and only in live data.
 
 <Divider.Divider x />
 
@@ -360,11 +374,29 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
   <Problem.Fix>Select a time range in which every input has data.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item symptom={"The values look wrong or shifted in time."}>
-  <Problem.Cause>The inputs have different indexes.</Problem.Cause>
+<Problem.Item
+  symptom={'The values have gaps, or the channel shows the status "Input stale".'}
+>
+  <Problem.Cause>
+    An input has no sample within its hold limit before a sample of the primary input.
+    See [pair inputs by sample time](#pair-inputs-by-sample-time).
+  </Problem.Cause>
   <Problem.Fix>
-    Use inputs that share an index. See [use inputs that share an
-    index](#use-inputs-that-share-an-index).
+    Make sure that each input writes at a steady rate. Or name the input that writes
+    least often as the primary input, so that the other inputs always have a recent
+    sample. See [name the primary input](#name-the-primary-input).
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "calculation <name> reads <count> channels and has no primary input among them"
+  }
+>
+  <Problem.Cause>The calculated channel has no primary input.</Problem.Cause>
+  <Problem.Fix>
+    Save the calculated channel again. Synnax picks a primary input when you save it.
+    See [primary input](#primary-input).
   </Problem.Fix>
 </Problem.Item>
 
