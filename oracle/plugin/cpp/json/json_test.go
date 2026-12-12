@@ -1929,6 +1929,22 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 
 			It(
+				"Should parse a bytes field with the empty bytes as its default",
+				func() {
+					source := `
+					@cpp output "out"
+
+					Config struct {
+						data bytes = ""
+					}
+				`
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
+					ExpectContent(resp, "out/json.gen.h").
+						ToContain(`parser.field<std::vector<std::uint8_t>>("data", {})`)
+				},
+			)
+
+			It(
 				"Should wrap distinct numeric defaults in their constructors",
 				func() {
 					loader.Add("schemas/telem", `
