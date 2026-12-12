@@ -216,6 +216,33 @@ class TestLiveFrame:
         assert cost.step(now + LIVE_INTERVAL, known={RUNNER}, found=found(running=True))
 
 
+class TestState:
+    """Tests for the cost state read back from the Core after a restart."""
+
+    def test_should_restore_the_instance_types_from_their_channels(
+        self, cost: Cost, client: Client
+    ) -> None:
+        for name in ("cost_c7i_xlarge_365d", "cost_total_365d", "nat_c6i_large_365d"):
+            channel = sy.Channel(name=name, data_type=sy.DataType.FLOAT64, virtual=True)
+            client.channels.create([channel], retrieve_if_name_exists=False)
+        cost.create_state(client, known=set())
+        assert cost.types == {"c7i_xlarge"}
+
+
+class TestCalculated:
+    """Tests for the expressions of the calculated cost channels."""
+
+    def test_should_give_a_region_with_no_runners_a_float32_zero(
+        self, cost: Cost
+    ) -> None:
+        out = cost.calculated({"i-0aaa": {"region": "us-east-1"}})
+        assert out["cost_use1_per_hour"] == f"return {RATE}"
+        assert out["cost_use2_per_hour"] == "return f32(0)"
+        assert out["cost_per_hour"] == (
+            "return cost_use1_per_hour + cost_use2_per_hour"
+        )
+
+
 class TestPriceTable:
     """Tests for the prices a restart looks up before the next fetch."""
 

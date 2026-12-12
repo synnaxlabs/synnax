@@ -106,7 +106,7 @@ class MetricData(TypedDict):
 
 
 class Lister(Protocol):
-    def retrieve(self, channels: list[str], /) -> list[sy.Channel]: ...
+    def retrieve(self, *, name: sy.filter.StringDict) -> list[sy.Channel]: ...
 
 
 class Core(ReadsLatest, Protocol):
@@ -373,8 +373,10 @@ class Cost:
             if (iid := instance_for(r, found=found)) is not None:
                 by_region[REGIONS[found[iid]["region"]]].append(r)
 
+        # Arc types a bare 0 as i64 and adds no mixed types, so a region with no
+        # runners needs a float32 zero to add into the float32 totals.
         def total(terms: list[str]) -> str:
-            return "return " + (" + ".join(terms) if terms else "0")
+            return "return " + (" + ".join(terms) if terms else "f32(0)")
 
         out: dict[str, str] = {}
         for s in (RATE, EST_1D, EST_MTD):
@@ -402,7 +404,7 @@ class Cost:
         fetch cadence and the live writes hold across a restart."""
         self.known = sorted(r for r in known if instance_prefix(r) is not None)
         try:
-            for ch in client.channels.retrieve(["^cost_.*_365d$"]):
+            for ch in client.channels.retrieve(name={"regex": "^cost_.*_365d$"}):
                 if m := TYPE_CHANNEL.match(ch.name):
                     self.types.add(m.group(1))
             found = latest(client, names=list(self.channels()))

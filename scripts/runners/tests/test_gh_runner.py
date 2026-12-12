@@ -261,13 +261,6 @@ class Streamer(conftest.Streamer):
         self.core.closed += 1
 
 
-class Lookup(conftest.ChannelStore):
-    """Finds every channel at KEY."""
-
-    def retrieve(self, channel: str, /) -> sy.Channel:
-        return sy.Channel(name=channel, data_type=sy.DataType.UINT8, key=KEY)
-
-
 class Core(conftest.Client):
     """Adds the stored command states, found from the given lookback on, and the
     channel lookup."""
@@ -283,7 +276,9 @@ class Core(conftest.Client):
         self.drained = threading.Event()
         self.hold: threading.Event | None = None
         self.entered = threading.Event()
-        self.channels: Lookup = Lookup()
+        self.channels.stored[CMD] = sy.Channel(
+            name=CMD, data_type=sy.DataType.UINT8, key=KEY
+        )
 
     def read(self, time_range: sy.TimeRange, name: str) -> list[bool]:
         self.reads += 1

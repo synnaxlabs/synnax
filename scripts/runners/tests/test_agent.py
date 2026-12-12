@@ -74,17 +74,6 @@ class Writer(conftest.Writer):
         super().write(frame)
 
 
-class Names(conftest.ChannelStore):
-    """Finds the channels that exist among names."""
-
-    def __init__(self, names: set[str]) -> None:
-        super().__init__()
-        self.names = names
-
-    def retrieve(self, names: list[str], /) -> list[SimpleNamespace]:
-        return [SimpleNamespace(name=n) for n in names if n in self.names]
-
-
 class Core(conftest.Client):
     """Adds the channel lookup and the close of a Synnax client. The first write to a
     channel in rejected fails."""
@@ -95,7 +84,13 @@ class Core(conftest.Client):
         self.rejected: set[str] = set()
         self.writers = 0
         self.closed = False
-        self.channels: Names = Names(self.names)
+        self.channels.create(
+            [
+                sy.Channel(name=n, data_type=sy.DataType.FLOAT32, virtual=True)
+                for n in sorted(self.names)
+            ],
+            retrieve_if_name_exists=False,
+        )
 
     def open_writer(
         self, start: sy.TimeStamp, *args: object, **kwargs: object

@@ -26,8 +26,8 @@ dependencies = [
     "mypy-boto3-ssm>=1.44,<2",
     "numpy>=2.5.5,<3",
     "psutil>=7.2,<8",
-    "synnax>=0.62,<0.63",
-    "synnax-freighter>=0.62,<0.63",
+    "synnax>=0.63,<0.64",
+    "synnax-freighter>=0.63,<0.64",
 ]
 
 [dependency-groups]

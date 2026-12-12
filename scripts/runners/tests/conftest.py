@@ -8,12 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import datetime as dt
+import re
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from email.message import Message
 from functools import cache
-from typing import Literal
+from typing import Literal, overload
 
 import numpy as np
 import pytest
@@ -85,8 +86,69 @@ class ChannelStore:
             out.append(self.stored[c.name])
         return out
 
-    def set_expression(self, key: int, expression: str) -> None:
+    @overload
+    def retrieve(self, channel: str, /) -> sy.Channel: ...
+
+    @overload
+    def retrieve(self, channel: list[str], /) -> list[sy.Channel]: ...
+
+    @overload
+    def retrieve(
+        self, *, name: list[str] | sy.filter.StringDict
+    ) -> list[sy.Channel]: ...
+
+    def retrieve(
+        self,
+        channel: str | list[str] | None = None,
+        *,
+        name: list[str] | sy.filter.StringDict | None = None,
+    ) -> sy.Channel | list[sy.Channel]:
+        """Finds the channel at a path, or the channels at the paths in a list, with
+        the names in a list, or with the names that the pattern under regex finds, as
+        the Core does. No channel here is in a group, so its path is its name."""
+        if isinstance(channel, str):
+            if channel not in self.stored:
+                raise sy.NotFoundError(channel)
+            return self.stored[channel]
+        names = channel if channel is not None else name
+        if isinstance(names, list):
+            return [self.stored[n] for n in names if n in self.stored]
+        pattern = "" if names is None else names["regex"]
+        return [c for n, c in self.stored.items() if re.search(pattern, n)]
+
+
+class CalculationStore:
+    """Stands in for the Core's calculations: creates the output of each new
+    calculation in channels, and records every expression that it sets."""
+
+    def __init__(self, channels: ChannelStore) -> None:
+        self.channels = channels
+        self.stored: dict[sy.channel.Key, sy.calculation.Calculation] = {}
+        self.set: list[str] = []
+
+    def create(self, *, name: str, expression: str) -> sy.calculation.Calculation:
+        output = sy.Channel(name=name, data_type=sy.DataType.FLOAT64, virtual=True)
+        key = self.channels.create([output], retrieve_if_name_exists=False)[0].key
+        self.stored[key] = sy.calculation.Calculation(output=key, expression=expression)
+        return self.stored[key]
+
+    def retrieve(
+        self, *, output: list[sy.channel.Key], one: Literal[True]
+    ) -> sy.calculation.Calculation:
+        found = [self.stored[k] for k in output if k in self.stored]
+        if len(found) == 0:
+            raise sy.NotFoundError("calculation not found")
+        if len(found) > 1:
+            raise sy.MultipleFoundError("multiple calculations found")
+        return found[0]
+
+    def set_expression(self, key: sy.calculation.Key, expression: str) -> None:
         next(c for c in self.stored.values() if c.key == key).expression = expression
+        self.set.append(expression)
+
+    def of(self, name: str) -> sy.calculation.Calculation:
+        """The calculation that writes the channel with the given name."""
+        return self.stored[self.channels.stored[name].key]
 
 
 class Client:
@@ -103,6 +165,7 @@ class Client:
         self.streamed: list[dict] = []
         self.latest: dict[str, np.ndarray] = {}
         self.channels = ChannelStore()
+        self.calculations = CalculationStore(self.channels)
 
     def open_writer(
         self, start: sy.TimeStamp, *args: object, **kwargs: object
