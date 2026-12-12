@@ -5642,6 +5642,69 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						false,
 					),
 				)
+				DescribeTable(
+					"Should commit through the samples of a domain that the index "+
+						"stamps",
+					func(
+						ctx SpecContext,
+						stamps []telem.TimeStamp,
+						shift telem.TimeSpan,
+						values []int64,
+						reported types.GomegaMatcher,
+					) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(stamps...),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						w := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(w.WriteUnless(
+							ctx,
+							telem.NewSeries([]int64{1, 2, 3}),
+							nil,
+						))
+						ref, n := w.WrittenTo()
+						Expect(
+							w.CommitThrough(ctx, ref.Add(shift), n, nil),
+						).To(Succeed())
+						Expect(w.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal(values))
+						Expect(reports).To(reported)
+					},
+					Entry(
+						"with one report at Close for the samples past them",
+						[]telem.TimeStamp{10, 11},
+						telem.TimeSpan(0),
+						[]int64{1, 2},
+						ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 2 to 2")),
+						)),
+					),
+					Entry(
+						"with no report when the index stamps each of them",
+						[]telem.TimeStamp{10, 11, 12},
+						telem.TimeSpan(0),
+						[]int64{1, 2, 3},
+						BeEmpty(),
+					),
+					Entry(
+						"and commit nothing for a stamp that does not start the "+
+							"domain",
+						[]telem.TimeStamp{10, 11, 12},
+						telem.Second,
+						[]int64(nil),
+						BeEmpty(),
+					),
+				)
 			})
 
 			Describe("Open writers", func() {
