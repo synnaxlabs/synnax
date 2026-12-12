@@ -99,15 +99,17 @@ or state changes. A [log](/reference/visualize/logs) shows each value when it ar
 
 ## Channel kinds
 
-Each channel has one of four kinds. You select the kind when you create the channel, and
-you cannot change it later.
+Each channel has one of four kinds. You select the kind when you create the channel. You
+cannot change the kind later, with one exception: in Python and TypeScript, a
+calculation can start or stop writing a virtual channel, which changes it between the
+virtual and calculated kinds.
 
-| Kind                               | Stores samples | Index                    | Values come from   | Use it to                                                                                                           |
-| ---------------------------------- | -------------- | ------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| [Index](#index-channels)           | Yes            | Is an index              | A task or a script | Hold the timestamps of data channels.                                                                               |
-| [Data](#data-channels)             | Yes            | One index channel        | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
-| [Virtual](#virtual-channels)       | No             | None                     | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
-| [Calculated](#calculated-channels) | No             | One, that Synnax creates | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
+| Kind                               | Stores samples | Index                            | Values come from   | Use it to                                                                                                           |
+| ---------------------------------- | -------------- | -------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| [Index](#index-channels)           | Yes            | Is an index                      | A task or a script | Hold the timestamps of data channels.                                                                               |
+| [Data](#data-channels)             | Yes            | One index channel                | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
+| [Virtual](#virtual-channels)       | No             | None                             | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
+| [Calculated](#calculated-channels) | No             | One that Synnax creates, or none | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
 
 ### Index channels
 
@@ -145,11 +147,11 @@ automations use, such as a button press or a test value.
 
 ### Calculated channels
 
-A calculated channel computes its values from other channels with an
-[Arc](/reference/control/arc) expression. Synnax does not store the values. It computes
-them when you stream or read the channel, for live data and for past time ranges. Synnax
-gives each calculated channel an index named `<name>_time`. See
-[calculated channels](/reference/channels/calculated).
+A calculated channel is a virtual channel whose values a calculation computes from other
+channels with an [Arc](/reference/control/arc) expression. Synnax does not store the
+values. It computes them when you stream or read the channel, for live data and for past
+time ranges. When a calculation creates its channel, Synnax also creates an index named
+`<name>_time`. See [calculated channels](/reference/channels/calculated).
 
 <Divider.Divider x />
 
@@ -235,8 +237,8 @@ channel keeps its data.
 ### What happens when I rename a channel?
 
 Plots, schematics, and tasks refer to channels by key, so they continue to work.
-Calculated channels and Arc automations refer to channels by name. Update them to use
-the new name. See
+Calculated channels and Arc automations refer to channels by name or path. Update them
+to use the new name. See
 [rename channels](/reference/channels/rename-and-delete#rename-channels).
 
 ### Should I use a virtual channel or a calculated channel?

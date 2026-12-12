@@ -170,12 +170,15 @@ import synnax as sy
 
 matches = client.channels.retrieve(search_term="pressure", limit=10)
 floats = client.channels.retrieve(data_types=[sy.DataType.FLOAT32], is_index=False)
+calculated = client.channels.retrieve(calculated=True)
 ```
 
 The filters are `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
-`builtin`, `node_key`, and `limit`. Results match all the filters. Set
-`include_status=True` to attach each channel's status; a channel with no status gets
-`None`.
+`calculated`, `builtin`, `path`, `groups`, `grouped`, `node_key`, and `limit`. Results
+match all the filters. `calculated=True` keeps only the channels that calculations
+write, and `virtual=True` keeps only the virtual channels that no calculation writes.
+`grouped=False` keeps only the channels that are in no group. Set `include_status=True`
+to attach each channel's status; a channel with no status gets `None`.
 
 To read past the first page, sort with `order` and pass the position of the last channel
 as `after`:
@@ -216,8 +219,10 @@ const floats = await client.channels.retrieve({
 | `after`      | Come after this position in the order.   |
 
 A `where` filter matches the properties of a channel: `key`, `name`, `dataType`,
-`isIndex`, `virtual`, `builtin`, and `leaseholder`. Use `and`, `or`, and `not` to
-combine filters. Synnax returns only the channels that match all of the filters.
+`isIndex`, `virtual`, `calculated`, `builtin`, `leaseholder`, `path`, `groups`, and
+`grouped`. You can also pass these fields at the top level, such as
+`channels.retrieve({ calculated: true })`. Use `and`, `or`, and `not` to combine
+filters. Synnax returns only the channels that match all of the filters.
 
   </Fragment>
 

@@ -69,10 +69,10 @@ change the data of the channel.
 Plots, schematics, and tasks refer to channels by key. They continue to work after a
 rename.
 
-Calculated channels and Arc automations refer to channels by name. After a rename, a
-calculated channel that uses the old name shows an error. Edit its expression to use the
-new name. A calculated channel keeps its `<name>_time` index when you rename it, and the
-index keeps its old name.
+Calculated channels and Arc automations refer to channels by name or path. After a
+rename, a calculated channel that uses the old name shows "Failed to compile
+calculation". Edit its expression to use the new name. A calculated channel keeps its
+`<name>_time` index when you rename it, and the index keeps its old name.
 
 <Note.Note variant="info">
   In an Arc editor, **Rename symbol** on a channel name renames the channel in Synnax.
@@ -154,7 +154,9 @@ matches no channel throws no error.
   channels before a delete. After the delete, they fail or show an error, so update them
   first.
 - **Calculated channels** -> when you delete a calculated channel, Synnax also deletes
-  its `<name>_time` index, unless another channel uses that index.
+  its calculation, and its `<name>_time` index unless another channel uses that index.
+  To keep the channel and delete only the calculation, see
+  [delete a calculation](/reference/channels/calculated#delete-a-calculation).
 
 To delete the data in a time range and keep the channel, see
 [delete data](/reference/client/delete-data).
