@@ -474,8 +474,7 @@ def safe_render(run_dir: Path, *, tests: list[Test]) -> Path | None:
     try:
         return _render_failure_report(run_dir, tests)
     except Exception:
-        # Surface the traceback into the bundle so the next debugging session
-        # can find it, rather than silently losing it.
+        # Write the traceback into the bundle so the next debugging session finds it.
         try:
             (run_dir / "all-failures.error.txt").write_text(
                 _tb.format_exc(), encoding="utf-8"

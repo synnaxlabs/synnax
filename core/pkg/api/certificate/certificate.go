@@ -14,6 +14,7 @@ package certificate
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -142,6 +143,42 @@ type CreateRequest struct {
 type CreateResponse struct {
 	// Certificates are the created certificates, with their keys.
 	Certificates []Certificate `json:"certificates"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Certificates, func(e certificate.Certificate, _ int) resource.ID {
+		return e.ResourceID()
+	})
+}
+
+// Replay reads back the certificates of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, certificate.Key] {
+	return bind.Replay[CreateResponse, certificate.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []certificate.Key {
+			return lo.Map(
+				res.Certificates,
+				func(e certificate.Certificate, _ int) certificate.Key { return e.GorpKey() },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[certificate.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(certificate.MatchKeys(rec.Keys...)).
+				Entries(&res.Certificates).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the certificates. A private key is saved as a secret that the

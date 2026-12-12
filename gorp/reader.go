@@ -101,9 +101,8 @@ func (r *Reader[K, E]) has(key K) (bool, error) {
 
 // IterOptions configures a Reader iterator.
 type IterOptions struct {
-	// prefix narrows the scan to keys starting with this byte prefix
-	// (appended to the entry-type prefix). Nil scans all entries of
-	// type E.
+	// prefix narrows the scan to keys starting with this byte prefix (appended to the
+	// entry-type prefix). Nil scans all entries of type E.
 	prefix []byte
 	// after starts the scan strictly past this encoded key. Nil starts at the first
 	// key.
@@ -162,11 +161,10 @@ func (r Reader[K, E]) OpenNexter(ctx context.Context) (iter.Seq[E], io.Closer, e
 type Iterator[E any] struct {
 	// Iterator is the underlying byte-level iterator.
 	kv.Iterator
-	// err is the last decode error encountered by Value. Surfaced via
-	// Error().
+	// err is the last decode error encountered by Value. Surfaced via Error().
 	err error
-	// value is the reusable decode buffer; Value returns a pointer to
-	// this and overwrites it on each call.
+	// value is the reusable decode buffer; Value returns a pointer to this and
+	// overwrites it on each call.
 	value *E
 	// decoder decodes the raw bytes of the iterator into E.
 	decoder encoding.Decoder
@@ -193,8 +191,8 @@ func (k *Iterator[E]) Error() error {
 	return errors.Join(k.err, k.Iterator.Error())
 }
 
-// Valid returns true if the current iterator Value is pointing
-// to a valid entry and the iterator has not accumulated an error.
+// Valid returns true if the current iterator Value is pointing to a valid entry and the
+// iterator has not accumulated an error.
 func (k *Iterator[E]) Valid() bool {
 	return k.err == nil && k.Iterator.Valid()
 }
