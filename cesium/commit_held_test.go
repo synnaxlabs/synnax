@@ -12,12 +12,14 @@ package cesium_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -297,20 +299,6 @@ var _ = Describe("Writer CommitHeld", func() {
 			)
 
 			It(
-				"Should leave uncommitted a data channel that waits for the "+
-					"uncommitted stamps of the writer's own clock",
-				func(ctx SpecContext) {
-					clock := openClock(ctx, data)
-					mustWrite(ctx, clock, clockFrame(10, data))
-					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{data})).
-						To(Succeed())
-					Expect(clock.Close()).To(Succeed())
-					Expect(stamps(ctx)).To(BeZero())
-					Expect(stored(ctx, data)).To(BeEmpty())
-				},
-			)
-
-			It(
 				"Should leave to a later commit the samples that wait for the "+
 					"uncommitted stamps of the writer's own clock",
 				func(ctx SpecContext) {
@@ -333,21 +321,48 @@ var _ = Describe("Writer CommitHeld", func() {
 				},
 			)
 
-			It(
-				"Should drop at Close the samples that wait for the uncommitted stamps "+
-					"of the writer's own clock, with the stamps",
-				func(ctx SpecContext) {
-					clock := openClock(ctx, data)
+			DescribeTable(
+				"Should drop at Close, with no report, the samples that wait for the "+
+					"uncommitted stamps of the writer's own clock, with the stamps",
+				func(
+					ctx SpecContext,
+					committed bool,
+					wantStamps, wantData types.GomegaMatcher,
+				) {
+					reports := make(chan error, 4)
+					reportDB := mustOpenDBOnFS(
+						ctx,
+						openFS(),
+						cesium.WithErrorHandler(func(err error) { reports <- err }),
+					)
+					createWithIndex(ctx, reportDB, idx, data, telem.Int64T)
+					keys := []cesium.ChannelKey{idx, data}
+					clock := MustSucceed(reportDB.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: keys,
+						Clock:    idx,
+						Start:    10 * telem.SecondTS,
+					}))
 					mustWrite(ctx, clock, clockFrame(10, data))
-					_, refused := MustSucceed2(clock.Commit(ctx, skipData))
-					Expect(refused).To(BeTrue())
-					mustWrite(ctx, clock, clockFrame(11, data))
+					if committed {
+						_, refused := MustSucceed2(clock.Commit(ctx, skipData))
+						Expect(refused).To(BeTrue())
+						mustWrite(ctx, clock, clockFrame(11, data))
+					}
 					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
 					Expect(clock.Close()).To(Succeed())
-					Expect(stored(ctx, data)).To(Equal([]int64{10}))
-					Expect(stamps(ctx)).To(Equal(int64(1)))
+					fr := MustSucceed(reportDB.Read(ctx, telem.TimeRangeMax, keys...))
+					Expect(fr.Get(idx).Series).To(wantStamps)
+					Expect(fr.Get(data).Series).To(wantData)
+					Expect(reports).ToNot(Receive())
 				},
+				Entry("with no stamp committed", false, BeEmpty(), BeEmpty()),
+				Entry(
+					"with the first stamp committed",
+					true,
+					ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(10))),
+					ConsistOf(MatchSeriesDataV[int64](10)),
+				),
 			)
 
 			DescribeTable(
@@ -505,12 +520,6 @@ var _ = Describe("Writer CommitHeld", func() {
 				"Should commit a channel that a commit held for stamps, and leave "+
 					"the other channels to Close",
 				func(ctx SpecContext) {
-					clock := openClock(ctx)
-					mustWrite(ctx, clock, telem.UnaryFrame(
-						idx,
-						telem.NewSeriesSecondsTSV(10, 11),
-					))
-					mustCommit(ctx, clock)
 					keys := []cesium.ChannelKey{data, other}
 					values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: keys,
@@ -524,17 +533,18 @@ var _ = Describe("Writer CommitHeld", func() {
 					end, refused := MustSucceed2(values.Commit(ctx, skipData))
 					Expect(refused).To(BeTrue())
 					Expect(end).To(BeZero())
+					clock := openClock(ctx)
 					mustWrite(ctx, clock, telem.UnaryFrame(
 						idx,
-						telem.NewSeriesSecondsTSV(12),
+						telem.NewSeriesSecondsTSV(10, 11, 12),
 					))
 					mustCommit(ctx, clock)
 					Expect(clock.Close()).To(Succeed())
-					Expect(stored(ctx, other)).To(Equal([]int64{100, 110}))
+					Expect(stored(ctx, other)).To(BeEmpty())
 					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120}))
-					Expect(stored(ctx, other)).To(Equal([]int64{100, 110}))
+					Expect(stored(ctx, other)).To(BeEmpty())
 					Expect(values.Close()).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120}))
 					Expect(stored(ctx, other)).To(Equal([]int64{100, 110, 120}))
@@ -566,12 +576,6 @@ var _ = Describe("Writer CommitHeld", func() {
 				"Should end the promise of a held commit for a channel that it stores "+
 					"after a write landed in it, so Close commits only the others",
 				func(ctx SpecContext) {
-					clock := openClock(ctx)
-					mustWrite(ctx, clock, telem.UnaryFrame(
-						idx,
-						telem.NewSeriesSecondsTSV(10, 11),
-					))
-					mustCommit(ctx, clock)
 					keys := []cesium.ChannelKey{data, other}
 					values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: keys,
@@ -584,7 +588,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					}))
 					end, refused := MustSucceed2(values.Commit(ctx, nil))
 					Expect(refused).To(BeFalse())
-					Expect(end).To(Equal(11*telem.SecondTS + 1))
+					Expect(end).To(Equal(10 * telem.SecondTS))
 					_, skipped := MustSucceed2(values.Write(
 						ctx,
 						telem.MultiFrame(keys, []telem.Series{
@@ -594,16 +598,17 @@ var _ = Describe("Writer CommitHeld", func() {
 						func(k cesium.ChannelKey) bool { return k == other },
 					))
 					Expect(skipped).To(BeTrue())
+					clock := openClock(ctx)
 					mustWrite(ctx, clock, telem.UnaryFrame(
 						idx,
-						telem.NewSeriesSecondsTSV(12, 13),
+						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 					))
 					mustCommit(ctx, clock)
 					Expect(clock.Close()).To(Succeed())
 					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120, 130}))
-					Expect(stored(ctx, other)).To(Equal([]int64{100, 110}))
+					Expect(stored(ctx, other)).To(BeEmpty())
 					Expect(values.Close()).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120, 130}))
 					Expect(stored(ctx, other)).To(Equal([]int64{100, 110, 120}))

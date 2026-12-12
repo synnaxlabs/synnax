@@ -5701,6 +5701,41 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						BeEmpty(),
 					),
 				)
+				Specify(
+					"CommitThrough of samples that wait for stamps that the writer "+
+						"wrote and the index did not commit, with no report at Close",
+					func(ctx SpecContext) {
+						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						align, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						w := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(w.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{1, 2}),
+							align,
+							unary.Stamps{
+								First: 10 * telem.SecondTS,
+								Last:  11 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								Count: 2,
+							},
+							nil,
+						))
+						ref, n := w.WrittenTo()
+						Expect(w.CommitThrough(ctx, ref, n, nil)).To(Succeed())
+						Expect(w.Close()).To(Succeed())
+						Expect(iw.Close()).To(Succeed())
+						Expect(stored(ctx)).To(BeEmpty())
+						Expect(reports).To(BeEmpty())
+					},
+				)
 				DescribeTable(
 					"Should restart a shared domain for a write whose stamps come "+
 						"after a stamp of the index with no sample of the domain",

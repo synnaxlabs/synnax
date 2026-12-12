@@ -1681,9 +1681,10 @@ func (w *Writer) CommitHeldUnless(
 // through the last of them that the index stamps, with ref and n as WrittenTo gives
 // them. It commits nothing when the writer's last write is not in that domain, when the
 // domain ended, or when a commit already stored the n samples. Stamps that the group of
-// the writer did not commit yet do not count. A sample past those that the index stamps
-// stays written, and Close reports it. When g is not nil, readers see the commit only
-// once g publishes. It fails when the writer is closed.
+// the writer did not commit yet do not count, and Close drops the samples that wait for
+// them with no report. Close reports any other sample past those that the index stamps.
+// When g is not nil, readers see the commit only once g publishes. It fails when the
+// writer is closed.
 func (w *Writer) CommitThrough(
 	ctx context.Context,
 	ref telem.TimeStamp,
@@ -1981,7 +1982,13 @@ func (w *Writer) commitTo(
 	if final && w.pastCap(dw, limit) {
 		w.report(dw.session, w.capError(dw, limit))
 	}
-	dw.session.asked.Store(max(dw.session.asked.Load(), n))
+	asked := n
+	if !ownStamps && w.stampsIndex(dw) {
+		// Close drops the writer's own stamps that no commit stored, with the samples
+		// that wait for them, so the commit asks for none of those samples.
+		asked = k
+	}
+	dw.session.asked.Store(max(dw.session.asked.Load(), asked))
 	return end, nil
 }
 

@@ -830,9 +830,6 @@ func (w *idxWriter) lastSampleStamped(
 	if w.unstored {
 		ref, n = w.start, w.landedCount
 	}
-	if n == 0 {
-		return nil
-	}
 	approx, ok, err := w.idx.LookupStamp(ctx, ref, n-1, index.MustBeContinuous)
 	if err == nil && (!ok || !approx.Exact()) {
 		err = index.NewDiscontinuousStampError(ref)
