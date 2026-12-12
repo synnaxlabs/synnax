@@ -309,7 +309,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     await waitFor(async () =>
       expect(await channelKeysIn(created)).toEqual([a.key, b.key].sort()),
     );
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("should delete the new group and leave the channels in place on Cancel", async () => {
