@@ -184,10 +184,13 @@ that differ only in their Unicode form are the same name.
   message={[
     "a channel named '<name>' already exists in the same group",
     "a channel named '<name>' already exists at the top level",
+    "a group named '<name>' already exists in the same group",
+    "a group named '<name>' already exists at the top level",
   ]}
 >
   <Problem.Cause>
-    Another channel in the same group has this name. The top level counts as one group.
+    Another channel or a group in the same group has this name. The top level counts as
+    one group.
   </Problem.Cause>
   <Problem.Fix>
     Select a different name, or put the channel in another group.
@@ -202,9 +205,22 @@ that differ only in their Unicode form are the same name.
 <Problem.Item message={"channel name '<name>' cannot hold a '.' or invalid UTF-8"}>
   <Problem.Cause>
     Name validation is off, and the name holds a `.` or text that is not valid UTF-8. A
-    `.` separates the folders of a channel path.
+    `.` separates the groups of a channel path.
   </Problem.Cause>
   <Problem.Fix>Remove the `.` or the invalid text from the name.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "group name '<name>' must hold a visible character, and no '.' or invisible character"
+  }
+>
+  <Problem.Cause>
+    You created or renamed a group, and its name is only spaces, or holds a `.`, an
+    invisible character such as a tab or a zero-width space, or text that is not valid
+    UTF-8. A `.` separates the groups of a channel path.
+  </Problem.Cause>
+  <Problem.Fix>Give the group a name without these characters.</Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
