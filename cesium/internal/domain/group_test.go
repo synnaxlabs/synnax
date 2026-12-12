@@ -542,6 +542,23 @@ var _ = Describe("Group", func() {
 			Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 		})
 
+		It("Should report the change of a group's commit when the group publishes "+
+			"before a later commit of another group to the same domain",
+			func(ctx SpecContext) {
+				var first, second domain.Group
+				commitIn(ctx, openWriter(ctx, 30), 40, nil)
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 15, &first)
+				commitIn(ctx, w, 20, &second)
+				first.Publish()
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 15)}))
+				second.Publish()
+				Expect(changes).To(Equal([]telem.TimeRange{
+					seconds(10, 15),
+					seconds(15, 20),
+				}))
+			})
+
 		It(
 			"Should report an unpublished change with a later commit outside the group",
 			func(ctx SpecContext) {

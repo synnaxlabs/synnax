@@ -18,7 +18,9 @@ import (
 
 // Group makes commits of several Writers visible to readers in one step. A commit in a
 // Group takes effect at once for writers, conflict checks, and persists, but readers
-// see each domain as it was before the commit until Publish or Reveal. Only one
+// see each domain as it was before the commit until Publish or Reveal. Readers see a
+// commit only once they see each earlier commit to its domain, so a commit can also
+// wait for another Group, whose Publish then reports its history change. Only one
 // goroutine at a time may commit in a Group, publish it, or reveal it.
 type Group struct {
 	// published counts the calls to Reveal, which Publish makes. Readers load it.
@@ -43,8 +45,9 @@ type stagedDomain struct {
 	start telem.TimeStamp
 }
 
-// Publish makes every commit in the Group since the last Publish visible to readers,
-// then reports their history changes, with those of each Reveal since.
+// Publish makes the commits in the Group since the last Publish visible to readers,
+// then reports the history changes of the commits that it and each Reveal since made
+// visible.
 func (g *Group) Publish() {
 	g.Reveal()
 	for i, r := range g.revealed {
@@ -54,7 +57,7 @@ func (g *Group) Publish() {
 	g.revealed = g.revealed[:0]
 }
 
-// Reveal makes every commit in the Group since the last Publish or Reveal visible to
+// Reveal makes the commits in the Group since the last Publish or Reveal visible to
 // readers, as Publish does, but holds their history changes until the next Publish. A
 // caller that holds a lock that a history handler may need reveals under the lock, and
 // publishes once it releases the lock.
