@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type dimensions, map } from "@synnaxlabs/x";
+import { box, color, type dimensions, map, type xy } from "@synnaxlabs/x";
 
 import {
   advance,
@@ -26,6 +26,13 @@ export interface DimensionsOptions {
    * the ink height of a digit.
    */
   useAtlas?: boolean;
+}
+
+export interface BoxOptions extends DimensionsOptions {
+  /** The alignment that the canvas draws the text with. */
+  align?: CanvasTextAlign;
+  /** The baseline that the canvas draws the text with. */
+  baseline?: CanvasTextBaseline;
 }
 
 /**
@@ -80,6 +87,52 @@ export class Service {
     if (!useAtlas) return dimensionsFromMetrics(this.metrics(text, font));
     const layout = this.layout(font);
     return { width: advance(layout, text), height: layout.inkHeight };
+  }
+
+  /**
+   * @returns a box that holds every pixel that text in font draws at position, with the
+   * alignment and baseline of the options. An atlas draws whole glyph cells, so its box
+   * holds each cell. Text that draws nothing has a box with no area.
+   */
+  box(
+    text: string,
+    font: string,
+    position: xy.XY,
+    { align = "left", baseline = "alphabetic", useAtlas = false }: BoxOptions = {},
+  ): box.Box {
+    const layout = this.layout(font);
+    const metrics = useAtlas || text.length === 0 ? null : this.metrics(text, font);
+    const width = metrics?.width ?? advance(layout, text);
+    let { x } = position;
+    if (align === "center") x -= width / 2;
+    else if (align === "right" || align === "end") x -= width;
+    const y = position.y + layout.baselineShifts[baseline];
+    if (metrics != null)
+      return box.construct(
+        {
+          x: x - metrics.actualBoundingBoxLeft,
+          y: y - metrics.actualBoundingBoxAscent,
+        },
+        {
+          x: x + metrics.actualBoundingBoxRight,
+          y: y + metrics.actualBoundingBoxDescent,
+        },
+      );
+    let left = Infinity;
+    let right = -Infinity;
+    for (const char of useAtlas ? text : "") {
+      const glyph = layout.glyphs.get(char);
+      if (glyph == null) {
+        x += layout.digitAdvance;
+        continue;
+      }
+      left = Math.min(left, x - glyph.origin);
+      right = Math.max(right, x - glyph.origin + glyph.width);
+      x += glyph.advance;
+    }
+    if (left > right) return box.construct(position, position);
+    const top = y - layout.baselineOffset;
+    return box.construct({ x: left, y: top }, { x: right, y: top + layout.cellHeight });
   }
 
   /** @returns how far text in font moves the cursor. */

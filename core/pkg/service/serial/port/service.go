@@ -122,6 +122,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Idempotency returns the idempotency index of serial ports.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query over the stored ports.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
