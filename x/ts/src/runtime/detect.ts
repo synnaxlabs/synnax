@@ -29,3 +29,11 @@ export const detect = (): Runtime => {
 };
 
 export const RUNTIME = detect();
+
+/**
+ * Returns true when requests go through the network stack of a browser. That holds in a
+ * browser or web worker, and also in an Electron renderer or a jsdom page, which report
+ * Node but send with the fetch and WebSocket of the page.
+ */
+export const usesBrowserNetwork = (): boolean =>
+  detect() !== "node" || typeof document !== "undefined";

@@ -12,10 +12,14 @@ import { runtime } from "@synnaxlabs/x";
 /** The request fields a transport sends with. */
 export interface FetchInit {
   method: string;
-  body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array> | Blob;
+  body?: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array> | Blob;
   headers: Record<string, string>;
   signal?: AbortSignal;
   duplex?: "half";
+  /** "no-cors" lets a browser send a request whose response has no CORS headers. */
+  mode?: "cors" | "no-cors";
+  /** "manual" returns a redirect instead of following it. */
+  redirect?: "follow" | "manual";
 }
 
 /** The response fields a transport reads. */
@@ -25,6 +29,8 @@ export interface FetchResponse {
   readonly statusText: string;
   arrayBuffer: () => Promise<ArrayBuffer>;
   readonly body: ReadableStream<Uint8Array> | null;
+  /** The Fetch response type, such as "opaqueredirect" for a manual redirect. */
+  readonly type?: string;
 }
 
 /** Sends an HTTP request, like the global fetch. */
@@ -62,6 +68,12 @@ export interface Connector {
    * @throws {Error} if the setup fails.
    */
   ready?: () => Promise<void>;
+  /**
+   * True when a proxy can open the connections to the target. A client then sends no
+   * request to find why a connection failed, and does not read a certificate error as
+   * one of the target.
+   */
+  proxied?: boolean;
 }
 
 // Node, Bun, and Deno take a headers option that the DOM types do not have.
@@ -92,15 +104,14 @@ export const subprotocols = (authorization?: string): string[] => {
 
 // A DOM WebSocket cannot send headers, so it sends only the Authorization header, as a
 // subprotocol.
-const GLOBAL_CONNECTOR: Connector = {
+const globalConnector = (): Connector => ({
+  proxied: runtimeProxied(),
   fetch: async (target, init) => await fetch(target, init),
-  // An Electron renderer or jsdom page sets process.versions.node but has a DOM
-  // WebSocket.
   dial: async (url, headers) =>
-    runtime.RUNTIME === "node" && typeof document === "undefined"
-      ? openWithOptions(url, { headers })
-      : new WebSocket(url, subprotocols(headers.Authorization)),
-};
+    runtime.usesBrowserNetwork()
+      ? new WebSocket(url, subprotocols(headers.Authorization))
+      : openWithOptions(url, { headers }),
+});
 
 // A CA list replaces Node's defaults, so the list without a CA holds them.
 const trustedCAs = (ca?: string): string[] => {
@@ -143,12 +154,36 @@ const PROXY_VARIABLES: Array<[string, string]> = [
 ];
 
 // Undici reads the lowercase name first, and an empty value sets no proxy.
-const proxyVariables = (): Array<[string, string]> =>
+const proxyVariables = (
+  env: (name: string) => string | undefined = (name) => process.env[name],
+): Array<[string, string]> =>
   PROXY_VARIABLES.flatMap(([lower, upper]): Array<[string, string]> => {
-    const name = process.env[lower] == null ? upper : lower;
-    const value = process.env[name];
+    const name = env(lower) == null ? upper : lower;
+    const value = env(name);
     return value == null || value === "" ? [] : [[name, value]];
   });
+
+// Bun and Deno send connections through the proxy that a proxy variable names. NO_PROXY
+// can exempt the target, but a proxy is possible.
+const runtimeProxied = (): boolean => {
+  const deno: unknown = Reflect.get(globalThis, "Deno");
+  if (typeof deno !== "object" || deno === null)
+    return "Bun" in globalThis && proxyVariables().length > 0;
+  const env: unknown = Reflect.get(deno, "env");
+  if (typeof env !== "object" || env === null) return true;
+  const get: unknown = Reflect.get(env, "get");
+  if (typeof get !== "function") return true;
+  try {
+    const read = (name: string): string | undefined => {
+      const value: unknown = Reflect.apply(get, env, [name]);
+      return typeof value === "string" ? value : undefined;
+    };
+    return proxyVariables(read).length > 0;
+  } catch {
+    // Without the env permission, Deno throws, and a proxy is possible.
+    return true;
+  }
+};
 
 // URL reads the host of "host:port" as a scheme, so the protocol must be checked.
 const isProxyURL = (value: string): boolean =>
@@ -168,6 +203,8 @@ const nodeConnector = (ca?: string): Connector => {
   undici.catch(() => {});
   const load = async () => await undici;
   return {
+    // NO_PROXY can exempt the target, but a proxy is possible.
+    proxied: proxyVariables().length > 0,
     ready: async () => {
       await undici;
     },
@@ -197,6 +234,7 @@ const nodeConnector = (ca?: string): Connector => {
 const bunConnector = (ca: string): Connector => {
   const tls = { ca: [ca] };
   return {
+    proxied: runtimeProxied(),
     fetch: async (target, init) => {
       const req: RequestInit & { tls: object } = { ...init, tls };
       return await fetch(target, req);
@@ -211,6 +249,7 @@ const denoConnector = (deno: object, ca: string): Connector => {
     throw new Error("Deno.createHttpClient is not available");
   const client: unknown = Reflect.apply(createHttpClient, deno, [{ caCerts: [ca] }]);
   return {
+    proxied: runtimeProxied(),
     fetch: async (target, init) => {
       const req: RequestInit & { client: unknown } = { ...init, client };
       return await fetch(target, req);
@@ -227,10 +266,7 @@ const denoConnector = (deno: object, ca: string): Connector => {
 // Node's global fetch reads neither the proxy variables nor the system certificates.
 // Bun and Deno read the proxy variables themselves.
 const isNode = (): boolean =>
-  runtime.RUNTIME === "node" &&
-  typeof document === "undefined" &&
-  !("Bun" in globalThis) &&
-  !("Deno" in globalThis);
+  !runtime.usesBrowserNetwork() && !("Bun" in globalThis) && !("Deno" in globalThis);
 
 /**
  * Returns the connector a client uses when it is given none. Outside Node, the
@@ -241,7 +277,7 @@ const isNode = (): boolean =>
  * @throws {Error} in Node, if a proxy variable is not an http or https URL.
  */
 export const defaultConnector = (): Connector =>
-  isNode() ? nodeConnector() : GLOBAL_CONNECTOR;
+  isNode() ? nodeConnector() : globalConnector();
 
 /**
  * Returns a connector that trusts the CA certificate. In Node and Bun, it trusts no
@@ -297,6 +333,7 @@ export const viaTLSProxy = (
   const wsProtocol = base.protocol === "https:" ? "wss:" : "ws:";
   return {
     ready: connector.ready,
+    proxied: true,
     fetch: async (target, init) =>
       await connector.fetch(rewrite(target, base.protocol), init),
     dial: async (url, headers) =>

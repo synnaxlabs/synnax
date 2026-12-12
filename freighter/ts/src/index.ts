@@ -25,6 +25,7 @@ export {
   Interrupted,
   NoTLS,
   ReceiveOverflow,
+  RequiresTLS,
   StreamClosed,
   Timeout,
   Unreachable,
