@@ -42,9 +42,10 @@ const RIB = 4;
 const RIB_STRENGTH = 0.6;
 
 /** clearOf returns how far from an end a hose's ribs start, clear of the part of a
- * bend that the end draws or leaves to another line, and of the bore of a main. */
+ * bend that the end draws or leaves to another line, the bore of a main, and the end's
+ * own taper. */
 const clearOf = (end?: joints.End): number =>
-  Math.max(END, end?.bend?.radius ?? 0, end?.stop ?? 0);
+  Math.max(END, end?.bend?.radius ?? 0, end?.stop ?? 0, end?.reach ?? 0);
 
 const selectSelected = (s: EdgesStore): string =>
   s.edges

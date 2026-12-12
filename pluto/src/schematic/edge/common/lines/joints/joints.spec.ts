@@ -111,6 +111,16 @@ describe("meet", () => {
       expect(met.get("c")!.shapes).toHaveLength(2);
     });
 
+    it("should record how far the thin half of a main tapers", () => {
+      const met = joints.meet([
+        tube("a", 14, LEFT, P),
+        tube("b", 10, P, RIGHT),
+        tube("c", 10, P, DOWN),
+      ]);
+      const from = 5 - joints.WALL / 2 + FILLET;
+      expect(met.get("b")!.ends[0].reach).toBe(from + TAPER);
+    });
+
     it("should end the taper of the main where its next corner starts to curve", () => {
       const met = joints.meet([
         tube("a", 14, LEFT, P),
@@ -210,6 +220,8 @@ describe("meet", () => {
     expect(wall.filter((p) => p.x === 100 - 14 - TAPER).map((p) => p.y)).toEqual([
       5, -5,
     ]);
+    // The thin line's taper reaches past the corner by its own length.
+    expect(met.get("a")!.ends[1].reach).toBe(14 + TAPER);
   });
 
   it("should bend less where a line is too short for the radius", () => {
@@ -222,7 +234,7 @@ describe("meet", () => {
 
   it("should overlap two lines of one size that meet head on", () => {
     const met = joints.meet([tube("a", 10, LEFT, P), tube("b", 10, P, RIGHT)]);
-    expect(met.get("a")!.ends[1]).toEqual({ overlap: 1, stop: 0 });
+    expect(met.get("a")!.ends[1]).toEqual({ overlap: 1, stop: 0, reach: 0 });
     expect(met.get("a")!.shapes).toEqual([]);
     expect(met.has("b")).toBe(false);
   });
@@ -258,7 +270,7 @@ describe("meet", () => {
 });
 
 describe("centerline", () => {
-  const OPEN: joints.End = { overlap: 0, stop: 0 };
+  const OPEN: joints.End = { overlap: 0, stop: 0, reach: 0 };
   const across = [LEFT, P];
 
   it("should draw a line with no joint as a rounded path", () => {
@@ -266,13 +278,13 @@ describe("centerline", () => {
   });
 
   it("should run an end on past its point by its overlap", () => {
-    expect(joints.centerline(across, 10, [OPEN, { overlap: 1, stop: 0 }])).toBe(
-      "M0,0L101,0",
-    );
+    expect(
+      joints.centerline(across, 10, [OPEN, { overlap: 1, stop: 0, reach: 0 }]),
+    ).toBe("M0,0L101,0");
   });
 
   it("should start the tint at an end's stop, and the walls at its point", () => {
-    const ends: [joints.End, joints.End] = [{ overlap: 0, stop: 3.5 }, OPEN];
+    const ends: [joints.End, joints.End] = [{ overlap: 0, stop: 3.5, reach: 0 }, OPEN];
     expect(joints.centerline(across, 10, ends)).toBe("M0,0L100,0");
     expect(joints.centerline(across, 10, ends, true)).toBe("M3.5,0L100,0");
   });

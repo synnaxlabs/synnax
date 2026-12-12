@@ -77,7 +77,7 @@ describe("Drawing", () => {
     expect(radii(svg)).toEqual([]);
   });
 
-  const OPEN = { overlap: 0, stop: 0 };
+  const OPEN = { overlap: 0, stop: 0, reach: 0 };
   const shape = { wall: "M0,0L4,0L4,4Z", bore: "M1,1L3,1L3,3Z" };
   const joined = (variant: string, jacket: boolean): Lines.Line => ({
     ...line("a", variant, across),
@@ -114,5 +114,18 @@ describe("Drawing", () => {
     );
     expect(xs.length).toBeGreaterThan(0);
     expect(Math.min(...xs)).toBeGreaterThanOrEqual(bend.radius);
+  });
+
+  it("should keep a hose's ribs out of its own taper", () => {
+    const hose: Lines.Line = {
+      ...line("a", "hose", across),
+      joint: { ends: [{ ...OPEN, reach: 24 }, OPEN], shapes: [] },
+    };
+    const ribs = draw([hose]).querySelector("path[opacity='0.6']");
+    const xs = [...(ribs?.getAttribute("d") ?? "").matchAll(/M([\d.]+),/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(xs.length).toBeGreaterThan(0);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(24);
   });
 });
