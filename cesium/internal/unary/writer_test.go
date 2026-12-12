@@ -5702,8 +5702,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					),
 				)
 				It(
-					"Should restart a shared domain for a write whose stamps come after "+
-						"a stamp of the index with no sample of the domain",
+					"Should restart a shared domain for a write whose stamps come "+
+						"after a stamp of the index with no sample of the domain",
 					func(ctx SpecContext) {
 						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
 							Start: 10 * telem.SecondTS,
