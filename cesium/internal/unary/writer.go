@@ -688,7 +688,7 @@ func (w *Writer) EndDomainUnless(
 	return skipped, w.wrapError(err)
 }
 
-// endStamped commits the samples of the domain of dw that the index stamps in g, then
+// endStamped commits, in g, the samples of the domain of dw that the index stamps, then
 // ends the domain. The caller holds the claim's lock.
 func (w *Writer) endStamped(
 	ctx context.Context,

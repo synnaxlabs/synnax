@@ -670,6 +670,25 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 						},
 					)
+					It(
+						"Should hide the commit of the end in a group until the group "+
+							"publishes",
+						func(ctx SpecContext) {
+							var g domain.Group
+							w := open(ctx)
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							Expect(w.EndDomainUnless(ctx, &g, nil)).To(BeFalse())
+							it := DeferClose(MustSucceed(db.OpenIterator(
+								unary.IterRange(telem.TimeRangeMax),
+							)))
+							Expect(it.SeekFirst(ctx)).To(BeFalse())
+							g.Publish()
+							Expect(it.SeekFirst(ctx)).To(BeTrue())
+							Expect(w.Close()).To(Succeed())
+						},
+					)
 					It("Should fail on a closed writer", func(ctx SpecContext) {
 						w := open(ctx)
 						Expect(w.Close()).To(Succeed())
@@ -2361,6 +2380,25 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								telem.TimeStamp(0),
 							),
 						)
+						Specify(
+							"Past a gap in a group, hidden until the group publishes",
+							func(ctx SpecContext) {
+								var g domain.Group
+								Expect(MustSucceed2(w2.RestartAtUnless(
+									ctx,
+									11*telem.SecondTS,
+									telem.NewSeries([]int64{0}),
+									b,
+									0,
+									&g,
+									nil,
+								))).To(Equal(b))
+								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
+								g.Publish()
+								Expect(values(ctx, telem.TimeRangeMax)).
+									To(Equal([]int64{3, 4}))
+							},
+						)
 						Specify("Past a gap at a start that no index domain holds",
 							func(ctx SpecContext) {
 								Expect(MustSucceed2(w2.RestartAtUnless(
@@ -3483,6 +3521,35 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							true,
 							[]telem.TimeStamp(nil),
 						),
+					)
+					Specify(
+						"Commit of the samples before the last write in a group, "+
+							"hidden until the group publishes",
+						func(ctx SpecContext) {
+							var g domain.Group
+							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(12), nil),
+							)
+							Expect(w.CommitBeforeLastWriteUnless(
+								ctx,
+								&g,
+								nil,
+								func() error { return nil },
+							)).To(BeFalse())
+							it := DeferClose(MustSucceed(db.OpenIterator(
+								unary.IterRange(telem.TimeRangeMax),
+							)))
+							Expect(it.SeekFirst(ctx)).To(BeFalse())
+							g.Publish()
+							Expect(it.SeekFirst(ctx)).To(BeTrue())
+							Expect(w.Close()).To(Succeed())
+						},
 					)
 					Specify(
 						"Held commit of a series written after a commit at the "+
