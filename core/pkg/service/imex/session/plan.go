@@ -117,7 +117,7 @@ type filePlan struct {
 }
 
 // planFile decodes f through a new Import on snap and plans its raw keys. With nil
-// chosen, the plan holds no entries.
+// chosen, the plan holds no entries. A pick that chosen.Check refuses fails.
 func planFile(
 	ctx context.Context,
 	registry *imex.Service,
@@ -156,14 +156,14 @@ func planFile(
 	}
 	p.plan.Entries = make([]impact.Entry, 0, len(keys))
 	for _, k := range keys {
-		e, err := entryOf(k, paths, required, *chosen)
-		if err != nil {
-			return filePlan{}, err
-		}
+		e := entryOf(k, paths, required, *chosen)
 		if e.Effect == impact.EffectDrop && len(e.Choices) > 0 {
 			p.dropped = append(p.dropped, k)
 		}
 		p.plan.Entries = append(p.plan.Entries, e)
+	}
+	if err = chosen.Check(p.plan.Entries); err != nil {
+		return filePlan{}, err
 	}
 	slices.SortFunc(p.plan.Entries, impact.CompareEntries)
 	p.plan.Token = impact.Token(
@@ -180,13 +180,13 @@ func planFile(
 
 // entryOf returns the entry of the raw key k with its pick in chosen. paths holds the
 // path of each live channel, empty when the subject cannot retrieve it or a group above
-// it. The entry of a key of no live channel offers nothing, so a pick on it fails.
+// it. The entry of a key of no live channel offers nothing.
 func entryOf(
 	k channel.Key,
 	paths map[channel.Key]string,
 	required bool,
 	chosen impact.Picks,
-) (impact.Entry, error) {
+) impact.Entry {
 	e := impact.Entry{Record: channel.ResourceID(k)}
 	path, live := paths[k]
 	if !live {
@@ -194,8 +194,7 @@ func entryOf(
 		if required {
 			e.Effect = impact.EffectDetach
 		}
-		_, err := chosen.Of(e)
-		return e, err
+		return e
 	}
 	e.Choices = []impact.Effect{impact.EffectKeep}
 	if !required {
@@ -205,9 +204,8 @@ func entryOf(
 	if path != "" {
 		e.Path = &path
 	}
-	var err error
-	e.Effect, err = chosen.Of(e)
-	return e, err
+	e.Effect = chosen.Of(e)
+	return e
 }
 
 // groupText returns the key of the group of f as text, or "" for none.
