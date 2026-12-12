@@ -1006,9 +1006,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.LicenseDeactivate.BindHandler(l.License.Deactivate)
 
 	// USER
-	t.UserCreate.BindHandler(
-		bind.Write(l.binder, l.User.Create),
-	)
+	bind.Create(l.binder, t.UserCreate, l.User.Create, l.User.Replay())
 	t.UserDelete.BindHandler(bind.Write(l.binder, l.User.Delete))
 	t.UserRetrieve.BindHandler(bind.Read(l.binder, l.User.Retrieve))
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
@@ -1338,7 +1336,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
 	t.AccessRetrievePolicy.BindHandler(bind.Read(l.binder, l.Policy.Retrieve))
-	t.AccessCreateRole.BindHandler(bind.Write(l.binder, l.Role.Create))
+	bind.Create(l.binder, t.AccessCreateRole, l.Role.Create, l.Role.Replay())
 	t.AccessDeleteRole.BindHandler(bind.Write(l.binder, l.Role.Delete))
 	t.AccessRetrieveRole.BindHandler(bind.Read(l.binder, l.Role.Retrieve))
 
@@ -1356,7 +1354,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ViewDispatch.BindHandler(bind.Write(l.binder, l.View.Dispatch))
 
 	// SECRET
-	t.SecretCreate.BindHandler(bind.Write(l.binder, l.Secret.Create))
+	bind.Create(l.binder, t.SecretCreate, l.Secret.Create, l.Secret.Replay())
 	t.SecretRetrieve.BindHandler(bind.Read(l.binder, l.Secret.Retrieve))
 	t.SecretDelete.BindHandler(bind.Write(l.binder, l.Secret.Delete))
 	t.SecretDispatch.BindHandler(bind.Write(l.binder, l.Secret.Dispatch))
@@ -1366,7 +1364,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.SecretResolve.BindHandler(l.Secret.Resolve)
 
 	// CERTIFICATE
-	t.CertificateCreate.BindHandler(bind.Write(l.binder, l.Certificate.Create))
+	bind.Create(
+		l.binder,
+		t.CertificateCreate,
+		l.Certificate.Create,
+		l.Certificate.Replay(),
+	)
 	t.CertificateRetrieve.BindHandler(bind.Read(l.binder, l.Certificate.Retrieve))
 	t.CertificateDelete.BindHandler(bind.Write(l.binder, l.Certificate.Delete))
 	t.CertificateDispatch.BindHandler(bind.Write(l.binder, l.Certificate.Dispatch))
