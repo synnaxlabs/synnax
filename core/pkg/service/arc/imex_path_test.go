@@ -641,13 +641,14 @@ var _ = Describe("ImEx paths", func() {
 			),
 		)
 
-		It("Should rename the kept channel of a bare name", func(ctx SpecContext) {
+		It("Should rename the kept channel of a bare name in stored text, and leave "+
+			"the edit of the text to the Core", func(ctx SpecContext) {
 			name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
 			kept := createIn(ctx, place, name)
 			text := "func f() f32 { return " + name + " }"
 			b := importText(ctx, 4, "arc", "paths", text)
 			var renamed []channel.Key
-			doc := documentURI("automation", arc.ResourceID(b.Key))
+			doc := documentURI("automation", arc.ResourceID(b.Key)) + "?stored"
 			server, _ := edit(
 				ctx,
 				readAll,
@@ -658,11 +659,11 @@ var _ = Describe("ImEx paths", func() {
 				doc,
 				text,
 			)
-			MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+			Expect(MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{URI: doc},
 				Position:     protocol.Position{Line: 0, Character: 23},
 				NewName:      name + "_b",
-			}))
+			})).Changes).To(BeEmpty())
 			Expect(renamed).To(Equal([]channel.Key{kept.Key()}))
 		})
 
