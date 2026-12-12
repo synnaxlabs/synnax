@@ -12,6 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import type { Names } from "@/schematic/node/builtins";
 import { SYMBOL as CAP } from "@/schematic/node/fittings/Cap";
 import { SYMBOL as FILTER } from "@/schematic/node/fittings/Filter";
+import { blind, flange } from "@/schematic/node/fittings/Flange";
 import { SYMBOL as FLOW_STRAIGHTENER } from "@/schematic/node/fittings/FlowStraightener";
 import { SYMBOL as HEATER_ELEMENT } from "@/schematic/node/fittings/HeaterElement";
 import { SYMBOL as ISO_CAP } from "@/schematic/node/fittings/ISOCap";
@@ -26,8 +27,10 @@ import { SYMBOL as VENT } from "@/schematic/node/fittings/Vent";
 
 /** BUILTINS maps the name of each built-in symbol to its spec. */
 export const BUILTINS = {
+  blind_flange: blind(),
   cap: CAP,
   filter: FILTER,
+  flange: flange(),
   flow_straightener: FLOW_STRAIGHTENER,
   heater_element: HEATER_ELEMENT,
   iso_cap: ISO_CAP,
@@ -43,8 +46,10 @@ export const BUILTINS = {
 
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES = {
+  blind_flange: { name: "Blind", label: "Blind flange" },
   cap: { name: "Cap", label: "Cap" },
   filter: { name: "Filter", label: "Filter" },
+  flange: { name: "Flange", label: "Flange" },
   flow_straightener: { name: "Flow straightener", label: "Flow straightener" },
   heater_element: { name: "Heater", label: "Heater element" },
   iso_cap: { name: "ISO cap", label: "ISO cap" },
@@ -57,3 +62,12 @@ export const NAMES = {
   thruster: { name: "Thruster", label: "Thruster" },
   vent: { name: "Vent", label: "Vent" },
 } as const satisfies Record<keyof typeof BUILTINS, Names>;
+
+/** SIZED maps the name of each built-in symbol that sizes itself to its pipe to the
+ * function that draws it for a pipe of a given outer width. */
+export const SIZED = {
+  blind_flange: blind,
+  flange,
+} as const satisfies Partial<
+  Record<keyof typeof BUILTINS, (tube: number) => schematic.symbol.Spec>
+>;

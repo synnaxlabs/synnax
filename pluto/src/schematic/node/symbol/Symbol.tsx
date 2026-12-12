@@ -18,6 +18,7 @@ import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Handle } from "@/schematic/node/common/handle";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -192,7 +193,12 @@ export const Node = ({
     stalenessTimeout,
     motionDisabled,
   } = config;
-  const resolved = useResolved(config.spec);
+  const held = Handle.useHeld(nodeKey);
+  const tubes = [...held.values()].flatMap(({ tube }) => (tube == null ? [] : [tube]));
+  const resolved = useResolved(
+    config.spec,
+    tubes.length === 0 ? undefined : Math.max(...tubes.map(({ width }) => width)),
+  );
   const bound = bindStates(resolved, states);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
