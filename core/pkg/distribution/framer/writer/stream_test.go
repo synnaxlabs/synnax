@@ -14,11 +14,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -127,6 +129,65 @@ var _ = Describe("Streamed series", func() {
 			)
 			Expect(w.Close()).To(Succeed())
 		},
+	)
+	DescribeTable(
+		"Should stream the stored stamps that a write of data without its index takes",
+		func(ctx SpecContext, pointerLog bool) {
+			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:          new(true),
+				PointerLogEnabled: new(pointerLog),
+			}))
+			DeferCleanup(
+				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
+			)
+			DeferCleanup(StartRun(st.Run))
+			host = testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
+			idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+				{Name: "curie", IsIndex: true, DataType: telem.TimestampT},
+			}))[0]
+			data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+				{
+					Name:       "hopper",
+					DataType:   telem.Int64T,
+					LocalIndex: idx.LocalKey,
+				},
+			}))[0]
+			idxW := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{idx.Key()},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+			}))
+			Expect(idxW.Write(frame.NewUnary(
+				idx.Key(),
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+			))).To(BeTrue())
+			MustCommit(idxW)
+			Expect(idxW.Close()).To(Succeed())
+			out := stream(ctx, channel.Keys{idx.Key(), data.Key()})
+			w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{data.Key()},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(
+				data.Key(),
+				telem.NewSeriesV[int64](1, 2, 3),
+			))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(out.Outlet()).Should(Receive(&res))
+			written := res.Frame.Get(data.Key()).Series
+			Expect(written).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
+			stamps := res.Frame.Get(idx.Key()).Series
+			Expect(stamps).To(ConsistOf(
+				MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
+			))
+			Expect(stamps[0].Alignment).To(Equal(written[0].Alignment))
+			Expect(w.Close()).To(Succeed())
+		},
+		Entry("on the old layout", false),
+		Entry("on the pointer log", true),
 	)
 	It(
 		"Should deliver writes of a virtual channel with its leading alignment",
