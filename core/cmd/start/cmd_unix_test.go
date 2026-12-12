@@ -31,16 +31,18 @@ import (
 )
 
 var _ = Describe("Start", func() {
-	// holdShutdown opens a request to the Core at addr and leaves its body unsent. The
-	// Core waits on the request when it shuts down, until its 5s read timeout from the
-	// request ends it, so stop signals sent in that window reach a shutting-down Core.
+	// holdShutdown opens a request to a route of the Core at addr that reads its body,
+	// and leaves the body unsent. The Core waits on the request when it shuts down,
+	// until its 5s read timeout from the request ends it, so stop signals sent in that
+	// window reach a shutting-down Core.
 	holdShutdown := func(addr string) {
 		GinkgoHelper()
 		conn := MustSucceed(net.Dial("tcp", addr))
 		DeferCleanup(conn.Close)
 		MustSucceed(io.WriteString(
 			conn,
-			"POST / HTTP/1.1\r\nHost: core\r\nContent-Length: 1\r\n"+
+			"POST /api/v1/auth/methods HTTP/1.1\r\nHost: core\r\n"+
+				"Content-Type: application/json\r\nContent-Length: 1\r\n"+
 				"Expect: 100-continue\r\n\r\n",
 		))
 		Expect(conn.SetReadDeadline(time.Now().Add(5 * time.Second))).To(Succeed())

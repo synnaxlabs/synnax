@@ -27,9 +27,7 @@ var _ = Describe("Server", func() {
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{{Address: "localhost:0"}},
 				Branches: []server.Branch{
-					&server.SecureHTTPBranch{
-						MaxIdleWorkerDuration: 100 * time.Millisecond,
-					},
+					&server.SecureHTTPBranch{},
 				},
 			}))
 			Expect(s.Addresses()).To(HaveLen(1))

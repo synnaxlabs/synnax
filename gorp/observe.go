@@ -27,8 +27,8 @@ type EntryChange[K Key, E Entry[K]] struct {
 	Value E
 	// Kind is what the commit did to the entry.
 	Kind ChangeKind
-	// Derived is true when Gorp made every write to the entry by a cascade, a detach,
-	// or a Retarget.
+	// Derived is true when every write to the entry was a cascade, a detach, or a
+	// Retarget that Gorp made, or a write inside Derive.
 	Derived bool
 }
 

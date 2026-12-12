@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -51,6 +52,7 @@ type Writer struct {
 	drifts      *gorp.Table[drift.Key, drift.Record]
 	dispatcher  actions.Dispatcher[Key, Action]
 	sweeper     textSweeper
+	written     *stamp.Set[Key]
 	resyncs     *gorp.Attachment[Key]
 	deletes     *gorp.Attachment[Key]
 	// directoryDispatcher attaches the actions that change directories.
@@ -115,6 +117,9 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 	if err := w.table.NewCreate().Exclusive().Entry(a).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if _, ok := b.Source.Variant.(TextSource); ok {
+		w.moveStamps(b.Key)
+	}
 	if module {
 		w.pathChanges.Add(w.tx, struct{}{})
 	}
@@ -146,22 +151,34 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 			return err
 		}
 	}
-	module, err := w.table.NewRetrieve().
+	var deleted []Arc
+	if err := w.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Arc](keys...)).
-		Where(gorp.Match(func(_ gorp.Context, a *Arc) (bool, error) {
-			return a.Type() == TypeModule, nil
-		})).
 		SkipMissingKeys().
-		Exists(ctx, w.tx)
-	if err != nil {
+		Entries(&deleted).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err = w.table.NewDelete().
+	if err := w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Arc](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.deletes.Add(w.tx, keys...)
+	var (
+		texts  []Key
+		module bool
+	)
+	for _, a := range deleted {
+		b := a.Base()
+		if _, ok := b.Source.Variant.(TextSource); ok {
+			texts = append(texts, b.Key)
+		}
+		module = module || a.Type() == TypeModule
+	}
+	if len(texts) > 0 {
+		w.moveStamps(texts...)
+	}
 	if module {
 		w.pathChanges.Add(w.tx, struct{}{})
 	}
