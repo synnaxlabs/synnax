@@ -11,6 +11,7 @@ import type { color, schematic } from "@synnaxlabs/client";
 import { box, type location, xy } from "@synnaxlabs/x";
 
 import { Crossings } from "@/schematic/edge/common/lines/crossings";
+import { fittings } from "@/schematic/edge/common/lines/fittings";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import { Labels } from "@/schematic/edge/common/lines/labels";
 import { Pen } from "@/schematic/edge/common/pen";
@@ -51,6 +52,9 @@ export interface Body {
   routing: Node.Routing | "free";
   /** keepouts are the parts drawn outside the body, such as the name. */
   keepouts: box.Box[];
+  /** fitting is the look of a tee that lines meet at the center of: its ends look, or
+   * its olet or block body. */
+  fitting?: fittings.Look;
 }
 
 /** End is one end of a pipe: the symbol it connects to and the handle it uses. */
@@ -116,9 +120,9 @@ export interface Line {
   /** joint is what the line draws where it meets other tubular lines. Absent for a line
    * that meets none. */
   joint?: joints.Joint;
-  /** fittings are how the parts at the line's first and last points join pipes, which
-   * the line draws there. */
-  fittings?: [schematic.Ends | undefined, schematic.Ends | undefined];
+  /** fittings are the looks the line draws at its first and last points, where it
+   * meets a symbol or a tee. */
+  fittings?: [fittings.Fitting | undefined, fittings.Fitting | undefined];
 }
 
 export interface LayoutParams {
@@ -336,6 +340,68 @@ const legOf = (
  * go where `Labels.place` puts them. A pipe whose symbol is missing, or that the router
  * cannot draw, is left out.
  */
+/** atSymbol returns the fitting a line draws where it meets a symbol that joins pipes
+ * with look, just outside the symbol's outline. */
+const atSymbol = (look: schematic.Ends | undefined): fittings.Fitting | undefined =>
+  look == null || look === "plain" ? undefined : { look, at: fittings.STANDOFF };
+
+/** directionOf returns the direction a line leaves its first or last point. */
+const directionOf = (points: xy.XY[], first: boolean): xy.XY | null => {
+  const start = first ? points[0] : points[points.length - 1];
+  const next = points.find((p) => !xy.equals(p, start));
+  const far = first ? next : [...points].reverse().find((p) => !xy.equals(p, start));
+  return far == null ? null : xy.normalize(xy.sub(far, start));
+};
+
+/**
+ * teeFittings gives each tubular line that meets a tee with a fitting the look it
+ * draws on its arm: an ends look past the fillets on every arm, an olet on each branch,
+ * or a block on the widest arm.
+ */
+const teeFittings = (
+  bodies: ReadonlyMap<string, Body>,
+  pipes: Pipe[],
+  lines: Line[],
+): void => {
+  const byKey = new Map(lines.map((ln) => [ln.key, ln]));
+  for (const body of bodies.values()) {
+    const look = body.fitting;
+    if (body.routing !== "center" || look == null || look === "plain") continue;
+    const arms = pipes.flatMap((p) => {
+      const ln = byKey.get(p.key);
+      if (ln == null || !ln.tubular) return [];
+      const ends: Array<{ ln: Line; first: boolean }> = [];
+      if (p.source.node === body.key) ends.push({ ln, first: true });
+      if (p.target.node === body.key) ends.push({ ln, first: false });
+      return ends;
+    });
+    if (arms.length < 3) continue;
+    const reach = Math.max(...arms.map(({ ln }) => ln.width / 2));
+    const set = (ln: Line, first: boolean, fitting: fittings.Fitting): void => {
+      const both = ln.fittings ?? [undefined, undefined];
+      ln.fittings = first ? [fitting, both[1]] : [both[0], fitting];
+    };
+    if (look === "block") {
+      const widest = arms.reduce((a, b) => (b.ln.width > a.ln.width ? b : a));
+      set(widest.ln, widest.first, { look, at: 0, half: reach + 3.5 });
+      continue;
+    }
+    if (look === "olet") {
+      const dirs = arms.map(({ ln, first }) => directionOf(ln.points, first));
+      arms.forEach(({ ln, first }, i) => {
+        const u = dirs[i];
+        const opposed = dirs.some(
+          (v, j) => j !== i && u != null && v != null && xy.dot(u, v) < -0.99,
+        );
+        if (!opposed) set(ln, first, { look, at: reach, half: ln.width / 2 });
+      });
+      continue;
+    }
+    const at = fittings.armAt(look, reach);
+    for (const { ln, first } of arms) set(ln, first, { look, at });
+  }
+};
+
 export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] => {
   const obstacles: Route.Obstacle[] = [];
   for (const b of bodies.values()) {
@@ -470,7 +536,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       color: pipe.color,
       tubular: pipe.tubular,
       labels: [],
-      fittings: [pipe.source.fitting, pipe.target.fitting],
+      fittings: [atSymbol(pipe.source.fitting), atSymbol(pipe.target.fitting)],
     });
   }
   const met = joints.meet(
@@ -488,6 +554,11 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     const joint = met.get(line.key);
     if (joint != null) line.joint = joint;
   }
+  teeFittings(
+    bodies,
+    resolved.map(({ pipe }) => pipe),
+    lines,
+  );
   const crossings = Crossings.cross(lines);
   for (const line of lines) {
     line.bridges = crossings.bridges.get(line.key) ?? [];

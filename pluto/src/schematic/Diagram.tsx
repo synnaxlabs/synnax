@@ -321,6 +321,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         box: Base.internalNodeBox(node),
         routing: Node.routingOf(config),
         keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
+        fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
       });
     }
     // Corners of a path between two symbols that move together move with them.

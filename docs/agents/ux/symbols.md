@@ -51,6 +51,8 @@
   clamp, grooved, or compression. A symbol or tank sets it, or takes the schematic's. A
   pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
   flange itself, in its own color, clear of the fillets.
+- A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
+  its branch out of the run's wall, and a block tee draws a block over the joint.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
   the level, or darker where the level is already light.
 

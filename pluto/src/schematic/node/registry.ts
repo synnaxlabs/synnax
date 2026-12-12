@@ -257,6 +257,20 @@ export const isJunction = (config: Config): config is schematic.SymbolNodeConfig
   config.spec.type === "builtin" &&
   Vessels.JUNCTIONS.has(config.spec.name);
 
+/**
+ * teeLookOf returns what the lines draw at a tee: the body of an olet or block tee, or
+ * its ends look, else the schematic's.
+ */
+export const teeLookOf = (
+  config: schematic.SymbolNodeConfig,
+  ends: schematic.Ends | undefined,
+): schematic.Ends | "olet" | "block" | undefined => {
+  if (config.spec.type === "builtin" && config.spec.name === "olet_tee") return "olet";
+  if (config.spec.type === "builtin" && config.spec.name === "block_tee")
+    return "block";
+  return config.ends ?? ends;
+};
+
 /** isPart returns true when the config draws a line part, which takes its pipe to its
  * center. */
 const isPart = (config: Config): boolean =>

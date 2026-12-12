@@ -38,6 +38,40 @@ const dot = (x: number, y: number, r: number): string =>
   `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
   `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
 
+/** Look is what a line draws where it meets a part: the ends look of a symbol or a tee,
+ * or the body of an olet or block tee. */
+export type Look = schematic.Ends | "olet" | "block";
+
+/** Fitting is the look a line draws at one of its ends, and where. */
+export interface Fitting {
+  look: Look;
+  /** at is how far into the line from its end the look starts. */
+  at: number;
+  /** half is the half width the look draws for, the line's own when absent. */
+  half?: number;
+}
+
+/** STANDOFF is half the width of a symbol's outline, so a fitting at a symbol starts
+ * outside it. */
+export const STANDOFF = 1;
+
+/** RISE is how far each ends look stands out of the walls of its line. */
+const RISE: Record<schematic.Ends, number> = {
+  plain: 0,
+  welded: 0.75,
+  flanged: 3,
+  socket_weld: 1.5,
+  tri_clamp: 2,
+  grooved: 4.5,
+  compression: 2,
+};
+
+/** armAt returns how far from a tee's center the ends look starts on each arm, where
+ * reach is the widest half width of the arms: past the fillets, and far enough out
+ * that the looks on two arms at a right angle do not touch. */
+export const armAt = (look: schematic.Ends, reach: number): number =>
+  Math.max(reach + 2.5, reach + RISE[look] + 1.5);
+
 /**
  * Shapes are what a pipe draws for a fitting at its end, in a frame where x runs from
  * the part's handle into the pipe and y runs across it. walls draw with the pipe's
@@ -52,10 +86,24 @@ export interface Shapes {
 
 const NONE: Shapes = { walls: "", over: "", ground: "" };
 
-/** shapes returns what a pipe of half width a draws where it meets a part that joins
- * pipes with the fitting. */
-export const shapes = (fitting: schematic.Ends, a: number): Shapes => {
-  switch (fitting) {
+/** shapes returns what a pipe of half width a draws for the look. A block draws a
+ * square of half side a. */
+export const shapes = (look: Look, a: number): Shapes => {
+  switch (look) {
+    case "olet":
+      return {
+        ...NONE,
+        walls: poly([
+          [-1.5, -a - 3],
+          [0, -a - 3],
+          [4, -a],
+          [4, a],
+          [0, a + 3],
+          [-1.5, a + 3],
+        ]),
+      };
+    case "block":
+      return { ...NONE, over: box(-a, a, -a, a, 2) };
     case "plain":
       return NONE;
     case "welded":
@@ -109,20 +157,17 @@ export const shapes = (fitting: schematic.Ends, a: number): Shapes => {
   }
 };
 
-/** STANDOFF is half the width of a symbol's outline, so a fitting starts outside it. */
-const STANDOFF = 1;
-
 /** frame returns the SVG transform that draws shapes at the end of points, where first
- * is true for the end at points[0], from just outside the part's outline. It returns
- * null for a line with no length. */
-export const frame = (points: xy.XY[], first: boolean): string | null => {
-  const at = first ? points[0] : points[points.length - 1];
+ * is true for the end at points[0], starting at along the line. It returns null for a
+ * line with no length. */
+export const frame = (points: xy.XY[], first: boolean, at: number): string | null => {
+  const start = first ? points[0] : points[points.length - 1];
   const step = first ? 1 : -1;
   for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
-    const len = xy.distance(at, points[i]);
+    const len = xy.distance(start, points[i]);
     if (len === 0) continue;
-    const u = xy.scale(xy.sub(points[i], at), 1 / len);
-    const o = xy.translate(at, xy.scale(u, STANDOFF));
+    const u = xy.scale(xy.sub(points[i], start), 1 / len);
+    const o = xy.translate(start, xy.scale(u, at));
     return `matrix(${n(u.x)} ${n(u.y)} ${n(-u.y)} ${n(u.x)} ${n(o.x)} ${n(o.y)})`;
   }
   return null;

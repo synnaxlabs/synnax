@@ -92,7 +92,7 @@ describe("Lines.layout", () => {
   it("should give a line the fitting of the part at each of its ends", () => {
     const flanged = { ...end("a", 40, 20, "right"), fitting: "flanged" as const };
     const laid = layout([A, B], [pipe("ab", flanged, end("b", 400, 20, "left"))]);
-    expect(laid.get("ab")?.fittings).toEqual(["flanged", undefined]);
+    expect(laid.get("ab")?.fittings).toEqual([{ look: "flanged", at: 1 }, undefined]);
   });
 
   it("should draw a straight line between two facing handles", () => {
@@ -455,6 +455,55 @@ describe("Lines.layout", () => {
     expect(branch.ends[0].stop).toBe(Lines.tubeWidth(2) / 2 - 1.5);
     expect(lines.get("aj")!.joint?.shapes ?? []).toEqual([]);
     expect(lines.get("jb")!.joint?.shapes ?? []).toEqual([]);
+  });
+
+  describe("tee fittings", () => {
+    const tee = (fitting: Lines.Body["fitting"], wide = false) => {
+      const j = {
+        ...body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 }),
+        fitting,
+      };
+      const below = body("c", { x: 200, y: 200 });
+      const main = wide ? { width: Lines.tubeWidth(3), strokeWidth: 3 } : {};
+      return layout(
+        [A, B, j, below],
+        [
+          pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left"), main),
+          pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left"), main),
+          pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top")),
+        ],
+      );
+    };
+
+    it("should draw a tee's ends look on every arm past the fillets", () => {
+      const lines = tee("flanged");
+      const reach = Lines.tubeWidth(2) / 2;
+      const look = { look: "flanged", at: reach + 3 + 1.5 };
+      expect(lines.get("aj")!.fittings).toEqual([undefined, look]);
+      expect(lines.get("jb")!.fittings).toEqual([look, undefined]);
+      expect(lines.get("jc")!.fittings).toEqual([look, undefined]);
+    });
+
+    it("should flare an olet on the branch alone", () => {
+      const lines = tee("olet");
+      expect(lines.get("aj")!.fittings).toEqual([undefined, undefined]);
+      expect(lines.get("jc")!.fittings?.[0]?.look).toBe("olet");
+    });
+
+    it("should draw a block once, on the widest arm", () => {
+      const lines = tee("block", true);
+      const looks = [...lines.values()].flatMap((ln) =>
+        (ln.fittings ?? []).filter((f) => f?.look === "block"),
+      );
+      expect(looks).toEqual([
+        { look: "block", at: 0, half: Lines.tubeWidth(3) / 2 + 3.5 },
+      ]);
+    });
+
+    it("should draw nothing at a plain tee", () => {
+      const lines = tee("plain");
+      expect(lines.get("jc")!.fittings).toEqual([undefined, undefined]);
+    });
   });
 
   it("should leave signal lines out of the joints of a tee", () => {
