@@ -225,6 +225,7 @@ channel, retrieve it by its output.
 ```typescript
 const ch = await client.channels.retrieve("filter_pressure_drop");
 const [calc] = await client.calculations.retrieve({ output: ch.key });
+if (calc == null) throw new Error("No calculation writes filter_pressure_drop.");
 await client.calculations.setExpression(
   calc.key,
   "return (inlet_pressure - outlet_pressure) * 0.0689",
@@ -304,11 +305,11 @@ top-level group and finds only the channel at that path.
 A calculation keeps the text of its expression when its inputs change. Update the
 expression when you rename, move, or delete an input:
 
-| Change                                                         | Result                                                                                                                                  |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Rename an input, or a group in a path that the expression uses | The calculation shows "Failed to compile calculation". Rename it back, or edit the expression.                                          |
-| Move an input that the expression names by its path            | The path no longer finds the input, and the calculation shows "Failed to compile calculation". Use its new path or its name.            |
-| Delete an input                                                | The calculation stays and shows "Failed to compile calculation". A new channel with the same name or path takes the place of the input. |
+| Change                                                         | Result                                                                                                                                                                                                    |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rename an input, or a group in a path that the expression uses | The calculation shows "Failed to compile calculation". Rename it back, or edit the expression.                                                                                                            |
+| Move an input that the expression names by its path            | The path no longer finds the input, and the calculation shows "Failed to compile calculation". Use its new path or its name.                                                                              |
+| Delete an input                                                | The calculation stays and shows "Failed to compile calculation". A new channel with the same name or path takes the place of the input, unless the calculation would then fail to compile or read itself. |
 
 ### Use inputs that share an index
 
@@ -533,7 +534,23 @@ const calc = await client.calculations.retrieve({
   <Problem.Fix>Remove one of the reads from the chain.</Problem.Fix>
 </Problem.Item>
 
+<Problem.Item
+  message={[
+    "a calculation that reads the new channel path would not compile",
+    "calculations that read the new channel path would read each other",
+  ]}
+>
+  <Problem.Cause>
+    A rename, move, or create gives a channel the name or path of a deleted input.
+    Synnax compiles each calculation that reads that input again, and a compile fails or
+    the calculations read each other.
+  </Problem.Cause>
+  <Problem.Fix>
+    Edit the expressions that read the deleted input, or give the channel another name.
+  </Problem.Fix>
+</Problem.Item>
+
 </Problem.List>
 
-[Calculation properties](/reference/channels/reference#calculation-properties) lists
-each property of a calculation.
+[Calculation properties](/reference/channels/reference#calculation-properties) lists the
+properties of a calculation.
