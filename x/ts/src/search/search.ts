@@ -21,7 +21,7 @@ const MAX_TOKEN_RUNES = 255;
 const MIN_FUZZY_RUNES = 3;
 
 // White_Space is the set Go's unicode.IsSpace uses. \s differs on U+0085 and U+FEFF.
-const SEPARATOR = /[\p{White_Space}_\-./]+/u;
+const WORD = /[^\p{White_Space}_\-./]+/gu;
 
 const truncate = (token: string): string => {
   const runes = Array.from(token);
@@ -39,10 +39,7 @@ const lower = (text: string): string =>
   }).join("");
 
 const tokenize = (text: string): string[] =>
-  lower(text)
-    .split(SEPARATOR)
-    .filter((token) => token !== "")
-    .map(truncate);
+  Array.from(lower(text).matchAll(WORD), ([token]) => truncate(token));
 
 const queryWords = (term: string): string[] => tokenize(term).slice(0, MAX_QUERY_WORDS);
 
@@ -104,6 +101,7 @@ const score = (tokens: string[], words: string[]): Score => {
  * whitespace, '_', '-', '.', and '/', and matches each word of a search exactly, by
  * prefix, or, for a word of at least three runes, within one rune edit. The Core's
  * search index uses the same rules, so the two find the same entries.
+ * x/testdata/search/vectors.json pins both.
  */
 export class Index<K> {
   private readonly entries = new Map<K, string[]>();
@@ -148,4 +146,43 @@ export class Index<K> {
 export const matches = (text: string, term: string): boolean => {
   const words = queryWords(term);
   return words.length === 0 || score(tokenize(text), words).matched === words.length;
+};
+
+/** A word of a text, and how much of its start a term matches. */
+export interface Word {
+  /** Where the word starts in the text, in UTF-16 code units. */
+  index: number;
+  /** The length of the word, in UTF-16 code units. */
+  length: number;
+  /**
+   * The length of the start of the word that a word of the term matches, in UTF-16 code
+   * units: the whole word for an exact match or a match within one edit, the term's
+   * word for a prefix, and 0 when nothing matches.
+   */
+  matched: number;
+}
+
+/**
+ * Splits text into words by the rules of {@link Index}, and gives how much of each word
+ * the term matches, so a caller can mark the words that made an entry match.
+ */
+export const words = (text: string, term: string): Word[] => {
+  const query = queryWords(term).map((word) => ({ word, runes: Array.from(word) }));
+  return Array.from(text.matchAll(WORD), ({ 0: word, index }) => {
+    const runes = Array.from(word);
+    const token = truncate(lower(word));
+    let matched = 0;
+    for (const q of query) {
+      const w = weight(q.word, q.runes, token);
+      if (w === 0) continue;
+      // lower keeps one rune for each rune, so a prefix of the token is as many
+      // runes of the word.
+      const length =
+        w === PREFIX_WEIGHT
+          ? runes.slice(0, q.runes.length).join("").length
+          : word.length;
+      matched = Math.max(matched, length);
+    }
+    return { index, length: word.length, matched };
+  });
 };

@@ -369,7 +369,6 @@ export const use = <
           .get(grouping.path)
           .value.map(({ key }): List<S> => [key, grouping.sourcesOf(key)]);
   const all = (): S[] => lists().flatMap(([, list]) => ctx.get(list).value);
-  /** @returns the list that holds a source. */
   const listOf = (source: string): deep.Target<S[]> => {
     const found = lists().find(([, list]) =>
       ctx.get(list).value.some(({ key }) => key === source),

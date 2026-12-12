@@ -30,7 +30,6 @@ import {
 } from "@/ni/device/types.gen";
 import { rack } from "@/rack";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
@@ -46,6 +45,7 @@ const documentZ = z.object({
   counterInput: z.record(zod.uint16, counterInputChannelsZ),
   digitalInput: z.record(zod.uint16, digitalInputChannelsZ),
   digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ),
+  group: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Device>, action: patch.Action): HandlerResult =>

@@ -12,7 +12,7 @@ import { vi } from "vitest";
 
 import { text } from "@/text/aether";
 import { draw2d } from "@/vis/draw2d";
-import type { render } from "@/vis/render";
+import { render } from "@/vis/render";
 
 const PADDING = 2;
 const INK_MARGIN = 1;
@@ -48,6 +48,14 @@ const metrics = (ascent: number, descent: number): TextMetrics =>
     actualBoundingBoxDescent: descent,
   }) as TextMetrics;
 
+const EMPTY = {
+  width: 0,
+  actualBoundingBoxLeft: 0,
+  actualBoundingBoxRight: 0,
+  actualBoundingBoxAscent: 0,
+  actualBoundingBoxDescent: 0,
+} as TextMetrics;
+
 class StubOffscreenCanvas {
   constructor(
     readonly width: number,
@@ -61,6 +69,8 @@ class StubOffscreenCanvas {
       scale: () => {},
       clearRect: () => {},
       measureText: (t: string) => {
+        // A canvas gives empty text no ink box.
+        if (t === "") return EMPTY;
         const shift = BASELINE_SHIFTS[ctx.textBaseline];
         return t === "0"
           ? metrics(ATLAS_INK_HEIGHT - shift, shift)
@@ -147,9 +157,10 @@ export const atlasSurface = (): AtlasSurface => {
       text: texts,
       region: box.ZERO,
       dpr: 1,
-      loop: { set: () => {} },
+      loop: { set: () => {}, remove: () => {} },
+      stats: new render.Stats(),
       scissor: () => () => {},
-      erase: () => {},
+      on2DRestore: () => () => {},
     } as unknown as render.Context,
     glyphs: () => [...glyphs],
     clear: () => {
