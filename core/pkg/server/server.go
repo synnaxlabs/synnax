@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/cockroachdb/cmux"
 	"github.com/samber/lo"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
@@ -362,10 +362,7 @@ func (s *Server) baseBranchContext(l Listener) BranchContext {
 }
 
 func filterCloserError(err error) error {
-	if errors.Is(err, cmux.ErrListenerClosed) || errors.Is(err, net.ErrClosed) {
-		return nil
-	}
-	return err
+	return errors.Skip(err, cmux.ErrListenerClosed, cmux.ErrServerClosed, net.ErrClosed)
 }
 
 func branchKeys(branches []Branch) []string {
