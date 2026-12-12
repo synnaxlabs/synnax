@@ -365,6 +365,7 @@ describe("impact", () => {
         choices: ["keep", "drop"],
         default: "keep",
         path: kept.name,
+        notes: [],
       });
       expect(plan.entries).toContainEqual({
         record: channel.resourceID(dropped.key),
@@ -372,6 +373,7 @@ describe("impact", () => {
         choices: ["keep", "drop"],
         default: "keep",
         path: dropped.name,
+        notes: [],
       });
       const applied = await client.impact.apply(change, { token: plan.token, picks });
       expect(applied.entries).toEqual(plan.entries);
