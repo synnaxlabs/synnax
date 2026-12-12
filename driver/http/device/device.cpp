@@ -20,8 +20,7 @@
 #endif
 #include <curl/curl.h>
 
-#include "x/cpp/base64/base64.h"
-
+#include "driver/curl/secrets.h"
 #include "driver/http/device/device.h"
 
 namespace driver::http::device {
@@ -104,68 +103,6 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
 
 namespace srv = ::synnax::http::server;
 
-namespace {
-std::pair<std::string, x::errors::Error>
-read_secret(const secret::Reader &reader, const synnax::secret::Key &key) {
-    auto [values, err] = reader.read({key});
-    if (err) return {"", err};
-    return {std::move(values.at(key)), x::errors::NIL};
-}
-
-/// @brief reads the credentials of auth into conn.
-x::errors::Error
-read_auth(const srv::Auth &auth, const secret::Reader &reader, ConnectionConfig &conn) {
-    if (const auto *bearer = std::get_if<srv::BearerAuth>(&auth)) {
-        auto [token, err] = read_secret(reader, bearer->token);
-        if (err) return err;
-        conn.auth_headers["Authorization"] = "Bearer " + token;
-    } else if (const auto *basic = std::get_if<srv::BasicAuth>(&auth)) {
-        auto [password, err] = read_secret(reader, basic->password);
-        if (err) return err;
-        conn.auth_headers["Authorization"] = "Basic " +
-                                             x::base64::encode(
-                                                 basic->username + ":" + password
-                                             );
-    } else if (const auto *header = std::get_if<srv::APIKeyHeaderAuth>(&auth)) {
-        auto [key, err] = read_secret(reader, header->key);
-        if (err) return err;
-        conn.auth_headers[header->header] = std::move(key);
-    } else if (const auto *query = std::get_if<srv::APIKeyQueryParamAuth>(&auth)) {
-        auto [key, err] = read_secret(reader, query->key);
-        if (err) return err;
-        conn.auth_query_params[query->parameter] = std::move(key);
-    }
-    return x::errors::NIL;
-}
-
-/// @brief reads the server trust and client certificate of tls into conn.
-x::errors::Error read_tls(
-    const synnax::tls::TLSTransport &tls,
-    const secret::Reader &reader,
-    ConnectionConfig &conn
-) {
-    if (std::holds_alternative<synnax::tls::ValidationDisabledServerTrust>(
-            tls.server_trust
-        ))
-        conn.tls.verification_disabled = true;
-    else if (
-        const auto *ca = std::get_if<synnax::tls::CertificateAuthorityServerTrust>(
-            &tls.server_trust
-        )
-    ) {
-        auto [pem, err] = reader.read_chain(ca->certificate);
-        if (err) return err;
-        conn.tls.certificate_authority = std::move(pem);
-    }
-    if (!tls.client_certificate.has_value()) return x::errors::NIL;
-    auto [cert, err] = reader.read_certificate(*tls.client_certificate);
-    if (err) return err;
-    conn.tls.certificate = std::move(cert.pem);
-    conn.tls.private_key = std::move(cert.private_key);
-    return x::errors::NIL;
-}
-}
-
 std::string base_url(const srv::Server &server) {
     const bool secure = std::holds_alternative<synnax::tls::TLSTransport>(
         server.transport
@@ -189,11 +126,15 @@ read_connection(const srv::Server &server, const secret::Reader &reader) {
         .timeout = server.timeout,
         .max_concurrent_requests = server.max_concurrent_requests,
     };
-    if (const auto err = read_auth(server.auth, reader, conn))
-        return {ConnectionConfig{}, err};
-    if (const auto *tls = std::get_if<synnax::tls::TLSTransport>(&server.transport))
-        if (const auto err = read_tls(*tls, reader, conn))
-            return {ConnectionConfig{}, err};
+    auto [creds, auth_err] = curl::read_auth(server.auth, reader);
+    if (auth_err) return {ConnectionConfig{}, auth_err};
+    conn.auth_headers = std::move(creds.headers);
+    conn.auth_query_params = std::move(creds.query_params);
+    if (const auto *tls = std::get_if<synnax::tls::TLSTransport>(&server.transport)) {
+        auto [cfg, tls_err] = curl::read_tls(*tls, reader);
+        if (tls_err) return {ConnectionConfig{}, tls_err};
+        conn.tls = std::move(cfg);
+    }
     return {std::move(conn), x::errors::NIL};
 }
 

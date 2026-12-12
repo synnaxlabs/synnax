@@ -46,6 +46,7 @@ bool has_header(const std::vector<std::string> &headers, const std::string &key)
 
 namespace driver::http::device {
 namespace srv = ::synnax::http::server;
+namespace http_auth = ::synnax::http::auth;
 
 namespace {
 /// @returns a plain text server at host and port with no credentials.
@@ -129,29 +130,29 @@ TEST(ReadConnectionTest, ReadsAuthSecrets) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto key = secret::testutil::create_secret(*client);
     auto server = plaintext_server("example.com");
-    server.auth = srv::BearerAuth{.token = key};
+    server.auth = http_auth::BearerAuth{.token = key};
     const auto reader = store_on_rack(*client, server);
     const auto value = ASSERT_NIL_P(reader.read({key})).at(key);
-    const auto read = [&](const srv::Auth &auth) {
+    const auto read = [&](const http_auth::Auth &auth) {
         server.auth = auth;
         return ASSERT_NIL_P(read_connection(server, reader));
     };
     EXPECT_EQ(
-        read(srv::BearerAuth{.token = key}).auth_headers.at("Authorization"),
+        read(http_auth::BearerAuth{.token = key}).auth_headers.at("Authorization"),
         "Bearer " + value
     );
     EXPECT_EQ(
-        read(srv::BasicAuth{.username = "user", .password = key})
+        read(http_auth::BasicAuth{.username = "user", .password = key})
             .auth_headers.at("Authorization"),
         "Basic " + x::base64::encode("user:" + value)
     );
     EXPECT_EQ(
-        read(srv::APIKeyHeaderAuth{.key = key, .header = "X-API-Key"})
+        read(http_auth::APIKeyHeaderAuth{.key = key, .header = "X-API-Key"})
             .auth_headers.at("X-API-Key"),
         value
     );
     const auto query = read(
-        srv::APIKeyQueryParamAuth{.key = key, .parameter = "api_key"}
+        http_auth::APIKeyQueryParamAuth{.key = key, .parameter = "api_key"}
     );
     EXPECT_EQ(query.auth_query_params.at("api_key"), value);
     EXPECT_TRUE(query.auth_headers.empty());
@@ -162,7 +163,7 @@ TEST(ReadConnectionTest, MissingSecret) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto reader = store_on_rack(*client, plaintext_server("example.com"));
     auto server = plaintext_server("example.com");
-    server.auth = srv::BearerAuth{.token = x::uuid::create()};
+    server.auth = http_auth::BearerAuth{.token = x::uuid::create()};
     ASSERT_OCCURRED_AS_P(read_connection(server, reader), x::errors::NOT_FOUND);
 }
 

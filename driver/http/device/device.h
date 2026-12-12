@@ -19,6 +19,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/curl/curl.h"
 #include "driver/http/types/types.h"
 #include "driver/secret/secret.h"
 
@@ -39,7 +40,7 @@ struct ConnectionConfig {
     /// @brief the query parameters that carry the credentials.
     std::map<std::string, std::string> auth_query_params;
     /// @brief the TLS settings, which a plain text server ignores.
-    TLSConfig tls;
+    curl::TLSConfig tls;
 };
 
 /// @brief returns the scheme, host, port, and base path of server.
