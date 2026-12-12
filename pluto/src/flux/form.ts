@@ -540,6 +540,13 @@ export const createForm = <
     };
     const listenerReset = (next?: z.infer<Schema>) => {
       if (next != null) {
+        // An edit that already holds the stored value has nothing left to save.
+        const live = form.value();
+        for (const p of [...unsaved.current]) {
+          const edit = readLive(live, p);
+          if (edit !== ABSENT && deep.equal(edit, readLive(next, p)))
+            unsaved.current.delete(p);
+        }
         base.current = keepPending(base.current, "", next, pendingPaths());
         stored.current = next;
       }
