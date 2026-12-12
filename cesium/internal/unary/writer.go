@@ -1133,20 +1133,12 @@ func (w *Writer) commitAt(
 		}
 	}
 	if *w.cfg.Unstored {
-		n := dw.tracker.count(dw.Writer)
-		if !w.Channel.IsIndex && k > dw.session.committed {
-			stamped, err := w.stampedCount(ctx, dw, n)
-			if err != nil {
-				return err
-			}
-			k = min(k, stamped)
+		var err error
+		if end, k, err = w.unstoredCommit(ctx, dw, k); err != nil {
+			return err
 		}
 		if k <= dw.session.committed {
 			return nil
-		}
-		var err error
-		if end, err = w.stampedEnd(ctx, dw, n, k); err != nil {
-			return err
 		}
 	}
 	if err := dw.CommitPrefix(ctx, end, dw.tracker.size(dw.Writer, k), g); err != nil {
@@ -1156,6 +1148,31 @@ func (w *Writer) commitAt(
 	dw.session.committed = k
 	dw.tracker.publish(end, k)
 	return nil
+}
+
+// unstoredCommit returns the end and the count of a commit of an unstored writer of the
+// first k samples of the session of dw: the samples that the index stamps, through the
+// stamp of the last of them. When a commit already holds each of those samples, the
+// count is at most the committed count, and the end is zero. The caller holds the
+// claim's lock.
+func (w *Writer) unstoredCommit(
+	ctx context.Context,
+	dw *sharedWriter,
+	k int64,
+) (telem.TimeStamp, int64, error) {
+	n := dw.tracker.count(dw.Writer)
+	if !w.Channel.IsIndex && k > dw.session.committed {
+		stamped, err := w.stampedCount(ctx, dw, n)
+		if err != nil {
+			return 0, 0, err
+		}
+		k = min(k, stamped)
+	}
+	if k <= dw.session.committed {
+		return 0, k, nil
+	}
+	end, err := w.stampedEnd(ctx, dw, n, k)
+	return end, k, err
 }
 
 // Close releases the writer's claim, and closes the shared domain writer when the claim
