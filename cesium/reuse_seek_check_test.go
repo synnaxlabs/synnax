@@ -23,9 +23,13 @@ var _ = Describe("Reused iterator seek", func() {
 		idx  cesium.ChannelKey = 931
 		data cesium.ChannelKey = 932
 	)
-	It("Should read after a SeekGE past the data as a fresh iterator does when reused",
-		func(ctx SpecContext) {
-			db := mustOpenDBOnFS(ctx, xfs.NewMem())
+	type result struct {
+		moved  bool
+		series int
+	}
+	DescribeTable("Should read all the data with Prev after a SeekGE past its end",
+		func(ctx SpecContext, opts []cesium.Option, reused bool) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},
@@ -35,27 +39,36 @@ var _ = Describe("Reused iterator seek", func() {
 				},
 			))).To(Succeed())
 			span := telem.TimeSpan(1e6) * telem.Second
-			type result struct {
-				moved  bool
-				series int
-			}
-			read := func(reused bool) result {
+			open := func() *cesium.Iterator {
 				GinkgoHelper()
-				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				return MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 					Channels: []cesium.ChannelKey{data},
 					Bounds:   telem.TimeRangeMax,
 				}))
-				if reused {
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(span)).To(BeTrue())
-				}
-				Expect(iter.SeekGE(25 * telem.SecondTS)).To(BeFalse())
-				r := result{moved: iter.Prev(span)}
-				r.series = len(iter.Value().Get(data).Series)
+			}
+			closed := func(iter *cesium.Iterator, moved bool) result {
+				GinkgoHelper()
+				r := result{moved: moved, series: len(iter.Value().Get(data).Series)}
 				Expect(iter.Close()).To(Succeed())
 				return r
 			}
-			fresh := read(false)
-			Expect(read(true)).To(Equal(fresh))
-		})
+			want := result{moved: true, series: 1}
+			first := open()
+			Expect(first.SeekFirst()).To(BeTrue())
+			Expect(closed(first, first.Next(span))).To(Equal(want))
+			iter := open()
+			if reused {
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(span)).To(BeTrue())
+			}
+			Expect(iter.SeekGE(25 * telem.SecondTS)).To(BeFalse())
+			Expect(closed(iter, iter.Prev(span))).To(Equal(want))
+		},
+		Entry("on a fresh iterator on the old layout", nil, false),
+		Entry("on a reused iterator on the old layout", nil, true),
+		Entry("on a fresh iterator on the pointer log",
+			[]cesium.Option{cesium.WithPointerLog()}, false),
+		Entry("on a reused iterator on the pointer log",
+			[]cesium.Option{cesium.WithPointerLog()}, true),
+	)
 })
