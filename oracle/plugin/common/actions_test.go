@@ -145,7 +145,7 @@ var _ = Describe("GenerateActions", func() {
 			}
 		`, "counter", loader)
 		generateErr := errors.New("generate failed")
-		resp, err := common.GenerateActions(
+		Expect(common.GenerateActions(
 			req,
 			"go",
 			"actions.gen.go",
@@ -158,8 +158,6 @@ var _ = Describe("GenerateActions", func() {
 			) ([]byte, error) {
 				return nil, generateErr
 			},
-		)
-		Expect(err).To(MatchError(generateErr))
-		Expect(resp).To(BeNil())
+		)).Error().To(MatchError(generateErr))
 	})
 })
