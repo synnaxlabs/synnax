@@ -26,6 +26,12 @@ const jacketed = (key: string, inner: number, ...points: xy.XY[]): joints.Tube =
   inner,
 });
 
+/** FILLET is the radius of the inside corners of a tee. */
+const FILLET = 3;
+
+/** TAPER is the length of the taper where two sizes meet. */
+const TAPER = 6;
+
 /** corners reads the corners of a patch outline. */
 const corners = (d: string): xy.XY[] =>
   [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(([, x, y]) => ({
@@ -99,9 +105,9 @@ describe("meet", () => {
       const [taper] = met.get("b")!.shapes;
       const xs = corners(taper.wall).map((p) => p.x);
       // The taper holds the main wide past the branch's half width and fillet.
-      const from = 100 + 5 - joints.WALL / 2 + joints.FILLET;
+      const from = 100 + 5 - joints.WALL / 2 + FILLET;
       expect(xs).toContain(from);
-      expect(Math.max(...xs)).toBe(from + joints.TAPER);
+      expect(Math.max(...xs)).toBe(from + TAPER);
       expect(met.get("c")!.shapes).toHaveLength(2);
     });
 
@@ -110,6 +116,16 @@ describe("meet", () => {
         jacketed("a", 10, LEFT, P),
         jacketed("b", 10, P, RIGHT),
         jacketed("c", 10, P, DOWN),
+      ]);
+      const shapes = met.get("c")!.shapes;
+      expect(shapes.map((s) => s.jacket)).toEqual([true, false, true, false]);
+    });
+
+    it("should round a jacket into a plain branch, and the tubes inside", () => {
+      const met = joints.meet([
+        jacketed("a", 10, LEFT, P),
+        jacketed("b", 10, P, RIGHT),
+        tube("c", 10, P, DOWN),
       ]);
       const shapes = met.get("c")!.shapes;
       expect(shapes.map((s) => s.jacket)).toEqual([true, false, true, false]);
@@ -143,10 +159,34 @@ describe("meet", () => {
     });
   });
 
-  it("should give two lines that meet at a corner one bend", () => {
+  it("should give two lines of one size that meet at a corner half a bend each", () => {
+    const met = joints.meet([tube("a", 10, LEFT, P), tube("b", 10, P, DOWN)]);
+    expect(met.get("a")!.ends[1].bend).toEqual({
+      toward: { x: 0, y: 1 },
+      radius: 10,
+      share: "half",
+    });
+    expect(met.get("b")!.ends[0].bend).toEqual({
+      toward: { x: -1, y: 0 },
+      radius: 10,
+      share: "half",
+    });
+  });
+
+  it("should bend a size step in the wide line and taper the thin line past it", () => {
     const met = joints.meet([tube("a", 10, LEFT, P), tube("b", 14, P, DOWN)]);
-    expect(met.get("a")!.ends[1].bend).toEqual({ toward: { x: 0, y: 1 }, radius: 14 });
-    expect(met.get("b")!.ends[0].bend).toEqual({ toward: { x: -1, y: 0 }, radius: 14 });
+    expect(met.get("b")!.ends[0].bend?.share).toBe("whole");
+    expect(met.get("a")!.ends[1].bend?.share).toBe("none");
+    const [taper] = met.get("a")!.shapes;
+    const wall = corners(taper.wall);
+    // The taper starts at the wide size where the corner ends, 14 back from P.
+    expect(Math.max(...wall.map((p) => p.y))).toBe(7);
+    expect(wall.filter((p) => p.x === 100 - 14).map((p) => Math.abs(p.y))).toEqual([
+      7, 7,
+    ]);
+    expect(wall.filter((p) => p.x === 100 - 14 - TAPER).map((p) => p.y)).toEqual([
+      5, -5,
+    ]);
   });
 
   it("should bend less where a line is too short for the radius", () => {
@@ -169,9 +209,7 @@ describe("meet", () => {
     const [taper] = met.get("b")!.shapes;
     const wall = corners(taper.wall);
     expect(Math.max(...wall.map((p) => p.y))).toBe(7);
-    expect(wall.filter((p) => p.x === 100 + joints.TAPER).map((p) => p.y)).toEqual([
-      -5, 5,
-    ]);
+    expect(wall.filter((p) => p.x === 100 + TAPER).map((p) => p.y)).toEqual([-5, 5]);
     expect(met.has("a")).toBe(false);
   });
 
@@ -223,6 +261,14 @@ describe("centerline", () => {
     // The first line runs past the middle, under the second.
     expect(a).toMatch(/^M0,0L90,0Q95,0 97\.5,2\.5L/);
     expect(b).toBe("M97.5,2.5Q100,5 100,10M100,10L100,100");
+  });
+
+  it("should draw the whole corner of a size step in the wide line", () => {
+    const met = joints.meet([tube("a", 10, LEFT, P), tube("b", 14, P, DOWN)]);
+    const a = joints.centerline([LEFT, P], 10, met.get("a")!.ends);
+    const b = joints.centerline([P, DOWN], 14, met.get("b")!.ends);
+    expect(a).toBe("M0,0L86,0");
+    expect(b).toBe("M86,0Q100,0 100,14M100,14L100,100");
   });
 });
 
