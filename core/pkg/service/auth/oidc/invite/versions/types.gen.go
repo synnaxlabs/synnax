@@ -16,6 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite/versions/v0"
 // Key is a unique identifier for an invite.
 type Key = v0.Key
 
-// Invite lets one provider account link to a user without a session. A user holds at
-// most one invite, and it works once.
+// Invite lets a user without a session link one provider account or set a first
+// password. A user holds at most one invite, and it works once.
 type Invite = v0.Invite

@@ -24,7 +24,8 @@ Invite struct {
     }
     user   user.Key        {
         @doc value     """
-            is the user a provider account links to when it redeems the invite.
+            is the user that redeeming the invite links a provider account or sets a
+            first password for.
         """
         @ref kind      place
         @ref on_delete cascade
@@ -39,8 +40,8 @@ Invite struct {
     }
 
     @doc value  """
-        lets one provider account link to a user without a session. A user holds at most
-        one invite, and it works once.
+        lets a user without a session link one provider account or set a first password.
+        A user holds at most one invite, and it works once.
     """
     @go entry
     @go marshal

@@ -37,9 +37,11 @@ import {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordExistsError,
   PathError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
   RouteError,
   UnauthorizedError,
   UnexpectedError,
@@ -206,6 +208,18 @@ describe("error", () => {
       const decoded = errors.decode(errors.encode(new APIKeyUnavailableError("gone")));
       expect(APIKeyUnavailableError.matches(decoded)).toBe(true);
       expect(decoded?.message).toEqual("gone");
+    });
+
+    test("round trips a repeated username as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new RepeatedUsernameError("taken")));
+      expect(RepeatedUsernameError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+    });
+
+    test("round trips an existing password as an auth error", () => {
+      const decoded = errors.decode(errors.encode(new PasswordExistsError("set")));
+      expect(PasswordExistsError.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
     });
 
     test.each([
