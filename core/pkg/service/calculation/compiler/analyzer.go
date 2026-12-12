@@ -115,8 +115,9 @@ func calculationSymbols() []*symbol.Symbol {
 }
 
 // AnalysisResult holds the output of a calculation analysis. When the expression fails
-// analysis with diagnostics, Unresolved and Deps hold what the analysis resolved, and
-// the other fields are zero.
+// analysis with diagnostics, Unresolved, Deps, and the scopes hold what the analysis
+// resolved, and the other fields are zero. An expression that returns no value holds
+// only its scopes.
 type AnalysisResult struct {
 	// ChanDataType is the inferred type of the expression when combined with
 	// operations. For example, a derivative operation will convert the channels return
@@ -130,6 +131,26 @@ type AnalysisResult struct {
 	Reads map[uint32]string
 	// Unresolved lists symbol names that could not be resolved during analysis.
 	Unresolved []string
+	// root is the scope of the analysis, positioned in the wrapped block. It is nil
+	// when the expression does not parse or a channel read fails.
+	root *symbol.Symbol
+}
+
+// Scoped reports whether r holds the scopes of the expression. It is false when the
+// expression does not parse or a channel read fails.
+func (r AnalysisResult) Scoped() bool { return r.root != nil }
+
+// ScopeAt returns the scope of the analysis at a line of the expression, counted from
+// 1, and a column in runes, counted from 0. It returns nil when r is not Scoped.
+func (r AnalysisResult) ScopeAt(line, column int) *symbol.Symbol {
+	if r.root == nil {
+		return nil
+	}
+	// The "{" of parser.WrapBlock shifts the first line one column right.
+	if line == 1 {
+		column++
+	}
+	return symbol.ScopeAt(r.root, line, column)
 }
 
 // AnalyzeExpression parses expression as the calculation that writes output, infers its
@@ -169,6 +190,7 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{
 			Deps:       reads(aCtx, t),
 			Unresolved: a.resolver.unresolved.Slice(),
+			root:       root,
 		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	inferredDataType, ok := dataType.ToTelem()
@@ -176,7 +198,8 @@ func (a *Analyzer) AnalyzeExpression(
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", output.Name,
 		))
-		return AnalysisResult{}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
+		return AnalysisResult{root: root},
+			parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	s := &symbol.Symbol{
 		Name: output.Name,
@@ -198,6 +221,7 @@ func (a *Analyzer) AnalyzeExpression(
 		Deps:                 keysOf(readNames),
 		Reads:                readNames,
 		ExpressionReturnType: dataType,
+		root:                 root,
 	}, nil
 }
 

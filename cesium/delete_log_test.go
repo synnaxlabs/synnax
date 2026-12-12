@@ -1187,7 +1187,8 @@ var _ = Describe("Delete on the pointer log", func() {
 	)
 
 	It("Should refuse a delete of a missing channel", func(ctx SpecContext) {
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{9_999}, span(0, 1))).
+		missing := GenerateChannelKey()
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{missing}, span(0, 1))).
 			To(MatchError(cesium.ErrChannelNotFound))
 	})
 })
