@@ -112,7 +112,10 @@ export interface XAxisLayout {
   children: render.Entry<range.Picked>[];
   /** The first error that the axis or a child met. */
   error: Error | null;
-  /** The segments for a hold if the frame draws the ticks, or null to keep the last. */
+  /**
+   * The segments for a hold, or null to keep the last. `afterDraw` keeps them only
+   * when the frame drew the ticks.
+   */
   segmentSnapshot: SegmentSnapshot | null;
 }
 
