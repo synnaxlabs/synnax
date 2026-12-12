@@ -750,7 +750,7 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 			if ownStamps || w.unstored {
 				cErr = nil
 			} else {
-				cErr = channel.Wrap(key, unstampedError(w.lastCommitEnd))
+				cErr = channel.Wrap(key, unfinishedHeldCommitError(w.lastCommitEnd))
 			}
 		}
 		if err == nil {
