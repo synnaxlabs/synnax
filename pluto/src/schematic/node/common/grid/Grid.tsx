@@ -191,18 +191,13 @@ interface SlotProps {
 
 const EditableSlot = ({ loc, nodeKey, items }: SlotProps) => {
   const haulType = `${nodeKey}_${HAUL_TYPE}`;
-  const [draggingOver, setDraggingOver] = useState(false);
   const canDrop = Haul.canDropOfType(haulType);
   const itemsRef = useSyncedRef(items);
   const { startDrag, onDragEnd, ...dropProps } = Haul.useDragAndDrop({
     type: haulType,
     canDrop,
-    onDrop: ({ items }) => {
-      setDraggingOver(false);
-      return items;
-    },
+    onDrop: ({ items }) => items,
     onDragOver: (props: Haul.OnDragOverProps) => {
-      setDraggingOver(canDrop(props));
       props.items.forEach(({ key }) => {
         const item = itemsRef.current.find((i) => i.itemKey === key);
         item?.onLocationChange?.(loc);
@@ -220,19 +215,11 @@ const EditableSlot = ({ loc, nodeKey, items }: SlotProps) => {
     // different grid slot before being released; this listener cleans up.
     document.addEventListener("mousemove", onDragEnd, { once: true });
   };
-  const isDragging = canDrop(Haul.useDraggingState());
   const filtered = items.filter((i) => i.location === loc);
   return (
     <Flex.Box
       direction={location.direction(loc)}
-      className={CSS.cls(
-        CSS.BE("grid", "item"),
-        CSS.loc(loc),
-        CSS.dropRegion(isDragging),
-        draggingOver && CSS.B("dragging-over"),
-        isDragging && CSS.B("dragging"),
-      )}
-      onDragLeave={() => setDraggingOver(false)}
+      className={CSS.cls(CSS.BE("grid", "item"), CSS.loc(loc))}
       gap="tiny"
       {...dropProps}
     >

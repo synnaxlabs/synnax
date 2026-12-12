@@ -145,7 +145,6 @@ export const SingleTrigger = <K extends record.Key>({
       ),
     });
   };
-  const dragging = Haul.useDraggingState();
   const baseId = useId();
   const id = idProp ?? baseId;
   const labelId = `${baseId}-label`;
@@ -181,7 +180,6 @@ export const SingleTrigger = <K extends record.Key>({
       variant={triggerVariant}
       gap="small"
       className={CSS.cls(
-        CSS.dropRegion(canDrop(dragging)),
         name == null && !fixed ? CSS.BM("select-single-trigger", "empty") : null,
         collapsible && CSS.BM("select-single-trigger", "collapsible"),
         clearShown && clear.className,
