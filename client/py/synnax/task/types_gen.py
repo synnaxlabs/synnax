@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
-from synnax import device as device_, rack as rack_, status as status_
+from synnax import rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -354,7 +354,7 @@ class WriteConfig(PersistConfig):
         device: Is the key of the device the task writes to.
     """
 
-    device: device_.Key = ""
+    device: str = ""
 
     @_override
     def __hash__(self) -> int:
