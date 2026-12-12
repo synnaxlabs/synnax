@@ -181,6 +181,29 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(span(2, 10)...)))
 		})
 
+		It("Should give a read that starts after a held sample the full read's values",
+			func(ctx SpecContext) {
+				create(ctx, "loaded_fast", span(1, 10), seconds)
+				create(ctx, "loaded_slow", []float64{2, 5, 8}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "loaded",
+					Expression: "return loaded_fast + loaded_slow",
+				}))
+				out := read(
+					ctx,
+					iterator.Config{
+						Keys:   []channel.Key{calc.Key(), calc.Index()},
+						Bounds: telem.TimeRange{Start: secs(3), End: secs(10)},
+					},
+					iterator.AutoSpan,
+				)
+				Expect(values(out[calc.Key()])).To(Equal(
+					[]float32{23, 24, 55, 56, 57, 88, 89},
+				))
+				Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(span(3, 9)...)))
+			},
+		)
+
 		It("Should give no output past the hold limit, and a new series after it",
 			func(ctx SpecContext) {
 				create(ctx, "gap_fast", span(1, 25), seconds)
