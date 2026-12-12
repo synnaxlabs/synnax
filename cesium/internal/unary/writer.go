@@ -828,7 +828,7 @@ func (w *Writer) writeLocked(
 			return 0, err
 		}
 		last, given = mark, true
-	} else if !w.Channel.IsIndex {
+	} else if !w.Channel.IsIndex && given {
 		mark = max(mark, stamps.Last)
 	}
 	if stored && dw.Len() == 0 {
@@ -1732,7 +1732,7 @@ func (w *Writer) commitWithEnd(
 				return nil
 			}
 		}
-		if skipped = skip != nil && skip(w.Channel.Key); skipped {
+		if skip != nil && skip(w.Channel.Key) {
 			left = end.IsZero() && !w.Channel.IsIndex && w.ownStored(dw)
 			skipped = !left
 			return nil

@@ -3657,6 +3657,33 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					Entry("with no preset end", telem.TimeStamp(0)),
 					Entry("with a preset end", 100*telem.SecondTS),
 				)
+				Specify(
+					"Commit after a write whose stamps have a last stamp and no count, which "+
+						"ends past the stamp of the last sample that the index stamps",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						w := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(w.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{1, 2}),
+							telem.NewAlignment(5, 0),
+							unary.Stamps{Last: 50 * telem.SecondTS},
+							nil,
+						))
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(11*telem.SecondTS + 1))
+						Expect(stored(ctx)).To(Equal([]int64{1, 2}))
+					},
+				)
 				DescribeTable(
 					"Write at an alignment into an empty domain after a skipped write",
 					func(ctx SpecContext, firstHeld int) {
