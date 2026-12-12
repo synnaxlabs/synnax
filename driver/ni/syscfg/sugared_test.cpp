@@ -137,8 +137,9 @@ TEST(SugaredAPITest, CloseHandlePropagatesOtherErrors) {
     );
 }
 
-/// @brief the status description should be the data of a critical hardware error, as
-/// UTF-8, so that non-ASCII text from a localized NI System Configuration stays intact.
+/// @brief it should put the status description, as UTF-8, in the data of a critical
+/// hardware error, so that non-ASCII text from a localized NI System Configuration
+/// stays intact.
 TEST(SugaredAPITest, StatusDescriptionKeepsNonASCIICharacters) {
     const auto mock = std::make_shared<MockAPI>();
     mock->close_handle_status = NISysCfg_InvalidArg;
@@ -151,6 +152,22 @@ TEST(SugaredAPITest, StatusDescriptionKeepsNonASCIICharacters) {
         err.data(),
         "Ung\xc3\xbcltiger Parameter \xe3\x82\xa8\xe3\x83\xa9\xe3\x83\xbc "
         "\xf0\x9f\x98\x80"
+    );
+}
+
+/// @brief it should replace an unpaired surrogate in the status description with
+/// U+FFFD.
+TEST(SugaredAPITest, StatusDescriptionReplacesUnpairedSurrogate) {
+    const auto mock = std::make_shared<MockAPI>();
+    mock->close_handle_status = NISysCfg_InvalidArg;
+    mock->status_description = std::wstring{L'a', static_cast<wchar_t>(0xD800), L'b'};
+    SugaredAPI api(mock);
+    const auto err = api.CloseHandle(nullptr);
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_HARDWARE_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "a\xef\xbf\xbd"
+        "b"
     );
 }
 }
