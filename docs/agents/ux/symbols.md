@@ -33,6 +33,16 @@
 - A value shows its enumeration color as a dot before its name, in the strip, the badge,
   and the "Changes in" buttons. A value with no color shows no dot.
 
+## Schematic lines
+
+- Pipes join as fittings do, with no disc where they meet.
+- The main of a tee is the two arms that line up. At a cross, it is the wider pair, then
+  the more level one.
+- Each inside corner of a tee or cross rounds with a 3 px fillet in the branch's color.
+  The branch's tint stops at the main's bore.
+- Where two sizes meet, the thin line tapers from the wide size over 6 px.
+- Two lines that meet at a corner with nothing else draw as one bend.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,
