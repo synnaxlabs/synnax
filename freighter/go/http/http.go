@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package http provides HTTP and WebSocket transports for Freighter. It includes both
-// unary and streaming servers (use in production for communicating with the TypeScript
-// and Python clients) and unary and streaming clients for testing.
+// Package http provides HTTP and WebSocket transports for Freighter: the unary and
+// streaming servers that the TypeScript and Python clients talk to.
 package http
 
 import (
@@ -155,36 +154,4 @@ func setResponseHeaders(h http.Header, ctx freighter.Context) {
 			}
 		}
 	}
-}
-
-func setRequestCtx(req *http.Request, ctx freighter.Context) {
-	for k, v := range ctx.Params {
-		if vStr, ok := v.(string); ok {
-			req.Header.Set(k, vStr)
-		}
-	}
-}
-
-func parseResponseCtx(
-	res *http.Response,
-	target address.Address,
-	stream bool,
-) freighter.Context {
-	ctx := freighter.Context{
-		Role:     freighter.RoleClient,
-		Variant:  lo.Ternary(stream, freighter.VariantStream, freighter.VariantUnary),
-		Protocol: lo.Ternary(stream, streamProtocol, unaryProtocol),
-		Target:   target,
-		Params: lo.Ternary(
-			len(res.Header) > 0,
-			make(freighter.Params, len(res.Header)),
-			nil,
-		),
-	}
-	for k, v := range res.Header {
-		if len(v) > 0 {
-			ctx.Params[k] = v[0]
-		}
-	}
-	return ctx
 }

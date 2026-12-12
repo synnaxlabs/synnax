@@ -345,7 +345,7 @@ var _ = Describe("Sibling names over stored names in another form", func() {
 		}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(MatchError(ContainSubstring("channel with name")))
+		})).To(MatchError(ContainSubstring("a channel named")))
 		f := group.Group{Name: "Stand \u00C5 brk2", Scope: resource.TypeChannel}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)
