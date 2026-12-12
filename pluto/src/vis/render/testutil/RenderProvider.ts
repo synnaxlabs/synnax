@@ -74,17 +74,29 @@ export class RenderProvider extends aether.Composite<
     );
     const passes = [...new Set(elements.flatMap((el) => el.passes))];
     const { context } = this.state;
-    const errors = render.drawElements(
-      passes,
-      elements,
-      {
-        region: box.construct(context.region),
-        canvases: CANVASES,
-        pointer: null,
-        viewportScale: scale.XY.IDENTITY,
-      },
-      context,
-    );
+    const ctx: LayoutContext = {
+      region: box.construct(context.region),
+      canvases: CANVASES,
+      pointer: null,
+      viewportScale: scale.XY.IDENTITY,
+    };
+    const errors: unknown[] = [];
+    const entries: render.Entry[] = [];
+    elements.forEach((el) => {
+      try {
+        entries.push(render.entry(el, el.layout(ctx)));
+      } catch (e) {
+        errors.push(e);
+      }
+    });
+    errors.push(...render.drawPasses(passes, entries, CANVASES, context));
+    entries.forEach((en) => {
+      try {
+        en.afterDraw();
+      } catch (e) {
+        errors.push(e);
+      }
+    });
     if (errors.length === 0) return;
     const [err] = errors;
     throw err instanceof Error ? err : new Error(String(err), { cause: err });
