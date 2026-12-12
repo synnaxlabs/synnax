@@ -76,12 +76,12 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 							db.Read(ctx, telem.TimeRangeMax, key),
 						).Get(key).Series
 					}
-					var values []int64
+					values := make([]int64, 0, 3)
 					for _, ser := range stored(data) {
 						values = append(values, ser.Unmarshal[int64]()...)
 					}
 					Expect(values).To(Equal([]int64{1, 2, 3}))
-					var stamps []telem.TimeStamp
+					stamps := make([]telem.TimeStamp, 0, 3)
 					for _, ser := range stored(index) {
 						stamps = append(stamps, ser.Unmarshal[telem.TimeStamp]()...)
 					}
