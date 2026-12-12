@@ -1511,6 +1511,87 @@ var _ = Describe("Delete", func() {
 						Expect(db2.Close()).To(Succeed())
 					},
 				)
+
+				// The second domain of each channel starts at 20s + 1ns, which is not a
+				// sample of the index, so the stamps of its samples are inexact.
+				Describe("Cut-off domain", func() {
+					var indexDB2, db2 *unary.DB
+					BeforeEach(func(ctx SpecContext) {
+						indexDB2, db2 = openSplitPair(ctx, 17*telem.Byte)
+						DeferClose(indexDB2)
+						DeferClose(db2)
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
+							telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
+						)
+						writeCommits(
+							ctx,
+							db2,
+							telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
+							telem.NewSeriesV[int64](22, 24, 26, 28, 30),
+						)
+					})
+					read := func(
+						ctx SpecContext,
+						start, end telem.TimeStamp,
+					) telem.MultiSeries {
+						GinkgoHelper()
+						f := MustSucceed(ReadUnary(ctx, db2, start.Range(end)))
+						return telem.NewMultiSeriesV(f.SeriesSlice()...)
+					}
+					It(
+						"Should delete through a time before the first sample",
+						func(ctx SpecContext) {
+							Expect(deleteRange(
+								ctx,
+								db2,
+								(15 * telem.SecondTS).Range(21*telem.SecondTS),
+							)).To(Succeed())
+							f := MustSucceed(ReadUnary(ctx, db2, telem.TimeRangeMax))
+							Expect(f.Count()).To(Equal(2))
+							Expect(
+								f.SeriesAt(0),
+							).To(MatchSeriesDataV[int64](10, 12, 14))
+							Expect(
+								f.SeriesAt(1),
+							).To(MatchSeriesDataV[int64](22, 24, 26, 28, 30))
+							Expect(
+								f.SeriesAt(1).TimeRange.Start,
+							).To(Equal(22 * telem.SecondTS))
+						},
+					)
+					It(
+						"Should keep the stamps of the samples after an inexact end",
+						func(ctx SpecContext) {
+							Expect(deleteRange(
+								ctx,
+								db2,
+								(22 * telem.SecondTS).Range(23*telem.SecondTS),
+							)).To(Succeed())
+							Expect(
+								read(ctx, 22*telem.SecondTS, 24*telem.SecondTS).Len(),
+							).To(BeZero())
+							Expect(
+								read(ctx, 24*telem.SecondTS, 25*telem.SecondTS).Series,
+							).To(ConsistOf(MatchSeriesDataV[int64](24)))
+						},
+					)
+					It(
+						"Should keep the samples before an exact start",
+						func(ctx SpecContext) {
+							Expect(deleteRange(
+								ctx,
+								db2,
+								(26 * telem.SecondTS).Range(31*telem.SecondTS),
+							)).To(Succeed())
+							Expect(
+								read(ctx, 24*telem.SecondTS, 25*telem.SecondTS).Series,
+							).To(ConsistOf(MatchSeriesDataV[int64](24)))
+						},
+					)
+				})
 			})
 
 			Describe("OpenDelete", func() {

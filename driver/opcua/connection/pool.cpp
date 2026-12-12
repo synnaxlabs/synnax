@@ -555,8 +555,10 @@ x::errors::Error Pool::Connection::browse(
 
 Pool::Pool(std::shared_ptr<certificate::Store> store): Pool(std::move(store), {}) {}
 
-Pool::Pool(std::shared_ptr<certificate::Store> store, const Timing timing):
-    store(std::move(store)), timing(timing), evictor([this] { this->evict(); }) {}
+Pool::Pool(std::shared_ptr<certificate::Store> store, Timing timing):
+    store(std::move(store)),
+    timing(std::move(timing)),
+    evictor([this] { this->evict(); }) {}
 
 Pool::~Pool() {
     {
@@ -572,9 +574,9 @@ x::errors::Error Pool::BreakerState::open_error() const {
                                                       : BREAKER_OPEN_ERROR;
 }
 
-bool Pool::BreakerState::open() const {
+bool Pool::BreakerState::open(const Timing &timing) const {
     return this->consecutive_failures >= BREAKER_THRESHOLD &&
-           std::chrono::steady_clock::now() < this->cooldown_until;
+           timing.now() < this->cooldown_until;
 }
 
 void Pool::BreakerState::failed(
@@ -585,7 +587,7 @@ void Pool::BreakerState::failed(
     this->last_error = err;
     if (++this->consecutive_failures < BREAKER_THRESHOLD) return;
     const auto pause = std::max(this->cooldown, timing.min_cooldown);
-    this->cooldown_until = std::chrono::steady_clock::now() + pause;
+    this->cooldown_until = timing.now() + pause;
     LOG(WARNING) << log_prefix << "pausing connections to the server for "
                  << pause.count() << " ms after " << this->consecutive_failures
                  << " failed attempts in a row";
@@ -653,7 +655,7 @@ std::pair<Pool::Connection, x::errors::Error> Pool::acquire(
         return {Connection(nullptr, nullptr, ""), errors::DEADLINE_EXCEEDED};
     };
     while (true) {
-        if (breaker.open()) {
+        if (breaker.open(this->timing)) {
             if (client != nullptr) this->put_back(key, client);
             VLOG(1) << log_prefix << "Connections to the server are paused";
             return {Connection(nullptr, nullptr, ""), breaker.open_error()};

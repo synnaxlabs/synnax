@@ -15,7 +15,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -25,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -156,6 +159,45 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		It("Should fail a replay of a record that no longer exists", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			Expect(apiSvc.Replay().Retrieve(
+				ctx,
+				tx,
+				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				idemKey := uuid.New().String()
+				keyed := func(ctx SpecContext) freighter.Context {
+					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
+				}
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				resourceName := uuid.New().String()
+				req := func() apichassis.CreateRequest {
+					return apichassis.CreateRequest{Chassis: []chassis.Chassis{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Chassis",
+						ResourceName: resourceName,
+						Model:        "PXIe-1071",
+					}}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
+				Expect(again.Chassis[0].Key).To(Equal(res.Chassis[0].Key))
+				Expect(create(keyed(ctx), apichassis.CreateRequest{})).Error().
+					To(MatchError(idempotency.ErrMismatch))
+				Expect(res.Chassis[0].Key).ToNot(Equal(uuid.Nil()))
+				deleteChassis(ctx, res.Chassis[0].Key)
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(

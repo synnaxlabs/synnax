@@ -413,6 +413,17 @@ var _ = Describe("Device", func() {
 			},
 		)
 	})
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[device.Key]{
+				Keys: []device.Key{"dev-a"},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("CreateMany", func() {
 		It("Should create multiple devices", func(ctx SpecContext) {
 			devices := []device.Device{
