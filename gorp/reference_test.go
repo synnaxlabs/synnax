@@ -879,8 +879,8 @@ var _ = Describe("Reference", func() {
 			createRack(ctx, 1)
 			createRack(ctx, 2)
 			createRack(ctx, 3)
-			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
-			Expect(createDevice(ctx, refDevice{Key: "b", Rack: 2})).To(Succeed())
+			Expect(createDevice(ctx, &refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(createDevice(ctx, &refDevice{Key: "b", Rack: 2})).To(Succeed())
 		})
 
 		It("Should return every target that an entry holds", func(ctx SpecContext) {
@@ -891,7 +891,7 @@ var _ = Describe("Reference", func() {
 		It("Should see writes staged in the same transaction", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			Expect(devices.NewCreate().
-				Entry(&refDevice{Key: "a", Rack: 3}).
+				Entry(new(&refDevice{Key: "a", Rack: 3})).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(deviceRef.rack.AllReferenced(ctx, tx)).
 				To(ConsistOf(uint32(2), uint32(3)))
@@ -901,7 +901,7 @@ var _ = Describe("Reference", func() {
 
 		It("Should drop a target once no entry holds it", func(ctx SpecContext) {
 			Expect(devices.NewDelete().
-				Where(gorp.MatchKeys[string, refDevice]("b")).
+				Where(gorp.MatchKeys[string, *refDevice]("b")).
 				Exec(ctx, db)).To(Succeed())
 			Expect(deviceRef.rack.AllReferenced(ctx, db)).To(ConsistOf(uint32(1)))
 		})
@@ -911,24 +911,26 @@ var _ = Describe("Reference", func() {
 			inFlight := DeferClose(wrapMsgpack(store))
 			StartRun(inFlight.Run)
 			refs := newDeviceRefs()
-			rackTable := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
-				DB:   inFlight,
-				Name: "rack",
-			}))
+			rackTable := MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
+					DB:   inFlight,
+					Name: "rack",
+				}),
+			)
 			deviceTable := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, refDevice]{
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
 					DB:         inFlight,
 					Name:       "device",
 					References: refs.all(),
 				}),
 			)
 			Expect(rackTable.NewCreate().
-				Entry(&refRack{Key: 1}).
+				Entry(new(&refRack{Key: 1})).
 				Exec(ctx, inFlight)).To(Succeed())
 			var held []uint32
 			store.during = func() { held = MustSucceed(refs.rack.AllReferenced(ctx, nil)) }
 			Expect(deviceTable.NewCreate().
-				Entry(&refDevice{Key: "a", Rack: 1}).
+				Entry(new(&refDevice{Key: "a", Rack: 1})).
 				Exec(ctx, inFlight)).To(Succeed())
 			Expect(held).To(ConsistOf(uint32(1)))
 		})
@@ -2327,7 +2329,7 @@ var _ = Describe("Reference", func() {
 				createRack(ctx, 2)
 				tx := DeferClose(db.OpenTx())
 				Expect(devices.NewCreate().
-					Entry(&refDevice{Key: "d2", Rack: 2}).
+					Entry(new(&refDevice{Key: "d2", Rack: 2})).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(deviceRef.rack.AllReferenced(ctx, tx)).
 					To(ConsistOf(uint32(1), uint32(2)))
