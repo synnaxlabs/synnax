@@ -294,7 +294,8 @@ var _ = Describe("Join", func() {
 		})
 	}
 	// compileCalc creates the calculation name of expression, applies change to its
-	// stored record, and compiles it.
+	// stored record, and compiles it with the calculations among its reads that have no
+	// clock, as a save does.
 	compileCalc := func(
 		ctx SpecContext,
 		name, expression string,
@@ -313,7 +314,19 @@ var _ = Describe("Join", func() {
 			ChannelService: channelSvc,
 			Channel:        out,
 			Calculation:    c,
+			Unclocked: MustSucceed(
+				creator.Calculation.Unclocked(ctx, db, c.Reads),
+			),
 		})
+	}
+	// unclocked creates the calculation name that reads only a channel with no index.
+	unclocked := func(ctx SpecContext, name string) channel.Channel {
+		GinkgoHelper()
+		virtual(ctx, name+"_v")
+		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       name,
+			Expression: "return " + name + "_v * 2",
+		}))
 	}
 	joinNode := func(mod compiler.Module) (ir.Node, bool) {
 		return lo.Find(
@@ -370,6 +383,20 @@ var _ = Describe("Join", func() {
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
 	})
 
+	It("Should pair a calculation in Unclocked by arrival", func(ctx SpecContext) {
+		timed(ctx, "join_unclocked_a")
+		u := unclocked(ctx, "join_unclocked_u")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_unclocked",
+			"return join_unclocked_a + join_unclocked_u",
+		))
+		Expect(keys(mod.JoinInputs)).To(ContainElement(u.Key()))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
+	})
+
 	DescribeTable("Should compile with no join node", func(
 		ctx SpecContext,
 		name string,
@@ -392,6 +419,12 @@ var _ = Describe("Join", func() {
 			virtual(ctx, name+"_b")
 			return "return " + name + "_a + " + name + "_b"
 		}),
+		Entry("a calculation in Unclocked beside an input with no index",
+			"join_no_clock", func(ctx SpecContext, name string) string {
+				virtual(ctx, name+"_a")
+				unclocked(ctx, name+"_u")
+				return "return " + name + "_a + " + name + "_u"
+			}),
 	)
 
 	DescribeTable("Should fail a joined calculation with no primary input among its "+
