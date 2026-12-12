@@ -33,7 +33,7 @@ type Reader interface {
 	OpenIterator(opts IteratorOptions) (Iterator, error)
 }
 
-// Writer as a writable key-value store.
+// Writer is a writable key-value store.
 type Writer interface {
 	// Set sets the value for the given key. It is safe to modify the contents of key
 	// and value after Set returns.
@@ -56,10 +56,9 @@ type Atomic interface {
 }
 
 // Tx is a transaction of ordered key-value operations on a DB that are committed
-// atomically. Tx implements the Reader interface,and will read key-value pairs from
+// atomically. Tx implements the Reader interface, and will read key-value pairs from
 // both the Tx and underlying DB. A transaction must be committed for its changes to
-// be persisted. Tx is NOT safe for concurrent use, so the caller must implement their
-// own synchronization logic if they wish to use a Tx concurrently.
+// be persisted. Tx is NOT safe for concurrent use.
 type Tx interface {
 	ReadWriter
 	// Commit persists the batch to the underlying DB. Commit will panic if called
