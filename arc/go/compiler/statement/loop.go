@@ -409,8 +409,7 @@ func emitSeriesElement(
 }
 
 // compileForCondition compiles a loop that runs while expr is true, or forever when
-// expr
-// is nil.
+// expr is nil.
 func compileForCondition(
 	ctx context.Context[parser.IForStatementContext],
 	expr parser.IExpressionContext,
