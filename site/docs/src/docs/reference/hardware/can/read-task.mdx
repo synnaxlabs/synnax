@@ -1,0 +1,236 @@
+---
+title: "CAN read task"
+description: "Read the frames on a CAN bus, and record their values in channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A CAN read task reads the frames on a CAN bus and records their values in channels. For
+example, it can record the engine speed that an engine controller sends in frame
+`0x0CF00400`. Before you start,
+[connect a CAN bus](/reference/hardware/can/connect-bus).
+
+<Divider.Divider x />
+
+## Messages and identifiers
+
+The task reads the [binary messages](/reference/hardware/icds/reference#binary-messages)
+of an [interface control document (ICD)](/reference/hardware/icds). Each message needs a
+**CAN** identifier, which holds the CAN ID of its frames. To get the messages of a DBC
+file, [import it](/reference/hardware/icds/import#dbc-files) into an ICD.
+
+A task holds entries. An entry reads the messages of one ICD.
+
+- **Fields** -> you choose the fields that the task reads and the channel that records
+  each one. The task does not read a field with no channel.
+- **One CAN ID** -> two messages of a task cannot match the same CAN ID.
+- **CAN FD** -> a message that is a CAN FD frame needs a bus with CAN FD.
+- **Timestamps** -> the task stamps each message with the time that the kernel received
+  its frame.
+- **No poll** -> a CAN device sends its frames on its own, so an entry has no query.
+- **Bad values** -> when a field of a frame fails to decode, the task writes no sample
+  for that frame to the index channel of the field, or to any channel on that index. A
+  virtual channel loses only its own sample. The task shows the warning "Failed to
+  decode message".
+- **Many tasks** -> more than one read task can read one bus.
+
+<Divider.Divider x />
+
+## Create a CAN read task
+
+<Client.Tabs exclude={["typescript"]}>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the bus and select **Create read task**. You can
+   also run the "Create CAN read task" command.
+2. Click **Add entry**. The entry reads a new message with no fields.
+3. Select the entry. In **Message format**, select the message, or select **New binary
+   message**.
+4. For a new message, click **Open in editor** next to **Message format**. Set the
+   **Identifier** to **CAN**, and enter the **ID**. Select **Extended ID** for a 29-bit
+   ID.
+5. Back in the task, click **Add field** for each value of the message. Select a field
+   to set its start bit and its length.
+6. Under **Channel**, set the **Data type** of the field's channel.
+7. Click the dot of a field to turn it on or off. The task does not read a field that is
+   crossed out.
+8. Click <Icon.Play /> (**Deploy and start**).
+
+The Console creates a channel for each field that the task reads. After the task creates
+the channel, you can rename it in the **Channel** field.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create the channels and the ICD first.
+
+```python
+import synnax as sy
+from synnax import can
+
+bus = client.can.buses.retrieve(name="Engine")
+time = client.channels.create(
+    name="engine_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+)
+speed = client.channels.create(
+    name="engine_speed", index=time.key, data_type=sy.DataType.FLOAT64
+)
+
+speed_field = sy.icd.UnsignedBinaryField(
+    name="speed", start_bit=24, bit_length=16, scale=0.125, units="rpm"
+)
+eec1 = sy.icd.Message(
+    name="EEC1",
+    payload=sy.icd.BinaryPayload(
+        identifier=sy.icd.CANIdentifier(id=0x0CF00400, extended=True),
+        fields=[speed_field],
+    ),
+)
+ic = client.icds.create(sy.ICD(name="Engine", messages=[eec1]))
+
+task = can.ReadTask(
+    name="Engine",
+    device=bus.key,
+    entries=[
+        sy.bus.ReadEntry(
+            icd=ic.key,
+            messages=[
+                sy.icd.ReadMessage(
+                    message=eec1.key,
+                    bindings=[
+                        sy.icd.ReadBinding(field=speed_field.key, channel=speed.key)
+                    ],
+                )
+            ],
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Task options
+
+| Console label | Python field           | Default | Notes                                                     |
+| ------------- | ---------------------- | ------- | --------------------------------------------------------- |
+| CAN bus       | `device`               |         | The key of the CAN bus.                                   |
+| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
+| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+
+An entry has these settings:
+
+| Setting                            | Default | Notes                                                             |
+| ---------------------------------- | ------- | ----------------------------------------------------------------- |
+| ICD <small>`icd`</small>           |         | The ICD that holds the messages.                                  |
+| Messages <small>`messages`</small> |         | The messages that the entry reads, and the channel of each field. |
+| Disabled <small>`disabled`</small> | Off     | The task does not read a disabled entry.                          |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"message <name> of ICD <icd> has no CAN identifier"}>
+<Problem.Cause>
+
+A message that the task reads has no CAN ID, so the task cannot match its frames.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open the message in the ICD editor, set its **Identifier** to **CAN**, and enter the ID.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "message <a> of ICD <icd> matches the same CAN ID 0x<id> as message <b> of ICD <icd>, so the task cannot tell their frames apart"
+  }
+>
+<Problem.Cause>
+
+Two messages of the task match the same CAN ID, or their masks overlap.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read each CAN ID in one message only. Disable one of the entries, or change the ID or
+the mask of one message.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "message <name> of ICD <icd> is a CAN FD frame, but CAN bus <bus> has no CAN FD"
+  }
+>
+<Problem.Cause>
+
+The message is a CAN FD frame, and the bus has CAN FD off.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Turn on **CAN FD** for the bus, and set up the interface for CAN FD. Or turn off **CAN
+FD** in the identifier of the message.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"a CAN device sends frames on its own, so remove the poll"}>
+<Problem.Cause>
+
+An entry has a query. A CAN task cannot poll.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Remove `poll` from the entry.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped frames"}>
+<Problem.Cause>
+
+Frames arrived faster than the task read them, and the kernel dropped some.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read fewer CAN IDs in one task, or lower the load on the computer that runs the Driver.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to decode message"}>
+<Problem.Cause>
+
+A frame does not fit its message, such as a frame that is shorter than its fields.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read the description of the warning, then fix the message in the ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For errors that the interface causes, see
+[connect a CAN bus](/reference/hardware/can/connect-bus#troubleshooting).

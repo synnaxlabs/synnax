@@ -53,6 +53,9 @@ devices.
   [TCP](/reference/hardware/tcp/connect-server), and
   [UDP](/reference/hardware/udp/connect-socket) tasks read and write the messages of an
   [ICD](/reference/hardware/icds).
+- [Read and write a CAN bus](/reference/hardware/can/connect-bus) -> CAN tasks read and
+  write the frames of a CAN or CAN FD bus.
+  [Import a DBC file](/reference/hardware/icds/import) to get the messages.
 - [Connect hardware that Synnax does not support](/reference/hardware/custom) -> write
   your own integration with the Python or TypeScript client.
 
@@ -65,8 +68,8 @@ to the Driver.
 
 - [Devices](/reference/hardware/devices) -> a device is one piece of hardware or one
   server. The Driver finds NI, LabJack, and EtherCAT devices by itself. You connect
-  Modbus, OPC UA, and HTTP servers, serial, TCP, and UDP devices, MQTT brokers, and
-  Kafka clusters by their address or port.
+  Modbus, OPC UA, and HTTP servers, serial, TCP, and UDP devices, CAN buses, MQTT
+  brokers, and Kafka clusters by their address, port, or interface.
 - [Tasks](/reference/hardware/tasks) -> a task is a job that the Driver runs on a
   device. A read task records values in channels. A write task sends the commands from
   channels to outputs.

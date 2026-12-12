@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Nav } from "@/components/nav";
+import { CAN_NAV } from "@/pages/reference/hardware/can/_nav";
 import { ETHERCAT_NAV } from "@/pages/reference/hardware/ethercat/_nav";
 import { HTTP_NAV } from "@/pages/reference/hardware/http/_nav";
 import { ICDS_NAV } from "@/pages/reference/hardware/icds/_nav";
@@ -46,6 +47,7 @@ export const HARDWARE_NAV: Nav.PageNavNode = {
       href: "/reference/hardware/troubleshooting",
       name: "Troubleshooting",
     },
+    CAN_NAV,
     ETHERCAT_NAV,
     HTTP_NAV,
     KAFKA_NAV,
