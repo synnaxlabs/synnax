@@ -538,8 +538,9 @@ func (w *idxWriter) Commit(
 	end.Lower++
 	// No reader sees the commit before each channel that is not held has committed. A
 	// held channel, and each channel of an unstored group, commits after the group
-	// publishes the index, so a read can find the index stamps before the samples of
-	// such a channel, never the reverse.
+	// reveals the index, so a read can find the index stamps before the samples of such
+	// a channel, never the reverse. The history changes wait for this Publish, which
+	// runs with no claim lock held, so a history handler may call the DB.
 	defer w.group.Publish()
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
@@ -689,13 +690,13 @@ func (w *idxWriter) commitPromised(ctx context.Context) error {
 
 // commitData commits every data channel of the group with end, except the channels for
 // which skip returns true. A held channel commits through the stamp of the last sample
-// that the commit stores, after the group publishes the other channels. The channels of
-// an unstored group commit after the group publishes the index. A channel that a held
-// commit promised, with no write in it since, commits its promised samples without
-// skip. With onlyPending, it commits only the promised and pending channels. It leaves
-// a channel as Commit does. It returns the channels that it skipped, and true for
-// committed when it committed one. It does not stop at an error, and returns the first
-// error.
+// that the commit stores, after the group reveals the other channels. The channels of
+// an unstored group commit after the group reveals the index. The caller publishes the
+// group with no lock held. A channel that a held commit promised, with no write in it
+// since, commits its promised samples without skip. With onlyPending, it commits only
+// the promised and pending channels. It leaves a channel as Commit does. It returns the
+// channels that it skipped, and true for committed when it committed one. It does not
+// stop at an error, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -730,9 +731,9 @@ func (w *idxWriter) commitData(
 		}
 	}
 	// An unstored channel commits the samples that the index stamps, and a lookup sees
-	// the stamps of this commit only once the group publishes them.
+	// the stamps of this commit only once the group reveals them.
 	if w.unstored {
-		w.group.Publish()
+		w.group.Reveal()
 	}
 	var held []ChannelKey
 	for key, chW := range w.internal {
@@ -752,8 +753,8 @@ func (w *idxWriter) commitData(
 		return skipped, committed, err
 	}
 	// A zero end resolves through the stamps of this commit, which a lookup sees only
-	// once the group publishes them.
-	w.group.Publish()
+	// once the group reveals them.
+	w.group.Reveal()
 	for _, key := range held {
 		commit(key, w.internal[key], 0, nil)
 	}

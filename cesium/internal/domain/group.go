@@ -18,13 +18,23 @@ import (
 
 // Group makes commits of several Writers visible to readers in one step. A commit in a
 // Group takes effect at once for writers, conflict checks, and persists, but readers
-// see each domain as it was before the commit until Publish. Only one goroutine at a
-// time may commit in a Group or publish it.
+// see each domain as it was before the commit until Publish or Reveal. Only one
+// goroutine at a time may commit in a Group, publish it, or reveal it.
 type Group struct {
-	// published counts the calls to Publish. Readers load it.
+	// published counts the calls to Reveal, which Publish makes. Readers load it.
 	published atomic.Uint64
-	// commits holds the domains of the commits since the last Publish.
+	// commits holds the domains of the commits since the last Publish or Reveal.
 	commits []stagedDomain
+	// revealed holds the history changes of the commits that Reveal made visible, for
+	// the next Publish to report.
+	revealed []revealedChange
+}
+
+// revealedChange is a history change of a domain of idx that readers see, and that
+// waits for the next Publish to report it.
+type revealedChange struct {
+	idx    *index
+	change historyChange
 }
 
 // stagedDomain is a domain that a commit in a Group changed.
@@ -34,11 +44,26 @@ type stagedDomain struct {
 }
 
 // Publish makes every commit in the Group since the last Publish visible to readers,
-// then reports their history changes.
+// then reports their history changes, with those of each Reveal since.
 func (g *Group) Publish() {
+	g.Reveal()
+	for i, r := range g.revealed {
+		r.idx.report(r.change)
+		g.revealed[i] = revealedChange{}
+	}
+	g.revealed = g.revealed[:0]
+}
+
+// Reveal makes every commit in the Group since the last Publish or Reveal visible to
+// readers, as Publish does, but holds their history changes until the next Publish. A
+// caller that holds a lock that a history handler may need reveals under the lock, and
+// publishes once it releases the lock.
+func (g *Group) Reveal() {
 	g.published.Add(1)
 	for i, d := range g.commits {
-		d.idx.revealPublished(d.start, g)
+		if change := d.idx.revealPublished(d.start, g); change.ctx != nil {
+			g.revealed = append(g.revealed, revealedChange{idx: d.idx, change: change})
+		}
 		g.commits[i] = stagedDomain{}
 	}
 	g.commits = g.commits[:0]

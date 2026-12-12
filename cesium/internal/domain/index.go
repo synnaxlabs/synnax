@@ -119,9 +119,10 @@ func (idx *index) reveal(start telem.TimeStamp) {
 	idx.report(change)
 }
 
-// revealPublished is reveal for a domain that g published. It leaves a domain that
-// another Group staged since.
-func (idx *index) revealPublished(start telem.TimeStamp, g *Group) {
+// revealPublished makes the domain that starts at start visible to readers, as reveal
+// does, when g published it. It leaves a domain that another Group staged since. It
+// returns the history change that waited for that, which the caller must report.
+func (idx *index) revealPublished(start telem.TimeStamp, g *Group) historyChange {
 	var change historyChange
 	idx.mu.Lock()
 	if i := idx.unprotectedStaged(start); i >= 0 && idx.mu.staged[i].group == g &&
@@ -129,7 +130,7 @@ func (idx *index) revealPublished(start telem.TimeStamp, g *Group) {
 		change = idx.unprotectedReveal(start)
 	}
 	idx.mu.Unlock()
-	idx.report(change)
+	return change
 }
 
 func (idx *index) report(change historyChange) {

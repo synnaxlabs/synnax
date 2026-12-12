@@ -211,6 +211,60 @@ var _ = Describe("Group", func() {
 		})
 	})
 
+	Describe("Reveal", func() {
+		It("Should show the commits of the group at once", func(ctx SpecContext) {
+			var g domain.Group
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, nil)
+			commitIn(ctx, w, 30, &g)
+			g.Reveal()
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
+			Expect(read(ctx)).To(Equal([]byte{1, 1}))
+		})
+
+		It("Should hide the commits after a reveal until the group publishes",
+			func(ctx SpecContext) {
+				var g domain.Group
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 20, &g)
+				g.Reveal()
+				commitIn(ctx, w, 30, &g)
+				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+				g.Publish()
+				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
+			})
+
+		It("Should hold the history changes of the commits until the group publishes",
+			func(ctx SpecContext) {
+				var g domain.Group
+				commitIn(ctx, openWriter(ctx, 30), 40, nil)
+				commitIn(ctx, openWriter(ctx, 10), 20, &g)
+				g.Reveal()
+				Expect(changes).To(BeEmpty())
+				g.Publish()
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+				g.Publish()
+				Expect(changes).To(HaveLen(1))
+			})
+
+		It("Should report the changes of each reveal in order when the group publishes",
+			func(ctx SpecContext) {
+				var g domain.Group
+				commitIn(ctx, openWriter(ctx, 30), 40, nil)
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 20, &g)
+				g.Reveal()
+				commitIn(ctx, w, 25, &g)
+				g.Reveal()
+				Expect(changes).To(BeEmpty())
+				g.Publish()
+				Expect(changes).To(Equal([]telem.TimeRange{
+					seconds(10, 20),
+					seconds(20, 25),
+				}))
+			})
+	})
+
 	Describe("Writers", func() {
 		It("Should check a new writer against an unpublished domain",
 			func(ctx SpecContext) {
