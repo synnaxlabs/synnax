@@ -114,7 +114,8 @@ A script or a Driver can log in with an API key instead of a password.
    year, a custom date, or no expiry. When the Core sets
    [`--api-key-max-lifetime`](/reference/enterprise/cli-reference#api-key-max-lifetime),
    the dialog hides the presets past the limit, and **No expiry** becomes **As long as
-   allowed**.
+   allowed**. Under a limit shorter than 90 days, the dialog picks the longest preset
+   that fits, or **As long as allowed**.
 4. Click **Create**.
 5. Copy the key. The Core does not show it again.
 
