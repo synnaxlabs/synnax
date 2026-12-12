@@ -9,7 +9,7 @@
 
 import "@/schematic/tooltip/tooltip.css";
 
-import { channel } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -85,7 +85,7 @@ const SPAN_FIELDS = new Set<Field>(["onClickDelay", "stalenessTimeout"]);
 
 const kindIcon = (ch: channel.Channel): Icon.FC | null => {
   if (ch.isIndex) return Icon.Time;
-  if (channel.isCalculated(ch.payload)) return Icon.Calculation;
+  if (ch.calculated) return Icon.Calculation;
   if (ch.virtual) return Icon.Virtual;
   return null;
 };

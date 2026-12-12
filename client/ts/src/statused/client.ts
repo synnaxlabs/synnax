@@ -240,8 +240,8 @@ export class Client<
   }
 
   /**
-   * Creates the resources. The Core gives each new resource a status. The doc of each
-   * client names that status and the checks of the Core.
+   * Creates the resources. The doc of each client names the status, if any, that the
+   * Core gives a new resource, and the checks of the Core.
    * @throws {Error} if a resource does not parse, before any send.
    * @throws {ValidationError} if the Core refuses a resource.
    */
@@ -257,8 +257,23 @@ export class Client<
     const { spec } = this;
     const isSingle = !Array.isArray(records);
     const normalized = array.toArray(records).map((r) => spec.recordZ.parse(r));
-    const rollbacks = [this.store.set(normalized.map(spec.strip))];
-    const recordsZ = spec.recordZ.array();
+    const created = await this.createParsed(normalized, normalized, spec.recordZ, opts);
+    return isSingle ? created[0] : created;
+  }
+
+  /**
+   * Creates the parsed resources, and sends inputs, read by inputZ, as the resources
+   * of the create request. A client whose create route takes more than each resource
+   * sends inputs that hold it.
+   */
+  protected async createParsed<I>(
+    records: (S & { status?: St })[],
+    inputs: I[],
+    inputZ: z.ZodType<I>,
+    opts: query.WriteOptions,
+  ): Promise<(S & { status?: St })[]> {
+    const { spec } = this;
+    const rollbacks = [this.store.set(records.map(spec.strip))];
     // The Core leaves the status out of the reply and streams it.
     const commit = async (dispatchKey?: string) =>
       (
@@ -268,12 +283,12 @@ export class Client<
           commit: async () =>
             await this.cfg.unary.send(
               `${spec.path}/create`,
-              { [spec.records]: normalized, dispatchKey },
+              { [spec.records]: inputs, dispatchKey },
               z.object({
-                [spec.records]: recordsZ,
+                [spec.records]: inputZ.array(),
                 dispatchKey: z.string().optional(),
               }),
-              z.object({ [spec.records]: recordsZ }),
+              z.object({ [spec.records]: spec.recordZ.array() }),
             ),
         })
       )[spec.records];
@@ -281,11 +296,11 @@ export class Client<
       spec.createUnkeyed === true
         ? await commit()
         : await this.dispatcher.create(
-            normalized.map(({ key }) => key),
+            records.map(({ key }) => key),
             commit,
           );
     this.store.set(created.map(spec.strip));
-    return isSingle ? created[0] : created;
+    return created;
   }
 
   /**

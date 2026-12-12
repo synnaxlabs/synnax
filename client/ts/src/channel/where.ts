@@ -9,7 +9,6 @@
 
 import { filter } from "@synnaxlabs/x";
 
-import { isCalculated } from "@/channel/payload";
 import type { Key, Payload } from "@/channel/types.gen";
 import type { Lines } from "@/channel/where.gen";
 import { group } from "@/group";
@@ -27,6 +26,6 @@ export const createLines = (builtins: () => Set<Key> | null): Lines => ({
     return (ch: Payload, value: filter.Bool) =>
       filter.matchesSet(value, keys.has(ch.key));
   },
-  virtual: (ch, value) => (ch.virtual && !isCalculated(ch)) === value,
+  virtual: (ch, value) => (ch.virtual && !ch.calculated) === value,
   path: null,
 });

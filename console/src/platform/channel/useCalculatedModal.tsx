@@ -98,7 +98,7 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    initialValues: { ...Channel.ZERO_FORM_VALUES, group },
+    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group },
     afterSave: ({ reset, get }) => {
       if (!isEdit) capture("channel_created", { calculated: true });
       if (!createMore) {
@@ -106,7 +106,7 @@ const Calculated = ({
         return;
       }
       // The next channel goes into the same folder.
-      reset({ ...Channel.ZERO_FORM_VALUES, group: get(path.group).value });
+      reset({ ...Channel.ZERO_CALCULATED_FORM_VALUES, group: get(path.group).value });
       nameRef.current?.focus();
     },
   });
