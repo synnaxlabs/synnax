@@ -779,12 +779,27 @@ describe("Provider", () => {
         provider,
         provider.layout({ ...props, canvases: UPPER, pointer }),
       );
-      en.hit(pointer);
+      en.hit(pointer, range.STRIPS);
       en.draw(range.STRIPS);
       // The bar label.
       expect(names()).toEqual(1);
       en.draw(range.TOOLTIP);
       expect(names()).toEqual(2);
+    });
+
+    it("should take a hit only in the pass of its bars", async () => {
+      const start = createAnchor();
+      await createRanges(start, [[0, 10]]);
+      const { provider } = mount();
+      const props = segmentedProps(start, [
+        [0, 10],
+        [3600, 3610],
+      ]);
+      await pollRendered(provider, props).toEqual(1);
+      const pointer = { x: 250, y: -14 };
+      const layout = provider.layout({ ...props, canvases: UPPER, pointer });
+      expect(provider.hit(layout, pointer, range.STRIPS)).not.toBeNull();
+      expect(provider.hit(layout, pointer, range.TOOLTIP)).toBeNull();
     });
 
     it("should cut a bar at each seam that its range crosses", async () => {

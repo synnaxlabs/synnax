@@ -100,6 +100,15 @@ describe("Canvas.Pointer", () => {
     await waitFor(() => expect(pointer.value.position).toEqual({ x: 30, y: 40 }));
   });
 
+  it("should send the point of a press with no move before it at once", async () => {
+    const { a, pointer, sent } = mount();
+    fireEvent.pointerDown(a, at(130, 90));
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: { x: 30, y: 40 }, target: A }),
+    );
+    expect(sent).toHaveLength(1);
+  });
+
   it("should clear the pointer when it leaves its target", async () => {
     const { a, pointer } = mount();
     fireEvent.pointerMove(a, at(130, 90));
