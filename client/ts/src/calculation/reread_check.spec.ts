@@ -15,19 +15,30 @@ import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { createTestClient, waitForCacheCurrent } from "@/testutil";
 
-/** Holds each response of a target from hold() until release(). */
+/**
+ * Holds each response of a target whose request went out after hold(), until release().
+ * The re-read is the first such request after a response of the trigger.
+ */
 class ResponseHold {
   readonly middleware: Middleware;
-  held = 0;
+  rereadHeld = false;
+  private triggered = false;
+  private rereadSent = false;
   private gate: Promise<void> | null = null;
   private open: () => void = () => {};
 
-  constructor(target: RegExp) {
+  constructor(target: RegExp, trigger: RegExp) {
     this.middleware = async (ctx, next) => {
-      const out = await next(ctx);
+      // A background read, such as a reconcile after a missed marker, can go out
+      // before hold() and answer after it.
       const { gate } = this;
-      if (gate != null && target.test(ctx.target)) {
-        this.held++;
+      const held = gate != null && target.test(ctx.target);
+      const reread = held && this.triggered && !this.rereadSent;
+      if (reread) this.rereadSent = true;
+      const out = await next(ctx);
+      if (gate != null && trigger.test(ctx.target)) this.triggered = true;
+      if (held) {
+        if (reread) this.rereadHeld = true;
         await gate;
       }
       return out;
@@ -137,7 +148,10 @@ describe("Check: the re-read of a calculation dispatch", () => {
   let calculation: string;
 
   beforeEach(async () => {
-    retrieves = new ResponseHold(/\/channel\/retrieve(\?|$)/);
+    retrieves = new ResponseHold(
+      /\/channel\/retrieve(\?|$)/,
+      /\/calculation\/dispatch(\?|$)/,
+    );
     frames = new FrameHold();
     client = createTestClient({ middleware: [retrieves.middleware] });
     const open = client.openStreamer.bind(client);
@@ -174,7 +188,7 @@ describe("Check: the re-read of a calculation dispatch", () => {
     retrieves.hold();
     const set = client.calculations.setExpression(calculation, NEXT);
     try {
-      await expect.poll(() => retrieves.held).toBe(1);
+      await expect.poll(() => retrieves.rereadHeld).toBe(true);
       const writes = countWrites(store, output.key);
       frames.releaseAll();
       // The echo drops the re-read, so only the echo can bring the new data type.
