@@ -41,7 +41,7 @@ inline const x::errors::Error NOMINAL_SHUTDOWN_ERROR = BASE_ERROR.sub(
     "nominal_shutdown"
 );
 
-/// Standardized missing library error
+/// @brief returns the error for a vendor library that is not installed.
 inline x::errors::Error missing_lib(const LibraryInfo &lib) {
     std::string message = lib.name + " library is not installed.";
     if (!lib.url.empty()) {

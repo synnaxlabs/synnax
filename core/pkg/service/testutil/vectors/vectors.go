@@ -11,6 +11,7 @@
 package vectors
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"os"
@@ -18,9 +19,11 @@ import (
 	"runtime"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/testutil"
 )
 
 // Case is a filter case: the records, by alias, that Where matches.
@@ -49,6 +52,40 @@ func (v Vectors[R, W]) Entries() []ginkgo.TableEntry {
 	return lo.Map(v.Cases, func(c Case[W], _ int) ginkgo.TableEntry {
 		return ginkgo.Entry(c.Name, c)
 	})
+}
+
+// Retrieve is a retrieve query of the records R that a filter F matches.
+type Retrieve[Q, F, R any] interface {
+	SkipMissingKeys() Q
+	Where(filter F) Q
+	Entries(entries *[]R) Q
+	Exec(ctx context.Context, snap gorp.Snapshot) error
+}
+
+// DescribeCases declares a spec for each case of v. The spec builds the filter of the
+// case with match, runs the query that retrieve returns on the snapshot that snap
+// returns, and expects the records of the case.
+func DescribeCases[K gorp.Key, R gorp.Entry[K], W, F any, Q Retrieve[Q, F, R]](
+	v Vectors[R, W],
+	match func(W) (F, error),
+	retrieve func() Q,
+	snap func() gorp.Snapshot,
+) bool {
+	ginkgo.GinkgoHelper()
+	return ginkgo.DescribeTable(
+		"Should match the case",
+		func(ctx ginkgo.SpecContext, c Case[W]) {
+			f := testutil.MustSucceed(match(c.Where))
+			var res []R
+			gomega.Expect(retrieve().
+				SkipMissingKeys().
+				Where(f).
+				Entries(&res).
+				Exec(ctx, snap())).To(gomega.Succeed())
+			gomega.Expect(Aliases(v, res)).To(gomega.ConsistOf(c.Expected))
+		},
+		v.Entries(),
+	)
 }
 
 // Aliases returns the alias in v of each record in records, found by its key. A record

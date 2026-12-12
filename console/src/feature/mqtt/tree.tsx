@@ -167,5 +167,4 @@ const TreeItem = Tree.createItem({
 
 export const TREE_ITEMS = { mqtt_broker: TreeItem } satisfies Tree.Items;
 
-/** Lists the records that sit in a group. */
 export const GROUP_MEMBER = Group.createMember("mqtt_broker", (c) => c.mqtt.brokers);
