@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
@@ -34,14 +35,14 @@ const PUMPS = {
 } as const satisfies Record<string, readonly [kind: KindName, frame: number]>;
 
 /** SIZED maps the name of each pump to how it draws for the width of its pipe. */
-export const SIZED: Record<string, Custom.Sized> = Object.fromEntries(
-  Object.entries(PUMPS).map(([name, [kind, frame]]) => [name, sized(kind, frame)]),
+export const SIZED: Record<string, Custom.Sized> = record.map(PUMPS, ([kind, frame]) =>
+  sized(kind, frame),
 );
 
 /** BUILTINS maps the name of each built-in symbol to its spec, drawn for a pipe of the
  * default width. */
-export const BUILTINS: Record<string, schematic.symbol.Spec> = Object.fromEntries(
-  Object.entries(SIZED).map(([name, s]) => [name, s.draw()]),
+export const BUILTINS: Record<string, schematic.symbol.Spec> = record.map(SIZED, (s) =>
+  s.draw(),
 );
 
 /** NAMES maps the name of each built-in symbol to its names. */

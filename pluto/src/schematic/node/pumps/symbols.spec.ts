@@ -195,4 +195,10 @@ describe("Pumps", () => {
       expect(sized.draw(10, 2).drawing.markup).not.toBe(sized.draw(10).drawing.markup);
     });
   });
+
+  it("should draw a pump as before after a resize passes many scales", () => {
+    const sized = Pumps.SIZED.pump;
+    for (let k = 0; k < 100; k++) sized.draw(10, 1 + k / 50);
+    expect(sized.draw()).toEqual(specOf("pump"));
+  });
 });

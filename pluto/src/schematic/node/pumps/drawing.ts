@@ -31,11 +31,13 @@ const VOLUTE = 18;
 const CASE = 17;
 /** PIPE_WIDTH is the outer width of the pipe a pump draws for when no pipe holds it. */
 const PIPE_WIDTH = 10;
-/** OPEN is how strong a running pump's casing fills: 1.35 times the tint of a liquid's
- * bore, so a driven part stands out from the line it sits on. */
-const OPEN = 0.4;
-/** RING is how strong a liquid ring fills, the tint of a liquid's bore. */
-const RING = 0.3;
+/** CASING_FILL is how strong a running pump's casing fills: 1.35 times the tint of a
+ * liquid's bore, so a driven part stands out from the line it sits on. */
+const CASING_FILL = 0.4;
+/** LIQUID_FILL is how strong a liquid ring fills, the tint of a liquid's bore. */
+const LIQUID_FILL = 0.3;
+/** KEPT is how many drawings each pump keeps. */
+const KEPT = 32;
 /** TOLERANCE is how far a drawn outline may stray from its geometry. */
 const TOLERANCE = 0.02;
 const GROUND = "var(--pluto-gray-l0)";
@@ -195,9 +197,8 @@ const box = (x0: number, y0: number, w: number, h: number, r: number): Point[] =
  * outline, clockwise, that each angle from its center crosses once.
  */
 const wall = (poly: Point[], wy: number): Point[] => {
-  const c: Point = [0, 1].map(
-    (j) => poly.reduce((a, q) => a + q[j], 0) / poly.length,
-  ) as Point;
+  const mean = (j: 0 | 1): number => poly.reduce((a, q) => a + q[j], 0) / poly.length;
+  const c: Point = [mean(0), mean(1)];
   const far = Math.sign(wy) * (Math.PI / 2) + Math.PI;
   let [start, best] = [0, Infinity];
   for (const [k, q] of poly.entries()) {
@@ -242,7 +243,8 @@ const casing = ({ walls, outline }: Shell): string => {
   const d = `${path(outline)}Z`;
   return (
     `<path d="${d}" fill="${GROUND}" stroke="none" />` +
-    `<path class="${CASING}" d="${d}" fill-opacity="${OPEN}" stroke="none" />${walls
+    `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
+    `stroke="none" />${walls
       .map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`))
       .join("")}`
   );
@@ -438,7 +440,7 @@ const liquidRing = (s: number): Pump => {
   return {
     markup:
       `${casing(sh)}<path class="${CASING}" d="${liquid}" fill-rule="evenodd" ` +
-      `fill-opacity="${RING}" stroke="none" />${ring(
+      `fill-opacity="${LIQUID_FILL}" stroke="none" />${ring(
         surface,
         1,
       )}<g class="${ROTOR}" transform="translate(0 ${pivot[1]})">` +
@@ -640,8 +642,8 @@ const axial = (s: number): Pump => {
     markup:
       `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}` +
       `<path d="${d}" fill="${GROUND}" stroke="none" />` +
-      `<path class="${CASING}" d="${d}" fill-opacity="${OPEN}" stroke="none" />` +
-      `${stroke(d, width(1.4))}</g>`,
+      `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
+      `stroke="none" />${stroke(d, width(1.4))}</g>`,
     ports: { ...ports(sh), top: [0, -11.75], bottom: [0, 11.75] },
     points: sh.outline,
   };
@@ -691,7 +693,7 @@ const CASING_PART: schematic.symbol.Part = {
 const MARGIN = 1;
 
 const SIDES: location.Outer[] = ["left", "right", "top", "bottom"];
-const KEYS: Record<location.Outer, string> = {
+const HANDLE_KEYS: Record<location.Outer, string> = {
   left: "1",
   right: "2",
   top: "3",
@@ -726,7 +728,7 @@ const layout = (kind: Kind, s: number): schematic.symbol.Spec => {
     svg,
     family: "pump",
     handles: SIDES.map((side) => ({
-      key: KEYS[side],
+      key: HANDLE_KEYS[side],
       position: at(pump.ports[side]),
       orientation: side,
     })),
@@ -753,7 +755,6 @@ const layout = (kind: Kind, s: number): schematic.symbol.Spec => {
  */
 export const sized = (name: KindName, frame: number): Custom.Sized => {
   const kind: Kind = KINDS[name];
-  // A pump draws for few widths, so each drawing is made once.
   const drawn = new Map<number, schematic.symbol.Spec>();
   return {
     frame: { dimensions: { width: frame, height: frame } },
@@ -762,6 +763,11 @@ export const sized = (name: KindName, frame: number): Custom.Sized => {
       let spec = drawn.get(s);
       if (spec == null) {
         spec = layout(kind, s);
+        // A resize draws at each scale it passes, so the oldest drawings give way.
+        for (const old of drawn.keys()) {
+          if (drawn.size < KEPT) break;
+          drawn.delete(old);
+        }
         drawn.set(s, spec);
       }
       return spec;

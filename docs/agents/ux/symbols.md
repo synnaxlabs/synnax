@@ -101,9 +101,9 @@
   pumps take a round, long, or chambered casing, with both ports on the suction line.
 - Each kind shows the part that moves in the real machine, as its own part: an impeller,
   a rotor, screws, a piston, a diaphragm, or a jet.
-- A pump draws 1.1 times the size of the board's drawing, so it reads larger than its
-  lines. It keeps the box pumps had before, centered on the suction line, so a stored
-  position keeps its meaning.
+- A pump draws at 1.1 times the sizes in these rules, so it reads larger than its lines.
+  It keeps the box pumps had before, centered on the suction line, so a stored position
+  keeps its meaning.
 - A running pump fills its casing at 40% of its color and draws its moving part in the
   theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
   line gray with an empty casing, unless its stopped state has a color of its own. An
