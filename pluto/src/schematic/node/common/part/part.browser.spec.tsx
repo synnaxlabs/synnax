@@ -35,12 +35,20 @@ const NOOP = (): void => {};
 const viewBox = (markup: string): number[] =>
   /viewBox="([^"]+)"/.exec(markup)![1].split(" ").map(Number);
 
-/** renderPart renders a built-in part that a pipe of outer width tube holds. */
-const renderPart = async (name: string, tube?: number): Promise<SVGSVGElement> => {
+/**
+ * renderPart renders a built-in part that a pipe of outer width tube holds, turned and
+ * flipped as input says.
+ */
+const renderPart = async (
+  name: string,
+  tube?: number,
+  input: Pick<Node.Input<"symbol">, "orientation" | "mirrored"> = {},
+): Promise<SVGSVGElement> => {
   const Symbol = Node.REGISTRY.symbol.Node;
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name },
+    ...input,
   });
   const nodeTypes: NodeTypes = {
     part: ({ id }) => (
@@ -153,14 +161,18 @@ describe("Line parts", () => {
     expect(Node.routingOf(config)).toBe("around");
   });
 
-  it.each([
-    [6, 14],
-    [14, 22],
-    [20, 28],
-  ])(
-    "should stand a flange 3 out of the walls of a pipe %i wide",
-    async (tube, height) => {
-      const svg = await renderPart("flange", tube);
+  it.each(
+    ["flange", "blind_flange"].flatMap((name) =>
+      [
+        [6, 14],
+        [14, 22],
+        [20, 28],
+      ].map(([tube, height]) => ({ name, tube, height })),
+    ),
+  )(
+    "should stand the $name 3 out of the walls of a pipe $tube wide",
+    async ({ name, tube, height }) => {
+      const svg = await renderPart(name, tube);
       // The rings stand 3 out of each wall, and the drawing leaves 1 around them.
       expect(svg.viewBox.baseVal.height).toBe(height);
       expect(svg.getBoundingClientRect().height).toBeCloseTo(height, 1);
@@ -183,6 +195,43 @@ describe("Line parts", () => {
     expect(ring).toBe(probe("var(--pluto-symbol-display)"));
     expect(other).toBe(ring);
     expect(seam).toBe(probe("var(--pluto-gray-l0)"));
+  });
+
+  /** center returns the center of a drawing's port, from the top left of its node. */
+  const center = (svg: SVGSVGElement, port: string): { x: number; y: number } => {
+    const node = svg.closest(".react-flow__node");
+    const el = node?.querySelector(`.pluto-handle__${port}`);
+    if (node == null || el == null) throw new Error(`no port ${port}`);
+    const r = el.getBoundingClientRect();
+    const n = node.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - n.left, y: r.top + r.height / 2 - n.top };
+  };
+
+  it.each(["top", "bottom"] as const)(
+    "should turn a flange for a wide pipe to the %s at its full size",
+    async (orientation) => {
+      const svg = await renderPart("flange", 20, { orientation });
+      const flat = (await renderPart("flange", 20)).getBoundingClientRect();
+      // Turned, the drawing swaps its width and its height.
+      const { width, height } = svg.getBoundingClientRect();
+      expect(width).toBeCloseTo(flat.height, 1);
+      expect(height).toBeCloseTo(flat.width, 1);
+      const rest = await renderPart("flange", undefined, { orientation });
+      // Each port stays on the pipe's center line, at the same point of the node.
+      for (const port of ["1", "2"])
+        expect(center(svg, port).x).toBeCloseTo(center(rest, port).x, 0);
+    },
+  );
+
+  it("should keep a mirrored flange's ports at its rings for a wide pipe", async () => {
+    const svg = await renderPart("flange", 20, { mirrored: true });
+    const rest = await renderPart("flange", 20);
+    const [one, two] = [center(svg, "1"), center(svg, "2")];
+    // Mirroring swaps which ring each port sits at, on the pipe's center line.
+    expect(one.x).toBeCloseTo(center(rest, "2").x, 0);
+    expect(two.x).toBeCloseTo(center(rest, "1").x, 0);
+    expect(one.y).toBeCloseTo(center(rest, "1").y, 0);
+    expect(two.y).toBeCloseTo(center(rest, "2").y, 0);
   });
 
   it("should draw a wider part on a wider pipe", async () => {
