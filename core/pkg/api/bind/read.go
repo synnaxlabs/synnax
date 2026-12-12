@@ -156,3 +156,14 @@ func Read[RQ, RS freighter.Payload](
 		return res, nil
 	}
 }
+
+// Retrieve binds Read(s, retrieve) to server and lists the route of server in
+// Replayable.
+func Retrieve[RQ, RS freighter.Payload](
+	s *Service,
+	server freighter.UnaryServer[RQ, RS],
+	retrieve func(context.Context, Snapshot, RQ) (RS, error),
+) {
+	s.mark(s.reads, server)
+	server.BindHandler(Read(s, retrieve))
+}

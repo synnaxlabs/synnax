@@ -40,7 +40,7 @@ const mount = (y: Read) => {
   xSource.time = x.time;
   const ySource = telemTest.source<Data>(y.data);
   ySource.time = y.time;
-  return { line: lineTest.mount(xSource, ySource, gl), calls };
+  return { line: lineTest.mount(xSource, ySource, gl).line, calls };
 };
 
 const BUFFER_OPS = new Set(["createBuffer", "bufferData", "deleteBuffer"]);

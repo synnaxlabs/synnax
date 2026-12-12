@@ -1478,6 +1478,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeUser:            l.User.Resources(),
 			resource.TypeView:            l.View.Resources(),
 		},
+		Denied: map[resource.Type]resource.Denial{
+			resource.TypeCalculation: l.Calculation.Denial,
+		},
 	}); !ok(err, nil) {
 		return nil, err
 	}
