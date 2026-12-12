@@ -398,7 +398,8 @@ FunctionDeclaration ::= 'func' Identifier '(' InputList? ')' ('{' TriggerList? '
 
 TriggerList ::= InputList
 InputList ::= Input (',' Input)* ','?
-Input ::= Identifier Type ('=' Literal)?
+Input ::= Identifier (Type ('=' Literal)? | BodyType)
+BodyType ::= 'stage' | 'sequence'                      // sequence and stage parameters only
 
 OutputType ::= Type                                    // single unnamed output
              | Identifier Type                         // single named output
@@ -672,8 +673,9 @@ Flow graphs must be acyclic within each scope:
 ### Sequence and stage parameters
 
 A named top-level sequence or stage can declare parameters, with the syntax of function
-[inputs](#inputs). A nested sequence or stage declares none. It reads the parameters of
-the top-level scope that holds it.
+[inputs](#inputs). A parameter can also have the type `stage` or `sequence`. A member of
+a sequence or stage cannot declare parameters. It reads the parameters of the top-level
+scope that holds it.
 
 ```arc
 sequence fill(limit f32, valve chan bool) {
@@ -703,13 +705,19 @@ parameter list, and the list cannot be empty.
   omitted.
 - A `chan` parameter takes a channel, a top-level variable that holds a channel, or a
   `chan` parameter of the caller.
-- Any other parameter takes a literal, or a variable or an expression that reads no
+- A value parameter takes a literal, or a variable or an expression that reads no
   channel. The parameter takes the value of its argument when its sequence or stage
   starts.
 - A value parameter cannot be reassigned. A `chan` parameter can be read and written,
   but a variable cannot alias it.
 - A sequence or stage cannot hold an inline copy of itself, directly or through other
   sequences or stages.
+- A `stage` or `sequence` parameter takes a variable that
+  [names a copy](#named-top-level-stages-and-sequences) of a stage or sequence, or a
+  `stage` or `sequence` parameter of the caller. An `inline` call can also pass a stage
+  of its own sequence. A line that names the parameter acts on the argument.
+- A top-level sequence or stage cannot be an argument. Declare a variable for it and
+  pass the variable.
 
 ## Sequences
 

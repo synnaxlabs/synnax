@@ -202,6 +202,12 @@ func (s *Symbol) IsSequenceInput() bool {
 	return s.Kind == KindInput && s.Parent != nil && s.Parent.isBody()
 }
 
+// IsBodyInput reports whether s is a parameter that takes a stage or a sequence.
+func (s *Symbol) IsBodyInput() bool {
+	return s.IsSequenceInput() &&
+		(s.Type.Kind == types.KindStage || s.Type.Kind == types.KindSequence)
+}
+
 func (s *Symbol) isBody() bool { return s.Kind == KindSequence || s.Kind == KindStage }
 
 // Symbol is a named entity in an Arc program and, when it has Children, a
@@ -851,10 +857,14 @@ func (s *Symbol) resolvePath(
 		keyword = n.KeywordSegment()
 	)
 	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
+	param := s.BodyInput(n.Head)
 	switch {
+	case param != nil:
+		// Only a call knows the stage or sequence, so the call checks the member.
+		member = param
 	case memberErr != nil:
 	case variable != nil && tail != "":
-		member = variable.Target.bodyMember(tail)
+		member = variable.Target.BodyMember(tail)
 	case module != nil && !strings.Contains(n.Tail, "."):
 		member, memberErr = module.Resolve(ctx, n.Tail)
 	}
@@ -873,6 +883,9 @@ func (s *Symbol) resolvePath(
 				Path:     path,
 				Variable: strings.TrimSuffix(path, "."+tail),
 			}
+		}
+		if param != nil {
+			clash = &pathClashError{Path: path, Parameter: n.Head}
 		}
 		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
@@ -930,6 +943,11 @@ func (s *Symbol) bodyCopy(name string) *Symbol {
 	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
 }
 
+// BodyInput returns the parameter named name that takes a stage or a sequence, or nil.
+func (s *Symbol) BodyInput(name string) *Symbol {
+	return s.findDeclared(name, (*Symbol).IsBodyInput)
+}
+
 // CopyVariable returns the variable of a copy of a body that starts n, and the rest.
 func (s *Symbol) CopyVariable(
 	ctx context.Context,
@@ -982,8 +1000,8 @@ func (s *Symbol) namedBody(name string) *Symbol {
 	)
 }
 
-// bodyMember returns the named stage or sequence at the dotted path under s, or nil.
-func (s *Symbol) bodyMember(path string) *Symbol {
+// BodyMember returns the named stage or sequence at the dotted path under s, or nil.
+func (s *Symbol) BodyMember(path string) *Symbol {
 	for segment := range strings.SplitSeq(path, ".") {
 		if s = s.namedBody(segment); s == nil {
 			return nil
@@ -994,7 +1012,7 @@ func (s *Symbol) bodyMember(path string) *Symbol {
 
 // StageHolder returns the first stage that path goes into under s and the path to it.
 func (s *Symbol) StageHolder(path string) (*Symbol, string) {
-	if path == "" || s.bodyMember(path) == nil {
+	if path == "" || s.BodyMember(path) == nil {
 		return nil, ""
 	}
 	var to []string

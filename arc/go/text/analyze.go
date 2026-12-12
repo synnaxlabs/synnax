@@ -147,7 +147,9 @@ type shellBuilder struct {
 	// pending holds each start of a copy of a body that is lowered after the line.
 	pending []pendingStart
 	// declaring holds each declaration whose copy of a body is being lowered.
-	declaring set.Set[antlr.ParserRuleContext]
+	declaring set.Set[declaration]
+	// inlining holds each variable whose body a parameter is running in place.
+	inlining set.Set[*symbol.Symbol]
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
 	// sources maps the key of each node of a flow or a call to its statement.
@@ -202,6 +204,84 @@ type argument struct {
 	channel uint32
 	// name is the name of the channel bound to a channel parameter.
 	name string
+	// body is what a stage or sequence parameter names.
+	body *bodyRef
+}
+
+// bodyRef is what a call passes to a stage or sequence parameter.
+type bodyRef struct {
+	// site is the argument that names the stage or sequence.
+	site antlr.ParserRuleContext
+	// name is the text of the argument, with the member that the parameter names.
+	name string
+	// frame is the frame of the sequence that holds step, nil when it is out of reach.
+	frame *seqFrame
+	// step is the key of a step of the caller, empty for any other argument.
+	step string
+	// variable names the copy of a body that the parameter starts, nil for a step.
+	variable *symbol.Symbol
+	// path is the member of that copy of a body that the parameter names, or empty.
+	path string
+	// bind returns the arguments of a new copy of the body of variable.
+	bind func() (map[*symbol.Symbol]argument, bool)
+}
+
+// id returns text that is equal only for a parameter that names the same thing.
+func (r *bodyRef) id() string {
+	if r.variable != nil {
+		return fmt.Sprintf("v%p.%s", r.variable, r.path)
+	}
+	return fmt.Sprintf("s%p.%s", r.frame, r.step)
+}
+
+// member returns what r names at the dotted path tail under it, or r for no path.
+func (r *bodyRef) member(
+	diag *diagnostics.Diagnostics,
+	tail string,
+) (*bodyRef, bool) {
+	// A declaration with no call has no stage or sequence to check.
+	if tail == "" || (r.step == "" && r.variable == nil) {
+		return r, true
+	}
+	path := tail
+	if r.path != "" {
+		path = r.path + "." + tail
+	}
+	if r.variable == nil || r.variable.Target.BodyMember(path) == nil {
+		diag.Add(
+			codes.ChannelUndefined.Atf(r.site, "%s.%s does not exist", r.name, tail),
+		)
+		return nil, false
+	}
+	use := strings.TrimSuffix(r.name, "."+r.path)
+	if d, ok := flow.PartialStart(r.site, use, r.variable.Target, path); ok {
+		diag.Add(d)
+		return nil, false
+	}
+	m := *r
+	m.path, m.name = path, r.name+"."+tail
+	return &m, true
+}
+
+// declaration identifies one lowering of the copy of a body that a declaration makes.
+type declaration struct {
+	// site is the declaration of a variable.
+	site antlr.ParserRuleContext
+	// bound identifies each stage or sequence that the holder of site got.
+	bound string
+}
+
+// declarationAt returns the declaration at site for the copy being lowered now.
+func (s *shellBuilder) declarationAt(site antlr.ParserRuleContext) declaration {
+	var bound []string
+	for _, arg := range s.args {
+		// A step cannot reach the copy of a body that a declaration makes.
+		if ref := arg.body; ref != nil && ref.variable != nil {
+			bound = append(bound, ref.id())
+		}
+	}
+	slices.Sort(bound)
+	return declaration{site: site, bound: strings.Join(bound, ",")}
 }
 
 // dispatcher pairs a variable's mux node with its ordered branch function keys.
@@ -237,7 +317,8 @@ func newShellBuilder(
 		argNodes:    set.Set[string]{},
 		uses:        map[string]string{},
 		copied:      set.Set[*symbol.Symbol]{},
-		declaring:   set.Set[antlr.ParserRuleContext]{},
+		declaring:   set.Set[declaration]{},
+		inlining:    set.Set[*symbol.Symbol]{},
 	}
 }
 
@@ -724,8 +805,44 @@ func (s *shellBuilder) startVariable(variable *symbol.Symbol) transitionIntent {
 		r.restarts = true
 		return transitionIntent{exitKey: r.first}
 	}
-	// A line in a stage or sequence also leaves the body that holds it.
-	return transitionIntent{variable: variable, leaves: s.run != nil}
+	return transitionIntent{variable: variable, leaves: s.leaves(variable)}
+}
+
+// startMember builds the intent of a line that starts member at path under variable.
+func (s *shellBuilder) startMember(
+	variable, member *symbol.Symbol,
+	path string,
+) transitionIntent {
+	if frame := s.ownFrame(variable, member); frame != nil {
+		return transitionIntent{memberKey: member.Name, targetFrame: frame}
+	}
+	return transitionIntent{
+		variable: variable,
+		path:     strings.Split(path, "."),
+		leaves:   s.leaves(variable),
+	}
+}
+
+// startBound builds the intent of a line that names what ref holds after an arrow.
+func (s *shellBuilder) startBound(ref *bodyRef) transitionIntent {
+	switch {
+	case ref.variable == nil:
+		// With no call, the step is empty and the line goes nowhere.
+		return transitionIntent{memberKey: ref.step, targetFrame: ref.frame}
+	case ref.path == "":
+		return s.startVariable(ref.variable)
+	}
+	return s.startMember(
+		ref.variable,
+		ref.variable.Target.BodyMember(ref.path),
+		ref.path,
+	)
+}
+
+// leaves reports whether a line that starts variable also ends the body that holds it.
+func (s *shellBuilder) leaves(variable *symbol.Symbol) bool {
+	// The holder ends here to match the exit to rule. SY-7475 will make it a go to.
+	return s.run != nil && s.run.started != variable
 }
 
 // ownFrame returns the frame of member for a line in the copy of a body of variable.
@@ -1023,8 +1140,11 @@ func exitTo[T antlr.ParserRuleContext](
 	// The copy is no part of the stage or sequence that holds the line.
 	stack, outer, exits := shell.stack, shell.outer, shell.exits
 	shell.stack, shell.outer, shell.exits = nil, nil, nil
+	inlining := shell.inlining
+	shell.inlining = set.Set[*symbol.Symbol]{}
 	scope, ok := instantiate(ctx, body, args, key, false, kg, shell)
 	shell.stack, shell.outer, shell.exits = stack, outer, exits
+	shell.inlining = inlining
 	done()
 	if !ok {
 		return flowNodeResult{}, false
@@ -1039,6 +1159,8 @@ func argsID(body *symbol.Symbol, args map[*symbol.Symbol]argument) string {
 	for _, param := range body.Type.Inputs {
 		arg := args[body.FindChild(param.Name)]
 		switch {
+		case arg.body != nil:
+			fmt.Fprintf(&id, "b%s,", arg.body.id())
 		case arg.variable != nil:
 			fmt.Fprintf(&id, "v%s,", arg.variable.Key)
 		case param.Type.Kind == types.KindChan:
@@ -1085,6 +1207,16 @@ func lowerInline[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
+	if id, named := use.(parser.IIdentifierContext); named {
+		n := parser.IdentifierName(id)
+		if param := ctx.Scope.BodyInput(n.Head); param != nil {
+			ref, ok := boundBody(ctx, param, n.Tail, shell)
+			if !ok {
+				return ir.Scope{}, false
+			}
+			return lowerBound(ctx.Child(use), ref, kg, shell)
+		}
+	}
 	body, variable, start := flow.InlinedBody(ctx, use)
 	if body == nil {
 		return ir.Scope{}, false
@@ -1092,23 +1224,57 @@ func lowerInline[T antlr.ParserRuleContext](
 	if variable == nil {
 		return lowerUse(ctx.Child(use), body, kg, shell)
 	}
-	return lowerNewCopy(ctx.Child(use), variable, start, kg, shell)
+	return lowerNewCopy(ctx.Child(use), body, start, kg, shell, func() (
+		map[*symbol.Symbol]argument, bool,
+	) {
+		return bindDeclared(ctx, variable, kg, shell)
+	})
 }
 
-// lowerNewCopy lowers a new copy of the body that variable names, from the member
-// start.
-func lowerNewCopy[T antlr.ParserRuleContext](
+// lowerBound lowers in place a new copy of the body that ref holds, from its member.
+func lowerBound[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	variable *symbol.Symbol,
-	start string,
+	ref *bodyRef,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
-	body := variable.Target
+	switch {
+	case ref.step != "":
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(ref.site,
+			"cannot inline '%s', which is not declared at the top level or in a module",
+			ref.name))
+		return ir.Scope{}, false
+	case ref.variable == nil:
+		// A declaration with no call has no body to run.
+		return ir.Scope{Key: kg.generate("$inline", "")}, true
+	}
+	body := ref.variable.Target
+	// A body that reaches the same line in place holds a copy of itself with no end.
+	if shell.inlining.Contains(ref.variable) {
+		ctx.Diagnostics.Add(codes.CircularCall.Atf(
+			ref.site, "%s '%s' cannot hold an inline copy of itself",
+			flow.BodyNoun(body), body.Name,
+		))
+		return ir.Scope{}, false
+	}
+	shell.inlining.Add(ref.variable)
+	defer shell.inlining.Remove(ref.variable)
+	return lowerNewCopy(ctx, body, ref.path, kg, shell, ref.bind)
+}
+
+// lowerNewCopy lowers a new copy of body from the member start, with what bind returns.
+func lowerNewCopy[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	body *symbol.Symbol,
+	start string,
+	kg *keyGenerator,
+	shell *shellBuilder,
+	bind func() (map[*symbol.Symbol]argument, bool),
+) (ir.Scope, bool) {
 	if !hasSteps(ctx, body) {
 		return ir.Scope{}, false
 	}
-	args, ok := bindDeclared(ctx, variable, kg, shell)
+	args, ok := bind()
 	if !ok {
 		return ir.Scope{}, false
 	}
@@ -1133,14 +1299,30 @@ func bindDeclared[T antlr.ParserRuleContext](
 	if !ok {
 		return nil, true
 	}
-	name, call := parser.ExpressionCall(local.Expression())
+	// The arguments resolve where the declaration is, not where the use is.
+	return bindCopy(
+		ctx.WithScope(variable),
+		variable.Target,
+		local.Expression(),
+		kg,
+		shell,
+	)
+}
+
+// bindCopy returns what expr, the name or a call of body, binds to each parameter.
+func bindCopy[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	body *symbol.Symbol,
+	expr parser.IExpressionContext,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (map[*symbol.Symbol]argument, bool) {
+	name, call := parser.ExpressionCall(expr)
 	var passed []symbol.Argument
 	if call != nil {
 		passed = symbol.CallArguments(call)
 	}
-	// The arguments resolve where the declaration is, not where the use is.
-	ctx = ctx.WithScope(variable)
-	return bindArgs(ctx, variable.Target, name.String(), passed, true, kg, shell)
+	return bindArgs(ctx, body, name.String(), passed, true, kg, shell)
 }
 
 // hasSteps reports a sequence that the line at ctx starts and that has no steps.
@@ -1233,6 +1415,10 @@ func bindArg[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
+	if body.FindChild(param.Name).IsBodyInput() {
+		ref, ok := bindBody(ctx, expr, name, inPlace, kg, shell)
+		return argument{body: ref}, ok
+	}
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
 		ctx.Diagnostics.Add(codes.FuncArgValue.Atf(expr,
 			"argument for parameter '%s' of %s '%s' cannot read a channel",
@@ -1267,6 +1453,101 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{}, false
 	}
 	return argument{value: parsed.Value}, true
+}
+
+// boundBody returns what the call of this copy of the body passed to param, at tail.
+func boundBody[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	param *symbol.Symbol,
+	tail string,
+	shell *shellBuilder,
+) (*bodyRef, bool) {
+	ref := shell.args[param].body
+	if ref == nil {
+		ctx.Diagnostics.Add(diagnostics.Errorf(ctx.AST,
+			"internal: parameter '%s' has no stage or sequence", param.Name))
+		return nil, false
+	}
+	return ref.member(ctx.Diagnostics, tail)
+}
+
+// here returns bind with its arguments resolved in the copy being lowered now.
+func (s *shellBuilder) here(
+	bind func() (map[*symbol.Symbol]argument, bool),
+) func() (map[*symbol.Symbol]argument, bool) {
+	outer := s.args
+	return func() (map[*symbol.Symbol]argument, bool) {
+		inner := s.args
+		s.args = outer
+		defer func() { s.args = inner }()
+		return bind()
+	}
+}
+
+// passedBody returns what the argument expr names for a stage or sequence parameter.
+func passedBody[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (*bodyRef, bool) {
+	n := parser.ExpressionName(expr)
+	if passed := ctx.Scope.BodyInput(n.Head); passed != nil {
+		// A parameter of the caller passes on what it names.
+		return boundBody(ctx, passed, n.Tail, shell)
+	}
+	variable, tail, err := ctx.Scope.CopyVariable(ctx, n)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, expr))
+		return nil, false
+	}
+	if variable == nil {
+		return &bodyRef{
+			site:  expr,
+			name:  n.Head,
+			frame: shell.resolveTargetFrame(n.Head),
+			step:  n.Head,
+		}, true
+	}
+	return &bodyRef{
+		site:     expr,
+		name:     n.String(),
+		variable: variable,
+		path:     tail,
+		bind: shell.here(func() (map[*symbol.Symbol]argument, bool) {
+			return bindDeclared(ctx, variable, kg, shell)
+		}),
+	}, true
+}
+
+// bindBody returns the stage or sequence that expr passes to a call written as name.
+func bindBody[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	name string,
+	inPlace bool,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (*bodyRef, bool) {
+	ref, ok := passedBody(ctx, expr, kg, shell)
+	if !ok || ref.step == "" {
+		return ref, ok
+	}
+	// A transition on the frame needs the callee to stay inside the step that holds it.
+	call, isCall := any(ctx.AST).(parser.IFunctionContext)
+	switch {
+	case inPlace && slices.Contains(shell.stack, ref.frame):
+		return ref, true
+	case isCall && !inPlace:
+		ctx.Diagnostics.Add(flow.MissingInline(
+			call, "'%s' needs inline to take the step '%s'", name, ref.step,
+		))
+	default:
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+			expr, "a step can be passed only to an inline call",
+		))
+	}
+	return nil, false
 }
 
 // readsChannel reports whether expr reads a channel, by name or through a function.
@@ -1469,6 +1750,7 @@ func checkDeclaration[T identifierAST](
 			value:   types.Zero(param.Type),
 			channel: uint32(sym.ID),
 			name:    sym.Name,
+			body:    &bodyRef{},
 		}
 	}
 	// A builder and a key generator of its own keep the output out of the program.
@@ -1669,6 +1951,14 @@ func analyzeIdentifierByRole(
 		symbol.KindModuleAlias, symbol.KindAmbient:
 		if sym.NamesBodyCopy() {
 			intent := shell.startVariable(sym.CopyOrigin())
+			return flowNodeResult{transition: &intent}, true
+		}
+		if sym.IsBodyInput() {
+			ref, ok := boundBody(ctx, sym, parser.IdentifierName(ctx.AST).Tail, shell)
+			if !ok {
+				return flowNodeResult{}, false
+			}
+			intent := shell.startBound(ref)
 			return flowNodeResult{transition: &intent}, true
 		}
 		if isSink && sym.Root().UserDefined && sym.Root() != ctx.Scope.Root() {
@@ -1935,21 +2225,46 @@ func lowerBodyCopy(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
+	return lowerCopy(ctx, sym, ctx.AST, kg, shell, func() (
+		map[*symbol.Symbol]argument, bool,
+	) {
+		return bindDeclared(ctx, sym, kg, shell)
+	})
+}
+
+// lowerCopy lowers the copy of a body that sym names at site, with what bind returns.
+func lowerCopy[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	sym *symbol.Symbol,
+	site antlr.ParserRuleContext,
+	kg *keyGenerator,
+	shell *shellBuilder,
+	bind func() (map[*symbol.Symbol]argument, bool),
+) (varEntry, bool) {
 	body := sym.Target
 	// A copy of a body that reaches its own declaration holds itself with no end.
-	if shell.declaring.Contains(ctx.AST) {
-		ctx.Diagnostics.Add(codes.CircularCall.Atf(
-			ctx.AST,
+	declared := shell.declarationAt(site)
+	if shell.declaring.Contains(declared) {
+		d := codes.CircularCall.Atf(
+			site,
 			"variable '%s' cannot name %s '%s', which goes back to this declaration",
 			sym.Name, flow.BodyNoun(body), body.Name,
-		))
+		)
+		// The variable of a call has no declaration that the text can name.
+		if sym.AST == nil {
+			d = codes.CircularCall.Atf(
+				site, "%s '%s' cannot hold an inline copy of itself",
+				flow.BodyNoun(body), body.Name,
+			)
+		}
+		ctx.Diagnostics.Add(d)
 		return varEntry{}, false
 	}
-	shell.declaring.Add(ctx.AST)
-	defer shell.declaring.Remove(ctx.AST)
+	shell.declaring.Add(declared)
+	defer shell.declaring.Remove(declared)
 	// A declared name has no "$", so the key cannot match one.
 	key := kg.generate("$"+sym.Name, "")
-	line := ctx.AST.GetStart().GetLine()
+	line := site.GetStart().GetLine()
 	shell.names[key] = sym
 	// The copy is no part of the stage or sequence that declares the variable.
 	run, stack, outer, exits := shell.run, shell.stack, shell.outer, shell.exits
@@ -1959,7 +2274,7 @@ func lowerBodyCopy(
 		if !hasSteps(ctx, body) {
 			return ir.Scope{}, false
 		}
-		args, ok := bindDeclared(ctx, sym, kg, shell)
+		args, ok := bind()
 		if !ok {
 			return ir.Scope{}, false
 		}
@@ -2464,15 +2779,7 @@ func memberStart(
 	if err != nil || tail == "" || variable == nil {
 		return transitionIntent{}, false
 	}
-	if frame := shell.ownFrame(variable, member); frame != nil {
-		return transitionIntent{memberKey: member.Name, targetFrame: frame}, true
-	}
-	// A line outside the run of variable also leaves the body that holds it.
-	return transitionIntent{
-		variable: variable,
-		path:     strings.Split(tail, "."),
-		leaves:   shell.run != nil && shell.run.started != variable,
-	}, true
+	return shell.startMember(variable, member, tail), true
 }
 
 // analyzeNamedRef builds a transition intent for `=> X` where X is a step of an

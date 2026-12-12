@@ -165,6 +165,48 @@ var _ = Describe("Paths", func() {
 			To(HaveField("ID", 1))
 	})
 
+	Context("With a parameter that takes a sequence", func() {
+		var body *symbol.Symbol
+		BeforeEach(func(ctx SpecContext) {
+			channels.StaticResolver = append(
+				channels.StaticResolver,
+				pathChannel("hf.shared", 5),
+			)
+			body = MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "monitor",
+				Kind: symbol.KindStage,
+			}))
+			MustSucceed(body.Add(ctx, symbol.Symbol{
+				Name: "hf",
+				Kind: symbol.KindInput,
+				Type: types.Sequence(),
+			}))
+		})
+
+		DescribeTable("Should resolve a member of the parameter to the parameter",
+			func(ctx SpecContext, tail string) {
+				Expect(body.ResolveName(ctx, parser.Name{Head: "hf", Tail: tail})).
+					To(HaveField("Name", "hf"))
+			},
+			Entry("a member", "s1"),
+			Entry("a member of a member", "s1.inner"),
+		)
+
+		It(
+			"Should fail a member of the parameter that is also a channel path",
+			func(ctx SpecContext) {
+				_, err := body.ResolveName(ctx, parser.Name{Head: "hf", Tail: "shared"})
+				Expect(err).To(MatchError("hf.shared (parameter hf)"))
+				d := diagnostics.Error(err, nil)
+				Expect(d.Code).To(Equal(codes.PathClash.Code))
+				Expect(d.Notes).To(ContainElement(HaveField(
+					"Message",
+					Equal("rename the parameter, or rename the channel"),
+				)))
+			},
+		)
+	})
+
 	Context("With a variable that names a copy of a body", func() {
 		BeforeEach(func(ctx SpecContext) {
 			channels.StaticResolver = append(
@@ -270,6 +312,28 @@ var _ = Describe("Paths", func() {
 				fill := MustSucceed(root.Resolve(ctx, "a")).Target
 				Expect(fill.FindChild("shared").BodyMembers()).To(BeEmpty())
 			})
+		})
+
+		Describe("BodyMember", func() {
+			DescribeTable("Should return the stage or sequence at the path",
+				func(ctx SpecContext, path, name string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					Expect(fill.BodyMember(path)).To(HaveField("Name", name))
+				},
+				Entry("a member", "open", "open"),
+				Entry("a member of a member", "open.inner", "inner"),
+				Entry("a member two levels down", "open.inner.low", "low"),
+			)
+
+			DescribeTable("Should return nil for a path with no stage or sequence",
+				func(ctx SpecContext, path string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					Expect(fill.BodyMember(path)).To(BeNil())
+				},
+				Entry("a missing member", "nope"),
+				Entry("a missing member of a member", "open.nope"),
+				Entry("a variable of the body", "count"),
+			)
 		})
 
 		Describe("StageHolder", func() {

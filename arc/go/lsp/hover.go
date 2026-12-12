@@ -75,6 +75,15 @@ func (s *Server) Hover(
 				},
 			}, nil
 		}
+		// Only a call knows the member, so each segment hovers the parameter.
+		if param := scope.BodyInput(p.name.Head); param != nil {
+			return &protocol.Hover{
+				Contents: &protocol.MarkupContent{
+					Kind:  protocol.MarkupKindMarkdown,
+					Value: s.symbolHover(param, ""),
+				},
+			}, nil
+		}
 		if !importsModule(ctx, scope, p.name.Head) {
 			return nil, nil
 		}

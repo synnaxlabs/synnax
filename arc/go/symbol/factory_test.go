@@ -491,6 +491,57 @@ var _ = Describe("Sequence parameters", func() {
 		Expect(sym.IsSequenceInput()).To(BeFalse())
 	})
 
+	DescribeTable(
+		"IsBodyInput",
+		func(bCtx SpecContext, parent symbol.Kind, t types.Type, input bool) {
+			root := symbol.NewRoot(nil, nil)
+			scope := MustSucceed(
+				root.Add(bCtx, symbol.Symbol{Name: "main", Kind: parent}),
+			)
+			sym := MustSucceed(scope.Add(bCtx, symbol.Symbol{
+				Name: "target", Kind: symbol.KindInput, Type: t,
+			}))
+			Expect(sym.IsBodyInput()).To(Equal(input))
+		},
+		Entry("a stage input of a stage", symbol.KindStage, types.Stage(), true),
+		Entry(
+			"a sequence input of a sequence",
+			symbol.KindSequence,
+			types.Sequence(),
+			true,
+		),
+		Entry("a value input of a stage", symbol.KindStage, types.F64(), false),
+		Entry(
+			"a channel input of a stage",
+			symbol.KindStage,
+			types.Chan(types.F64()),
+			false,
+		),
+		Entry("a stage input of a function", symbol.KindFunction, types.Stage(), false),
+	)
+
+	It("Should find a stage or sequence input by name from a scope in its body", func(
+		bCtx SpecContext,
+	) {
+		root := symbol.NewRoot(nil, nil)
+		main := MustSucceed(
+			root.Add(bCtx, symbol.Symbol{Name: "main", Kind: symbol.KindStage}),
+		)
+		target := MustSucceed(main.Add(bCtx, symbol.Symbol{
+			Name: "target", Kind: symbol.KindInput, Type: types.Stage(),
+		}))
+		MustSucceed(main.Add(bCtx, symbol.Symbol{
+			Name: "limit", Kind: symbol.KindInput, Type: types.F64(),
+		}))
+		inner := MustSucceed(
+			main.Add(bCtx, symbol.Symbol{Name: "inner", Kind: symbol.KindStage}),
+		)
+		Expect(inner.BodyInput("target")).To(BeIdenticalTo(target))
+		Expect(inner.BodyInput("limit")).To(BeNil())
+		Expect(inner.BodyInput("nope")).To(BeNil())
+		Expect(root.BodyInput("target")).To(BeNil())
+	})
+
 	Describe("ResolveMember", func() {
 		var root *symbol.Symbol
 		add := func(bCtx SpecContext, t types.Type) {

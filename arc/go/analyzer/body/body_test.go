@@ -1433,6 +1433,21 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`),
+		Entry("a stage with a stage and a sequence parameter", `
+			stage watch(target stage, run sequence) {
+				1.0 -> valve_cmd
+			}
+		`),
+		Entry("a sequence with a stage and a sequence parameter", `
+			sequence main(limit f64, target stage, run sequence) {
+				stage press {
+					pressure > limit => next
+				}
+				stage vent {
+					0.0 -> valve_cmd
+				}
+			}
+		`),
 	)
 
 	DescribeTable("Invalid",
@@ -1446,19 +1461,25 @@ var _ = Describe("Parameters", func() {
 				stage press(limit f64) {
 				}
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or sequence can have parameters"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
+		Entry("a parameter list on a stage in a stage", `
+			stage main {
+				stage inner(limit f64) {
+				}
+			}
+		`, "invalid stage or sequence declaration: stage members cannot declare parameters"),
 		Entry("a parameter list on a sequence in a sequence", `
 			sequence main {
 				sequence inner(limit f64) {
 					0.0 -> valve_cmd
 				}
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or sequence can have parameters"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("a parameter list on an anonymous stage", `
 			start_cmd => stage(limit f64) {
 				0.0 -> valve_cmd
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or sequence can have parameters"),
+		`, "invalid stage or sequence declaration: a stage in a flow cannot declare parameters"),
 		Entry("a parameter list on a sequence with no name", `
 			sequence(limit f64) {
 				0.0 -> valve_cmd
@@ -1573,6 +1594,22 @@ var _ = Describe("Parameters", func() {
 			}
 		`, "invalid stage or sequence declaration: channel parameter 'valve' "+
 			"cannot have a default"),
+		Entry("a default on a stage parameter", `
+			stage watch(target stage = 1) {
+			}
+		`, "invalid stage or sequence declaration: stage parameter 'target' "+
+			"cannot have a default"),
+		Entry("a default on a sequence parameter", `
+			sequence main(run sequence = 1) {
+				stage press {
+				}
+			}
+		`, "invalid stage or sequence declaration: sequence parameter 'run' "+
+			"cannot have a default"),
+		Entry("a stage parameter after an optional one", `
+			stage watch(limit f64 = 1.0, target stage) {
+			}
+		`, "required input parameter target cannot follow optional input parameters"),
 		Entry("a required parameter after an optional one", `
 			sequence main(limit f64 = 1.0, valve chan f64) {
 				stage press {
@@ -1615,6 +1652,16 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`, "invalid assignment: a channel parameter cannot have an alias, use 'valve' directly"),
+		Entry("an alias of a stage parameter", `
+			stage watch(target stage) {
+				a := target
+			}
+		`, "invalid assignment: a stage parameter cannot have an alias, use 'target' directly"),
+		Entry("an alias of a sequence parameter", `
+			stage monitor(run sequence) {
+				a := run
+			}
+		`, "invalid assignment: a sequence parameter cannot have an alias, use 'run' directly"),
 		Entry("two parameters with one name", `
 			sequence main(limit f64, limit f64) {
 				stage press {
