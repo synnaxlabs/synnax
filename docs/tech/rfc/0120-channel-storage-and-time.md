@@ -124,28 +124,28 @@ writer opens. No channel record, task config, or client library keeps it.
   clock as accounted for. The Core never deletes a key on the absence of its record; a
   clock never has one.
 - **Key ranges**: A channel's local key stays below 2^20 until Phase 50
-  (`core/pkg/distribution/channel/counter.go:38-40`), because a v2 channel record cannot
-  hold a larger one. From Phase 24, clock keys come from their own counter below
-  `0xFFF00000`. It starts above the host's lease (`0x00200000` for host key 1), or above
-  the largest key below `0xFFF00000` that the table or storage holds when that is higher
-  (RFC 0121 §4.1), since a Core from a cluster before 0.61 can have another host key and
-  hold keys on other leases. Cesium takes keys in leases of 256 through an open option
-  (NEW), so no counter write sits on the commit path. The Core takes the next lease at
-  half of the current one, so an open seldom waits on the metadata store, as the pointer
-  log reserves ahead (RFC 0121 §5.2). An open whose new clocks need more keys than the
-  lease has left takes one lease of max(256, demand) at once and waits for it, the only
-  case in which an open waits, so a writer with one group per tag or message opens at
-  its first start. An open fails with the metadata store's error only when the store
-  fails, as on `main`. A restart loses at most the unused keys of the current lease and
-  all of the next: 384 keys with leases of 256. The free keys of today sit at
-  `0xFFF00000` and up, and their counter still serves virtual channels, such as signals
-  and calculation outputs. The v3 record of Phase 50 stores `key` whole and drops
-  `leaseholder` and `local_key` (RFC 0119 §4.0); from then one counter serves both,
-  above the largest key issued below `0xFFF00000`, and it never enters the free range.
-  So no value is both a channel and a clock. The Core raises a warning status at half of
-  the clock range, and at its end an open that needs a new clock fails with a typed
-  error. Storage makes a clock only when continuation finds none, and one new clock per
-  second lasts 136 years.
+  (`core/pkg/distribution/channel/counter.go:57`, checked at `:104-106`), because a v2
+  channel record cannot hold a larger one. From Phase 24, clock keys come from their own
+  counter below `0xFFF00000`. It starts above the host's lease (`0x00200000` for host
+  key 1), or above the largest key below `0xFFF00000` that the table or storage holds
+  when that is higher (RFC 0121 §4.1), since a Core from a cluster before 0.61 can have
+  another host key and hold keys on other leases. Cesium takes keys in leases of 256
+  through an open option (NEW), so no counter write sits on the commit path. The Core
+  takes the next lease at half of the current one, so an open seldom waits on the
+  metadata store, as the pointer log reserves ahead (RFC 0121 §5.2). An open whose new
+  clocks need more keys than the lease has left takes one lease of max(256, demand) at
+  once and waits for it, the only case in which an open waits, so a writer with one
+  group per tag or message opens at its first start. An open fails with the metadata
+  store's error only when the store fails, as on `main`. A restart loses at most the
+  unused keys of the current lease and all of the next: 384 keys with leases of 256. The
+  free keys of today sit at `0xFFF00000` and up, and their counter still serves virtual
+  channels, such as signals and calculation outputs. The v3 record of Phase 50 stores
+  `key` whole and drops `leaseholder` and `local_key` (RFC 0119 §4.0); from then one
+  counter serves both, above the largest key issued below `0xFFF00000`, and it never
+  enters the free range. So no value is both a channel and a clock. The Core raises a
+  warning status at half of the clock range, and at its end an open that needs a new
+  clock fails with a typed error. Storage makes a clock only when continuation finds
+  none, and one new clock per second lasts 136 years.
 - **Index keys become clock keys**: The key of each index channel of today becomes the
   key of its clock, so stored data, stored positions, and frames keep their numbers.
 
