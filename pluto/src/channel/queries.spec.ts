@@ -695,6 +695,23 @@ describe("queries", () => {
       expect(output.calculated).toBe(true);
     });
 
+    it("should create a calculated channel with its description", async () => {
+      const source = await createSource();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, `return ${source.name} * 2`);
+        result.current.form.set(cpath.description, "  Twice the source \n");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const { key } = result.current.form.value();
+      expect(key).toBeGreaterThan(0);
+      const stored = await createTestClient().channels.retrieve(key);
+      expect(stored.description).toEqual("Twice the source");
+    });
+
     it("should create the output channel in the group of the form", async () => {
       const source = await createSource();
       const folder = await createChannelGroup(client);
