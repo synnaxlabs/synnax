@@ -145,11 +145,11 @@ automations use, such as a button press or a test value.
 
 ### Calculated channels
 
-A calculated channel computes its values from other channels with an
-[Arc](/reference/control/arc) expression. Synnax does not store the values. It computes
-them when you stream or read the channel, for live data and for past time ranges. Synnax
-gives each calculated channel an index named `<name>_time`. See
-[calculated channels](/reference/channels/calculated).
+A calculated channel is a virtual channel whose values a calculation computes from other
+channels with an [Arc](/reference/control/arc) expression. Synnax does not store the
+values. It computes them when you stream or read the channel, for live data and for past
+time ranges. When a calculation creates its channel, Synnax also creates an index named
+`<name>_time`. See [calculated channels](/reference/channels/calculated).
 
 <Divider.Divider x />
 
@@ -235,8 +235,8 @@ channel keeps its data.
 ### What happens when I rename a channel?
 
 Plots, schematics, and tasks refer to channels by key, so they continue to work.
-Calculated channels and Arc automations refer to channels by name. Update them to use
-the new name. See
+Calculated channels and Arc automations refer to channels by name or path. Update them
+to use the new name. See
 [rename channels](/reference/channels/rename-and-delete#rename-channels).
 
 ### Should I use a virtual channel or a calculated channel?
