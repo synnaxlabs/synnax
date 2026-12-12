@@ -189,6 +189,33 @@ var _ = Describe("Service", func() {
 				To(MatchError(idempotency.ErrMismatch))
 		})
 
+		It("Should fail a replay of a certificate that no longer exists", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			grant(ctx, u.ResourceID(), creates, certificateType, secretType, statusType)
+			grant(
+				ctx,
+				u.ResourceID(),
+				[]access.Action{access.ActionRetrieve},
+				certificateType,
+			)
+			certPEM, keyPEM := certtestutil.NewPair()
+			keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
+			req := apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
+				Source:        secret.SourceStored,
+				Name:          "Deleted",
+				Pem:           certPEM,
+				PrivateKeyPem: keyPEM,
+			}}}
+			res := MustSucceed(create(keyed, req))
+			key := res.Certificates[0].GorpKey()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Certificate.NewWriter(tx).Delete(ctx, key)
+			})).To(Succeed())
+			Expect(create(keyed, req)).Error().To(MatchError(query.ErrNotFound))
+		})
+
 		It("Should refuse a certificate whose key exists", func(ctx SpecContext) {
 			u := createUser(ctx)
 			grant(ctx, u.ResourceID(), creates, certificateType, statusType)

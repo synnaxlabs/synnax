@@ -153,6 +153,20 @@ var _ = Describe("Service", func() {
 				To(MatchError(idempotency.ErrMismatch))
 		})
 
+		It("Should fail a replay of a user that no longer exists", func(
+			ctx SpecContext,
+		) {
+			keyed := KeyedCtx(rootCtx(ctx), uuid.New().String())
+			req := apiuser.CreateRequest{Users: []user.User{
+				{Name: "Deleted", Role: rbacSvc.Builtin.ViewerKey},
+			}}
+			res := MustSucceed(create(keyed, req))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return userSvc.NewWriter(tx).Delete(ctx, res.Users[0].Key)
+			})).To(Succeed())
+			Expect(create(keyed, req)).Error().To(MatchError(query.ErrNotFound))
+		})
+
 		It("Should create users and give each a new key", func(ctx SpecContext) {
 			viewer := rbacSvc.Builtin.ViewerKey
 			res := MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{

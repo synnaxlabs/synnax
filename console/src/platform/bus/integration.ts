@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { task } from "@synnaxlabs/client";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
@@ -24,9 +23,9 @@ export interface CreateIntegrationParams {
   prefix: string;
   /** The make's name inside a sentence, such as "serial" or "TCP". */
   name: string;
-  network: Pick<Device.Network, "icon" | "make">;
-  /** Lists the devices a new task can run on. Legacy devices of the make by default. */
-  retrieveDevices?: Task.CreateUseCreateParams["retrieveDevices"];
+  network: Pick<Device.Network, "icon">;
+  /** Lists the devices a new task can run on. */
+  retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"];
   read: ReadSchemas;
   write: WriteSchemas;
 }
@@ -35,13 +34,12 @@ const useVisible = () => Access.useCreateGranted(task.TYPE_RESOURCE_ID);
 
 /**
  * Returns what the Console registers for a make: its task integration, its palette
- * commands, the context menu items of its devices, and the items that create its tasks
- * for one device.
+ * commands, and the items that create its tasks for one device.
  */
 export const createIntegration = ({
   prefix,
   name,
-  network: { icon, make },
+  network: { icon },
   retrieveDevices,
   read,
   write,
@@ -58,7 +56,6 @@ export const createIntegration = ({
         if (deviceKey != null) cfg.device = deviceKey;
         return { name: title, type, config: cfg };
       },
-      deviceMake: make,
       retrieveDevices,
     });
     const selectable: Selector.Selectable = {
@@ -98,12 +95,5 @@ export const createIntegration = ({
       useCreate,
     }),
   );
-  const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-    <>
-      <Device.EditConnectionMenuItem {...props} />
-      <Menu.Divider />
-      <Device.TaskContextMenuItems {...props} items={taskItems} />
-    </>
-  );
-  return { INTEGRATION, COMMANDS, ContextMenuItems, TASK_ITEMS: taskItems };
+  return { INTEGRATION, COMMANDS, TASK_ITEMS: taskItems };
 };
