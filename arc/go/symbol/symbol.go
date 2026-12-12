@@ -30,6 +30,7 @@ package symbol
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -257,6 +258,10 @@ type Symbol struct {
 	// emit a deprecation warning naming Deprecated.QualifiedName(), and the
 	// compiler routes the emitted call to Deprecated rather than s.
 	Deprecated *Symbol
+	// Namesakes holds the path of each other channel in a folder with the name of this
+	// channel, which a bare name does not read. Analysis warns at a bare name that
+	// reads this channel when it cannot read one of these paths there.
+	Namesakes []string
 	// Doc is the user-facing documentation body for this symbol. The LSP
 	// hover renderer appends it after the auto-generated title and
 	// signature. Contains only the description and examples — the title,
@@ -298,6 +303,10 @@ type Symbol struct {
 	// in the symbol tree (e.g., global channels). Consulted by Resolve
 	// when a name is not found among Children. Set on the root only via NewRoot.
 	globalResolver Resolver
+	// resolvedChannels holds the key of each channel that a lookup with usage tracking
+	// got from globalResolver, by the name or path that the lookup read. Set on the
+	// root only.
+	resolvedChannels map[string]uint32
 	// moduleResolver supplies the modules the ambient prelude does not hold.
 	moduleResolver ModuleResolver
 	// parserConfig is how the programs of the root are lexed. Set on the root only.
@@ -330,6 +339,10 @@ func WithParserConfig(cfg parser.Config) RootOption {
 func WithChannelNamesHidden(hidden bool) RootOption {
 	return func(root *Symbol) { root.channelNamesHidden = hidden }
 }
+
+// ChannelNamesHidden reports whether the diagnostics of the root of s omit each
+// channel, path, and folder that its programs do not write (WithChannelNamesHidden).
+func (s *Symbol) ChannelNamesHidden() bool { return s.Root().channelNamesHidden }
 
 // DefaultLocalChannelLimit is the default and the largest limit on the program-local
 // channels of a program. Local channel keys stay below it, so they never match the key
@@ -463,7 +476,7 @@ func (s *Symbol) AutoName(prefix string) *Symbol {
 // ID from the nearest ancestor counter.
 func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	if sym.Name != "" && !sym.Internal {
-		existing, err := s.Resolve(ctx, sym.Name)
+		existing, err := s.Resolve(ctx, sym.Name, WithoutUsageTracking)
 		if err != nil && !isUndefined(err) {
 			return nil, err
 		}
@@ -680,9 +693,9 @@ type resolveOpts struct {
 	// KindModule filter. Used by the compiler to reach host-function
 	// shims and module members that user code is not allowed to see.
 	includeInternal bool
-	// suppressUsage stops Resolve from recording that a module alias was
-	// consulted. Read-only callers operating on an already-analyzed tree
-	// set this so the lookup leaves no trace; see WithoutUsageTracking.
+	// suppressUsage stops Resolve from recording that a module alias was consulted or
+	// that a channel was resolved. Read-only callers operating on an already-analyzed
+	// tree set this so the lookup leaves no trace; see WithoutUsageTracking.
 	suppressUsage bool
 	// excludeGlobals stops Resolve from asking the global resolver, so a channel
 	// never hides a function of the same name.
@@ -696,12 +709,13 @@ type resolveOpts struct {
 // use it from analysis paths that surface symbols to user code.
 func IncludeInternal(o *resolveOpts) { o.includeInternal = true }
 
-// WithoutUsageTracking causes Resolve to leave the alias Used flag untouched.
-// Marking an alias Used is a write into the symbol tree, which is unsafe when
-// the tree is a shared, already-analyzed snapshot read concurrently by other
-// callers. Feature queries (hover, rename, definition, completion) run against
-// such snapshots and must pass this; the analysis pass that builds the tree and
-// reports unused imports must not, since it relies on the usage record.
+// WithoutUsageTracking causes Resolve to leave the alias Used flag and the record of
+// ResolvedChannels untouched. Marking an alias Used is a write into the symbol tree,
+// which is unsafe when the tree is a shared, already-analyzed snapshot read
+// concurrently by other callers. Feature queries (hover, rename, definition,
+// completion) run against such snapshots and must pass this, and so must a lookup that
+// only probes a name, such as the conflict check of Add. A lookup of the analysis pass
+// that reads a name must not, since unused imports and ResolvedChannels rely on it.
 func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
 
 // withoutGlobals causes Resolve to skip the global resolver, so it finds only the
@@ -871,6 +885,47 @@ func (s *Symbol) resolvePath(
 	})
 }
 
+// ReadsPath reports whether the dotted name path, read at s, reads a channel: the
+// parser config of the root lexes each segment of path as one identifier, and the
+// channel at path is the one symbol that path names at s. It is false when a member of
+// a module that s imports also holds path, or when no channel is at path.
+func (s *Symbol) ReadsPath(ctx context.Context, path string) (bool, error) {
+	if _, unreadable := parser.UnreadableHint(path, s.Root().parserConfig); unreadable {
+		return false, nil
+	}
+	head, tail, _ := strings.Cut(path, ".")
+	sym, err := s.ResolveName(
+		ctx,
+		parser.Name{Head: head, Tail: tail},
+		WithoutUsageTracking,
+	)
+	if _, clash := errors.AsType[*pathClashError](err); clash || isUndefined(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sym.Kind == KindChannel, nil
+}
+
+// PathHint returns the hint for the channel at the dotted name path when ReadsPath
+// rejects path at s. When the parser config of the root cannot lex a segment, it is the
+// hint of parser.UnreadableHint. Otherwise an imported module holds a member at path,
+// and the hint offers a rename of the first folder of path.
+func (s *Symbol) PathHint(path string) string {
+	if hint, unreadable := parser.UnreadableHint(
+		path,
+		s.Root().parserConfig,
+	); unreadable {
+		return hint
+	}
+	folder, _, _ := strings.Cut(path, ".")
+	return fmt.Sprintf(
+		"an imported module holds a member at the path. rename the folder %q",
+		folder,
+	)
+}
+
 // findModule returns the import alias that name refers to from s. Only an import makes
 // a name a module, and only the children of s and its ancestors count, so a lookup
 // never reaches a global resolver.
@@ -1034,6 +1089,9 @@ func (s *Symbol) findChannel(
 			}
 			if err == nil && sym.Kind == KindChannel &&
 				(opts.includeInternal || !sym.Internal) {
+				if !l.byKey {
+					scope.recordChannel(l.path, sym, opts)
+				}
 				return sym, nil
 			}
 		}
@@ -1081,13 +1139,15 @@ func (s *Symbol) resolveGlobal(
 	origin *Symbol,
 ) (*Symbol, error) {
 	var (
-		sym *Symbol
-		err error
+		sym    *Symbol
+		err    error
+		scoped bool
 	)
 	switch r := s.globalResolver.(type) {
 	case nil:
 		return nil, nil
 	case scopeResolver:
+		scoped = true
 		sym, err = r.scope.resolve(ctx, name, opts, origin)
 	default:
 		if opts.excludeGlobals {
@@ -1098,7 +1158,30 @@ func (s *Symbol) resolveGlobal(
 	if isUndefined(err) || (err == nil && sym.Internal && !opts.includeInternal) {
 		return nil, nil
 	}
+	if err == nil && !scoped {
+		s.recordChannel(name, sym, opts)
+	}
 	return sym, err
+}
+
+// recordChannel records that a lookup of name got sym from the global resolver of s,
+// when sym is a channel and the lookup tracks usage.
+func (s *Symbol) recordChannel(name string, sym *Symbol, opts resolveOpts) {
+	if opts.suppressUsage || sym.Kind != KindChannel {
+		return
+	}
+	if s.resolvedChannels == nil {
+		s.resolvedChannels = make(map[string]uint32)
+	}
+	s.resolvedChannels[name] = uint32(sym.ID)
+}
+
+// ResolvedChannels returns the key of each channel that a lookup got from the global
+// resolver of the root of s, by the name or path that the lookup read. A lookup with
+// WithoutUsageTracking, such as that of ReadsPath, leaves no record, and neither does
+// a lookup by key. The result is nil when no lookup got a channel.
+func (s *Symbol) ResolvedChannels() map[string]uint32 {
+	return maps.Clone(s.Root().resolvedChannels)
 }
 
 // Search returns symbols matching the given prefix or fuzzy term using the

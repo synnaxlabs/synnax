@@ -1499,7 +1499,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, bases)
 			})).To(Succeed())
 			res := MustSucceed(
-				compiler.NewAnalyzer(resolver.New(channelSvc, db)).
+				compiler.NewAnalyzer(resolver.New(channelSvc, db), db).
 					AnalyzeExpression(
 						ctx,
 						channel.Channel{Name: calc.Name, Virtual: true},
