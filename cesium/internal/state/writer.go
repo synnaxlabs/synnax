@@ -1222,7 +1222,8 @@ func (r *continueRequest) run(s *State) {
 }
 
 // free returns true when no stored pointer of a key of w, and no claim of another
-// writer or of a delete on it, reaches [first, last].
+// writer or of a delete on it, reaches [first, last]. A pin of a writer of data on its
+// clock guards only against a delete, so it does not count.
 func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 	if first > last {
 		return true
@@ -1236,7 +1237,7 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 			return false
 		}
 		for _, o := range ch.claims {
-			if o.w != w && o.reaches(first, last) {
+			if o.w != w && !o.pinned && o.reaches(first, last) {
 				return false
 			}
 		}
