@@ -61,10 +61,7 @@ public:
         x::telem::TimeSpan op_timeout = task::ManagerConfig().op_timeout
     );
 
-    /// @brief constructs a Factory with a custom manager. Each bus start reads the
-    /// settings of the slaves of the masters saved on rack through client, and stops
-    /// retrying within three quarters of op_timeout, the step limit of a task
-    /// operation, so its error shows before the start warns that it is slow.
+    /// @brief constructs a Factory with a custom manager, as the constructor above.
     Factory(
         std::unique_ptr<master::Manager> manager,
         std::shared_ptr<synnax::Synnax> client,

@@ -85,8 +85,7 @@ type Config struct {
 	// [OPTIONAL] Default: 100
 	MaxDescriptors int
 	// GCThreshold is the minimum tombstone proportion of the FileSize to trigger a GC.
-	// Must be in (0, 1]. A value of 0 has no effect, because 0 selects the default. For
-	// a very low threshold, use a small number greater than 0.
+	// Must be in (0, 1]. Zero takes the default, so set a small positive value instead.
 	//
 	// [OPTIONAL] Default: 0.2
 	GCThreshold float32

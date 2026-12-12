@@ -20,7 +20,6 @@ import (
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
-	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -36,7 +35,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ConnectivityServiceClient interface {
-	Exec(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CheckResponse, error)
+	Exec(ctx context.Context, in *CheckRequest, opts ...grpc.CallOption) (*CheckResponse, error)
 }
 
 type connectivityServiceClient struct {
@@ -47,7 +46,7 @@ func NewConnectivityServiceClient(cc grpc.ClientConnInterface) ConnectivityServi
 	return &connectivityServiceClient{cc}
 }
 
-func (c *connectivityServiceClient) Exec(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CheckResponse, error) {
+func (c *connectivityServiceClient) Exec(ctx context.Context, in *CheckRequest, opts ...grpc.CallOption) (*CheckResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CheckResponse)
 	err := c.cc.Invoke(ctx, ConnectivityService_Exec_FullMethodName, in, out, cOpts...)
@@ -61,7 +60,7 @@ func (c *connectivityServiceClient) Exec(ctx context.Context, in *emptypb.Empty,
 // All implementations should embed UnimplementedConnectivityServiceServer
 // for forward compatibility.
 type ConnectivityServiceServer interface {
-	Exec(context.Context, *emptypb.Empty) (*CheckResponse, error)
+	Exec(context.Context, *CheckRequest) (*CheckResponse, error)
 }
 
 // UnimplementedConnectivityServiceServer should be embedded to have
@@ -71,7 +70,7 @@ type ConnectivityServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedConnectivityServiceServer struct{}
 
-func (UnimplementedConnectivityServiceServer) Exec(context.Context, *emptypb.Empty) (*CheckResponse, error) {
+func (UnimplementedConnectivityServiceServer) Exec(context.Context, *CheckRequest) (*CheckResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
 func (UnimplementedConnectivityServiceServer) testEmbeddedByValue() {}
@@ -95,7 +94,7 @@ func RegisterConnectivityServiceServer(s grpc.ServiceRegistrar, srv Connectivity
 }
 
 func _ConnectivityService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
+	in := new(CheckRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -107,7 +106,7 @@ func _ConnectivityService_Exec_Handler(srv interface{}, ctx context.Context, dec
 		FullMethod: ConnectivityService_Exec_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ConnectivityServiceServer).Exec(ctx, req.(*emptypb.Empty))
+		return srv.(ConnectivityServiceServer).Exec(ctx, req.(*CheckRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }

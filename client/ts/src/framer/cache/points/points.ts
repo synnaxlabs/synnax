@@ -356,7 +356,10 @@ export class Points {
     if (s.clock === 0) return undefined;
     if (s.clock === this.key) return s;
     const tile = Number(cacheBlock.domainOf(s.alignment));
-    return this.props.store.findRaw(s.clock, tile)?.stampsOf(s);
+    const clock = this.props.store.findRaw(s.clock, tile);
+    if (clock == null) return undefined;
+    const open = this.props.store.open(this.key);
+    return open == null ? clock.stampsOf(s) : open.timeOf(s, clock);
   }
 
   // Returns when the clock next moves the window across a grid edge that changes its

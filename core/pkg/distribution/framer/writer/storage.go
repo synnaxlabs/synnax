@@ -70,7 +70,7 @@ func (s *Service) newStorage(
 	// The gates open after the own Cesium writers, which can block, so that no other
 	// session's transfer or write waits on them.
 	if err = s.openOwn(ctx, cfg, ws); err != nil {
-		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ws))
+		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ws, nil))
 		s.controls.releaseClocks(ws)
 		releaseStored()
 		return nil, err
@@ -92,7 +92,7 @@ func (s *Service) newStorage(
 	unlock()
 	s.controls.notify(transfers)
 	if err != nil {
-		err = errors.Combine(err, closeOwn(ws))
+		err = errors.Combine(err, closeOwn(ws, nil))
 		s.controls.releaseClocks(ws)
 		releaseStored()
 		return nil, err
@@ -240,18 +240,25 @@ func leaveClocks(ctx context.Context, ws []*clockWriter) error {
 	return err
 }
 
-// closeOwn closes the own writer of each handle of ws. A writer of the clock in its
-// entry's own closes under the entry's read lock, as it writes, and leaves the entry
-// only once closed, so a sync of the clock for a writer of data waits for its close.
-// The caller holds no lock of the entries.
-func closeOwn(ws []*clockWriter) error {
+// closeOwn closes the own writer of each handle of ws. First it commits, with no skip,
+// the samples of the keys that lost holds at the handle's position, which the session
+// lacks control of. lost is nil for a writer that did not finish its open. A writer of
+// the clock in its entry's own commits and closes under the entry's read lock, as it
+// writes, and leaves the entry only once closed, so a sync of the clock for a writer of
+// data waits for its close. The caller holds no lock of the entries.
+func closeOwn(ws []*clockWriter, lost [][]cesium.ChannelKey) error {
 	var err error
-	for _, c := range ws {
+	for i, c := range ws {
 		if c.own == nil {
 			continue
 		}
 		c.lock()
-		err = errors.Join(err, c.own.Close())
+		var held error
+		if lost != nil && len(lost[i]) > 0 {
+			held = c.own.CommitHeld(context.Background(), lost[i])
+		}
+		// Close returns the error of a commit that broke the writer.
+		err = errors.Join(err, errors.Combine(c.own.Close(), held))
 		c.unlock()
 		if c.synced {
 			c.entry.mu.Lock()

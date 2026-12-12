@@ -239,13 +239,13 @@ var _ = Describe("Writer Behavior", func() {
 						By("Reading the data back")
 						frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, basic1))
 						Expect(
-							frame.SeriesAt(0).TimeRange,
+							SeriesAt(frame, 0).TimeRange,
 						).To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 						tsFrame := MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, basic1Index),
 						)
 						Expect(
-							tsFrame.SeriesAt(0).TimeRange,
+							SeriesAt(tsFrame, 0).TimeRange,
 						).To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 					})
 
@@ -278,7 +278,7 @@ var _ = Describe("Writer Behavior", func() {
 							d.TimeRange = (10 * telem.SecondTS).Range(
 								12*telem.SecondTS + 1,
 							)
-							Expect(f.SeriesAt(0)).To(Equal(d))
+							Expect(SeriesAt(f, 0)).To(Equal(d))
 							Expect(w.Close()).To(Succeed())
 						},
 					)
@@ -406,8 +406,8 @@ var _ = Describe("Writer Behavior", func() {
 									},
 								))
 								Expect(f.Count()).To(Equal(2))
-								basic1Alignment := f.SeriesAt(0).Alignment
-								basicIndex1Alignment := f.SeriesAt(1).Alignment
+								basic1Alignment := SeriesAt(f, 0).Alignment
+								basicIndex1Alignment := SeriesAt(f, 1).Alignment
 								Expect(basicIndex1Alignment).To(Equal(basic1Alignment))
 								Expect(w.Close()).To(Succeed())
 							},
@@ -1458,10 +1458,10 @@ var _ = Describe("Writer Behavior", func() {
 							db.Read(ctx, telem.TimeRangeMax, index1, data1),
 						)
 						Expect(
-							f.SeriesAt(0).Data,
+							SeriesAt(f, 0).Data,
 						).To(Equal(telem.NewSeriesSecondsTSV(10, 11, 13, 17).Data))
 						Expect(
-							f.SeriesAt(1).Data,
+							SeriesAt(f, 1).Data,
 						).To(Equal(telem.NewSeriesV[int64](10, 11, 13, 17).Data))
 					})
 					It("Should not write an empty frame", func(ctx SpecContext) {
@@ -1496,7 +1496,7 @@ var _ = Describe("Writer Behavior", func() {
 						GinkgoHelper()
 						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 						Expect(f.Get(data).Series).To(HaveLen(1))
-						Expect(f.SeriesAt(0).Data).To(
+						Expect(SeriesAt(f, 0).Data).To(
 							Equal(telem.NewSeriesV[int64](1, 2, 3).Data),
 						)
 					}
@@ -1780,9 +1780,9 @@ var _ = Describe("Writer Behavior", func() {
 							))).To(Succeed())
 							Expect(mustCommit(ctx, dw)).To(Equal(10*telem.SecondTS + 1))
 							Expect(dw.Close()).To(Succeed())
-							Expect(MustSucceed(
+							Expect(SeriesAt(MustSucceed(
 								db.Read(ctx, telem.TimeRangeMax, data),
-							).SeriesAt(0)).To(MatchSeriesDataV[int64](1))
+							), 0)).To(MatchSeriesDataV[int64](1))
 						},
 					)
 
@@ -1920,11 +1920,19 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(mustCommit(ctx, dw)).To(Equal(end))
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
-							Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)).
-								SeriesAt(0).Data).To(Equal(want.Data))
+							Expect(
+								SeriesAt(
+									MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)),
+									0,
+								).
+									Data,
+							).To(Equal(want.Data))
 							expectData(ctx, b)
-							bEnd := MustSucceed(db.Read(ctx, telem.TimeRangeMax, b)).
-								SeriesAt(0).TimeRange.End
+							bEnd := SeriesAt(
+								MustSucceed(db.Read(ctx, telem.TimeRangeMax, b)),
+								0,
+							).
+								TimeRange.End
 							Expect(bEnd).To(Equal(12*telem.SecondTS + 1))
 						},
 						Entry("for every channel", false),
@@ -1960,7 +1968,7 @@ var _ = Describe("Writer Behavior", func() {
 							for _, key := range []cesium.ChannelKey{a, b} {
 								f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
 								Expect(f.Get(key).Series).To(HaveLen(1))
-								Expect(f.SeriesAt(0)).To(
+								Expect(SeriesAt(f, 0)).To(
 									MatchSeriesDataV[int64](1, 2, 3, 4),
 								)
 							}
@@ -2011,8 +2019,8 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(iw.Close()).To(Succeed())
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a))
 							Expect(f.Get(a).Series).To(HaveLen(1))
-							Expect(f.SeriesAt(0)).To(MatchSeriesDataV[int64](1, 2, 3))
-							Expect(f.SeriesAt(0).TimeRange.End).
+							Expect(SeriesAt(f, 0)).To(MatchSeriesDataV[int64](1, 2, 3))
+							Expect(SeriesAt(f, 0).TimeRange.End).
 								To(Equal(12*telem.SecondTS + 1))
 							if !skipLater {
 								expectNoData(ctx, b)
@@ -2020,7 +2028,7 @@ var _ = Describe("Writer Behavior", func() {
 							}
 							f = MustSucceed(db.Read(ctx, telem.TimeRangeMax, b))
 							Expect(f.Get(b).Series).To(HaveLen(1))
-							Expect(f.SeriesAt(0)).
+							Expect(SeriesAt(f, 0)).
 								To(MatchSeriesDataV[int64](1, 2, 3, 4))
 						},
 						Entry("at Close", false, false),
@@ -2066,12 +2074,15 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(iw.Close()).To(Succeed())
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a))
 							Expect(f.Get(a).Series).To(HaveLen(1))
-							Expect(f.SeriesAt(0).Data).To(
+							Expect(SeriesAt(f, 0).Data).To(
 								Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data),
 							)
 							expectData(ctx, b)
-							bEnd := MustSucceed(db.Read(ctx, telem.TimeRangeMax, b)).
-								SeriesAt(0).TimeRange.End
+							bEnd := SeriesAt(
+								MustSucceed(db.Read(ctx, telem.TimeRangeMax, b)),
+								0,
+							).
+								TimeRange.End
 							Expect(bEnd).To(Equal(12*telem.SecondTS + 1))
 						},
 						Entry("at a prompt commit", false, true),
@@ -2105,8 +2116,8 @@ var _ = Describe("Writer Behavior", func() {
 							expectNoData(ctx, a)
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, b))
 							Expect(f.Get(b).Series).To(HaveLen(1))
-							Expect(f.SeriesAt(0)).To(MatchSeriesDataV[int64](1, 2, 3))
-							Expect(f.SeriesAt(0).TimeRange.End).
+							Expect(SeriesAt(f, 0)).To(MatchSeriesDataV[int64](1, 2, 3))
+							Expect(SeriesAt(f, 0).TimeRange.End).
 								To(Equal(12*telem.SecondTS + 1))
 						},
 					)
@@ -2151,8 +2162,8 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(f.Get(a).Len()).To(Equal(int64(5)))
 							f = MustSucceed(db.Read(ctx, telem.TimeRangeMax, b))
 							Expect(f.Get(b).Series).To(HaveLen(1))
-							Expect(f.SeriesAt(0)).To(MatchSeriesDataV[int64](1, 2, 3))
-							Expect(f.SeriesAt(0).TimeRange.End).
+							Expect(SeriesAt(f, 0)).To(MatchSeriesDataV[int64](1, 2, 3))
+							Expect(SeriesAt(f, 0).TimeRange.End).
 								To(Equal(12*telem.SecondTS + 1))
 						},
 					)
@@ -4012,10 +4023,10 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(w1.Close()).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
 						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2))
-						Expect(f.SeriesAt(0)).To(MatchSeriesData(
+						Expect(SeriesAt(f, 0)).To(MatchSeriesData(
 							telem.NewSeriesV[int64](3, 4),
 						))
-						Expect(f.SeriesAt(0).TimeRange).To(Equal(
+						Expect(SeriesAt(f, 0).TimeRange).To(Equal(
 							(103 * telem.SecondTS).Range(104*telem.SecondTS + 1),
 						))
 					},
@@ -5131,7 +5142,7 @@ var _ = Describe("Writer Behavior", func() {
 					expectStored := func(ctx SpecContext, stamps ...telem.TimeStamp) {
 						GinkgoHelper()
 						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
-						Expect(f.SeriesAt(0)).To(MatchSeriesData(
+						Expect(SeriesAt(f, 0)).To(MatchSeriesData(
 							telem.NewSeriesSecondsTSV(slices.Clone(stamps)...),
 						))
 					}
