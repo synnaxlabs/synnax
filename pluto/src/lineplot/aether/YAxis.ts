@@ -14,6 +14,7 @@ import {
   type AxisLayoutContext,
   BaseAxis,
   baseAxisStateZ,
+  type SegmentSnapshot,
 } from "@/lineplot/aether/axis";
 import type { Coordinates, Trace } from "@/lineplot/aether/coordinates";
 import { rule } from "@/lineplot/rule/aether";
@@ -44,6 +45,11 @@ export interface YAxisLayout {
   lines: Map<string, line.Layout>;
   /** The first error that the bounds of the axis or a child met. */
   error: Error | null;
+  /**
+   * The bounds for a hold, or null to keep the last. `afterDraw` keeps them only
+   * when the frame drew the ticks.
+   */
+  segmentSnapshot: SegmentSnapshot | null;
 }
 
 type Children = line.Line | rule.Rule;
@@ -97,7 +103,8 @@ export class YAxis
    */
   layout(ctx: YAxisLayoutContext): YAxisLayout {
     const { coordinates, plot, container, canvases } = ctx;
-    const [dataToDecimalScale, boundsErr] = this.dataToDecimalScale(ctx);
+    const [dataToDecimalScale, boundsErr, segmentSnapshot] =
+      this.dataToDecimalScale(ctx);
     // The y-axis is inverted in decimal space.
     const decimalToDataScale = dataToDecimalScale.invert().reverse();
     const layout: YAxisLayout = {
@@ -108,6 +115,7 @@ export class YAxis
       children: [],
       lines: new Map(),
       error: boundsErr,
+      segmentSnapshot,
     };
     const add = <C extends render.LayoutContext, L>(
       el: render.Element<C, L>,
@@ -162,13 +170,14 @@ export class YAxis
   }
 
   // dataToDecimalScale returns the scale from the axis values to decimal positions
-  // across the viewport, with the error that the bounds of the axis met.
+  // across the viewport, with the error that the bounds of the axis met and the
+  // snapshot of the bounds for a hold.
   private dataToDecimalScale({
     hold,
     coordinates,
     viewport,
-  }: YAxisLayoutContext): [scale.Transform, Error | null] {
-    const [b, err] = this.iBounds(hold, () => this.dataBounds(coordinates));
+  }: YAxisLayoutContext): [scale.Transform, Error | null, SegmentSnapshot | null] {
+    const [b, err, snapshot] = this.iBounds(hold, () => this.dataBounds(coordinates));
     const dir = direction.swap(direction.construct(this.state.location));
     return [
       scale.Transform.scale<number>(b)
@@ -176,6 +185,7 @@ export class YAxis
         .translate(-box.root(viewport)[dir])
         .magnify(1 / box.dim(viewport, dir)),
       err,
+      snapshot,
     ];
   }
 

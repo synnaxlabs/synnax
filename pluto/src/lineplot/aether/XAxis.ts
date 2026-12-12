@@ -19,6 +19,7 @@ import {
   baseAxisStateZ,
   BREAKS,
   newestSample,
+  type SegmentSnapshot,
 } from "@/lineplot/aether/axis";
 import {
   Coordinates,
@@ -111,6 +112,11 @@ export interface XAxisLayout {
   children: render.Entry<range.Picked>[];
   /** The first error that the axis or a child met. */
   error: Error | null;
+  /**
+   * The segments for a hold, or null to keep the last. `afterDraw` keeps them only
+   * when the frame drew the ticks.
+   */
+  segmentSnapshot: SegmentSnapshot | null;
 }
 
 const PASSES = [AXES, BREAKS];
@@ -129,7 +135,7 @@ export class XAxis
    */
   layout(ctx: AxisLayoutContext): XAxisLayout {
     const { plot, canvases } = ctx;
-    const [coordinates, traces, err] = this.iCoordinates(ctx);
+    const { coordinates, traces, error, segmentSnapshot } = this.iCoordinates(ctx);
     const segments = coordinates.segments.map(({ position, scale }) => ({
       position,
       decimalToDataScale: scale.reverse(),
@@ -147,7 +153,8 @@ export class XAxis
       strips: [],
       yAxes: [],
       children: [],
-      error: err,
+      error,
+      segmentSnapshot,
     };
     const yCtx = { ...ctx, coordinates };
     this.yAxes.forEach((element) => {
@@ -291,8 +298,8 @@ export class XAxis
    * @throws {Error} if reading the traces or the bounds of the axis fails.
    */
   coordinates(props: CoordinatesProps): Coordinates {
-    const [coordinates, , err] = this.iCoordinates(props);
-    if (err != null) throw err;
+    const { coordinates, error } = this.iCoordinates(props);
+    if (error != null) throw error;
     return coordinates;
   }
 
@@ -303,14 +310,28 @@ export class XAxis
     viewport,
     breaksHidden,
     openBreaks,
-  }: CoordinatesProps): [Coordinates, Trace[], Error | null] {
+  }: CoordinatesProps): {
+    coordinates: Coordinates;
+    traces: Trace[];
+    error: Error | null;
+    segmentSnapshot: SegmentSnapshot | null;
+  } {
     const { type } = this.state;
     const [traces, err] = this.iTraces();
     const collapsed = !breaksHidden && type === "time";
-    const [pieces, boundsErr] = this.iSegments(hold, () => traces, collapsed);
+    const [pieces, boundsErr, segmentSnapshot] = this.iSegments(
+      hold,
+      () => traces,
+      collapsed,
+    );
     const { segments, gaps } = join(pieces, openBreaks);
     const s = spans(align(traces), type, segments);
-    return [new Coordinates(segments, viewport, s, gaps), traces, err ?? boundsErr];
+    return {
+      coordinates: new Coordinates(segments, viewport, s, gaps),
+      traces,
+      error: err ?? boundsErr,
+      segmentSnapshot,
+    };
   }
 
   // iTraces returns the traces, or none with the error that reading them met.
