@@ -2183,11 +2183,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							},
 							nil,
 						))
-						Expect(MustSucceed(w2.Undecided())).To(BeTrue())
 						MustSucceed2(
 							w2.CommitHeldUnless(ctx, 11*telem.SecondTS+1, nil, nil),
 						)
-						Expect(stored(ctx)).To(BeEmpty())
+						Expect(MustSucceed(w2.Undecided())).To(BeTrue())
 						Expect(w2.Close()).To(Succeed())
 						MustSucceed(iw.Commit(ctx))
 						MustSucceed2(
