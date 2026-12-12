@@ -300,10 +300,12 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitFor(() =>
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
-      const saved = await client.channels.retrieve(ch.key);
-      expect(saved.name).toBe(next);
-      expect(saved.expression).toBe("return 2 + 1");
-      expect(await textOf(program)).toBe(programOf(next));
+      await waitFor(async () => {
+        const saved = await client.channels.retrieve(ch.key);
+        expect(saved.name).toBe(next);
+        expect(saved.expression).toBe("return 2 + 1");
+        expect(await textOf(program)).toBe(programOf(next));
+      });
     });
 
     it("should rename nothing and keep the editor open when the save fails on Rename", async () => {

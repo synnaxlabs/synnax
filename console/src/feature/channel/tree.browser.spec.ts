@@ -331,10 +331,10 @@ describe("channel/tree", () => {
         expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
       );
       fireEvent.click(findLastButton("Rename"));
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
-      );
-      expect(await textOf(program)).toBe(programText(renamed));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
+        expect(await textOf(program)).toBe(programText(renamed));
+      });
     });
 
     it("notes a rename by another viewer while the dialog asks", async () => {
@@ -352,15 +352,17 @@ describe("channel/tree", () => {
       await client.impact.apply(change, { token });
       fireEvent.click(findLastButton("Rename"));
       await screen.findByText("These records changed. Check them again.");
-      expect((await client.channels.retrieve(ch.key)).name).toBe(other);
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(other),
+      );
       await waitFor(() =>
         expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
       );
       fireEvent.click(findLastButton("Rename"));
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
-      );
-      expect(await textOf(program)).toBe(programText(renamed));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
+        expect(await textOf(program)).toBe(programText(renamed));
+      });
     });
 
     it("shows the old name again when the user cancels the rename", async () => {
