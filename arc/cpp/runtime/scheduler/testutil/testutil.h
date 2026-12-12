@@ -259,6 +259,18 @@ inline ir::IR program_of(
     return ir;
 }
 
+/// @brief builds a program of node A, with one output, in the first stratum and node B
+/// in the second, which edge joins.
+inline ir::IR two_strata_program(const ir::Edge &edge) {
+    return program_of(
+        {ir_node("A", {"output"}), ir_node("B")},
+        {edge},
+        root_with_strata(
+            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
+        )
+    );
+}
+
 /// @brief builds an IR program whose root runs the node trigger and the scope main, and
 /// in which the output of trigger activates main. nodes holds each node but trigger.
 inline ir::IR triggered_program(std::initializer_list<ir::Node> nodes, ir::Scope main) {
