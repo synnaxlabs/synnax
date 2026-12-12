@@ -431,7 +431,7 @@ Transport::Transport(
         ::api::enumeration::pb::RetrieveResponse,
         grpc::enumeration::EnumerationRetrieveService>(pool, base_target, versions);
     this->connectivity_check = unary<
-        google::protobuf::Empty,
+        grpc::connectivity::CheckRequest,
         grpc::connectivity::CheckResponse,
         grpc::connectivity::ConnectivityService>(pool, base_target, versions);
 };

@@ -13,6 +13,20 @@ from x import net, payload
 from x.strings import random_name
 
 
+def create_channels(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel, sy.Channel]:
+    """Creates an index channel, a data channel on it, and a virtual command channel."""
+    index = client.channels.create(
+        name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+    )
+    data = client.channels.create(
+        name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
+    )
+    cmd = client.channels.create(
+        name=random_name(), data_type=sy.DataType.FLOAT64, virtual=True
+    )
+    return index, data, cmd
+
+
 def create_read_entry(
     client: sy.Synnax, framing: sy.icd.Framing | None = None
 ) -> sy.bus.ReadEntry:
