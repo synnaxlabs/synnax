@@ -161,6 +161,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_SERIAL_PORT, nil
 	case resource.TypeCANBus:
 		return Type_TYPE_CAN_BUS, nil
+	case resource.TypeCalculation:
+		return Type_TYPE_CALCULATION, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -257,6 +259,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeSerialPort, nil
 	case Type_TYPE_CAN_BUS:
 		return resource.TypeCANBus, nil
+	case Type_TYPE_CALCULATION:
+		return resource.TypeCalculation, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}
