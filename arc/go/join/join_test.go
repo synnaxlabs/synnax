@@ -821,7 +821,8 @@ var _ = Describe("Join", func() {
 				)))
 			})
 			DescribeTable(
-				"Should refuse a load after the input's first push, even of later stamps",
+				"Should refuse a load after the input's first push, "+
+					"even of later stamps",
 				func(open func() *join.Join) {
 					j := open()
 					Expect(j.Push(1, values(1), stamps(0, 1))).To(Succeed())

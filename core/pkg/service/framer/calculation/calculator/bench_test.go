@@ -629,9 +629,9 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	b.ReportMetric(float64(frames.n*b.N)/b.Elapsed().Seconds(), "samples/sec")
 }
 
-// clockFrames holds the frames of BenchmarkCalculator_Clocks. plain carries the
-// samples of the fast clock, and withSlow also carries one sample of the slow clock.
-// Each frame reuses the series of the frames before it.
+// clockFrames holds the frames of BenchmarkCalculator_Clocks. plain carries the samples
+// of the fast clock, and withSlow also carries one sample of the slow clock. Each frame
+// reuses the series of the frames before it.
 type clockFrames struct {
 	plain, withSlow      frame.Frame
 	fastStamp, slowStamp []telem.TimeStamp
