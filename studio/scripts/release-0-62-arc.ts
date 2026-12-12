@@ -63,8 +63,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(bar.locator("button:has(svg.lyra-icon--play)"));
     await session.click(bar.locator("button:has(svg.lyra-icon--play)"));
     await session.waitFor(bar.getByText("Program ran too long", { exact: true }));
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settleWall(1500);
     await session.settle(1200);
     await session.still("window");
