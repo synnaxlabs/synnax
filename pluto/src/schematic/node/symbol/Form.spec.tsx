@@ -82,7 +82,7 @@ describe("Symbol form", () => {
 
   const render = async (
     config: Partial<schematic.SymbolNodeConfig>,
-    tab: "telemetry" | "control" = "telemetry",
+    tab: "telemetry" | "control" | "style" = "telemetry",
   ) =>
     await renderFormSuspended(
       <Form tab={tab} onTabChange={vi.fn()} />,
@@ -307,6 +307,25 @@ describe("Symbol form", () => {
         "control",
       );
       expect(await findByText("Commands set the local value")).toBeDefined();
+    });
+  });
+
+  describe("style tab", () => {
+    it("should show the pipe ends of a tee", async () => {
+      const { findByText } = await render(
+        { spec: { type: "builtin", name: "t_junction" } },
+        "style",
+      );
+      expect(await findByText("Pipe ends")).toBeDefined();
+    });
+
+    it("should show no pipe ends for a tee that draws a body", async () => {
+      const { findByText, queryByText } = await render(
+        { spec: { type: "builtin", name: "olet_tee" } },
+        "style",
+      );
+      await findByText("Appearance");
+      expect(queryByText("Pipe ends")).toBeNull();
     });
   });
 

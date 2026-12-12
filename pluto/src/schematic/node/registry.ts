@@ -11,7 +11,7 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { NAMES, PARTS } from "@/schematic/node/builtins";
+import { fixedEnds, NAMES, PARTS } from "@/schematic/node/builtins";
 import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -264,12 +264,18 @@ export const isJunction = (config: Config): config is schematic.SymbolNodeConfig
 export const teeLookOf = (
   config: schematic.SymbolNodeConfig,
   ends: schematic.Ends | undefined,
-): schematic.Ends | "olet" | "block" | undefined => {
-  if (config.spec.type === "builtin" && config.spec.name === "olet_tee") return "olet";
-  if (config.spec.type === "builtin" && config.spec.name === "block_tee")
-    return "block";
-  return config.ends ?? ends;
+): schematic.Ends | Vessels.TeeBody | undefined => {
+  const { spec } = config;
+  const body = spec.type === "builtin" ? Vessels.TEE_BODIES.get(spec.name) : undefined;
+  return body ?? config.ends ?? ends;
 };
+
+/** @returns whether a person sets the ends look of the tank or symbol that the config
+ * draws, which a line part or an olet or block tee draws for itself. */
+export const takesEnds = (config: Config): boolean =>
+  config.variant === "tank" ||
+  (config.variant === SYMBOL_VARIANT &&
+    !(config.spec.type === "builtin" && fixedEnds(config.spec.name)));
 
 /** isPart returns true when the config draws a line part, which takes its pipe to its
  * center. */
