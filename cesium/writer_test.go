@@ -4555,13 +4555,14 @@ var _ = Describe("Writer Behavior", func() {
 					func(ctx SpecContext) {
 						idx := GenerateChannelKey()
 						data := GenerateChannelKey()
+						missing := GenerateChannelKey()
 
 						createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 						Expect(db.OpenWriter(
 							ctx,
 							cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{idx, 88888},
+								Channels: []cesium.ChannelKey{idx, missing},
 								Clock:    idx,
 								Start:    10 * telem.SecondTS,
 							},

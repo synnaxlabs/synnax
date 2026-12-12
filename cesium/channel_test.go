@@ -49,7 +49,7 @@ var _ = Describe("Channel", Ordered, func() {
 				DescribeTable(
 					"Validation",
 					func(ctx SpecContext, substring string, channels ...cesium.Channel) {
-						// Fixed keys need a database with no channels of other specs.
+						// Fixed keys need a database that no other spec uses.
 						fresh := mustOpenDBOnFS(ctx, openFS())
 						Expect(
 							fresh.CreateChannel(ctx, channels...),
