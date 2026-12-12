@@ -168,12 +168,11 @@ public:
 
     /// @brief sends the start requests on t when they are due, then the poll query on
     /// t that has been due the longest when no reply to the last query is due, and
-    /// then reads into fr up to BATCH frames: the frames
-    /// left from the last read, or else the frames of the bytes that arrive on t within
-    /// READ_TIMEOUT or before the next query. A frame takes the time its bytes arrived,
-    /// or 1 ns after the last frame when that is later. After READ_TIMEOUT with no
-    /// bytes, the framer drops a partial frame of a stream. A frame of no message adds
-    /// nothing.
+    /// then reads into fr up to BATCH frames: the frames left from the last read, or
+    /// else the frames of the bytes that arrive on t within READ_TIMEOUT or before the
+    /// next query. A frame takes the time its bytes arrived, or 1 ns after the last
+    /// frame when that is later. After READ_TIMEOUT with no bytes, the framer drops a
+    /// partial frame of a stream. A frame of no message adds nothing.
     /// @returns the error of t, after which the receiver drops the bytes in the framer.
     /// Line errors and overruns of t, framing errors, and decoding errors come back as
     /// warnings.

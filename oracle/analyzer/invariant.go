@@ -527,9 +527,8 @@ func checkUnitDefaults(c *analysisCtx) {
 }
 
 // checkBytesDefaults enforces that a bytes field, or a type over bytes, defaults only
-// to
-// "", the empty bytes. Each language spells empty bytes its own way, and no generator
-// spells a string as bytes.
+// to "", the empty bytes. Each language spells empty bytes its own way, and no
+// generator spells a string as bytes.
 func checkBytesDefaults(c *analysisCtx) {
 	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
 		if resolution.PrimitiveBase(f.Type, c.table) != "bytes" {

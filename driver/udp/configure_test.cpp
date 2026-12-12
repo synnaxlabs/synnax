@@ -172,6 +172,19 @@ TEST_F(UDPConfigure, RefusesPolledReadTaskOnSocketWithNoRemote) {
     );
 }
 
+/// @brief it should refuse a read task that sends a start request on a socket with no
+/// remote, and name the socket.
+TEST_F(UDPConfigure, RefusesStartRequestOnSocketWithNoRemote) {
+    auto entry = create_lines(*this->client, this->channel().key);
+    entry.start_request = {'S'};
+    const auto status = this->configure(entry);
+    EXPECT_EQ(status.message, "Failed to configure task");
+    EXPECT_EQ(
+        status.description,
+        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
+    );
+}
+
 /// @brief it should configure a read task on a socket with no remote when only a
 /// disabled entry polls.
 TEST_F(UDPConfigure, ConfiguresReadTaskWhosePolledEntryIsDisabled) {
