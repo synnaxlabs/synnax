@@ -106,9 +106,12 @@ One flange drawing serves every place a flange appears (D14): two rings 2.5 px w
 px out of the walls, with a ground seam. A flange in the middle of a pipe is a part.
 Dropping it on a pipe splits the pipe through `splice` (`pluto/src/schematic/tee`), and
 deleting it joins the pipe through `heal`. About 20 inline parts are added or redrawn
-(D19). Where a pipe meets a part with flanged ends, the part draws its ring in its color
-and the pipe draws the mating ring in its color, as PIP PIC001 §4.2.2.2 shows a mating
-flange at a nozzle. Flanges never draw at a size change, a bend, on a wire, or as state.
+(D19). Where a pipe meets a symbol with flanged ends, the pipe draws both rings, the
+symbol's and the mating one, in the pipe's color, as PIP PIC001 §4.2.2.2 shows a mating
+flange at a nozzle. A symbol's color shows its state (§4.3), so a ring in that color
+would read as state. A tank draws the flange of each nozzle it opens in its own color,
+since the nozzle is part of its wall. Flanges never draw at a size change, a bend, on a
+wire, or as state.
 
 The connection look is one optional field in three places:
 
