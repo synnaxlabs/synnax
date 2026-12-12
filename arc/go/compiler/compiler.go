@@ -7,27 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package compiler implements the Arc language compiler, translating Arc intermediate
-// representation (IR) into WebAssembly bytecode.
-//
-// The compiler follows a multi-stage pipeline:
-//  1. Expression compilation (recursive descent with operator precedence)
-//  2. Statement compilation (control flow, variables, assignments)
-//  3. WebAssembly module generation (types, imports, functions, exports)
-//  4. Bytecode emission (WASM instruction encoding)
-//
-// The compiler maintains type information through the compilation process and
-// generates calls to host functions for channel operations, series manipulation,
-// and state persistence.
-//
-// Example usage:
-//
-//	output, err := compiler.Compile(ctx, program)
-//	if err != nil {
-//	    return err
-//	}
-//	// output.WASM contains the compiled WebAssembly bytecode
-//	// output.OutputMemoryBases contains memory addresses for multi-output functions
+// Package compiler compiles the IR of an Arc program to a WebAssembly module that calls
+// host functions for channels, series, and state.
 package compiler
 
 import (

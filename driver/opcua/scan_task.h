@@ -94,9 +94,9 @@ const std::string REGENERATE_CERTIFICATE_CMD_TYPE = "regenerate_certificate";
 /// @brief how often the Scanner offers the next Driver certificate to each server.
 inline const x::telem::TimeSpan RENEWAL_ATTEMPT_INTERVAL = x::telem::DAY;
 
-/// @brief OPC UA scanner implementing the common::Scanner interface.
-/// Handles server health monitoring, node browsing, server certificate pinning, and
-/// renewal of the Driver certificate.
+/// @brief OPC UA scanner implementing the common::Scanner interface. Handles server
+/// health monitoring, node browsing, server certificate pinning, and renewal of the
+/// Driver certificate.
 class Scanner final : public common::Scanner {
 public:
     Scanner(

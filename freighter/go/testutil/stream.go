@@ -223,8 +223,7 @@ func parseBuffers(buffers []int) (int, int) {
 // ServerStream implements the freighter.ServerStream interface using go channels as the
 // transport. Use NewStreams to construct one.
 type ServerStream[RQ, RS freighter.Payload] struct {
-	// ctx is the context the ServerStream was started with. A struct rarely holds a
-	// context, but this one only holds it as data.
+	// ctx is the context the ServerStream was started with.
 	ctx          context.Context
 	errs         *errors.Codec
 	requests     <-chan message[RQ]
@@ -296,8 +295,7 @@ func (ss *ServerStream[RQ, RS]) close(err error, abandoned <-chan struct{}) {
 // ClientStream implements the freighter.ClientStream interface using go channels as the
 // transport. Use NewStreams to construct one.
 type ClientStream[RQ, RS freighter.Payload] struct {
-	// ctx is the context the ClientStream was started with. A struct rarely holds a
-	// context, but this one only holds it as data.
+	// ctx is the context the ClientStream was started with.
 	ctx          context.Context
 	errs         *errors.Codec
 	requests     chan<- message[RQ]
