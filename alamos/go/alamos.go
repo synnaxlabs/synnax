@@ -62,16 +62,12 @@ package alamos
 // Child to make the instrumentation of a part, such as ins.Child("db") or
 // ins.Child("api"). Treat each exported field as read-only.
 type Instrumentation struct {
-	// L is the Logger of this instrumentation.
 	L *Logger
-	// T is the Tracer of this instrumentation.
 	T *Tracer
-	// R is the Reporter of this instrumentation.
 	R *Reporter
 	// children stores all child instrumentation created by this instrumentation.
 	children map[string]Instrumentation
-	// Meta is the metadata of this instrumentation.
-	Meta InstrumentationMeta
+	Meta     InstrumentationMeta
 }
 
 // New returns a root Instrumentation with the given key and options.
