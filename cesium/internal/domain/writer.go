@@ -307,8 +307,8 @@ func (w *Writer) Write(p []byte) (int, error) {
 // disk only once the interval passes.
 //
 // When g is not nil, the commit is in g: readers see the domain as it was before the
-// commit until g publishes. A writer holds one such domain at a time, so readers also
-// see it once the writer commits to another domain or closes.
+// commit until g publishes or reveals it. A writer holds one such domain at a time, so
+// readers also see it once the writer commits to another domain or closes.
 func (w *Writer) CommitPrefix(
 	ctx context.Context,
 	end telem.TimeStamp,

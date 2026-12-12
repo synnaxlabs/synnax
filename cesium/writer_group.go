@@ -539,8 +539,8 @@ func (w *idxWriter) Commit(
 	// No reader sees the commit before each channel that is not held has committed. A
 	// held channel, and each channel of an unstored group, commits after the group
 	// reveals the index, so a read can find the index stamps before the samples of such
-	// a channel, never the reverse. The history changes wait for this Publish, which
-	// runs with no claim lock held, so a history handler may call the DB.
+	// a channel, never the reverse. The group's history changes wait for this Publish,
+	// which runs with no claim lock held, so a history handler may call the DB.
 	defer w.group.Publish()
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of

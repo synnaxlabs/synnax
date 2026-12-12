@@ -92,11 +92,11 @@ func (c historyChange) then(next historyChange) historyChange {
 }
 
 // staged is what readers see of a domain that a commit in a Group changed, until the
-// Group publishes.
+// Group reveals the commit.
 type staged struct {
 	start telem.TimeStamp
 	group *Group
-	// publish is the count of publishes of group that makes the commit visible.
+	// publish is the count of reveals of group that makes the commit visible.
 	publish uint64
 	// inserted is true when the commit added the domain, so readers see no domain.
 	// Otherwise readers see the domain with end and size.

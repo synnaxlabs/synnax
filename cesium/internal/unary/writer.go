@@ -898,8 +898,8 @@ func (w *Writer) endStored() bool {
 // commit. When skip holds a data channel at a zero end, a writer whose own samples of
 // the domain a commit stored leaves the commit in place of a skip, as the later samples
 // of other holders wait for their own commits. When g is not nil, readers see the
-// commit only once g publishes. It returns true for left when it leaves the commit, and
-// true for skipped when it skips the commit for skip.
+// commit only once g publishes or reveals it. It returns true for left when it leaves
+// the commit, and true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
