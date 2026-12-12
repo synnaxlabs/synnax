@@ -205,7 +205,8 @@ export class XAxis
     else this.drawBreaks(layout);
   }
 
-  afterDraw(_: XAxisLayout, hit: Gap | null): void {
+  override afterDraw(layout: XAxisLayout, hit: Gap | null = null): void {
+    super.afterDraw(layout);
     this.hovered = hit?.bounds.lower ?? null;
   }
 
