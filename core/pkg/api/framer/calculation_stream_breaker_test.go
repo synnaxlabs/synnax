@@ -157,10 +157,13 @@ var _ = Describe("Calculation change stream breaker", func() {
 	// a missed marker.
 	count := func(ch channel.Channel) *tally {
 		var t tally
+		// Nothing joins the goroutine, and a later spec replaces client, so it reads
+		// only the stream that it was started on.
+		stream := client
 		go func() {
 			defer GinkgoRecover()
 			for {
-				res, err := client.Receive()
+				res, err := stream.Receive()
 				if err != nil {
 					return
 				}
