@@ -206,6 +206,20 @@ var _ = Describe("Expressions", func() {
 					z := x - y
 				}
 			`, "-"),
+			Entry("subtract then add", `
+				func testFunc() {
+					x str := "a"
+					y str := "b"
+					z := x - y + "c"
+				}
+			`, "-"),
+			Entry("add then subtract", `
+				func testFunc() {
+					x str := "a"
+					y str := "b"
+					z := x + y - "c"
+				}
+			`, "-"),
 			Entry("multiply", `
 				func testFunc() {
 					x str := "hello"

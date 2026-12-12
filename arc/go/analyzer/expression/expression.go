@@ -172,11 +172,12 @@ func getEqualityOperator(ctx antlr.ParserRuleContext) string {
 
 func getAdditiveOperator(ctx antlr.ParserRuleContext) string {
 	if addCtx, ok := ctx.(parser.IAdditiveExpressionContext); ok {
-		if len(addCtx.AllPLUS()) > 0 {
-			return "+"
-		}
+		// A chain that mixes the operators reports '-', which takes fewer types.
 		if len(addCtx.AllMINUS()) > 0 {
 			return "-"
+		}
+		if len(addCtx.AllPLUS()) > 0 {
+			return "+"
 		}
 	}
 	return "additive"
