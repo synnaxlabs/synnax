@@ -32,9 +32,9 @@ type routed interface {
 	Route() string
 }
 
-// Replayable returns the route of each server that Retrieve or Create bound, sorted by
-// path and with no repeats. A route that Create bound is keyed. A server that does not
-// know its path, such as a gRPC server, has no route.
+// Replayable returns the route of each server that Retrieve, RetrieveHandler, or Create
+// bound, sorted by path and with no repeats. A route that Create bound is keyed. A
+// server that does not know its path, such as a gRPC server, has no route.
 func (s *Service) Replayable() []Route {
 	s.mu.Lock()
 	defer s.mu.Unlock()

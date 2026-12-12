@@ -49,8 +49,10 @@ var _ = Describe("Channel", Ordered, func() {
 				DescribeTable(
 					"Validation",
 					func(ctx SpecContext, substring string, channels ...cesium.Channel) {
+						// Fixed keys need a database that no other spec uses.
+						fresh := mustOpenDBOnFS(ctx, openFS())
 						Expect(
-							db.CreateChannel(ctx, channels...),
+							fresh.CreateChannel(ctx, channels...),
 						).To(MatchError(ContainSubstring(substring)))
 					},
 					Entry("ChannelKey has no datatype",
