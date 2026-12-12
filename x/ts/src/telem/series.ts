@@ -140,10 +140,7 @@ export class Series<T extends TelemValue = TelemValue> {
    * generated.
    */
   key: string;
-  /**
-   * A discriminator used for identifying instances of the series class even
-   * when bundlers mangle the class name.
-   */
+  /** Identifies series instances even when bundlers mangle the class name. */
   discriminator: string = SERIES_DISCRIMINATOR;
   /** The data type of the series. */
   readonly dataType: DataType;
@@ -519,9 +516,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns a native JS typed array with the proper data type.
-   * If the series is not full, returns a view of the data up to the write position.
-   * @returns A typed array containing the series data.
+   * @returns the series data as a typed array. A series that is not full returns a view
+   * up to the write position.
    */
   get data(): TypedArray {
     if (this.writePos === FULL_BUFFER) return this.underlyingData;
@@ -570,18 +566,14 @@ export class Series<T extends TelemValue = TelemValue> {
     return this.toStrings().map((s) => binary.JSON_CODEC.decodeString(s, schema));
   }
 
-  /**
-   * Returns the capacity of the series in bytes.
-   * @returns The size of the underlying buffer in bytes.
-   */
+  /** @returns the size of the underlying buffer in bytes. */
   get byteCapacity(): Size {
     return new Size(this.underlyingData.byteLength);
   }
 
   /**
-   * Returns the capacity of the series in samples.
-   * For variable length data types, this is the capacity in bytes.
-   * @returns The number of samples that can be stored in the series.
+   * @returns the number of samples the series can hold. For variable length data
+   * types, this is the capacity in bytes.
    */
   get capacity(): number {
     if (this.dataType.isVariable) return this.byteCapacity.valueOf();
@@ -589,9 +581,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns the length of the series in bytes.
-   * For variable length data types, this is the actual number of bytes used.
-   * @returns The size of the data in bytes.
+   * @returns the length of the series in bytes. For variable length data types, this
+   * is the number of bytes used.
    */
   get byteLength(): Size {
     if (this.writePos === FULL_BUFFER) return this.byteCapacity;
@@ -600,9 +591,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns the number of samples in this array. For variable length data types, this
+   * @returns the number of samples in the series. For variable length data types, this
    * is calculated by scanning uint32 length prefixes.
-   * @returns The number of samples in the series.
    */
   get length(): number {
     if (this.cachedLength != null) return this.cachedLength;
@@ -1283,9 +1273,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns a string representation of the series.
-   * For series with more than 10 elements, shows the first 5 and last 5 elements.
-   * @returns A string representation of the series.
+   * @returns a string representation of the series. A series of more than 10 samples
+   * shows the first 5 and last 5.
    */
   toString(): string {
     let data = `Series(${this.dataType.toString()} ${this.length} [`;
@@ -1574,10 +1563,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
     else series.series.forEach((s) => this.series.push(s));
   }
 
-  /**
-   * Returns the total length of all series in the collection.
-   * @returns The sum of the lengths of all series.
-   */
+  /** @returns the sum of the lengths of all series. */
   get length(): number {
     return this.series.reduce((a, b) => a + b.length, 0);
   }

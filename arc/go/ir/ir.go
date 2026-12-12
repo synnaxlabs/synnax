@@ -18,11 +18,6 @@
 //   - Strata: Execution stratification for deterministic, glitch-free reactive
 //     execution
 //
-// The IR serves as the bridge between the semantic analyzer (which produces a symbol
-// table and type information) and the WebAssembly compiler (which generates executable
-// code). It captures all necessary information for code generation, optimization, and
-// runtime execution of Arc programs.
-//
 // # Compilation Pipeline
 //
 // The IR fits into the Arc compilation pipeline as follows:
@@ -61,19 +56,14 @@ import (
 // targets, so the analyzer can detect and resolve them by key.
 const AnonymousPrefix = "__inline_"
 
-// Parameter naming conventions for IR nodes and functions.
 const (
 	// DefaultOutputParam is the parameter name for single-output functions.
-	// Use this for unary operations like neg, sqrt, etc.
 	DefaultOutputParam = "output"
 	// DefaultInputParam is the parameter name for single-input functions.
-	// Use this for unary operations that take one input.
 	DefaultInputParam = "input"
 	// LHSInputParam is the left-hand side parameter name for binary operators.
-	// Use this as the first operand name in operations like add, multiply, etc.
 	LHSInputParam = "a"
 	// RHSInputParam is the right-hand side parameter name for binary operators.
-	// Use this as the second operand name in operations like add, multiply, etc.
 	RHSInputParam = "b"
 	// DoneParam names the pseudo-output a node marks after its body runs, so a
 	// transition on it can complete a step whose node has no outputs.

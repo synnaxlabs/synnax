@@ -39,7 +39,6 @@ export type Enhancers = readonly StoreEnhancer[];
 
 /**
  * Extends the default configureStore options to add a runtime argument.
- * See configureStore for more details.
  */
 export interface ConfigureStoreOptions<
   S extends StoreState,
@@ -169,10 +168,8 @@ const receivePreloadedStateAndListen = async <
  * @param options.defaultWindowProps - A partial set of window props to merge with the
  * props passed to drift.createWindow. This is useful for setting default window
  * properties, especially with prerendering. @default {}
- * @returns A !PROMISE! that resolves to a Redux store. This is necessary because the
- * store must receive it's initial state from the main window, which is an asynchronous
- * operation. The promise will resolve when the store is configured and the window is
- * ready for use.
+ * @returns a promise that resolves to a Redux store once the store receives its initial
+ * state from the main window and the window is ready for use.
  */
 export const configureStore: <
   S extends StoreState,

@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import os
 import platform
 import socket
 import ssl
@@ -20,15 +21,19 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from urllib3 import HTTPConnectionPool
+from urllib3.connection import HTTPConnection
+from urllib3.exceptions import MaxRetryError, NewConnectionError, ProxyError
 from websockets.asyncio import server as async_server
 from websockets.sync.server import ServerConnection, serve
 
 import synnax as sy
 from alamos import NOOP
-from freighter import URL, Empty, Unreachable
+from freighter import URL, Empty, Interrupted, Timeout, Unreachable
+from freighter.mock import MockUnaryClient
 from freighter.websocket import Message
-from synnax import transport
-from synnax.exceptions import create_registry
+from synnax import connection, transport
+from synnax.exceptions import InProgressError, create_registry
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.transport import PostQuantumTLSWarning, Transport
 from x.codec import JSONCodec
@@ -239,6 +244,44 @@ class TestTLS:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
 
+    async def test_no_resend_after_send(
+        self, server_ctx: ssl.SSLContext, ca_cert: str
+    ) -> None:
+        """Should not send a request again when the connection fails after the Core
+        received it, unless replayable allows its target."""
+        listener = socket.create_server((_HOST, 0))
+        received: list[bytes] = []
+
+        def serve() -> None:
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                with server_ctx.wrap_socket(conn, server_side=True) as tls:
+                    received.append(tls.recv(65536))
+                    # Bytes outside a TLS record fail the client's read with an
+                    # SSL error.
+                    with socket.socket(fileno=os.dup(tls.fileno())) as raw:
+                        raw.sendall(b"\x00" * 64)
+
+        threading.Thread(target=serve, daemon=True).start()
+        client = Transport(
+            url=URL(host=_HOST, port=listener.getsockname()[1]),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            secure=True,
+            ca_cert=ca_cert,
+            max_retries=2,
+            sleep=lambda _: None,
+        )
+        try:
+            with pytest.raises(Unreachable):
+                client.unary.send("/label/create", Empty(), Empty)
+        finally:
+            listener.close()
+        assert len(received) == 1
+
     async def test_x25519mlkem768(
         self,
         tls_endpoints: tuple[URL, URL],
@@ -385,3 +428,155 @@ class TestUnreachable:
         finally:
             server.shutdown()
             server.server_close()
+
+
+class TestReplayingUnaryClient:
+    """The retry of a request that the Core may have received."""
+
+    @staticmethod
+    def _open(
+        errors: list[Exception | None], allowed: str = ""
+    ) -> tuple[transport._ReplayingUnaryClient, MockUnaryClient, list[float]]:
+        base = MockUnaryClient(
+            responses=[Empty()] * len(errors), response_errors=list(errors)
+        )
+        waits: list[float] = []
+        client = transport._ReplayingUnaryClient(
+            base, lambda target, _params: target == allowed, 3, waits.append
+        )
+        return client, base, waits
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            Unreachable(message="reset"),
+            Timeout("no answer"),
+            Interrupted("stopped"),
+        ],
+    )
+    def test_resend_allowed(self, error: Exception) -> None:
+        """Should send a request again when the target allows it."""
+        client, base, waits = self._open([error, None], allowed="/label/retrieve")
+        assert client.send("/label/retrieve", Empty(), Empty) == Empty()
+        assert len(base.requests) == 2
+        assert waits == [0.1]
+
+    def test_no_resend_not_allowed(self) -> None:
+        """Should not send a request again when the target is not allowed."""
+        client, base, waits = self._open([Unreachable(message="reset"), None])
+        with pytest.raises(Unreachable):
+            client.send("/label/create", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_no_resend_other_error(self) -> None:
+        """Should not send a request again after an error from the Core."""
+        client, base, _ = self._open(
+            [ValueError("bad request"), None], allowed="/label/retrieve"
+        )
+        with pytest.raises(ValueError, match="bad request"):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+
+    def test_bounded_backoff(self) -> None:
+        """Should double the wait between retries and stop after max_retries."""
+        errors: list[Exception | None] = [Unreachable(message="reset")] * 5
+        client, base, waits = self._open(errors, allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 4
+        assert waits == pytest.approx([0.1, 0.2, 0.4])
+
+    def test_resend_keyed_create_with_key(self) -> None:
+        """Should send a keyed create again only when it carries an idempotency
+        key."""
+        replayable = connection.Replayable()
+        replayable.update(
+            "a" * 16, [connection.Route(path="/label/create", keyed=True)]
+        )
+        for params, sent in [(None, 1), ({"Idempotency-Key": '"k"'}, 2)]:
+            base = MockUnaryClient(
+                responses=[Empty(), Empty()],
+                response_errors=[Unreachable(message="reset"), None],
+            )
+            client = transport._ReplayingUnaryClient(
+                base, replayable.allows, 3, lambda _: None
+            )
+            if params is None:
+                with pytest.raises(Unreachable):
+                    client.send("/label/create", Empty(), Empty)
+            else:
+                client.send("/label/create", Empty(), Empty, params=params)
+            assert len(base.requests) == sent
+
+    def test_resend_keyed_create_in_progress(self) -> None:
+        """Should send a keyed create again while an earlier send still runs."""
+        base = MockUnaryClient(
+            responses=[Empty(), Empty()],
+            response_errors=[InProgressError("in progress"), None],
+        )
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, params: params is not None, 3, lambda _: None
+        )
+        assert (
+            client.send("/label/create", Empty(), Empty, params={"k": "v"}) == Empty()
+        )
+        assert len(base.requests) == 2
+
+    def test_backoff_cap(self) -> None:
+        """Should wait at most a second between retries."""
+        base = MockUnaryClient(
+            responses=[Empty()] * 8, response_errors=[Unreachable(message="reset")] * 8
+        )
+        waits: list[float] = []
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, _p: True, 7, waits.append
+        )
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert waits == pytest.approx([0.1, 0.2, 0.4, 0.8, 1, 1, 1])
+
+    def test_no_resend_after_connect_retries(self) -> None:
+        """Should not send a request again after urllib3 spent its retries on opening
+        the connection."""
+        err = Unreachable(message="refused")
+        err.__cause__ = Unreachable(message="refused")
+        err.__cause__.__cause__ = MaxRetryError(
+            HTTPConnectionPool(_HOST),
+            "/",
+            NewConnectionError(HTTPConnection(_HOST), "refused"),
+        )
+        client, base, waits = self._open([err, None], allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_no_resend_after_proxy_connect_retries(self) -> None:
+        """Should not send a request again after urllib3 spent its retries on opening
+        the connection through a proxy."""
+        err = Unreachable(message="refused")
+        err.__cause__ = MaxRetryError(
+            HTTPConnectionPool(_HOST),
+            "/",
+            ProxyError(
+                "proxy refused", NewConnectionError(HTTPConnection(_HOST), "refused")
+            ),
+        )
+        client, base, waits = self._open([err, None], allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_negative_max_retries(self) -> None:
+        """Should send a request once when max_retries is negative."""
+        base = MockUnaryClient(
+            responses=[Empty()], response_errors=[Unreachable(message="reset")]
+        )
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, _p: True, -1, lambda _: None
+        )
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1

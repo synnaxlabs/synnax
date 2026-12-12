@@ -12,13 +12,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 from pydantic import BaseModel
 
 from freighter import UnaryClient
-from freighter.transport import Empty
 from synnax import license as license_
 from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 from x.telem.clock_skew import ClockSkewCalculator
@@ -42,11 +41,70 @@ class State:
     license: license_.State | None = None
 
 
+# The header that carries the idempotency key of a create.
+_IDEMPOTENCY_KEY = "idempotency-key"
+
+
+class Route(BaseModel):
+    """A route that a client can safely send again after a transport error."""
+
+    path: str
+    """The path of the route below the API base, such as /label/create."""
+    keyed: bool = False
+    """Whether only a request that carries an idempotency key is safe to send
+    again."""
+
+
+class _CheckRequest(BaseModel):
+    replayable_hash: str = ""
+
+
 class _CheckResponse(BaseModel):
     cluster_key: str = ""
     node_version: str = ""
     node_time: Timestamp = Timestamp(0)
     license: license_.State = "ok"
+    # The Core leaves the routes out when the request held their hash. A Core before
+    # replayable routes leaves out both fields.
+    replayable_routes: list[Route] | None = None
+    replayable_hash: str | None = None
+
+
+class Replayable:
+    """Holds the routes that the last answered check listed, and reports whether a
+    request is safe to send again after the Core may have received it. Before the first
+    answer, and against a Core that lists no routes, it allows no request."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._hash = ""
+        self._keyed: dict[str, bool] = {}
+
+    @property
+    def hash(self) -> str:
+        """The hash of the routes held, which the next check sends."""
+        with self._lock:
+            return self._hash
+
+    def update(self, route_hash: str | None, routes: list[Route] | None) -> None:
+        """Takes the routes and hash that a check answered with. The Core leaves out
+        routes when the check held their hash. A Core that sends no hash, or that sends
+        another hash with no routes, leaves no routes held."""
+        with self._lock:
+            if routes is not None and route_hash is not None:
+                self._hash = route_hash
+                self._keyed = {r.path: r.keyed for r in routes}
+            elif route_hash is None or route_hash != self._hash:
+                self._hash, self._keyed = "", {}
+
+    def allows(self, target: str, params: Mapping[str, str] | None = None) -> bool:
+        """Reports whether a request to target is safe to send again. A keyed route
+        also needs an idempotency key in params."""
+        with self._lock:
+            keyed = self._keyed.get(target)
+        if keyed is None:
+            return False
+        return not keyed or any(k.lower() == _IDEMPOTENCY_KEY for k in params or {})
 
 
 def _parse_version(v: str) -> tuple[int, int] | None:
@@ -121,12 +179,16 @@ class Checker:
         name: str | None = None,
         clock_skew_threshold: CrudeTimeSpan = TimeSpan.SECOND,
         embedded: bool = False,
+        replayable: Replayable | None = None,
     ) -> None:
         """Checks the connection to the Core now, then on every poll.
 
         :param embedded: Whether the Core is the one that Synnax Desktop runs, which
             changes the advice of a version warning.
+        :param replayable: Receives the routes of each answered check. None keeps
+            them in a Replayable of the checker's own.
         """
+        self.replayable = replayable if replayable is not None else Replayable()
         self._client = client
         self._embedded = embedded
         self._poll_freq = TimeSpan(poll_freq)
@@ -158,7 +220,11 @@ class Checker:
         skew_calc = ClockSkewCalculator()
         skew_calc.start()
         try:
-            res = self._client.send("/connectivity/check", Empty(), _CheckResponse)
+            res = self._client.send(
+                "/connectivity/check",
+                _CheckRequest(replayable_hash=self.replayable.hash),
+                _CheckResponse,
+            )
         except Exception as e:
             with self._lock:
                 self._state.status = "failed"
@@ -167,6 +233,7 @@ class Checker:
                 state = dataclasses.replace(self._state)
         else:
             skew_calc.end(res.node_time)
+            self.replayable.update(res.replayable_hash, res.replayable_routes)
             with self._lock:
                 self._state.clock_skew = skew_calc.skew
                 self._state.clock_skew_exceeded = skew_calc.exceeds(

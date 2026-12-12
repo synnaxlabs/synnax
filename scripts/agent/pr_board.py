@@ -14,11 +14,11 @@ Usage: python3 scripts/agent/pr_board.py [N ...] [--mine] [--fleet NAME]
     [--format text|markdown|json] [--max-age SECONDS]
 
 Give PR numbers, --mine for every open PR of the `gh` login, --fleet for the PRs of a
-fleet (see fleet.py), or a mix. Each PR gets its
-state, queue position, base and stack, conflicts, the CI and required checks of the
-head, the Sedosaur score and whether it scored the head, the Review gate, open review
-threads, the tier label, approvals, and screenshots for a UI PR. `ready` is true only
-when every readiness rule holds; `blockers` names each rule that fails.
+fleet (see fleet.py), or a mix. Each PR gets its state, queue position, base and stack,
+conflicts, the CI and required checks of the head, the Sedosaur score and whether it
+scored the head, the Review gate, open review threads, the tier label, approvals, and
+screenshots for a UI PR. `ready` is true only when every readiness rule holds;
+`blockers` names each rule that fails.
 
 Every connection is paged to its end, except the Sedosaur runs: the newest 100 of each
 of the last 10 commits, as the Review gate reads 100. Results are cached for --max-age

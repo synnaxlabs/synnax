@@ -32,7 +32,9 @@ import (
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apilicense "github.com/synnaxlabs/synnax/pkg/api/license"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
@@ -1090,6 +1092,40 @@ var _ = Describe("HTTP", func() {
 			)).To(Equal(http.StatusOK))
 			return res.Token
 		}
+		It("Should list the routes that a client can safely send again", func() {
+			var res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &res)).
+				To(Equal(http.StatusOK))
+			Expect(res.ReplayableRoutes).To(ContainElements(
+				bind.Route{Path: "/label/create", Keyed: true},
+				bind.Route{Path: "/label/retrieve"},
+				bind.Route{Path: "/channel/retrieve"},
+				bind.Route{Path: "/can/bus/retrieve"},
+				bind.Route{Path: "/calculation/retrieve"},
+				bind.Route{Path: "/rack/create", Keyed: true},
+				bind.Route{Path: "/impact/plan"},
+			))
+			paths := lo.Map(res.ReplayableRoutes, func(r bind.Route, _ int) string {
+				return r.Path
+			})
+			Expect(paths).ToNot(ContainElement("/label/delete"))
+			Expect(paths).ToNot(ContainElement("/channel/dispatch"))
+			Expect(paths).ToNot(ContainElement("/connectivity/check"))
+			Expect(paths).ToNot(ContainElement("/calculation/create"))
+			Expect(paths).ToNot(ContainElement("/impact/apply"))
+		})
+
+		It("Should leave out the routes for a client that holds their hash", func() {
+			var first, res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &first)).
+				To(Equal(http.StatusOK))
+			req := connectivity.CheckRequest{ReplayableHash: first.ReplayableHash}
+			Expect(call("/api/v1/connectivity/check", "", req, &res)).
+				To(Equal(http.StatusOK))
+			Expect(res.ReplayableRoutes).To(BeNil())
+			Expect(res.ReplayableHash).To(Equal(first.ReplayableHash))
+		})
+
 		It("Should create, list, log in with, and delete a key", func() {
 			rootToken := logIn(
 				auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
