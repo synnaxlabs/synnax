@@ -13,7 +13,7 @@ import threading
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
@@ -280,6 +280,10 @@ class TestExecutionClient:
             def create_child_range(self, **_: object) -> sy.Range:
                 raise ConnectionError("Core is unreachable")
 
+        class Offline(sy.Synnax):
+            def __init__(self) -> None:
+                pass
+
         conductor_range = Unreachable(
             key=uuid.uuid4(),
             name="conductor",
@@ -289,7 +293,7 @@ class TestExecutionClient:
             cases_dir,
             sequence("a", "plain", hold=0.1),
             conductor_range=conductor_range,
-            synnax=cast(sy.Synnax, object()),
+            synnax=Offline(),
         )
         execution.run(loaded)
         assert [(t.status, t.error_message) for t in results] == [
