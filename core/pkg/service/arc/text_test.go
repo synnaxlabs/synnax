@@ -23,6 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -278,6 +280,48 @@ var _ = Describe("Text holder", func() {
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
+
+		It(
+			"Should bind a bare name to the channel that the lists of the Arc keep in a "+
+				"folder Arc cannot read, for text that does not parse",
+			func(
+				ctx SpecContext,
+			) {
+				ch := channel.Channel{
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				t := createText(ctx, "func f() f32 {\n    return "+ch.Name+"\n}")
+				Eventually(func(g Gomega) []channel.Key {
+					var a arc.Arc
+					g.Expect(svc.NewRetrieve().
+						Where(arc.MatchKeys(t)).
+						Entry(&a).
+						Exec(ctx, db)).To(Succeed())
+					return a.Base().Reads
+				}).Should(Equal([]channel.Key{ch.Key()}))
+				folder := group.Group{
+					Name:  "rig " + channeltestutil.UniqueChannelName(),
+					Scope: resource.TypeChannel,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := groupSvc.NewWriter(tx).Create(ctx, &folder); err != nil {
+						return err
+					}
+					return channelSvc.NewWriter(tx).SetGroup(ctx, &folder.Key, ch.Key())
+				})).To(Succeed())
+				scopeAt, parsed := MustSucceed2(
+					svc.AnalyzeText(ctx, db, &resolver.Lookups{}, t, "func f( {"),
+				)
+				Expect(parsed).To(BeFalse())
+				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, ch.Name)).ID).
+					To(Equal(int(ch.Key())))
+			},
+		)
 
 		It("Should return query.ErrNotFound for an Arc that does not exist", func(
 			ctx SpecContext,
