@@ -67,16 +67,16 @@ Python, and TypeScript, and refuses any other.
   that a write task kept open. A write task on the same device can take the first turn
   after a reopen, so its message can go out before the start request.
 - **Framing**: A stream ICD frames `start_request` with its framing, as
-  `Receiver::create` frames a poll query (`driver/bus/receiver.cpp:134-151`).
+  `Receiver::create` frames a poll query (`driver/bus/receiver.cpp:161-171`).
 - **Frame kind**: On WebSocket, the start request and the poll query of an entry go out
   in the frame kind of the entry's first message: a text frame for JSON or text, a
   binary frame for binary, and a text frame for an entry with no message (decision 9).
   The Console keeps the messages of one task in one format (`entryFormats`,
-  `console/src/platform/icd/Entries.tsx:90-98`).
+  `console/src/platform/icd/Entries.tsx:91-99`).
 - **Checks**: An entry with a `start_request` needs `check_send` to pass, as an entry
-  with a `poll` does (`driver/bus/factory.h:152-156`). The Core refuses a
+  with a `poll` does (`driver/bus/factory.h:153-157`). The Core refuses a
   `start_request` on a CAN entry, as it refuses a `poll`
-  (`core/pkg/service/can/check.go:46-66`): a CAN frame needs an identifier that the
+  (`core/pkg/service/can/check.go:60-83`): a CAN frame needs an identifier that the
   bytes do not hold.
 - **No reply wait**: The first message that matches the entry's ICD is the reply. A
   device that rejects the request shows as an entry that reads nothing. A reply that is
@@ -87,14 +87,14 @@ Python, and TypeScript, and refuses any other.
   so two tasks never send the same subscription. A write task sends no `start_request`.
 
 The Console shows `start_request` as **Start request** in `ICD.Entries`, on its own line
-above the poll's Query and Rate (`console/src/platform/icd/Entries.tsx:232`), with the
-placeholder "None". For an entry of JSON or text messages it shows the bytes as text
+above the poll's Query and Rate (`console/src/platform/icd/Entries.tsx:237-242`), with
+the placeholder "None". For an entry of JSON or text messages it shows the bytes as text
 with escapes, as the framing editor shows a delimiter
 (`console/src/feature/icd/editor/Framing.tsx:206-207`). For an entry of binary messages
 it shows hex, as `PollFields` shows a query (`console/src/platform/icd/Poll.tsx:32-38`).
 CAN hides both. The `pollUnsupported` prop that hides them becomes
-`requestsUnsupported`, because it now hides two requests (`Entries.tsx:165, 251`,
-`console/src/platform/bus/read.tsx:51`, and `console/src/feature/can`).
+`requestsUnsupported`, because it now hides two requests (`Entries.tsx:166, 264`,
+`console/src/platform/bus/read.tsx:54`, and `console/src/feature/can`).
 
 ### 3.1 The WebSocket server
 
