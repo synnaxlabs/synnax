@@ -69,8 +69,9 @@ func (w *Writer) SetAuthority(cfg Config) error {
 // EndDomain commits the writer, then ends the domains of the given indexes and of the
 // data channels they index. It returns false if another writer controls an index or one
 // of its data channels. The index and its data channels then keep their domains. A
-// writer that does not write an index ends nothing on it, and returns false only while
-// another writer controls one of the writer's channels on the index.
+// writer that does not write an index ends nothing on it, and returns false, with no
+// error, while another writer controls the index or one of the writer's channels on it.
+// In persist only mode off the pointer log, it returns true for such an index.
 func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},
