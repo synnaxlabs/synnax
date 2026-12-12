@@ -1267,8 +1267,8 @@ var _ = Describe("Writer", func() {
 					"at the sync of its last holder, once a handoff closed the writer",
 					func(ctx SpecContext, _ *writer.Writer) {
 						// A holder of the index alone takes the clock, so the handoff
-						// closes the writer and opens one of other keys. Its commit
-						// stays in memory.
+						// closes the writer and opens one of other keys. The commit of
+						// this holder stays in memory.
 						third := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 							ControlSubject: control.Subject{
 								Key:  "third",
