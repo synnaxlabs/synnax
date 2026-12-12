@@ -392,13 +392,15 @@ func (w *Writer) AppendAtUnless(
 // the stamps of series from start overlap the domain. When the writer stored a write
 // before and a is in another alignment domain, other holders wrote over those stamps
 // since its last write, so it writes series at the next position of the domain in place
-// of the error, with the alignment of that position.
+// of the error, with the alignment of that position. When g is not nil, readers see the
+// commit of the domain only once g publishes or reveals it.
 func (w *Writer) RestartAtUnless(
 	ctx context.Context,
 	start telem.TimeStamp,
 	series telem.Series,
 	a telem.Alignment,
 	last telem.TimeStamp,
+	g *domain.Group,
 	skip func(channel.Key) bool,
 ) (telem.Alignment, bool, error) {
 	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
@@ -406,7 +408,7 @@ func (w *Writer) RestartAtUnless(
 			start = w.domainStart
 		}
 		if w.pastGap(dw, a) && !w.behind(dw, a) {
-			err = w.endDomainBefore(ctx, dw, start, series.Len(), last)
+			err = w.endDomainBefore(ctx, dw, start, series.Len(), last, g)
 			if errors.Is(err, domain.ErrWriteConflict) && w.overtaken(dw, a) {
 				a, err = w.writeLocked(dw, series, a, last, derived)
 				return err
@@ -430,13 +432,14 @@ func (w *Writer) RestartAtUnless(
 // endDomainBefore commits the domain of dw through the stamp of its last sample and
 // ends it, before a write of n samples from start. It changes nothing and returns an
 // error that wraps domain.ErrWriteConflict when the write overlaps the domain. The
-// caller holds the claim's lock.
+// commit is in g. The caller holds the claim's lock.
 func (w *Writer) endDomainBefore(
 	ctx context.Context,
 	dw *sharedWriter,
 	start telem.TimeStamp,
 	n int64,
 	last telem.TimeStamp,
+	g *domain.Group,
 ) error {
 	end, err := w.commitEnd(ctx, dw, 0)
 	if err != nil {
@@ -449,7 +452,7 @@ func (w *Writer) endDomainBefore(
 	if held := dw.sessionStart.Range(end); written.OverlapsWith(held) {
 		return domain.NewRangeWriteConflictError(written, held)
 	}
-	if err = w.commitAt(ctx, dw, end, dw.tracker.count(dw.Writer), nil); err != nil {
+	if err = w.commitAt(ctx, dw, end, dw.tracker.count(dw.Writer), g); err != nil {
 		return err
 	}
 	return dw.endDomain(ctx)
@@ -665,8 +668,10 @@ func (w *Writer) SetDomainStart(start telem.TimeStamp) {
 // EndDomainUnless does nothing when the domain holds no data. It returns true when it
 // skipped the end. It ends nothing and returns an error that wraps
 // index.ErrDiscontinuous when the end would drop samples of the writer's last write.
+// When g is not nil, readers see the commit only once g publishes or reveals it.
 func (w *Writer) EndDomainUnless(
 	ctx context.Context,
+	g *domain.Group,
 	skip func(channel.Key) bool,
 ) (bool, error) {
 	if w.closed {
@@ -678,14 +683,18 @@ func (w *Writer) EndDomainUnless(
 			skipped = true
 			return nil
 		}
-		return w.endStamped(ctx, dw)
+		return w.endStamped(ctx, dw, g)
 	})
 	return skipped, w.wrapError(err)
 }
 
-// endStamped commits the samples of the domain of dw that the index stamps, then ends
-// the domain. The caller holds the claim's lock.
-func (w *Writer) endStamped(ctx context.Context, dw *sharedWriter) error {
+// endStamped commits the samples of the domain of dw that the index stamps in g, then
+// ends the domain. The caller holds the claim's lock.
+func (w *Writer) endStamped(
+	ctx context.Context,
+	dw *sharedWriter,
+	g *domain.Group,
+) error {
 	if dw.Len() == 0 {
 		return nil
 	}
@@ -705,7 +714,7 @@ func (w *Writer) endStamped(ctx context.Context, dw *sharedWriter) error {
 		if err != nil {
 			return err
 		}
-		if err = w.commitAt(ctx, dw, end, k, nil); err != nil {
+		if err = w.commitAt(ctx, dw, end, k, g); err != nil {
 			return err
 		}
 	}
@@ -974,9 +983,11 @@ func (w *Writer) CommitIndexHeldUnless(
 // at once on true. Otherwise it calls skip again under the claim's lock. It returns
 // true when it skipped, and returns the error of then as it is. then can lock the
 // claims of other channels, so code that holds one of those claims must not wait for
-// this one.
+// this one. When g is not nil, readers see the commit only once g publishes or reveals
+// it.
 func (w *Writer) CommitBeforeLastWriteUnless(
 	ctx context.Context,
+	g *domain.Group,
 	skip func(channel.Key) bool,
 	then func() error,
 ) (bool, error) {
@@ -995,7 +1006,7 @@ func (w *Writer) CommitBeforeLastWriteUnless(
 			return nil
 		}
 		if w.wrote == dw.session && w.wroteFrom > dw.session.committed {
-			if err := w.commitAt(ctx, dw, w.before+1, w.wroteFrom, nil); err != nil {
+			if err := w.commitAt(ctx, dw, w.before+1, w.wroteFrom, g); err != nil {
 				return err
 			}
 			w.wroteAt = dw.commits

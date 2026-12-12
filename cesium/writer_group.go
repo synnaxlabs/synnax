@@ -101,7 +101,9 @@ type idxWriter struct {
 	// lastCommitEnd stores the end timestamp from the last successful commit,
 	// returned when Commit is called with no new data to commit.
 	lastCommitEnd telem.TimeStamp
-	// group shows every channel of a commit to readers in one step.
+	// group shows every channel of a commit to readers in one step. Every commit of the
+	// writer that runs under a claim lock is in group, and the writer publishes group
+	// once it holds no claim lock, so a history handler may call the DB.
 	group domain.Group
 }
 
@@ -317,6 +319,9 @@ func (w *idxWriter) restartAt(
 			}
 		}
 	}
+	// The commits of a restart wait in the group, which reports their history changes
+	// once no claim lock is held, so a history handler may call the DB.
+	defer w.group.Publish()
 	restart := func() (err error) {
 		written, skipped, err = uWriter.RestartAtUnless(
 			ctx,
@@ -324,6 +329,7 @@ func (w *idxWriter) restartAt(
 			series,
 			a,
 			last,
+			&w.group,
 			skip,
 		)
 		return err
@@ -339,10 +345,27 @@ func (w *idxWriter) restartAt(
 	// stamps of its own.
 	var indexSkipped bool
 	idxW := w.internal[w.idx.ch.Key]
+	// The end of the domain resolves through the stamps that the index commits, which a
+	// lookup sees once the group reveals them.
+	revealThenRestart := func() error {
+		w.group.Reveal()
+		return restart()
+	}
 	if last.IsZero() {
-		_, indexSkipped, err = idxW.CommitIndexHeldUnless(ctx, 0, nil, skip, restart)
+		_, indexSkipped, err = idxW.CommitIndexHeldUnless(
+			ctx,
+			0,
+			&w.group,
+			skip,
+			revealThenRestart,
+		)
 	} else {
-		indexSkipped, err = idxW.CommitBeforeLastWriteUnless(ctx, skip, restart)
+		indexSkipped, err = idxW.CommitBeforeLastWriteUnless(
+			ctx,
+			&w.group,
+			skip,
+			revealThenRestart,
+		)
 	}
 	if err != nil || skipped || indexSkipped {
 		return 0, skipped || indexSkipped, err
@@ -663,6 +686,7 @@ func (w *idxWriter) commitPromised(ctx context.Context) error {
 	if !stamped {
 		return unfinishedHeldCommitError(w.lastCommitEnd)
 	}
+	defer w.group.Publish()
 	var held []ChannelKey
 	for key := range w.promised {
 		if len(w.held) > 0 && w.held.Contains(key) {
@@ -674,12 +698,14 @@ func (w *idxWriter) commitPromised(ctx context.Context) error {
 			err = pErr
 		}
 	}
-	w.group.Publish()
+	// A zero end resolves through the stamps of the promised commits, which a lookup
+	// sees once the group reveals them.
+	w.group.Reveal()
 	for _, key := range held {
 		if _, _, hErr := w.internal[key].CommitHeldUnless(
 			ctx,
 			0,
-			nil,
+			&w.group,
 			nil,
 		); err == nil {
 			err = hErr
@@ -756,7 +782,7 @@ func (w *idxWriter) commitData(
 	// once the group reveals them.
 	w.group.Reveal()
 	for _, key := range held {
-		commit(key, w.internal[key], 0, nil)
+		commit(key, w.internal[key], 0, &w.group)
 	}
 	return skipped, committed, err
 }
@@ -781,18 +807,25 @@ func (w *idxWriter) endDomain(
 	// cannot resolve its samples, so the index ends last, and only if every data domain
 	// ended.
 	idxW := w.internal[w.idx.ch.Key]
+	// The ends wait in the group, which reports their history changes once no claim
+	// lock is held, so a history handler may call the DB.
+	defer w.group.Publish()
 	var kept bool
 	_, indexSkipped, err := idxW.CommitIndexHeldUnless(
 		ctx,
 		0,
-		nil,
+		&w.group,
 		skip,
 		func() (err error) {
+			// A data end resolves through the stamps that the index commits, which a
+			// lookup sees once the group reveals them.
+			w.group.Reveal()
 			for key, chW := range w.internal {
 				if key == w.idx.ch.Key {
 					continue
 				}
-				if kept, err = chW.EndDomainUnless(ctx, skip); err != nil || kept {
+				if kept, err = chW.EndDomainUnless(ctx, &w.group, skip); err != nil ||
+					kept {
 					return err
 				}
 			}
@@ -802,7 +835,7 @@ func (w *idxWriter) endDomain(
 	if err != nil || indexSkipped || kept {
 		return indexSkipped || kept, err
 	}
-	return idxW.EndDomainUnless(ctx, skip)
+	return idxW.EndDomainUnless(ctx, &w.group, skip)
 }
 
 func (w *idxWriter) Close() error {

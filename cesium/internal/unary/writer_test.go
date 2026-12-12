@@ -562,7 +562,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
+							Expect(w.EndDomainUnless(ctx, nil, nil)).To(BeFalse())
 							w.SetDomainStart(20 * telem.SecondTS)
 							second, _ := MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(20, 21), nil),
@@ -591,7 +591,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
+							Expect(w.EndDomainUnless(ctx, nil, nil)).To(BeFalse())
 							Expect(db.OpenWriter(
 								ctx,
 								boundedConfig(15*telem.SecondTS),
@@ -638,7 +638,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should do nothing when the domain holds no data",
 						func(ctx SpecContext) {
 							w := open(ctx)
-							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
+							Expect(w.EndDomainUnless(ctx, nil, nil)).To(BeFalse())
 							Expect(db.WriteCursor(10 * telem.SecondTS)).
 								To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 							MustSucceed2(
@@ -657,7 +657,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							MustSucceed(w.Commit(ctx))
 							skip := func(channel.Key) bool { return true }
-							Expect(w.EndDomainUnless(ctx, skip)).To(BeTrue())
+							Expect(w.EndDomainUnless(ctx, nil, skip)).To(BeTrue())
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(12), nil),
 							)
@@ -673,7 +673,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					It("Should fail on a closed writer", func(ctx SpecContext) {
 						w := open(ctx)
 						Expect(w.Close()).To(Succeed())
-						Expect(w.EndDomainUnless(ctx, nil)).Error().
+						Expect(w.EndDomainUnless(ctx, nil, nil)).Error().
 							To(MatchError(unary.ErrWriterClosed))
 					})
 				})
@@ -1416,7 +1416,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Start: 10 * telem.SecondTS,
 						}))
 						MustSucceed2(w1.WriteUnless(telem.NewSeries([]int64{0}), nil))
-						Expect(w2.EndDomainUnless(ctx, nil)).To(BeFalse())
+						Expect(w2.EndDomainUnless(ctx, nil, nil)).To(BeFalse())
 						stored, end := committed(ctx)
 						Expect(stored).To(Equal([]int64{0}))
 						Expect(end).To(Equal(10*telem.SecondTS + 1))
@@ -1624,7 +1624,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeFalse())
-						Expect(MustSucceed(w1.EndDomainUnless(ctx, nil))).To(BeFalse())
+						Expect(
+							MustSucceed(w1.EndDomainUnless(ctx, nil, nil)),
+						).To(BeFalse())
 						w1.SetDomainStart(20 * telem.SecondTS)
 						MustSucceed2(w1.WriteAtUnless(
 							telem.NewSeries([]int64{3}),
@@ -1739,6 +1741,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewAlignment(6, 0),
 							0,
 							nil,
+							nil,
 						)).Error().To(MatchError(domain.ErrWriteConflict))
 						Expect(
 							MustSucceed(w1.Commit(ctx)),
@@ -1785,7 +1788,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							11*telem.SecondTS,
 							nil,
 						))
-						Expect(MustSucceed(w2.EndDomainUnless(ctx, nil))).To(BeFalse())
+						Expect(
+							MustSucceed(w2.EndDomainUnless(ctx, nil, nil)),
+						).To(BeFalse())
 						left, skipped := MustSucceed2(w1.CommitHeldUnless(
 							ctx,
 							11*telem.SecondTS+1,
@@ -1884,7 +1889,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							0,
 							nil,
 						))
-						Expect(MustSucceed(w2.EndDomainUnless(ctx, nil))).To(BeFalse())
+						Expect(
+							MustSucceed(w2.EndDomainUnless(ctx, nil, nil)),
+						).To(BeFalse())
 						left, skipped := MustSucceed2(w1.CommitHeldUnless(
 							ctx,
 							12*telem.SecondTS+1,
@@ -1922,7 +1929,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							0,
 							nil,
 						))
-						Expect(w.EndDomainUnless(ctx, nil)).Error().
+						Expect(w.EndDomainUnless(ctx, nil, nil)).Error().
 							To(MatchError(index.ErrDiscontinuous))
 						Expect(dataDB.WriteCursor(10 * telem.SecondTS)).
 							To(Equal(a.AddSamples(3)))
@@ -1969,6 +1976,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewAlignment(6, 1),
 							0,
 							nil,
+							nil,
 						))).To(Equal(a.AddSamples(2)))
 						Expect(
 							MustSucceed(w1.Commit(ctx)),
@@ -2009,6 +2017,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeries([]int64{1}),
 							b,
 							0,
+							nil,
 							nil,
 						)).Error().To(MatchError(domain.ErrRangeNotFound))
 						Expect(w2.WriteAtUnless(
@@ -2148,6 +2157,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							b,
 							0,
 							nil,
+							nil,
 						))).To(Equal(b))
 						f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
 						Expect(SeriesAt(f, 0)).To(MatchSeriesDataV[int64](20))
@@ -2275,6 +2285,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									b,
 									0,
 									nil,
+									nil,
 								))).To(Equal(b))
 								Expect(
 									MustSucceed(w2.Commit(ctx)),
@@ -2309,6 +2320,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									series,
 									b,
 									last,
+									nil,
 									nil,
 								)).Error().To(MatchError(domain.ErrWriteConflict))
 								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
@@ -2358,6 +2370,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									b,
 									0,
 									nil,
+									nil,
 								))).To(Equal(b))
 								Expect(values(ctx, telem.TimeRangeMax)).
 									To(Equal([]int64{3, 4}))
@@ -2371,6 +2384,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									telem.NewSeries([]int64{5}),
 									a.AddSamples(2),
 									0,
+									nil,
 									nil,
 								))).To(Equal(a.AddSamples(2)))
 								Expect(
@@ -2396,6 +2410,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									b,
 									0,
 									nil,
+									nil,
 								)).Error().To(MatchError(index.ErrDiscontinuous))
 								Expect(w2.WriteAtUnless(
 									telem.NewSeries([]int64{0}),
@@ -2420,6 +2435,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									telem.NewSeries([]int64{0}),
 									b,
 									0,
+									nil,
 									skip,
 								))
 								Expect(at).To(BeZero())
@@ -2494,7 +2510,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(BeFalse())
 							Expect(
-								MustSucceed(w2.EndDomainUnless(ctx, nil)),
+								MustSucceed(w2.EndDomainUnless(ctx, nil, nil)),
 							).To(BeFalse())
 							MustSucceed2(w2.WriteAtUnless(
 								telem.NewSeries([]int64{0}),
@@ -3112,7 +3128,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(11*telem.SecondTS + 1))
 							Expect(
-								MustSucceed(w2.EndDomainUnless(ctx, nil)),
+								MustSucceed(w2.EndDomainUnless(ctx, nil, nil)),
 							).To(BeFalse())
 							w2.SetDomainStart(15 * telem.SecondTS)
 							MustSucceed2(
@@ -3435,6 +3451,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							called := false
 							Expect(w.CommitBeforeLastWriteUnless(
 								ctx,
+								nil,
 								func(channel.Key) bool { return held },
 								func() error {
 									called = true
@@ -3515,6 +3532,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(w.CommitBeforeLastWriteUnless(
 								ctx,
+								nil,
 								nil,
 								func() error { return nil },
 							)).To(BeFalse())
