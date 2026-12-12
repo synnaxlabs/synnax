@@ -12,6 +12,7 @@ package calculator_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/onsi/gomega"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/unsafe"
 )
 
 type benchEnv struct {
@@ -101,6 +103,7 @@ func (e *benchEnv) openCalculator(
 	b *testing.B,
 	bases []channel.Channel,
 	calc calctestutil.Calculation,
+	cfgs ...calculator.Config,
 ) *calculator.Calculator {
 	b.Helper()
 	if len(bases) > 0 {
@@ -126,7 +129,10 @@ func (e *benchEnv) openCalculator(
 	if err != nil {
 		b.Fatalf("failed to compile calculator: %v", err)
 	}
-	c, err := calculator.Open(e.ctx, calculator.Config{Module: mod})
+	c, err := calculator.Open(
+		e.ctx,
+		append([]calculator.Config{{Module: mod}}, cfgs...)...,
+	)
 	if err != nil {
 		b.Fatalf("failed to open calculator: %v", err)
 	}
@@ -526,4 +532,125 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 			})
 		}
 	}
+}
+
+// BenchmarkCalculator_Clocks steps a live calculator of two stored inputs, fast + slow,
+// on frames of 100 ms. With one clock, both inputs share the index of fast. With two
+// clocks, slow has its own index at 1 Hz, with one sample in every tenth frame.
+func BenchmarkCalculator_Clocks(b *testing.B) {
+	for _, bc := range []struct {
+		name      string
+		rate      int
+		twoClocks bool
+	}{
+		{"one_clock/rate=1khz", 1000, false},
+		{"one_clock/rate=10khz", 10000, false},
+		{"two_clocks/rate=1khz+1hz", 1000, true},
+		{"two_clocks/rate=10khz+1hz", 10000, true},
+	} {
+		b.Run(bc.name, func(b *testing.B) { benchClocks(b, bc.rate, bc.twoClocks) })
+	}
+}
+
+func benchClocks(b *testing.B, rate int, twoClocks bool) {
+	env := newBenchEnv(b)
+	defer env.close(b)
+	indexes := []channel.Channel{{
+		Name: "fast_time", DataType: telem.TimestampT, IsIndex: true,
+	}}
+	if twoClocks {
+		indexes = append(indexes, channel.Channel{
+			Name: "slow_time", DataType: telem.TimestampT, IsIndex: true,
+		})
+	}
+	if err := env.node.DB.WithTx(env.ctx, func(tx gorp.Tx) error {
+		return env.channelSvc.NewWriter(tx).CreateMany(env.ctx, &indexes)
+	}); err != nil {
+		b.Fatalf("failed to create index channels: %v", err)
+	}
+	slowIndex := indexes[len(indexes)-1]
+	bases := []channel.Channel{
+		{Name: "fast", DataType: telem.Float32T, LocalIndex: indexes[0].LocalKey},
+		{Name: "slow", DataType: telem.Float32T, LocalIndex: slowIndex.LocalKey},
+	}
+	// Each frame arrives at the end of its 100 ms, as it would live.
+	var now telem.TimeStamp
+	c := env.openCalculator(b, bases, calctestutil.Calculation{
+		Name:       "sum",
+		DataType:   telem.Float32T,
+		Expression: "return fast + slow",
+	}, calculator.Config{Now: func() telem.TimeStamp { return now }})
+	defer func() {
+		if err := c.Close(); err != nil {
+			b.Errorf("failed to close calculator: %v", err)
+		}
+	}()
+	var (
+		n         = rate / 10
+		interval  = telem.Second / telem.TimeSpan(rate)
+		fastTime  = telem.NewSeries(make([]telem.TimeStamp, n))
+		fastData  = telem.NewSeries(make([]float32, n))
+		slowTime  = telem.NewSeries(make([]telem.TimeStamp, 1))
+		slowData  = telem.NewSeries(make([]float32, 1))
+		fastStamp = unsafe.CastSlice[byte, telem.TimeStamp](fastTime.Data)
+		slowStamp = unsafe.CastSlice[byte, telem.TimeStamp](slowTime.Data)
+		keys      = []channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()}
+		series    = []telem.Series{
+			fastTime,
+			fastData,
+			telem.NewSeries(make([]float32, n)),
+		}
+	)
+	if twoClocks {
+		keys = []channel.Key{indexes[0].Key(), bases[0].Key()}
+		series = series[:2]
+	}
+	plain := frame.NewMulti(keys, series)
+	withSlow := frame.NewMulti(
+		append(slices.Clone(keys), slowIndex.Key(), bases[1].Key()),
+		append(slices.Clone(series), slowTime, slowData),
+	)
+	var (
+		outputFrame frame.Frame
+		outputs     int64
+	)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		start := telem.SecondTS + telem.TimeStamp(
+			i,
+		)*telem.TimeStamp(
+			100*telem.Millisecond,
+		)
+		now = start + telem.TimeStamp(100*telem.Millisecond)
+		for k := range fastStamp {
+			fastStamp[k] = start + telem.TimeStamp(k)*telem.TimeStamp(interval)
+		}
+		fr := plain
+		if twoClocks && i%10 == 0 {
+			fr = withSlow
+			slowStamp[0] = start
+		}
+		fastAlignment := telem.NewAlignment(1, uint32(i*n))
+		for k, ser := range fr.RawSeries() {
+			ser.Alignment = fastAlignment
+			if k >= len(keys) {
+				ser.Alignment = telem.NewAlignment(2, uint32(i/10))
+			}
+			fr.SetRawSeriesAt(k, ser)
+		}
+		out, _, err := c.Next(env.ctx, fr, outputFrame)
+		if err != nil {
+			b.Fatal(err)
+		}
+		for _, s := range out.Get(c.Channel().Key()).Series {
+			outputs += s.Len()
+		}
+	}
+	b.StopTimer()
+	if outputs == 0 {
+		b.Fatal("the calculator gave no output")
+	}
+	b.ReportMetric(float64(outputs)/float64(b.N), "outputs/frame")
+	b.ReportMetric(float64(n*b.N)/b.Elapsed().Seconds(), "samples/sec")
 }

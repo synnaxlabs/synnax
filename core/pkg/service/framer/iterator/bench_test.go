@@ -439,3 +439,89 @@ func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
 	}
 	env.iterate(b, requestKeys, 100)
 }
+
+// BenchmarkIteratorCalc_TwoClocks reads a calculation of a 10 Hz input and a 1 Hz input
+// over 10 chunks of the 1 Hz input, beside a calculation of the 10 Hz input alone. A
+// full read steps every chunk, and a latest read takes the last chunk, as the latest
+// value of a readout does.
+func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
+	const (
+		chunk     = 1000
+		slowCount = 10 * chunk
+		fastCount = 10 * slowCount
+	)
+	env := newBenchIterEnv(b)
+	defer env.close(b)
+	fastIdx, fast := env.createChannels(b, "clocks_fast", 1)
+	slowIdx, slow := env.createChannels(b, "clocks_slow", 1)
+	env.writeHist(b, fastIdx, fast, fastCount, 100*telem.Millisecond)
+	env.writeHist(b, slowIdx, slow, slowCount, telem.Second)
+	calcs := []struct {
+		name string
+		calc *channel.Channel
+	}{
+		{"one_clock", env.createCalculation(
+			b, "clocks_one", "return clocks_fast_sensor_0 * 2",
+		)},
+		{"two_clocks", env.createCalculation(
+			b, "clocks_two", "return clocks_fast_sensor_0 + clocks_slow_sensor_0",
+		)},
+	}
+	for _, c := range calcs {
+		keys := []channel.Key{c.calc.Key(), c.calc.Index()}
+		b.Run("read/"+c.name, func(b *testing.B) {
+			runClocksCase(b, env, c.calc.Key(), keys, chunk, false)
+		})
+		b.Run("latest/"+c.name, func(b *testing.B) {
+			runClocksCase(b, env, c.calc.Key(), keys, chunk, true)
+		})
+	}
+}
+
+func runClocksCase(
+	b *testing.B,
+	env *benchIterEnv,
+	output channel.Key,
+	keys []channel.Key,
+	chunk int64,
+	latest bool,
+) {
+	b.Helper()
+	b.ReportAllocs()
+	outputs := 0
+	count := func(iter *iterator.Iterator) {
+		for _, s := range iter.Value().Get(output).Series {
+			outputs += int(s.Len())
+		}
+	}
+	b.ResetTimer()
+	for range b.N {
+		iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
+			Keys:      keys,
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: chunk,
+		})
+		if err != nil {
+			b.Fatalf("failed to open iterator: %v", err)
+		}
+		if latest {
+			if iter.SeekLast() && iter.Prev(iterator.AutoSpan) {
+				count(iter)
+			}
+		} else {
+			iter.SeekFirst()
+			for iter.Next(iterator.AutoSpan) {
+				count(iter)
+			}
+		}
+		if err := iter.Close(); err != nil {
+			b.Fatalf("failed to close iterator: %v", err)
+		}
+	}
+	b.StopTimer()
+	if outputs == 0 {
+		b.Fatal("the read gave no output")
+	}
+	b.ReportMetric(float64(outputs)/float64(b.N), "outputs/op")
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(outputs), "ns/output")
+}
