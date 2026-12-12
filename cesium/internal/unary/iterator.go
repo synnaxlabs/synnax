@@ -250,65 +250,112 @@ func (i *Iterator) Time() channel.Frame { return i.time.frame() }
 
 func (i *Iterator) View() telem.TimeRange { return i.view }
 
-// SeekFirst moves the view to the start of the first domain in the bounds. With no
-// domain in the bounds, it returns false and moves the view to the start of the bounds.
+// SeekFirst moves the view to the start of the first domain that holds a sample in the
+// bounds. With no sample in the bounds, it returns false and moves the view to the
+// start of the bounds. A failed lookup of the index stops the iterator with its error.
 func (i *Iterator) SeekFirst(ctx context.Context) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
 		return false
 	}
-	ok := i.internal.SeekFirst(ctx)
+	ok, err := i.seekForward(ctx, i.bounds)
+	if !ok {
+		i.internal.SeekFirst(ctx)
+	}
 	i.seekView(i.bounds.Start)
-	i.seek = i.bounds.Start
+	i.seek, i.err = i.bounds.Start, err
 	return ok
 }
 
-// SeekLast moves the view to the end of the last domain in the bounds. With no domain
-// in the bounds, it returns false and moves the view to the end of the bounds.
+// SeekLast moves the view to the end of the last domain that holds a sample in the
+// bounds. With no sample in the bounds, it returns false and moves the view to the end
+// of the bounds. A failed lookup of the index stops the iterator with its error.
 func (i *Iterator) SeekLast(ctx context.Context) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
 		return false
 	}
-	ok := i.internal.SeekLast(ctx)
+	ok, err := i.seekBackward(ctx, i.bounds)
+	if !ok {
+		i.internal.SeekLast(ctx)
+	}
 	i.seekView(i.bounds.End)
-	i.seek = i.bounds.End
+	i.seek, i.err = i.bounds.End, err
 	return ok
 }
 
-// SeekLE moves the view to ts, or to the end of the last domain before ts. With no such
-// domain in the bounds, it returns false and moves the view to the start of the first
-// domain after ts, from which a Next reads, or to ts when the bounds hold no domain.
+// SeekLE moves the view to ts, or to the end of the last domain before ts. With no
+// sample in the bounds at or before ts, it returns false and moves the view to the
+// start of the first domain after ts, from which a Next reads, or to ts when the bounds
+// hold no domain. A failed lookup of the index stops the iterator with its error.
 func (i *Iterator) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
 		return false
 	}
-	// A search from outside the bounds can stop on a domain outside them.
-	ok := i.internal.SeekLE(ctx, min(ts, i.bounds.End-1))
+	ok, err := i.seekBackward(ctx, i.bounds.Start.Range(min(ts, i.bounds.End-1)+1))
 	if !ok {
 		i.internal.SeekGE(ctx, max(ts, i.bounds.Start))
 	}
 	i.seekView(ts)
-	i.seek = ts
+	i.seek, i.err = ts, err
 	return ok
 }
 
 // SeekGE moves the view to ts, or to the start of the first domain after ts. With no
-// such domain in the bounds, it returns false and moves the view to the end of the last
-// domain before ts, from which a Prev reads, or to ts when the bounds hold no domain.
+// sample in the bounds at or after ts, it returns false and moves the view to the end
+// of the last domain before ts, from which a Prev reads, or to ts when the bounds hold
+// no domain. A failed lookup of the index stops the iterator with its error.
 func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	if i.closed {
 		i.err = ErrIteratorClosed
 		return false
 	}
-	ok := i.internal.SeekGE(ctx, max(ts, i.bounds.Start))
+	ok, err := i.seekForward(ctx, max(ts, i.bounds.Start).Range(i.bounds.End))
 	if !ok {
 		i.internal.SeekLE(ctx, min(ts, i.bounds.End-1))
 	}
 	i.seekView(ts)
-	i.seek = ts
+	i.seek, i.err = ts, err
 	return ok
+}
+
+// seekForward moves the cursor to the first domain that holds a sample in tr, and
+// returns false when none does.
+func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, error) {
+	if tr.End <= tr.Start {
+		return false, nil
+	}
+	for ok := i.internal.SeekGE(ctx, tr.Start); ok &&
+		i.internal.TimeRange().OverlapsWith(tr); ok = i.internal.Next() {
+		start, end, err := i.samples(ctx, tr)
+		if err != nil {
+			return false, err
+		}
+		if start < end {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// seekBackward moves the cursor to the last domain that holds a sample in tr, and
+// returns false when none does.
+func (i *Iterator) seekBackward(ctx context.Context, tr telem.TimeRange) (bool, error) {
+	if tr.End <= tr.Start {
+		return false, nil
+	}
+	for ok := i.internal.SeekLE(ctx, tr.End-1); ok &&
+		i.internal.TimeRange().OverlapsWith(tr); ok = i.internal.Prev() {
+		start, end, err := i.samples(ctx, tr)
+		if err != nil {
+			return false, err
+		}
+		if start < end {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Next moves the iterator forward by span. More specifically, if the current view is
@@ -1745,11 +1792,20 @@ func (i *Iterator) sliceDomain(ctx context.Context) (start, end int64, err error
 	if err = i.resolveGroupSize(ctx); err != nil {
 		return 0, 0, err
 	}
-	startApprox, err := i.approximateStart(ctx)
+	return i.samples(ctx, i.view)
+}
+
+// samples returns the positions of the first sample of the current domain in tr and of
+// the sample after its last one.
+func (i *Iterator) samples(
+	ctx context.Context,
+	tr telem.TimeRange,
+) (start, end int64, err error) {
+	startApprox, err := i.approximateStart(ctx, tr)
 	if err != nil {
 		return 0, 0, err
 	}
-	endApprox, err := i.approximateEnd(ctx)
+	endApprox, err := i.approximateEnd(ctx, tr)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -1775,32 +1831,33 @@ func pickSampleOffset(approx index.DistanceApproximation) int64 {
 }
 
 // approximateStart approximates the number of samples between the start of the current
-// domain and the start of the current iterator view. If the start of the current view
-// is before the start of the range, the returned value will be zero.
+// domain and the start of tr. If tr starts before the domain, the returned value will
+// be zero.
 func (i *Iterator) approximateStart(
 	ctx context.Context,
+	tr telem.TimeRange,
 ) (index.DistanceApproximation, error) {
 	target := i.internal.TimeRange().Start.SpanRange(0)
-	if i.internal.TimeRange().Start.Before(i.view.Start) {
-		target.End = i.view.Start
+	if i.internal.TimeRange().Start.Before(tr.Start) {
+		target.End = tr.Start
 	}
 	return i.Cache.Distance(ctx, i.index(), target, index.MustBeContinuous)
 }
 
 // approximateEnd approximates the number of samples between the start of the current
-// range and the end of the current iterator view. If the end of the current view is
-// after the end of the range, the returned value will be the number of samples in the
-// range.
+// domain and the end of tr. If tr ends after the domain, the returned value will be the
+// number of samples in the domain.
 func (i *Iterator) approximateEnd(
 	ctx context.Context,
+	tr telem.TimeRange,
 ) (endApprox index.DistanceApproximation, err error) {
 	total, err := i.resolver.domainSampleCount(ctx, &i.internal)
 	if err != nil {
 		return index.DistanceApproximation{}, err
 	}
 	endApprox.Approximation = index.Exactly(total)
-	if i.internal.TimeRange().End.After(i.view.End) {
-		target := i.internal.TimeRange().Start.Range(i.view.End)
+	if i.internal.TimeRange().End.After(tr.End) {
+		target := i.internal.TimeRange().Start.Range(tr.End)
 		endApprox, err = i.Cache.Distance(
 			ctx,
 			i.index(),
