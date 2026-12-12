@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeSpan, TimeSpan } from "@/telem";
+import type { CrudeTimeSpan } from "@/telem";
+import { timer } from "@/timer";
 
 /**
  * A sticky wake signal: waiters block until notified or until their span
@@ -30,14 +31,14 @@ export class Notifier {
       return;
     }
     await new Promise<void>((resolve) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expiry = span == null ? undefined : timer.start(span);
       const wake = (): void => {
-        if (timer != null) clearTimeout(timer);
+        expiry?.cancel();
         this.waiters.delete(wake);
         resolve();
       };
       this.waiters.add(wake);
-      if (span != null) timer = setTimeout(wake, new TimeSpan(span).milliseconds);
+      void expiry?.expired.then(wake);
     });
   }
 

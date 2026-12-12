@@ -38,5 +38,4 @@ const TreeItem = Device.createStatusTreeItem({
 
 export const TREE_ITEMS = { udp_socket: TreeItem } satisfies Tree.Items;
 
-/** Lists the records that sit in a group. */
 export const GROUP_MEMBER = Group.createMember("udp_socket", (c) => c.udp.sockets);

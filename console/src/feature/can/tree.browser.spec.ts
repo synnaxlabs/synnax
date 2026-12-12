@@ -32,7 +32,6 @@ import { awaitTextEditingElement, commitTextEdit, createTestStore } from "@/test
 
 const client = createTestClient();
 
-// Renders a live tree whose host lists the record with the key.
 const renderTree = async (key: can.bus.Key) =>
   await renderLiveTree({
     client,

@@ -28,6 +28,9 @@ import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
+// How far left of the digits the negative sign draws, as a multiple of the font height.
+// It seems to keep the sign in the right place.
+const NEGATIVE_SIGN_OFFSET = 0.6;
 
 // Below this contrast against the background a color is illegible and gets swapped for
 // a legible gray.
@@ -69,7 +72,7 @@ interface LayoutContext extends render.LayoutContext {
   viewportScale: scale.XY;
 }
 
-interface Layout {
+interface Layout extends render.BoxedLayout {
   transform: scale.XY;
   /** The value without its negative sign. */
   text: string;
@@ -129,7 +132,7 @@ export class Value
     const { internal: i } = this;
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
-    i.requestRender = render.useRequestor(ctx);
+    i.requestRender = render.useRequestor(ctx, this.key);
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
@@ -226,17 +229,47 @@ export class Value
         color: backgroundTelem.value().data,
       };
     }
+    const position = xy.translate(topLeft, offset);
+    const clip = this.state.clip
+      ? { region: b, radius: this.state.borderRadius }
+      : null;
     return {
+      box: viewportScale.box(
+        this.drawnBox(text, negative, position, fontHeight, background, clip),
+      ),
       transform: viewportScale,
       text,
       negative,
-      position: xy.translate(topLeft, offset),
+      position,
       fontHeight,
       color: this.getTextColor(),
       background,
-      clip: this.state.clip ? { region: b, radius: this.state.borderRadius } : null,
+      clip,
       width,
     };
+  }
+
+  // drawnBox returns a box that holds every pixel that draw paints, in the units of the
+  // value's box.
+  private drawnBox(
+    text: string,
+    negative: boolean,
+    position: xy.XY,
+    fontHeight: number,
+    background: Layout["background"],
+    clip: Layout["clip"],
+  ): box.Box {
+    const { renderCtx, fontString } = this.internal;
+    const textBox = (value: string, at: xy.XY): box.Box =>
+      renderCtx.text.box(value, fontString, at, FILL_TEXT_OPTIONS);
+    const parts = [textBox(text, position)];
+    if (negative)
+      parts.push(
+        textBox("-", xy.translateX(position, -fontHeight * NEGATIVE_SIGN_OFFSET)),
+      );
+    if (background != null) parts.push(background.region);
+    const drawn = box.bound(parts);
+    return clip == null ? drawn : box.intersection(drawn, clip.region);
   }
 
   draw(layout: Layout | null): void {
@@ -262,9 +295,7 @@ export class Value
     if (layout.negative)
       canvas.fillText(
         "-",
-        // 0.6 is a multiplier of the font height that seems to keep the sign in the
-        // right place.
-        ...xy.couple(xy.translateX(position, -fontHeight * 0.6)),
+        ...xy.couple(xy.translateX(position, -fontHeight * NEGATIVE_SIGN_OFFSET)),
         FILL_TEXT_OPTIONS,
       );
     canvas.fillText(layout.text, ...xy.couple(position), FILL_TEXT_OPTIONS);

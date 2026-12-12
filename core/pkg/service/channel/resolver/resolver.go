@@ -99,8 +99,7 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 // Resolve resolves a single cluster channel by path when name holds a '.', or else by
 // name in NFC. Digits are a name, never a key. A resolved path is the name of its
 // symbol. Only names stored before the Core refused a repeated name can have several
-// holders. Of those, it resolves the one with the highest key. A v0.62 Core took one in
-// no fixed order, so this fixed pick is one that it could make.
+// holders. Of those, it resolves the one with the highest key.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,

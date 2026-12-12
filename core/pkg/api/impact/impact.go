@@ -55,6 +55,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Resource decides whether a subject reads the record of each entry of a plan, as
+	// the retrieve of resources decides.
+	//
+	// [REQUIRED]
+	Resource *resource.Service
 	// ImEx decodes and writes an imported file.
 	//
 	// [REQUIRED]
@@ -69,6 +74,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Tree = override.Nil(c.Tree, other.Tree)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Resource = override.Nil(c.Resource, other.Resource)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	return c
 }
@@ -80,6 +86,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("resource", c.Resource)
 	v.NotNil("imex", c.ImEx)
 	return v.Error()
 }
@@ -243,10 +250,12 @@ func deleted(c Change) ([]resource.ID, error) {
 }
 
 // refuse returns a denial that names no record when p, the plan of c, holds an entry
-// whose record the subject of ctx cannot retrieve by allowed, or a folder that it
-// cannot retrieve on the path of a tombstone entry or, when c changes the channel tree,
-// on the current path of a record of p. Else it returns nil. It reads the channels,
-// tombstones, and folders from snap. An import refuses as refuseImport does.
+// whose record the subject of ctx cannot read by allowed (resource.Service.Refuse), or
+// a folder that it cannot retrieve on the path of a tombstone entry or, when c changes
+// the channel tree, on the current path of a record of p. Else it returns nil. It reads
+// the records, channels, tombstones, and folders from snap. An import checks only the
+// record of each entry, also a key of no live channel, so that a denial does not show
+// which keys hold a channel.
 func (s *Service) refuse(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -254,17 +263,23 @@ func (s *Service) refuse(
 	p impact.Plan,
 	allowed bind.Retrievable,
 ) error {
-	if _, ok := c.Variant.(ImportChange); ok {
-		return refuseImport(ctx, p, allowed)
-	}
+	records := make([]resource.ID, len(p.Entries))
 	var dead []resource.ID
-	for _, e := range p.Entries {
-		if !allowed(e.Record) {
-			return deny(ctx, e.Record, allowed)
-		}
+	for i, e := range p.Entries {
+		records[i] = e.Record
 		if e.Path != nil {
 			dead = append(dead, e.Record)
 		}
+	}
+	err := s.cfg.Resource.Refuse(ctx, snap, allowed, records)
+	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
+		return deny(ctx, denied.Refused, allowed)
+	}
+	if err != nil {
+		return err
+	}
+	if _, ok := c.Variant.(ImportChange); ok {
+		return nil
 	}
 	groups, err := s.tombstoneFolders(ctx, snap, dead)
 	if err != nil {
@@ -288,19 +303,6 @@ func (s *Service) refuse(
 			if id := folder.ResourceID(); !allowed(id) {
 				return deny(ctx, id, allowed)
 			}
-		}
-	}
-	return nil
-}
-
-// refuseImport returns a denial that names no record when p, the plan of an import,
-// holds the entry of a raw key that the subject of ctx cannot retrieve by allowed, or
-// nil. It refuses a key of no live channel too, so that a denial does not show which
-// keys hold a channel.
-func refuseImport(ctx context.Context, p impact.Plan, allowed bind.Retrievable) error {
-	for _, e := range p.Entries {
-		if !allowed(e.Record) {
-			return deny(ctx, e.Record, allowed)
 		}
 	}
 	return nil
@@ -383,10 +385,10 @@ func deny(ctx context.Context, id resource.ID, allowed bind.Retrievable) error {
 
 // Plan returns every record that the change touches with the subject's picks, under the
 // type of the change. A pick on a record that the subject cannot retrieve, a plan with
-// an entry whose record it cannot retrieve, a plan with a tombstone entry whose path
-// passes a folder that it cannot retrieve, and a plan of a change to the channel tree
-// with a record whose path passes such a folder fail with a denial that names no
-// record.
+// an entry whose record it cannot read as the resource retrieve route reads it, a plan
+// with a tombstone entry whose path passes a folder that it cannot retrieve, and a plan
+// of a change to the channel tree with a record whose path passes such a folder fail
+// with a denial that names no record.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap bind.Snapshot,

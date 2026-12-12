@@ -197,6 +197,10 @@ func (s *Service) Export(
 	return files, w.members(), nil
 }
 
+// everyRecord admits each resource. Export reads every record of the project, and its
+// caller enforces access on the members that Export returns.
+func everyRecord(resource.ID) bool { return true }
+
 // bundleWalk accumulates the bundle's members while directory recurses through the
 // project's groups.
 type bundleWalk struct {
@@ -356,7 +360,7 @@ func (w *bundleWalk) children(
 			return nil, err
 		}
 	}
-	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, ids...)
+	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
 }
 
 // ungrouped returns the groups and ungrouped members of the project with id.
@@ -447,7 +451,7 @@ func (w *bundleWalk) panelRefs(
 			ids = append(ids, id)
 		}
 	}
-	members, err := w.svc.cfg.Resource.Retrieve(ctx, w.snap, ids...)
+	members, err := w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
 	if err != nil {
 		return err
 	}
