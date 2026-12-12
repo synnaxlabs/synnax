@@ -1045,7 +1045,9 @@ A Node.js script does not exit until you close the client.
 
 <Field.Item name="retry" id="typescript-retry" type="object">
   How the client retries a request that fails to reach the Core: `baseInterval` (1 s),
-  `maxInterval`, `maxRetries` (5), `scale` (1), and `jitter` (0).
+  `maxInterval`, `maxRetries` (5), `scale` (1), and `jitter` (0). The client also
+  retries a request that the Core can have received, such as one that timed out, but
+  only when the Core lists the call as safe to send again.
 </Field.Item>
 
 <Field.Item name="streamKeepAlive" id="typescript-stream-keep-alive" type="object">
