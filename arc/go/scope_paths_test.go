@@ -514,6 +514,22 @@ a == 1 => main`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "fill[7]", "open"}}, {{"main", "fill[8]", "open"}}},
 		),
+		Entry("two variables of one body as steps, with the name of each",
+			`sequence fill(n u8) {
+    stage open {
+        go == n => next
+    }
+}
+sequence main {
+    x := fill(1)
+    y := fill(2)
+    x
+    y
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "fill[x]", "open"}}, {{"main", "fill[y]", "open"}}},
+		),
 		Entry("a name alone on a line as a step", `stage watch {
     go == 1 => next
 }
