@@ -28,6 +28,7 @@
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/stamps.h"
 #include "arc/cpp/stl/channels/channels.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::channels {
 
@@ -127,10 +128,7 @@ TEST(ChannelModuleTest, CreateSinkNode) {
     ir::IR ir;
     ir.nodes.push_back(ir_node);
 
-    runtime::state::Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
+    const auto s = testutil::open_state(ir);
 
     channels::Module module(nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("sink"));
@@ -154,10 +152,7 @@ TEST(ChannelModuleTest, ReturnsErrorForNullChannelParam) {
     ir::IR ir;
     ir.nodes.push_back(ir_node);
 
-    runtime::state::Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
+    const auto s = testutil::open_state(ir);
 
     channels::Module module(nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("source"));
@@ -181,10 +176,7 @@ TEST(ChannelModuleTest, UnknownNodeType) {
     ir::IR ir;
     ir.nodes.push_back(ir_node);
 
-    runtime::state::Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
+    const auto s = testutil::open_state(ir);
 
     channels::Module module(nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("unknown"));
@@ -1485,52 +1477,22 @@ TEST(ChannelStateTest, StampInvariants_TimeThenWriteOrder) {
 /// @brief A write node carrying its channel config but missing the data input
 /// must fail at construction.
 TEST(ChannelWriteConstructionTest, ErrorsWhenInputMissing) {
-    types::Param channel;
-    channel.name = "channel";
-    channel.type = types::Type{.kind = types::Kind::U32};
-    channel.value = static_cast<uint32_t>(10);
-    types::Param out;
-    out.name = ir::default_output_param;
-    out.type = types::Type{.kind = types::Kind::U8};
-    ir::Node n;
-    n.key = "write";
-    n.type = "write";
-    n.inputs.push_back(channel);
-    n.outputs.push_back(out);
-    ir::IR ir;
-    ir.nodes.push_back(n);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
+    const auto f = testutil::fixture_of(
+        testutil::make_node(
+            "write",
+            "write",
+            {testutil::param("channel", types::Kind::U32, static_cast<uint32_t>(10))},
+            {testutil::param(ir::default_output_param, types::Kind::U8)}
         )
     );
-    auto state_node = ASSERT_NIL_P(state->node("write"));
     channels::Module module(nullptr, nullptr);
-    ASSERT_OCCURRED_AS_P(
-        module.create(runtime::node::Config(ir, ir.nodes[0], std::move(state_node))),
-        x::errors::NOT_FOUND
-    );
+    ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
 }
 
 TEST(ChannelModuleTest, ErrorsWhenSinkHasNeitherChannelKeyNorBindingEdge) {
-    ir::Node n;
-    n.key = "sink";
-    n.type = "write";
-    ir::IR ir;
-    ir.nodes.push_back(n);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
-    auto state_node = ASSERT_NIL_P(state->node("sink"));
+    const auto f = testutil::fixture_of(testutil::make_node("sink", "write", {}, {}));
     channels::Module module(nullptr, nullptr);
-    ASSERT_OCCURRED_AS_P(
-        module.create(runtime::node::Config(ir, ir.nodes[0], std::move(state_node))),
-        x::errors::VALIDATION
-    );
+    ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::VALIDATION);
 }
 
 /// @brief owns an IR and the state built from it, plus a source node whose channel

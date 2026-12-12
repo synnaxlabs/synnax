@@ -811,7 +811,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							))
 							Expect(f.Count()).To(Equal(1))
 							Expect(
-								f.SeriesAt(0).Data,
+								SeriesAt(f, 0).Data,
 							).To(Equal(telem.NewSeriesV[int16](1, 2, 3, 4, 5, 6).Data))
 						},
 					)

@@ -46,8 +46,8 @@ var _ = Describe("Frame", func() {
 			filtered := f.KeepKeys(set.New[channel.Key](1, 3))
 			Expect(filtered.KeysSlice()).To(Equal([]channel.Key{1, 3}))
 			Expect(filtered.Count()).To(Equal(2))
-			Expect(filtered.SeriesAt(0)).To(Equal(telem.NewSeriesV[int64](1, 2, 3)))
-			Expect(filtered.SeriesAt(1)).To(Equal(telem.NewSeriesV[int64](7, 8, 9)))
+			Expect(SeriesAt(filtered, 0)).To(Equal(telem.NewSeriesV[int64](1, 2, 3)))
+			Expect(SeriesAt(filtered, 1)).To(Equal(telem.NewSeriesV[int64](7, 8, 9)))
 		})
 
 		It("Should return an empty frame when the set is empty", func() {
@@ -74,7 +74,7 @@ var _ = Describe("Frame", func() {
 			})
 			kept := f.KeepTimed(set.New[channel.Key](1, 2), set.New[channel.Key](2))
 			Expect(kept.KeysSlice()).To(Equal([]channel.Key{9, 1, 2}))
-			Expect(kept.SeriesAt(0)).To(Equal(stamps))
+			Expect(SeriesAt(kept, 0)).To(Equal(stamps))
 		})
 	})
 
@@ -242,9 +242,9 @@ var _ = Describe("Frame", func() {
 
 			newSeries := telem.NewSeriesV[int32](13, 14, 15)
 			copied.SetSeriesAt(0, newSeries)
-			Expect(copied.SeriesAt(0)).To(Equal(newSeries))
+			Expect(SeriesAt(copied, 0)).To(Equal(newSeries))
 
-			Expect(original.SeriesAt(0)).NotTo(Equal(newSeries))
+			Expect(SeriesAt(original, 0)).NotTo(Equal(newSeries))
 		})
 	})
 
@@ -259,7 +259,7 @@ var _ = Describe("Frame", func() {
 			Expect(distFrame.KeysSlice()).To(HaveLen(1))
 			Expect(distFrame.KeysSlice()[0]).To(Equal(channel.Key(1)))
 			Expect(
-				distFrame.SeriesAt(0),
+				SeriesAt(distFrame, 0),
 			).To(MatchSeries(telem.NewSeriesV[float32](1, 2, 3, 4)))
 		})
 	})

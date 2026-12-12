@@ -17,7 +17,7 @@ var (
 	// ErrOpen is returned when a resource cannot be closed because there are still open
 	// resources on it (readers, writers, etc.).
 	ErrOpen = errors.New("cannot close database because there are open resources on it")
-	// ErrClosed is returns when an operation cannot be completed because the resource
+	// ErrClosed is returned when an operation cannot be completed because the resource
 	// being operated on is already closed.
 	ErrClosed = errors.New("resource closed")
 )

@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
+import type { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -69,7 +70,7 @@ const mount = (x: Read, y: Read, back?: telem.LookBack) => {
   xSource.lookBack = back;
   const ySource = telemTest.source<Data>(y.data);
   ySource.time = y.time;
-  const l = lineTest.mount(xSource, ySource, gl);
+  const { line: l, update } = lineTest.mount(xSource, ySource, gl);
   // Draws a frame, then returns the x bounds of the next frame.
   const bounds = (): bounds.Bounds => {
     lineTest.frame(l, PROPS);
@@ -80,7 +81,7 @@ const mount = (x: Read, y: Read, back?: telem.LookBack) => {
     xSource.time = next.time;
     xSource.setValue(next.data);
   };
-  return { line: l, xSource, bounds, setX };
+  return { line: l, xSource, ySource, bounds, setX, update };
 };
 
 describe("Line x bounds over x's look-back", () => {
@@ -232,5 +233,75 @@ describe("Line x bounds over x's look-back", () => {
       value.mock.calls.map(() => undefined),
     );
     value.mockRestore();
+  });
+});
+
+// The x value that each op of layout draws at each of its samples.
+const drawnX = ({ ops }: line.Layout): number[][] =>
+  ops.map((op) =>
+    Array.from({ length: op.count }, (_, i) => Number(op.x.at(op.xOffset + i, true))),
+  );
+
+describe("Line look-back from the last frame that drew", () => {
+  // y's two samples before x's first sample hold the look-back.
+  const HELD = [[5, 40, 10, 20]];
+
+  // Draws the line until it draws x's look-back, runs between on other data, then
+  // returns what the line draws once y serves its first data again.
+  const drawAfter = (between: (m: ReturnType<typeof mount>) => void): number[][] => {
+    const m = mount(read(1, X), read(2, Y), lookBack([5, 40], [1, 1.5], 2));
+    lineTest.frame(m.line, PROPS);
+    expect(drawnX(lineTest.frame(m.line, PROPS))).toEqual(HELD);
+    const { time } = m.ySource;
+    const { data } = m.ySource.value();
+    between(m);
+    m.ySource.time = time;
+    m.ySource.setValue(data);
+    return drawnX(lineTest.frame(m.line, PROPS));
+  };
+
+  it("should draw x's look-back after x and y bounds read y with no time", () => {
+    const drawn = drawAfter((m) => {
+      m.ySource.time = undefined;
+      m.line.xBounds();
+      m.line.yBounds({ lower: 0, upper: 100 });
+    });
+    expect(drawn).toEqual(HELD);
+  });
+
+  it("should draw x's look-back after y bounds read y on the clock of x", () => {
+    const drawn = drawAfter((m) => {
+      const onX = read(1, Y);
+      m.ySource.time = onX.time;
+      m.ySource.setValue(onX.data);
+      m.line.yBounds({ lower: 0, upper: 100 });
+    });
+    expect(drawn).toEqual(HELD);
+  });
+
+  it("should draw x's look-back after a layout of y with no time that does not draw", () => {
+    const drawn = drawAfter((m) => {
+      m.ySource.time = undefined;
+      m.line.layout({ ...PROPS, canvases: ["gl"], pointer: null });
+    });
+    expect(drawn).toEqual(HELD);
+  });
+
+  it("should draw x's look-back after y's source takes a new spec in place", () => {
+    const drawn = drawAfter((m) => {
+      const y = telemTest.seriesSourceSpec(m.ySource);
+      m.update({ y: { ...y, props: { ...y.props, window: 1 } } });
+    });
+    expect(drawn).toEqual(HELD);
+  });
+
+  it("should widen x's bounds after y bounds read y with no time", () => {
+    const m = mount(read(1, X), read(2, Y), lookBack([5, 40], [1, 1.5], 2));
+    expect(m.bounds()).toEqual({ lower: 5, upper: 40 });
+    const { time } = m.ySource;
+    m.ySource.time = undefined;
+    m.line.yBounds({ lower: 0, upper: 100 });
+    m.ySource.time = time;
+    expect(m.line.xBounds().bounds).toEqual({ lower: 5, upper: 40 });
   });
 });

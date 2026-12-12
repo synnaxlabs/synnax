@@ -281,8 +281,9 @@ control of a channel.
 
 The <Client.Var py="commit_result" ts="commitResult" /> method commits in the same way,
 and also tells you if the writer had control. It returns `end` and `authorized`. When
-`authorized` is false, another writer controls one or more of the channels, and `end` is
-not valid. The writer stays open, so it can write again when it gets control back. See
+`authorized` is false, another writer controls one or more of the channels, or the Core
+refused a write since the last commit. When the commit itself lacked control, `end` is
+zero. The writer stays open, so it can write again when it gets control back. See
 [control authority](/reference/control/authority).
 
 <Client.Tabs exclude={["console"]}>
