@@ -91,6 +91,9 @@ linters:
     errchkjson:
       report-no-exported: true
     exhaustive:
+      check:
+        - switch
+      default-case-required: true
       # Kind and ASN.1 tag enums; each switch handles a subset on purpose.
       # golangci-lint v2 renamed ignore-enum-types to ignore-types
       # (pkg/config/linters_settings.go).
