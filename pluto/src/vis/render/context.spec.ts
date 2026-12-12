@@ -82,10 +82,11 @@ const mountBitmap = () => {
 
 const ALL = ["gl", "lower2d", "upper2d"];
 
-const glRequest = () => ({
+const glRequest = (): render.Request => ({
   key: "plot",
-  priority: "high" as const,
-  canvases: ["gl" as const],
+  priority: "high",
+  canvases: ["gl"],
+  region: box.construct(0, 0, 10, 10),
   render: vi.fn(),
 });
 
@@ -159,11 +160,12 @@ describe("render.Context", () => {
 
     it("should post one frame for every change made during a stall", () => {
       const { renderCtx, posted, stall, ack } = mountBitmap();
+      renderCtx.loop.set({ ...glRequest(), key: "diagram", canvases: ["lower2d"] });
       stall();
       posted();
       renderCtx.loop.set({ ...glRequest(), canvases: ["upper2d"] });
       posted();
-      renderCtx.erase(box.construct(0, 0, 10, 10), xy.ZERO, "lower2d");
+      renderCtx.loop.remove("diagram");
       posted();
       ack();
       posted();
@@ -177,10 +179,11 @@ describe("render.Context", () => {
       expect(ports.map((p) => p.closed)).toEqual([true]);
     });
 
-    it("should post the canvases that an erase cleared", () => {
+    it("should post the canvases that a removal cleared", () => {
       const { renderCtx, posted } = mountBitmap();
+      renderCtx.loop.set({ ...glRequest(), key: "diagram", canvases: ["lower2d"] });
       posted();
-      renderCtx.erase(box.construct(0, 0, 10, 10), xy.ZERO, "lower2d");
+      renderCtx.loop.remove("diagram");
       expect(posted().at(-1)).toEqual(["lower2d"]);
     });
 
@@ -213,6 +216,26 @@ describe("render.Context", () => {
       restore();
       expect(posted().at(-1)).toEqual(ALL);
       expect(calls.filter((c) => c.op === "createFramebuffer")).toHaveLength(2);
+    });
+  });
+
+  describe("clear", () => {
+    it("should clear the region of a request, grown by its overscan, only on its canvases", () => {
+      const m = mount();
+      vi.advanceTimersToNextFrame();
+      m.calls.length = 0;
+      m.recorder.clear();
+      m.renderCtx.loop.set({
+        ...glRequest(),
+        canvases: ["lower2d"],
+        overscan: xy.construct(5, 5),
+      });
+      vi.advanceTimersToNextFrame();
+      const clears = (c: canvasTest.RecordingCanvas) =>
+        c.calls.filter(({ op }) => op === "clearRect").map(({ args }) => args);
+      expect(clears(m.recorder.lower2d)).toEqual([[-5, -5, 20, 20]]);
+      expect(clears(m.recorder.upper2d)).toEqual([]);
+      expect(m.count("clear")).toBe(0);
     });
   });
 
@@ -291,6 +314,50 @@ describe("render.Context", () => {
       expect(m.count("disable")).toBe(0);
       outer();
       expect(m.count("disable")).toBe(1);
+    });
+  });
+
+  describe("clip", () => {
+    const A = box.construct(0, 0, 10, 10);
+    const B = box.construct(20, 20, 5, 5);
+    const ops = (calls: canvasTest.Call[]) =>
+      calls.map((c) => c.op).filter((op) => ["save", "clip", "restore"].includes(op));
+
+    it("should clip each 2D canvas to a path of the boxes until it ends", () => {
+      const m = mount();
+      const rect = vi.spyOn(Path2D.prototype, "rect");
+      m.recorder.clear();
+      const unclip = m.renderCtx.clip([A, B], ["upper2d", "lower2d"]);
+      expect(rect.mock.calls).toEqual([
+        [0, 0, 10, 10],
+        [20, 20, 5, 5],
+        [0, 0, 10, 10],
+        [20, 20, 5, 5],
+      ]);
+      expect(ops(m.recorder.upper2d.calls)).toEqual(["save", "clip"]);
+      unclip();
+      expect(ops(m.recorder.upper2d.calls)).toEqual(["save", "clip", "restore"]);
+      expect(ops(m.recorder.lower2d.calls)).toEqual(["save", "clip", "restore"]);
+    });
+
+    it("should scissor WebGL to the box that bounds the boxes", () => {
+      const m = mount();
+      m.renderCtx.scissor(box.bound([A, B]), xy.ZERO, ["gl"])();
+      const bound = m.calls.findLast((c) => c.op === "scissor")?.args;
+      m.calls.length = 0;
+      const unclip = m.renderCtx.clip([A, B], ["gl"]);
+      expect(m.calls.findLast((c) => c.op === "scissor")?.args).toEqual(bound);
+      unclip();
+      expect(m.count("disable")).toBe(1);
+    });
+
+    it("should leave the canvases it does not name alone", () => {
+      const m = mount();
+      m.recorder.clear();
+      m.calls.length = 0;
+      m.renderCtx.clip([A], ["upper2d"])();
+      expect(ops(m.recorder.lower2d.calls)).toEqual([]);
+      expect(m.count("scissor")).toBe(0);
     });
   });
 
@@ -468,11 +535,13 @@ describe("render.Context", () => {
       m.lose();
       m.restore();
       expect(m.renderCtx.buffers.generation).toBe(1);
+      // Drop the counts of the programs that a restore builds again.
+      m.renderCtx.stats.read(true);
       s.updateGLBuffer(m.renderCtx.buffers);
       expect(m.renderCtx.stats.read().outside).toMatchObject({
-        created: 2,
-        uploads: 2,
-        bytes: 24,
+        created: 1,
+        uploads: 1,
+        bytes: 12,
       });
     });
 

@@ -25,7 +25,7 @@ import {
   sql,
 } from "drizzle-orm";
 
-import { type Reader, schema } from "@/server/db";
+import { isKey, type Reader, schema } from "@/server/db";
 import { deny } from "@/server/license/deny";
 import { EXPIRING, type Status } from "@/server/license/status";
 
@@ -241,6 +241,7 @@ export const findActivatable = async (
   key: string,
   now: Date,
 ): Promise<(Owned & Held) | undefined> => {
+  if (!isKey(key)) return undefined;
   const [found] = await listActivatableWhere(db, eq(schema.license.key, key), now);
   return found;
 };

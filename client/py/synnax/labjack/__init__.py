@@ -15,7 +15,6 @@ from synnax.labjack.types import (
     T4,
     T7,
     T8,
-    Device,
     ReadTask,
     WriteTask,
 )
@@ -55,7 +54,6 @@ __all__ = [
     "BaseReadChannel",
     "BaseWriteChannel",
     "Client",
-    "Device",
     "DigitalReadChannel",
     "DigitalWriteChannel",
     "LinearScale",

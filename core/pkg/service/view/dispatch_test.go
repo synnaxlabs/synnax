@@ -93,17 +93,23 @@ var _ = Describe("Dispatch", func() {
 		}}))
 	})
 
-	DescribeTable("Should refuse an edit", func(
-		ctx SpecContext,
-		act view.Action,
-		matcher string,
-	) {
-		err := apply(ctx, act)
-		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(err).To(MatchError(ContainSubstring(matcher)))
-		Expect(retrieve(ctx)).To(Equal(v))
-	},
-		Entry("of the type", set("type", "range"), `unknown object member name "type"`),
+	DescribeTable(
+		"Should refuse an edit",
+		func(
+			ctx SpecContext,
+			act view.Action,
+			matcher string,
+		) {
+			err := apply(ctx, act)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring(matcher)))
+			Expect(retrieve(ctx)).To(Equal(v))
+		},
+		Entry(
+			"of the type",
+			set("type", "range"),
+			`[type]: the path names no editable field`,
+		),
 		Entry(
 			"to a where that does not decode",
 			set("where", 1),
@@ -186,6 +192,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []view.Action{
 					view.NewCreateAction(view.CreatePayload{View: created}),
 				},
@@ -194,6 +201,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         v.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []view.Action{set("name", "After")},
 			},
 		}))

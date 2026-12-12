@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -28,7 +29,7 @@ var _ = Describe("Recovery (wire)", func() {
 			fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
 		)
 		server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
-		server.Use(recovery.Middleware(alamos.Instrumentation{}))
+		server.Use(recovery.Middleware(alamos.Instrumentation{}, fault.Guard{}))
 
 		panicNext := true
 		server.BindHandler(

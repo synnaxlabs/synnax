@@ -76,12 +76,10 @@ def transform_schematic(
     print("SCHEMATIC TRANSFORMER")
     print(f"{'=' * 70}\n")
 
-    # Load channel mapping
     print(f"Loading channel mapping from: {mapping_path}")
     key_map = load_channel_mapping(mapping_path)
     print(f"✓ Loaded {len(key_map)} channel mappings\n")
 
-    # Load schematic
     print(f"Loading schematic from: {schematic_path}")
     with open(schematic_path, encoding="utf-8") as f:
         schematic = json.load(f)
@@ -100,7 +98,6 @@ def transform_schematic(
 
     print("✓ Transformation complete\n")
 
-    # Save transformed schematic
     print(f"Saving transformed schematic to: {output_path}")
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(transformed, f, indent=2)
@@ -154,7 +151,6 @@ The script will:
 
     mapping_path = Path(args.mapping).expanduser().resolve()
 
-    # Determine output path
     if args.output:
         output_path = Path(args.output).expanduser().resolve()
     else:
@@ -163,7 +159,6 @@ The script will:
         suffix = schematic_path.suffix
         output_path = schematic_path.parent / f"{stem}_transformed{suffix}"
 
-    # Validate inputs
     if not schematic_path.exists():
         print(f"✗ ERROR: Schematic not found: {schematic_path}")
         print("  Please ensure the schematic JSON exists.")
@@ -174,7 +169,6 @@ The script will:
         print("  Please run sim_from_task_configs.py first to generate the mapping.")
         sys.exit(1)
 
-    # Transform
     transform_schematic(
         schematic_path, mapping_path=mapping_path, output_path=output_path
     )

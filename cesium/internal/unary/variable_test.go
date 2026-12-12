@@ -20,6 +20,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -71,7 +72,7 @@ var _ = Describe("Variable-length channel", func() {
 					)
 					Expect(frame.Count()).To(Equal(1))
 					Expect(
-						frame.SeriesAt(0).Unmarshal[string](),
+						SeriesAt(frame, 0).Unmarshal[string](),
 					).To(Equal([]string{"hello", "world", "foo"}))
 				})
 				It("Should write and read JSON data", func(ctx SpecContext) {
@@ -104,7 +105,7 @@ var _ = Describe("Variable-length channel", func() {
 						),
 					)
 					Expect(frame.Count()).To(Equal(1))
-					series := frame.SeriesAt(0)
+					series := SeriesAt(frame, 0)
 					Expect(series.Len()).To(Equal(int64(2)))
 					Expect(string(series.At(0))).To(Equal(`{"key":"value"}`))
 					Expect(string(series.At(1))).To(Equal(`{"num":42}`))
@@ -135,7 +136,7 @@ var _ = Describe("Variable-length channel", func() {
 						),
 					)
 					Expect(frame.Count()).To(Equal(1))
-					samples := frame.SeriesAt(0).Unmarshal[[]byte]()
+					samples := SeriesAt(frame, 0).Unmarshal[[]byte]()
 					Expect(samples).To(Equal([][]byte{{1, 2, 3}, {4, 5}, {6}}))
 				})
 				It("Should write and read empty strings", func(ctx SpecContext) {
@@ -154,7 +155,7 @@ var _ = Describe("Variable-length channel", func() {
 					)
 					Expect(frame.Count()).To(Equal(1))
 					Expect(
-						frame.SeriesAt(0).Unmarshal[string](),
+						SeriesAt(frame, 0).Unmarshal[string](),
 					).To(Equal([]string{"", "nonempty", ""}))
 				})
 				It(
@@ -175,7 +176,7 @@ var _ = Describe("Variable-length channel", func() {
 						)
 						Expect(frame.Count()).To(Equal(1))
 						Expect(
-							frame.SeriesAt(0).Unmarshal[string](),
+							SeriesAt(frame, 0).Unmarshal[string](),
 						).To(Equal([]string{"line1\nline2", "no newline"}))
 					},
 				)
@@ -213,7 +214,7 @@ var _ = Describe("Variable-length channel", func() {
 							),
 						)
 						Expect(
-							frame.SeriesAt(0).Unmarshal[string](),
+							SeriesAt(frame, 0).Unmarshal[string](),
 						).To(HaveLen(sampleCount))
 
 						// A cache miss does one 4-byte ReadAt per sample to walk length
@@ -298,7 +299,7 @@ var _ = Describe("Variable-length channel", func() {
 							),
 						)
 						Expect(
-							frame.SeriesAt(0).Unmarshal[string](),
+							SeriesAt(frame, 0).Unmarshal[string](),
 						).To(HaveLen(sampleCount))
 
 						// The rebuild walks length prefixes via a buffered scan, so
@@ -350,7 +351,7 @@ var _ = Describe("Variable-length channel", func() {
 						for i := range frame.Count() {
 							got = append(
 								got,
-								frame.SeriesAt(i).Unmarshal[string]()...,
+								SeriesAt(frame, i).Unmarshal[string]()...,
 							)
 						}
 						Expect(got).To(Equal([]string{
@@ -404,7 +405,7 @@ var _ = Describe("Variable-length channel", func() {
 								(1000 * telem.SecondTS).Range(1005*telem.SecondTS),
 							),
 						)
-						Expect(frame.SeriesAt(0).Unmarshal[string]()).
+						Expect(SeriesAt(frame, 0).Unmarshal[string]()).
 							To(Equal([]string{"a", "b", "c", "d", "e"}))
 
 						// The post-commit-2 cache entry should serve the read
@@ -450,7 +451,7 @@ var _ = Describe("Variable-length channel", func() {
 								(600 * telem.SecondTS).Range(603*telem.SecondTS),
 							),
 						)
-						Expect(first.SeriesAt(0).Unmarshal[string]()).
+						Expect(SeriesAt(first, 0).Unmarshal[string]()).
 							To(Equal([]string{"a", "b", "c"}))
 
 						// Append two more samples against the same domain and commit.
@@ -472,7 +473,7 @@ var _ = Describe("Variable-length channel", func() {
 								(600 * telem.SecondTS).Range(604*telem.SecondTS),
 							),
 						)
-						Expect(sub.SeriesAt(0).Unmarshal[string]()).
+						Expect(SeriesAt(sub, 0).Unmarshal[string]()).
 							To(Equal([]string{"a", "b", "c", "d"}))
 					},
 				)
@@ -558,7 +559,7 @@ var _ = Describe("Variable-length channel", func() {
 								(700 * telem.SecondTS).Range(705*telem.SecondTS),
 							),
 						)
-						Expect(frame.SeriesAt(0).Unmarshal[string]()).
+						Expect(SeriesAt(frame, 0).Unmarshal[string]()).
 							To(Equal([]string{"a", "b", "c", "d", "e"}))
 
 						// w2's commit must publish a complete table for this
@@ -615,7 +616,7 @@ var _ = Describe("Variable-length channel", func() {
 								(800 * telem.SecondTS).Range(804*telem.SecondTS),
 							),
 						)
-						Expect(frame.SeriesAt(0).Unmarshal[string]()).
+						Expect(SeriesAt(frame, 0).Unmarshal[string]()).
 							To(Equal([]string{"a", "b", "c", "d"}))
 					},
 				)
@@ -665,7 +666,7 @@ var _ = Describe("Variable-length channel", func() {
 								(900 * telem.SecondTS).Range(906*telem.SecondTS),
 							),
 						)
-						Expect(frame.SeriesAt(0).Unmarshal[string]()).
+						Expect(SeriesAt(frame, 0).Unmarshal[string]()).
 							To(Equal([]string{"a", "b", "c", "d", "e", "f"}))
 					},
 				)
@@ -687,7 +688,7 @@ var _ = Describe("Variable-length channel", func() {
 					f := iter.Value()
 					Expect(f.Count()).To(Equal(1))
 					Expect(
-						f.SeriesAt(0).Unmarshal[string](),
+						SeriesAt(f, 0).Unmarshal[string](),
 					).To(Equal([]string{"a", "b", "c", "d", "e"}))
 					Expect(iter.Close()).To(Succeed())
 				})
@@ -700,7 +701,7 @@ var _ = Describe("Variable-length channel", func() {
 					f := iter.Value()
 					Expect(f.Count()).To(Equal(1))
 					Expect(
-						f.SeriesAt(0).Unmarshal[string](),
+						SeriesAt(f, 0).Unmarshal[string](),
 					).To(Equal([]string{"a", "b", "c", "d", "e"}))
 					Expect(iter.Close()).To(Succeed())
 				})
@@ -713,7 +714,7 @@ var _ = Describe("Variable-length channel", func() {
 					f := iter.Value()
 					Expect(f.Count()).To(Equal(1))
 					Expect(
-						f.SeriesAt(0).Unmarshal[string](),
+						SeriesAt(f, 0).Unmarshal[string](),
 					).To(Equal([]string{"b", "c", "d"}))
 					Expect(iter.Close()).To(Succeed())
 				})
@@ -742,7 +743,7 @@ var _ = Describe("Variable-length channel", func() {
 						for i := range f.Count() {
 							all = append(
 								all,
-								f.SeriesAt(i).Unmarshal[string]()...,
+								SeriesAt(f, i).Unmarshal[string]()...,
 							)
 						}
 					}
@@ -777,10 +778,10 @@ var _ = Describe("Variable-length channel", func() {
 					)
 					Expect(frame.Count()).To(Equal(2))
 					Expect(
-						frame.SeriesAt(0).Unmarshal[string](),
+						SeriesAt(frame, 0).Unmarshal[string](),
 					).To(Equal([]string{"del0", "del1"}))
 					Expect(
-						frame.SeriesAt(1).Unmarshal[string](),
+						SeriesAt(frame, 1).Unmarshal[string](),
 					).To(Equal([]string{"del4"}))
 				})
 			})
