@@ -64,9 +64,7 @@ While `fill` waits for 300 psi, it checks nothing else. To watch for unsafe valu
 during a step, put the step in a stage. All the flows in a stage run at the same time.
 
 `=> next` moves to the next step in the code. `=> name` moves to the named stage of the
-same sequence. A `=> name` to a top-level sequence or stage stops the whole top-level
-sequence or stage that holds the flow, including its nested items, then starts the
-target. To keep the holder running, write `=> inline name`.
+same sequence. A flow in a sequence or stage cannot name a top-level sequence or stage.
 
 ```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt, start_cmd" bodies="fill, pressurize, vent"
 sequence fill {
@@ -76,11 +74,10 @@ sequence fill {
         tank_pt > 300 => next
     }
     0 -> press_vlv_cmd
-}
-
-sequence vent {
-    0 -> press_vlv_cmd
-    1 -> vent_vlv_cmd
+    stage vent {
+        0 -> press_vlv_cmd
+        1 -> vent_vlv_cmd
+    }
 }
 
 start_cmd == 1 => fill

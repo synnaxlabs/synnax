@@ -20,7 +20,6 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -96,6 +95,17 @@ type seqFrame struct {
 	// escalatesCompletion hands the sequence's completion to enclosing frames
 	// instead of exiting here; set when the sequence is a step of its parent.
 	escalatesCompletion bool
+	// starts holds each go to a member of a variable that is a step of the sequence.
+	starts []pathStart
+	// ends is true when a member with no place can end with next.
+	ends bool
+}
+
+// pathStart is a go to the member at the path of a, in the copy of a body of variable.
+type pathStart struct {
+	variable *symbol.Symbol
+	key      string
+	a        ir.Activation
 }
 
 // nextMember returns the key of the member that follows the currently active
@@ -123,18 +133,20 @@ type shellBuilder struct {
 	// exits holds the transitions of the stage being lowered when it is not a step,
 	// so `next` ends that stage. Nil in a step, where `next` completes the step.
 	exits *[]ir.Transition
-	// outer holds the transitions of the outermost stage or sequence being lowered.
-	outer *[]ir.Transition
-	// run holds the copies that the line at the top level starts.
-	run *run
 	// lines maps the key of each top-level scope to the source line that starts it.
 	lines map[string]int
 	// names maps the key of a copy of a body to the variable that names it.
 	names map[string]*symbol.Symbol
-	// runs holds the key of each scope that holds the copies of one top-level line.
-	runs set.Set[string]
-	// holders maps the copy of a body of a variable in a body to its top-level scope.
-	holders map[string]string
+	// places maps a copy of a body that is a step to the source line of the step.
+	places map[*ir.Scope]int
+	// members maps the key of a copy of a body to the variables that it declares.
+	members map[string]map[*symbol.Symbol]varEntry
+	// starts holds each go to a member of a variable that is no step of a sequence.
+	starts []pathStart
+	// loose maps the key of a member with no place that can end to its declaration.
+	loose map[string]antlr.ParserRuleContext
+	// reached holds the key of each step that a go to names.
+	reached set.Set[string]
 	// synthByAST maps each anonymous-body declaration to its synth scope, keyed by
 	// the declaration's parser node.
 	synthByAST map[antlr.ParserRuleContext]*symbol.Symbol
@@ -142,14 +154,12 @@ type shellBuilder struct {
 	varNodes map[*symbol.Symbol]varEntry
 	// rootNodes hold always-live nodes: registers, derefs, and dispatchers.
 	rootNodes []*ir.Node
-	// bodyCopies holds the copy of a body of each variable that a body declares.
+	// bodyCopies holds the copy of a body that each call owns for an argument.
 	bodyCopies ir.Members
 	// pending holds each start of a copy of a body that is lowered after the line.
 	pending []pendingStart
 	// declaring holds each declaration whose copy of a body is being lowered.
 	declaring set.Set[declaration]
-	// inlining holds each variable whose body a parameter is running in place.
-	inlining set.Set[*symbol.Symbol]
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
 	// sources maps the key of each node of a flow or a call to its statement.
@@ -186,10 +196,10 @@ type varEntry struct {
 	disp     *dispatcher
 	// scope is the copy of a stage or sequence that the variable names.
 	scope *ir.Scope
-	// run reports that scope holds the copy and each body that the copy exits to.
-	run bool
-	// restarts holds the key of each node that starts the copy again after an exit.
-	restarts []string
+	// frame is the frame of the sequence that holds scope as a step, nil for no step.
+	frame *seqFrame
+	// key is the key of scope, set before the copy is lowered at its place.
+	key string
 }
 
 // argument is what a call binds to a parameter.
@@ -198,7 +208,7 @@ type argument struct {
 	value any
 	// variable is the node that holds a value parameter that is not a constant.
 	variable *ir.Node
-	// init is the node that sets variable when the copy starts, nil for an exit.
+	// init is the node that sets variable when the copy starts.
 	init *ir.Node
 	// channel is the key of the channel bound to a channel parameter.
 	channel uint32
@@ -310,15 +320,16 @@ func newShellBuilder(
 		synthByAST:  synthByAST,
 		varNodes:    map[*symbol.Symbol]varEntry{},
 		lines:       map[string]int{},
+		places:      map[*ir.Scope]int{},
 		names:       map[string]*symbol.Symbol{},
-		runs:        set.Set[string]{},
-		holders:     map[string]string{},
+		members:     map[string]map[*symbol.Symbol]varEntry{},
+		loose:       map[string]antlr.ParserRuleContext{},
+		reached:     set.Set[string]{},
 		sources:     map[string]antlr.ParserRuleContext{},
 		argNodes:    set.Set[string]{},
 		uses:        map[string]string{},
 		copied:      set.Set[*symbol.Symbol]{},
 		declaring:   set.Set[declaration]{},
-		inlining:    set.Set[*symbol.Symbol]{},
 	}
 }
 
@@ -339,16 +350,6 @@ func (s *shellBuilder) registerVar(sym *symbol.Symbol, e varEntry) {
 // enter starts the lowering of an instance and returns the function that ends it.
 func (s *shellBuilder) enter(key string, args map[*symbol.Symbol]argument) func() {
 	outerKey, outerArgs, outerVars := s.instanceKey, s.args, s.varNodes
-	// A node made before the first copy of a run is the same for each copy.
-	if r := s.run; r != nil && r.outside == nil {
-		r.outside = set.Set[*ir.Node]{}
-		for _, e := range s.varNodes {
-			r.outside.Add(e.register)
-		}
-		for _, arg := range args {
-			r.outside.Add(arg.variable)
-		}
-	}
 	// The body reads the variables declared outside it through the copy.
 	s.instanceKey, s.varNodes = key, maps.Clone(s.varNodes)
 	s.args = make(map[*symbol.Symbol]argument, len(args))
@@ -360,7 +361,10 @@ func (s *shellBuilder) enter(key string, args map[*symbol.Symbol]argument) func(
 		// The body reads a parameter that is not a constant as it reads a variable.
 		s.varNodes[param] = varEntry{init: arg.init, register: arg.variable}
 	}
-	return func() { s.instanceKey, s.args, s.varNodes = outerKey, outerArgs, outerVars }
+	return func() {
+		s.members[key] = s.varNodes
+		s.instanceKey, s.args, s.varNodes = outerKey, outerArgs, outerVars
+	}
 }
 
 // scopeKey returns the key of the body that sym names, unique for each instance.
@@ -456,6 +460,7 @@ func (s *shellBuilder) addCompletion(on ir.Handle, kind ir.EdgeKind) {
 			})
 			return
 		}
+		f.ends = f.ends || f.activeIdx == len(f.memberKeys)
 		if !f.escalatesCompletion || i == 0 {
 			s.addTransitionTo(f, ir.Transition{
 				On:     on,
@@ -495,252 +500,74 @@ func (s *shellBuilder) ownExits(exits *[]ir.Transition) func() {
 	return func() { s.exits = outer }
 }
 
-// ownOuter gives transitions to outer, unless an enclosing stage or sequence owns it.
-func (s *shellBuilder) ownOuter(transitions *[]ir.Transition) func() {
-	if s.outer != nil {
-		return func() {}
-	}
-	s.outer = transitions
-	return func() { s.outer = nil }
-}
-
-// run holds each copy that one line at the top level starts or exits to.
-type run struct {
-	// copies maps a line and its arguments to the key of the copy that it exits to.
-	copies map[copyID]string
-	// exited holds each copy that a line exits to.
-	exited []ir.Scope
-	// lowering maps each line whose copy is being lowered to settled at its start.
-	lowering map[antlr.ParserRuleContext]int
-	// outside holds each variable node made before the first copy of the run.
-	outside set.Set[*ir.Node]
-	// settled counts the copies with arguments that are the same in each holder copy.
-	settled int
-	// variables holds the key of the copy of a body of each variable in the run.
-	variables []string
-	// started is the variable that names the first copy of the run, when one does.
-	started *symbol.Symbol
-	// first is the key of the copy of a body that started names.
-	first string
-	// restarts is true when a line in the run starts the first copy again.
-	restarts bool
-}
-
-// lower marks line as being lowered with args and returns the function that ends it.
-func (r *run) lower(
-	line antlr.ParserRuleContext,
-	args map[*symbol.Symbol]argument,
-) func() {
-	settled := true
-	for _, arg := range args {
-		if arg.variable != nil && !r.outside.Contains(arg.variable) {
-			settled = false
-		}
-	}
-	if settled {
-		r.settled++
-	}
-	at, again := r.lowering[line]
-	r.lowering[line] = r.settled
-	return func() {
-		if again {
-			r.lowering[line] = at
-			return
-		}
-		delete(r.lowering, line)
-	}
-}
-
-// copyID identifies the copy that a line exits to.
-type copyID struct {
-	line antlr.ParserRuleContext
-	args string
-}
-
-// topLevel lowers the body that a top-level line starts, with each body it exits to.
-func (s *shellBuilder) topLevel(
-	kg *keyGenerator,
-	line int,
-	lower func() (ir.Scope, bool),
-) (ir.Scope, bool) {
-	if s.run != nil {
-		return lower()
-	}
-	s.run = &run{
-		copies:   map[copyID]string{},
-		lowering: map[antlr.ParserRuleContext]int{},
-	}
-	defer func() { s.run = nil }()
-	first, ok := lower()
-	if !ok {
-		return first, false
-	}
-	scope := first
-	if len(s.run.exited) > 0 || s.run.restarts {
-		// A declared name has no "$", so the key cannot match one.
-		scope = s.run.scope(kg.generate("$run", ""), first)
-		s.runs.Add(scope.Key)
-	}
-	s.lines[scope.Key] = line
-	for _, key := range s.run.variables {
-		s.holders[key] = scope.Key
-	}
-	return scope, true
-}
-
 // labelScopes gives each scope in members the label that a status shows for it.
 func labelScopes(members ir.Members, shell *shellBuilder) {
-	// started returns the copy that the line of a top-level scope starts.
-	started := func(top *ir.Scope) *ir.Scope {
-		if shell.runs.Contains(top.Key) {
-			return top.Steps[0].Scope
-		}
-		return top
-	}
-	l := labeler{
-		shell:    shell,
-		bodies:   map[string]string{},
-		copies:   map[string]string{},
-		starts:   map[string]int{},
-		sameName: map[[2]string]int{},
-	}
+	starts := map[string]int{}
 	for _, m := range members {
 		if m.Scope != nil {
-			copied := started(m.Scope)
-			l.starts[copied.Label]++
-			l.bodies[m.Scope.Key], l.copies[m.Scope.Key] = copied.Label, copied.Key
-			if variable, named := shell.names[copied.Key]; named {
-				l.sameName[[2]string{copied.Label, variable.QualifiedName()}]++
-			}
+			starts[m.Scope.Label]++
 		}
 	}
-	hidden := set.Set[*ir.Scope]{}
 	for _, m := range members {
 		if m.Scope == nil {
 			continue
 		}
-		name := started(m.Scope).Label
-		if name == "" {
-			// An anonymous body shows its own key, so the scope of its line shows none.
-			if shell.runs.Contains(m.Scope.Key) {
-				hidden.Add(m.Scope)
+		// One of several copies of a body shows the variable or the line that names it.
+		if name := m.Scope.Label; name != "" && starts[name] > 1 {
+			tag := strconv.Itoa(shell.lines[m.Scope.Key])
+			if variable, named := shell.names[m.Scope.Key]; named &&
+				variable.AST != nil {
+				tag = variable.QualifiedName()
 			}
-			continue
+			m.Scope.Label = fmt.Sprintf("%s[%s]", name, tag)
 		}
-		// A step that is a copy of the started body shows only the name of its line.
-		for _, step := range m.Scope.Steps {
-			if shell.runs.Contains(m.Scope.Key) && step.Scope.Label == name {
-				step.Scope.Label = ""
-				hidden.Add(step.Scope)
-			}
-		}
-		m.Scope.Label = l.label(m.Scope.Key)
-	}
-	for _, m := range members {
-		if m.Scope != nil {
-			labelWithKey(m.Scope, hidden)
-		}
+		labelMembers(m.Scope, shell, true)
 	}
 }
 
-// labeler makes the label that a status shows for a top-level scope.
-type labeler struct {
-	shell *shellBuilder
-	// bodies maps the key of each top-level scope to the name of the body it starts.
-	bodies map[string]string
-	// copies maps the key of each top-level scope to the key of the copy it starts.
-	copies map[string]string
-	// starts counts the top-level scopes that start each body.
-	starts map[string]int
-	// sameName counts the variables of each name that name a copy of each body.
-	sameName map[[2]string]int
-}
-
-// label returns the label of the top-level scope at key.
-func (l labeler) label(key string) string {
-	name := l.bodies[key]
-	if name == "" || l.starts[name] <= 1 {
-		return name
-	}
-	tag := strconv.Itoa(l.shell.lines[key])
-	if variable, named := l.shell.names[l.copies[key]]; named {
-		tag = variable.QualifiedName()
-		// One of several variables of a name for a body shows where it is declared.
-		holder, held := l.shell.holders[l.copies[key]]
-		if held && l.sameName[[2]string{name, tag}] > 1 {
-			tag = place(l.label(holder), variable)
-		}
-	}
-	return fmt.Sprintf("%s[%s]", name, tag)
-}
-
-// place returns where variable is declared in the copy of a body with the label at.
-func place(at string, variable *symbol.Symbol) string {
-	parts := []string{variable.QualifiedName()}
-	for p := variable.Parent; p != nil; p = p.Parent {
-		if p.Kind == symbol.KindStage || p.Kind == symbol.KindSequence {
-			parts = append(parts, p.Name)
-		}
-	}
-	// The label of the copy of the outermost body takes the place of its name.
-	parts[len(parts)-1] = at
-	slices.Reverse(parts)
-	return strings.Join(lo.Compact(parts), ".")
-}
-
-// labelWithKey gives scope and each scope in it its key as a label, if it has none.
-func labelWithKey(scope *ir.Scope, hidden set.Set[*ir.Scope]) {
-	if scope.Label == "" && !hidden.Contains(scope) {
+// labelMembers labels each scope in scope. A status shows a scope in a stage only if
+// a variable names it, so only that scope and the steps under it have a label.
+func labelMembers(scope *ir.Scope, shell *shellBuilder, shown bool) {
+	if !shown {
+		scope.Label = ""
+	} else if scope.Label == "" {
 		scope.Label = scope.Key
 	}
-	for _, stratum := range scope.Strata {
-		for _, m := range stratum {
-			if m.Scope != nil {
-				labelWithKey(m.Scope, hidden)
-			}
-		}
-	}
-	for _, m := range scope.Steps {
-		if m.Scope != nil {
-			labelWithKey(m.Scope, hidden)
-		}
-	}
-}
-
-// scope returns the sequential scope that holds first and each copy a line exits to.
-func (r *run) scope(key string, first ir.Scope) ir.Scope {
 	var (
-		bodies = append([]ir.Scope{first}, r.exited...)
-		keys   = make(set.Set[string], len(bodies))
-		scope  = ir.Scope{
-			Key:      key,
-			Mode:     ir.ScopeModeSequential,
-			Liveness: first.Liveness,
-		}
+		members = slices.Concat(slices.Concat(scope.Strata...), scope.Steps)
+		first   = len(members) - len(scope.Steps)
+		copies  = map[string]int{}
+		tags    = make([]string, len(members))
 	)
-	for _, body := range bodies {
-		keys.Add(body.Key)
-	}
-	for i := range bodies {
-		var own []ir.Transition
-		for _, t := range bodies[i].Transitions {
-			step, isStep := t.Target.Variant.(ir.StepTarget)
-			_, isExit := t.Target.Variant.(ir.ExitTarget)
-			if isExit || (isStep && keys.Contains(step.Key)) {
-				scope.Transitions = append(scope.Transitions, t)
-				continue
-			}
-			own = append(own, t)
+	for i, m := range members {
+		if m.Scope == nil || m.Scope.Label == "" {
+			continue
 		}
-		bodies[i].Transitions = own
-		scope.Steps = append(scope.Steps, ir.Member{Scope: &bodies[i]})
+		if variable := shell.names[m.Scope.Key]; variable != nil {
+			tags[i] = variable.Name
+		} else if line, placed := shell.places[m.Scope]; placed && shown && i >= first {
+			tags[i] = strconv.Itoa(line)
+		}
+		if tags[i] != "" {
+			copies[m.Scope.Label]++
+		}
 	}
-	return scope
+	for i, m := range members {
+		if m.Scope == nil {
+			continue
+		}
+		// One of several copies of a body shows the variable or the line that names it.
+		if tags[i] != "" && copies[m.Scope.Label] > 1 {
+			m.Scope.Label = fmt.Sprintf("%s[%s]", m.Scope.Label, tags[i])
+		}
+		named := shell.names[m.Scope.Key] != nil
+		labelMembers(m.Scope, shell, named || (shown && i >= first))
+	}
 }
 
 // applyTransitionIntent records a transition or an activation against the shell
-// for a firing handle. Exactly one of isNext, memberKey, exitKey, activateKey, and
-// variable is honored, in that priority. A zero intent is a no-op.
+// for a firing handle. Exactly one of isNext, memberKey, activateKey, and variable is
+// honored, in that priority. A zero intent is a no-op.
 func (s *shellBuilder) applyTransitionIntent(
 	on ir.Handle,
 	kind ir.EdgeKind,
@@ -770,57 +597,41 @@ func (s *shellBuilder) applyTransitionIntent(
 				Target: ir.Target{Variant: ir.StepTarget{Key: intent.memberKey}},
 			},
 		)
-	case intent.exitKey != "":
-		*s.outer = append(*s.outer, ir.Transition{
-			On:     on,
-			Kind:   kind,
-			Target: ir.Target{Variant: ir.StepTarget{Key: intent.exitKey}},
-		})
 	case intent.activateKey != "":
 		s.registerActivation(intent.activateKey, on, kind)
-		s.restartOn(on, kind, intent.restarts)
 	case intent.variable != nil:
-		if intent.leaves {
-			*s.outer = append(*s.outer, ir.Transition{
-				On:     on,
-				Kind:   kind,
-				Target: ir.Target{Variant: ir.ExitTarget{}},
-			})
-		}
+		e := s.varNodes[intent.variable]
 		a := ir.Activation{On: on, Kind: kind, Path: intent.path}
-		if e := s.varNodes[intent.variable]; e.scope != nil {
-			s.startCopy(e, a)
-			return
+		start := pathStart{variable: intent.variable, key: e.key, a: a}
+		switch {
+		case e.frame != nil:
+			e.frame.starts = append(e.frame.starts, start)
+		case e.key == "":
+			s.pending = append(
+				s.pending,
+				pendingStart{variable: intent.variable, activation: a},
+			)
+		case len(a.Path) > 0:
+			s.starts = append(s.starts, start)
+		default:
+			s.activations[e.key] = append(s.activations[e.key], a)
 		}
-		s.pending = append(
-			s.pending,
-			pendingStart{variable: intent.variable, activation: a},
-		)
 	}
 }
 
 // startVariable builds the intent of a line that starts the copy of a body of variable.
 func (s *shellBuilder) startVariable(variable *symbol.Symbol) transitionIntent {
-	if r := s.run; r != nil && r.started == variable {
-		r.restarts = true
-		return transitionIntent{exitKey: r.first}
+	// A sequence changes its step to the copy, and a stage starts the copy beside it.
+	if e := s.varNodes[variable]; e.frame != nil {
+		s.reached.Add(e.key)
+		return transitionIntent{memberKey: e.key, targetFrame: e.frame}
 	}
-	return transitionIntent{variable: variable, leaves: s.leaves(variable)}
+	return transitionIntent{variable: variable}
 }
 
-// startMember builds the intent of a line that starts member at path under variable.
-func (s *shellBuilder) startMember(
-	variable, member *symbol.Symbol,
-	path string,
-) transitionIntent {
-	if frame := s.ownFrame(variable, member); frame != nil {
-		return transitionIntent{memberKey: member.Name, targetFrame: frame}
-	}
-	return transitionIntent{
-		variable: variable,
-		path:     strings.Split(path, "."),
-		leaves:   s.leaves(variable),
-	}
+// startMember builds the intent of a line that starts the member at path of variable.
+func startMember(variable *symbol.Symbol, path string) transitionIntent {
+	return transitionIntent{variable: variable, path: strings.Split(path, ".")}
 }
 
 // startBound builds the intent of a line that names what ref holds after an arrow.
@@ -832,105 +643,14 @@ func (s *shellBuilder) startBound(ref *bodyRef) transitionIntent {
 	case ref.path == "":
 		return s.startVariable(ref.variable)
 	}
-	return s.startMember(
-		ref.variable,
-		ref.variable.Target.BodyMember(ref.path),
-		ref.path,
-	)
-}
-
-// leaves reports whether a line that starts variable also ends the body that holds it.
-func (s *shellBuilder) leaves(variable *symbol.Symbol) bool {
-	// The holder ends here to match the exit to rule. SY-7475 will make it a go to.
-	return s.run != nil && s.run.started != variable
-}
-
-// ownFrame returns the frame of member for a line in the copy of a body of variable.
-func (s *shellBuilder) ownFrame(variable, member *symbol.Symbol) *seqFrame {
-	if r := s.run; r == nil || r.started != variable || len(r.lowering) > 0 {
-		return nil
-	}
-	for _, f := range s.stack {
-		if f.body == member.Parent && slices.Contains(f.memberKeys, member.Name) {
-			return f
-		}
-	}
-	return nil
-}
-
-// startCopy registers a as a start of the copy of a body that e holds.
-func (s *shellBuilder) startCopy(e varEntry, a ir.Activation) {
-	if e.run && len(a.Path) > 0 {
-		// The copy of the body is the first step of the scope that holds its exits.
-		a.Path = append([]string{e.scope.Steps[0].Scope.Key}, a.Path...)
-	}
-	s.activations[e.scope.Key] = append(s.activations[e.scope.Key], a)
-	if len(a.Path) == 0 {
-		s.restartOn(a.On, a.Kind, e.restarts)
-	}
-}
-
-// restartOn makes on run each node in keys, which starts the body of a line again.
-func (s *shellBuilder) restartOn(on ir.Handle, kind ir.EdgeKind, keys []string) {
-	for _, key := range keys {
-		s.edges = append(s.edges, ir.Edge{
-			Source: on,
-			Target: ir.Handle{Node: key, Param: ir.DefaultInputParam},
-			Kind:   kind,
-		})
-	}
-}
-
-// restarts gives run the nodes that start its first step again and returns their keys.
-func (s *shellBuilder) restarts(run *ir.Scope, kg *keyGenerator) []string {
-	if !s.runs.Contains(run.Key) {
-		return nil
-	}
-	var (
-		keys  []string
-		first = run.Steps[0].Scope
-	)
-	// This start changes when SY-7475 makes an exit to a body a go to that body.
-	for _, step := range run.Steps[1:] {
-		// A new trigger does nothing while a copy of the body of the line runs.
-		if step.Scope.Label != first.Label {
-			s.addRestarts(run, step.Scope, kg, &keys)
-		}
-	}
-	return keys
-}
-
-// addRestarts gives each stage in body a node that starts the first step of run again.
-func (s *shellBuilder) addRestarts(
-	run, body *ir.Scope,
-	kg *keyGenerator,
-	keys *[]string,
-) {
-	if body.Mode == ir.ScopeModeSequential {
-		for _, step := range body.Steps {
-			if step.Scope != nil {
-				s.addRestarts(run, step.Scope, kg, keys)
-			}
-		}
-		return
-	}
-	// The node runs only when the trigger of the line fires while body is active.
-	n := newConstNode(kg.generate("restart", ""), types.U8(), types.U8(), uint8(1))
-	s.bodyNodes = append(s.bodyNodes, n)
-	addBodyMembers(body, []ir.Member{{NodeKey: new(n.Key)}})
-	run.Transitions = append(run.Transitions, ir.Transition{
-		On:     ir.Handle{Node: n.Key, Param: ir.DefaultOutputParam},
-		Kind:   ir.EdgeKindContinuous,
-		Target: ir.Target{Variant: ir.StepTarget{Key: run.Steps[0].Scope.Key}},
-	})
-	*keys = append(*keys, n.Key)
+	return startMember(ref.variable, ref.path)
 }
 
 // startPending registers each start of a copy of a body lowered after the line.
 func (s *shellBuilder) startPending() {
 	for _, p := range s.pending {
-		if e := s.varNodes[p.variable]; e.scope != nil {
-			s.startCopy(e, p.activation)
+		if e := s.varNodes[p.variable]; e.key != "" {
+			s.activations[e.key] = append(s.activations[e.key], p.activation)
 		}
 	}
 	s.pending = nil
@@ -953,6 +673,28 @@ func newNodeResult(node ir.Node, inputParam, outputParam string) nodeResult {
 	}
 }
 
+// memberKeys returns the activation of start with the key of each member on its path.
+func (s *shellBuilder) memberKeys(start pathStart) ir.Activation {
+	var (
+		a    = start.a
+		key  = start.key
+		body = start.variable
+	)
+	a.Path = slices.Clone(a.Path)
+	s.reached.Add(key)
+	for i, name := range a.Path {
+		if body = body.BodyMember(name); body == nil {
+			break
+		}
+		// A named stage or sequence has its name as its key. A variable has a new key.
+		if e, ok := s.members[key][body.CopyOrigin()]; ok && e.key != "" {
+			a.Path[i], key = e.key, e.key
+			s.reached.Add(key)
+		}
+	}
+	return a
+}
+
 // transitionIntent is emitted by `=> next`, `=> step_name`, and a flow that starts a
 // stage or sequence. The flow-chain processor consumes the intent and, rather than
 // emitting a dataflow edge, records a Transition on the enclosing sequence or
@@ -969,18 +711,12 @@ type transitionIntent struct {
 	// stack than shell.top(), the transition fires on an enclosing sequence, and
 	// deactivating the step stops every scope inside it.
 	targetFrame *seqFrame
-	// exitKey, when non-empty, is the key of the copy that the line exits to.
-	exitKey string
 	// activateKey, when non-empty, names the scope the firing handle activates.
 	activateKey string
-	// restarts holds the key of each node that starts the body of the line again.
-	restarts []string
 	// variable, when non-nil, names the copy of a body that the firing handle starts.
 	variable *symbol.Symbol
 	// path holds the key of each member from that copy down to the one that starts.
 	path []string
-	// leaves is true when the handle also ends the top-level body that holds the line.
-	leaves bool
 }
 
 // flowNodeResult is what analyzeFlowNode returns: either an actual IR node
@@ -1038,7 +774,9 @@ func analyzeFlowNode(
 ) (flowNodeResult, bool) {
 	if id := ctx.AST.Identifier(); id != nil {
 		if body := flow.UsedBody(ctx, id); body != nil {
-			return exitTo(ctx.Child(id), body, kg, shell)
+			return startBody(ctx.Child(id), shell, func() (ir.Scope, bool) {
+				return lowerUse(ctx.Child(id), body, kg, shell)
+			})
 		}
 		return analyzeIdentifierByRole(
 			ctx.Child(id),
@@ -1050,7 +788,9 @@ func analyzeFlowNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		if body := flow.UsedBody(ctx, fn); body != nil {
-			return exitTo(ctx.Child(fn), body, kg, shell)
+			return startBody(ctx.Child(fn), shell, func() (ir.Scope, bool) {
+				return lowerUse(ctx.Child(fn), body, kg, shell)
+			})
 		}
 		r, ok := analyzeFunctionNode(ctx.Child(fn), kg, shell, !isFirst)
 		return flowNodeResult{node: r}, ok
@@ -1062,19 +802,14 @@ func analyzeFlowNode(
 	if ctx.AST.NEXT() != nil {
 		return analyzeNextToken(ctx, shell)
 	}
-	if use := parser.InlineUse(ctx.AST); use != nil {
-		return startBody(ctx.Child(use), kg, shell, func() (ir.Scope, bool) {
-			return lowerInline(ctx, use, kg, shell)
-		})
-	}
-	if decl, _ := parser.DeclarationOf(ctx.AST); decl != nil {
+	if decl := parser.DeclarationOf(ctx.AST); decl != nil {
 		synth := shell.synthByAST[decl]
 		if synth == nil {
 			ctx.Diagnostics.Add(diagnostics.Errorf(decl,
 				"internal: synth scope not registered for anonymous body"))
 			return flowNodeResult{}, false
 		}
-		return startBody(ctx.Child(decl), kg, shell, func() (ir.Scope, bool) {
+		return startBody(ctx.Child(decl), shell, func() (ir.Scope, bool) {
 			return lowerUse(ctx.Child(decl), synth, kg, shell)
 		})
 	}
@@ -1084,92 +819,17 @@ func analyzeFlowNode(
 // startBody lowers the body that a flow node starts in place, gated on the flow.
 func startBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	kg *keyGenerator,
 	shell *shellBuilder,
 	lower func() (ir.Scope, bool),
 ) (flowNodeResult, bool) {
-	line := ctx.AST.GetStart().GetLine()
-	scope, ok := shell.topLevel(kg, line, lower)
+	scope, ok := lower()
 	if !ok {
 		return flowNodeResult{}, false
 	}
 	scope.Liveness = ir.LivenessGated
-	intent := transitionIntent{
-		activateKey: scope.Key,
-		restarts:    shell.restarts(&scope, kg),
-	}
+	shell.lines[scope.Key] = ctx.AST.GetStart().GetLine()
+	intent := transitionIntent{activateKey: scope.Key}
 	return flowNodeResult{transition: &intent, bodyScope: &scope}, true
-}
-
-// exitTo returns the intent of a line that leaves its holder for its copy of body.
-func exitTo[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	body *symbol.Symbol,
-	kg *keyGenerator,
-	shell *shellBuilder,
-) (flowNodeResult, bool) {
-	r := shell.run
-	if r == nil {
-		return startBody(ctx, kg, shell, func() (ir.Scope, bool) {
-			return lowerUse(ctx, body, kg, shell)
-		})
-	}
-	if !hasSteps(ctx, body) {
-		return flowNodeResult{}, false
-	}
-	args, ok := bindUse(ctx, body, false, kg, shell)
-	if !ok {
-		return flowNodeResult{}, false
-	}
-	id := copyID{line: ctx.AST, args: argsID(body, args)}
-	if key, lowered := r.copies[id]; lowered {
-		return flowNodeResult{transition: &transitionIntent{exitKey: key}}, true
-	}
-	// A line that reaches itself with no settled copy in between has no end.
-	if at, again := r.lowering[ctx.AST]; again && at == r.settled {
-		ctx.Diagnostics.Add(codes.CircularCall.Atf(
-			ctx.AST, "%s '%s' cannot start itself with a different argument",
-			flow.BodyNoun(body), body.Name,
-		))
-		return flowNodeResult{}, false
-	}
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+body.QualifiedName(), "")
-	r.copies[id] = key
-	done := r.lower(ctx.AST, args)
-	// The copy is no part of the stage or sequence that holds the line.
-	stack, outer, exits := shell.stack, shell.outer, shell.exits
-	shell.stack, shell.outer, shell.exits = nil, nil, nil
-	inlining := shell.inlining
-	shell.inlining = set.Set[*symbol.Symbol]{}
-	scope, ok := instantiate(ctx, body, args, key, false, kg, shell)
-	shell.stack, shell.outer, shell.exits = stack, outer, exits
-	shell.inlining = inlining
-	done()
-	if !ok {
-		return flowNodeResult{}, false
-	}
-	r.exited = append(r.exited, scope)
-	return flowNodeResult{transition: &transitionIntent{exitKey: key}}, true
-}
-
-// argsID returns text that is equal only for arguments that bind the same things.
-func argsID(body *symbol.Symbol, args map[*symbol.Symbol]argument) string {
-	var id strings.Builder
-	for _, param := range body.Type.Inputs {
-		arg := args[body.FindChild(param.Name)]
-		switch {
-		case arg.body != nil:
-			fmt.Fprintf(&id, "b%s,", arg.body.id())
-		case arg.variable != nil:
-			fmt.Fprintf(&id, "v%s,", arg.variable.Key)
-		case param.Type.Kind == types.KindChan:
-			fmt.Fprintf(&id, "c%d,", arg.channel)
-		default:
-			fmt.Fprintf(&id, "k%v,", arg.value)
-		}
-	}
-	return id.String()
 }
 
 // lowerUse lowers body at the place of ctx. An anonymous body lowers in place. A named
@@ -1191,101 +851,13 @@ func lowerUse[T antlr.ParserRuleContext](
 	if !hasSteps(ctx, body) {
 		return ir.Scope{}, false
 	}
-	args, ok := bindUse(ctx, body, true, kg, shell)
+	args, ok := bindUse(ctx, body, kg, shell)
 	if !ok {
 		return ir.Scope{}, false
 	}
 	// A declared name has no "$", so the key cannot match one.
 	key := kg.generate("$"+body.QualifiedName(), "")
 	return instantiate(ctx, body, args, key, step, kg, shell)
-}
-
-// lowerInline lowers a copy of the stage or sequence that use names after inline.
-func lowerInline[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	use antlr.ParserRuleContext,
-	kg *keyGenerator,
-	shell *shellBuilder,
-) (ir.Scope, bool) {
-	if id, named := use.(parser.IIdentifierContext); named {
-		n := parser.IdentifierName(id)
-		if param := ctx.Scope.BodyInput(n.Head); param != nil {
-			ref, ok := boundBody(ctx, param, n.Tail, shell)
-			if !ok {
-				return ir.Scope{}, false
-			}
-			return lowerBound(ctx.Child(use), ref, kg, shell)
-		}
-	}
-	body, variable, start := flow.InlinedBody(ctx, use)
-	if body == nil {
-		return ir.Scope{}, false
-	}
-	if variable == nil {
-		return lowerUse(ctx.Child(use), body, kg, shell)
-	}
-	return lowerNewCopy(ctx.Child(use), body, start, kg, shell, func() (
-		map[*symbol.Symbol]argument, bool,
-	) {
-		return bindDeclared(ctx, variable, kg, shell)
-	})
-}
-
-// lowerBound lowers in place a new copy of the body that ref holds, from its member.
-func lowerBound[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	ref *bodyRef,
-	kg *keyGenerator,
-	shell *shellBuilder,
-) (ir.Scope, bool) {
-	switch {
-	case ref.step != "":
-		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(ref.site,
-			"cannot inline '%s', which is not declared at the top level or in a module",
-			ref.name))
-		return ir.Scope{}, false
-	case ref.variable == nil:
-		// A declaration with no call has no body to run.
-		return ir.Scope{Key: kg.generate("$inline", "")}, true
-	}
-	body := ref.variable.Target
-	// A body that reaches the same line in place holds a copy of itself with no end.
-	if shell.inlining.Contains(ref.variable) {
-		ctx.Diagnostics.Add(codes.CircularCall.Atf(
-			ref.site, "%s '%s' cannot hold an inline copy of itself",
-			flow.BodyNoun(body), body.Name,
-		))
-		return ir.Scope{}, false
-	}
-	shell.inlining.Add(ref.variable)
-	defer shell.inlining.Remove(ref.variable)
-	return lowerNewCopy(ctx, body, ref.path, kg, shell, ref.bind)
-}
-
-// lowerNewCopy lowers a new copy of body from the member start, with what bind returns.
-func lowerNewCopy[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	body *symbol.Symbol,
-	start string,
-	kg *keyGenerator,
-	shell *shellBuilder,
-	bind func() (map[*symbol.Symbol]argument, bool),
-) (ir.Scope, bool) {
-	if !hasSteps(ctx, body) {
-		return ir.Scope{}, false
-	}
-	args, ok := bind()
-	if !ok {
-		return ir.Scope{}, false
-	}
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+body.QualifiedName(), "")
-	if start == "" {
-		return instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
-	}
-	scope, ok := instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
-	scope.Start = strings.Split(start, ".")
-	return scope, ok
 }
 
 // bindDeclared returns what the declaration of variable binds to each parameter.
@@ -1322,7 +894,7 @@ func bindCopy[T antlr.ParserRuleContext](
 	if call != nil {
 		passed = symbol.CallArguments(call)
 	}
-	return bindArgs(ctx, body, name.String(), passed, true, kg, shell)
+	return bindArgs(ctx, body, name.String(), passed, kg, shell)
 }
 
 // hasSteps reports a sequence that the line at ctx starts and that has no steps.
@@ -1344,7 +916,6 @@ func hasSteps[T antlr.ParserRuleContext](
 func bindUse[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	body *symbol.Symbol,
-	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (map[*symbol.Symbol]argument, bool) {
@@ -1357,7 +928,6 @@ func bindUse[T antlr.ParserRuleContext](
 		body,
 		parser.FunctionName(call),
 		symbol.FunctionArguments(call),
-		inPlace,
 		kg,
 		shell,
 	)
@@ -1369,7 +939,6 @@ func bindArgs[T antlr.ParserRuleContext](
 	body *symbol.Symbol,
 	name string,
 	passed []symbol.Argument,
-	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (map[*symbol.Symbol]argument, bool) {
@@ -1386,16 +955,7 @@ func bindArgs[T antlr.ParserRuleContext](
 		arg := argument{value: param.Value}
 		if expr, bound := exprs[param.Name]; bound {
 			var ok bool
-			if arg, ok = bindArg(
-				ctx,
-				expr,
-				body,
-				name,
-				param,
-				inPlace,
-				kg,
-				shell,
-			); !ok {
+			if arg, ok = bindArg(ctx, expr, body, name, param, kg, shell); !ok {
 				return nil, false
 			}
 		}
@@ -1411,12 +971,11 @@ func bindArg[T antlr.ParserRuleContext](
 	body *symbol.Symbol,
 	name string,
 	param types.Param,
-	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
 	if body.FindChild(param.Name).IsBodyInput() {
-		ref, ok := bindBody(ctx, expr, name, inPlace, kg, shell)
+		ref, ok := bindBody(ctx, expr, kg, shell)
 		return argument{body: ref}, ok
 	}
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
@@ -1434,18 +993,18 @@ func bindArg[T antlr.ParserRuleContext](
 				name:    shell.channelName(named),
 			}, true
 		}
-		return bindVariable(ctx, expr, named, sym, inPlace, kg, shell)
+		return bindVariable(ctx, expr, named, sym, kg, shell)
 	}
 	if value, ok := ctx.FloatConstant(expr); ok {
 		return argument{value: types.EncodeFloat(value)}, true
 	}
 	if !parser.IsNegatedLiteral(expr) && !literal.IsConstant(expr) {
-		// In place, the expression reads its variables one time and nothing wakes it.
-		res, ok := analyzeExpression(ctx.Child(expr), kg, shell, inPlace)
+		// The expression reads its variables one time and nothing wakes it.
+		res, ok := analyzeExpression(ctx.Child(expr), kg, shell, true)
 		if !ok {
 			return argument{}, false
 		}
-		return hold(ctx, expr, res, sym, inPlace, kg, shell)
+		return hold(ctx, expr, res, sym, kg, shell)
 	}
 	parsed, err := literal.ParseConst(expr, param.Type)
 	if err != nil {
@@ -1520,33 +1079,21 @@ func passedBody[T antlr.ParserRuleContext](
 	}, true
 }
 
-// bindBody returns the stage or sequence that expr passes to a call written as name.
+// bindBody returns the stage or sequence that expr passes to a call.
 func bindBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
-	name string,
-	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (*bodyRef, bool) {
 	ref, ok := passedBody(ctx, expr, kg, shell)
-	if !ok || ref.step == "" {
+	// A transition on the frame needs the callee to stay inside the step that holds it.
+	if !ok || ref.step == "" || slices.Contains(shell.stack, ref.frame) {
 		return ref, ok
 	}
-	// A transition on the frame needs the callee to stay inside the step that holds it.
-	call, isCall := any(ctx.AST).(parser.IFunctionContext)
-	switch {
-	case inPlace && slices.Contains(shell.stack, ref.frame):
-		return ref, true
-	case isCall && !inPlace:
-		ctx.Diagnostics.Add(flow.MissingInline(
-			call, "'%s' needs inline to take the step '%s'", name, ref.step,
-		))
-	default:
-		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
-			expr, "a step can be passed only to an inline call",
-		))
-	}
+	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+		expr, "a step can be passed only to a call in its sequence",
+	))
 	return nil, false
 }
 
@@ -1589,7 +1136,6 @@ func bindVariable[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
 	sym, param *symbol.Symbol,
-	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
@@ -1600,28 +1146,16 @@ func bindVariable[T antlr.ParserRuleContext](
 	)
 	outer, constant := shell.args[sym]
 	if register := shell.varNodes[sym].register; !constant && register != nil {
-		if !converts && !inPlace {
-			// The holder stops at the exit, so its variable keeps the value.
-			return argument{variable: register}, true
-		}
 		if !converts {
 			read := buildVarReadNode(sym, register, kg)
-			return hold(ctx, expr, read, param, true, kg, shell)
+			return hold(ctx, expr, read, param, kg, shell)
 		}
 		expression.CheckUnits(ctx, write)
 		scale := buildScaleNode(from, param.Type, kg)
-		if inPlace {
-			// Cloned so the stamp stays off the params that the scale function shares.
-			scale.node.Inputs = slices.Clone(scale.node.Inputs)
-			scale.node.Inputs[0].Type = types.VarRef(from, register.Key)
-		} else {
-			shell.edges = append(shell.edges, ir.Edge{
-				Source: ir.Handle{Node: register.Key, Param: ir.DefaultOutputParam},
-				Target: scale.input,
-				Kind:   ir.EdgeKindContinuous,
-			})
-		}
-		return hold(ctx, expr, scale, param, inPlace, kg, shell)
+		// Cloned so the stamp stays off the params that the scale function shares.
+		scale.node.Inputs = slices.Clone(scale.node.Inputs)
+		scale.node.Inputs[0].Type = types.VarRef(from, register.Key)
+		return hold(ctx, expr, scale, param, kg, shell)
 	}
 	value := sym.DefaultValue
 	if constant {
@@ -1650,7 +1184,6 @@ func hold[T antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	res nodeResult,
 	param *symbol.Symbol,
-	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
@@ -1660,15 +1193,9 @@ func hold[T antlr.ParserRuleContext](
 			"parameter '%s' of type %s takes only a constant", param.Name, param.Type))
 		return argument{}, false
 	}
-	arg := argument{variable: buildVariableNode(param, kg, "f0", zero)}
+	// The copy owns res, so res runs one time when the copy starts.
+	arg := argument{variable: buildVariableNode(param, kg, "f0", zero), init: &res.node}
 	shell.rootNodes = append(shell.rootNodes, arg.variable)
-	if inPlace {
-		// The copy owns res, so res runs one time when the copy starts.
-		arg.init = &res.node
-	} else {
-		// res stays live, so the parameter has the last value before the exit.
-		shell.rootNodes = append(shell.rootNodes, &res.node)
-	}
 	shell.edges = append(shell.edges, ir.Edge{
 		Source: res.output,
 		Target: varFeederRef(arg.variable).input,
@@ -1758,9 +1285,7 @@ func checkDeclaration[T identifierAST](
 	scratch.varNodes = detachDispatchers(shell.varNodes)
 	// A declared name has no "$", so no key of the program can match one.
 	kg := newKeyGenerator(new(ir.Functions), "$"+body.QualifiedName())
-	scope, ok := scratch.topLevel(kg, 0, func() (ir.Scope, bool) {
-		return instantiate(ctx, body, args, body.QualifiedName(), false, kg, scratch)
-	})
+	scope, ok := instantiate(ctx, body, args, body.QualifiedName(), false, kg, scratch)
 	shell.drafts = append(shell.drafts, draft{body: body, scope: scope, shell: scratch})
 	// A body that no line uses lowers to nothing, so its symbol holds its channels.
 	body.Channels = types.NewChannels()
@@ -1915,6 +1440,9 @@ func analyzeIdentifierByRole(
 		return flowNodeResult{}, false
 	}
 
+	if intent, ok := memberStart(ctx); ok {
+		return flowNodeResult{transition: &intent}, true
+	}
 	switch sym.Kind {
 	case symbol.KindConstant:
 		value, ok := sym.DefaultValue.(float64)
@@ -1937,9 +1465,6 @@ func analyzeIdentifierByRole(
 			node: newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam),
 		}, true
 	case symbol.KindSequence, symbol.KindStage:
-		if intent, ok := memberStart(ctx, sym, shell); ok {
-			return flowNodeResult{transition: &intent}, true
-		}
 		intent, ok := analyzeNamedRef(ctx, sym, shell)
 		if !ok {
 			return flowNodeResult{}, false
@@ -2225,18 +1750,132 @@ func lowerBodyCopy(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
-	return lowerCopy(ctx, sym, ctx.AST, kg, shell, func() (
+	if e := shell.varNodes[sym]; e.key != "" {
+		// The copy is lowered at its place.
+		return e, true
+	}
+	var frame *seqFrame
+	if declaredAsStep(ctx.AST) {
+		frame = shell.top()
+	}
+	return lowerCopy(ctx, sym, ctx.AST, frame, kg, shell, func() (
 		map[*symbol.Symbol]argument, bool,
 	) {
 		return bindDeclared(ctx, sym, kg, shell)
 	})
 }
 
+// copyKey returns a new key for the copy of a body that sym names.
+func copyKey(sym *symbol.Symbol, kg *keyGenerator) string {
+	// A declared name has no "$", so the key cannot match one.
+	return kg.generate("$"+sym.Name, "")
+}
+
+// reservePlace gives the copy whose place is item its key and frame. It returns the
+// key.
+func reservePlace[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	item parser.IBodyItemContext,
+	frame *seqFrame,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (string, bool) {
+	n := parser.PlacedName(item)
+	if n.Head == "" || n.Tail != "" {
+		return "", true
+	}
+	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
+	if err != nil {
+		return "", true
+	}
+	param := ctx.Scope.BodyInput(n.Head)
+	if variable == nil {
+		if param == nil {
+			return "", true
+		}
+		ref, ok := boundBody(ctx, param, "", shell)
+		if !ok {
+			return "", false
+		}
+		switch variable = ref.variable; {
+		case variable == nil && ref.step == "":
+			// A declaration with no call has no body to run.
+			return "", true
+		case variable == nil:
+			ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+				ref.site, "'%s' is a step, which already has its place", ref.name,
+			))
+			return "", false
+		case ref.path != "":
+			ctx.Diagnostics.Add(flow.PlacedMember(ref.site, ref.name))
+			return "", false
+		}
+	}
+	// This stage or sequence runs its own copy of what a parameter names.
+	e := varEntry{key: copyKey(variable, kg), frame: frame}
+	shell.varNodes[variable] = e
+	if param != nil {
+		// A line outside names the copy by the parameter.
+		shell.varNodes[param] = e
+	}
+	return e.key, true
+}
+
+// lowerPlace lowers the copy of a body whose place is item. It returns nil for no copy.
+func lowerPlace[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	item parser.IBodyItemContext,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (scope *ir.Scope, named, ok bool) {
+	single := item.SingleInvocation()
+	if single == nil {
+		return nil, false, true
+	}
+	use := antlr.ParserRuleContext(single.Expression())
+	if fn := single.Function(); fn != nil {
+		use = fn
+	}
+	if body := flow.UsedBody(ctx, use); body != nil {
+		copied, ok := lowerUse(ctx.Child(use), body, kg, shell)
+		return &copied, true, ok
+	}
+	n := parser.PlacedName(item)
+	if n.Head == "" || n.Tail != "" {
+		return nil, false, true
+	}
+	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, use))
+		return nil, true, false
+	}
+	site := use
+	bind := func() (map[*symbol.Symbol]argument, bool) {
+		return bindDeclared(ctx, variable, kg, shell)
+	}
+	if variable == nil {
+		param := ctx.Scope.BodyInput(n.Head)
+		if param == nil {
+			return nil, false, true
+		}
+		ref, ok := boundBody(ctx, param, "", shell)
+		if !ok || ref.variable == nil {
+			return nil, true, ok
+		}
+		variable, site, bind = ref.variable, ref.site, ref.bind
+	}
+	frame := shell.varNodes[variable].frame
+	e, ok := lowerCopy(ctx.Child(use), variable, site, frame, kg, shell, bind)
+	return e.scope, true, ok
+}
+
 // lowerCopy lowers the copy of a body that sym names at site, with what bind returns.
+// frame is the frame of the sequence that holds the copy as a step, nil for no step.
 func lowerCopy[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	sym *symbol.Symbol,
 	site antlr.ParserRuleContext,
+	frame *seqFrame,
 	kg *keyGenerator,
 	shell *shellBuilder,
 	bind func() (map[*symbol.Symbol]argument, bool),
@@ -2253,7 +1892,7 @@ func lowerCopy[T antlr.ParserRuleContext](
 		// The variable of a call has no declaration that the text can name.
 		if sym.AST == nil {
 			d = codes.CircularCall.Atf(
-				site, "%s '%s' cannot hold an inline copy of itself",
+				site, "%s '%s' cannot hold a copy of itself",
 				flow.BodyNoun(body), body.Name,
 			)
 		}
@@ -2262,40 +1901,25 @@ func lowerCopy[T antlr.ParserRuleContext](
 	}
 	shell.declaring.Add(declared)
 	defer shell.declaring.Remove(declared)
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+sym.Name, "")
-	line := site.GetStart().GetLine()
-	shell.names[key] = sym
-	// The copy is no part of the stage or sequence that declares the variable.
-	run, stack, outer, exits := shell.run, shell.stack, shell.outer, shell.exits
-	shell.run, shell.stack, shell.outer, shell.exits = nil, nil, nil, nil
-	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
-		shell.run.started, shell.run.first = sym, key
-		if !hasSteps(ctx, body) {
-			return ir.Scope{}, false
-		}
-		args, ok := bind()
-		if !ok {
-			return ir.Scope{}, false
-		}
-		return instantiate(ctx, body, args, key, false, kg, shell)
-	})
-	shell.run, shell.stack, shell.outer, shell.exits = run, stack, outer, exits
+	if !hasSteps(ctx, body) {
+		return varEntry{}, false
+	}
+	args, ok := bind()
+	if !ok {
+		return varEntry{}, false
+	}
+	key := shell.varNodes[sym].key
+	if key == "" {
+		key = copyKey(sym, kg)
+	}
+	shell.names[key], shell.lines[key] = sym, site.GetStart().GetLine()
+	scope, ok := instantiate(ctx, body, args, key, frame != nil, kg, shell)
 	if !ok {
 		return varEntry{}, false
 	}
 	scope.Liveness = ir.LivenessGated
-	e := varEntry{
-		scope: &scope,
-		run:   shell.runs.Contains(scope.Key),
-		// These nodes undo an exit when each start line names a member. See SY-7475.
-		restarts: shell.restarts(&scope, kg),
-	}
+	e := varEntry{scope: &scope, frame: frame, key: key}
 	shell.varNodes[sym] = e
-	if run != nil {
-		shell.bodyCopies = append(shell.bodyCopies, ir.Member{Scope: &scope})
-		run.variables = append(run.variables, key)
-	}
 	return e, true
 }
 
@@ -2772,14 +2396,12 @@ func buildVarConstNode(sym *symbol.Symbol, kg *keyGenerator) nodeResult {
 // memberStart builds the intent to start a copy of a body at the member that ctx names.
 func memberStart(
 	ctx acontext.Context[parser.IIdentifierContext],
-	member *symbol.Symbol,
-	shell *shellBuilder,
 ) (transitionIntent, bool) {
 	variable, tail, err := ctx.Scope.CopyVariable(ctx, parser.IdentifierName(ctx.AST))
-	if err != nil || tail == "" || variable == nil {
+	if err != nil || variable == nil || variable.Target.BodyMember(tail) == nil {
 		return transitionIntent{}, false
 	}
-	return shell.startMember(variable, member, tail), true
+	return startMember(variable, tail), true
 }
 
 // analyzeNamedRef builds a transition intent for `=> X` where X is a step of an
@@ -2794,8 +2416,7 @@ func analyzeNamedRef(
 	}
 	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
 		ctx.AST,
-		"'%s' is not reachable from here: it is neither a sibling within an "+
-			"enclosing sequence nor a top-level scope",
+		"'%s' is not a step of an enclosing sequence",
 		sym.Name,
 	))
 	return transitionIntent{}, false
@@ -3169,8 +2790,24 @@ func analyzeUnit(
 			shell.activations[key] = append(shell.activations[key], a...)
 		}
 	}
+	for _, start := range shell.starts {
+		shell.activations[start.key] = append(
+			shell.activations[start.key], shell.memberKeys(start),
+		)
+	}
+	for _, key := range slices.Sorted(maps.Keys(shell.loose)) {
+		// A member that no line goes to never runs, so it never ends.
+		if variable := shell.names[key]; shell.reached.Contains(key) {
+			aCtx.Diagnostics.Add(codes.TransitionTarget.Atf(
+				shell.loose[key], "'%s' unused in %s",
+				variable.Name, flow.BodyName(variable.Parent),
+			).WithNote("write '" + variable.Name + "' alone on a line, or go to a " +
+				"member from the last step of '" + variable.Target.Name + "'"))
+		}
+	}
 	bound := set.New[string]()
 	bindActivations(&i.Root, shell.activations, bound)
+	raiseStarts(&i.Root, nil, nil)
 	maps.DeleteFunc(shell.activations, func(key string, _ []ir.Activation) bool {
 		return bound.Contains(key)
 	})
@@ -3187,8 +2824,7 @@ func analyzeUnit(
 		varNodes: shell.varNodes,
 		names:    shell.names,
 		lines:    shell.lines,
-		runs:     shell.runs,
-		holders:  shell.holders,
+		places:   shell.places,
 		unbound:  shell.activations,
 	}, aCtx.Diagnostics
 }
@@ -3225,8 +2861,7 @@ func loadedDeps(root *symbol.Symbol, i *ir.IR, shell *shellBuilder) []*unit {
 		maps.Copy(shell.varNodes, u.varNodes)
 		maps.Copy(shell.names, u.names)
 		maps.Copy(shell.lines, u.lines)
-		maps.Copy(shell.runs, u.runs)
-		maps.Copy(shell.holders, u.holders)
+		maps.Copy(shell.places, u.places)
 		maps.Copy(i.TypeMap, u.ir.TypeMap)
 		maps.Copy(i.FmtStrings, u.ir.FmtStrings)
 	}
@@ -3315,16 +2950,7 @@ func lowerTopLevelItem(
 		}
 		return append(members, bodyMembers...), nodes, edges, true
 	}
-	if use := parser.InlineUse(item); use != nil {
-		line := use.GetStart().GetLine()
-		scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
-			return lowerInline(aCtx, use, kg, shell)
-		})
-		// A body with no trigger at the top level runs from the start.
-		scope.Liveness = ir.LivenessAlways
-		return ir.Members{{Scope: &scope}}, nil, nil, ok
-	}
-	decl, _ := parser.DeclarationOf(item)
+	decl := parser.DeclarationOf(item)
 	if decl == nil {
 		return nil, nil, nil, true
 	}
@@ -3332,18 +2958,11 @@ func lowerTopLevelItem(
 	if decl.IDENTIFIER() != nil {
 		return nil, nil, nil, checkDeclaration(aCtx.Child(decl), shell)
 	}
-	var (
-		nodes []ir.Node
-		edges []ir.Edge
-	)
-	line := decl.GetStart().GetLine()
-	scope, ok := shell.topLevel(kg, line, func() (scope ir.Scope, ok bool) {
-		scope, nodes, edges, ok = lowerDeclaration(aCtx.Child(decl), kg, shell)
-		return scope, ok
-	})
+	scope, nodes, edges, ok := lowerDeclaration(aCtx.Child(decl), kg, shell)
 	if !ok {
 		return nil, nil, nil, false
 	}
+	shell.lines[scope.Key] = decl.GetStart().GetLine()
 	return ir.Members{{Scope: &scope}}, nodes, edges, true
 }
 
@@ -3368,6 +2987,37 @@ func appendDispatcherFunctions(
 // bindActivations stamps each deferred activation of a stage or sequence that a flow
 // starts onto the matching scope member under s, and adds the key of each bound
 // scope to bound.
+// raiseStarts moves each start at a member from a scope that no trigger starts to gate,
+// the nearest scope above it that a trigger starts. path goes from gate to s.
+func raiseStarts(s, gate *ir.Scope, path []string) {
+	visit := func(m *ir.Member) {
+		if m.Scope == nil {
+			return
+		}
+		if m.Scope.Liveness == ir.LivenessGated {
+			raiseStarts(m.Scope, m.Scope, nil)
+			return
+		}
+		to := append(slices.Clone(path), m.Scope.Key)
+		if gate != nil {
+			for _, a := range m.Scope.Activations {
+				a.Path = slices.Concat(to, a.Path)
+				gate.Activations = append(gate.Activations, a)
+			}
+			m.Scope.Activations = nil
+		}
+		raiseStarts(m.Scope, gate, to)
+	}
+	for si := range s.Strata {
+		for mi := range s.Strata[si] {
+			visit(&s.Strata[si][mi])
+		}
+	}
+	for mi := range s.Steps {
+		visit(&s.Steps[mi])
+	}
+}
+
 func bindActivations(
 	s *ir.Scope,
 	activations map[string][]ir.Activation,
@@ -4311,7 +3961,7 @@ func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
 			continue
 		}
 		key := fmt.Sprintf("step_%d", i)
-		if decl, _ := parser.DeclarationOf(item); decl != nil &&
+		if decl := parser.DeclarationOf(item); decl != nil &&
 			decl.IDENTIFIER() != nil {
 			key = decl.IDENTIFIER().GetText()
 		}
@@ -4429,20 +4079,6 @@ func lowerSequence(
 	)
 	ctx = ctx.WithScope(seqScope)
 	items := parser.BodyItems(ctx.AST.Body())
-	for _, item := range items {
-		if decl := item.VariableDeclaration(); decl != nil {
-			e, ok := lowerVarDecl(ctx.Child(decl), kg, shell)
-			if !ok {
-				return ir.Scope{}, nil, nil, false
-			}
-			if e.init != nil {
-				allNodes = append(allNodes, *e.init)
-			}
-		}
-	}
-	if vm := scopeVarMembers(seqScope, shell); len(vm) > 0 {
-		scope.Strata = []ir.Members{vm}
-	}
 	steps := collectStepKeys(items)
 	memberKeys := make([]string, len(steps))
 	for i, s := range steps {
@@ -4453,7 +4089,45 @@ func lowerSequence(
 	frame.body, frame.escalatesCompletion = seqScope, step
 	defer shell.popSeq()
 	defer shell.ownExits(nil)()
-	defer shell.ownOuter(&frame.transitions)()
+
+	// A line above a place can go to it, so each place gets its key first.
+	for i, s := range steps {
+		key, ok := reservePlace(ctx, s.item, frame, kg, shell)
+		if !ok {
+			return ir.Scope{}, nil, nil, false
+		}
+		if key != "" {
+			steps[i].key, frame.memberKeys[i] = key, key
+		}
+	}
+	// The copy of a body of a variable is a step with no place, so no step is next.
+	frame.activeIdx = len(steps)
+	var copies ir.Members
+	for _, item := range items {
+		if decl := item.VariableDeclaration(); decl != nil {
+			frame.ends = false
+			e, ok := lowerVarDecl(ctx.Child(decl), kg, shell)
+			if !ok {
+				return ir.Scope{}, nil, nil, false
+			}
+			if e.init != nil {
+				allNodes = append(allNodes, *e.init)
+			}
+			if e.scope != nil {
+				copies = append(copies, ir.Member{Scope: e.scope})
+			}
+			if e.scope != nil && frame.ends {
+				shell.loose[e.key] = decl
+			}
+		}
+	}
+	if vm := scopeVarMembers(seqScope, shell); len(vm) > 0 {
+		scope.Strata = []ir.Members{vm}
+	}
+	if len(steps) == 0 && len(copies) > 0 {
+		// Only a go to starts a copy, so the sequence starts at a step that is empty.
+		scope.Steps = ir.Members{{Scope: new(flowScope(kg.generate("step", ""), nil))}}
+	}
 
 	for i, si := range steps {
 		frame.activeIdx = i
@@ -4466,7 +4140,14 @@ func lowerSequence(
 		allEdges = append(allEdges, edges...)
 	}
 
+	scope.Steps = append(scope.Steps, copies...)
 	scope.Transitions = frame.transitions
+	for _, start := range frame.starts {
+		// The sequence goes to the step of the variable, which starts at the member.
+		a := shell.memberKeys(start)
+		a.Path = append([]string{start.key}, a.Path...)
+		scope.Activations = append(scope.Activations, a)
+	}
 	return scope, allNodes, allEdges, true
 }
 
@@ -4478,7 +4159,7 @@ func lowerStep(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
-	if decl, _ := parser.DeclarationOf(si.item); decl != nil {
+	if decl := parser.DeclarationOf(si.item); decl != nil {
 		scope, nodes, edges, ok := lowerDeclaration(ctx.Child(decl), kg, shell)
 		if !ok {
 			return nil, nil, nil, false
@@ -4489,10 +4170,13 @@ func lowerStep(
 		}
 		return ir.Members{{Scope: &scope}}, nodes, edges, true
 	}
-	if use := parser.InlineUse(si.item); use != nil {
-		scope, ok := lowerInline(ctx, use, kg, shell)
+	if scope, named, ok := lowerPlace(ctx, si.item, kg, shell); named {
+		if scope == nil {
+			scope = new(flowScope(si.key, nil))
+		}
 		scope.Key = si.key
-		return ir.Members{{Scope: &scope}}, nil, nil, ok
+		shell.places[scope] = si.item.GetStart().GetLine()
+		return ir.Members{{Scope: scope}}, nil, nil, ok
 	}
 	return lowerLeafStep(ctx, si, nextKey, kg, shell)
 }
@@ -4587,8 +4271,12 @@ func lowerStage(
 		exits = &scope.Transitions
 	}
 	defer shell.ownExits(exits)()
-	defer shell.ownOuter(&scope.Transitions)()
 	ctx = ctx.WithScope(stageScope)
+	for _, item := range parser.BodyItems(ctx.AST.Body()) {
+		if _, ok := reservePlace(ctx, item, nil, kg, shell); !ok {
+			return ir.Scope{}, nil, nil, false
+		}
+	}
 	for _, item := range parser.BodyItems(ctx.AST.Body()) {
 		itemMembers, itemNodes, itemEdges, ok := lowerStageItem(ctx, item, kg, shell)
 		if !ok {
@@ -4616,6 +4304,10 @@ func lowerStageItem(
 	var members ir.Members
 	if decl := item.VariableDeclaration(); decl != nil {
 		e, ok := lowerVarDecl(ctx.Child(decl), kg, shell)
+		if e.scope != nil {
+			// The stage holds the copy of a body of a variable, and a go to starts it.
+			return ir.Members{{Scope: e.scope}}, nil, nil, true
+		}
 		if !ok || e.init == nil {
 			return nil, nil, nil, ok
 		}
@@ -4645,11 +4337,13 @@ func lowerStageItem(
 		}
 		return members, aNodes, aEdges, true
 	}
-	if use := parser.InlineUse(item); use != nil {
-		scope, ok := lowerInline(ctx, use, kg, shell)
+	if scope, named, ok := lowerPlace(ctx, item, kg, shell); named {
+		if scope == nil || !ok {
+			return nil, nil, nil, ok
+		}
 		// A body with no trigger runs while the stage that holds it runs.
 		scope.Liveness = ir.LivenessAlways
-		return ir.Members{{Scope: &scope}}, nil, nil, ok
+		return ir.Members{{Scope: scope}}, nil, nil, true
 	}
 	if single := item.SingleInvocation(); single != nil {
 		nodes, ok := analyzeSingleInvocation(ctx.Child(single), kg, shell)
@@ -4661,7 +4355,7 @@ func lowerStageItem(
 		}
 		return members, nodes, nil, true
 	}
-	if decl, _ := parser.DeclarationOf(item); decl != nil {
+	if decl := parser.DeclarationOf(item); decl != nil {
 		scope, nodes, edges, ok := lowerDeclaration(ctx.Child(decl), kg, shell)
 		scope.Liveness = ir.LivenessAlways
 		return ir.Members{{Scope: &scope}}, nodes, edges, ok

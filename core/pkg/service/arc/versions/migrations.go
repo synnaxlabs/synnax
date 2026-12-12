@@ -39,7 +39,6 @@ func NewMigrations(root uuid.UUID, cfg parser.Config) []gorp.Migration {
 			v4.NameMigration,
 			v4.ApplyNameMigration,
 			v5.Migration,
-			v5.NewInlineMigration(cfg),
 		},
 	)
 }

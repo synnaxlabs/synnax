@@ -619,7 +619,7 @@ func create(name str) str {
 }
 a := c.layout
 
-true => inline sequence {
+true => sequence {
     key := create(f"Daily Range ({time.format(time.now(), a)})")
     time.wait(5s)
 }`, map[string]string{"codes": `export layout := "day"`}, resolver,

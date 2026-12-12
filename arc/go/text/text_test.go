@@ -88,7 +88,7 @@ func countNodesByType(nodes ir.Nodes, nodeType string) int {
 }
 
 // runMain is a stage that runs the stage or sequence main from the start.
-const runMain = "\ninline stage {\ninline main\n}"
+const runMain = "\nstage {\nmain\n}"
 
 // findTopLevelScope returns the scope keyed key, or the first copy of the stage or
 // sequence named key. Fails the spec if the program holds neither.
@@ -284,8 +284,8 @@ var _ = Describe("Text", func() {
 					counter -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
@@ -315,8 +315,8 @@ var _ = Describe("Text", func() {
 					count_ch -> r
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -341,8 +341,8 @@ var _ = Describe("Text", func() {
 					k -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
@@ -387,8 +387,8 @@ var _ = Describe("Text", func() {
 					count_ch -> k
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			_, diagnostics := text.Analyze(
@@ -412,8 +412,8 @@ var _ = Describe("Text", func() {
 					count_ch -> total
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
@@ -433,8 +433,8 @@ var _ = Describe("Text", func() {
 					p = out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				found := false
@@ -509,8 +509,8 @@ var _ = Describe("Text", func() {
 					p = backup_f
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				found := false
@@ -1273,8 +1273,8 @@ var _ = Describe("Text", func() {
 			        count_ch -> hold(x=d) -> sink_ch
 			    }
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
@@ -1308,8 +1308,8 @@ var _ = Describe("Text", func() {
 			        count_ch -> wait(duration=d) -> flag_ch
 			    }
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
@@ -1334,8 +1334,8 @@ var _ = Describe("Text", func() {
 			        count_ch -> interval(period=r) -> flag_ch
 			    }
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
@@ -1396,8 +1396,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> stamp(tag=fp) -> out_str
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
@@ -1450,8 +1450,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=d) -> done_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
@@ -1491,8 +1491,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> stamp(tag=k) -> out_str
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
@@ -1521,8 +1521,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=acc) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
@@ -1569,8 +1569,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=d) -> done_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
@@ -1603,8 +1603,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=acc) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
@@ -1636,8 +1636,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=d) -> done_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			inter := mustAnalyze(ctx, source, resolver...)
 			Expect(variableNodes(inter)).To(BeEmpty())
@@ -1677,8 +1677,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=d) -> done_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
@@ -1709,8 +1709,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=k) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			inter := mustAnalyze(ctx, source, varResolver...)
 			Expect(variableNodes(inter)).To(BeEmpty())
@@ -1738,8 +1738,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=k) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				tag := MustBeOk(
@@ -1764,8 +1764,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=r) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				tag := MustBeOk(
@@ -1790,8 +1790,8 @@ var _ = Describe("Text", func() {
 					reader(channel=r) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -1828,8 +1828,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=r) -> done_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				duration := MustBeOk(
@@ -1891,8 +1891,8 @@ var _ = Describe("Text", func() {
 						flag_ch -> t -> out_str
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					inter := mustAnalyze(ctx, source, resolver...)
 					noEmptyEdgeTargets(inter)
@@ -1929,8 +1929,8 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
@@ -1960,8 +1960,8 @@ var _ = Describe("Text", func() {
 						k -> out_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
@@ -1992,8 +1992,8 @@ var _ = Describe("Text", func() {
 						flag_ch -> t -> out_str
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					inter := mustAnalyze(ctx, source, resolver...)
 					noEmptyEdgeTargets(inter)
@@ -2021,8 +2021,8 @@ var _ = Describe("Text", func() {
 						flag_ch -> k -> sink_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				noEmptyEdgeTargets(inter)
@@ -2048,8 +2048,8 @@ var _ = Describe("Text", func() {
 						flag_ch -> acc -> out_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
@@ -2078,8 +2078,8 @@ var _ = Describe("Text", func() {
 						flag_ch -> k -> double() -> out_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
@@ -2155,8 +2155,8 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2187,8 +2187,8 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2214,8 +2214,8 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					synth := lo.Filter(
 						inter.Functions,
@@ -2246,8 +2246,8 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2271,8 +2271,8 @@ var _ = Describe("Text", func() {
 						flag_ch -> f"a={acc}" -> msg_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2294,8 +2294,8 @@ var _ = Describe("Text", func() {
 						flag_ch -> f"r={r}" -> msg_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2321,8 +2321,8 @@ var _ = Describe("Text", func() {
 						src = backup_f
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					fmtNode := MustBeOk(findExpression(inter))
 					p := MustBeOk(fmtNode.Inputs.Get("src"))
@@ -2347,8 +2347,8 @@ var _ = Describe("Text", func() {
 						b = 4
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(2))
@@ -2376,8 +2376,8 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					fmtNode := MustBeOk(findExpression(inter))
 					p := MustBeOk(fmtNode.Inputs.Get("k"))
@@ -2397,8 +2397,8 @@ var _ = Describe("Text", func() {
 						1 => counter + 1 => counter
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2421,8 +2421,8 @@ var _ = Describe("Text", func() {
 						flag_ch -> f"v={k}" -> msg_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					Expect(variableNodes(inter)).To(BeEmpty())
 					fmtNode := MustBeOk(findExpression(inter))
@@ -2446,8 +2446,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=r) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				tag := MustBeOk(
@@ -2472,8 +2472,8 @@ var _ = Describe("Text", func() {
 					reader(channel=r) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -2499,8 +2499,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=r + 1) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				tag := MustBeOk(
@@ -2537,8 +2537,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=w) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -2564,8 +2564,8 @@ var _ = Describe("Text", func() {
 					reader(channel=a) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				found := false
@@ -2607,8 +2607,8 @@ var _ = Describe("Text", func() {
 					count_ch -> writer(channel=w)
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				found := false
@@ -2639,8 +2639,8 @@ var _ = Describe("Text", func() {
 					reader(channel=a) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				mustAnalyze(ctx, source, varResolver...)
 			},
@@ -2662,8 +2662,8 @@ var _ = Describe("Text", func() {
 					a = sink_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				n := findNodeByType(inter.Nodes, "reader")
@@ -2704,8 +2704,8 @@ var _ = Describe("Text", func() {
 					w = cmd2_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
 				n := findNodeByType(inter.Nodes, "writer")
@@ -2729,8 +2729,8 @@ var _ = Describe("Text", func() {
 					reader(channel=d) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -2756,8 +2756,8 @@ var _ = Describe("Text", func() {
 					reader(channel=d) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -2781,8 +2781,8 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=p) -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			_, diagnostics := text.Analyze(
@@ -2825,8 +2825,8 @@ var _ = Describe("Text", func() {
 						r = count_ch + 2
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("channel read/write alias rebound to another channel", `
 				sequence main {
@@ -2838,8 +2838,8 @@ var _ = Describe("Text", func() {
 						p = out_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("alias drives a flow after rebind", `
 				sequence main {
@@ -2848,8 +2848,8 @@ var _ = Describe("Text", func() {
 						p -> sink_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("reactive variable reassigned across two stages", `
 				sequence main {
@@ -2862,8 +2862,8 @@ var _ = Describe("Text", func() {
 						r = count_ch + 3
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("alias rebound in two stages", `
 				sequence main {
@@ -2876,8 +2876,8 @@ var _ = Describe("Text", func() {
 						p = sink_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("reactive variable feeds a flow and is reassigned", `
 				sequence main {
@@ -2887,8 +2887,8 @@ var _ = Describe("Text", func() {
 						r = count_ch + 2
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("alias is written by a flow", `
 				sequence main {
@@ -2897,8 +2897,8 @@ var _ = Describe("Text", func() {
 						out_ch -> p
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("alias written by a flow then rebound", `
 				sequence main {
@@ -2911,8 +2911,8 @@ var _ = Describe("Text", func() {
 						p = sink_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("value variable written then read in a flow", `
 				sequence main {
@@ -2922,8 +2922,8 @@ var _ = Describe("Text", func() {
 						v -> out_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("reactive variable reassigned across three stages", `
 				sequence main {
@@ -2940,8 +2940,8 @@ var _ = Describe("Text", func() {
 						r = count_ch + 4
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("alias read in a transition then written", `
 				sequence main {
@@ -2953,8 +2953,8 @@ var _ = Describe("Text", func() {
 					stage s2 {
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("value variable initialized then reassigned to a literal", `
 				sequence main {
@@ -2966,8 +2966,8 @@ var _ = Describe("Text", func() {
 						level = 10
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("value variable copied from another value variable", `
 				sequence main {
@@ -2978,8 +2978,8 @@ var _ = Describe("Text", func() {
 						w = v
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("alias read in an expression in a later stage", `
 				sequence main {
@@ -2991,8 +2991,8 @@ var _ = Describe("Text", func() {
 						p + 1 -> out_ch
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 			Entry("reactive variable copied to a value variable", `
 				sequence main {
@@ -3002,8 +3002,8 @@ var _ = Describe("Text", func() {
 						m = r
 					}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`),
 		)
 
@@ -3028,8 +3028,8 @@ var _ = Describe("Text", func() {
 					f"count={count_ch}" -> msg_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			_, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil, res...))
@@ -3062,8 +3062,8 @@ var _ = Describe("Text", func() {
 				r := count_ch + 1
 				count_ch -> r
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			_, diagnostics := text.Analyze(
@@ -3085,8 +3085,8 @@ var _ = Describe("Text", func() {
 				msg := "hello"
 				msg = "world"
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				var msg *ir.Node
@@ -3118,8 +3118,8 @@ var _ = Describe("Text", func() {
 				r := count_ch + 1
 				r = count_ch + 2
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
@@ -3186,8 +3186,8 @@ var _ = Describe("Text", func() {
 				k = 6
 				r = count_ch + 2
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				// k's register, r's derivation reader, and r's sel register. k needs
@@ -3221,8 +3221,8 @@ var _ = Describe("Text", func() {
 				a = out_ch
 				a -> sink_ch
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
 				// Every channel the alias can point at is opened up front; the bind
@@ -3280,8 +3280,8 @@ var _ = Describe("Text", func() {
 				a := count_ch
 				a = missing_ch
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3305,8 +3305,8 @@ var _ = Describe("Text", func() {
 				k := 5
 				a = k
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3329,8 +3329,8 @@ var _ = Describe("Text", func() {
 				a := count_ch
 				a = flag_ch
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3406,8 +3406,8 @@ var _ = Describe("Text", func() {
 				c i64 := 0
 				c += 1
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			_, diagnostics := text.Analyze(
@@ -3429,8 +3429,8 @@ var _ = Describe("Text", func() {
 				c i64 := 0
 				c i64 := 1
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3453,8 +3453,8 @@ var _ = Describe("Text", func() {
 				c i64 := 0
 				c = "hello"
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3481,8 +3481,8 @@ var _ = Describe("Text", func() {
 					x -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3518,8 +3518,8 @@ var _ = Describe("Text", func() {
 			sequence main {
 				c i64 $= count_ch
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3541,8 +3541,8 @@ var _ = Describe("Text", func() {
 			sequence main {
 				c i64 $= count_ch + 1
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3567,8 +3567,8 @@ var _ = Describe("Text", func() {
 			func readRaw() {} i64 {
 				return count_ch
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3594,8 +3594,8 @@ var _ = Describe("Text", func() {
 					y -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3650,8 +3650,8 @@ var _ = Describe("Text", func() {
 				s i64 $= 0
 				y := s
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -3682,9 +3682,9 @@ var _ = Describe("Text", func() {
 					count_ch -> y
 				}
 			}
-			inline stage {
-			    inline a
-			    inline b
+			stage {
+			    a
+			    b
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(
@@ -3712,8 +3712,8 @@ var _ = Describe("Text", func() {
 				stage s2 {
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(
@@ -3738,8 +3738,8 @@ var _ = Describe("Text", func() {
 					counter -> out_ch
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(
@@ -3779,8 +3779,8 @@ var _ = Describe("Text", func() {
 					count_ch -> y
 				}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(
@@ -5888,7 +5888,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: inline stage { mark(ch=counter) }
+				    high: stage { mark(ch=counter) }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6553,15 +6553,15 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: inline stage {
+				            yes: stage {
 				                1 -> ch_a
 				                "fired" -> log
 				            }
 				        }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6615,15 +6615,15 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: inline sequence {
+				            yes: sequence {
 				                1 -> ch_a
 				                2 -> ch_b
 				            }
 				        }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6676,13 +6676,13 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: inline stage { 1 -> yes_ch },
-				            no: inline stage { 1 -> no_ch }
+				            yes: stage { 1 -> yes_ch },
+				            no: stage { 1 -> no_ch }
 				        }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6733,13 +6733,13 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: inline stage { "yes_anonymous" -> log },
+				            yes: stage { "yes_anonymous" -> log },
 				            no: "no_chain" -> log
 				        }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6786,12 +6786,12 @@ time.wait(duration=500ms) -> output`
 					source := `
 				stage main {
 				    flag -> select() -> {
-				        true: inline stage { "true_branch" -> log_str },
-				        false: inline stage { "false_branch" -> log_str }
+				        true: stage { "true_branch" -> log_str },
+				        false: stage { "false_branch" -> log_str }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6841,11 +6841,11 @@ time.wait(duration=500ms) -> output`
 
 				sequence main {
 				    trigger -> gate() -> {
-				        yes: inline stage { 1 -> ch_a }
+				        yes: stage { 1 -> ch_a }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6894,15 +6894,15 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage first {
 				        flag -> select() -> {
-				            true: inline stage { 1 -> anonymous_out }
+				            true: stage { 1 -> anonymous_out }
 				        }
 				    }
 				    stage second {
 				        1 -> second_out
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6952,8 +6952,8 @@ time.wait(duration=500ms) -> output`
 
 				stage main {
 				    flag -> select() -> {
-				        true: inline stage { "true_branch" -> log_str },
-				        false: inline stage { "false_branch" -> log_str }
+				        true: stage { "true_branch" -> log_str },
+				        false: stage { "false_branch" -> log_str }
 				    }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -6995,7 +6995,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger => inline stage {
+				trigger => stage {
 				    1 -> ch_a
 				    "fired" -> log
 				}`
@@ -7051,7 +7051,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger => inline sequence {
+				trigger => sequence {
 				    1 -> ch_a
 				    2 -> ch_b
 				}`
@@ -7109,8 +7109,8 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger => inline stage { 1 -> yes_ch }
-				other => inline stage { 1 -> no_ch }`
+				trigger => stage { 1 -> yes_ch }
+				other => stage { 1 -> no_ch }`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
 						ctx,
@@ -7164,7 +7164,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger => inline stage { "yes_anonymous" -> log }
+				trigger => stage { "yes_anonymous" -> log }
 				trigger -> sink`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7214,11 +7214,11 @@ time.wait(duration=500ms) -> output`
 					}
 					source := `
 				stage main {
-				    flag => inline stage { "true_branch" -> log_str }
-				    other => inline stage { "false_branch" -> log_str }
+				    flag => stage { "true_branch" -> log_str }
+				    other => stage { "false_branch" -> log_str }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7259,10 +7259,10 @@ time.wait(duration=500ms) -> output`
 					}
 					source := `
 				sequence main {
-				    trigger => inline stage { 1 -> ch_a }
+				    trigger => stage { 1 -> ch_a }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7310,14 +7310,14 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        flag => inline stage { 1 -> anonymous_out }
+				        flag => stage { 1 -> anonymous_out }
 				    }
 				    stage second {
 				        1 -> second_out
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7361,7 +7361,7 @@ time.wait(duration=500ms) -> output`
 				trigger => main
 
 				stage main {
-				    flag => inline stage { "true_branch" -> log_str }
+				    flag => stage { "true_branch" -> log_str }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7396,8 +7396,8 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger => inline stage {
-				    1 => inline stage { 1 -> inner_ch }
+				trigger => stage {
+				    1 => stage { 1 -> inner_ch }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7459,19 +7459,19 @@ time.wait(duration=500ms) -> output`
 					).To(Equal(ir.ExitTarget{}))
 				},
 				Entry("a stage in a routing table", `flag -> select() -> {
-				            true: inline stage {
+				            true: stage {
 				                flag => next
 				            }
 				        }`),
 				Entry("a sequence in a routing table", `flag -> select() -> {
-				            true: inline sequence {
+				            true: sequence {
 				                flag => next
 				            }
 				        }`),
-				Entry("a stage in a flow", `flag => inline stage {
+				Entry("a stage in a flow", `flag => stage {
 				            flag => next
 				        }`),
-				Entry("a sequence in a flow", `flag => inline sequence {
+				Entry("a sequence in a flow", `flag => sequence {
 				            flag => next
 				        }`),
 			)
@@ -7548,12 +7548,8 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage a {
 				        cmd == 1 ARROW b
-				        cmd == 2 ARROW abort
 				    }
 				    stage b {}
-				}
-				sequence abort {
-				    stage hold {}
 				}
 				cmd == 3 ARROW main`, "ARROW", arrow)
 					parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7563,12 +7559,9 @@ time.wait(duration=500ms) -> output`
 						NewRoot(nil, resolver...),
 					)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					run := findTopLevelScope(inter, "run")
-					Expect(run.Activations).To(HaveLen(1))
-					Expect(run.Activations[0].Kind).To(Equal(kind))
-					Expect(run.Transitions).To(HaveLen(2))
-					Expect(run.Transitions[0].Kind).To(Equal(kind))
 					main := findTopLevelScope(inter, "main")
+					Expect(main.Activations).To(HaveLen(1))
+					Expect(main.Activations[0].Kind).To(Equal(kind))
 					Expect(main.Transitions).To(HaveLen(1))
 					Expect(main.Transitions[0].Kind).To(Equal(kind))
 				},
@@ -7595,8 +7588,8 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage second {}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7646,7 +7639,7 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        inline sequence {
+				        sequence {
 				            trigger => second
 				        }
 				    }
@@ -7654,8 +7647,8 @@ time.wait(duration=500ms) -> output`
 				        1 -> ch
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7718,8 +7711,8 @@ time.wait(duration=500ms) -> output`
 				        1 -> ch
 				    }
 				}
-				inline stage {
-				    inline outer
+				stage {
+				    outer
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7775,7 +7768,7 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        inline sequence {
+				        sequence {
 				            trigger => second
 				        }
 				    }
@@ -7783,8 +7776,8 @@ time.wait(duration=500ms) -> output`
 				        1 -> ch
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7802,55 +7795,6 @@ time.wait(duration=500ms) -> output`
 					total := len(main.Transitions) + len(inner.Transitions)
 					Expect(total).To(Equal(1),
 						"a single explicit => X must produce exactly one transition across all frames")
-				},
-			)
-
-			It(
-				"Should place a copy of a named sequence in the step that starts it",
-				func(ctx SpecContext) {
-					resolver := []symbol.Symbol{
-						{
-							Name: "trigger",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   20007,
-						},
-						{
-							Name: "ch",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   20008,
-						},
-					}
-					source := `
-				sequence main {
-				    trigger => inline other
-				}
-				sequence other {
-				    1 -> ch
-				}
-				inline stage {
-				    inline main
-				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-
-					main := findTopLevelScope(inter, "main")
-					other := findMember(
-						*findMember(main, "step_0").Scope,
-						"$other_0",
-					).Scope
-					Expect(other.Activations).To(HaveLen(1))
-					Expect(other.Activations[0].On.Node).To(HavePrefix("on_trigger"))
-					Expect(main.Transitions).To(HaveLen(1))
-					Expect(
-						main.Transitions[0].Target.Variant,
-					).To(Equal(ir.ExitTarget{}))
 				},
 			)
 		})
@@ -7874,8 +7818,8 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage after {}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7923,8 +7867,8 @@ time.wait(duration=500ms) -> output`
 				        1 -> b
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7971,8 +7915,8 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage after {}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8017,8 +7961,8 @@ time.wait(duration=500ms) -> output`
 				        }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8076,8 +8020,8 @@ time.wait(duration=500ms) -> output`
 				        1 -> b
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8204,8 +8148,8 @@ time.wait(duration=500ms) -> output`
 				    produce()
 				    notify("done")
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(2))
@@ -8229,8 +8173,8 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage after {}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1))
@@ -8258,8 +8202,8 @@ time.wait(duration=500ms) -> output`
 				        }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`)
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(BeEmpty())
@@ -8326,7 +8270,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				inline stage {
+				stage {
 				    1 -> ch
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8363,7 +8307,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				inline sequence {
+				sequence {
 				    1 -> ch
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8480,8 +8424,8 @@ time.wait(duration=500ms) -> output`
 				        }
 				    }
 				}
-				inline stage {
-				    inline outer
+				stage {
+				    outer
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8527,10 +8471,10 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				inline sequence {
-				    inline stage {
-				        inline sequence {
-				            inline stage {
+				sequence {
+				    stage {
+				        sequence {
+				            stage {
 				                1 -> ch
 				            }
 				        }
@@ -8589,15 +8533,15 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        inline sequence {
-				            inline stage {
+				        sequence {
+				            stage {
 				                1 -> ch
 				            }
 				        }
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8646,8 +8590,8 @@ time.wait(duration=500ms) -> output`
 				        0 -> output
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					resolver := []symbol.Symbol{
 						{
@@ -8741,7 +8685,7 @@ time.wait(duration=500ms) -> output`
 				}`, "$main_0", ir.ExitTarget{}),
 				Entry("a stage in a stage, which ends the inner stage", `
 				stage main {
-				    inline stage {
+				    stage {
 				        input > 10 => next
 				    }
 				}`, "stage_", ir.ExitTarget{}),
@@ -8777,7 +8721,7 @@ time.wait(duration=500ms) -> output`
 				Entry("the last stage of a sequence in an anonymous stage", `
 				sequence main {
 				    stage first {
-				        input > 10 => inline stage {
+				        input > 10 => stage {
 				            sequence inner {
 				                stage only {
 				                    input > 10 => next
@@ -8811,8 +8755,8 @@ time.wait(duration=500ms) -> output`
 					    stage second {
 					    }
 					}
-					inline stage {
-					    inline main
+					stage {
+					    main
 					}`,
 					[]symbol.Symbol{
 						{
@@ -8823,6 +8767,32 @@ time.wait(duration=500ms) -> output`
 						},
 					},
 					"[E5005]: invalid transition target: transition target requires a source",
+				),
+				Entry(
+					"a go to a stage that a stage declares",
+					`stage main {
+					    stage vent {
+					        1 -> output
+					    }
+					    input > 10 => vent
+					}
+					input > 20 => main`,
+					[]symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10081,
+						},
+						{
+							Name: "output",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10082,
+						},
+					},
+					"[E5005]: invalid transition target: 'vent' is not a step of an enclosing "+
+						"sequence",
 				),
 				Entry(
 					"next outside a stage or sequence",
@@ -9250,8 +9220,8 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage alarm {}
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -9373,8 +9343,8 @@ time.wait(duration=500ms) -> output`
 				        f("x")
 				    }
 				}
-				inline stage {
-				    inline main
+				stage {
+				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -9788,8 +9758,8 @@ time.wait(duration=500ms) -> output`
 			        setup()
 			    }
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
@@ -9812,8 +9782,8 @@ time.wait(duration=500ms) -> output`
 			        1 + 2
 			    }
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
@@ -9861,8 +9831,8 @@ time.wait(duration=500ms) -> output`
 			    }
 			    stage second {}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -9888,8 +9858,8 @@ time.wait(duration=500ms) -> output`
 			        initialize()
 			    }
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
@@ -11087,110 +11057,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		})
 	}
 
-	DescribeTable(
-		"Should report a body that runs in place with no inline, with the fix",
-		func(ctx SpecContext, source, message, fixed string) {
-			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
-			found := lo.Filter(
-				*diagnostics,
-				func(d xdiagnostics.Diagnostic, _ int) bool {
-					return d.Code == codes.InlineRequired.Code
-				},
-			)
-			Expect(found).To(HaveLen(1), diagnostics.String())
-			d := found[0]
-			Expect(d.Message).To(Equal("missing inline: " + message))
-			Expect(d.Fixes).To(HaveLen(1))
-			Expect(d.Fixes[0].Title).To(Equal("Add inline"))
-			Expect(applyFix(source, d.Fixes[0])).To(Equal(fixed))
-			analyze(ctx, fixed)
-		},
-		Entry("an anonymous stage after an arrow",
-			"start => stage {\n1.0 -> valve\n}",
-			"an anonymous stage needs inline",
-			"start => inline stage {\n1.0 -> valve\n}"),
-		Entry("an anonymous sequence after an arrow",
-			"start => sequence {\n1.0 -> valve\n}",
-			"an anonymous sequence needs inline",
-			"start => inline sequence {\n1.0 -> valve\n}"),
-		Entry("an anonymous stage that is a step",
-			"sequence outer {\n    stage {\n1.0 -> valve\n}\n}\nstart => outer",
-			"an anonymous stage needs inline",
-			"sequence outer {\n    inline stage {\n1.0 -> valve\n}\n}\nstart => outer"),
-		Entry("an anonymous sequence in a stage",
-			"stage outer {\n    sequence {\n1.0 -> valve\n}\n}\nstart => outer",
-			"an anonymous sequence needs inline",
-			"stage outer {\n    inline sequence {\n1.0 -> valve\n}\n}\nstart => outer"),
-		Entry("an anonymous stage at the top level",
-			"stage {\n1.0 -> valve\n}",
-			"an anonymous stage needs inline",
-			"inline stage {\n1.0 -> valve\n}"),
-		Entry(
-			"an anonymous stage in a routing table entry",
-			"start == 1 -> select() -> {\n    true: stage {\n1.0 -> valve\n}\n}",
-			"an anonymous stage needs inline",
-			"start == 1 -> select() -> {\n    true: inline stage {\n1.0 -> valve\n}\n}",
-		),
-		Entry(
-			"the name of a stage with no arrow",
-			"stage plain {\n1.0 -> valve\n}\nstage outer {\n    plain\n}\nstart => outer",
-			"'plain' needs a trigger or inline",
-			"stage plain {\n1.0 -> valve\n}\nstage outer {\n    inline plain\n}\n"+
-				"start => outer",
-		),
-		Entry("a call with no arrow",
-			declaration+"sequence outer {\n    main(50.0, valve)\n}\nstart => outer",
-			"'main' needs a trigger or inline",
-			declaration+"sequence outer {\n    inline main(50.0, valve)\n}\n"+
-				"start => outer"),
-		Entry("a call that takes a step of the sequence that holds it",
-			"stage watch(target stage) {\n    tank_pt > 500 => target\n}\n\n"+
-				"sequence main {\n    stage press {\n"+
-				"        abort_cmd => watch(vent)\n    }\n"+
-				"    stage vent {\n        1 -> vent_vlv_cmd\n    }\n}\n"+
-				"start => main",
-			"'watch' needs inline to take the step 'vent'",
-			"stage watch(target stage) {\n    tank_pt > 500 => target\n}\n\n"+
-				"sequence main {\n    stage press {\n"+
-				"        abort_cmd => inline watch(vent)\n    }\n"+
-				"    stage vent {\n        1 -> vent_vlv_cmd\n    }\n}\n"+
-				"start => main"),
-		Entry("a call that takes a step through a parameter",
-			"stage watch(target stage) {\n    tank_pt > 500 => target\n}\n"+
-				"stage outer(t stage) {\n    abort_cmd => watch(t)\n}\n"+
-				"sequence main {\n    stage press {\n"+
-				"        inline outer(vent)\n    }\n"+
-				"    stage vent {\n        1 -> vent_vlv_cmd\n    }\n}\n"+
-				"start => main",
-			"'watch' needs inline to take the step 'vent'",
-			"stage watch(target stage) {\n    tank_pt > 500 => target\n}\n"+
-				"stage outer(t stage) {\n    abort_cmd => inline watch(t)\n}\n"+
-				"sequence main {\n    stage press {\n"+
-				"        inline outer(vent)\n    }\n"+
-				"    stage vent {\n        1 -> vent_vlv_cmd\n    }\n}\n"+
-				"start => main"),
-	)
-
-	DescribeTable("Should not ask for inline",
-		func(ctx SpecContext, source string) {
-			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
-			for _, d := range *diagnostics {
-				Expect(d.Code).ToNot(Equal(codes.InlineRequired.Code), d.Message)
-			}
-		},
-		Entry("on a named stage that a sequence declares",
-			"sequence outer {\nstage press {\n1.0 -> valve\n}\n}\nstart => outer"),
-		Entry("on a named sequence that a stage declares",
-			"stage outer {\nsequence fill {\n1.0 -> valve\n}\n}\nstart => outer"),
-		Entry("on a name after an arrow",
-			"stage plain {\n1.0 -> valve\n}\nstart => plain"),
-		Entry("on an export with no name", "export sequence {\n1.0 -> valve\n}"),
-		Entry("on a stage with parameters and no name",
-			"start => stage(limit f64) {\n1.0 -> valve\n}"),
-	)
-
 	DescribeTable("Should fix an empty parameter list",
 		func(ctx SpecContext, parens string) {
 			for _, body := range []string{
@@ -11269,7 +11135,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		),
 		Entry(
 			"a stage in a flow",
-			"start => inline stage%s {\n1.0 -> valve\n}",
+			"start => stage%s {\n1.0 -> valve\n}",
 			"(limit f64)",
 			"a stage in a flow cannot declare parameters",
 		),
@@ -11338,17 +11204,19 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Entry("with no call, for a target with no steps", `
 			sequence empty {}
 			sequence main(out chan f64) {
+				e := empty
 				stage run {
 					0.0 -> out
-					pressure > 5.0 => empty
+					pressure > 5.0 => e
 				}
 			}
 		`, "empty sequence: sequence 'empty' has no steps"),
 		Entry("with no use of a sequence with no parameters", `
 			sequence empty {}
 			sequence main {
+				e := empty
 				stage run {
-					pressure > 5.0 => empty
+					pressure > 5.0 => e
 				}
 			}
 		`, "empty sequence: sequence 'empty' has no steps"),
@@ -11375,7 +11243,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			sequence watch(limit f64, out chan f64, id i64) {
 				stage armed {
 					f"id {id}" -> label
-					pressure > limit => inline stage {
+					pressure > limit => stage {
 						1.0 -> out
 					}
 				}
@@ -11501,89 +11369,146 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(scopes).To(HaveLen(1))
 	})
 
-	DescribeTable(
-		"Should lower the copy of a body outside the body that declares the variable",
-		func(ctx SpecContext, holder string) {
-			inter := analyze(ctx, declaration+holder+`
-				start => holder
-			`)
-			labels := lo.FilterMap(
-				slices.Concat(inter.Root.Strata...),
-				func(m ir.Member, _ int) (string, bool) {
-					if m.Scope == nil {
-						return "", false
-					}
-					return m.Scope.Label, true
-				},
-			)
-			Expect(labels).To(ConsistOf("holder", "main"))
-		},
-		Entry("a stage", `
+	// topLabels returns the label of each top-level scope of inter.
+	topLabels := func(inter ir.IR) []string {
+		return lo.FilterMap(
+			slices.Concat(inter.Root.Strata...),
+			func(m ir.Member, _ int) (string, bool) {
+				if m.Scope == nil {
+					return "", false
+				}
+				return m.Scope.Label, true
+			},
+		)
+	}
+
+	It("Should hold the copy of a body of a variable of a stage in the stage", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
 			stage holder {
 				a := main(50.0, valve)
 				pressure > 80.0 => a
 			}
-		`),
-		Entry("a sequence", `
-			sequence holder {
-				a := main(50.0, valve)
-				stage idle {
-					pressure > 80.0 => a
+			start => holder
+		`)
+		Expect(topLabels(inter)).To(ConsistOf("holder"))
+		holder := findTopLevelScope(inter, "holder")
+		Expect(holder.Transitions).To(BeEmpty())
+		copies := lo.Filter(
+			slices.Concat(holder.Strata...),
+			func(m ir.Member, _ int) bool { return m.Scope != nil },
+		)
+		Expect(copies).To(HaveLen(1))
+		Expect(copies[0].Scope.Key).To(Equal("$a_0"))
+		Expect(copies[0].Scope.Liveness).To(Equal(ir.LivenessGated))
+		Expect(copies[0].Scope.Activations).To(HaveLen(1))
+	})
+
+	It("Should hold the copy of a body of a variable of a sequence as its last step",
+		func(ctx SpecContext) {
+			inter := analyze(ctx, declaration+`
+				sequence holder {
+					a := main(50.0, valve)
+					stage idle {
+						pressure > 80.0 => a
+					}
+					stage done {
+					}
 				}
+				start => holder
+			`)
+			Expect(topLabels(inter)).To(ConsistOf("holder"))
+			holder := findTopLevelScope(inter, "holder")
+			Expect(lo.Map(holder.Steps, func(m ir.Member, _ int) string {
+				return m.Scope.Key
+			})).To(Equal([]string{"idle", "done", "$a_0"}))
+			Expect(holder.Steps[2].Scope.Activations).To(BeEmpty())
+			Expect(holder.Transitions).To(HaveLen(1))
+			Expect(holder.Transitions[0].Target.Variant).To(
+				Equal(ir.StepTarget{Key: "$a_0"}),
+			)
+		},
+	)
+
+	It("Should start a sequence that holds only variables at a step that is empty",
+		func(ctx SpecContext) {
+			inter := analyze(ctx, declaration+`
+				sequence holder {
+					a := main(50.0, valve)
+				}
+				start => holder
+			`)
+			holder := findTopLevelScope(inter, "holder")
+			Expect(holder.Steps).To(HaveLen(2))
+			Expect(holder.Steps[0].Scope.Strata).To(BeEmpty())
+			Expect(holder.Steps[0].Scope.Steps).To(BeEmpty())
+			Expect(holder.Steps[1].Scope.Key).To(Equal("$a_0"))
+			Expect(holder.Transitions).To(BeEmpty())
+		},
+	)
+
+	It("Should start a member of a stage at the member that a flow names", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			stage holder {
+				a := main(50.0, valve)
+				start => a.vent
 			}
-		`),
+			pressure > 80.0 => holder
+		`)
+		started := findTopLevelScope(inter, "a")
+		Expect(started.Activations).To(HaveLen(1))
+		Expect(started.Activations[0].Path).To(Equal([]string{"vent"}))
+		Expect(findTopLevelScope(inter, "holder").Transitions).To(BeEmpty())
+	})
+
+	DescribeTable("Should report a member with no place that can end",
+		func(ctx SpecContext, line string, messages ...string) {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: `sequence fill {
+    stage open {
+        start => next
+    }
+}
+sequence run(last sequence) {
+    last
+}
+sequence holder {
+    a := fill
+    r := run(a)
+    stage idle {
+        ` + line + `
+    }
+    r
+}
+start => holder`}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			errs := diagnostics.Errors()
+			Expect(errs).To(HaveLen(len(messages)), diagnostics.String())
+			for i, message := range messages {
+				Expect(
+					errs[i].Message,
+				).To(Equal("invalid transition target: " + message))
+				Expect(errs[i].Range.Start.Line + 1).To(BeEquivalentTo(10))
+			}
+		},
+		Entry("when a line goes to it", "start => a",
+			"'a' unused in sequence 'holder'"),
+		Entry("when a line goes to a member of it", "start => a.open",
+			"'a' unused in sequence 'holder'"),
+		Entry("not when only a call gets it", "start => next"),
 	)
 
 	It("Should start the copy of a body from a flow before the declaration", func(
 		ctx SpecContext,
 	) {
 		inter := analyze(ctx, declaration+`
-			start => holder
+			start => a
 			a := main(50.0, valve)
-			stage holder {
-				pressure > 80.0 => a
-			}
 		`)
 		Expect(findTopLevelScope(inter, "a").Activations).To(HaveLen(1))
 	})
-
-	It("Should start a variable from the body of a variable before it", func(
-		ctx SpecContext,
-	) {
-		inter := analyze(ctx, declaration+`
-			x := holder
-			a := main(50.0, valve)
-			sequence holder {
-				stage idle {
-					pressure > 80.0 => a
-				}
-			}
-			start => x
-		`)
-		Expect(findTopLevelScope(inter, "a").Activations).To(HaveLen(1))
-	})
-
-	DescribeTable(
-		"Should start the copy of a body again from its own variable as a step",
-		func(ctx SpecContext, target, holder, step string) {
-			scope := findTopLevelScope(analyze(ctx, declaration+`
-				a := cycle
-				sequence cycle {
-					stage idle {
-						pressure > 80.0 => `+target+`
-					}
-				}
-				start => a
-			`), holder)
-			Expect(scope.Activations).To(HaveLen(1))
-			Expect(scope.Transitions).To(HaveLen(1))
-			Expect(
-				scope.Transitions[0].Target.Variant,
-			).To(Equal(ir.StepTarget{Key: step}))
-		},
-		Entry("at the top", "a", "run", "$a_0"),
-		Entry("at a stage", "a.idle", "a", "idle"),
-	)
 
 	It(
 		"Should give each variable of one name that two stages declare its own scope",
@@ -11603,57 +11528,22 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			}
 			start => holder
 		`)
-			copies := lo.Filter(
-				slices.Concat(inter.Root.Strata...),
-				func(m ir.Member, _ int) bool {
-					return m.Scope != nil && strings.HasPrefix(m.Scope.Label, "main[")
-				},
-			)
+			Expect(topLabels(inter)).To(ConsistOf("holder"))
+			var copies ir.Members
+			for _, step := range findTopLevelScope(inter, "holder").Steps {
+				for _, m := range slices.Concat(step.Scope.Strata...) {
+					if m.Scope != nil {
+						copies = append(copies, m)
+					}
+				}
+			}
 			Expect(copies).To(HaveLen(2))
-			Expect(copies[0].Scope.Label).To(Equal("main[holder.one.a]"))
-			Expect(copies[1].Scope.Label).To(Equal("main[holder.two.a]"))
+			Expect(copies[0].Scope.Label).To(Equal("main"))
+			Expect(copies[1].Scope.Label).To(Equal("main"))
 			Expect(copies[0].Scope.Key).ToNot(Equal(copies[1].Scope.Key))
 			Expect(copies[0].Scope.Activations).To(HaveLen(1))
 			Expect(copies[1].Scope.Activations).To(HaveLen(1))
 		},
-	)
-
-	DescribeTable("Should start a new copy of a sequence at the stage after inline",
-		func(ctx SpecContext, lines, holder string, start []string) {
-			top := findTopLevelScope(analyze(ctx, declaration+`
-				a := main(50.0, valve)
-			`+lines), holder)
-			copies := lo.FilterMap(
-				slices.Concat(append(top.Strata, top.Steps)...),
-				func(m ir.Member, _ int) (ir.Scope, bool) {
-					if m.Scope == nil || m.Scope.Label != "main" {
-						return ir.Scope{}, false
-					}
-					return *m.Scope, true
-				},
-			)
-			Expect(copies).To(HaveLen(1))
-			Expect(copies[0].Start).To(Equal(start))
-			Expect(copies[0].Steps).To(HaveLen(2))
-		},
-		Entry("in a stage", `
-			stage holder {
-				inline a.vent
-			}
-			start => holder
-		`, "holder", []string{"vent"}),
-		Entry("as a step of a sequence", `
-			sequence holder {
-				inline a.vent
-			}
-			start => holder
-		`, "holder", []string{"vent"}),
-		Entry("with no member", `
-			stage holder {
-				inline a
-			}
-			start => holder
-		`, "holder", nil),
 	)
 
 	DescribeTable("Should start the copy of a body at the member that a flow names",
@@ -11747,55 +11637,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		`, 2),
 	)
 
-	It("Should put the copy of a body first in the path when it has an exit", func(
-		ctx SpecContext,
-	) {
-		inter := analyze(ctx, `
-			stage abort {
-				0.0 -> valve
-			}
-			sequence run {
-				stage press {
-					1.0 -> valve
-					pressure > 80.0 => abort
-				}
-				stage vent {
-					0.0 -> valve
-				}
-			}
-			a := run
-			start => a.vent
-		`)
-		top := MustBeOk(lo.Find(
-			slices.Concat(inter.Root.Strata...),
-			func(m ir.Member) bool {
-				return m.Scope != nil && len(m.Scope.Activations) > 0
-			},
-		)).Scope
-		Expect(top.Steps[0].Scope.Key).To(Equal("$a_0"))
-		Expect(top.Activations).To(HaveLen(1))
-		Expect(top.Activations[0].Path).To(Equal([]string{"$a_0", "vent"}))
-	})
-
-	It("Should leave the body of a flow that starts at a member", func(
-		ctx SpecContext,
-	) {
-		inter := analyze(ctx, declaration+`
-			a := main(50.0, valve)
-			stage holder {
-				start => a.vent
-			}
-			pressure > 80.0 => holder
-		`)
-		started := findTopLevelScope(inter, "a")
-		left := findTopLevelScope(inter, "holder")
-		Expect(started.Activations).To(HaveLen(1))
-		Expect(started.Activations[0].Path).To(Equal([]string{"vent"}))
-		Expect(left.Transitions).To(HaveLen(1))
-		Expect(left.Transitions[0].On).To(Equal(started.Activations[0].On))
-		Expect(left.Transitions[0].Target.Variant).To(Equal(ir.ExitTarget{}))
-	})
-
 	It("Should keep the flows of a stage of a variable as members of the stage", func(
 		ctx SpecContext,
 	) {
@@ -11826,34 +11667,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			HaveField("Liveness", ir.LivenessAlways),
 		)))
 	})
-
-	DescribeTable("Should leave the body of a flow that starts by a variable",
-		func(ctx SpecContext, holder string) {
-			inter := analyze(ctx, declaration+`
-				a := main(50.0, valve)
-			`+holder+`
-				pressure > 80.0 => holder
-			`)
-			started := findTopLevelScope(inter, "a")
-			left := findTopLevelScope(inter, "holder")
-			Expect(started.Activations).To(HaveLen(1))
-			Expect(left.Transitions).To(HaveLen(1))
-			Expect(left.Transitions[0].On).To(Equal(started.Activations[0].On))
-			Expect(left.Transitions[0].Target.Variant).To(Equal(ir.ExitTarget{}))
-		},
-		Entry("a stage", `
-			stage holder {
-				start => a
-			}
-		`),
-		Entry("a stage of a sequence", `
-			sequence holder {
-				stage idle {
-					start => a
-				}
-			}
-		`),
-	)
 
 	It("Should report a variable that names a sequence of its own body", func(
 		ctx SpecContext,
@@ -11974,48 +11787,25 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		return declaration + `
 			sequence outer {
 				local := 5.0
+				a := main(` + argument + `, valve)
 				stage idle {
 					7.0 -> local
-					start => main(` + argument + `, valve)
+					start => a
 				}
 			}
 			start => outer
 		`
 	}
-	// limitType returns the type of the limit input in the first instance of main.
-	limitType := func(inter ir.IR) types.Type {
+	// limitWriter returns the node that writes the limit parameter of the copy a.
+	limitWriter := func(inter ir.IR) ir.Node {
 		GinkgoHelper()
-		for _, n := range nodesOf(inter, findTopLevelScope(inter, "$main_0")) {
+		var limit types.Type
+		for _, n := range nodesOf(inter, findTopLevelScope(inter, "a")) {
 			if p, ok := n.Inputs.Get("limit"); ok {
-				return p.Type
+				limit = p.Type
 			}
 		}
-		Fail("expected a node of $main_0 to read limit")
-		return types.Type{}
-	}
-	feeds := func(source, target, param string) ir.Edge {
-		return ir.Edge{
-			Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
-			Target: ir.Handle{Node: target, Param: param},
-			Kind:   ir.EdgeKindContinuous,
-		}
-	}
-
-	It("Should read a variable argument from the node of the variable", func(
-		ctx SpecContext,
-	) {
-		inter := analyze(ctx, caller("local"))
-		Expect(limitType(inter)).To(Equal(types.VarRef(types.F64(), "var_local_0")))
-		_, found := inter.Nodes.Find("var_limit_0")
-		Expect(found).To(BeFalse())
-	})
-
-	It("Should lower an expression argument to a node that writes a variable", func(
-		ctx SpecContext,
-	) {
-		inter := analyze(ctx, caller("local * 2.0"))
-		Expect(findNodeByKey(inter.Nodes, "var_limit_0").Type).To(Equal("variable"))
-		Expect(limitType(inter)).To(Equal(types.VarRef(types.F64(), "var_limit_0")))
+		Expect(limit).To(Equal(types.VarRef(types.F64(), "var_limit_0")))
 		var writers []ir.Node
 		for _, e := range inter.Edges {
 			if e.Target.Node == "var_limit_0" {
@@ -12023,18 +11813,21 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			}
 		}
 		Expect(writers).To(HaveLen(1))
-		Expect(writers[0].Type).To(HavePrefix("expression_"))
-		Expect(inter.Edges).To(ContainElement(
-			feeds("var_local_0", writers[0].Key, "local"),
-		))
-		var root []string
-		for _, m := range slices.Concat(inter.Root.Strata...) {
-			if m.NodeKey != nil {
-				root = append(root, *m.NodeKey)
-			}
-		}
-		Expect(root).To(ContainElements("var_limit_0", writers[0].Key))
-	})
+		return writers[0]
+	}
+
+	DescribeTable("Should set a parameter from its argument when the copy starts",
+		func(ctx SpecContext, argument, writer string) {
+			inter := analyze(ctx, caller(argument))
+			w := limitWriter(inter)
+			Expect(w.Type).To(HavePrefix(writer))
+			Expect(
+				keysOf(inter, findTopLevelScope(inter, "a")),
+			).To(ContainElement(w.Key))
+		},
+		Entry("a variable", "local", "constant"),
+		Entry("an expression over a variable", "local * 2.0", "expression_"),
+	)
 
 	DescribeTable("Should reject a value argument that reads a channel",
 		func(ctx SpecContext, source string) {
@@ -12064,8 +11857,9 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		`),
 		Entry("a channel parameter of the caller", `
 			sequence outer(src chan f64) {
+				a := main(src * 2.0, valve)
 				stage idle {
-					start => main(src * 2.0, valve)
+					start => a
 				}
 			}
 		`),
@@ -12075,22 +11869,22 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				return x * 2.0
 			}
 		`),
-		Entry("an expression for an inline copy", `
+		Entry("an expression for a copy in place", `
 			stage holder {
-				inline main(pressure * 2.0, valve)
+				main(pressure * 2.0, valve)
 			}
 			start => holder
 		`),
-		Entry("a channel-read variable for an inline copy", `
+		Entry("a channel-read variable for a copy in place", `
 			stage holder {
 				double := pressure * 2.0
-				inline main(double, valve)
+				main(double, valve)
 			}
 			start => holder
 		`),
-		Entry("a call of a function with a channel for an inline copy", `
+		Entry("a call of a function with a channel for a copy in place", `
 			stage holder {
-				inline main(double(pressure), valve)
+				main(double(pressure), valve)
 			}
 			start => holder
 			func double(x f64) f64 {
@@ -12320,8 +12114,8 @@ var _ = Describe("Sequences and stages with parameters", func() {
 
 	DescribeTable("Should convert a parameter to the unit of a function input",
 		func(ctx SpecContext, params, wait, calls string, first, second float64) {
-			for _, take := range bodies(params, wait+" => done") {
-				inter := analyze(ctx, "import time\nstage done {\n}\n"+take+calls)
+			for _, take := range bodies(params, wait+" => next") {
+				inter := analyze(ctx, "import time\n"+take+calls)
 				Expect(waits(inter, "$take_0")).To(Equal([]float64{first}), take)
 				Expect(waits(inter, "$take_1")).To(Equal([]float64{second}), take)
 			}
@@ -12355,8 +12149,8 @@ var _ = Describe("Sequences and stages with parameters", func() {
 
 	DescribeTable("Should keep each digit of an integer above 2^53 in a parameter",
 		func(ctx SpecContext, params, calls string) {
-			for _, take := range bodies(params, "time.wait(duration=d) => done") {
-				inter := analyze(ctx, "import time\nstage done {\n}\n"+take+calls)
+			for _, take := range bodies(params, "time.wait(duration=d) => next") {
+				inter := analyze(ctx, "import time\n"+take+calls)
 				var durations []any
 				for _, n := range nodesOf(inter, findTopLevelScope(inter, "$take_0")) {
 					if p, ok := n.Inputs.Get("duration"); ok {
@@ -12380,9 +12174,9 @@ var _ = Describe("Sequences and stages with parameters", func() {
 	It("Should warn one time when an argument loses precision in its parameter", func(
 		ctx SpecContext,
 	) {
-		for _, take := range bodies("d i64 s", "time.wait(duration=d) => done") {
+		for _, take := range bodies("d i64 s", "time.wait(duration=d) => next") {
 			parsed := MustSucceed(text.Parse(text.Text{
-				Raw: "import time\nstage done {\n}\n" + take + "start == 1 => take(2500ms)",
+				Raw: "import time\n" + take + "start == 1 => take(2500ms)",
 			}))
 			inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
@@ -12430,22 +12224,15 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			{"a call", "main(50.0, valve)", "$main_0"},
 			{"a name", "plain", "$plain_0"},
 		}
-		entries := make([]TableEntry, 0, 5*len(uses))
+		entries := make([]TableEntry, 0, 3*len(uses))
 		for _, u := range uses {
-			inline := "inline " + u.use
 			entries = append(entries,
-				Entry(u.name+" in a flow of a stage",
-					"stage holder {\nstart => "+inline+"\n}\nstart => holder",
-					[]string{"$holder_0", u.key}, ir.LivenessGated, 1),
 				Entry(u.name+" as an item of a stage",
-					"stage holder {\n"+inline+"\n}\nstart => holder",
+					"stage holder {\n"+u.use+"\n}\nstart => holder",
 					[]string{"$holder_0", u.key}, ir.LivenessAlways, 0),
 				Entry(u.name+" as a step of a sequence",
-					"sequence holder {\n"+inline+"\n}\nstart => holder",
+					"sequence holder {\n"+u.use+"\n}\nstart => holder",
 					[]string{"$holder_0", "step_0"}, ir.LivenessGated, 0),
-				Entry(u.name+" in a flow that is a step of a sequence",
-					"sequence holder {\nstart => "+inline+"\n}\nstart => holder",
-					[]string{"$holder_0", "step_0", u.key}, ir.LivenessGated, 1),
 				Entry(u.name+" in a flow at the top level",
 					"start => "+u.use,
 					[]string{u.key}, ir.LivenessGated, 1),
@@ -12453,164 +12240,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		}
 		return entries
 	}
-
-	// back is an abort that goes back to main, and the line that starts main.
-	const back = `
-		sequence abort(x f64) {
-			stage hold {
-				pressure > x => next
-				start => main
-			}
-			stage over {
-				0.0 -> valve
-			}
-		}
-		start => main
-	`
-
-	DescribeTable("Should lower a loop with an argument that changes at run time",
-		func(ctx SpecContext, source string) {
-			analyze(ctx, source)
-		},
-		Entry("an expression over a variable of the body", `
-			sequence main {
-				limit := 5.0
-				stage run {
-					pressure > 1.0 => abort(limit * 2.0)
-				}
-			}
-		`+back),
-		Entry("a variable that the body computes", `
-			sequence main {
-				limit := 2.0 * 3.0
-				stage run {
-					pressure > 1.0 => abort(limit)
-				}
-			}
-		`+back),
-		Entry("a variable that a flow writes", `
-			sequence main {
-				limit $= 5.0
-				stage run {
-					pressure -> limit
-					pressure > 1.0 => abort(limit)
-				}
-			}
-		`+back),
-		Entry("an expression over a top-level variable", `
-			top := 2.0 * 3.0
-			sequence main {
-				stage run {
-					pressure > 1.0 => abort(top * 2.0)
-				}
-			}
-		`+back),
-		Entry("two lines that go back", `
-			sequence main {
-				limit := 5.0
-				stage run {
-					pressure > 1.0 => abort(limit * 2.0)
-				}
-			}
-			sequence abort(x f64) {
-				stage hold {
-					pressure > x => main
-					start => main
-				}
-			}
-			start => main
-		`),
-		Entry("a top-level variable on the way back", `
-			top := 2.0 * 3.0
-			sequence fill(target f64) {
-				stage open {
-					pressure > target => drain(target * 0.5)
-				}
-			}
-			sequence drain(target f64) {
-				stage open {
-					pressure < target => fill(top)
-				}
-			}
-			start => fill(top)
-		`),
-	)
-
-	DescribeTable("Should reject a line that needs a new copy with no end",
-		func(ctx SpecContext, source, message string) {
-			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
-			Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
-			Expect(diagnostics.Errors()[0].Message).To(Equal(message))
-		},
-		Entry("a sequence that starts itself", `
-			sequence double(n f64) {
-				stage run {
-					pressure > n => double(n * 2.0)
-				}
-			}
-			start => double(1.0)
-		`, "circular function call: sequence 'double' cannot start itself with a "+
-			"different argument"),
-		Entry("two sequences that start each other", `
-			sequence fill(n f64) {
-				stage run {
-					pressure > n => drain(n * 2.0)
-				}
-			}
-			sequence drain(n f64) {
-				stage run {
-					pressure < n => fill(n * 2.0)
-				}
-			}
-			start => fill(1.0)
-		`, "circular function call: sequence 'drain' cannot start itself with a "+
-			"different argument"),
-		Entry("a variable of a stage that goes back to its declaration", `
-			stage fill {
-				out := drain
-				pressure > 1.0 => out
-			}
-			stage drain {
-				pressure < 1.0 => fill
-			}
-			start => fill
-		`, "circular function call: variable 'out' cannot name stage 'drain', which "+
-			"goes back to this declaration"),
-		Entry("a variable of a sequence that goes back through a stage", `
-			sequence fill {
-				stage open {
-					out := drain
-					pressure > 1.0 => out
-				}
-			}
-			sequence drain {
-				stage close {
-					pressure < 1.0 => rest
-				}
-			}
-			stage rest {
-				start => fill
-			}
-			start => fill
-		`, "circular function call: variable 'out' cannot name sequence 'drain', "+
-			"which goes back to this declaration"),
-		Entry("a variable that goes back through a second variable", `
-			stage fill {
-				out := drain
-				pressure > 1.0 => out
-			}
-			stage drain {
-				back := rest
-				pressure < 1.0 => back
-			}
-			stage rest {
-				start => fill
-			}
-			start => fill
-		`, "circular function call: variable 'out' cannot name stage 'drain', which "+
-			"goes back to this declaration"),
-	)
 
 	DescribeTable("Should place a copy in the scope that holds its use",
 		func(
@@ -12639,83 +12268,11 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		places(),
 	)
 
-	DescribeTable("Should start the body of a line again from each stage it exits to",
-		func(ctx SpecContext, source, start string, counts []int) {
-			inter := analyze(ctx, source+"\n"+start)
-			run := findTopLevelScope(inter, "run")
-			first := run.Steps[0].Scope
-			restarts := func(scope ir.Scope) []string {
-				return lo.Filter(keysOf(inter, scope), func(key string, _ int) bool {
-					return strings.HasPrefix(key, "restart")
-				})
-			}
-			Expect(restarts(*first)).To(BeEmpty())
-			var keys []string
-			for i, count := range counts {
-				in := restarts(*run.Steps[i+1].Scope)
-				Expect(in).To(HaveLen(count))
-				keys = append(keys, in...)
-			}
-			Expect(run.Activations).ToNot(BeEmpty())
-			for _, key := range keys {
-				Expect(inter.Edges.GetInputs(key)).To(ConsistOf(lo.Map(
-					run.Activations,
-					func(a ir.Activation, _ int) ir.Edge {
-						return ir.Edge{
-							Source: a.On,
-							Target: ir.Handle{Node: key, Param: ir.DefaultInputParam},
-							Kind:   a.Kind,
-						}
-					},
-				)))
-				Expect(run.Transitions).To(ContainElement(ir.Transition{
-					On:     ir.Handle{Node: key, Param: ir.DefaultOutputParam},
-					Kind:   ir.EdgeKindContinuous,
-					Target: ir.Target{Variant: ir.StepTarget{Key: first.Key}},
-				}))
-			}
-		},
-		Entry("a stage", `
-			stage first {
-				pressure > 10.0 => abort
-			}
-			stage abort {
-				0.0 -> valve
-			}`, "start => first", []int{1}),
-		Entry("each stage of a sequence", `
-			stage first {
-				pressure > 10.0 => abort
-			}
-			sequence abort {
-				stage vent {
-					0.0 -> valve
-					pressure < 1.0 => next
-				}
-				stage hold {
-					1.0 -> valve_b
-				}
-			}`, "start => first", []int{2}),
-		Entry("no copy of the body of the line", `
-			stage first {
-				pressure > 10.0 => abort
-			}
-			stage abort {
-				pressure < 1.0 => first
-			}`, "start => first", []int{0, 1}),
-		Entry("a variable that two lines start", `
-			stage first {
-				pressure > 10.0 => abort
-			}
-			stage abort {
-				0.0 -> valve
-			}`, "a := first\nstart => a\npressure > 100.0 => a", []int{1}),
-	)
-
 	It("Should key an anonymous body by its instance", func(ctx SpecContext) {
 		inter := analyze(ctx, `
 			sequence watch(limit f64, out chan f64) {
 				stage armed {
-					pressure > limit => inline stage {
+					pressure > limit => stage {
 						1.0 -> out
 					}
 				}
@@ -12774,7 +12331,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			return found
 		}
 
-		DescribeTable("Should go to the step that an inline call passes",
+		DescribeTable("Should go to the step that a call passes",
 			func(ctx SpecContext, callee, source string) {
 				inter := analyze(ctx, watch+source)
 				holder := findTopLevelScope(inter, "main")
@@ -12792,7 +12349,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Entry("a step of the sequence that holds the call", "watch", `
 				sequence main {
 					stage press {
-						inline watch(vent)
+						watch(vent)
 					}
 					stage vent {
 						0.0 -> valve
@@ -12803,7 +12360,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Entry("a step that is a sequence, for a sequence parameter", "monitor", `
 				sequence main {
 					stage press {
-						inline monitor(vent)
+						monitor(vent)
 					}
 					sequence vent {
 						stage open {
@@ -12815,11 +12372,11 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			`),
 			Entry("a step that a parameter passes on", "watch", `
 				stage outer(t stage) {
-					inline watch(t)
+					watch(t)
 				}
 				sequence main {
 					stage press {
-						inline outer(vent)
+						outer(vent)
 					}
 					stage vent {
 						0.0 -> valve
@@ -12831,8 +12388,35 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				sequence main {
 					sequence press {
 						stage hold {
-							inline watch(vent)
+							watch(vent)
 						}
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main
+			`),
+			Entry("a step that the call of a variable takes", "a", `
+				sequence main {
+					stage press {
+						a := watch(vent)
+						abort_cmd => a
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main
+			`),
+			Entry("a step that the call of a variable takes through a parameter", "a", `
+				stage outer(t stage) {
+					a := watch(t)
+					abort_cmd => a
+				}
+				sequence main {
+					stage press {
+						outer(vent)
 					}
 					stage vent {
 						0.0 -> valve
@@ -12842,14 +12426,14 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			`),
 		)
 
-		It("Should go to the step of each inline call", func(ctx SpecContext) {
+		It("Should go to the step of each call", func(ctx SpecContext) {
 			inter := analyze(ctx, watch+`
 				sequence main {
 					stage press {
-						inline watch(vent)
+						watch(vent)
 					}
 					stage vent {
-						inline watch(press)
+						watch(press)
 					}
 				}
 				start => main
@@ -12862,51 +12446,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				ir.StepTarget{Key: "vent"}, ir.StepTarget{Key: "press"},
 			))
 		})
-
-		DescribeTable("Should report a step that a call cannot take",
-			func(ctx SpecContext, source, at string) {
-				source = watch + source
-				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
-				errs := diagnostics.Errors()
-				Expect(errs).To(HaveLen(1), diagnostics.String())
-				Expect(errs[0].Code).To(Equal(codes.TransitionTarget.Code))
-				Expect(errs[0].Message).To(Equal(
-					"invalid transition target: a step can be passed only to an " +
-						"inline call",
-				))
-				start := errs[0].Range.Start
-				line := strings.Split(source, "\n")[start.Line]
-				Expect(line[start.Character:]).To(HavePrefix(at))
-			},
-			Entry("the call that a variable names", `
-				sequence main {
-					stage press {
-						a := watch(vent)
-						abort_cmd => a
-					}
-					stage vent {
-						0.0 -> valve
-					}
-				}
-				start => main
-			`, "vent)"),
-			Entry("the call that a variable names, through a parameter", `
-				stage outer(t stage) {
-					a := watch(t)
-					abort_cmd => a
-				}
-				sequence main {
-					stage press {
-						inline outer(vent)
-					}
-					stage vent {
-						0.0 -> valve
-					}
-				}
-				start => main
-			`, "t)"),
-		)
 
 		const hotfire = `
 			stage high_level_monitor(hf sequence) {
@@ -12934,7 +12473,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(started.Activations[0].Path).To(Equal([]string{"s1"}))
 			Expect(
 				findTopLevelScope(inter, "high_level_monitor").Transitions,
-			).To(HaveLen(2))
+			).To(BeEmpty())
 		})
 
 		It("Should start a member of a variable that a call passes", func(
@@ -12973,74 +12512,54 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		) {
 			inter := analyze(ctx, hotfire+`
 				stage outer(run sequence) {
-					inline high_level_monitor(run)
+					high_level_monitor(run)
 				}
 				x := hotfire
 				start => outer(x)
 			`)
 			Expect(copiesOf(inter, "$hotfire_")).To(BeEmpty())
 			Expect(findTopLevelScope(inter, "x").Activations).To(HaveLen(2))
-			Expect(findTopLevelScope(inter, "outer").Transitions).To(HaveLen(2))
+			Expect(findTopLevelScope(inter, "outer").Transitions).To(BeEmpty())
 		})
 
-		DescribeTable("Should run a new copy in place for the parameter after inline",
-			func(ctx SpecContext, line string, start ...string) {
-				inter := analyze(ctx, hotfire+`
-					stage again(run sequence) {
-						`+line+`
-					}
-					x := hotfire
-					start => again(x)
-				`)
-				holder := findTopLevelScope(inter, "again")
-				inPlace := copiesOf(ir.IR{Root: holder}, "$hotfire_")
-				Expect(inPlace).To(HaveLen(1))
-				Expect(inPlace[0].Start).To(HaveExactElements(start))
-			},
-			Entry("the parameter", `inline run`),
-			Entry("a member of the parameter", `inline run.s2`, "s2"),
-		)
+		It("Should make one copy for a parameter that a call passes on", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, hotfire+`
+				stage again(run sequence) {
+					run
+				}
+				stage outer(seq sequence) {
+					again(seq)
+				}
+				x := hotfire
+				start => outer(x)
+			`)
+			holder := ir.IR{Root: findTopLevelScope(inter, "outer")}
+			Expect(copiesOf(holder, "$x_")).To(HaveLen(1))
+		})
 
 		It("Should allow a stage that runs its parameter in place at two depths", func(
 			ctx SpecContext,
 		) {
 			inter := analyze(ctx, `
 				stage wrap(p stage) {
-					inline p
+					p
 				}
 				stage leaf {
 					1.0 -> valve
 				}
 				l := leaf
 				stage mid {
-					inline wrap(l)
+					wrap(l)
 				}
 				m := mid
 				start => wrap(m)
 			`)
-			Expect(copiesOf(inter, "$p_")).To(BeEmpty())
-			mid := copiesOf(inter, "$mid_")
-			Expect(mid).To(HaveLen(1))
-			inner := copiesOf(ir.IR{Root: mid[0]}, "$wrap_")
-			Expect(inner).To(HaveLen(1))
-			Expect(copiesOf(ir.IR{Root: inner[0]}, "$leaf_")).To(HaveLen(1))
-		})
-
-		It("Should allow a body in place to exit to a call that runs it again", func(
-			ctx SpecContext,
-		) {
-			inter := analyze(ctx, `
-				x := again
-				stage wrap(p stage) {
-					inline p
-				}
-				stage again {
-					1.0 -> valve
-					abort_cmd => wrap(x)
-				}
-				start => wrap(x)
-			`)
-			Expect(copiesOf(inter, "$again_")).To(HaveLen(3))
+			// The copy of mid that m names holds a third wrap, with its own leaf.
+			Expect(copiesOf(inter, "$m_")).To(HaveLen(2))
+			Expect(copiesOf(inter, "$wrap_")).To(HaveLen(3))
+			Expect(copiesOf(inter, "$l_")).To(HaveLen(3))
 		})
 
 		It("Should allow a variable of a parameter in a stage at two depths", func(
@@ -13052,10 +12571,10 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					abort_cmd => y
 				}
 				stage hold(q stage) {
-					inline q
+					q
 				}
 				stage mid {
-					inline wrap(l)
+					wrap(l)
 				}
 				stage leaf {
 					1.0 -> valve
@@ -13068,28 +12587,60 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(copiesOf(inter, "$y_")).To(HaveLen(3))
 		})
 
-		It("Should allow two stages that exit to each other with one variable", func(
-			ctx SpecContext,
-		) {
-			inter := analyze(ctx, `
-				stage leaf {
-					1.0 -> valve
+		DescribeTable(
+			"Should report a place that a stage or sequence cannot have",
+			func(ctx SpecContext, source, message string, line int) {
+				// The three declarations take the first eleven lines of each program.
+				source = "sequence fill {\n    stage open {\n        1.0 -> valve\n" +
+					"    }\n}\nsequence run(last sequence) {\n    last\n}\n" +
+					"stage hold(body stage) {\n    body\n}\n" + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(
+					errs[0].Code,
+				).To(Equal(codes.TransitionTarget.Code), diagnostics.String())
+				Expect(
+					errs[0].Message,
+				).To(Equal("invalid transition target: " + message))
+				Expect(errs[0].Range.Start.Line + 1).To(BeEquivalentTo(line))
+			},
+			Entry("a second place of a variable", `sequence outer {
+				a := fill
+				a
+				stage wait {
+					start => next
 				}
-				x := leaf
-				stage b(p stage) {
-					start => d(x)
-					tank_pt > 500 => p
+				a
+			}
+			start => outer`, "'a' already has its place at line 14", 18),
+			Entry("a place of a second name of a variable", `sequence outer {
+				a := fill
+				b := a
+				a
+				b
+			}
+			start => outer`, "'a' already has its place at line 15", 16),
+			Entry("a second place of a parameter", `sequence outer(last sequence) {
+				last
+				last
+			}`, "'last' already has its place at line 13", 14),
+			Entry("a step that a call gives a place", `sequence outer {
+				stage first {
+					start => next
 				}
-				stage d(q stage) {
-					abort_cmd => b(x)
-				}
-				start => b(x)
-			`)
-			Expect(copiesOf(inter, "$d_")).To(HaveLen(1))
-			started := copiesOf(inter, "$x_")
-			Expect(started).To(HaveLen(1))
-			Expect(started[0].Activations).To(HaveLen(2))
-		})
+				r := hold(first)
+				r
+			}
+			start => outer`, "'first' is a step, which already has its place", 16),
+			Entry("a member of a variable that a call gives a place", `sequence outer {
+				a := fill
+				r := hold(a.open)
+				r
+			}
+			start => outer`, "'a.open' already has its place, in 'a'", 14),
+		)
 
 		DescribeTable(
 			"Should report what only a call shows, at the argument",
@@ -13127,22 +12678,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				abort_cmd => bad(x)
 			`, "E5019", "partial start of a stage: 'x.hold.watch' is inside the "+
 				"stage 'hold'", "x)"),
-			Entry("a member inside a stage of the body of a variable after inline", `
-				sequence deep {
-					stage hold {
-						1.0 -> valve
-						stage watch {
-							0.0 -> valve
-						}
-					}
-				}
-				stage bad(hf sequence) {
-					inline hf.hold.watch
-				}
-				x := deep
-				abort_cmd => bad(x)
-			`, "E5019", "partial start of a stage: 'x.hold.watch' is inside the "+
-				"stage 'hold'", "x)"),
 			Entry("a member of the stage of a variable", `
 				stage top {
 					1.0 -> valve
@@ -13163,7 +12698,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				}
 				sequence main {
 					stage press {
-						inline bad(vent)
+						bad(vent)
 					}
 					stage vent {
 						0.0 -> valve
@@ -13171,32 +12706,32 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				}
 				abort_cmd => main
 			`, "E4011", "vent.m does not exist", "vent)"),
-			Entry("a step after inline", `
+			Entry("a step, for a parameter that has its place", `
 				stage bad(t stage) {
-					inline t
+					t
 				}
 				sequence main {
 					stage press {
-						inline bad(vent)
+						bad(vent)
 					}
 					stage vent {
 						0.0 -> valve
 					}
 				}
 				abort_cmd => main
-			`, "E5005", "invalid transition target: cannot inline 'vent', which is "+
-				"not declared at the top level or in a module", "vent)"),
+			`, "E5005", "invalid transition target: 'vent' is a step, which already "+
+				"has its place", "vent)"),
 			Entry("a stage that runs in place the variable that names it", `
 				x := c
 				stage wrap(p stage) {
-					inline p
+					p
 				}
 				stage c {
-					inline wrap(x)
+					wrap(x)
 				}
 				start => x
-			`, "E3011", "circular function call: stage 'c' cannot hold an inline copy "+
-				"of itself", "x)"),
+			`, "E3011", "circular function call: variable 'x' cannot name stage 'c', "+
+				"which goes back to this declaration", "x)"),
 			Entry("two variables whose stages run each other through a parameter", `
 				xc := c
 				xd := d
@@ -13205,13 +12740,13 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					abort_cmd => y
 				}
 				stage hold(q stage) {
-					inline q
+					q
 				}
 				stage c {
-					inline wrap(xd)
+					wrap(xd)
 				}
 				stage d {
-					inline wrap(xc)
+					wrap(xc)
 				}
 				start => wrap(xc)
 			`, "E3011", "circular function call: variable 'y' cannot name stage 'hold', "+

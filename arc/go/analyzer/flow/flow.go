@@ -41,12 +41,6 @@ func freshenKey(node antlr.ParserRuleContext, name string) string {
 }
 
 func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
-	if UsedBody(ctx, ctx.AST) != nil {
-		ctx.Diagnostics.Add(MissingInline(
-			ctx.AST, "'%s' needs a trigger or inline", parser.FunctionName(ctx.AST),
-		))
-		return
-	}
 	if analyzeBodyCall(ctx) {
 		return
 	}
@@ -213,9 +207,6 @@ func analyzeNode(
 		analyzeNodeExpression(ctx, expr)
 		return
 	}
-	if body := ctx.AST.InlineBody(); body != nil {
-		AnalyzeInline(ctx.Child(body))
-	}
 	// NEXT and the declaration of an anonymous stage or sequence are resolved during
 	// sequence analysis, not here.
 }
@@ -224,6 +215,9 @@ func parseFunction(
 	ctx context.Context[parser.IFunctionContext],
 	prevNode parser.IFlowNodeContext,
 ) {
+	if prevNode != nil && !checkGoToCall(ctx) {
+		return
+	}
 	if analyzeBodyCall(ctx) {
 		return
 	}
@@ -501,6 +495,10 @@ func analyzeIdentifier(
 	}
 	if sym.IsParameterized() {
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
+		return
+	}
+	if prevNode != nil &&
+		!checkGoTo(ctx, ctx.AST, parser.IdentifierName(ctx.AST), sym) {
 		return
 	}
 	// The flow starts the copy of a body that sym names. It writes no variable.
@@ -1079,8 +1077,7 @@ func hasFreeTrigger(ctx context.Context[parser.IFlowNodeContext]) bool {
 // isBodyInPlace reports whether the flow node is a stage or sequence that runs in
 // place, which is a self-contained routing target.
 func isBodyInPlace(node parser.IFlowNodeContext) bool {
-	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil ||
-		node.InlineBody() != nil
+	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil
 }
 
 // checkEntryHeadParamMapping type-checks a single-node routing entry's head
@@ -1194,7 +1191,7 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
-		if analyzeBodyCall(ctx.Child(fn)) {
+		if !checkGoToCall(ctx.Child(fn)) || analyzeBodyCall(ctx.Child(fn)) {
 			return
 		}
 		fnType, fnName := resolveFunc(ctx, fn)

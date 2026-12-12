@@ -181,6 +181,29 @@ stand.trig -> f()
 		))
 	})
 
+	It(
+		"Should read and write a path in a folder with the name of a copy of a body",
+		func(
+			ctx SpecContext,
+		) {
+			inter, diagnostics := analyze(ctx, `
+			sequence run {
+				stage hold {
+					1.0 -> stand.sensors.pt_01
+				}
+			}
+			stand := run
+			stand.trig == 1 => stand
+			stand.sensors.pt_01 -> stand.valve_cmd
+		`)
+			Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+			Expect(reads(inter, 10)).To(BeTrue())
+			Expect(reads(inter, 30)).To(BeTrue())
+			Expect(writes(inter, 10)).To(BeTrue())
+			Expect(writes(inter, 20)).To(BeTrue())
+		},
+	)
+
 	It("Should read a module member that no channel path matches", func(
 		ctx SpecContext,
 	) {

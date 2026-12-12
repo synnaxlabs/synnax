@@ -30,6 +30,7 @@ package symbol
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -988,22 +989,43 @@ func (s *Symbol) copyVariable(
 	return variable.CopyOrigin(), path, nil
 }
 
-// BodyMembers returns the named stages and sequences that the body s holds.
+// BodyMembers returns the members that the body s holds.
 func (s *Symbol) BodyMembers() []*Symbol {
-	return lo.Filter(s.children, func(c *Symbol, _ int) bool { return c.isNamedBody() })
-}
-
-// namedBody returns the named stage or sequence called name that s holds, or nil.
-func (s *Symbol) namedBody(name string) *Symbol {
-	return s.findChild(
-		func(c *Symbol) bool { return c.Name == name && c.isNamedBody() },
+	return lo.Filter(
+		s.children,
+		func(c *Symbol, _ int) bool { return c.isBodyMember() },
 	)
 }
 
-// BodyMember returns the named stage or sequence at the dotted path under s, or nil.
+// isBodyMember reports whether s is a named stage or sequence, a variable that names a
+// copy of one, or a parameter with its place in its stage or sequence.
+func (s *Symbol) isBodyMember() bool {
+	if s.isNamedBody() || s.NamesBodyCopy() {
+		return true
+	}
+	holder, ok := s.Parent.AST.(interface{ Body() parser.IBodyContext })
+	return ok && s.IsBodyInput() && slices.ContainsFunc(
+		parser.BodyItems(holder.Body()),
+		func(item parser.IBodyItemContext) bool {
+			return parser.PlacedName(item) == parser.Name{Head: s.Name}
+		},
+	)
+}
+
+// member returns the member called name of the body that s is or names, or nil.
+func (s *Symbol) member(name string) *Symbol {
+	if s.NamesBodyCopy() {
+		s = s.CopyOrigin().Target
+	}
+	return s.findChild(
+		func(c *Symbol) bool { return c.Name == name && c.isBodyMember() },
+	)
+}
+
+// BodyMember returns the member at the dotted path under s, or nil.
 func (s *Symbol) BodyMember(path string) *Symbol {
 	for segment := range strings.SplitSeq(path, ".") {
-		if s = s.namedBody(segment); s == nil {
+		if s = s.member(segment); s == nil {
 			return nil
 		}
 	}
@@ -1017,10 +1039,13 @@ func (s *Symbol) StageHolder(path string) (*Symbol, string) {
 	}
 	var to []string
 	for segment := range strings.SplitSeq(path, ".") {
+		if s.NamesBodyCopy() {
+			s = s.CopyOrigin().Target
+		}
 		if s.Kind == KindStage {
 			return s, strings.Join(to, ".")
 		}
-		s = s.namedBody(segment)
+		s = s.member(segment)
 		to = append(to, segment)
 	}
 	return nil, ""

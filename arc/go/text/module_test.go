@@ -158,14 +158,6 @@ hidden := fill(out8)
 				"import m\n\nu := m.fill(valve=out8)\ntrig == 1 => u"),
 			Entry("a stage of a variable that names it",
 				"import m\n\nu := m.a\ntrig == 1 => u.close"),
-			Entry("an inline copy of its body",
-				"import m\n\nstage holder {\ninline m.a\n}\ntrig == 1 => holder"),
-			Entry("an inline copy that starts at a stage",
-				"import m\n\nstage holder {\ninline m.a.close\n}\ntrig == 1 => holder"),
-			Entry(
-				"an inline copy after a trigger",
-				"import m\n\ntrig == 1 => inline m.a.close",
-			),
 		)
 
 		DescribeTable("Should report",
@@ -182,12 +174,12 @@ hidden := fill(out8)
 			Entry("a member that does not exist",
 				"import m\n\ntrig == 1 => m.a.nope",
 				"[E4011]: m.a.nope does not exist"),
-			Entry("an inline copy at a member that does not exist",
-				"import m\n\nstage holder {\ninline m.a.nope\n}\ntrig == 1 => holder",
+			Entry("a member that does not exist, alone on a line",
+				"import m\n\nstage holder {\nm.a.nope\n}\ntrig == 1 => holder",
 				"[E4011]: m.a.nope does not exist"),
 			Entry(
-				"a call of the variable after inline",
-				"import m\n\nstage holder {\ninline m.a(out8)\n}\ntrig == 1 => holder",
+				"a call of the variable alone on a line",
+				"import m\n\nstage holder {\nm.a(out8)\n}\ntrig == 1 => holder",
 				"[E3000]: not callable: 'm.a' names a variable of a sequence and takes "+
 					"no arguments",
 			),
@@ -217,16 +209,17 @@ hidden := fill(out8)
 
 		DescribeTable(
 			"Should report the variable alone on a line at that line",
-			func(ctx SpecContext, name string) {
+			func(ctx SpecContext, name, message string) {
 				diag := analyze(ctx, "import m\n\nstage holder {\n    "+name+"\n}")
 				Expect(diag.String()).To(ContainSubstring(
-					"4:4 error [E5018]: missing inline: '" + name +
-						"' needs a trigger or inline",
+					"4:4 error [E5005]: invalid transition target: " + message,
 				))
 				Expect(diag.Errors()).To(HaveLen(1), diag.String())
 			},
-			Entry("the variable", "m.a"),
-			Entry("a stage of the variable", "m.a.close"),
+			Entry("the variable", "m.a",
+				"top-level variable 'm.a' is not a member of stage 'holder'"),
+			Entry("a stage of the variable", "m.a.close",
+				"'m.a.close' already has its place, in 'm.a'"),
 		)
 
 		It("Should report a member inside a stage of the variable", func(
@@ -292,21 +285,20 @@ export a := fill(out8)
 		})
 
 		Describe("A variable of the module with a flow that starts the copy", func() {
-			waiter := func(target string) string {
+			// waiter is a variable whose stage starts target, which it takes as run.
+			waiter := func(target, argument string) string {
 				return `
-export sequence starter {
-    stage wait {
-        trig == 1 => ` + target + `
-    }
+export stage starter(run sequence) {
+    trig == 1 => ` + target + `
 }
 
-export waiter := starter
+export waiter := starter(` + argument + `)
 `
 			}
 			It("Should keep that flow beside the flows of the program", func(
 				ctx SpecContext,
 			) {
-				sources["m"] = module + waiter("a")
+				sources["m"] = module + waiter("run", "a")
 				i, diag := analyzeIR(ctx, "import m\n\ntrig == 1 => m.a.close")
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
 				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
@@ -318,7 +310,7 @@ export waiter := starter
 			It("Should bind that flow to the scope of a module it imports", func(
 				ctx SpecContext,
 			) {
-				sources["outer"] = "import m\n" + waiter("m.a.close")
+				sources["outer"] = "import m\n" + waiter("run.close", "m.a")
 				i, diag := analyzeIR(ctx, "import outer\n\ntrig == 1 => outer.waiter")
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
 				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
@@ -534,9 +526,9 @@ export waiter := starter
 			})
 
 			It(
-				"Should not move to a sibling stage of the same name",
+				"Should report a go to a module sequence from a stage, not a sibling stage",
 				func(ctx SpecContext) {
-					i, diag := analyzeIR(ctx, `
+					diag := analyze(ctx, `
 import m
 
 sequence main {
@@ -546,19 +538,10 @@ sequence main {
 
 trig > 0 => main
 `)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
-					main := findTopLevelScope(i, "main")
-					Expect(main.Transitions).To(BeEmpty())
-					run := findTopLevelScope(i, "run")
-					Expect(run.Transitions).To(ConsistOf(
-						HaveField(
-							"Target.Variant",
-							Equal(ir.StepTarget{Key: "$m.s_0"}),
-						),
-						HaveField(
-							"Target.Variant",
-							Equal(ir.StepTarget{Key: "$main_0"}),
-						),
+					Expect(diag.Errors()).To(HaveLen(1), diag.String())
+					Expect(diag.Errors()[0].Message).To(Equal(
+						"invalid transition target: 'm.s' is not a member of " +
+							"sequence 'main'",
 					))
 				},
 			)
@@ -597,7 +580,7 @@ trig > 0 => m.s
 			BeforeEach(func() {
 				sources["m"] = `
 export sequence set(target chan u8) { stage a { trig -> target } }
-export sequence own { stage a { trig > 0 => inline set(out8) } }`
+export sequence own { stage a { s := set(out8), trig > 0 => s } }`
 			})
 
 			It("Should lower a call from the importer in the importer", func(
@@ -618,7 +601,7 @@ export sequence own { stage a { trig > 0 => inline set(out8) } }`
 					own := findMember(i.Root, "$m.own_0").Scope
 					Expect(own.Transitions).To(BeEmpty())
 					a := findMember(*own, "a").Scope
-					Expect(findMember(*a, "$m.set_0").Scope.Steps).To(HaveLen(1))
+					Expect(findMember(*a, "$s_0").Scope.Steps).To(HaveLen(1))
 				},
 			)
 
@@ -635,15 +618,16 @@ trig > 0 => m.set(out8)
 `)
 					Expect(diag.Ok()).To(BeTrue(), diag.String())
 					a := findMember(*findMember(i.Root, "$m.own_0").Scope, "a").Scope
-					findMember(*a, "$m.set_0")
-					findMember(i.Root, "$m.set_1")
+					findMember(*a, "$s_0")
+					findMember(i.Root, "$m.set_0")
 				},
 			)
 
 			Context("With an error in the sequence", func() {
 				const source = "sequence empty {}\n" +
 					"export sequence set(target chan u8) {\n" +
-					"    stage a { trig > 0 => empty }\n}\n" +
+					"    e := empty\n" +
+					"    stage a { trig > 0 => e }\n}\n" +
 					"export stage ok { trig -> out8 }"
 				BeforeEach(func() { sources["m"] = source })
 
@@ -659,7 +643,7 @@ trig > 0 => m.set(out8)
 						diag := analyze(ctx, "import m\n\n"+flow)
 						Expect(*diag).To(HaveLen(1), diag.String())
 						Expect((*diag)[0].Message).To(Equal(
-							`import failed: module "m" does not compile: 3:26 empty ` +
+							`import failed: module "m" does not compile: 3:4 empty ` +
 								`sequence: sequence 'empty' has no steps`,
 						))
 						Expect((*diag)[0].Range.Start.Line).To(BeZero())
@@ -830,14 +814,14 @@ export stage t { trig -> out8 }
 
 		It("Should key a copy by the module path", func(ctx SpecContext) {
 			sources["lib.m"] = `
-export sequence s { stage a { trig > 0 => inline t } }
+export sequence s { stage a { x := t, trig > 0 => x } }
 sequence t { stage b { trig -> out8 } }
 `
 			i, diag := analyzeIR(ctx, "import lib.m\n\ntrig > 0 => m.s")
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			s := findMember(i.Root, "$lib.m.s_0").Scope
 			Expect(s.Transitions).To(BeEmpty())
-			findMember(*findMember(*s, "a").Scope, "$lib.m.t_0")
+			findMember(*findMember(*s, "a").Scope, "$x_0")
 		})
 	})
 
@@ -957,7 +941,7 @@ export c := trig + 1
 import m
 
 sequence main {
-    stage b { trig > 0 => inline m.s }
+    stage b { x := m.s, trig > 0 => x }
 }
 
 trig > 0 => main
@@ -965,19 +949,19 @@ trig > 0 => main
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			main := findTopLevelScope(i, "main")
 			Expect(main.Transitions).To(BeEmpty())
-			findMember(*findMember(main, "b").Scope, "$m.s_0")
+			findMember(*findMember(main, "b").Scope, "$x_0")
 		})
 
 		It("Should keep an importer's anonymous activation beside a module's", func(
 			ctx SpecContext,
 		) {
 			sources["m"] = `
-export sequence s { stage a { trig => inline sequence { stage b { trig -> out8 } } } }
+export sequence s { stage a { trig => sequence { stage b { trig -> out8 } } } }
 `
 			i, diag := analyzeIR(ctx, `
 import m
 
-trig => inline sequence { stage c { trig -> out8 } }
+trig => sequence { stage c { trig -> out8 } }
 trig > 0 => m.s
 `)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
@@ -1164,7 +1148,7 @@ read(ch=m.c) -> out8`)
 			) {
 				i, diag := analyzeIR(
 					ctx,
-					"import m\n\nsequence s {\n\tv := m.c * 2\n\tv = m.c * 3\n}\ninline s",
+					"import m\n\nstage {\n\tv := m.c * 2\n\tv = m.c * 3\n}",
 				)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
 				var dispType string
@@ -1191,7 +1175,7 @@ read(ch=m.c) -> out8`)
 			_, diag := analyzeModule(ctx, "trig -> out")
 			Expect(
 				diag.String(),
-			).To(ContainSubstring("a module cannot have a top-level flow or inline"))
+			).To(ContainSubstring("a module cannot have a top-level flow"))
 		})
 
 		It("Should reject an authority block in a module", func(ctx SpecContext) {
@@ -1201,10 +1185,12 @@ read(ch=m.c) -> out8`)
 			)
 		})
 
-		It("Should reject a top-level inline in a module", func(ctx SpecContext) {
-			_, diag := analyzeModule(ctx, "inline stage {\n    1 -> out\n}")
+		It("Should reject a top-level stage with no name in a module", func(
+			ctx SpecContext,
+		) {
+			_, diag := analyzeModule(ctx, "stage {\n    1 -> out\n}")
 			Expect(diag.String()).To(
-				ContainSubstring("a module cannot have a top-level flow or inline"),
+				ContainSubstring("a stage in a module needs a name"),
 			)
 		})
 
