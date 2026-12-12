@@ -520,6 +520,8 @@ export default class Synnax extends framer.Client {
       retry,
       insecure,
       onRetry: parsedParams.onRetry,
+      // The arrow reads this.conn only when called, after construction completes.
+      replayable: (target, error, params) => this.conn.retries(target, error, params),
       connector,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
