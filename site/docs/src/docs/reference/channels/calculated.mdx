@@ -255,8 +255,8 @@ expression to a different value since, the Core changes nothing and throws
 
 </Client.Tabs>
 
-Synnax sets the data type of the channel from the new expression. You can change the
-expression and the operations of a calculation, but not the channel that it writes.
+Synnax sets the data type of the channel from the new expression. You cannot change the
+channel that a calculation writes.
 
 <Divider.Divider x />
 
@@ -305,11 +305,11 @@ top-level group and finds only the channel at that path.
 A calculation keeps the text of its expression when its inputs change. Update the
 expression when you rename, move, or delete an input:
 
-| Change                                                         | Result                                                                                                                                                                                                    |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rename an input, or a group in a path that the expression uses | The calculation shows "Failed to compile calculation". Rename it back, or edit the expression.                                                                                                            |
-| Move an input that the expression names by its path            | The path no longer finds the input, and the calculation shows "Failed to compile calculation". Use its new path or its name.                                                                              |
-| Delete an input                                                | The calculation stays and shows "Failed to compile calculation". A new channel with the same name or path takes the place of the input, unless the calculation would then fail to compile or read itself. |
+| Change                                                         | Result                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rename an input, or a group in a path that the expression uses | The calculation shows "Failed to compile calculation". Rename it back, or edit the expression.                                                                                                                                                                                                                  |
+| Move an input that the expression names by its path            | The path no longer finds the input, and the calculation shows "Failed to compile calculation". Use its new path or its name.                                                                                                                                                                                    |
+| Delete an input                                                | The calculation stays and shows "Failed to compile calculation". A new channel with the same name or path takes the place of the input. If the calculation would then fail to compile or read itself, Synnax refuses the rename, move, or create of that channel. See [troubleshooting](#refused-channel-path). |
 
 ### Use inputs that share an index
 
@@ -535,6 +535,7 @@ const calc = await client.calculations.retrieve({
 </Problem.Item>
 
 <Problem.Item
+  id="refused-channel-path"
   message={[
     "a calculation that reads the new channel path would not compile",
     "calculations that read the new channel path would read each other",
