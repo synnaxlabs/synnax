@@ -15,7 +15,6 @@ import (
 	"net/http"
 
 	ws "github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v3"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
@@ -107,7 +106,7 @@ func (s *streamClient[RQ, RS]) Stream(
 			Variant:  freighter.VariantStream,
 		},
 		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
-			ctx.Params[fiber.HeaderContentType] = s.codec.ContentType()
+			ctx.Params[headerContentType] = s.codec.ContentType()
 			conn, res, err := s.dialer.DialContext(
 				ctx, "ws://"+target.String(), ctxToHeaders(ctx),
 			)
@@ -120,7 +119,7 @@ func (s *streamClient[RQ, RS]) Stream(
 				return freighter.Context{Target: target}, err
 			}
 			oCtx := parseResponseCtx(res, target, true)
-			if res.StatusCode != fiber.StatusSwitchingProtocols {
+			if res.StatusCode != http.StatusSwitchingProtocols {
 				return oCtx, errors.New("[ws] - unable to upgrade connection")
 			}
 			core := newStreamCore[RS, RQ](
