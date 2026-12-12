@@ -17,7 +17,7 @@ import {
   UntrustedCertificate,
 } from "@synnaxlabs/freighter";
 import { errors, id, runtime, TimeSpan, url, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import {
   AccessDeniedError,
@@ -291,7 +291,7 @@ describe("TLS mismatch", () => {
       await client.close();
     }
   };
-  const node = runtime.RUNTIME === "node";
+  const node = !runtime.usesBrowserNetwork();
 
   test("should name a Core with TLS", async () => {
     const cause = new RequiresTLS("http://core.example.com:9090/ uses TLS");
@@ -306,6 +306,18 @@ describe("TLS mismatch", () => {
       ),
     );
     expect(err).toHaveProperty("cause", cause);
+  });
+
+  test("should give the browser text in a page that also reports Node", async () => {
+    vi.stubGlobal("document", {});
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const err = await failWith(new RequiresTLS("uses TLS"));
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(/ Connect with TLS\.$/),
+    );
   });
 
   test("should name a Core with TLS and a certificate that is not trusted", async () => {
