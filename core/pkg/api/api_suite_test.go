@@ -57,7 +57,8 @@ var (
 	node     testutil.Node
 	// faultyFS holds the Core's time-series data and fails the operations a spec sets.
 	faultyFS *fstestutil.FaultyFS
-	// exec runs a batch as the API layer binds it.
+	// exec runs a batch through the API layer's batch service and the binder's checks,
+	// with no refresh of the text index before it.
 	exec freighter.UnaryHandler[batch.ExecRequest, batch.ExecResponse]
 	// app serves the API layer over HTTP.
 	app *fiber.App

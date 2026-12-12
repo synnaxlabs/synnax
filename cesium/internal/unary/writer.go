@@ -848,6 +848,9 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	return end, nil
 }
 
+// Wrote reports whether the writer wrote a series.
+func (w *Writer) Wrote() bool { return w.wrote != nil }
+
 // stored reports whether the series of the writer's last write is stored through a
 // non-zero end. When the domain of the write ended, it is if a commit of the domain
 // held the write. Otherwise it is when a commit after the write stored the domain that

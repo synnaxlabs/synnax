@@ -1103,6 +1103,7 @@ var _ = Describe("HTTP", func() {
 				bind.Route{Path: "/can/bus/retrieve"},
 				bind.Route{Path: "/calculation/retrieve"},
 				bind.Route{Path: "/rack/create", Keyed: true},
+				bind.Route{Path: "/impact/plan"},
 			))
 			paths := lo.Map(res.ReplayableRoutes, func(r bind.Route, _ int) string {
 				return r.Path
@@ -1111,6 +1112,7 @@ var _ = Describe("HTTP", func() {
 			Expect(paths).ToNot(ContainElement("/channel/dispatch"))
 			Expect(paths).ToNot(ContainElement("/connectivity/check"))
 			Expect(paths).ToNot(ContainElement("/calculation/create"))
+			Expect(paths).ToNot(ContainElement("/impact/apply"))
 		})
 
 		It("Should leave out the routes for a client that holds their hash", func() {

@@ -54,11 +54,13 @@ func CompareEntries(a, b Entry) int {
 }
 
 // planDelete plans the delete of records, as seen by snap, through the Deleter of each
-// type.
+// type. With listed false, it skips the Entries of each Deleter, whose entries offer no
+// choice and so change no write.
 func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
+	listed bool,
 ) (planned, error) {
 	var p planned
 	for t, ids := range byType(records) {
@@ -95,15 +97,22 @@ func (s *Service) planDelete(
 	s.addEntries(&p, removed)
 	added := false
 	for _, b := range p.batches {
-		if b.deleter.Entries == nil {
+		if !listed || b.deleter.Entries == nil {
 			continue
 		}
 		more, err := b.deleter.Entries(ctx, snap, b.removed, b.effects)
 		if err != nil {
 			return planned{}, err
 		}
-		p.Entries = append(p.Entries, more...)
-		added = added || len(more) > 0
+		for _, e := range more {
+			if p.removes(e.Record) {
+				continue
+			}
+			if !s.foldNotes(&p, e) {
+				p.Entries = append(p.Entries, e)
+				added = true
+			}
+		}
 	}
 	if added {
 		slices.SortFunc(p.Entries, CompareEntries)
@@ -235,6 +244,48 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 	slices.SortFunc(p.Entries, CompareEntries)
 }
 
+// foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
+// the entry that p already gives its record, and reports true, so each record keeps one
+// entry and a note never sets its effect. A record that p.Kept counts leaves the count,
+// and foldNotes reports false, so e takes its place.
+func (s *Service) foldNotes(p *planned, e Entry) bool {
+	i := slices.IndexFunc(p.Entries, func(x Entry) bool { return x.Record == e.Record })
+	if i < 0 {
+		if s.keepsWeak(p, e.Record) {
+			p.Kept--
+		}
+		return false
+	}
+	notes := slices.Concat(p.Entries[i].Notes, e.Notes)
+	slices.Sort(notes)
+	p.Entries[i].Notes = slices.Compact(notes)
+	return true
+}
+
+// keepsWeak reports whether record holds a weak link to a record of p.batches.
+func (s *Service) keepsWeak(p *planned, record resource.ID) bool {
+	for _, b := range p.batches {
+		for _, e := range b.effects.Weak {
+			if s.cfg.RecordOf(e.Holder) == record {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// removes reports whether p deletes record, as a record of a batch or by a cascade.
+func (p *planned) removes(record resource.ID) bool {
+	if slices.ContainsFunc(p.Entries, func(e Entry) bool {
+		return e.Record == record && e.Effect == EffectCascade
+	}) {
+		return true
+	}
+	return slices.ContainsFunc(p.batches, func(b batch) bool {
+		return slices.Contains(b.removed, record)
+	})
+}
+
 func hasKey[V any](m map[resource.ID]V, k resource.ID) bool {
 	_, ok := m[k]
 	return ok
@@ -281,12 +332,12 @@ func SortedRecords(records []resource.ID) []resource.ID {
 }
 
 // Token returns the token of p, the plan of a change to records: a hash of kind,
-// values, the records in sorted order, and each entry's record, effect, and path. kind
-// names the change as its API arm does, so two kinds of change never share a token.
-// values hold what the change holds beyond its records, such as the new name of a
-// rename, and what the plan shows of its records, such as their current paths in the
-// order of SortedRecords. The token detects a stale view, not a forged one, so it needs
-// no cryptographic hash.
+// values, the records in sorted order, and each entry's record, effect, path, and
+// notes. kind names the change as its API arm does, so two kinds of change never share
+// a token. values hold what the change holds beyond its records, such as the new name
+// of a rename, and what the plan shows of its records, such as their current paths in
+// the order of SortedRecords. The token detects a stale view, not a forged one, so it
+// needs no cryptographic hash.
 func Token(kind string, records []resource.ID, p Plan, values ...string) string {
 	sorted := SortedRecords(records)
 	h := content.NewHash()
@@ -307,6 +358,10 @@ func Token(kind string, records []resource.ID, p Plan, values ...string) string 
 		h.String(string(e.Effect))
 		h.Bool(e.Path != nil)
 		h.String(lo.FromPtr(e.Path))
+		h.Len(len(e.Notes))
+		for _, n := range e.Notes {
+			h.String(string(n))
+		}
 	}
 	return h.Sum()
 }
