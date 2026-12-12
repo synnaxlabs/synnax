@@ -63,6 +63,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(layer.Open(ctx, node))
 	apiSvc = MustSucceed(apigroup.NewService(apigroup.ServiceConfig{
+		DB:    db,
+		RBAC:  svc.RBAC,
 		Group: svc.Group,
 		Tree:  svc.Tree,
 	}))
@@ -76,7 +78,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	dispatch = bind.WritePrepared(
+		binder,
+		apiSvc.PrepareDispatch,
+		apiSvc.DispatchPrepared,
+	)
 	retrieveGroups = bind.Read(binder, apiSvc.Retrieve)
 })
 

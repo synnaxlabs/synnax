@@ -19,7 +19,6 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -65,7 +64,7 @@ var _ = Describe(
 			db = node.DB
 			layer = MustOpenContext(svclayer.Open(ctx, node))
 			svc, binder := openRoutes(db, layer)
-			plan = bind.Read(binder, svc.Plan)
+			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
 			proj = project.Project{Name: "answers"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
