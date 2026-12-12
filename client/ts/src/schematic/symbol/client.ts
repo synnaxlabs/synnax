@@ -147,6 +147,8 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
+        // A matching symbol whose uses the client does not hold fetches the query
+        // again.
         matches: (sym, req) =>
           uses.match(sym, req, matches(group.MEMBER_LINES, sym, req.where)),
         serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),

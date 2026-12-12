@@ -536,8 +536,9 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveParamsZ,
         fetch: async (query) => await this.fetchRequest(query),
-        // A channel that a built-in line checks before the built-in keys arrive fetches
-        // the query again.
+        // A matching channel whose uses the client does not hold fetches the query
+        // again, as does a channel that a built-in line checks before the built-in keys
+        // arrive.
         matches: (ch, query) =>
           serverComputed(lines, query.where)
             ? null

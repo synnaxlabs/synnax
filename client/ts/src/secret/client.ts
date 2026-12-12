@@ -171,6 +171,8 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
+        // A matching secret whose uses the client does not hold fetches the query
+        // again.
         matches: (secret, req) =>
           uses.match(secret, req, matches(LINES, secret, req.where)),
         serverComputed: (req) => serverComputed(LINES, req.where),
