@@ -78,6 +78,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	RecordOf func(holder gorp.Target) resource.ID
+	// Names returns the name of each of ids as snap sees it, one for each ID in the
+	// order of ids, with an empty name for an ID that names no record.
+	//
+	// [REQUIRED]
+	Names func(ctx context.Context, snap gorp.Snapshot, ids []resource.ID) (
+		[]string,
+		error,
+	)
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -87,6 +95,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Deleters = override.Nil(c.Deleters, other.Deleters)
 	c.RecordOf = override.Nil(c.RecordOf, other.RecordOf)
 	c.Drops = override.Nil(c.Drops, other.Drops)
+	c.Names = override.Nil(c.Names, other.Names)
 	return c
 }
 
@@ -95,6 +104,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("impact")
 	v.NotNil("deleters", c.Deleters)
 	v.NotNil("record_of", c.RecordOf)
+	v.NotNil("names", c.Names)
 	return v.Error()
 }
 
@@ -149,8 +159,29 @@ func (s *Service) Plan(
 	if err != nil {
 		return Plan{}, err
 	}
-	r.plan.Token = Token(deleteChange, records, r.plan)
+	if r.plan.Token, err = s.token(ctx, snap, records, r.plan); err != nil {
+		return Plan{}, err
+	}
 	return r.plan, nil
+}
+
+// token returns the token of p, the plan of the delete of records, with the name of
+// each of records and of the record of each entry of p, as snap sees them.
+func (s *Service) token(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	records []resource.ID,
+	p Plan,
+) (string, error) {
+	shown := SortedRecords(records)
+	for _, e := range p.Entries {
+		shown = append(shown, e.Record)
+	}
+	names, err := s.cfg.Names(ctx, snap, shown)
+	if err != nil {
+		return "", err
+	}
+	return Token(deleteChange, records, p, names...), nil
 }
 
 // ApplyOptions are the inputs of the caller to Apply.
@@ -271,11 +302,12 @@ func (s *Service) Apply(
 		return Plan{}, err
 	}
 	if opts.Token != "" {
-		if t := Token(deleteChange, records, r.plan); t != opts.Token {
-			r.plan.Token = t
+		if r.plan.Token, err = s.token(ctx, tx, records, r.plan); err != nil {
+			return Plan{}, err
+		}
+		if r.plan.Token != opts.Token {
 			return Plan{}, PlanChangedError{Plan: r.plan}
 		}
-		r.plan.Token = opts.Token
 	}
 	if r.cancel != nil {
 		return Plan{}, *r.cancel
@@ -320,8 +352,11 @@ func (s *Service) Stopping(
 	if err != nil || r.cancel != nil {
 		return nil, err
 	}
-	if opts.Token != "" && Token(deleteChange, records, r.plan) != opts.Token {
-		return nil, nil
+	if opts.Token != "" {
+		token, err := s.token(ctx, snap, records, r.plan)
+		if err != nil || token != opts.Token {
+			return nil, err
+		}
 	}
 	var stopping []resource.ID
 	for _, b := range r.last.batches {
@@ -363,9 +398,9 @@ type resolution struct {
 
 // resolve plans the delete of records in snap with chosen, then plans again with each
 // record that picks add to it. The plan holds the entries of the last plan and, for the
-// records that picks added, the entries that earlier plans gave them, sorted by record.
-// listed reports whether the caller returns, checks, or picks from the entries, as
-// planDelete takes it.
+// records that picks added, the entries that earlier plans gave them with no notes,
+// sorted by record. listed reports whether the caller returns, checks, or picks from
+// the entries, as planDelete takes it.
 func (s *Service) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -414,7 +449,8 @@ func (s *Service) resolve(
 }
 
 // withEarlier returns entries and each entry of earlier for a record that entries do
-// not hold, sorted by record.
+// not hold, with no notes, sorted by record. The last plan removes each such record,
+// and a note tells only of a record that the delete keeps.
 func withEarlier(entries, earlier []Entry) []Entry {
 	held := set.New[resource.ID]()
 	for _, e := range entries {
@@ -424,6 +460,7 @@ func withEarlier(entries, earlier []Entry) []Entry {
 	for _, e := range earlier {
 		if !held.Contains(e.Record) {
 			held.Add(e.Record)
+			e.Notes = nil
 			merged = append(merged, e)
 		}
 	}

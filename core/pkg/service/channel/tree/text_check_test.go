@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -81,13 +82,38 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		})).To(Succeed())
 		return data
 	}
-	createCalculated := func(ctx SpecContext, expression string) channel.Channel {
+	// createCalculation creates a calculation of expression whose output is at the top.
+	createCalculation := func(
+		ctx SpecContext,
+		expression string,
+	) calculation.Calculation {
 		GinkgoHelper()
-		calc := channel.Channel{Name: UniqueChannelName(), Expression: expression}
+		calc := calculation.Calculation{Expression: expression}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &calc)
+			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&calc,
+				channel.Channel{Name: UniqueChannelName()},
+			)
+			return err
 		})).To(Succeed())
 		return calc
+	}
+	setExpression := func(
+		ctx SpecContext,
+		tx gorp.Tx,
+		k calculation.Key,
+		expression string,
+	) error {
+		_, err := layer.Calculation.NewWriter(tx).Apply(
+			ctx,
+			k,
+			calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"expression"},
+				Value: expression,
+			}),
+		)
+		return err
 	}
 	// deleteShownNamed creates a channel named name in folder g, shows it in a
 	// schematic, and deletes it, which leaves a tombstone of its path.
@@ -151,9 +177,9 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		Expect(ok).To(BeTrue())
 		return src
 	}
-	expression := func(ctx SpecContext, k channel.Key) string {
+	expression := func(ctx SpecContext, k calculation.Key) string {
 		GinkgoHelper()
-		src, ok := MustSucceed2(layer.Channel.ReadExpression(ctx, db, k))
+		src, ok := MustSucceed2(layer.Calculation.ReadText(ctx, db, k))
 		Expect(ok).To(BeTrue())
 		return src
 	}
@@ -213,20 +239,23 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			"dispatch renames its folder", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
-			calc := channel.Channel{
-				Name:       UniqueChannelName(),
+			calc := calculation.Calculation{
 				Expression: "return " + f.Name + "." + ch.Name,
 			}
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := layer.Channel.NewWriter(tx).Create(ctx, &calc); err != nil {
+				if _, err := layer.Calculation.NewWriter(tx).CreateOutput(
+					ctx,
+					&calc,
+					channel.Channel{Name: UniqueChannelName()},
+				); err != nil {
 					return err
 				}
 				return svc.DispatchGroup(ctx, tx, "dk", f.Key, nil, renameAct(name))
 			})).To(Succeed())
 			Expect(
-				expression(ctx, calc.Key()),
+				expression(ctx, calc.Key),
 			).To(Equal("return " + name + "." + ch.Name))
 		})
 
@@ -235,25 +264,18 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
 			other := createIn(ctx, nil)
-			calc := createCalculated(ctx, "return "+other.Name)
+			calc := createCalculation(ctx, "return "+other.Name)
 			next := "return " + f.Name + "." + ch.Name
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if _, err := layer.Channel.NewWriter(tx).Apply(
-					ctx,
-					calc.Key(),
-					channel.NewSetAction(channel.SetPayload{
-						Path:  []string{"expression"},
-						Value: next,
-					}),
-				); err != nil {
+				if err := setExpression(ctx, tx, calc.Key, next); err != nil {
 					return err
 				}
 				return svc.DispatchGroup(ctx, tx, "dk", f.Key, nil, renameAct(name))
 			})).To(Succeed())
 			Expect(
-				expression(ctx, calc.Key()),
+				expression(ctx, calc.Key),
 			).To(Equal("return " + name + "." + ch.Name))
 		})
 
@@ -390,12 +412,12 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			"the plan", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
-			gone := createCalculated(ctx, "return "+f.Name+"."+ch.Name)
-			kept := createCalculated(ctx, "return "+f.Name+"."+ch.Name)
+			gone := createCalculation(ctx, "return "+f.Name+"."+ch.Name)
+			kept := createCalculation(ctx, "return "+f.Name+"."+ch.Name)
 			name := UniqueChannelName()
 			pass := MustSucceed(svc.PrepareRenameGroup(ctx, f.Key, name))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Delete(ctx, gone.Key(), false)
+				return layer.Calculation.NewWriter(tx).Delete(ctx, gone.Key)
 			})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.ApplyRenameGroup(
@@ -404,7 +426,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				return err
 			})).To(Succeed())
 			Expect(
-				expression(ctx, kept.Key()),
+				expression(ctx, kept.Key),
 			).To(Equal("return " + name + "." + ch.Name))
 		})
 
@@ -412,19 +434,11 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
 			other := createIn(ctx, nil)
-			calc := createCalculated(ctx, "return "+other.Name)
+			calc := createCalculation(ctx, "return "+other.Name)
 			name := UniqueChannelName()
 			pass := MustSucceed(svc.PrepareRenameGroup(ctx, f.Key, name))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Channel.NewWriter(tx).Apply(
-					ctx,
-					calc.Key(),
-					channel.NewSetAction(channel.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return " + f.Name + "." + ch.Name,
-					}),
-				)
-				return err
+				return setExpression(ctx, tx, calc.Key, "return "+f.Name+"."+ch.Name)
 			})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.ApplyRenameGroup(
@@ -433,7 +447,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				return err
 			})).To(Succeed())
 			Expect(
-				expression(ctx, calc.Key()),
+				expression(ctx, calc.Key),
 			).To(Equal("return " + name + "." + ch.Name))
 		})
 
@@ -550,12 +564,13 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		f := createFolder(ctx, UniqueChannelName(), nil)
 		g := createFolder(ctx, UniqueChannelName(), nil)
 		ch := createIn(ctx, &f)
-		calc := createCalculated(ctx, "return "+f.Name+"."+ch.Name)
+		calc := createCalculation(ctx, "return "+f.Name+"."+ch.Name)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, calc.Key())
+			return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, calc.Output)
 		})).To(Succeed())
-		a := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+calc.Name))
-		keys := []channel.Key{ch.Key(), calc.Key()}
+		out := retrieveChannel(ctx, calc.Output).Name
+		a := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+out))
+		keys := []channel.Key{ch.Key(), calc.Output}
 		pass := MustSucceed(svc.PrepareMove(ctx, keys, &g.Key))
 		planned := MustSucceed(
 			svc.PlanMove(ctx, db, keys, &g.Key, pass, impact.PlanOptions{}),
@@ -567,12 +582,12 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			return err
 		})).To(Succeed())
 		Expect(
-			expression(ctx, calc.Key()),
+			expression(ctx, calc.Key),
 		).To(Equal("return " + g.Name + "." + ch.Name))
-		Expect(retrieveChannel(ctx, calc.Key()).Group).To(Equal(&g.Key))
+		Expect(retrieveChannel(ctx, calc.Output).Group).To(Equal(&g.Key))
 		Expect(
 			arcText(ctx, a),
-		).To(Equal(fn(g.Name + "." + ch.Name + " + " + g.Name + "." + calc.Name)))
+		).To(Equal(fn(g.Name + "." + ch.Name + " + " + g.Name + "." + out)))
 	})
 
 	It("Should edit the paths below a folder and its child when one move takes "+
@@ -655,7 +670,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		body := func(dir string) string {
 			return "x := " + path(dir) + "\nreturn x * " + path(dir)
 		}
-		calc := createCalculated(ctx, body(f.Name))
+		calc := createCalculation(ctx, body(f.Name))
 		name := UniqueChannelName()
 		pass := MustSucceed(svc.PrepareRenameGroup(ctx, f.Key, name))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -669,7 +684,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			)
 			return err
 		})).To(Succeed())
-		Expect(expression(ctx, calc.Key())).To(Equal(body(name)))
+		Expect(expression(ctx, calc.Key)).To(Equal(body(name)))
 	})
 })
 

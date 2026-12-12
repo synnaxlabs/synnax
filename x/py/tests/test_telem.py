@@ -1395,6 +1395,23 @@ class TestTimeProperties:
             assert t <= wide
             assert not t > wide
 
+    @pytest.mark.parametrize("ftype", [np.float16, np.float32, np.longdouble])
+    def test_compare_with_narrow_numpy_float(self, ftype: type[np.floating]) -> None:
+        """Should compare with a NumPy float that is not a Python float by its exact
+        value
+        """
+        half = ftype(1.5)
+        for t in (sy.Timestamp(1), sy.TimeSpan(1)):
+            assert t < half
+            assert t != half
+            assert not t >= half
+        for t in (sy.Timestamp(2), sy.TimeSpan(2)):
+            assert t > half
+        tenth = ftype(0.1)
+        assert sy.Timestamp(0) < tenth
+        assert sy.Timestamp(1) > tenth
+        assert sy.Timestamp(0) < ftype("inf")
+
     @given(_INT64)
     def test_numpy_number_eq(self, value: int) -> None:
         """Should equal a NumPy number that holds the same value"""

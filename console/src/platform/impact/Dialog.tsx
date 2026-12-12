@@ -585,6 +585,7 @@ interface ResolvedEntry {
 const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
   status: Icon.Status,
   channel: Icon.Channel,
+  calculation: Icon.Calculation,
 };
 
 /** Returns the name of the record of r, or the path of the deleted channel. */

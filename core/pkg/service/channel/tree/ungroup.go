@@ -46,9 +46,9 @@ type ungrouping struct {
 // path is taken drops: it is an entry with the effect drop and its current path. A
 // channel that moves onto the path of a tombstone heals it, as PlanMove plans, and each
 // record that the heal moves is an entry with the effect retarget. Each Arc and
-// calculated channel whose text names a path below the folders is an entry with the
-// effect update_text. No entry offers a choice. A group that is not a channel folder
-// fails with a validation error. pass is what PrepareUngroup prepared, or nil.
+// calculation whose text names a path below the folders is an entry with the effect
+// update_text. No entry offers a choice. A group that is not a channel folder fails
+// with a validation error. pass is what PrepareUngroup prepared, or nil.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,

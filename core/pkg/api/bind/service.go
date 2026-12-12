@@ -13,13 +13,16 @@ package bind
 
 import (
 	"context"
+	"sync"
 
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -54,6 +57,10 @@ type ServiceConfig struct {
 	// nothing, since the change that it mirrors is checked. A write that changes
 	// mirror records and no other record fails.
 	Mirrors []string
+	// Compound names the tables of the records that a subject reads only with each
+	// record that they link, such as calculations. A denial on a record that a changed
+	// one links names no record when the subject cannot retrieve it.
+	Compound []string
 	// Vouched reports whether only a user can make a record on a rack use target, such
 	// as a secret, because the user who saves a record vouches for what it uses. A
 	// rack's write cannot add a use of one, or move a record that uses one onto a rack.
@@ -88,6 +95,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Owned = override.Slice(c.Owned, other.Owned)
 	c.OwnedPlaces = override.Slice(c.OwnedPlaces, other.OwnedPlaces)
 	c.Mirrors = override.Slice(c.Mirrors, other.Mirrors)
+	c.Compound = override.Slice(c.Compound, other.Compound)
 	c.Vouched = override.Nil(c.Vouched, other.Vouched)
 	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.IdempotencySecret = override.Slice(c.IdempotencySecret, other.IdempotencySecret)
@@ -108,7 +116,15 @@ func (c ServiceConfig) Validate() error {
 }
 
 // Service holds what Write needs to run a write.
-type Service struct{ cfg ServiceConfig }
+type Service struct {
+	cfg ServiceConfig
+	mu  sync.Mutex
+	// accepting holds the servers that Create bound, which accept an idempotency key.
+	accepting set.Set[freighter.Transport]
+	// running holds the subject, request type, and key of each keyed create that is
+	// running.
+	running set.Set[string]
+}
 
 // NewService creates a Service. It returns an error when a required field of the
 // configuration is missing.
@@ -117,5 +133,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg}, nil
+	return &Service{
+		cfg:       cfg,
+		accepting: make(set.Set[freighter.Transport]),
+		running:   make(set.Set[string]),
+	}, nil
 }

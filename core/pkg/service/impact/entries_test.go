@@ -78,6 +78,7 @@ var _ = Describe("Entries", func() {
 			RecordOf: func(t gorp.Target) resource.ID {
 				return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 			},
+			Names: noNames,
 		}))
 	})
 
@@ -190,10 +191,28 @@ var _ = Describe("Entries", func() {
 							return []impact.Entry{note}, nil
 						},
 					},
+					rng: {
+						Plan: func(
+							_ context.Context,
+							_ gorp.Snapshot,
+							ids []resource.ID,
+						) ([]resource.ID, gorp.DeleteEffects, error) {
+							return ids, gorp.DeleteEffects{}, nil
+						},
+						Delete: func(
+							context.Context,
+							gorp.Tx,
+							[]resource.ID,
+							gorp.DeleteEffects,
+						) error {
+							return nil
+						},
+					},
 				},
 				RecordOf: func(t gorp.Target) resource.ID {
 					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 				},
+				Names: noNames,
 			}))
 		})
 		plan := func(ctx SpecContext) impact.Plan {
@@ -227,6 +246,16 @@ var _ = Describe("Entries", func() {
 			}, impact.EffectDetach),
 		)
 
+		It("Should leave the note off the entry of a record that the delete cascades "+
+			"to", func(ctx SpecContext) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Cascades: []gorp.DeleteEffect{e}}
+			}
+			Expect(plan(ctx).Entries).To(Equal([]impact.Entry{
+				{Record: rangeOf("r"), Effect: impact.EffectCascade},
+			}))
+		})
+
 		It("Should list a record that keeps a weak link once, as the noted entry", func(
 			ctx SpecContext,
 		) {
@@ -236,6 +265,38 @@ var _ = Describe("Entries", func() {
 			p := plan(ctx)
 			Expect(p.Entries).To(Equal([]impact.Entry{note}))
 			Expect(p.Kept).To(BeZero())
+		})
+
+		It("Should leave the notes off the entry of a record that a pick deletes", func(
+			ctx SpecContext,
+		) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Restricts: []gorp.DeleteEffect{e}}
+			}
+			records := []resource.ID{labelOf("1")}
+			picks := map[resource.ID]impact.Effect{rangeOf("r"): impact.EffectDelete}
+			deleted := []impact.Entry{{
+				Record:  rangeOf("r"),
+				Effect:  impact.EffectRestrict,
+				Choices: []impact.Effect{impact.EffectCancel, impact.EffectDelete},
+				Default: new(impact.EffectCancel),
+			}}
+			planned := MustSucceed(noteSvc.Plan(
+				ctx,
+				db,
+				records,
+				impact.PlanOptions{Picks: picks},
+			))
+			Expect(planned.Entries).To(Equal(deleted))
+			var applied impact.Plan
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				applied, err = noteSvc.Apply(ctx, tx, records, impact.ApplyOptions{
+					Token: planned.Token,
+					Picks: picks,
+				})
+				return err
+			})).To(Succeed())
+			Expect(applied.Entries).To(Equal(deleted))
 		})
 	})
 
@@ -277,6 +338,7 @@ var _ = Describe("Entries", func() {
 				RecordOf: func(t gorp.Target) resource.ID {
 					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 				},
+				Names: noNames,
 			}))
 		})
 

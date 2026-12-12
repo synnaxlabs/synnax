@@ -28,10 +28,10 @@ import (
 // entry with the effect retarget, or keep when picked, and the choices retarget and
 // keep. The tombstone is an entry with the effect delete and its path, and offers no
 // choice. A record that holds the deleted channel only through links that a heal leaves
-// counts in Plan.Kept. Each Arc and calculated channel whose text names a moved channel
-// by its path is an entry, as PlanRenameGroup lists it; a bare name keeps its text. A
-// pick that no entry of its record offers, or a folder that is not a channel folder,
-// fails with a validation error. pass is what PrepareMove prepared, or nil.
+// counts in Plan.Kept. Each Arc and calculation whose text names a moved channel by its
+// path is an entry, as PlanRenameGroup lists it; a bare name keeps its text. A pick
+// that no entry of its record offers, or a folder that is not a channel folder, fails
+// with a validation error. pass is what PrepareMove prepared, or nil.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -148,8 +148,8 @@ func (s *Service) Dispatch(
 	return computed, nil
 }
 
-// reach returns the channel with key and, when it is calculated and has an index of its
-// own, that index, as snap sees them.
+// reach returns the channel with key and, when it has a free index of its own, that
+// index, as snap sees them.
 func (s *Service) reach(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -162,7 +162,7 @@ func (s *Service) reach(
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	if !ch.IsCalculated() || ch.LocalIndex == 0 {
+	if !ch.Free() || ch.IsIndex || ch.LocalIndex == 0 {
 		return []channel.Channel{ch}, nil
 	}
 	var idx channel.Channel

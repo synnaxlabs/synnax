@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/lineplot/aether/axis";
-export * from "@/lineplot/aether/layout";
+export * from "@/lineplot/aether/coordinates";
+export * as frame from "@/lineplot/aether/frame";
 export * from "@/lineplot/aether/LinePlot";
 export * from "@/lineplot/aether/XAxis";
 export * from "@/lineplot/aether/YAxis";

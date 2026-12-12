@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, project, type Synnax } from "@synnaxlabs/client";
+import { type channel, DataType, project, type Synnax } from "@synnaxlabs/client";
 import {
   builtinsFetches,
   createTestClient,
@@ -16,7 +16,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, TimeSpan } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -52,6 +52,33 @@ const scrollToEnd = async (client: Synnax) => {
     await waitFor(() => expect(result.current.variant).toBe("success"));
   }
   return { length: result.current.data.length, complete: result.current.complete };
+};
+
+/** The message of the status that the Core writes to a calculation that fails. */
+const FAILED = "Failed to compile calculation";
+
+/**
+ * Deletes the input of a calculated channel, so the Core writes an error status to its
+ * calculation, and waits until a client with nothing cached reads the status.
+ */
+const breakCalculation = async (
+  client: Synnax,
+  calc: channel.Channel,
+  source: channel.Channel,
+): Promise<void> => {
+  await client.channels.delete(source.key);
+  await expect
+    .poll(
+      async () =>
+        (
+          await createTestClient().channels.retrieve({
+            where: { key: { in: [calc.key] } },
+            includeStatus: true,
+          })
+        )[0].status?.message,
+      { interval: 200 },
+    )
+    .toBe(FAILED);
 };
 
 describe("useList with the built-in keys", () => {
@@ -434,21 +461,12 @@ describe("queries", () => {
         virtual: true,
         expression: `return ${source.name} * 2`,
       });
-      // The Core clears a new calculated channel's status: let that settle.
-      await sleep.sleep(TimeSpan.milliseconds(500));
-      return calc;
+      return { calc, source };
     };
 
     it("should retrieve a calculated channel with its error status", async () => {
-      const calc = await createCalculated();
-      await client.statuses.set({
-        owner: channel.resourceID(calc.key),
-        name: calc.name,
-        variant: "error",
-        message: "invalid expression",
-        time: TimeStamp.now(),
-        details: { channel: calc.key },
-      });
+      const { calc, source } = await createCalculated();
+      await breakCalculation(client, calc, source);
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -458,12 +476,12 @@ describe("queries", () => {
       await waitFor(() => {
         expect(result.current).not.toBeNull();
         expect(result.current?.status?.variant).toEqual("error");
-        expect(result.current?.status?.message).toEqual("invalid expression");
+        expect(result.current?.status?.message).toEqual(FAILED);
       });
     });
 
     it("should retrieve a calculated channel without a status", async () => {
-      const calc = await createCalculated();
+      const { calc } = await createCalculated();
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -475,7 +493,7 @@ describe("queries", () => {
     });
 
     it("should react to status changes on a calculated channel", async () => {
-      const calc = await createCalculated();
+      const { calc, source } = await createCalculated();
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -485,32 +503,20 @@ describe("queries", () => {
       await waitFor(() => expect(result.current).not.toBeNull());
       expect(result.current?.status).toBeUndefined();
 
+      // The Core writes an error status to the calculation once its input is gone.
       await act(async () => {
-        await client.statuses.set({
-          owner: channel.resourceID(calc.key),
-          name: calc.name,
-          variant: "error",
-          message: "broken expression",
-          time: TimeStamp.now(),
-          details: { channel: calc.key },
-        });
+        await client.channels.delete(source.key);
       });
       await waitFor(() => {
         expect(result.current?.status?.variant).toEqual("error");
-        expect(result.current?.status?.message).toEqual("broken expression");
+        expect(result.current?.status?.message).toEqual(FAILED);
       });
     });
 
     describe("calculated channel cached without a status", () => {
       const createCalculatedWithStatus = async () => {
-        const calc = await createCalculated();
-        await client.statuses.set({
-          owner: channel.resourceID(calc.key),
-          name: calc.name,
-          variant: "error",
-          message: "invalid expression",
-          time: TimeStamp.now(),
-        });
+        const { calc, source } = await createCalculated();
+        await breakCalculation(client, calc, source);
         return calc;
       };
 
@@ -522,7 +528,7 @@ describe("queries", () => {
           () => Channel.use({ key: calc.key }),
           { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
         );
-        expect(result.current?.status?.message).toEqual("invalid expression");
+        expect(result.current?.status?.message).toEqual(FAILED);
       });
 
       it("should fetch the status after a channel arrives on the stream", async () => {
@@ -539,7 +545,7 @@ describe("queries", () => {
           () => Channel.use({ key: calc.key }),
           { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
         );
-        expect(result.current?.status?.message).toEqual("invalid expression");
+        expect(result.current?.status?.message).toEqual(FAILED);
       });
 
       it("should fetch the status for a subscriber with no fetch", async () => {
@@ -556,17 +562,13 @@ describe("queries", () => {
           { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
         );
         await waitFor(() =>
-          expect(result.current.data?.status?.message).toEqual("invalid expression"),
+          expect(result.current.data?.status?.message).toEqual(FAILED),
         );
         expect(seen.every((status) => status != null)).toBe(true);
       });
 
       it("should fetch once when the channel has no status row", async () => {
-        const calc = await createCalculated();
-        const held = await client.statuses.retrieve({
-          owners: [channel.resourceID(calc.key)],
-        });
-        await client.statuses.delete(held.map((s) => s.key));
+        const { calc } = await createCalculated();
         const local = createTestClient();
         await local.channels.retrieve([calc.key]);
         const localWrapper = await createAsyncSynnaxWrapper({ client: local });
@@ -580,10 +582,12 @@ describe("queries", () => {
         first.unmount();
         const second = await mount();
         expect(second.result.current?.key).toEqual(calc.key);
-        const statusRetrieves = send.mock.calls.filter(
-          ([target]) => target === "/status/retrieve",
-        );
-        expect(statusRetrieves).toHaveLength(1);
+        expect(
+          send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
+        ).toEqual([]);
+        expect(
+          send.mock.calls.filter(([target]) => target === "/status/retrieve"),
+        ).toHaveLength(1);
       });
 
       it("should not fetch for plain channels", async () => {
@@ -612,6 +616,48 @@ describe("queries", () => {
         expect(unaryTargets).not.toContain("/channel/retrieve");
         expect(unaryTargets).not.toContain("/status/retrieve");
       });
+    });
+  });
+
+  describe("useSetDescription", () => {
+    const createVirtual = async () =>
+      await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        description: "Old text",
+      });
+
+    it("should store the description without its outer white space", async () => {
+      const ch = await createVirtual();
+      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key: ch.key, description: " Inlet \n" });
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await client.channels.retrieve(ch.key)).description).toEqual("Inlet");
+    });
+
+    it("should remove the description when it is empty", async () => {
+      const ch = await createVirtual();
+      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key: ch.key, description: "   " });
+      });
+      expect((await client.channels.retrieve(ch.key)).description).toEqual("");
+    });
+
+    it("should refuse a description past the cap and keep the stored one", async () => {
+      const ch = await createVirtual();
+      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({
+          key: ch.key,
+          description: "a".repeat(1025),
+        });
+      });
+      expect(result.current.variant).toEqual("error");
+      expect((await client.channels.retrieve(ch.key)).description).toEqual("Old text");
     });
   });
 
@@ -840,7 +886,7 @@ describe("queries", () => {
       });
       const resetChannel = await client.channels.create({
         name: id.create(),
-        dataType: DataType.UINT8,
+        dataType: DataType.BOOLEAN,
         virtual: true,
       });
       const existing = await client.channels.create({
@@ -873,6 +919,48 @@ describe("queries", () => {
         // The caller renames the channel apart, through a plan of what it changes.
         expect(stored.name).toEqual(existing.name);
       });
+    });
+
+    it("should save an edited description of a calculated channel", async () => {
+      const source = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const existing = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(path.description, "  Twice the source \n"));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await client.channels.retrieve(existing.key)).description).toEqual(
+        "Twice the source",
+      );
+    });
+
+    it("should refuse a description past the cap at its field", async () => {
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(path.name, id.create());
+        result.current.form.set(path.expression, "return 1");
+        result.current.form.set(path.description, "a".repeat(1025));
+      });
+      expect(result.current.form.validate()).toBe(false);
+      expect(result.current.form.get(path.description).status.message).toEqual(
+        "Description must be at most 1024 characters long",
+      );
     });
 
     it("should validate that expression is not empty", async () => {

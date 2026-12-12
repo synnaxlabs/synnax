@@ -66,7 +66,14 @@ var _ = Describe("Legacy project bundles", func() {
 	) []resource.Resource {
 		GinkgoHelper()
 		ids := MustSucceed(l.Project.Children(ctx, db, key))
-		return MustSucceed(l.Resource.Retrieve(ctx, db, ids...))
+		return MustSucceed(
+			l.Resource.Retrieve(
+				ctx,
+				db,
+				func(resource.ID) bool { return true },
+				ids...,
+			),
+		)
 	}
 
 	typesOf := func(children []resource.Resource) []resource.Type {

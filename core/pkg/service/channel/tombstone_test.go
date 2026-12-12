@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	dnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -334,40 +335,31 @@ var _ = Describe("Tombstone", Ordered, func() {
 	})
 
 	Describe("Moving", func() {
-		It("Should add the index that a moved calculated channel takes along", func(
+		It("Should add the free index that a moved channel takes along", func(
 			ctx SpecContext,
 		) {
 			f, g := createFolder(ctx), createFolder(ctx)
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+			free := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Leaseholder: dnode.KeyFree,
 			}
-			data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-			calc := channel.Channel{Name: UniqueChannelName()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
-				if err := w.Create(ctx, &idx); err != nil {
+				if err := w.Create(ctx, &free, channel.FreeIndex()); err != nil {
 					return err
 				}
-				data.LocalIndex = idx.LocalKey
-				if err := w.Create(ctx, &data); err != nil {
-					return err
-				}
-				calc.Expression = "return " + data.Name
-				if err := w.Create(ctx, &calc); err != nil {
-					return err
-				}
-				return w.SetGroup(ctx, &f.Key, calc.Key())
+				return w.SetGroup(ctx, &f.Key, free.Key())
 			})).To(Succeed())
-			Expect(svc.Moving(ctx, db, map[channel.Key]*group.Key{calc.Key(): &g.Key})).
+			Expect(svc.Moving(ctx, db, map[channel.Key]*group.Key{free.Key(): &g.Key})).
 				To(Equal(map[channel.Key]*group.Key{
-					calc.Key():   &g.Key,
-					calc.Index(): &g.Key,
+					free.Key():   &g.Key,
+					free.Index(): &g.Key,
 				}))
 		})
 
-		It("Should move a channel that is not calculated alone", func(ctx SpecContext) {
+		It("Should move a channel with no free index alone", func(ctx SpecContext) {
 			g := createFolder(ctx)
 			ch := create(ctx, channel.Channel{})
 			Expect(svc.Moving(ctx, db, map[channel.Key]*group.Key{ch.Key(): &g.Key})).

@@ -621,6 +621,18 @@ describe("Dialog", () => {
         expect(document.activeElement).toBe(button("Add"));
       });
 
+      it("should skip a control that visibility hides", async () => {
+        await openDropdown(
+          <>
+            {SEARCH}
+            <button style={{ visibility: "hidden" }}>Hidden</button>
+            <button>Add</button>
+          </>,
+        );
+        await userEvent.tab();
+        expect(document.activeElement).toBe(button("Add"));
+      });
+
       it("should close and pass the trigger on Tab from its last field", async () => {
         await openDropdown(SEARCH);
         await userEvent.tab();
@@ -831,6 +843,21 @@ describe("Dialog", () => {
             <input aria-label="First" />
             <button disabled>Off</button>
             <input aria-label="Hidden" hidden />
+            <button>Save</button>
+          </>,
+        );
+        field("First").focus();
+        await userEvent.tab();
+        expect(document.activeElement).toBe(button("Save"));
+      });
+
+      it("should skip a control that visibility hides", async () => {
+        await openModal(
+          <>
+            <input aria-label="First" />
+            <div style={{ visibility: "hidden" }}>
+              <button>Hidden</button>
+            </div>
             <button>Save</button>
           </>,
         );
