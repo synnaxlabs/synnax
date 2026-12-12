@@ -1302,6 +1302,145 @@ var _ = Describe("Domain", func() {
 					})
 				})
 			})
+
+			Describe("LookupStamp", func() {
+				// The index holds [1 2 3 5 7 9 15 19], then [30 31 32] after a gap.
+				BeforeEach(func(ctx SpecContext) {
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(1 * telem.SecondTS).Range(19*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(1, 2, 3, 5, 7, 9, 15, 19).Data,
+					)).To(Succeed())
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).Range(32*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(30, 31, 32).Data,
+					)).To(Succeed())
+				})
+				DescribeTable(
+					"Finding the stamp that Stamp returns",
+					func(
+						ctx SpecContext,
+						ref telem.TimeStamp,
+						offset int,
+						continuous bool,
+						expected index.TimeStampApproximation,
+					) {
+						approx, ok := MustSucceed2(
+							idx.LookupStamp(ctx, ref, int64(offset), continuous),
+						)
+						Expect(ok).To(BeTrue())
+						Expect(approx).To(Equal(expected))
+						Expect(idx.Stamp(ctx, ref, int64(offset), continuous)).
+							To(Equal(expected))
+					},
+					Entry("Should find the stamp of a sample after a stamp",
+						2*telem.SecondTS, 3, index.MustBeContinuous,
+						index.Exactly(7*telem.SecondTS),
+					),
+					Entry("Should find the stamp of a sample before a stamp",
+						7*telem.SecondTS, -2, index.MustBeContinuous,
+						index.Exactly(3*telem.SecondTS),
+					),
+					Entry("Should find the stamp at offset zero",
+						19*telem.SecondTS, 0, index.MustBeContinuous,
+						index.Exactly(19*telem.SecondTS),
+					),
+					Entry("Should bound the stamp after a reference between samples",
+						4*telem.SecondTS, 3, index.MustBeContinuous,
+						index.Between(9*telem.SecondTS, 15*telem.SecondTS),
+					),
+					Entry("Should find a stamp past a gap when gaps are allowed",
+						15*telem.SecondTS, 4, index.AllowDiscontinuous,
+						index.Exactly(32*telem.SecondTS),
+					),
+					Entry("Should bound a stamp past all domains when gaps are allowed",
+						30*telem.SecondTS, 5, index.AllowDiscontinuous,
+						index.Between(32*telem.SecondTS+1, telem.TimeStampMax),
+					),
+				)
+				DescribeTable(
+					"Returning false where Stamp returns an error",
+					func(
+						ctx SpecContext,
+						ref telem.TimeStamp,
+						offset int,
+						expected error,
+						message string,
+					) {
+						approx, ok := MustSucceed2(idx.LookupStamp(
+							ctx,
+							ref,
+							int64(offset),
+							index.MustBeContinuous,
+						))
+						Expect(ok).To(BeFalse())
+						Expect(approx).To(BeZero())
+						Expect(idx.Stamp(
+							ctx,
+							ref,
+							int64(offset),
+							index.MustBeContinuous,
+						)).Error().To(SatisfyAll(
+							MatchError(expected),
+							MatchError(ContainSubstring(message)),
+						))
+					},
+					Entry("Should not find a stamp at offset zero that no domain holds",
+						25*telem.SecondTS, 0, domain.ErrRangeNotFound,
+						"cannot find stamp start timestamp",
+					),
+					Entry("Should not find a stamp after the last domain",
+						40*telem.SecondTS, 1, index.ErrDiscontinuous,
+						"does not exist in the index",
+					),
+					Entry("Should not find a stamp before the first domain",
+						0*telem.SecondTS, -1, index.ErrDiscontinuous,
+						"does not exist in the index",
+					),
+					Entry("Should not find a stamp after a reference in a gap",
+						25*telem.SecondTS, 1, index.ErrDiscontinuous,
+						"position 1 in continuous index of length 3",
+					),
+					Entry("Should not find a stamp before a reference in a gap",
+						25*telem.SecondTS, -1, index.ErrDiscontinuous,
+						"position -1 in continuous index of length 8",
+					),
+					Entry("Should not find a stamp past the domains of the reference",
+						19*telem.SecondTS, 4, index.ErrDiscontinuous,
+						"position 11 in continuous index of length 8",
+					),
+					Entry("Should not find a stamp before the domains of the reference",
+						2*telem.SecondTS, -3, index.ErrDiscontinuous,
+						"position 10 in continuous index of length 0",
+					),
+				)
+				It("Should return the error of a failed read of the index",
+					func(ctx SpecContext) {
+						faulty := WrapFaultyFS(MustSucceed(fs.Sub("faulty")))
+						faultyDB := MustOpen(domain.Open(domain.Config{
+							FS:              faulty,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(testutil.WriteDomain(
+							ctx,
+							faultyDB,
+							(1 * telem.SecondTS).Range(3*telem.SecondTS+1),
+							telem.NewSeriesSecondsTSV(1, 2, 3).Data,
+						)).To(Succeed())
+						faulty.SetOptions(WithFailReadAt())
+						faultyIdx := &index.Domain{DB: faultyDB}
+						Expect(faultyIdx.LookupStamp(
+							ctx,
+							1*telem.SecondTS,
+							1,
+							index.MustBeContinuous,
+						)).Error().To(MatchError(ErrFault))
+					},
+				)
+			})
 		})
 	}
 })

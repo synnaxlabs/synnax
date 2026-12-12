@@ -972,9 +972,9 @@ func (w *idxWriter) lastStamp(
 	n int64,
 ) (telem.TimeStamp, int64, error) {
 	stamped := n
-	approx, err := w.idx.Stamp(ctx, ref, n-1, index.MustBeContinuous)
-	if errors.Is(err, index.ErrDiscontinuous) {
-		approx, stamped, err = w.lastStamped(ctx, ref, n, err)
+	approx, ok, err := w.idx.LookupStamp(ctx, ref, n-1, index.MustBeContinuous)
+	if err == nil && !ok {
+		approx, stamped, err = w.lastStamped(ctx, ref, n)
 	}
 	if err != nil {
 		return 0, 0, err
@@ -986,20 +986,19 @@ func (w *idxWriter) lastStamp(
 }
 
 // lastStamped returns the stamp of the last of the n samples from the stamp ref that
-// the continuous index holds, and the count of those, when it holds some of them and
-// not all. Otherwise, it returns err.
+// the continuous index holds, and the count of those. When the index holds none of
+// them, it returns the error of Stamp for the last of the n samples.
 func (w *idxWriter) lastStamped(
 	ctx context.Context,
 	ref telem.TimeStamp,
 	n int64,
-	err error,
 ) (index.TimeStampApproximation, int64, error) {
-	_, run, cErr := w.idx.Coverage(ctx, ref.Range(telem.TimeStampMax))
-	if cErr != nil {
-		return index.TimeStampApproximation{}, 0, cErr
-	}
-	if run == 0 || run >= n {
+	_, run, err := w.idx.Coverage(ctx, ref.Range(telem.TimeStampMax))
+	if err != nil {
 		return index.TimeStampApproximation{}, 0, err
+	}
+	if run == 0 || run > n {
+		run = n
 	}
 	approx, err := w.idx.Stamp(ctx, ref, run-1, index.MustBeContinuous)
 	return approx, run, err

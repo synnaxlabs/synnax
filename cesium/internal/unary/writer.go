@@ -1061,11 +1061,13 @@ func (w *Writer) join(ctx context.Context, dw *sharedWriter, from int64) (bool, 
 // The caller holds the claim's lock.
 func (w *Writer) judge(ctx context.Context, dw *sharedWriter, j *join) error {
 	if j.offset > 0 {
-		approx, err := w.idx.Stamp(ctx, j.ref, j.offset, index.AllowDiscontinuous)
-		switch {
-		case unstamped(err), err == nil && !approx.Exact():
-			return nil
-		case err != nil:
+		approx, ok, err := w.idx.LookupStamp(
+			ctx,
+			j.ref,
+			j.offset,
+			index.AllowDiscontinuous,
+		)
+		if err != nil || !ok || !approx.Exact() {
 			return err
 		}
 		j.ref, j.offset = approx.Lower, 0
@@ -1086,11 +1088,11 @@ func (w *Writer) verdict(
 	if start < dw.sessionStart {
 		return misplaced, nil
 	}
-	at, err := w.idx.Stamp(ctx, dw.sessionStart, from, index.MustBeContinuous)
-	if err != nil && !unstamped(err) {
+	at, ok, err := w.idx.LookupStamp(ctx, dw.sessionStart, from, index.MustBeContinuous)
+	if err != nil {
 		return pending, err
 	}
-	if err == nil && at.Exact() && at.Lower < start {
+	if ok && at.Exact() && at.Lower < start {
 		return misplaced, nil
 	}
 	tr := dw.sessionStart.Range(start)
@@ -1434,16 +1436,20 @@ func (w *Writer) stampedCount(
 	if w.stampedTo.ref == dw.sessionStart && n <= w.stampedTo.at {
 		return n, nil
 	}
-	approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
+	approx, ok, err := w.idx.LookupStamp(
+		ctx,
+		dw.sessionStart,
+		n-1,
+		index.MustBeContinuous,
+	)
 	switch {
-	case err == nil && (approx.Exact() || !dw.shared):
+	case err != nil:
+		return 0, err
+	case ok && (approx.Exact() || !dw.shared):
 		return n, nil
-	case err == nil:
+	case ok:
 		// The index holds no sample at the start of a session that writers share.
 		return 0, nil
-	case !errors.Is(err, index.ErrDiscontinuous) &&
-		!errors.Is(err, domain.ErrRangeNotFound):
-		return 0, err
 	}
 	_, run, err := w.idx.Coverage(ctx, dw.sessionStart.Range(telem.TimeStampMax))
 	if err != nil {
@@ -1754,19 +1760,18 @@ func (w *Writer) writeRange(
 	if stamps.Count > 0 {
 		return start.Range(stamps.Last + 1), nil
 	}
-	approx, err := w.idx.Stamp(ctx, start, n-1, index.MustBeContinuous)
-	if errors.Is(err, index.ErrDiscontinuous) ||
-		errors.Is(err, domain.ErrRangeNotFound) {
-		end, err := w.idx.NextStart(ctx, start)
-		if err != nil {
-			return telem.TimeRange{}, err
-		}
-		return start.Range(end), nil
-	}
+	approx, ok, err := w.idx.LookupStamp(ctx, start, n-1, index.MustBeContinuous)
 	if err != nil {
 		return telem.TimeRange{}, err
 	}
-	return start.Range(approx.Upper + 1), nil
+	if ok {
+		return start.Range(approx.Upper + 1), nil
+	}
+	end, err := w.idx.NextStart(ctx, start)
+	if err != nil {
+		return telem.TimeRange{}, err
+	}
+	return start.Range(end), nil
 }
 
 // lastStamp returns the stamp of sample n-1 of the session of dw, the last sample of
@@ -1777,13 +1782,16 @@ func (w *Writer) lastStamp(
 	dw *sharedWriter,
 	n int64,
 ) (telem.TimeStamp, error) {
-	approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
-	if errors.Is(err, index.ErrDiscontinuous) ||
-		errors.Is(err, domain.ErrRangeNotFound) ||
-		err == nil && !approx.Exact() {
-		return 0, nil
+	approx, ok, err := w.idx.LookupStamp(
+		ctx,
+		dw.sessionStart,
+		n-1,
+		index.MustBeContinuous,
+	)
+	if err != nil || !ok || !approx.Exact() {
+		return 0, err
 	}
-	return approx.Lower, err
+	return approx.Lower, nil
 }
 
 // target returns the count of the first samples of the session of dw that a commit of

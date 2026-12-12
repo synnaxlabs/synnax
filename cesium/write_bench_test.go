@@ -198,6 +198,7 @@ func BenchmarkCommitDataOnlyAhead(b *testing.B) { benchCommitDataOnly(b, 1) }
 // benchCommitDataOnly runs BenchmarkCommitDataOnly with the data writer ahead samples
 // ahead of the index at each commit.
 func benchCommitDataOnly(b *testing.B, ahead int) {
+	b.Helper()
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
 	createBenchChannels(b, db, keys)
