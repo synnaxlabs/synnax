@@ -677,7 +677,9 @@ func (s *Service) renamePaths(
 
 // movePaths returns the change of the move of the channels keys to the folder to, or to
 // the top for nil, with each index that a moved channel takes along, as snap sees it. A
-// bare reference keeps its text, since a bare name reads a channel in any folder.
+// bare reference to a channel that the move puts in a folder takes the channel's new
+// path when Arc can read it. Otherwise it keeps its text and takes the bare_rebind
+// note, and the guard of each compile refuses it.
 func (s *Service) movePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -725,8 +727,12 @@ func (s *Service) movePaths(
 		if m.from == m.to {
 			continue
 		}
+		readable := s.readable(m.to)
+		if next != "" && readable {
+			m.bare = m.to
+		}
 		c.channels[ch.Key()] = m
-		if !s.readable(m.from) || !s.readable(m.to) {
+		if !readable {
 			c.rebind = addRebind(c.rebind, ch.Name, ch.Key())
 		}
 	}
