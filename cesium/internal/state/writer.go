@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
@@ -148,6 +149,9 @@ type Writer struct {
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
+	// next is the alignment that Publish set last. It is atomic because the owner reads
+	// it for the Cursor of another writer while the writer writes.
+	next atomic.Uint64
 }
 
 // call queues r for the owner and waits for its error.
@@ -1253,6 +1257,43 @@ func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
 		return Stretch{}, false, err
 	}
 	return r.stretch, r.continues, nil
+}
+
+// Publish records a as the alignment of the next stamp of the clock that w writes, for
+// the Cursor of another writer. A zero a records none. It does not wait for the owner.
+func (w *Writer) Publish(a telem.Alignment) { w.next.Store(uint64(a)) }
+
+type cursorRequest struct {
+	w      *Writer
+	at     telem.TimeStamp
+	cursor telem.Alignment
+	ok     bool
+}
+
+func (r *cursorRequest) fail(err error) { r.w.done <- err }
+
+func (r *cursorRequest) run(s *State) {
+	if ch := s.core.channels[r.w.cfg.Clock]; ch != nil {
+		for _, c := range ch.claims {
+			if c.w != nil && c.w != r.w && !c.pinned && c.reaches(r.at, r.at) {
+				r.cursor = telem.Alignment(c.w.next.Load())
+				r.ok = r.cursor != 0
+				break
+			}
+		}
+	}
+	r.w.done <- nil
+}
+
+// Cursor returns the alignment of the next stamp of the other writer whose claim on the
+// clock of w reaches at, as that writer published it, and true. It returns false when
+// no such writer published one.
+func (w *Writer) Cursor(at telem.TimeStamp) (telem.Alignment, bool, error) {
+	r := &cursorRequest{w: w, at: at}
+	if err := w.call(r); err != nil {
+		return 0, false, err
+	}
+	return r.cursor, r.ok, nil
 }
 
 type handOnRequest struct {
