@@ -739,6 +739,107 @@ func (w *idxWriter) commitAsked(ctx context.Context) error {
 	return err
 }
 
+// validateHeld returns a validation error for the first key of keys that the group does
+// not write.
+func (w *idxWriter) validateHeld(keys []ChannelKey) error {
+	for _, key := range keys {
+		if _, ok := w.internal[key]; !ok {
+			return channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"the writer does not write the channel",
+			))
+		}
+	}
+	return nil
+}
+
+// commitHeld commits the samples of each channel of keys as CommitHeld does. A channel
+// that it commits keeps no promise of a held commit, as after a commit. It commits
+// every data channel, and returns the first error.
+func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
+	clock := w.idx.ch.Key
+	withClock := slices.Contains(keys, clock) && w.internal[clock].Wrote()
+	if withClock {
+		// A data channel reads the stamp of its last sample, which a reader sees only
+		// once the commit of the clock is visible, as in endDomain. The clock commits
+		// through its last stamp, as Commit does, so it leaves the stamps that a later
+		// commit of another holder stored.
+		if _, _, err := w.internal[clock].CommitHeldUnless(
+			ctx,
+			w.idx.highWaterMark+1,
+			nil,
+			nil,
+		); err != nil {
+			return err
+		}
+	}
+	// Close drops the uncommitted stamps of a clock that the group writes, and the
+	// samples that wait for them.
+	ownStamps := w.writingToIdx && !withClock
+	defer w.group.Publish()
+	var err error
+	for _, key := range keys {
+		chW := w.internal[key]
+		if key == clock || !chW.Wrote() {
+			continue
+		}
+		var cErr error
+		if ownStamps {
+			// The clock does not commit here, so the channel stores only the samples
+			// that the committed stamps of its clock cover.
+			ref, n := chW.WrittenTo()
+			cErr = chW.CommitThrough(ctx, ref, n, &w.group)
+		} else if cErr = w.lastSampleStamped(ctx, chW); cErr == nil {
+			// A zero end commits only the samples that the clock stamps, so the channel
+			// commits only once the clock stamps its last sample.
+			_, _, cErr = chW.CommitHeldUnless(ctx, 0, &w.group, nil)
+		}
+		// Uncommitted stamps of the writer's own clock can leave samples uncommitted.
+		if cErr == nil && !ownStamps {
+			chW.uncommitted = false
+			delete(w.promised, key)
+		}
+		if errors.IsAny(cErr, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
+			// An unstored group's samples only stream, so it has nothing to wait for.
+			if w.unstored {
+				cErr = nil
+			} else {
+				cErr = channel.Wrap(key, unfinishedHeldCommitError(w.lastCommitEnd))
+			}
+		}
+		if err == nil {
+			err = cErr
+		}
+		delete(w.held, key)
+	}
+	return err
+}
+
+// lastSampleStamped returns an error that wraps index.ErrDiscontinuous unless the clock
+// stamps the last sample that a commit of chW stores, as heldStored looks it up. A
+// group that writes its index stamps its samples itself, and an unstored group counts
+// its samples from its start, as resolveCommitEnd does.
+func (w *idxWriter) lastSampleStamped(
+	ctx context.Context,
+	chW *unaryWriterState,
+) error {
+	if w.writingToIdx {
+		return nil
+	}
+	ref, n := chW.WrittenTo()
+	if w.unstored {
+		ref, n = w.start, w.landedCount
+	}
+	if n == 0 {
+		return nil
+	}
+	approx, ok, err := w.idx.LookupStamp(ctx, ref, n-1, index.MustBeContinuous)
+	if err == nil && (!ok || !approx.Exact()) {
+		err = index.NewDiscontinuousStampError(ref)
+	}
+	return err
+}
+
 // commitData commits every data channel of the group with end, except the channels for
 // which skip returns true. A held channel commits through the stamp of the last sample
 // that the commit stores, after the group publishes the other channels. A channel that
@@ -1150,6 +1251,17 @@ func (w *idxWriter) startUnstampable(
 ) (bool, error) {
 	approx, ok, err := w.idx.LookupStamp(ctx, ref, 0, index.MustBeContinuous)
 	return ok && !approx.Exact(), err
+}
+
+// unfinishedHeldCommitError is the error of a held commit that could not commit the
+// samples written from start, as the index does not stamp all of them.
+func unfinishedHeldCommitError(start telem.TimeStamp) error {
+	return errors.Wrapf(
+		index.ErrDiscontinuous,
+		"the commit of every sample written from %s did not finish at Close, "+
+			"because the index does not stamp all of them",
+		start,
+	)
 }
 
 // stamp returns the stamp of the sample at position i from the stamp ref, in a group
