@@ -34,7 +34,6 @@ const fromStored = ({ localKey, localIndex, ...rest }: Stored): Payload =>
 export const createOf = (action: Action): Payload | undefined =>
   action.type === "create" ? fromStored(action.create.channel) : undefined;
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   dataType: payloadZ.shape.dataType,
   calculated: z.boolean(),

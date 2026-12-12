@@ -9,3 +9,4 @@
 
 export * from "@/vis/line/aether/testutil/frame";
 export * from "@/vis/line/aether/testutil/host";
+export * from "@/vis/line/aether/testutil/mount";

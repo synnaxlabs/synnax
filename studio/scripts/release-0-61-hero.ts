@@ -55,7 +55,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       await session.waitFor(check);
       await session.click(check, { zoom: false });
     }
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settleWall(1000);
     await session.settle(1000);
     await session.still("window");
