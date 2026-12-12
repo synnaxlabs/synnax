@@ -10,6 +10,8 @@
 package index_test
 
 import (
+	"context"
+	"sync"
 	"sync/atomic"
 	"unsafe"
 
@@ -1456,4 +1458,259 @@ var _ = Describe("Domain reader reopen errors", func() {
 		Expect(idx.Stamp(ctx, 4*telem.SecondTS, -3, !index.MustBeContinuous)).
 			Error().To(MatchError(ErrFault))
 	})
+})
+
+// holdReadFS holds the first eight-byte read at off of the file named name once armed,
+// until release closes. It closes reached when the read starts to wait.
+type holdReadFS struct {
+	xfs.FS
+	reached chan struct{}
+	release chan struct{}
+	name    string
+	off     int64
+	armed   atomic.Bool
+}
+
+func (fs *holdReadFS) Open(name string, flag int) (xfs.File, error) {
+	f, err := fs.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	if name != fs.name {
+		return f, nil
+	}
+	return &holdReadFile{File: f, fs: fs}, nil
+}
+
+type holdReadFile struct {
+	xfs.File
+	fs *holdReadFS
+}
+
+func (f *holdReadFile) ReadAt(p []byte, off int64) (int, error) {
+	if f.fs.armed.Load() && off == f.fs.off && len(p) == 8 &&
+		f.fs.armed.CompareAndSwap(true, false) {
+		close(f.fs.reached)
+		<-f.fs.release
+	}
+	return f.File.ReadAt(p, off)
+}
+
+// fixedOffset returns a resolver of domain.DB.Delete that places each stamp at offset.
+func fixedOffset(offset telem.Size) func(
+	context.Context,
+	telem.TimeStamp,
+	telem.TimeStamp,
+) (telem.Size, telem.TimeStamp, error) {
+	return func(
+		_ context.Context,
+		_ telem.TimeStamp,
+		ts telem.TimeStamp,
+	) (telem.Size, telem.TimeStamp, error) {
+		return offset, ts, nil
+	}
+}
+
+var _ = Describe("Domain lookups across a change of the index", func() {
+	for fsName, openFS := range FileSystems {
+		Describe("FS:"+fsName, func() {
+			var (
+				fs  *holdReadFS
+				db  *domain.DB
+				idx *index.Domain
+			)
+			BeforeEach(func() {
+				fs = &holdReadFS{
+					FS:      openFS(),
+					name:    "1.domain",
+					reached: make(chan struct{}),
+					release: make(chan struct{}),
+				}
+				db = MustOpen(domain.Open(domain.Config{
+					FS:              fs,
+					Instrumentation: PanicLogger(),
+				}))
+				idx = &index.Domain{DB: db}
+			})
+			// during runs lookup, and runs change while lookup waits on its read of the
+			// eight bytes at off in the first file.
+			during := func(off int64, lookup, change func()) {
+				GinkgoHelper()
+				release := sync.OnceFunc(func() { close(fs.release) })
+				DeferCleanup(release)
+				fs.off = off
+				fs.armed.Store(true)
+				done := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					defer close(done)
+					lookup()
+				}()
+				Eventually(fs.reached).Should(BeClosed())
+				change()
+				release()
+				Eventually(done).Should(BeClosed())
+			}
+
+			Context("When a commit grows the domain that a lookup searches", func() {
+				var w *domain.Writer
+				BeforeEach(func(ctx SpecContext) {
+					w = MustOpen(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 10 * telem.SecondTS},
+					))
+					MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12).Data))
+					Expect(
+						w.CommitPrefix(ctx, 12*telem.SecondTS+1, w.Len(), nil),
+					).To(Succeed())
+				})
+				// grow commits two samples to the domain while lookup waits on its
+				// first read of the domain, which is of the stamp 11 s.
+				grow := func(ctx SpecContext, lookup func()) {
+					GinkgoHelper()
+					during(8, lookup, func() {
+						MustSucceed(w.Write(telem.NewSeriesSecondsTSV(13, 14).Data))
+						Expect(
+							w.CommitPrefix(ctx, 14*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
+					})
+				}
+
+				It("Should count in Distance only the samples it searched", func(
+					ctx SpecContext,
+				) {
+					var approx index.DistanceApproximation
+					grow(ctx, func() {
+						approx = MustSucceed(idx.Distance(
+							ctx,
+							(11 * telem.SecondTS).Range(20*telem.SecondTS),
+							index.AllowDiscontinuous,
+						))
+					})
+					Expect(approx.Approximation).To(Equal(index.Exactly[int64](2)))
+				})
+
+				It(
+					"Should place a forward Stamp past the end of the domain it searched",
+					func(ctx SpecContext) {
+						var approx index.TimeStampApproximation
+						grow(ctx, func() {
+							approx = MustSucceed(idx.Stamp(
+								ctx,
+								11*telem.SecondTS,
+								3,
+								index.AllowDiscontinuous,
+							))
+						})
+						Expect(approx).To(Equal(
+							index.Between(12*telem.SecondTS+1, telem.TimeStampMax),
+						))
+					},
+				)
+
+				It("Should find no end in EndAfter past the samples it searched", func(
+					ctx SpecContext,
+				) {
+					var end telem.TimeStamp
+					grow(ctx, func() {
+						end = MustSucceed(idx.EndAfter(ctx, 11*telem.SecondTS, 3))
+					})
+					Expect(end).To(Equal(telem.TimeStampMax))
+				})
+			})
+
+			Context("When a delete and a write replace the start of the domain that a "+
+				"lookup searches", func() {
+				BeforeEach(func(ctx SpecContext) {
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(1 * telem.SecondTS).Range(3*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(1, 2, 3).Data,
+					)).To(Succeed())
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(10, 11, 12).Data,
+					)).To(Succeed())
+				})
+				// rewrite deletes the stamp 10 s and writes stamps from 5 s to 10 s
+				// while lookup waits on its first read of the second domain, which is
+				// of the stamp 11 s.
+				rewrite := func(ctx SpecContext, lookup func()) {
+					GinkgoHelper()
+					during(32, lookup, func() {
+						MustSucceed(db.Delete(
+							ctx,
+							(10 * telem.SecondTS).Range(11*telem.SecondTS),
+							fixedOffset(0),
+							fixedOffset(8),
+						))
+						Expect(testutil.WriteDomain(
+							ctx,
+							db,
+							(5 * telem.SecondTS).Range(11*telem.SecondTS),
+							telem.NewSeriesSecondsTSV(5, 6, 7, 8, 9, 10).Data,
+						)).To(Succeed())
+					})
+				}
+
+				It(
+					"Should return a Cache lookup that the delete changed as stale",
+					func(
+						ctx SpecContext,
+					) {
+						deletes := idx.Deletes()
+						cache := index.NewCache()
+						var stale bool
+						rewrite(ctx, func() {
+							_, stale = MustSucceed2(cache.Stamp(
+								ctx,
+								idx,
+								deletes,
+								12*telem.SecondTS,
+								-5,
+								index.AllowDiscontinuous,
+							))
+						})
+						Expect(stale).To(BeTrue())
+					},
+				)
+
+				It("Should place a backward Stamp before the start of the domain it "+
+					"searched", func(ctx SpecContext) {
+					var approx index.TimeStampApproximation
+					rewrite(ctx, func() {
+						approx = MustSucceed(idx.Stamp(
+							ctx,
+							12*telem.SecondTS,
+							-5,
+							index.AllowDiscontinuous,
+						))
+					})
+					Expect(approx).To(Equal(
+						index.Between(telem.TimeStampMin, 10*telem.SecondTS),
+					))
+				})
+
+				It("Should not bound a backward Stamp by the end of the write", func(
+					ctx SpecContext,
+				) {
+					var approx index.TimeStampApproximation
+					rewrite(ctx, func() {
+						approx = MustSucceed(idx.Stamp(
+							ctx,
+							10*telem.SecondTS+500*telem.MillisecondTS,
+							-1,
+							index.AllowDiscontinuous,
+						))
+					})
+					Expect(approx).To(Equal(
+						index.Between(telem.TimeStampMin, 10*telem.SecondTS),
+					))
+				})
+			})
+		})
+	}
 })
