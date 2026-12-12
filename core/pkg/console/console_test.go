@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"testing/fstest"
 	"time"
+	"unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -44,11 +45,15 @@ var testFS = fstest.MapFS{
 	},
 	"assets/index-abc123.js":  &fstest.MapFile{Data: []byte(entryScript)},
 	"assets/vendor-abc123.js": &fstest.MapFile{Data: []byte(vendorScript)},
+	"assets/vendor-def456.js": &fstest.MapFile{Data: []byte(otherVendorScript)},
 	"assets/logo-abc123.png":  &fstest.MapFile{Data: bytes.Repeat([]byte{0x89}, 4096)},
 }
 
 // vendorScript is large enough for the Console to gzip.
-var vendorScript = strings.Repeat("export const v = () => {};\n", 200)
+var (
+	vendorScript      = strings.Repeat("export const v = () => {};\n", 200)
+	otherVendorScript = strings.Repeat("export const w = () => {};\n", 200)
+)
 
 const (
 	workerScript = `self.onmessage = () => {};`
@@ -244,6 +249,26 @@ var _ = Describe("Console", func() {
 					To(Equal(MustSucceed(io.ReadAll(first.Body))))
 			})
 
+			It("Should gzip the requested file when the request path changes", func() {
+				// Fiber's adaptor gives the handler a path that shares memory with a
+				// buffer that it reuses for the next request, which can start while
+				// the handler still runs.
+				buf := []byte("/assets/vendor-abc123.js")
+				hooked := MustSucceed(console.New(console.Config{
+					FS: openHookFS{MapFS: testFS, onOpen: func(string) {
+						copy(buf, "/assets/vendor-def456.js")
+					}},
+					Insecure: new(false),
+				}))
+				req := httptest.NewRequest(http.MethodGet, string(buf), nil)
+				req.URL.Path = unsafe.String(unsafe.SliceData(buf), len(buf))
+				req.Header.Set("Accept-Encoding", "gzip")
+				res := serve(hooked, req)
+				Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
+				gz := MustSucceed(gzip.NewReader(res.Body))
+				Expect(string(MustSucceed(io.ReadAll(gz)))).To(Equal(vendorScript))
+			})
+
 			It("Should gzip a large script for a client that accepts gzip", func() {
 				res := get("/assets/vendor-abc123.js", "gzip, deflate, br")
 				Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
@@ -403,6 +428,17 @@ func (f faultFS) ReadFile(name string) ([]byte, error) {
 		return nil, fs.ErrPermission
 	}
 	return f.MapFS.ReadFile(name)
+}
+
+// openHookFS calls onOpen each time a file opens.
+type openHookFS struct {
+	fstest.MapFS
+	onOpen func(name string)
+}
+
+func (f openHookFS) Open(name string) (fs.File, error) {
+	f.onOpen(name)
+	return f.MapFS.Open(name)
 }
 
 // slowReadFS counts the files read whole and holds each read until release closes.
