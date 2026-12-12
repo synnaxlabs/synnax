@@ -19,12 +19,16 @@ import { connector } from "@/schematic/edge/common/segmented/connector";
 import type { Node } from "@/schematic/node";
 import type { diagram } from "@/vis/diagram/aether";
 
+/** BORES holds the outer width of the tube for stroke widths 1 to 4. */
+const BORES = [6, 10, 14, 20];
+
 /**
- * tubeWidth maps a line's stroke width to the outer width of its tube. The default
- * stroke width of 2 gives a tube 10 wide, and each step adds 4, so a stroke width of 1
- * gives a thin tube with a narrow core.
+ * tubeWidth maps a line's stroke width to the outer width of its tube. Stroke widths 1
+ * to 4 draw tubes 6, 10, 14, and 20 wide, so the widest of them reads as a main. Each
+ * stroke width past 4 adds 4 to the width, from 22.
  */
-export const tubeWidth = (strokeWidth: number): number => 2 + 4 * strokeWidth;
+export const tubeWidth = (strokeWidth: number): number =>
+  BORES[strokeWidth - 1] ?? 2 + 4 * strokeWidth;
 
 /** JACKET_GAP is the clear space between a tube's wall and its jacket. */
 const JACKET_GAP = 3;
