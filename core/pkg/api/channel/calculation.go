@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/set"
@@ -206,22 +207,9 @@ type calculationDocument struct {
 	Operations []channel.Operation `json:"operations"`
 }
 
-// applyChannel applies acts to the channel with key in tx. An action on the expression
-// or the operations edits the calculation that writes the channel, and every other
-// action edits the channel as tree.Service.Dispatch does. It returns the actions the
-// Core computed, such as a set of a data type that the new expression changed. It
-// returns an error wrapping validate.ErrValidation for an edit of the expression or the
-// operations of a channel that no calculation writes. allowed is as for
-// calculation.Writer.WithAllowed.
-func (s *Service) applyChannel(
-	ctx context.Context,
-	tx gorp.Tx,
-	allowed bind.Retrievable,
-	dispatchKey string,
-	key channel.Key,
-	acts []channel.Action,
-) ([]channel.Action, error) {
-	var calcActs, chanActs []channel.Action
+// splitActions returns the actions of acts that edit a channel, then those that edit
+// the expression or the operations of the calculation that writes it.
+func splitActions(acts []channel.Action) (chanActs, calcActs []channel.Action) {
 	for _, a := range acts {
 		if editsCalculation(a) {
 			calcActs = append(calcActs, a)
@@ -229,6 +217,26 @@ func (s *Service) applyChannel(
 			chanActs = append(chanActs, a)
 		}
 	}
+	return chanActs, calcActs
+}
+
+// applyChannel applies acts to the channel with key in tx. An action on the expression
+// or the operations edits the calculation that writes the channel, and every other
+// action edits the channel as tree.Service.Dispatch does with pass. It returns the
+// actions the Core computed, such as a set of a data type that the new expression
+// changed. It returns an error wrapping validate.ErrValidation for an edit of the
+// expression or the operations of a channel that no calculation writes. allowed is as
+// for calculation.Writer.WithAllowed.
+func (s *Service) applyChannel(
+	ctx context.Context,
+	tx gorp.Tx,
+	allowed bind.Retrievable,
+	pass *tree.TextPass,
+	dispatchKey string,
+	key channel.Key,
+	acts []channel.Action,
+) ([]channel.Action, error) {
+	chanActs, calcActs := splitActions(acts)
 	var computed []channel.Action
 	if len(chanActs) > 0 {
 		var err error
@@ -237,6 +245,7 @@ func (s *Service) applyChannel(
 			tx,
 			dispatchKey,
 			key,
+			pass,
 			chanActs...,
 		); err != nil {
 			return nil, err
