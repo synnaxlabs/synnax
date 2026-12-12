@@ -2040,6 +2040,28 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								))
 						})
+
+						DescribeTable(
+							"should report a file system fault during the index "+
+								"lookup of a seek",
+							func(
+								ctx SpecContext,
+								seek func(
+									*unary.Iterator,
+									context.Context,
+									telem.TimeStamp,
+								) bool,
+							) {
+								faulty, _, iter := openFaulty(ctx)
+								faulty.SetOptions(WithFailReadAt())
+								Expect(seek(iter, ctx, 12*telem.SecondTS)).To(BeFalse())
+								Expect(iter.Error()).To(MatchError(ErrFault))
+								Expect(iter.Close()).To(MatchError(ErrFault))
+								Expect(iter.Close()).To(Succeed())
+							},
+							Entry("SeekLE", (*unary.Iterator).SeekLE),
+							Entry("SeekGE", (*unary.Iterator).SeekGE),
+						)
 					})
 				})
 
@@ -3722,6 +3744,51 @@ var _ = Describe("Seek", func() {
 				),
 			)
 
+			DescribeTable(
+				"Should return false from SeekFirst and SeekLast within bounds "+
+					"between two samples",
+				func(
+					ctx SpecContext,
+					reused bool,
+					seek func(context.Context, *unary.Iterator) bool,
+					view telem.TimeStamp,
+				) {
+					iter := open(
+						ctx,
+						(3200 * telem.MillisecondTS).Range(3800*telem.MillisecondTS),
+						reused,
+					)
+					Expect(seek(ctx, iter)).To(BeFalse())
+					Expect(iter.View()).To(Equal(view.SpanRange(0)))
+					Expect(iter.Next(ctx, telem.Second)).To(BeFalse())
+					Expect(iter.Value().Empty()).To(BeTrue())
+				},
+				Entry(
+					"SeekFirst on a fresh iterator",
+					false,
+					seekFirst,
+					3200*telem.MillisecondTS,
+				),
+				Entry(
+					"SeekFirst on a reused iterator",
+					true,
+					seekFirst,
+					3200*telem.MillisecondTS,
+				),
+				Entry(
+					"SeekLast on a fresh iterator",
+					false,
+					seekLast,
+					3800*telem.MillisecondTS,
+				),
+				Entry(
+					"SeekLast on a reused iterator",
+					true,
+					seekLast,
+					3800*telem.MillisecondTS,
+				),
+			)
+
 			Describe("A domain that ends after its last sample", func() {
 				BeforeEach(func(ctx SpecContext) {
 					Expect(unary.Write(
@@ -3775,6 +3842,48 @@ var _ = Describe("Seek", func() {
 						).To(Equal((23 * telem.SecondTS).SpanRange(0)))
 						Expect(iter.Next(ctx, 10*telem.Second)).To(BeTrue())
 						Expect(valuesOf(iter)).To(Equal([]int64{30}))
+					},
+					Entry("on a fresh iterator", false),
+					Entry("on a reused iterator", true),
+				)
+			})
+
+			Describe("A domain that starts before its first sample", func() {
+				BeforeEach(func(ctx SpecContext) {
+					iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+						Start: 15 * telem.SecondTS,
+					}))
+					align, _ := MustSucceed2(iw.WriteUnless(
+						telem.NewSeriesSecondsTSV(18, 19),
+						nil,
+					))
+					MustSucceed(iw.Commit(ctx))
+					Expect(iw.Close()).To(Succeed())
+					dw := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+						Start: 15 * telem.SecondTS,
+					}))
+					MustSucceed2(dw.WriteAtUnless(
+						telem.NewSeriesV[int64](18, 19),
+						align,
+						0,
+						nil,
+					))
+					MustSucceed2(
+						dw.CommitHeldUnless(ctx, 19*telem.SecondTS+1, nil, nil),
+					)
+					Expect(dw.Close()).To(Succeed())
+				})
+
+				DescribeTable(
+					"Should step back past it to the last sample before a SeekLE",
+					func(ctx SpecContext, reused bool) {
+						iter := open(ctx, telem.TimeRangeMax, reused)
+						Expect(iter.SeekLE(ctx, 16*telem.SecondTS)).To(BeTrue())
+						Expect(
+							iter.View(),
+						).To(Equal((11*telem.SecondTS + 1).SpanRange(0)))
+						Expect(iter.Prev(ctx, 20*telem.Second)).To(BeTrue())
+						Expect(valuesOf(iter)).To(Equal([]int64{1, 2, 3, 4, 10, 11}))
 					},
 					Entry("on a fresh iterator", false),
 					Entry("on a reused iterator", true),

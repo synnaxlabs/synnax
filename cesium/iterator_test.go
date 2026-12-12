@@ -2055,10 +2055,14 @@ var _ = Describe("Iterator Behavior", func() {
 })
 
 var _ = Describe("Iterator index lookups", func() {
-	DescribeTable("Should read the index once for every channel on it", func(
+	tr := (100 * telem.SecondTS).Range(900 * telem.SecondTS)
+	// open writes 1000 stamps a second apart to an index, and zeros to four data
+	// channels on it. It returns the keys with the index first.
+	open := func(
 		ctx SpecContext,
 		opts ...cesium.Option,
-	) {
+	) (*cesium.DB, *Recorder, []cesium.ChannelKey) {
+		GinkgoHelper()
 		rec := NewRecorder(fs.NewMem())
 		db := mustOpenDBOnFS(ctx, rec, opts...)
 		idxKey := GenerateChannelKey()
@@ -2084,18 +2088,47 @@ var _ = Describe("Iterator index lookups", func() {
 			series = append(series, telem.NewSeries(make([]float32, len(stamps))))
 		}
 		Expect(write(ctx, db, 0, telem.MultiFrame(keys, series))).To(Succeed())
-		tr := (100 * telem.SecondTS).Range(900 * telem.SecondTS)
-		// Index probes are the only 8-byte reads, since data reads span many samples.
+		return db, rec, keys
+	}
+	// Index probes are the only 8-byte reads, since data reads span many samples.
+	probes := func(rec *Recorder) int {
+		return rec.Count(MatchOp(OpReadAt), MatchLength(8))
+	}
+
+	DescribeTable("Should read the index once for every channel on it", func(
+		ctx SpecContext,
+		opts ...cesium.Option,
+	) {
+		db, rec, keys := open(ctx, opts...)
 		indexReads := func(keys ...cesium.ChannelKey) int {
 			GinkgoHelper()
 			rec.Reset()
 			fr := MustSucceed(db.Read(ctx, tr, keys...))
 			Expect(fr.Count()).To(Equal(len(keys)))
-			return rec.Count(MatchOp(OpReadAt), MatchLength(8))
+			return probes(rec)
 		}
 		// 48 is main's count for one channel.
 		Expect(indexReads(keys[1])).To(Equal(48))
 		Expect(indexReads(keys[1:]...)).To(Equal(48))
+	},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable("Should read the index once for a seek and the read after it", func(
+		ctx SpecContext,
+		opts ...cesium.Option,
+	) {
+		db, rec, keys := open(ctx, opts...)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels: keys[1:],
+			Bounds:   tr,
+		}))
+		rec.Reset()
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		// 38 is main's count, where a seek read no index.
+		Expect(probes(rec)).To(Equal(38))
 	},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
