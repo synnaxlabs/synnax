@@ -450,6 +450,23 @@ describe("Lines.layout", () => {
       expect(pb[0]).toEqual({ x: 200, y: 20 });
     });
 
+    it("should end its lines at its handles where a tee places them", () => {
+      const lines = layout(
+        [A, B, PART],
+        [
+          pipe("ap", end("a", 40, 20, "right"), end("p", 178, 20, "left")),
+          pipe("pb", end("p", 222, 20, "right"), end("b", 400, 20, "left")),
+        ],
+      );
+      const ap = Lines.routed(lines.get("ap")!);
+      const pb = Lines.routed(lines.get("pb")!);
+      // Each line stops a tuck under the part, where the router ends a line, and an end
+      // at another symbol stays where it is drawn.
+      expect(ap.at(-1)!.x).toBeCloseTo(178 + Route.TUCK);
+      expect(pb[0].x).toBeCloseTo(222 - Route.TUCK);
+      expect(ap[0]).toEqual(lines.get("ap")!.points[0]);
+    });
+
     it("should meet a handle off its axis outside its body, never under it", () => {
       const offset = body("a", { x: 0, y: 5 });
       const ap = layout(

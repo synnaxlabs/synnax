@@ -126,7 +126,7 @@ export const touch = ({
 
 export interface NearestParams extends Omit<TouchParams, "pipe" | "points"> {
   /** lines are the drawn paths of pipes, by the keys of the pipes. */
-  lines: Iterable<{ key: string; points: xy.XY[] }>;
+  lines: Iterable<Pick<Edge.Lines.Line, "key" | "points" | "under">>;
   /** pipes are the pipes the cursor may join. Lines of other pipes are left out. */
   pipes: schematic.Edge[];
 }
@@ -145,7 +145,9 @@ export const nearest = ({
   for (const line of lines) {
     const pipe = pipes.find((e) => e.key === line.key);
     if (pipe == null) continue;
-    const t = touch({ pipe, points: line.points, cursor, reach: near, margin });
+    // A tap never lands on a run of the line under a line part.
+    const points = Edge.Lines.routed(line);
+    const t = touch({ pipe, points, cursor, reach: near, margin });
     if (t == null) continue;
     near = xy.distance(t.at, cursor);
     best = t;

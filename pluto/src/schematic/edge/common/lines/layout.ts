@@ -114,7 +114,28 @@ export interface Line {
   /** joint is what the line draws where it meets other tubular lines. Absent for a line
    * that meets none. */
   joint?: joints.Joint;
+  /** under is how far the line runs on past each of its handles to the center of a
+   * line part, at its source and then at its target. Absent when neither end does. */
+  under?: [number, number];
 }
+
+/**
+ * routed returns the points of a line that end at its handles, without the runs under
+ * the line parts at its ends. Place anything that joins the line, such as a tee, on
+ * these points, so it never lands under a part.
+ */
+export const routed = (line: Pick<Line, "points" | "under">): xy.XY[] => {
+  if (line.under == null) return line.points;
+  const points = [...line.points];
+  const last = points.length - 1;
+  const back = (end: xy.XY, next: xy.XY, by: number): xy.XY => {
+    const d = xy.distance(end, next);
+    return d === 0 ? end : xy.translate(end, xy.scale(xy.sub(next, end), by / d));
+  };
+  points[0] = back(points[0], points[1], line.under[0]);
+  points[last] = back(points[last], points[last - 1], line.under[1]);
+  return points;
+};
 
 export interface LayoutParams {
   bodies: ReadonlyMap<string, Body>;
@@ -463,13 +484,18 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   const joined = Route.join(square, tees);
   const lines: Line[] = [];
   for (const { pipe, source, target } of resolved) {
-    const routed = joined.get(pipe.key);
-    if (routed == null) continue;
-    const points = [...routed];
+    const path = joined.get(pipe.key);
+    if (path == null) continue;
+    const points = [...path];
     const last = points.length - 1;
     points[0] = under(points[0], pipe.source, source);
     points[last] = under(points[last], pipe.target, target);
+    const runs: [number, number] = [
+      xy.distance(path[0], points[0]),
+      xy.distance(path[last], points[last]),
+    ];
     lines.push({
+      ...(runs[0] > 0 || runs[1] > 0 ? { under: runs } : {}),
       key: pipe.key,
       points,
       bridges: [],
