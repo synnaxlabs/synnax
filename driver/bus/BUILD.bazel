@@ -15,10 +15,9 @@ cc_library(
     hdrs = ["device.h"],
     visibility = ["//visibility:public"],
     deps = [
-        "//client/cpp/device",
+        "//client/cpp/rack:key",
         "//driver/transport",
         "//x/cpp/errors",
-        "//x/cpp/json",
     ],
 )
 
@@ -32,7 +31,6 @@ cc_library(
         ":sender",
         ":tasks",
         "//client/cpp/bus",
-        "//client/cpp/device",
         "//client/cpp/icd",
         "//client/cpp/status",
         "//client/cpp/task",
@@ -69,28 +67,13 @@ cc_test(
     deps = [
         ":factory",
         "//client/cpp/bus",
-        "//client/cpp/can",
         "//client/cpp/testutil",
         "//client/cpp/udp",
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/errors",
-        "//x/cpp/uuid",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "retrieve_device_test",
-    srcs = ["retrieve_device_test.cpp"],
-    tags = ["requires-core"],
-    deps = [
-        ":device",
-        "//client/cpp/can",
-        "//client/cpp/testutil",
-        "//x/cpp/errors",
         "//x/cpp/json",
-        "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

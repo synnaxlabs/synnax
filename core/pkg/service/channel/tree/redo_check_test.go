@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -119,16 +120,22 @@ var _ = Describe("Check: writes after a prepare", Ordered, ContinueOnFailure, fu
 		"that a calculation's path names", func(ctx SpecContext) {
 		f := createFolder(ctx)
 		z := createNamed(ctx, UniqueChannelName(), &f)
-		calc := channel.Channel{
-			Name:       UniqueChannelName(),
-			Expression: "return " + f.Name + "." + z.Name,
-		}
+		calc := calculation.Calculation{Expression: "return " + f.Name + "." + z.Name}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &calc)
+			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&calc,
+				channel.Channel{Name: UniqueChannelName()},
+			)
+			return err
 		})).To(Succeed())
 		drop := func() { deleteChannel(ctx, z.Key()) }
 		before, prepared, cold := renameGroup(ctx, f, drop)
-		Expect(cold).ToNot(Equal(before))
+		// The calculation's read of z keeps a tombstone at its path, so the rename
+		// edits the path as it did before the delete.
+		Expect(MustSucceed(layer.Channel.Tombstones(ctx, db, f.Key))).
+			To(ContainElement(HaveField("Key", z.Key())))
+		Expect(cold).To(Equal(before))
 		Expect(prepared).To(Equal(cold))
 	})
 })

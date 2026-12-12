@@ -144,6 +144,12 @@ build:opt-windows --linkopt=/LTCG
 build:opt-unix-test --copt=-O3
 build:opt-windows-test --copt=/O2
 
+# Mbed TLS is optimized in every build. Without it, MSVC makes a 3072-bit RSA key in
+# tens of seconds, and the OPC UA specs that make keys pass the test timeout.
+build:macos --per_file_copt=external/mbedtls.*@-O2
+build:linux --per_file_copt=external/mbedtls.*@-O2
+build:windows --per_file_copt=external/mbedtls.*@/O2
+
 # ===== Sanitizers =====
 
 build:asan --copt=-fsanitize=address

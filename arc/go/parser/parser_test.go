@@ -1479,6 +1479,18 @@ func broken() {
 			)
 		})
 
+		Context("ParseBody", func() {
+			It("Should parse a body whose last line ends in a comment", func() {
+				block := MustSucceed(parser.ParseBody("x := 4\nreturn x // four"))
+				Expect(block.AllStatement()).To(HaveLen(2))
+			})
+
+			It("Should report an error at its position in WrapBlock(body)", func() {
+				Expect(parser.ParseBody("x := := 5")).
+					Error().To(MatchError(ContainSubstring("1:6 error")))
+			})
+		})
+
 		Context("UnwrapPosition", func() {
 			DescribeTable(
 				"Should move a position in WrapBlock(body) to its place in body",

@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -157,6 +158,12 @@ public:
         this->closed = true;
         this->cv.notify_all();
     }
+
+    /// @brief returns whether the reader closed the queue.
+    bool is_closed() {
+        std::lock_guard lock(this->mu);
+        return this->closed;
+    }
 };
 
 class QueueStreamer final : public pipeline::Streamer {
@@ -214,6 +221,8 @@ public:
     std::mutex mu;
     std::vector<synnax::task::Command> commands;
     std::vector<std::pair<std::string, std::vector<std::string>>> received;
+    /// @brief whether scan throws.
+    std::atomic<bool> throws = false;
 
     explicit RecordingScanner(std::vector<std::string> signals = {}):
         signals(std::move(signals)) {}
@@ -224,6 +233,7 @@ public:
 
     x::errors::Error scan(const ScannerContext &) override {
         this->scans++;
+        if (this->throws) throw std::runtime_error("scan failed");
         return x::errors::NIL;
     }
 
@@ -844,5 +854,38 @@ TEST(TestScanTask, RoutesEachSignalByChannel) {
     EXPECT_EQ(scanner_ptr->received[0].second, std::vector<std::string>{"b"});
     EXPECT_EQ(scanner_ptr->received[1].first, "sy_thing_set");
     EXPECT_EQ(scanner_ptr->received[1].second, std::vector<std::string>{"a"});
+}
+
+/// @brief it should stop the signal stream when a scan throws, so that the task can
+/// start again.
+TEST(TestScanTask, StopsSignalsWhenAScanThrows) {
+    synnax::channel::Channel thing_set;
+    thing_set.key = 100;
+    thing_set.name = "sy_thing_set";
+    auto cluster_api = std::make_unique<MockClusterAPI>();
+    auto *cluster_api_ptr = cluster_api.get();
+    cluster_api->signal_channels = {thing_set};
+    cluster_api->signals = std::make_shared<SignalQueue>();
+    auto scanner = std::make_unique<RecordingScanner>(
+        std::vector<std::string>{"sy_thing_set"}
+    );
+    auto *scanner_ptr = scanner.get();
+    scanner_ptr->throws = true;
+    ScanTask scan_task(
+        std::move(scanner),
+        std::make_shared<task::MockContext>(nullptr),
+        new_rack_task(),
+        x::breaker::Config{},
+        scan_config(x::telem::HERTZ * 50),
+        std::move(cluster_api)
+    );
+    ASSERT_TRUE(scan_task.start());
+    x::defer::defer stop([&] { scan_task.stop(); });
+    ASSERT_EVENTUALLY_FALSE(scan_task.running());
+    ASSERT_TRUE(cluster_api_ptr->signals->is_closed());
+    scanner_ptr->throws = false;
+    cluster_api_ptr->signals = std::make_shared<SignalQueue>();
+    ASSERT_TRUE(scan_task.start());
+    ASSERT_EVENTUALLY_GE(scanner_ptr->scans.load(), 3);
 }
 }

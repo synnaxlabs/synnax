@@ -10,21 +10,16 @@
 package impact_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -47,20 +42,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:    layer.RBAC,
-			Impact:  layer.Impact,
-			Tree:    layer.Tree,
-			Channel: layer.Channel,
-		}))
-		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			IdempotencySecret: []byte("secret"),
-			Holders:           layer.TaskHolders,
-			DB:                db,
-			RBAC:              layer.RBAC,
-			Held:              apiauth.HeldTables(),
-			Mirrors:           channel.MirrorTables(),
-		}))
+		svc, binder := openRoutes(db, layer)
 		plan = svc.PlanHandler(binder)
 		apply = svc.ApplyHandler(binder)
 	})
@@ -91,22 +73,8 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		objects ...resource.ID,
 	) user.User {
 		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			user.User{Name: uuid.New().String()},
-		))
-		MustSucceed(rbactestutil.Grant(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			u.Key,
-			actions,
-			objects...,
-		))
+		u := CreateUser(ctx, db, layer)
+		Grant(ctx, db, layer, u, actions, objects...)
 		return u
 	}
 	renameGroup := func(g group.Group, name string) apiimpact.Change {

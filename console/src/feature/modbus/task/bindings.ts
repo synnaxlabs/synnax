@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, modbus, NotFoundError, type Synnax } from "@synnaxlabs/client";
-import { DataType, errors } from "@synnaxlabs/x";
+import { type channel, modbus, type Synnax } from "@synnaxlabs/client";
+import { DataType } from "@synnaxlabs/x";
 
-import type { ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
+import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
 
 const TABLES: Record<ReadChannel["type"], modbus.server.LocationType> = {
   coil: "coil",
@@ -97,19 +97,17 @@ export const commandChannel = (
   return writes.find((b) => locationKey(b.location) === key)?.channel ?? 0;
 };
 
-/** @returns whether the channel exists on the Core. */
-export const channelExists = async (
-  client: Synnax,
-  key: channel.Key,
-): Promise<boolean> => {
-  if (key === 0) return false;
-  try {
-    await client.channels.retrieve(key);
-    return true;
-  } catch (e) {
-    if (NotFoundError.matches(e)) return false;
-    throw errors.fromUnknown(e);
-  }
+/**
+ * @returns whether a channel of holders other than the entry holds a channel key. Such
+ * a key belongs to that channel, not to the entry.
+ */
+export const heldBy = (
+  holders: Channel[],
+): ((entry: Channel, key: channel.Key) => boolean) => {
+  const held = new Map<channel.Key, string[]>();
+  for (const c of holders)
+    if (c.channel !== 0) held.set(c.channel, [...(held.get(c.channel) ?? []), c.key]);
+  return (entry, key) => held.get(key)?.some((k) => k !== entry.key) ?? false;
 };
 
 // The addresses that a write sets, each with the bit it sets, or null for the whole

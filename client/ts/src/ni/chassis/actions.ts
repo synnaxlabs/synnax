@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -21,13 +21,13 @@ import {
 import type { Chassis } from "@/ni/chassis/types.gen";
 import { rack } from "@/rack";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   serial: z.string(),
   resourceName: z.string(),
   model: z.string(),
+  group: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Chassis>, action: patch.Action): HandlerResult =>
