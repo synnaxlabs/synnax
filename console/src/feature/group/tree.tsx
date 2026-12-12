@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group, resource } from "@synnaxlabs/client";
+import { group, impact, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Flux, Group } from "@synnaxlabs/pluto";
@@ -15,6 +15,7 @@ import { Access, Flux, Group } from "@synnaxlabs/pluto";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Group as PlatformGroup } from "@/platform/group";
+import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 
@@ -59,6 +60,8 @@ export const createTreeItems = (
   };
 
   // Ungroup reads children from the Core, since the tree holds only the pages it shows.
+  // Channel folders plan through the Core instead, which also moves their deleted
+  // channels.
   const ungroup = Flux.createUpdate<Tree.ContextMenuProps>({
     name: "resources",
     verbs: {
@@ -103,7 +106,8 @@ export const createTreeItems = (
     const { getChildren } = state;
     const hasUpdatePermission = Access.useUpdateGranted(ids);
     const hasDeletePermission = Access.useDeleteGranted(ids);
-    const { update: handleUngroup } = ungroup.useUpdate();
+    const { update: ungroupInBatch } = ungroup.useUpdate();
+    const openPlan = Impact.useDialog();
     const createEmptyGroup = PlatformGroup.useCreateEmpty({
       parent: ids[0],
       state,
@@ -120,6 +124,17 @@ export const createTreeItems = (
       (id) => getChildren(resource.idToString(id))?.length === 0,
     );
     const ungroupIcon = isDelete ? <Icon.Delete /> : <Icon.Group />;
+    const handleUngroup = () => {
+      if (rootID.type !== "channel") {
+        ungroupInBatch(props);
+        return;
+      }
+      const keys = ids.map(({ key }) => key);
+      openPlan({
+        change: isDelete ? impact.deleteGroups(keys) : impact.ungroupGroups(keys),
+        names: resources.map(({ name }) => name),
+      });
+    };
     const creators = isSingle ? membersOf(rootID) : [];
     return (
       <ContextMenu.Menu>
@@ -153,7 +168,7 @@ export const createTreeItems = (
         )}
         <Menu.Divider />
         {hasDeletePermission && parentID != null && (
-          <Menu.Item itemKey="ungroup" onClick={() => handleUngroup(props)}>
+          <Menu.Item itemKey="ungroup" onClick={handleUngroup}>
             {ungroupIcon}
             {isDelete ? "Delete" : "Ungroup"}
           </Menu.Item>

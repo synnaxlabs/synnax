@@ -10,12 +10,19 @@
 package console_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing/fstest"
+	"time"
+	"unsafe"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/console"
@@ -36,8 +43,17 @@ var testFS = fstest.MapFS{
 	"pluto/assets/editor.worker-abc123.js": &fstest.MapFile{
 		Data: []byte(workerScript),
 	},
-	"assets/index-abc123.js": &fstest.MapFile{Data: []byte(entryScript)},
+	"assets/index-abc123.js":  &fstest.MapFile{Data: []byte(entryScript)},
+	"assets/vendor-abc123.js": &fstest.MapFile{Data: []byte(vendorScript)},
+	"assets/vendor-def456.js": &fstest.MapFile{Data: []byte(otherVendorScript)},
+	"assets/logo-abc123.png":  &fstest.MapFile{Data: bytes.Repeat([]byte{0x89}, 4096)},
 }
+
+// vendorScript is large enough for the Console to gzip.
+var (
+	vendorScript      = strings.Repeat("export const v = () => {};\n", 200)
+	otherVendorScript = strings.Repeat("export const w = () => {};\n", 200)
+)
 
 const (
 	workerScript = `self.onmessage = () => {};`
@@ -115,30 +131,28 @@ var _ = Describe("Console", func() {
 	Describe("Enabled", func() {
 		var (
 			cons *console.Console
-			app  *fiber.App
+			app  *http.ServeMux
 		)
 		BeforeEach(func() {
 			cons = MustSucceed(
 				console.New(console.Config{FS: testFS, Insecure: new(false)}),
 			)
-			app = fiber.New()
-			// The Core binds its API before the Console.
-			app.Get("/api/v1/thing", func(ctx fiber.Ctx) error {
-				return ctx.Type("html").SendString("<p>api</p>")
+			app = http.NewServeMux()
+			// The Core serves its API beside the Console.
+			app.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				MustSucceed(w.Write([]byte("<p>api</p>")))
 			})
-			cons.BindTo(app)
-		})
-		AfterEach(func() {
-			Expect(app.Shutdown()).To(Succeed())
+			app.Handle("/", cons)
 		})
 
-		Describe("BindTo", func() {
+		Describe("ServeHTTP", func() {
 			It("Should serve index.html at the root", func() {
 				req := httptest.NewRequest(http.MethodGet, "/", nil)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentType)).
-					To(ContainSubstring(fiber.MIMETextHTML))
+				Expect(res.Header.Get("Content-Type")).
+					To(ContainSubstring("text/html"))
 			})
 
 			It("Should serve static assets", func() {
@@ -157,7 +171,7 @@ var _ = Describe("Console", func() {
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentType)).
+				Expect(res.Header.Get("Content-Type")).
 					To(ContainSubstring("javascript"))
 				body := MustSucceed(io.ReadAll(res.Body))
 				Expect(string(body)).To(Equal(workerScript))
@@ -167,20 +181,20 @@ var _ = Describe("Console", func() {
 				req := httptest.NewRequest(http.MethodGet, "/some/spa/route", nil)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentType)).
-					To(ContainSubstring(fiber.MIMETextHTML))
+				Expect(res.Header.Get("Content-Type")).
+					To(ContainSubstring("text/html"))
 			})
 
 			// A stored copy of index.html outlives the release it came from: it keeps
-			// its name, and its embedded modification time never moves, so a
-			// revalidation would answer 304 against the upgraded Core.
+			// its name, so a browser that stored it would load an old shell after an
+			// upgrade.
 			DescribeTable("Should keep re-read files out of the browser cache",
 				func(path string) {
 					req := httptest.NewRequest(http.MethodGet, path, nil)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
 					Expect(
-						res.Header.Get(fiber.HeaderCacheControl),
+						res.Header.Get("Cache-Control"),
 					).To(Equal("no-store"))
 				},
 				Entry("index.html", "/"),
@@ -193,7 +207,7 @@ var _ = Describe("Console", func() {
 					req := httptest.NewRequest(http.MethodGet, path, nil)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
-					Expect(res.Header.Get(fiber.HeaderCacheControl)).
+					Expect(res.Header.Get("Cache-Control")).
 						To(Equal("public, max-age=31536000, immutable"))
 				},
 				Entry("a bundle asset", "/assets/index-abc123.js"),
@@ -215,18 +229,88 @@ var _ = Describe("Console", func() {
 			)
 		})
 
+		Describe("Compression", func() {
+			get := func(path, acceptEncoding string) *http.Response {
+				GinkgoHelper()
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				if acceptEncoding != "" {
+					req.Header.Set("Accept-Encoding", acceptEncoding)
+				}
+				res := serve(app, req)
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				return res
+			}
+
+			It("Should send the same gzipped body to a second request", func() {
+				first := get("/assets/vendor-abc123.js", "gzip")
+				second := get("/assets/vendor-abc123.js", "gzip")
+				Expect(second.Header.Get("Content-Encoding")).To(Equal("gzip"))
+				Expect(MustSucceed(io.ReadAll(second.Body))).
+					To(Equal(MustSucceed(io.ReadAll(first.Body))))
+			})
+
+			It("Should gzip the requested file when the request path changes", func() {
+				// Fiber's adaptor gives the handler a path that shares memory with a
+				// buffer that it reuses for the next request, which can start while
+				// the handler still runs.
+				buf := []byte("/assets/vendor-abc123.js")
+				hooked := MustSucceed(console.New(console.Config{
+					FS: openHookFS{MapFS: testFS, onOpen: func(string) {
+						copy(buf, "/assets/vendor-def456.js")
+					}},
+					Insecure: new(false),
+				}))
+				req := httptest.NewRequest(http.MethodGet, string(buf), nil)
+				req.URL.Path = unsafe.String(unsafe.SliceData(buf), len(buf))
+				req.Header.Set("Accept-Encoding", "gzip")
+				res := serve(hooked, req)
+				Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
+				gz := MustSucceed(gzip.NewReader(res.Body))
+				Expect(string(MustSucceed(io.ReadAll(gz)))).To(Equal(vendorScript))
+			})
+
+			It("Should gzip a large script for a client that accepts gzip", func() {
+				res := get("/assets/vendor-abc123.js", "gzip, deflate, br")
+				Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
+				Expect(res.Header.Get("Vary")).To(Equal("Accept-Encoding"))
+				Expect(
+					res.Header.Get("Content-Type"),
+				).To(ContainSubstring("javascript"))
+				gz := MustSucceed(gzip.NewReader(res.Body))
+				Expect(string(MustSucceed(io.ReadAll(gz)))).To(Equal(vendorScript))
+			})
+
+			DescribeTable(
+				"Should send the file as is",
+				func(path, acceptEncoding string) {
+					res := get(path, acceptEncoding)
+					Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
+				},
+				Entry("to a client that does not accept gzip",
+					"/assets/vendor-abc123.js", ""),
+				Entry("to a client that refuses gzip",
+					"/assets/vendor-abc123.js", "gzip;q=0"),
+				Entry("when the file is small", "/assets/index-abc123.js", "gzip"),
+				Entry(
+					"when the file does not compress",
+					"/assets/logo-abc123.png",
+					"gzip",
+				),
+			)
+		})
+
 		Describe("Security headers", func() {
 			DescribeTable("Should set a Content Security Policy on the app shell",
 				func(path string) {
 					req := httptest.NewRequest(http.MethodGet, path, nil)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
-					csp := res.Header.Get(fiber.HeaderContentSecurityPolicy)
+					csp := res.Header.Get("Content-Security-Policy")
 					Expect(csp).To(ContainSubstring(
 						"script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval';",
 					))
 					Expect(csp).To(ContainSubstring("frame-ancestors 'none'"))
-					Expect(res.Header.Get(fiber.HeaderXContentTypeOptions)).
+					Expect(res.Header.Get("X-Content-Type-Options")).
 						To(Equal("nosniff"))
 				},
 				Entry("index.html", "/"),
@@ -241,9 +325,9 @@ var _ = Describe("Console", func() {
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderXContentTypeOptions)).
+				Expect(res.Header.Get("X-Content-Type-Options")).
 					To(Equal("nosniff"))
-				Expect(res.Header.Get(fiber.HeaderContentSecurityPolicy)).To(BeEmpty())
+				Expect(res.Header.Get("Content-Security-Policy")).To(BeEmpty())
 			})
 
 			It("Should not set security headers on an API route", func() {
@@ -252,14 +336,8 @@ var _ = Describe("Console", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				body := MustSucceed(io.ReadAll(res.Body))
 				Expect(string(body)).To(Equal("<p>api</p>"))
-				Expect(res.Header.Get(fiber.HeaderContentSecurityPolicy)).To(BeEmpty())
-				Expect(res.Header.Get(fiber.HeaderXContentTypeOptions)).To(BeEmpty())
-			})
-		})
-
-		Describe("Use", func() {
-			It("Should not panic", func() {
-				Expect(func() { cons.Use() }).ToNot(Panic())
+				Expect(res.Header.Get("Content-Security-Policy")).To(BeEmpty())
+				Expect(res.Header.Get("X-Content-Type-Options")).To(BeEmpty())
 			})
 		})
 
@@ -273,30 +351,26 @@ var _ = Describe("Console", func() {
 	Describe("Disabled", func() {
 		var (
 			cons *console.Console
-			app  *fiber.App
+			app  http.Handler
 		)
 		BeforeEach(func() {
 			cons = MustSucceed(console.New(console.Config{Insecure: new(false)}))
-			app = fiber.New()
-			cons.BindTo(app)
-		})
-		AfterEach(func() {
-			Expect(app.Shutdown()).To(Succeed())
+			app = cons
 		})
 
-		Describe("BindTo", func() {
+		Describe("ServeHTTP", func() {
 			It("Should serve the fallback page at the root", func() {
 				req := httptest.NewRequest(http.MethodGet, "/", nil)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentType)).
-					To(ContainSubstring(fiber.MIMETextHTML))
+				Expect(res.Header.Get("Content-Type")).
+					To(ContainSubstring("text/html"))
 				body := MustSucceed(io.ReadAll(res.Body))
 				html := string(body)
 				Expect(html).To(ContainSubstring("<title>Synnax Core</title>"))
 				Expect(html).To(ContainSubstring("built without embedded Console"))
 				Expect(html).To(ContainSubstring("<code>-tags=console</code>"))
-				Expect(res.Header.Get(fiber.HeaderContentSecurityPolicy)).
+				Expect(res.Header.Get("Content-Security-Policy")).
 					To(ContainSubstring("default-src 'self'"))
 			})
 
@@ -311,16 +385,154 @@ var _ = Describe("Console", func() {
 			})
 		})
 
-		Describe("Use", func() {
-			It("Should not panic", func() {
-				Expect(func() { cons.Use() }).ToNot(Panic())
-			})
-		})
-
 		Describe("Report", func() {
 			It("Should report as disabled", func() {
 				Expect(cons.Report()["console"]).To(Equal("disabled"))
 			})
 		})
+	})
+})
+
+// faultFS is a file system whose files fail in the ways that its fields name.
+type faultFS struct {
+	fstest.MapFS
+	openFails     bool
+	statFails     bool
+	notSeekable   bool
+	readFileFails bool
+	closeFails    bool
+}
+
+func (f faultFS) Open(name string) (fs.File, error) {
+	if f.openFails {
+		return nil, fs.ErrPermission
+	}
+	file, err := f.MapFS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if f.statFails {
+		return statFailFile{file}, nil
+	}
+	if f.notSeekable {
+		return plainFile{file}, nil
+	}
+	if seeker, ok := file.(io.Seeker); ok && f.closeFails {
+		return closeFailFile{File: file, Seeker: seeker}, nil
+	}
+	return file, nil
+}
+
+func (f faultFS) ReadFile(name string) ([]byte, error) {
+	if f.readFileFails {
+		return nil, fs.ErrPermission
+	}
+	return f.MapFS.ReadFile(name)
+}
+
+// openHookFS calls onOpen each time a file opens.
+type openHookFS struct {
+	fstest.MapFS
+	onOpen func(name string)
+}
+
+func (f openHookFS) Open(name string) (fs.File, error) {
+	f.onOpen(name)
+	return f.MapFS.Open(name)
+}
+
+// slowReadFS counts the files read whole and holds each read until release closes.
+type slowReadFS struct {
+	fstest.MapFS
+	reads   *atomic.Int32
+	release chan struct{}
+}
+
+func (f slowReadFS) ReadFile(name string) ([]byte, error) {
+	f.reads.Add(1)
+	<-f.release
+	return f.MapFS.ReadFile(name)
+}
+
+// plainFile hides the Seek method of the file that it holds.
+type plainFile struct{ fs.File }
+
+type statFailFile struct{ fs.File }
+
+func (statFailFile) Stat() (fs.FileInfo, error) { return nil, fs.ErrPermission }
+
+type closeFailFile struct {
+	fs.File
+	io.Seeker
+}
+
+func (closeFailFile) Close() error { return fs.ErrClosed }
+
+var _ = Describe("File faults", func() {
+	get := func(fsys fs.FS, path string) *http.Response {
+		GinkgoHelper()
+		cons := MustSucceed(console.New(console.Config{FS: fsys, Insecure: new(false)}))
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		return serve(cons, req)
+	}
+
+	It("Should answer 404 when a file does not open", func() {
+		res := get(faultFS{MapFS: testFS, openFails: true}, "/favicon.svg")
+		Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+	})
+
+	It("Should answer 500 when a file does not stat", func() {
+		res := get(faultFS{MapFS: testFS, statFails: true}, "/favicon.svg")
+		Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+	})
+
+	It("Should answer 500 when a file does not seek", func() {
+		res := get(faultFS{MapFS: testFS, notSeekable: true}, "/favicon.svg")
+		Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+	})
+
+	It("Should send a file that does not close", func() {
+		res := get(faultFS{MapFS: testFS, closeFails: true}, "/favicon.svg")
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
+	})
+
+	It("Should gzip a file once for requests that arrive together", func() {
+		fsys := slowReadFS{
+			MapFS:   testFS,
+			reads:   &atomic.Int32{},
+			release: make(chan struct{}),
+		}
+		cons := MustSucceed(console.New(console.Config{FS: fsys, Insecure: new(false)}))
+		var wg sync.WaitGroup
+		responses := make([]*http.Response, 8)
+		for i := range responses {
+			wg.Go(func() {
+				req := httptest.NewRequest(
+					http.MethodGet,
+					"/assets/vendor-abc123.js",
+					nil,
+				)
+				req.Header.Set("Accept-Encoding", "gzip")
+				responses[i] = serve(cons, req)
+			})
+		}
+		Eventually(fsys.reads.Load).Should(BeEquivalentTo(1))
+		Consistently(fsys.reads.Load, 100*time.Millisecond).Should(BeEquivalentTo(1))
+		close(fsys.release)
+		wg.Wait()
+		for _, res := range responses {
+			Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
+		}
+	})
+
+	It("Should send a file as is when it does not gzip", func() {
+		res := get(
+			faultFS{MapFS: testFS, readFileFails: true},
+			"/assets/vendor-abc123.js",
+		)
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
+		Expect(string(MustSucceed(io.ReadAll(res.Body)))).To(Equal(vendorScript))
 	})
 })

@@ -22,7 +22,6 @@ import (
 	"path"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
@@ -64,7 +63,7 @@ var _ = Describe("MultiListener", func() {
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
-				&server.SecureHTTPBranch{MaxIdleWorkerDuration: 100 * time.Millisecond},
+				&server.SecureHTTPBranch{},
 			},
 		}))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
@@ -101,7 +100,7 @@ var _ = Describe("MultiListener", func() {
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
-				&server.SecureHTTPBranch{MaxIdleWorkerDuration: 100 * time.Millisecond},
+				&server.SecureHTTPBranch{},
 			},
 		}))
 		anchors := certPool(MustSucceed(l.TrustAnchorsPEM()))
@@ -145,7 +144,7 @@ var _ = Describe("MultiListener", func() {
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
-				&server.SecureHTTPBranch{MaxIdleWorkerDuration: 100 * time.Millisecond},
+				&server.SecureHTTPBranch{},
 			},
 		}))
 		anchors := certPool(MustSucceed(l.TrustAnchorsPEM()))
@@ -198,9 +197,7 @@ var _ = Describe("MultiListener", func() {
 					Listeners: []server.Listener{
 						{Address: "localhost:0", Loopback: loopback},
 					},
-					Branches: []server.Branch{&server.SecureHTTPBranch{
-						MaxIdleWorkerDuration: 100 * time.Millisecond,
-					}},
+					Branches: []server.Branch{&server.SecureHTTPBranch{}},
 				}))
 				addr := s.Addresses()[0]
 				Expect(reachable("127.0.0.1", addr)).To(BeTrue())
@@ -217,9 +214,7 @@ var _ = Describe("MultiListener", func() {
 				Listeners: []server.Listener{
 					{Address: addr, Loopback: true},
 				},
-				Branches: []server.Branch{&server.SecureHTTPBranch{
-					MaxIdleWorkerDuration: 100 * time.Millisecond,
-				}},
+				Branches: []server.Branch{&server.SecureHTTPBranch{}},
 			}))
 		}
 		It("Should serve HTTP and gRPC over TLS on both loopback interfaces for the "+
@@ -240,7 +235,7 @@ var _ = Describe("MultiListener", func() {
 				ctx,
 				fhttp.RouterConfig{Errors: errors.NewCodec()},
 			))
-			r.NewUnaryServer[int, int]("/basic").
+			r.NewUnaryServer[int, int]("/api/basic").
 				BindHandler(func(_ context.Context, req int) (int, error) {
 					return req + 1, nil
 				})
@@ -253,10 +248,7 @@ var _ = Describe("MultiListener", func() {
 					TLS:      prov.TLSConfigFor(src),
 				}},
 				Branches: []server.Branch{
-					&server.SecureHTTPBranch{
-						Transports:            []fhttp.BindableTransport{r},
-						MaxIdleWorkerDuration: 100 * time.Millisecond,
-					},
+					&server.SecureHTTPBranch{Router: r},
 					&server.GRPCBranch{Transports: []fgrpc.BindableTransport{
 						healthTransport{Server: health.NewServer()},
 					}},
@@ -278,10 +270,10 @@ var _ = Describe("MultiListener", func() {
 				req := MustSucceed(http.NewRequestWithContext(
 					ctx,
 					http.MethodPost,
-					"https://"+target+"/basic",
+					"https://"+target+"/api/basic",
 					bytes.NewReader(MustSucceed(json.Marshal(1))),
 				))
-				req.Header.Set(fiber.HeaderContentType, "application/json")
+				req.Header.Set("Content-Type", "application/json")
 				res := MustSucceed(client.Do(req))
 				body := MustSucceed(io.ReadAll(res.Body))
 				Expect(res.Body.Close()).To(Succeed())

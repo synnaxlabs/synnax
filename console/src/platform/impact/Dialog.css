@@ -13,17 +13,6 @@
     width: 110rem;
 }
 
-/*
- * The wait keeps the dialog focusable but unseen. Its entrance animation sets its
- * opacity, so the animation waits too and runs on the reveal. Lyra moves a modal as it
- * grows, so the move is instant while unseen.
- */
-.console-impact--unpainted {
-    opacity: 0;
-    animation: none;
-    transition: none;
-}
-
 /* a list that ends hands its scroll on to the body, which keeps it */
 .console-impact__body {
     -webkit-user-select: text;
@@ -78,9 +67,16 @@
     color: var(--pluto-error-text);
 }
 
-/* lines up with the content of the entries, as the "Delete all too" bar does */
+/*
+ * lines up with the content of the entries, as the "Delete all too" bar does. It sits
+ * nearer its own entries than the next group, so it reads as part of its group.
+ */
 .console-impact__note {
-    padding: 1rem 2.5rem 0;
+    padding-inline: 2.5rem;
+}
+
+.console-impact__group:not(:last-child):has(> .console-impact__note) {
+    margin-bottom: 3rem;
 }
 
 .console-impact__pick {
@@ -123,6 +119,10 @@
     &.console--scrolls {
         padding-right: 3.5rem;
     }
+}
+
+.console-impact__folders {
+    color: var(--pluto-gray-l9);
 }
 
 .console-impact__icon {

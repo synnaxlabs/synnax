@@ -44,8 +44,7 @@ import {
   waitForDelete,
 } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
-import { CSS } from "@/platform/css";
-import { findLastButton, findSurface } from "@/platform/modals/testutil";
+import { findLastButton, isModalDrawn } from "@/platform/modals/testutil";
 import { UncappedFeed } from "@/platform/notifications/testutil";
 import {
   createResource,
@@ -441,8 +440,12 @@ describe("impact dialog", () => {
       fireEvent.click(findLastButton("Delete"));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await expectGone(async () => await client.channels.retrieve(ch.key));
-      const { config } = await client.tasks.retrieve({ key: task.key });
-      expect(configZ.parse(config).channels.map((c) => c.channel)).toEqual([kept.key]);
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({ key: task.key });
+        expect(configZ.parse(config).channels.map((c) => c.channel)).toEqual([
+          kept.key,
+        ]);
+      });
     });
 
     it("sets every task to Delete task with Delete all too, and puts back each pick without it", async () => {
@@ -633,7 +636,7 @@ describe("impact dialog", () => {
       expect(check).toBeChecked();
       expect(choice).toHaveAccessibleName(`${task.name} ${DELETE_TASK}`);
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(await taskDeleted(task.key)).toBe(true);
+      await waitFor(async () => expect(await taskDeleted(task.key)).toBe(true));
     });
 
     it("dims the label of a check while the delete applies", async () => {
@@ -722,18 +725,16 @@ describe("impact dialog", () => {
       act(() => tree.focus());
       await openTreeRowContextMenu(ch.name);
       fireEvent.click(await screen.findByText("Delete"));
-      // The native dialog shows at once; the surface inside it waits unseen for the
+      // The native dialog opens at once, and it stays unseen while it waits for the
       // plan.
-      const surface = findSurface();
-      const unseen = CSS.BM("impact", "unpainted");
       const focused: string[] = [];
       let frame = 0;
       for (; frame < 300; frame++) {
         if (tree.contains(document.activeElement)) focused.push(`frame ${frame}`);
-        if (!surface.classList.contains(unseen)) break;
+        if (isModalDrawn()) break;
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
-      expect(surface.classList.contains(unseen)).toBe(false);
+      expect(isModalDrawn()).toBe(true);
       expect(focused).toEqual([]);
     });
 
