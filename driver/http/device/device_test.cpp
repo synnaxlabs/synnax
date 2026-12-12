@@ -99,6 +99,19 @@ TEST(BaseURLTest, IPv6Host) {
     EXPECT_EQ(base_url(plaintext_server("::1", 80)), "http://[::1]:80");
 }
 
+/// @brief it should encode the base path once, and keep the escapes that it holds.
+TEST(BaseURLTest, EncodesBasePath) {
+    auto server = plaintext_server("10.0.0.1", 9090);
+    server.base_path = "/live feed/a%20b";
+    EXPECT_EQ(base_url(server), "http://10.0.0.1:9090/live%20feed/a%20b");
+    const ConnectionConfig conn{.base_url = base_url(server)};
+    RequestConfig req{.method = Method::GET, .path = "/x y"};
+    EXPECT_EQ(
+        build_request(conn, req).url,
+        "http://10.0.0.1:9090/live%20feed/a%20b/x%20y"
+    );
+}
+
 /// @brief it should copy the timeout and request cap of the server, and send no
 /// credentials for a server with none.
 TEST(ReadConnectionTest, NoAuth) {
@@ -253,6 +266,35 @@ TEST(BuildRequestTest, InlineQueryMatchesQueryParams) {
         .query_params = {{"a", "1"}, {"units", "si"}},
     };
     EXPECT_EQ(build_request(conn, inline_req).url, build_request(conn, params_req).url);
+}
+
+/// @brief it should encode a space and a non-ASCII character in the path, and keep an
+/// escape.
+TEST(BuildRequestTest, EncodesPath) {
+    const ConnectionConfig conn{.base_url = "http://example.com/v2"};
+    RequestConfig req{.method = Method::GET, .path = "/live feed/caf\xC3\xA9/a%20b"};
+    EXPECT_EQ(
+        build_request(conn, req).url,
+        "http://example.com/v2/live%20feed/caf%C3%A9/a%20b"
+    );
+}
+
+/// @brief it should send a query in the path that the Core could not move, before the
+/// query parameters, and send no fragment, as stable releases did.
+TEST(BuildRequestTest, ReadsQueryAndFragmentOfPath) {
+    const ConnectionConfig conn{.base_url = "http://example.com"};
+    RequestConfig req{
+        .method = Method::GET,
+        .path = "/data?flag&id=1&id=2#top",
+        .query_params = {{"limit", "10"}},
+    };
+    EXPECT_EQ(
+        build_request(conn, req).url,
+        "http://example.com/data?flag&id=1&id=2&limit=10"
+    );
+    req.path = "/data#top";
+    req.query_params = {};
+    EXPECT_EQ(build_request(conn, req).url, "http://example.com/data");
 }
 
 TEST(BuildRequestTest, CarriesBaseURLAndCap) {

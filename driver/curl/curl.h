@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -43,6 +44,13 @@ void set_tls(CURL *handle, const TLSConfig &tls);
 /// @returns the host and port part of a URL, with an IPv6 host in brackets to set it
 /// apart from the port. An absent port leaves the default port of the scheme.
 std::string authority(const std::string &host, std::optional<std::uint16_t> port);
+
+/// @returns path as the path of a URL. A byte that RFC 3986 §3.3 allows in a path
+/// stays, as does a valid escape such as %20, so an encoded path does not change. Each
+/// other byte becomes %XX: a space, '?', '#', a '%' that starts no escape, and each
+/// UTF-8 byte of a non-ASCII character. This is the WHATWG URL pathname setter and Go's
+/// url.JoinPath, except that a lone '%' becomes %25, as RFC 3986 §2.4 requires.
+std::string encode_path(std::string_view path);
 
 /// @returns the request header with name and value, as CURLOPT_HTTPHEADER takes it. A
 /// header with an empty value ends in a semicolon, since curl drops a header with

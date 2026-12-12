@@ -42,7 +42,7 @@ std::string address(const server::Server &server, const bool secure) {
     std::string url = secure ? "wss://" : "ws://";
     url += curl::authority(server.address.host, server.address.port);
     if (!server.path.starts_with('/')) url += '/';
-    return url + server.path;
+    return url + curl::encode_path(server.path);
 }
 
 /// @returns base with each of params appended to its query, encoded.

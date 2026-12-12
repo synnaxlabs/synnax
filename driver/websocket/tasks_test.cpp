@@ -427,6 +427,36 @@ TEST(ReadConnection, BuildsURL) {
     EXPECT_EQ(cfg.address, "ws://10.0.0.5:8080/stream");
 }
 
+/// @brief it should encode the path of a server, and connect to a path with a space.
+TEST(ReadConnection, ConnectsToPathWithSpace) {
+    std::mutex mu;
+    std::string target;
+    const auto requested = [&] {
+        std::lock_guard lock(mu);
+        return target;
+    };
+    testutil::Server srv;
+    srv.http().WebSocket(
+        "/live feed",
+        [&](const httplib::Request &req, httplib::ws::WebSocket &ws) {
+            {
+                std::lock_guard lock(mu);
+                target = req.target;
+            }
+            std::string msg;
+            while (ws.read(msg) != ReadResult::Fail) {}
+        }
+    );
+    srv.start();
+    auto server = plain_server();
+    server.address = {.host = "127.0.0.1", .port = srv.port()};
+    server.path = "/live feed";
+    const auto cfg = ASSERT_NIL_P(read_connection(server, offline_reader()));
+    EXPECT_EQ(cfg.address, srv.url("/live%20feed"));
+    const auto conn = ASSERT_NIL_P(open(cfg));
+    ASSERT_EVENTUALLY_EQ(requested(), "/live%20feed");
+}
+
 /// @brief it should connect over TLS to the root path of a server by default.
 TEST(ReadConnection, DefaultsToTLSAndRootPath) {
     synnax::websocket::server::Server server{.address = {.host = "feed.local"}};

@@ -36,4 +36,50 @@ TEST(Header, JoinsNameAndValue) {
 TEST(Header, EndsEmptyValueInSemicolon) {
     EXPECT_EQ(header("X-Empty", ""), "X-Empty;");
 }
+
+/// @brief it should encode a space, which curl refuses in a URL.
+TEST(EncodePath, EncodesSpace) {
+    EXPECT_EQ(encode_path("/live feed"), "/live%20feed");
+}
+
+/// @brief it should encode '?' and '#', so that neither starts a query or a fragment.
+TEST(EncodePath, EncodesQueryAndFragmentMarks) {
+    EXPECT_EQ(encode_path("/a?b"), "/a%3Fb");
+    EXPECT_EQ(encode_path("/a#b"), "/a%23b");
+}
+
+/// @brief it should keep a valid escape in either case, so that it does not encode a
+/// path twice.
+TEST(EncodePath, KeepsEscapes) {
+    EXPECT_EQ(encode_path("/a%20b"), "/a%20b");
+    EXPECT_EQ(encode_path("/a%2fb%3F"), "/a%2fb%3F");
+    EXPECT_EQ(encode_path(encode_path("/live feed")), "/live%20feed");
+}
+
+/// @brief it should encode a '%' that starts no escape, so that it reaches the server
+/// as a '%'.
+TEST(EncodePath, EncodesLonePercent) {
+    EXPECT_EQ(encode_path("/100%"), "/100%25");
+    EXPECT_EQ(encode_path("/a%2"), "/a%252");
+    EXPECT_EQ(encode_path("/a%zz"), "/a%25zz");
+}
+
+/// @brief it should encode each UTF-8 byte of a non-ASCII character.
+TEST(EncodePath, EncodesNonASCII) {
+    EXPECT_EQ(encode_path("/caf\xC3\xA9"), "/caf%C3%A9");
+}
+
+/// @brief it should encode a control byte and each byte that RFC 3986 bars from a
+/// path.
+TEST(EncodePath, EncodesBarredBytes) {
+    EXPECT_EQ(encode_path("/a\tb"), "/a%09b");
+    EXPECT_EQ(encode_path("/\"<>[\\]^`{|}"), "/%22%3C%3E%5B%5C%5D%5E%60%7B%7C%7D");
+}
+
+/// @brief it should keep '/', the unreserved marks, the sub-delimiters, ':', and '@'.
+TEST(EncodePath, KeepsPathCharacters) {
+    EXPECT_EQ(encode_path("/a/b//c/"), "/a/b//c/");
+    EXPECT_EQ(encode_path("/Az09-._~!$&'()*+,;=:@"), "/Az09-._~!$&'()*+,;=:@");
+    EXPECT_EQ(encode_path(""), "");
+}
 }

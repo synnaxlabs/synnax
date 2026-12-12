@@ -34,23 +34,33 @@ static bool is_content_type(const std::string_view name) {
     });
 }
 
-/// @brief builds a full URL from base_url + path + query params.
+/// @brief builds a full URL from base_url + path + query params. A '?' in path starts
+/// a query that goes before query_params, and a '#' starts a fragment that is not
+/// sent, as stable releases read a path: the Core leaves in place a query that it
+/// cannot move to query_params.
 static std::string build_url(
     const std::string &base_url,
     const std::string &path,
     const std::map<std::string, std::string> &query_params
 ) {
+    const auto path_end = path.find_first_of("?#");
+    const auto request_path = std::string_view(path).substr(0, path_end);
     CURLU *u = curl_url();
     curl_url_set(u, CURLUPART_URL, base_url.c_str(), 0);
-    if (!path.empty()) {
+    if (!request_path.empty()) {
         char *base_path = nullptr;
         curl_url_get(u, CURLUPART_PATH, &base_path, 0);
         std::string joined = base_path == nullptr ? "" : base_path;
         curl_free(base_path);
         if (joined.ends_with('/')) joined.pop_back();
-        if (!path.starts_with('/')) joined += '/';
-        joined += path;
+        if (!request_path.starts_with('/')) joined += '/';
+        joined += curl::encode_path(request_path);
         curl_url_set(u, CURLUPART_PATH, joined.c_str(), 0);
+    }
+    if (path_end != std::string::npos && path[path_end] == '?') {
+        const auto query_end = path.find('#', path_end);
+        const auto query = path.substr(path_end + 1, query_end - path_end - 1);
+        if (!query.empty()) curl_url_set(u, CURLUPART_QUERY, query.c_str(), 0);
     }
     for (const auto &[k, v]: query_params) {
         const auto param = k + "=" + v;
@@ -63,7 +73,7 @@ static std::string build_url(
     }
     char *url = nullptr;
     curl_url_get(u, CURLUPART_URL, &url, 0);
-    std::string result(url);
+    std::string result = url == nullptr ? "" : url;
     curl_free(url);
     curl_url_cleanup(u);
     return result;
@@ -110,7 +120,7 @@ std::string base_url(const srv::Server &server) {
     );
     std::string url = secure ? "https://" : "http://";
     url += curl::authority(server.address.host, server.address.port);
-    return url + server.base_path;
+    return url + curl::encode_path(server.base_path);
 }
 
 std::pair<ConnectionConfig, x::errors::Error>

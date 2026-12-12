@@ -43,7 +43,7 @@ struct ConnectionConfig {
     curl::TLSConfig tls;
 };
 
-/// @brief returns the scheme, host, port, and base path of server.
+/// @brief returns the scheme, host, port, and encoded base path of server.
 [[nodiscard]] std::string base_url(const ::synnax::http::server::Server &server);
 
 /// @brief returns the connection settings of server, and reads its secrets and

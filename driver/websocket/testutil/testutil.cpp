@@ -58,7 +58,7 @@ Server::~Server() {
 }
 
 void Server::start() {
-    this->port = this->svr->bind_to_any_port(LOOPBACK);
+    this->listen_port = this->svr->bind_to_any_port(LOOPBACK);
     this->thread = std::thread([this] { this->svr->listen_after_bind(); });
     this->svr->wait_until_ready();
 }
@@ -70,7 +70,7 @@ void Server::stop() {
 
 std::string Server::url(const std::string &path) const {
     return (this->secure ? "wss://" : "ws://") + LOOPBACK + ":" +
-           std::to_string(this->port) + path;
+           std::to_string(this->listen_port) + path;
 }
 
 RawServer::RawServer():

@@ -58,7 +58,7 @@ class Server {
     bool secure;
     std::unique_ptr<httplib::Server> svr;
     std::thread thread;
-    int port = 0;
+    int listen_port = 0;
 
 public:
     /// @param secure whether the server takes wss:// connections with CERTIFICATE.
@@ -80,6 +80,11 @@ public:
 
     /// @returns the ws:// or wss:// URL of path on the server.
     [[nodiscard]] std::string url(const std::string &path = "/") const;
+
+    /// @returns the port that the server listens on, once it starts.
+    [[nodiscard]] std::uint16_t port() const {
+        return static_cast<std::uint16_t>(this->listen_port);
+    }
 };
 
 /// @brief RawServer is a WebSocket server on the loopback interface that reads and
