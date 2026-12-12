@@ -363,7 +363,7 @@ type Writer struct {
 	// sample counts of that session before and after the write, wroteStart is the start
 	// of the session, wroteLast is the stamp that the writer gave the last sample of
 	// the write, or zero when it gave none, and before is the high water mark of the
-	// domain before the write.
+	// shared writer before the write.
 	wrote      *session
 	wroteFrom  int64
 	wroteTo    int64
@@ -992,11 +992,11 @@ func (w *Writer) place(
 }
 
 // noteWrite records a write of the writer in the session of dw. from is the sample
-// count of the session before the write, before is the high water mark of the domain
-// before it, and paired is true when its samples landed at the positions of the stamps
-// of the index series written with it. An unstored write gives zero for from and
-// before, and false for paired. The first write of the writer in a session reports the
-// samples of its last session that no commit stored, as reportHeld does.
+// count of the session before the write, before is the high water mark of dw before it,
+// and paired is true when its samples landed at the positions of the stamps of the
+// index series written with it. An unstored write gives zero for from and before, and
+// false for paired. The first write of the writer in a session reports the samples of
+// its last session that no commit stored, as reportHeld does.
 func (w *Writer) noteWrite(
 	dw *sharedWriter,
 	from int64,
@@ -1550,14 +1550,14 @@ func (w *Writer) CommitIndexHeldUnless(
 	return left, skipped, nil
 }
 
-// CommitBeforeLastWriteUnless commits the samples of the shared domain of an index that
-// came before the writer's last write, through the stamp before it, then calls then,
-// unless skip returns true for the channel. It does both under the claim's lock, so no
-// holder of the claim writes between them. It calls a non-nil skip first with no lock
-// and skips at once on true. Otherwise it calls skip again under the claim's lock. It
-// returns true when it skipped, and returns the error of then as it is. then can lock
-// the claims of other channels, so code that holds one of those claims must not wait
-// for this one.
+// CommitBeforeLastWriteUnless commits the samples of the shared domain that came before
+// the writer's last write, through the stamp before it, then calls then, unless skip
+// returns true for the channel. It does both under the claim's lock, so no holder of
+// the claim writes between them. It calls a non-nil skip first with no lock and skips
+// at once on true. Otherwise it calls skip again under the claim's lock. It returns
+// true when it skipped, and returns the error of then as it is. then can lock the
+// claims of other channels, so code that holds one of those claims must not wait for
+// this one. The writer must write an index.
 func (w *Writer) CommitBeforeLastWriteUnless(
 	ctx context.Context,
 	skip func(channel.Key) bool,

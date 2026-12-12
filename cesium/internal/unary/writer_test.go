@@ -426,7 +426,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						func(ctx SpecContext) {
 							w := open(ctx, config(10*telem.SecondTS))
 							MustSucceed2(
-								w.WriteUnless(ctx, telem.NewSeriesSecondsTSV(10, 11), nil),
+								w.WriteUnless(
+									ctx,
+									telem.NewSeriesSecondsTSV(10, 11),
+									nil,
+								),
 							)
 							MustSucceed(w.Commit(ctx))
 							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
@@ -2135,6 +2139,124 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(stored(ctx)).To(Equal([]int64{2, 3}))
 						Expect(MustSucceed(w1.Undecided())).To(BeFalse())
 						Expect(MustSucceed(w2.Undecided())).To(BeFalse())
+					},
+				)
+				Specify(
+					"Held commit of the samples that a closed writer handed over, "+
+						"through the stamp of the last of them",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 11 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{0}),
+							a,
+							unary.Stamps{
+								First: 10 * telem.SecondTS,
+								Last:  10 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+							},
+							nil,
+						))
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{1}),
+							a.AddSamples(1),
+							unary.Stamps{
+								First: 11 * telem.SecondTS,
+								Last:  11 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								At:    1,
+							},
+							nil,
+						))
+						Expect(MustSucceed(w2.Undecided())).To(BeTrue())
+						MustSucceed2(
+							w2.CommitHeldUnless(ctx, 11*telem.SecondTS+1, nil, nil),
+						)
+						Expect(stored(ctx)).To(BeEmpty())
+						Expect(w2.Close()).To(Succeed())
+						MustSucceed(iw.Commit(ctx))
+						MustSucceed2(
+							w1.CommitHeldUnless(ctx, 10*telem.SecondTS+1, nil, nil),
+						)
+						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(11 * telem.SecondTS).Range(11*telem.SecondTS+1),
+						))).To(BeTrue())
+						Expect(w1.Close()).To(Succeed())
+					},
+				)
+				Specify(
+					"Commit of the samples of a writer that stamps its index, through "+
+						"its last write that landed at its stamps, through the stamp "+
+						"that it gave its own last sample",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 12 * telem.SecondTS},
+						)))
+						a := telem.NewAlignment(5, 0)
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{0, 1}),
+							a,
+							unary.Stamps{
+								First: 10 * telem.SecondTS,
+								Last:  11 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+							},
+							nil,
+						))
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{2}),
+							a.AddSamples(2),
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{3}),
+							a.AddSamples(3),
+							unary.Stamps{
+								First: 13 * telem.SecondTS,
+								Last:  13 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								At:    3,
+							},
+							nil,
+						))
+						Expect(MustSucceed(w1.Undecided())).To(BeTrue())
+						Expect(
+							MustSucceed(w1.Commit(ctx)),
+						).To(Equal(13*telem.SecondTS + 1))
+						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
 					},
 				)
 				Specify(

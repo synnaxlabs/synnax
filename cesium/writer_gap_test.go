@@ -578,11 +578,6 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				Entry("after one write that skipped it", 1),
 				Entry("after two writes that skipped it", 2),
 			)
-		})
-	}
-
-	for fsName, openFS := range FileSystems {
-		Context("FS: "+fsName, func() {
 			DescribeTable(
 				"Should commit a later write of a writer of data alone at its own "+
 					"stamp after a holder of the index wrote a later domain",
