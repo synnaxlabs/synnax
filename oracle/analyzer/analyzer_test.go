@@ -719,6 +719,37 @@ Node union on variant {
 			Expect(diag.String()).To(ContainSubstring("malformed @go imex"))
 		})
 
+		It("Should accept @go migrate decodes", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go migrate decodes
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable("Should error when @go migrate carries other arguments",
+			func(marker string) {
+				source := `
+					@go output "out"
+					Entry struct {
+						value int32
+						@go migrate ` + marker + `
+					}
+				`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"malformed @go migrate; the marker takes no argument or decodes",
+				))
+			},
+			Entry("an unknown argument", "decode"),
+			Entry("a second argument", "decodes 2"),
+		)
+
 		It("Should error when @go imex is declared file-level", func() {
 			source := `
 				@go output "out"

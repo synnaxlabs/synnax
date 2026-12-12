@@ -278,7 +278,7 @@ Arc union on type Type extends Base {
         execution.
     """
     @go entry
-    @go imex
+    @go imex       hand
     @go marshal
     @go migrate
     @py name       "Payload"

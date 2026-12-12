@@ -1,0 +1,486 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package channel_test
+
+import (
+	"encoding/json/v2"
+	"io"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+	"golang.org/x/text/unicode/norm"
+)
+
+// linkHolder holds channel keys in each of the places that an exported file holds
+// them: a field, a list, a map value, and a field of a frozen version.
+type linkHolder struct {
+	Channel channel.Key            `json:"channel"`
+	List    []channel.Key          `json:"list,omitzero"`
+	Map     map[string]channel.Key `json:"map,omitzero"`
+	Frozen  v0.Key                 `json:"frozen,omitzero"`
+}
+
+var _ = Describe("Links", Ordered, func() {
+	var (
+		db         *gorp.DB
+		groupSvc   *group.Service
+		svc        *channel.Service
+		stand      string
+		sensors    string
+		secret     group.Key
+		hush       string
+		accented   channel.Channel
+		readable   func(resource.ID) bool
+		root       channel.Channel
+		top        channel.Channel
+		nested     channel.Channel
+		beside     channel.Channel
+		twin       channel.Channel
+		hidden     channel.Channel
+		inSecret   channel.Channel
+		alsoSecret channel.Channel
+		deleted    channel.Key
+	)
+	folder := func(tx gorp.Tx, ctx SpecContext, name string, parent *group.Key) group.Key {
+		GinkgoHelper()
+		g := group.Group{Name: name, Scope: resource.TypeChannel}
+		if parent != nil {
+			g.Parent = new(group.ResourceID(*parent))
+		}
+		Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+		return g.Key
+	}
+	create := func(tx gorp.Tx, ctx SpecContext, g *group.Key) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    g,
+		}
+		Expect(svc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
+		return ch
+	}
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		cfg, gs := serviceConfig(ctx, node, node.DB)
+		groupSvc = gs
+		svc = MustOpen(channel.OpenService(ctx, cfg))
+		stand, sensors = UniqueChannelName(), UniqueChannelName()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			standKey := folder(tx, ctx, stand, nil)
+			sensorsKey := folder(tx, ctx, sensors, &standKey)
+			hush = UniqueChannelName()
+			secret = folder(tx, ctx, hush, &standKey)
+			accented = create(tx, ctx, new(folder(tx, ctx, "Caf\u00e9", nil)))
+			root = create(tx, ctx, nil)
+			top = create(tx, ctx, &standKey)
+			nested = create(tx, ctx, &sensorsKey)
+			beside = create(tx, ctx, &sensorsKey)
+			twin = create(tx, ctx, new(folder(tx, ctx, sensors, nil)))
+			hidden = create(tx, ctx, nil)
+			inSecret = create(tx, ctx, &secret)
+			alsoSecret = create(tx, ctx, &secret)
+			deleted = create(tx, ctx, nil).Key()
+			return nil
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, deleted, false)
+		})).To(Succeed())
+		readable = func(id resource.ID) bool {
+			return id != hidden.ResourceID() && id != group.ResourceID(secret)
+		}
+	})
+	write := func(ctx SpecContext, v linkHolder) string {
+		GinkgoHelper()
+		return string(MustSucceed(json.Marshal(v, svc.LinkWriter(ctx, db, readable))))
+	}
+
+	Describe("LinkWriter", func() {
+		It(
+			"Should write a channel at the top level as its name",
+			func(ctx SpecContext) {
+				Expect(write(ctx, linkHolder{Channel: root.Key()})).
+					To(MatchJSON(`{"channel": "` + root.Name + `"}`))
+			},
+		)
+
+		It(
+			"Should write a channel in folders as the folder names and its name, joined "+
+				"by '.'",
+			func(ctx SpecContext) {
+				Expect(write(ctx, linkHolder{
+					Channel: top.Key(),
+					List:    []channel.Key{nested.Key()},
+				})).To(MatchJSON(`{
+				"channel": "` + stand + "." + top.Name + `",
+				"list": ["` + stand + "." + sensors + "." + nested.Name + `"]
+			}`))
+			},
+		)
+
+		It("Should write each key in a list, a map value, and a frozen version", func(
+			ctx SpecContext,
+		) {
+			Expect(write(ctx, linkHolder{
+				List:   []channel.Key{root.Key(), top.Key()},
+				Map:    map[string]channel.Key{"a": root.Key()},
+				Frozen: root.Key(),
+			})).To(MatchJSON(`{
+				"channel": 0,
+				"list": ["` + root.Name + `", "` + stand + "." + top.Name + `"],
+				"map": {"a": "` + root.Name + `"},
+				"frozen": "` + root.Name + `"
+			}`))
+		})
+
+		DescribeTable("Should write a key of no channel as 0", func(
+			ctx SpecContext,
+			key func() channel.Key,
+		) {
+			Expect(write(ctx, linkHolder{Channel: key()})).
+				To(MatchJSON(`{"channel": 0}`))
+		},
+			Entry("the zero key", func() channel.Key { return 0 }),
+			Entry("a deleted channel", func() channel.Key { return deleted }),
+			Entry("a key never issued", func() channel.Key { return 4_000_000 }),
+		)
+
+		DescribeTable("Should write the raw key of a channel the exporter cannot "+
+			"retrieve", func(ctx SpecContext, ch func() channel.Channel) {
+			Expect(write(ctx, linkHolder{Channel: ch().Key()})).
+				To(MatchJSON(`{"channel": ` + ch().Key().String() + `}`))
+		},
+			Entry("a hidden channel", func() channel.Channel { return hidden }),
+			Entry("a channel in a hidden folder", func() channel.Channel {
+				return inSecret
+			}),
+		)
+
+		It("Should write every channel when readable is nil", func(ctx SpecContext) {
+			Expect(json.Marshal(
+				linkHolder{Channel: hidden.Key()},
+				svc.LinkWriter(ctx, db, nil),
+			)).To(MatchJSON(`{"channel": "` + hidden.Name + `"}`))
+		})
+
+		It("Should write each path as the snapshot holds it", func(ctx SpecContext) {
+			tx := db.OpenTx()
+			DeferClose(tx)
+			renamed := UniqueChannelName()
+			Expect(svc.NewWriter(tx).Rename(ctx, root.Key(), renamed, false)).
+				To(Succeed())
+			Expect(json.Marshal(
+				linkHolder{Channel: root.Key()},
+				svc.LinkWriter(ctx, tx, readable),
+			)).To(MatchJSON(`{"channel": "` + renamed + `"}`))
+			Expect(write(ctx, linkHolder{Channel: root.Key()})).
+				To(MatchJSON(`{"channel": "` + root.Name + `"}`))
+		})
+	})
+
+	Describe("LinkReader", func() {
+		read := func(r *channel.LinkReader, data string) linkHolder {
+			GinkgoHelper()
+			var v linkHolder
+			Expect(json.Unmarshal([]byte(data), &v, r.Options())).To(Succeed())
+			return v
+		}
+		reader := func(ctx SpecContext) *channel.LinkReader {
+			GinkgoHelper()
+			return svc.NewLinkReader(ctx, db, readable)
+		}
+
+		It("Should read a number as a raw key, also one that this Core never issued",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				Expect(read(r, `{"channel": 4000000, "list": [`+
+					root.Key().String()+`]}`)).To(Equal(linkHolder{
+					Channel: 4_000_000,
+					List:    []channel.Key{root.Key()},
+				}))
+				Expect(r.Err()).To(Succeed())
+			})
+
+		It(
+			"Should read a string as the exact path of a channel",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				Expect(read(r, `{
+				"channel": "`+root.Name+`",
+				"list": ["`+stand+"."+top.Name+`"],
+				"map": {"a": "`+stand+"."+sensors+"."+nested.Name+`"},
+				"frozen": "`+root.Name+`"
+			}`)).To(Equal(linkHolder{
+					Channel: root.Key(),
+					List:    []channel.Key{top.Key()},
+					Map:     map[string]channel.Key{"a": nested.Key()},
+					Frozen:  root.Key(),
+				}))
+				Expect(r.Err()).To(Succeed())
+			},
+		)
+
+		It("Should read a path in any normal form", func(ctx SpecContext) {
+			r := reader(ctx)
+			path := norm.NFD.String("Caf\u00e9." + accented.Name)
+			Expect(path).ToNot(Equal("Caf\u00e9." + accented.Name))
+			Expect(read(r, `{"channel": "`+path+`"}`).Channel).
+				To(Equal(accented.Key()))
+			Expect(r.Err()).To(Succeed())
+		})
+
+		It("Should read a string of digits only as a path, not as a key",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				Expect(read(r, `{"channel": "123"}`).Channel).To(BeZero())
+				Expect(r.Err()).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(`no channel is at "123"`)),
+				))
+			})
+
+		It("Should read null as no channel", func(ctx SpecContext) {
+			r := reader(ctx)
+			Expect(read(r, `{"channel": null}`).Channel).To(BeZero())
+			Expect(r.Err()).To(Succeed())
+		})
+
+		It("Should list each path that matches no channel, quoted and sorted, once",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				Expect(read(r, `{
+					"channel": "Plant.pt_09",
+					"list": ["Rig.tc_02", "`+root.Name+`", "Plant.pt_09"],
+					"map": {"a": "`+top.Name+`"}
+				}`)).To(Equal(linkHolder{
+					List: []channel.Key{0, root.Key(), 0},
+					Map:  map[string]channel.Key{"a": 0},
+				}))
+				Expect(r.Err()).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(`no channel is at "Plant.pt_09", `+
+						`"Rig.tc_02", "`+top.Name+`"`)),
+				))
+			})
+
+		It("Should list the paths of every file that one reader decodes",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				read(r, `{"channel": "a.b"}`)
+				read(r, `{"channel": "c.d"}`)
+				Expect(r.Err()).To(MatchError(ContainSubstring(`"a.b", "c.d"`)))
+			})
+
+		DescribeTable("Should read a path that the importer cannot retrieve as "+
+			"missing", func(ctx SpecContext, path func() string) {
+			r := reader(ctx)
+			Expect(read(r, `{"channel": "`+path()+`"}`).Channel).To(BeZero())
+			Expect(r.Err()).To(MatchError(ContainSubstring(`"` + path() + `"`)))
+		},
+			Entry("a hidden channel", func() string { return hidden.Name }),
+			Entry("a channel in a hidden folder", func() string {
+				return stand + "." + hush + "." + inSecret.Name
+			}),
+		)
+
+		It("Should resolve each path once", func(ctx SpecContext) {
+			r := reader(ctx)
+			Expect(read(r, `{"channel": "`+root.Name+`"}`).Channel).
+				To(Equal(root.Key()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Rename(ctx, root.Key(), UniqueChannelName(), false)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Rename(ctx, root.Key(), root.Name, false)
+				})).To(Succeed())
+			})
+			Expect(read(r, `{"channel": "`+root.Name+`"}`).Channel).
+				To(Equal(root.Key()))
+			Expect(r.Err()).To(Succeed())
+		})
+
+		It("Should read each folder once for all the paths through it",
+			func(ctx SpecContext) {
+				snap := &countingSnapshot{Snapshot: db}
+				r := svc.NewLinkReader(ctx, snap, readable)
+				read(r, `{"channel": "`+root.Name+`"}`)
+				atTop := snap.reads
+				inSensors := stand + "." + sensors + "."
+				read(r, `{"channel": "`+inSensors+nested.Name+`"}`)
+				snap.reads = 0
+				Expect(read(r, `{"list": [
+					"`+stand+"."+top.Name+`",
+					"`+inSensors+beside.Name+`"
+				]}`).List).To(Equal([]channel.Key{top.Key(), beside.Key()}))
+				Expect(snap.reads).To(Equal(2 * atTop))
+				Expect(r.Err()).To(Succeed())
+			})
+
+		It("Should read paths through folders of one name in other folders",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				inStand := stand + "." + sensors + "."
+				atTop := sensors + "."
+				Expect(read(r, `{"list": [
+					"`+inStand+nested.Name+`",
+					"`+atTop+twin.Name+`",
+					"`+atTop+nested.Name+`",
+					"`+inStand+twin.Name+`"
+				]}`).List).To(Equal([]channel.Key{nested.Key(), twin.Key(), 0, 0}))
+				Expect(r.Err()).To(SatisfyAll(
+					MatchError(ContainSubstring(`"`+atTop+nested.Name+`"`)),
+					MatchError(ContainSubstring(`"`+inStand+twin.Name+`"`)),
+				))
+			})
+
+		It("Should read each path through a hidden folder as missing",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				inSecretPath := stand + "." + hush + "." + inSecret.Name
+				alsoSecretPath := stand + "." + hush + "." + alsoSecret.Name
+				Expect(read(r, `{"list": ["`+inSecretPath+`", "`+alsoSecretPath+`"]}`).
+					List).To(Equal([]channel.Key{0, 0}))
+				Expect(r.Err()).To(SatisfyAll(
+					MatchError(ContainSubstring(`"`+inSecretPath+`"`)),
+					MatchError(ContainSubstring(`"`+alsoSecretPath+`"`)),
+				))
+			})
+
+		It("Should fail a value that is not a key, a path, or null", func(
+			ctx SpecContext,
+		) {
+			var v linkHolder
+			Expect(json.Unmarshal(
+				[]byte(`{"channel": true}`),
+				&v,
+				reader(ctx).Options(),
+			)).To(MatchError(ContainSubstring("unmarshal JSON boolean into Go")))
+		})
+
+		It("Should read every channel when readable is nil", func(ctx SpecContext) {
+			r := svc.NewLinkReader(ctx, db, nil)
+			Expect(read(r, `{"channel": "`+hidden.Name+`"}`).Channel).
+				To(Equal(hidden.Key()))
+			Expect(r.Err()).To(Succeed())
+		})
+	})
+})
+
+var _ = Describe("Links of names of digits only", Ordered, func() {
+	var (
+		db       *gorp.DB
+		svc      *channel.Service
+		channels map[string]channel.Channel
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		cfg, groupSvc := serviceConfig(ctx, node, node.DB)
+		// A Core with name checks off stores a name of digits only.
+		cfg.ValidateNames = new(false)
+		svc = MustOpen(channel.OpenService(ctx, cfg))
+		channels = make(map[string]channel.Channel)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			g := group.Group{Name: "Years", Scope: resource.TypeChannel}
+			if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			for _, c := range []struct {
+				path, name string
+				group      *group.Key
+			}{
+				{path: "2024", name: "2024"},
+				{path: "007", name: "007"},
+				{path: "99999999999", name: "99999999999"},
+				{path: "Years.2025", name: "2025", group: &g.Key},
+			} {
+				ch := channel.Channel{
+					Name:     c.name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Group:    c.group,
+				}
+				if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
+					return err
+				}
+				channels[c.path] = ch
+			}
+			return nil
+		})).To(Succeed())
+		// Other channels hold the keys that "2024" and "007" would read as, so a reader
+		// that took them as keys would bind the wrong channel.
+		for _, local := range []channel.LocalKey{2024, 7} {
+			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(
+				ctx,
+				channel.Channel{
+					LocalKey: local,
+					Name:     "key_" + channel.Key(local).String(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				},
+			)).To(Succeed())
+		}
+	})
+
+	DescribeTable("Should write the path, and read it back as the same channel", func(
+		ctx SpecContext,
+		path string,
+	) {
+		ch := channels[path]
+		data := MustSucceed(json.Marshal(
+			linkHolder{Channel: ch.Key()},
+			svc.LinkWriter(ctx, db, nil),
+		))
+		Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
+		r := svc.NewLinkReader(ctx, db, nil)
+		var v linkHolder
+		Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
+		Expect(v.Channel).To(Equal(ch.Key()))
+		Expect(r.Err()).To(Succeed())
+	},
+		Entry("a name of digits only at the top level", "2024"),
+		Entry("a name with a leading zero at the top level", "007"),
+		Entry("a name of digits past the largest key", "99999999999"),
+		Entry("a name of digits only in a folder", "Years.2025"),
+	)
+})
+
+// countingSnapshot counts the reads that pass through it.
+type countingSnapshot struct {
+	gorp.Snapshot
+	reads int
+}
+
+func (s *countingSnapshot) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	s.reads++
+	return s.Snapshot.Get(key, opts...)
+}
+
+func (s *countingSnapshot) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	s.reads++
+	return s.Snapshot.OpenIterator(opts)
+}

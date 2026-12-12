@@ -248,6 +248,34 @@ var _ = Describe("MigrateLog", func() {
 		))
 	})
 
+	It("Should decode a channel with the options it is given", func(ctx SpecContext) {
+		byName := json.WithUnmarshalers(json.UnmarshalFromFunc(
+			func(dec *jsontext.Decoder, k *channel.Key) error {
+				if dec.PeekKind() != '"' {
+					return errors.ErrUnsupported
+				}
+				tok, err := dec.ReadToken()
+				if err != nil {
+					return err
+				}
+				if tok.String() == "pump.speed" {
+					*k = 7
+				}
+				return nil
+			},
+		))
+		out := MustSucceed(v2.MigrateLog(ctx, v0.Log{
+			Key:  uuid.New(),
+			Name: "by-name",
+			Data: map[string]any{
+				"version":  "1.0.0",
+				"channels": []any{map[string]any{"channel": "pump.speed"}},
+			},
+		}, byName))
+		Expect(out.Channels).To(HaveLen(1))
+		Expect(out.Channels[0].Channel).To(BeEquivalentTo(7))
+	})
+
 	It(
 		"Should truncate a fractional precision typed in an older Console",
 		func(ctx SpecContext) {
