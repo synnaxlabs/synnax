@@ -49,6 +49,9 @@
   the wall across its inner tube only, so the inner tube runs into the vessel.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
   the level, or darker where the level is already light.
+- A flange draws two rings 2.5 px thick, with a 1.5 px seam between them, that stand 3
+  px out of the pipe walls, in the symbol's color. A flange and a blind flange size to
+  the widest pipe at their ports, and draw for a 10 px pipe when no pipe holds them.
 
 ## Line parts
 

@@ -59,6 +59,7 @@ interface DrawnProps
 
 const Drawn = ({
   spec,
+  frame,
   builtin,
   missing,
   failed,
@@ -93,6 +94,7 @@ const Drawn = ({
       motionDisabled={motionDisabled}
       partClicks={partClicks}
       onClickDelay={onClickDelay}
+      frame={frame}
     />
   );
   if (onClick == null)
