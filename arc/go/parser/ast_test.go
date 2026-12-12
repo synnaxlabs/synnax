@@ -679,6 +679,29 @@ var _ = Describe("AST Utilities", func() {
 				Entry("for a name alone on a line", "abort"),
 			)
 		})
+
+		Describe("PlacedName", func() {
+			DescribeTable(
+				"Should return the name alone on a line",
+				func(source, head, tail string) {
+					Expect(parser.PlacedName(items(source)[0])).To(And(
+						HaveField("Head", head),
+						HaveField("Tail", tail),
+					))
+				},
+				Entry("a name", "abort", "abort", ""),
+				Entry("a dotted name", "tank.vent", "tank", "vent"),
+			)
+
+			DescribeTable("Should return the zero name",
+				func(source string) {
+					Expect(parser.PlacedName(items(source)[0])).To(Equal(parser.Name{}))
+				},
+				Entry("for a flow", "1 -> a"),
+				Entry("for a declaration", "stage vent {}"),
+				Entry("for a call", "fill(10)"),
+			)
+		})
 	})
 
 	Describe("AssignmentName", func() {

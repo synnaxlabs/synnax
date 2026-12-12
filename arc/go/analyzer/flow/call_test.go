@@ -1015,6 +1015,46 @@ var _ = Describe("BodyNoun", func() {
 	})
 })
 
+var _ = Describe("BodyName", func() {
+	It("Should give the name of a top-level body and none for a member", func(
+		bCtx SpecContext,
+	) {
+		ast := MustSucceed(parser.Parse(`
+			sequence main {
+				stage press {
+				}
+			}
+			stage hold {
+			}
+		`))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		main := MustSucceed(ctx.Scope.Resolve(bCtx, "main"))
+		Expect(flow.BodyName(main)).To(Equal("sequence 'main'"))
+		Expect(flow.BodyName(MustSucceed(ctx.Scope.Resolve(bCtx, "hold")))).
+			To(Equal("stage 'hold'"))
+		Expect(flow.BodyName(main.FindChild("press"))).To(Equal("this stage"))
+	})
+})
+
+var _ = Describe("PlacedMember", func() {
+	It(
+		"Should name the variable that holds the member, with a go to in the note",
+		func() {
+			node := MustSucceed(parser.Parse("stage main {\nf.open\n}")).TopLevelItem(0)
+			d := flow.PlacedMember(node, "f.open")
+			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
+			Expect(d.Message).To(Equal(
+				"invalid transition target: 'f.open' already has its place, in 'f'",
+			))
+			Expect(d.Notes).To(HaveExactElements(
+				HaveField("Message", "did you mean 'cond => f.open'?"),
+			))
+		},
+	)
+})
+
 var _ = Describe("Uses of a stage or sequence by name", func() {
 	const declarations = `
 		sequence main(limit f64) {
