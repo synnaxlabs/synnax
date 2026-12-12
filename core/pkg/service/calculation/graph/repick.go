@@ -93,9 +93,9 @@ func (g *Graph) announceRepick(
 	})
 }
 
-// hasClock returns true when ch, a read of c, has a clock: it has an index, and it is
-// not a calculation whose reads reach no stored channel. A failed read of ch's inputs
-// logs a warning and returns true, so no status names ch.
+// hasClock returns true when ch, a read of c, has a clock: it has an index, and
+// calculation.Service.Unclocked does not hold it. A failed read of ch's inputs logs a
+// warning and returns true, so no status names ch.
 func (g *Graph) hasClock(
 	ctx context.Context,
 	tx gorp.Tx,

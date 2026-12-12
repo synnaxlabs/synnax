@@ -98,10 +98,10 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 // use in its text, are inputs: the input with the smallest median interval in its
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
 // first input that is not virtual, or else the first with a clock, or else the first.
-// unclocked holds the calculations among inputs that have no clock. It returns nil for
-// no inputs. An input whose read finds no stored channel has no stored data, and so
-// does one whose read fails for another reason, which pick gives to the error handler.
-// It returns the error of ctx when a read fails after ctx ends.
+// unclocked holds the inputs that Unclocked returns. It returns nil for no inputs. An
+// input whose read finds no stored channel has no stored data, and so does one whose
+// read fails for another reason, which pick gives to the error handler. It returns the
+// error of ctx when a read fails after ctx ends.
 func (s *Service) pick(
 	ctx context.Context,
 	inputs []channel.Channel,
@@ -155,20 +155,28 @@ func (s *Service) pick(
 }
 
 // Unclocked returns the calculations among keys whose reads, through other
-// calculations, reach no channel that is not virtual. Such a calculation stamps its
-// output on arrival, so it has no clock to time another calculation. A channel that
-// resets an operation times no output, so it does not count. Unclocked reads through
-// snap.
+// calculations, reach no channel that is not virtual, and the virtual indexes among
+// keys that time only such calculations. Such a channel stamps on arrival, so it has no
+// clock to time another calculation. A channel that resets an operation times no
+// output, so it does not count. Unclocked reads through snap.
 func (s *Service) Unclocked(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys channel.Keys,
 ) (set.Set[channel.Key], error) {
-	calcs, err := s.Outputs(ctx, snap, keys...)
+	indexes, timed, err := s.virtualIndexes(ctx, snap, keys)
 	if err != nil {
 		return nil, err
 	}
-	out := set.New[channel.Key]()
+	calcs, err := s.Outputs(
+		ctx,
+		snap,
+		slices.Concat(keys, channel.KeysFromChannels(timed))...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	unclocked := set.New[channel.Key]()
 	for output := range calcs {
 		reads, err := s.walk(ctx, snap, channel.Keys{output}, nil, false)
 		if err != nil {
@@ -186,10 +194,57 @@ func (s *Service) Unclocked(
 		if !slices.ContainsFunc(chs, func(ch channel.Channel) bool {
 			return !ch.Virtual
 		}) {
-			out.Add(output)
+			unclocked.Add(output)
+		}
+	}
+	out := set.New[channel.Key]()
+	for _, k := range keys {
+		if unclocked.Contains(k) {
+			out.Add(k)
+		}
+	}
+	for _, idx := range indexes {
+		if !slices.ContainsFunc(timed, func(ch channel.Channel) bool {
+			return ch.Index() == idx && !unclocked.Contains(ch.Key())
+		}) {
+			out.Add(idx)
 		}
 	}
 	return out, nil
+}
+
+// virtualIndexes returns the virtual indexes among keys and the channels that they
+// time. A key with no channel is not an index.
+func (s *Service) virtualIndexes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys channel.Keys,
+) (channel.Keys, []channel.Channel, error) {
+	var chs []channel.Channel
+	if err := s.channels.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&chs).
+		Exec(ctx, snap); err != nil {
+		return nil, nil, err
+	}
+	var indexes channel.Keys
+	for _, ch := range chs {
+		if ch.IsIndex && ch.Virtual {
+			indexes = append(indexes, ch.Key())
+		}
+	}
+	if len(indexes) == 0 {
+		return nil, nil, nil
+	}
+	var timed []channel.Channel
+	if err := s.channels.NewRetrieve().
+		Where(s.channels.MatchIndexes(indexes...)).
+		Entries(&timed).
+		Exec(ctx, snap); err != nil {
+		return nil, nil, err
+	}
+	return indexes, timed, nil
 }
 
 // clocked returns true when ch has a clock that can time a calculation: it has an
@@ -255,8 +310,8 @@ func (w Writer) setPrimary(
 }
 
 // checkClock returns an error wrapping validate.ErrValidation when primary, one of
-// inputs, has no clock and another input has one. unclocked holds the calculations
-// among inputs that have none.
+// inputs, has no clock and another input has one. unclocked holds the inputs that
+// Unclocked returns.
 func checkClock(
 	primary channel.Key,
 	inputs []channel.Channel,
