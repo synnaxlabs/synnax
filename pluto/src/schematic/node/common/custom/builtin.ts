@@ -9,6 +9,7 @@
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
 
+import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import { Primitive } from "@/schematic/node/common/primitive";
 
 const ACTIVE = "active";
@@ -44,13 +45,14 @@ const FAMILIES = {
 } as const satisfies Record<string, Family>;
 
 /**
- * MUTED maps the enumeration of each family of driven valves to the value of its shut
- * entry. A shut valve draws muted, in the theme's line gray, unless its entry has a
- * color of its own.
+ * MUTED maps the enumeration of each family of driven equipment to the value of its
+ * entry at rest: a shut valve, or a stopped pump. Equipment at rest draws muted, in the
+ * theme's line gray, unless its entry has a color of its own.
  */
 export const MUTED: ReadonlyMap<string, number> = new Map([
   [FAMILIES.valve.enumeration, 0],
   [FAMILIES.normallyOpenValve.enumeration, 1],
+  [FAMILIES.pump.enumeration, 0],
 ]);
 
 /** FamilyKey names the states and commands that one kind of equipment shares. */
@@ -178,6 +180,20 @@ const createBehavior = (key: FamilyKey): Behavior => {
     ],
   };
 };
+
+/**
+ * Sized is a built-in symbol that draws for the width of its pipe, inside a box that
+ * keeps the size the symbol had before, so the positions schematics stored keep their
+ * meaning.
+ */
+export interface Sized {
+  frame: Frame;
+  /**
+   * draw returns the spec of the symbol on a pipe of outer width tube, for a node
+   * drawn at scale.
+   */
+  draw: (tube?: number, scale?: number) => schematic.symbol.Spec;
+}
 
 export interface BuiltinParams
   extends

@@ -200,6 +200,7 @@ export const Node = ({
   const resolved = useResolved(
     config.spec,
     tubes.length === 0 ? undefined : Math.max(...tubes.map(({ width }) => width)),
+    scale,
   );
   const bound = bindStates(resolved, states);
   const commandChannels =

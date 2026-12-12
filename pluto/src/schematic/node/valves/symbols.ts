@@ -10,10 +10,10 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 import {
   type ActuatorKind,
   type BodyKind,
-  type Sized,
   sized,
   type Valve,
 } from "@/schematic/node/valves/drawing";
@@ -142,7 +142,7 @@ const VALVES: Record<string, Valve> = {
 
 /** SIZED maps the name of each valve that draws for the width of its pipe to how it
  * draws. */
-export const SIZED: Record<string, Sized> = Object.fromEntries(
+export const SIZED: Record<string, Custom.Sized> = Object.fromEntries(
   Object.entries(VALVES).map(([name, v]) => [name, sized(v)]),
 );
 

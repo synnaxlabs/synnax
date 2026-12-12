@@ -623,18 +623,9 @@ const REACH = 1.75;
  * drawings show at BASE_SCALE of their units. */
 const scaleFor = (tube: number): number => (REACH * tube) / (L * Primitive.BASE_SCALE);
 
-/**
- * Sized is a valve that draws for the width of its pipe, inside a box that keeps the
- * size valves had before they sized to their pipes, so the positions schematics stored
- * keep their meaning. The body's center stays at the same point of the box.
- */
-export interface Sized {
-  frame: Custom.Frame;
-  draw: (tube?: number) => schematic.symbol.Spec;
-}
-
-/** sized returns a valve that draws for the width of its pipe. */
-export const sized = (valve: Valve): Sized => {
+/** sized returns a valve that draws for the width of its pipe. The body's center stays
+ * at the same point of the box valves had before they sized to their pipes. */
+export const sized = (valve: Valve): Custom.Sized => {
   const full = layout(valve, 1);
   // A valve draws for few widths, so each drawing is made once.
   const drawn = new Map<number, schematic.symbol.Spec>();
