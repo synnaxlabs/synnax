@@ -572,12 +572,18 @@ var _ = Describe("Text pass", Ordered, func() {
 
 		DescribeTable("Should edit the text in an Arc and a calculation that names a "+
 			"channel that it renames, moves, or both",
-			func(ctx SpecContext, renamed, moved, prepared bool) {
+			func(ctx SpecContext, dotted, renamed, moved, prepared bool) {
 				to := createFolder(ctx, UniqueChannelName(), nil)
-				ch := createIn(ctx, nil)
-				a := createArc(ctx, fn(ch.Name))
-				calc := createCalculation(ctx, "return "+ch.Name)
-				name, path := ch.Name, ""
+				var from *group.Group
+				path := ""
+				if dotted {
+					f := createFolder(ctx, UniqueChannelName(), nil)
+					from, path = &f, f.Name+"."
+				}
+				ch := createIn(ctx, from)
+				a := createArc(ctx, fn(path+ch.Name))
+				calc := createCalculation(ctx, "return "+path+ch.Name)
+				name := ch.Name
 				var acts []channel.Action
 				if renamed {
 					name = UniqueChannelName()
@@ -591,12 +597,22 @@ var _ = Describe("Text pass", Ordered, func() {
 				Expect(arcText(ctx, a)).To(Equal(fn(path + name)))
 				Expect(expression(ctx, calc.Key)).To(Equal("return " + path + name))
 			},
-			Entry("a rename, prepared outside the write lock", true, false, true),
-			Entry("a rename, planned under the write lock", true, false, false),
-			Entry("a move, prepared outside the write lock", false, true, true),
-			Entry("a move, planned under the write lock", false, true, false),
-			Entry("both, prepared outside the write lock", true, true, true),
-			Entry("both, planned under the write lock", true, true, false),
+			Entry("a rename, prepared outside the write lock",
+				false, true, false, true),
+			Entry("a rename, planned under the write lock",
+				false, true, false, false),
+			Entry("a move, prepared outside the write lock",
+				false, false, true, true),
+			Entry("a move, planned under the write lock",
+				false, false, true, false),
+			Entry("both, prepared outside the write lock",
+				false, true, true, true),
+			Entry("both, planned under the write lock",
+				false, true, true, false),
+			Entry("both, by a path, prepared outside the write lock",
+				true, true, true, true),
+			Entry("both, by a path, planned under the write lock",
+				true, true, true, false),
 		)
 
 		It("Should prepare no pass for a channel that does not exist", func(
