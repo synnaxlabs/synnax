@@ -219,12 +219,17 @@ var _ = Describe("Join", func() {
 			Expect(j.Push(0, values(1, 2), stamps(0, 1))).
 				To(MatchError(ContainSubstring("input 0 has 2 samples and 1 stamps")))
 		})
-		It("Should refuse a stamp that does not follow the last one pushed", func() {
-			j := newJoin(1, 0, 0)
-			Expect(j.Push(0, values(1), stamps(0, 2))).To(Succeed())
-			Expect(j.Push(0, values(2), stamps(1, 2))).
-				To(MatchError(ContainSubstring("does not follow")))
-		})
+		DescribeTable(
+			"Should refuse a stamp that does not follow the last one pushed",
+			func(first, second []float64) {
+				j := newJoin(1, 0, 0)
+				Expect(j.Push(0, values(first...), stamps(0, first...))).To(Succeed())
+				Expect(j.Push(0, values(second...), stamps(1, second...))).
+					To(MatchError(ContainSubstring("does not follow")))
+			},
+			Entry("in a later push", []float64{2}, []float64{2}),
+			Entry("in the same push", []float64{1}, []float64{2, 2}),
+		)
 		It("Should skip live samples whose stamps do not follow the last one pushed",
 			func() {
 				var now telem.TimeStamp
@@ -318,14 +323,14 @@ var _ = Describe("Join", func() {
 			Expect(out.Dropped).To(Equal(1))
 		})
 
-		It(
+		DescribeTable(
 			"Should join only the stamps up to until, and the rest on a later call",
-			func() {
+			func(until telem.TimeStamp) {
 				j := newJoin(2, 0, 0)
 				Expect(j.Push(0, values(1, 2, 3), stamps(0, 1, 2, 3))).To(Succeed())
 				Expect(j.Push(1, values(10), stamps(0, 1))).To(Succeed())
 				var out join.Output
-				j.Next(telem.TimeStamp(2*telem.Second), &out)
+				j.Next(until, &out)
 				got, _ := samples(out)
 				Expect(got).To(HaveLen(2))
 				Expect(j.Push(1, values(30), stamps(1, 3))).To(Succeed())
@@ -334,6 +339,8 @@ var _ = Describe("Join", func() {
 				got, _ = samples(out)
 				Expect(got).To(Equal([]sample{{3, 2, []float64{3, 30}}}))
 			},
+			Entry("at a stamp", telem.TimeStamp(2*telem.Second)),
+			Entry("1 ns before the next stamp", telem.TimeStamp(3*telem.Second-1)),
 		)
 
 		DescribeTable(

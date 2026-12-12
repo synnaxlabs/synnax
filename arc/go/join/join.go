@@ -28,6 +28,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -339,23 +340,41 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 // not follow is skipped when skip is true, or refused with the input kept as it was.
 func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 	in := j.inputs[i]
-	stamps, alignments, offsets := len(in.stamps), len(in.alignments), len(in.offsets)
+	ts := unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
+	stamps, alignments := len(in.stamps), len(in.alignments)
+	offsets, bytes := len(in.offsets), len(in.data)
 	last, added := in.last, in.added
 	// pos is the byte of data where sample k starts, and kept the byte where the run
 	// that follows the last skip starts, which add appends at the next skip or at the
 	// end.
-	pos, kept := 0, 0
-	for k := range int(t.Len()) {
+	pos, kept, first := 0, 0, 0
+	if in.density > 0 {
+		first = ordered(ts, last, added)
+		pos, kept = first*in.density, first*in.density
+		in.stamps = append(in.stamps, ts[:first]...)
+		in.data = append(in.data, data.Data[:pos]...)
+		if i == j.primary {
+			n := len(in.alignments)
+			in.alignments = slices.Grow(in.alignments, first)[:n+first]
+			for k := range first {
+				in.alignments[n+k] = t.Alignment + telem.Alignment(k)
+			}
+		}
+		if first > 0 {
+			last, added = ts[first-1], true
+		}
+	}
+	for k := first; k < len(ts); k++ {
 		next := pos + in.density
 		if in.density == 0 {
 			_, n := telem.UnmarshalVariableSample(data.Data[pos:])
 			next = pos + n
 		}
-		stamp := telem.TimeStamp(telem.ByteOrder.Uint64(t.Data[k*8:]))
+		stamp := ts[k]
 		if added && stamp <= last {
 			if !skip {
 				in.stamps, in.alignments = in.stamps[:stamps], in.alignments[:alignments]
-				in.offsets = in.offsets[:offsets]
+				in.offsets, in.data = in.offsets[:offsets], in.data[:bytes]
 				return errors.Wrapf(
 					validate.ErrValidation,
 					"stamp %s of input %d does not follow %s",
@@ -381,6 +400,20 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 	in.data = append(in.data, data.Data[kept:pos]...)
 	in.last, in.added = last, added
 	return nil
+}
+
+// ordered returns how many stamps of ts, from the first, each follow the one before
+// them. The first stamp follows last when added is true.
+func ordered(ts []telem.TimeStamp, last telem.TimeStamp, added bool) int {
+	if len(ts) == 0 || (added && ts[0] <= last) {
+		return 0
+	}
+	for k := 1; k < len(ts); k++ {
+		if ts[k] <= ts[k-1] {
+			return k
+		}
+	}
+	return len(ts)
 }
 
 // newest returns the last sample of data, with its length prefix for a variable-density
@@ -528,33 +561,43 @@ func (j *Join) stretch(until telem.TimeStamp) int {
 			return 0
 		}
 	}
-	if !j.joinable(k, 0, until) {
-		return 0
-	}
-	// A held sample that is not valid for the stamp, as one that bound stepped to after
-	// it, leaves the stamp to a join of its own.
+	stamps := p.stamps[k:]
+	n := sort.Search(len(stamps), func(d int) bool { return stamps[d] > until })
+	n = contiguous(p.alignments[k : k+n])
 	for i, in := range j.inputs {
-		if i != j.primary && !j.shares(in, p.stamps[k]) {
-			if valid, _ := j.judge(in, p.stamps[k]); !valid {
-				return 0
-			}
+		if i == j.primary || n == 0 {
+			continue
 		}
-	}
-	n := 1
-	for k+n < len(p.stamps) && j.joinable(k, n, until) {
-		n++
-	}
-	for i, in := range j.inputs {
-		if i != j.primary && !j.shares(in, p.stamps[k]) {
-			// From a stamp it is valid for, a held sample stays valid up to some stamp,
-			// and is not valid after it.
-			n = sort.Search(n, func(d int) bool {
-				valid, _ := j.judge(in, p.stamps[k+d])
-				return !valid
-			})
+		if j.shares(in, stamps[0]) {
+			n = j.sharedFor(in, stamps[:n])
+			continue
 		}
+		// A held sample that is not valid for the stamp, as one that bound stepped to
+		// after it, leaves the stamp to a join of its own.
+		if valid, _ := j.judge(in, stamps[0]); !valid {
+			return 0
+		}
+		if in.first < len(in.stamps) {
+			next := in.stamps[in.first]
+			n = sort.Search(n, func(d int) bool { return stamps[d] >= next })
+		}
+		// From a stamp it is valid for, a held sample stays valid up to some stamp, and
+		// is not valid after it.
+		n = sort.Search(n, func(d int) bool {
+			valid, _ := j.judge(in, stamps[d])
+			return !valid
+		})
 	}
 	return n
+}
+
+// contiguous returns how many alignments of a, from the first, follow it one by one.
+func contiguous(a []telem.Alignment) int {
+	d := min(len(a), 1)
+	for d < len(a) && a[d] == a[0]+telem.Alignment(d) {
+		d++
+	}
+	return d
 }
 
 // shares reports whether the next sample of in lies at stamp, the stamp of the next
@@ -563,34 +606,19 @@ func (j *Join) shares(in *input, stamp telem.TimeStamp) bool {
 	return in.first < len(in.stamps) && in.stamps[in.first] == stamp
 }
 
-// joinable reports whether the primary sample k+d can join the stretch that starts at
-// the primary sample k.
-func (j *Join) joinable(k, d int, until telem.TimeStamp) bool {
-	p := j.inputs[j.primary]
-	stamp := p.stamps[k+d]
-	if stamp > until || p.alignments[k+d] != p.alignments[k]+telem.Alignment(d) {
-		return false
+// sharedFor returns how many of stamps, from the first, the next samples of in lie at.
+func (j *Join) sharedFor(in *input, stamps []telem.TimeStamp) int {
+	// A live join judges an input's last sample by arrival.
+	end := len(in.stamps)
+	if j.live && in.frames.framed {
+		end--
 	}
-	for i, in := range j.inputs {
-		if i == j.primary {
-			continue
-		}
-		if !j.shares(in, p.stamps[k]) {
-			if in.first < len(in.stamps) && in.stamps[in.first] <= stamp {
-				return false
-			}
-			continue
-		}
-		// A live join judges an input's last sample by arrival.
-		end := len(in.stamps)
-		if j.live && in.frames.framed {
-			end--
-		}
-		if in.first+d >= end || in.stamps[in.first+d] != stamp {
-			return false
-		}
+	next := in.stamps[in.first:max(end, in.first)]
+	d := 0
+	for d < min(len(stamps), len(next)) && next[d] == stamps[d] {
+		d++
 	}
-	return true
+	return d
 }
 
 // emitStretch joins the next n primary stamps in bulk, as n calls to nextStamp do.
@@ -617,9 +645,10 @@ func (j *Join) emitStretch(n int, out *Output) {
 			}
 		}
 	}
-	for _, s := range p.stamps[k : k+n] {
-		run.Time.Data = telem.ByteOrder.AppendUint64(run.Time.Data, uint64(s))
-	}
+	run.Time.Data = append(
+		run.Time.Data,
+		unsafe.CastSlice[telem.TimeStamp, byte](p.stamps[k:k+n])...,
+	)
 	run.Time.TimeRange.End = after(p.stamps[k+n-1])
 	p.hold(k + n - 1)
 	p.first += n
