@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing/fstest"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
@@ -109,38 +110,73 @@ var _ = Describe("Update", func() {
 
 	// open also binds the web assets, so every spec checks that the update routes win
 	// over the app shell.
-	open := func(fsys fstest.MapFS, insecure bool) *fiber.App {
+	open := func(fsys fstest.MapFS, insecure bool) http.Handler {
 		GinkgoHelper()
 		cons := MustSucceed(console.New(console.Config{
 			FS:       testFS,
 			UpdateFS: fsys,
 			Insecure: new(insecure),
 		}))
-		app := fiber.New()
-		cons.BindTo(app)
-		return app
+		return cons
 	}
 
-	get := func(app *fiber.App, host, path string) *http.Response {
+	get := func(app http.Handler, host, path string) *http.Response {
 		GinkgoHelper()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Host = host
 		return serve(app, req)
 	}
 
-	getManifestJSON := func(app *fiber.App, host, forwardedProto string) []byte {
+	It("Should finish a manifest request when the client is gone", func() {
+		w := &failingWriter{header: http.Header{}}
+		req := httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil)
+		open(updateFS, false).ServeHTTP(w, req)
+		Expect(w.status).To(Equal(http.StatusOK))
+	})
+
+	It("Should stream an update file from a Fiber app", func() {
+		cons := MustSucceed(console.New(console.Config{
+			FS:       testFS,
+			UpdateFS: updateFS,
+			Insecure: new(false),
+		}))
+		fiberApp := fiber.New()
+		DeferCleanup(func() { Expect(fiberApp.Shutdown()).To(Succeed()) })
+		cons.BindTo(fiberApp)
+		// The default timeout of 1 s is too short for a race build on a loaded runner.
+		cfg := fiber.TestConfig{Timeout: 10 * time.Second, FailOnTimeout: true}
+		res := MustSucceed(fiberApp.Test(
+			httptest.NewRequest(http.MethodGet, "/console/update/"+nsisFile, nil),
+			cfg,
+		))
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		Expect(string(MustSucceed(io.ReadAll(res.Body)))).To(Equal("nsis installer"))
+		Expect(res.Header.Get("Cache-Control")).To(Equal("no-store"))
+		missing := MustSucceed(fiberApp.Test(
+			httptest.NewRequest(http.MethodGet, "/console/update/.gitkeep", nil),
+			cfg,
+		))
+		Expect(missing.StatusCode).To(Equal(http.StatusNotFound))
+		manifest := MustSucceed(fiberApp.Test(
+			httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil),
+			cfg,
+		))
+		Expect(manifest.StatusCode).To(Equal(http.StatusOK))
+	})
+
+	getManifestJSON := func(app http.Handler, host, forwardedProto string) []byte {
 		GinkgoHelper()
 		req := httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil)
 		req.Host = host
 		if forwardedProto != "" {
-			req.Header.Set(fiber.HeaderXForwardedProto, forwardedProto)
+			req.Header.Set("X-Forwarded-Proto", forwardedProto)
 		}
 		res := serve(app, req)
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		return MustSucceed(io.ReadAll(res.Body))
 	}
 
-	getManifest := func(app *fiber.App, host, forwardedProto string) manifest {
+	getManifest := func(app http.Handler, host, forwardedProto string) manifest {
 		GinkgoHelper()
 		var served manifest
 		Expect(json.Unmarshal(
@@ -152,7 +188,7 @@ var _ = Describe("Update", func() {
 
 	// getPlatformFields returns the field names that the served manifest has for each
 	// platform.
-	getPlatformFields := func(app *fiber.App) map[string][]string {
+	getPlatformFields := func(app http.Handler) map[string][]string {
 		GinkgoHelper()
 		var served struct {
 			Platforms map[string]map[string]json.RawMessage `json:"platforms"`
@@ -285,9 +321,9 @@ var _ = Describe("Update", func() {
 				"/console/update/latest.json",
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(res.Header.Get(fiber.HeaderContentType)).
-				To(ContainSubstring(fiber.MIMEApplicationJSON))
-			Expect(res.Header.Get(fiber.HeaderCacheControl)).To(Equal("no-store"))
+			Expect(res.Header.Get("Content-Type")).
+				To(ContainSubstring("application/json"))
+			Expect(res.Header.Get("Cache-Control")).To(Equal("no-store"))
 		})
 	})
 
@@ -300,7 +336,7 @@ var _ = Describe("Update", func() {
 					"/console/update/"+name,
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderCacheControl)).To(Equal("no-store"))
+				Expect(res.Header.Get("Cache-Control")).To(Equal("no-store"))
 				body := MustSucceed(io.ReadAll(res.Body))
 				Expect(body).To(Equal(updateFS[name].Data))
 			},
@@ -360,3 +396,15 @@ var _ = Describe("Update", func() {
 		),
 	)
 })
+
+// failingWriter is a response writer whose client has gone away.
+type failingWriter struct {
+	header http.Header
+	status int
+}
+
+func (w *failingWriter) Header() http.Header { return w.header }
+
+func (w *failingWriter) WriteHeader(status int) { w.status = status }
+
+func (*failingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
