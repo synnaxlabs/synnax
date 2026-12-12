@@ -73,18 +73,16 @@ const powershell = (command: string): string => {
 
 const CI_START_HOUR = 6;
 const CI_END_HOUR = 14;
-const SATURDAY = 6;
 
-// The station runs hardware CI from 06:00 to 14:00 UTC and on Saturdays.
+// The station runs hardware CI from 06:00 to 14:00 UTC.
 const insideCIWindow = (now: Date): boolean =>
-  now.getUTCDay() === SATURDAY ||
-  (now.getUTCHours() >= CI_START_HOUR && now.getUTCHours() < CI_END_HOUR);
+  now.getUTCHours() >= CI_START_HOUR && now.getUTCHours() < CI_END_HOUR;
 
 const createWindows = (maxLoad: number): Host => ({
   name: `${os.hostname()} (Windows)`,
   settle: async () => {
     if (insideCIWindow(new Date()))
-      throw new Error("the station runs CI now: 06:00 to 14:00 UTC, and Saturdays");
+      throw new Error("the station runs CI now: 06:00 to 14:00 UTC");
   },
   read: () => ({
     load: Number(
