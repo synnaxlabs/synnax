@@ -437,30 +437,14 @@ func (w *logWriter) stampBatch() error {
 		}
 		for i := range lk.ranges {
 			r := &lk.ranges[i]
-			j := slices.IndexFunc(read, func(o keyRange) bool {
-				return o.alignment == r.alignment && o.samples == r.samples
-			})
-			if j < 0 {
-				k, first, last, err := w.e.stampedPrefix(
-					w.clock,
-					r.alignment,
-					r.samples,
-					r.from,
-				)
-				if err != nil {
-					w.read = read
-					return err
-				}
-				read = append(read, keyRange{
-					alignment: r.alignment,
-					samples:   r.samples,
-					stamped:   k,
-					first:     first,
-					last:      last,
-				})
-				j = len(read) - 1
+			var (
+				o   keyRange
+				err error
+			)
+			if read, o, err = w.readStamps(read, r); err != nil {
+				w.read = read
+				return err
 			}
-			o := read[j]
 			if w.unstored {
 				if o.stamped == r.samples {
 					r.first, r.last = o.first, o.last
@@ -482,6 +466,33 @@ func (w *logWriter) stampBatch() error {
 	}
 	w.read = read
 	return nil
+}
+
+// readStamps returns the stamps of r from read, which holds the ranges whose stamps
+// stampBatch read so far. When read holds no range with the samples of r, it reads the
+// stamps from the clock and returns read with the new range.
+func (w *logWriter) readStamps(
+	read []keyRange,
+	r *keyRange,
+) ([]keyRange, keyRange, error) {
+	j := slices.IndexFunc(read, func(o keyRange) bool {
+		return o.alignment == r.alignment && o.samples == r.samples
+	})
+	if j >= 0 {
+		return read, read[j], nil
+	}
+	k, first, last, err := w.e.stampedPrefix(w.clock, r.alignment, r.samples, r.from)
+	if err != nil {
+		return read, keyRange{}, err
+	}
+	o := keyRange{
+		alignment: r.alignment,
+		samples:   r.samples,
+		stamped:   k,
+		first:     first,
+		last:      last,
+	}
+	return append(read, o), o, nil
 }
 
 // sampleBytes returns the number of bytes of the n samples of s that start at byte

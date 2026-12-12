@@ -802,19 +802,7 @@ func (w *logWriter) commitWith(
 	if clock != nil && skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
 		return w.lastCommit, true, nil
 	}
-	held := false
-	w.batch = w.batch[:0]
-	for _, lk := range w.keys {
-		if len(lk.ranges) == 0 {
-			continue
-		}
-		if lk != clock && skip != nil && skip(lk.ch.Key) {
-			held = true
-			continue
-		}
-		lk.closeRange()
-		w.batch = append(w.batch, lk)
-	}
+	held := w.fillBatch(clock, skip)
 	if w.stamps != nil {
 		w.stamps.asked = w.stamps.unplaced
 	}
@@ -850,6 +838,26 @@ func (w *logWriter) commitWith(
 		err = w.syncWith(ctx, wait)
 	}
 	return w.lastCommit, held, err
+}
+
+// fillBatch sets batch to the keys with samples that skip does not hold, and closes the
+// open range of each. It does not ask skip for clock. It returns true when skip holds a
+// key with samples.
+func (w *logWriter) fillBatch(clock *logKey, skip func(ChannelKey) bool) bool {
+	held := false
+	w.batch = w.batch[:0]
+	for _, lk := range w.keys {
+		if len(lk.ranges) == 0 {
+			continue
+		}
+		if lk != clock && skip != nil && skip(lk.ch.Key) {
+			held = true
+			continue
+		}
+		lk.closeRange()
+		w.batch = append(w.batch, lk)
+	}
+	return held
 }
 
 // prefix sets the samples of each key of batch that the commit stores: every range of a
