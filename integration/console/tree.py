@@ -16,7 +16,6 @@ from typing import Protocol
 from playwright.sync_api import Locator, Page, TimeoutError as PlaywrightTimeoutError
 
 from console.context_menu import ContextMenu
-from console.notifications import click_past
 
 _CONTAINER = ".lyra-tree"
 _VIRTUALIZER = ".lyra-list__virtualizer"
@@ -67,7 +66,6 @@ class Layout(Protocol):
 
     page: Page
     ctx_menu: ContextMenu
-    MODAL_SELECTOR: str
 
     def press_key(self, key: str) -> None: ...
 
@@ -78,6 +76,8 @@ class Layout(Protocol):
     def type_text(self, text: str) -> None: ...
 
     def drag(self, source: Locator, target: Locator) -> None: ...
+
+    def confirm_change(self, verb: str, landed: Callable[[], bool]) -> None: ...
 
 
 class Tree:
@@ -455,32 +455,7 @@ class Tree:
             self.ctx_menu.close()
             return
         self.ctx_menu.click_option(verb)
-        self.confirm_change(verb, lambda: item.count() == 0)
-
-    def confirm_change(self, verb: str, landed: Callable[[], bool]) -> None:
-        """Press the button of the dialog that a change opens, if one opens.
-
-        A change that plans through the Core applies with no dialog when it touches
-        nothing. A dialog shows when the change touches other records, or when its
-        plan or apply is slow. Its button is enabled only once the dialog waits for the
-        user.
-
-        :param verb: The label of the dialog's button.
-        :param landed: Returns True once the change shows in the Core or the tree.
-        :raises PlaywrightTimeoutError: If neither the dialog nor the change ends.
-        """
-        modal = self.page.locator(self.layout.MODAL_SELECTOR)
-        button = modal.get_by_role("button", name=verb, exact=True)
-        deadline = time.monotonic() + _DEFAULT_TIMEOUT_MS / 1000
-        while time.monotonic() < deadline:
-            if button.count() > 0 and button.is_enabled():
-                click_past(button)
-                modal.wait_for(state="hidden", timeout=_DEFAULT_TIMEOUT_MS)
-                return
-            if landed() and modal.count() == 0:
-                return
-            self.page.wait_for_timeout(_POLL_MS)
-        raise PlaywrightTimeoutError(f"{verb} did not end within the timeout")
+        self.layout.confirm_change(verb, lambda: item.count() == 0)
 
     def move_to_group(self, source: Locator, group_name: str) -> str:
         """Move a tree item into a group via drag-and-drop.

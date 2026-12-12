@@ -319,7 +319,7 @@ class ChannelClient(ResourceClient):
         :param names: The names of the channels that move.
         :param key: The key of the group that the channels move into.
         """
-        self.tree.confirm_change(
+        self.layout.confirm_change(
             "Move",
             lambda: all(
                 str(ch.group) == key for ch in self.client.channels.retrieve(names)
@@ -346,7 +346,7 @@ class ChannelClient(ResourceClient):
         item = self.tree.get_group(old_name)
         key = UUID(self.tree.key_of(item))
         self.tree.rename(item, new_name)
-        self.tree.confirm_change(
+        self.layout.confirm_change(
             "Rename", lambda: self.client.groups.retrieve(key).name == new_name
         )
 
@@ -498,7 +498,7 @@ class ChannelClient(ResourceClient):
         channel_name_element.click()
         channel_name_element.fill(new_name)
         self.layout.press_enter()
-        self.tree.confirm_change(
+        self.layout.confirm_change(
             "Rename", lambda: self.client.channels.retrieve(key).name == new_name
         )
         self.hide_channels()
