@@ -90,8 +90,8 @@ func run(
 		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches: []server.Branch{
-			&server.SecureHTTPBranch{Router: router},
 			&server.GRPCBranch{},
+			&server.SecureHTTPBranch{Router: router},
 		},
 	})
 	if err != nil {

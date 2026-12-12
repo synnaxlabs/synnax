@@ -10,9 +10,13 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net"
+	"os"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,12 +26,41 @@ import (
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	. "github.com/synnaxlabs/x/testutil"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/hpack"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
 )
+
+// http2Preface is the client preface and an empty SETTINGS frame.
+const http2Preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00"
+
+// grpcRequest is the client preface and the headers of a gRPC call, with no message.
+func grpcRequest() []byte {
+	GinkgoHelper()
+	var block bytes.Buffer
+	enc := hpack.NewEncoder(&block)
+	for _, f := range []hpack.HeaderField{
+		{Name: ":method", Value: "POST"},
+		{Name: ":scheme", Value: "http"},
+		{Name: ":path", Value: "/grpc.health.v1.Health/Watch"},
+		{Name: ":authority", Value: "localhost"},
+		{Name: "content-type", Value: "application/grpc"},
+		{Name: "te", Value: "trailers"},
+	} {
+		Expect(enc.WriteField(f)).To(Succeed())
+	}
+	var frames bytes.Buffer
+	Expect(http2.NewFramer(&frames, nil).WriteHeaders(http2.HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: block.Bytes(),
+		EndHeaders:    true,
+	})).To(Succeed())
+	return append([]byte(http2Preface), frames.Bytes()...)
+}
 
 // healthTransport serves the gRPC health service, whose Watch stream stays open.
 type healthTransport struct{ *health.Server }
@@ -101,11 +134,9 @@ var _ = Describe("gRPC", func() {
 		DeferCleanup(b.Close)
 		conn := MustSucceed(net.Dial("tcp", b.Addresses()[0].String()))
 		DeferCleanup(conn.Close)
-		// An HTTP/2 client preface and an empty SETTINGS frame, then silence: the
-		// client reads the Core's pings but never acknowledges them.
-		MustSucceed(conn.Write([]byte(
-			"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00",
-		)))
+		// The headers of a gRPC call, then silence: the client reads the Core's pings
+		// but never acknowledges them.
+		MustSucceed(conn.Write(grpcRequest()))
 		Expect(conn.SetReadDeadline(time.Now().Add(10 * time.Second))).To(Succeed())
 		closed := make(chan error, 1)
 		go func() {
@@ -120,11 +151,57 @@ var _ = Describe("gRPC", func() {
 // waits of 35 and 45 seconds overlap.
 var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 	var (
-		started   time.Time
-		closed    chan error
-		healthSrv *health.Server
-		stream    healthpb.Health_WatchClient
+		started      time.Time
+		closed       chan time.Time
+		unmatched    chan time.Time
+		secureSilent chan time.Time
+		healthSrv    *health.Server
+		stream       healthpb.Health_WatchClient
 	)
+	// openSilent opens a connection that writes b, reads until the Core closes it, and
+	// then sends the time it closed.
+	openSilent := func(addr string, b []byte) chan time.Time {
+		GinkgoHelper()
+		conn := MustSucceed(net.Dial("tcp", addr))
+		DeferCleanup(conn.Close)
+		MustSucceed(conn.Write(b))
+		Expect(conn.SetReadDeadline(time.Now().Add(time.Minute))).To(Succeed())
+		closed := make(chan time.Time, 1)
+		go func() {
+			defer GinkgoRecover()
+			MustSucceed(io.Copy(io.Discard, conn))
+			closed <- time.Now()
+		}()
+		return closed
+	}
+	// openSilentTLS opens a TLS connection that writes b, reads until the Core closes
+	// it, and then sends the time it closed.
+	openSilentTLS := func(addr string, anchors *x509.CertPool, b []byte) chan time.Time {
+		GinkgoHelper()
+		conn := MustSucceed(tls.Dial("tcp", addr, &tls.Config{
+			RootCAs:    anchors,
+			NextProtos: []string{"h2"},
+		}))
+		DeferCleanup(conn.Close)
+		MustSucceed(conn.Write(b))
+		Expect(conn.SetReadDeadline(time.Now().Add(time.Minute))).To(Succeed())
+		closed := make(chan time.Time, 1)
+		go func() {
+			defer GinkgoRecover()
+			Expect(io.Copy(io.Discard, conn)).Error().
+				To(Or(Succeed(), Not(MatchError(os.ErrDeadlineExceeded))))
+			closed <- time.Now()
+		}()
+		return closed
+	}
+	// expectClosedAt35s expects the connection to close 35 seconds after started.
+	expectClosedAt35s := func(closed chan time.Time) {
+		GinkgoHelper()
+		var at time.Time
+		Eventually(closed, time.Until(started.Add(45*time.Second))).
+			Should(Receive(&at))
+		Expect(at).To(BeTemporally("~", started.Add(35*time.Second), 5*time.Second))
+	}
 
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
@@ -139,17 +216,13 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 			}},
 		}))
 		DeferCleanup(b.Close)
-		silent := MustSucceed(net.Dial("tcp", b.Addresses()[0].String()))
-		DeferCleanup(silent.Close)
-		MustSucceed(silent.Write([]byte(
-			"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00",
-		)))
-		Expect(silent.SetReadDeadline(time.Now().Add(time.Minute))).To(Succeed())
-		closed = make(chan error, 1)
-		go func() {
-			_, err := io.Copy(io.Discard, silent)
-			closed <- err
-		}()
+		closed = openSilent(b.Addresses()[0].String(), grpcRequest())
+		unmatched = openSilent(b.Addresses()[0].String(), []byte(http2Preface))
+		secureAddr, anchors := serveSecure(
+			&server.GRPCBranch{},
+			&server.SecureHTTPBranch{},
+		)
+		secureSilent = openSilentTLS(secureAddr, anchors, []byte(http2Preface))
 		conn := MustSucceed(grpc.NewClient(
 			b.Addresses()[0].String(),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -173,10 +246,23 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		SpecContext,
 	) {
 		// The Core pings after 15 s with no frame, and closes 20 s later.
-		Consistently(closed, time.Until(started.Add(30*time.Second))).
-			ShouldNot(Receive())
-		Eventually(closed, 10*time.Second).Should(Receive(Succeed()))
+		expectClosedAt35s(closed)
 	}, SpecTimeout(time.Minute))
+
+	It("Should close a connection that sends no headers 35 seconds after it opens",
+		func(SpecContext) {
+			expectClosedAt35s(unmatched)
+		},
+		SpecTimeout(time.Minute),
+	)
+
+	It(
+		"Should close a TLS connection that sends no headers 35 seconds after it opens",
+		func(SpecContext) {
+			expectClosedAt35s(secureSilent)
+		},
+		SpecTimeout(time.Minute),
+	)
 
 	It("Should keep a stream open while its client pings every 10 seconds", func(
 		SpecContext,
