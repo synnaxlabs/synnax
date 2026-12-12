@@ -188,6 +188,8 @@ export interface Layout {
   loadingState: LoadingState;
   /** True once both sources leave loading, until either source or spec changes. */
   loaded: boolean;
+  /** True when a series of y held x, so the next reads ask x for its look-back. */
+  held: boolean;
   /** The log2 span of the view that the line read. */
   zoom?: number;
 }
@@ -413,6 +415,7 @@ export class Line
       aggregation: DEFAULT_AGGREGATION,
       loadingState: "none",
       loaded: false,
+      held: false,
     };
     if (
       i.xTelem !== xTelem ||
@@ -479,9 +482,9 @@ export class Line
     };
   }
 
-  // Asks x for its look-back while the line holds x.
+  // Asks x for its look-back while the last frame that drew held x.
   private xProps(props: telem.ValueProps): telem.ValueProps {
-    return this.internal.hold.holding ? { ...props, lookBack: pair.LOOK_BACK } : props;
+    return this.internal.drawn.held ? { ...props, lookBack: pair.LOOK_BACK } : props;
   }
 
   /**
@@ -489,10 +492,10 @@ export class Line
    * samples hold.
    */
   xBounds(): DataBounds {
-    const { xTelem, yTelem, hold } = this.internal;
+    const { xTelem, yTelem, hold, drawn } = this.internal;
     const x = xTelem.value(this.xProps({}));
     let b = x.data[0];
-    if (hold.holding) {
+    if (drawn.held) {
       // widen reads the hold's last call, so the hold takes this frame's data first.
       pairedX(hold, x, yTelem.value());
       b = hold.widen(b);
@@ -681,8 +684,9 @@ export class Line
     const aggregation = y.aggregation ?? DEFAULT_AGGREGATION;
     // A gap in a source that has not loaded can hold samples not yet read.
     const complete = x.status.variant === "success" && y.status.variant === "success";
+    const paired = pairedX(hold, x, y);
     const full = buildDrawOperations(
-      pairedX(hold, x, y),
+      paired,
       y.data[1],
       DEFAULT_OVERLAP_THRESHOLD,
       complete ? y.stretches : undefined,
@@ -706,6 +710,7 @@ export class Line
       aggregation,
       loadingState: loadingState(x, y, drawn.loaded, loadingHidden),
       loaded: drawn.loaded || (!isLoading(x) && !isLoading(y)),
+      held: hold.holding,
       zoom,
     };
   }
