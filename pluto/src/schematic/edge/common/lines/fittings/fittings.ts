@@ -10,12 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { xy } from "@synnaxlabs/x";
 
-/** FACE is the thickness of one flange ring. */
-const FACE = 2.5;
-/** SEAM is the gap between the two rings of a flange pair. */
-const SEAM = 1.5;
-/** OUT is how far a flange ring stands out of the pipe's walls. */
-const OUT = 3;
+import { Part } from "@/schematic/node/common/part";
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 
@@ -60,14 +55,10 @@ export const shapes = (fitting: schematic.Ends, a: number): Shapes => {
       return NONE;
     case "welded":
       return { ...NONE, over: box(0, 1.5, -a - 0.75, a + 0.75, 0.75) };
-    case "flanged":
-      return {
-        ...NONE,
-        over:
-          box(0, FACE, -a - OUT, a + OUT, 0.75) +
-          box(FACE + SEAM, 2 * FACE + SEAM, -a - OUT, a + OUT, 0.75),
-        ground: box(FACE, FACE + SEAM, -a - OUT, a + OUT),
-      };
+    case "flanged": {
+      const { rings, seam } = Part.flange(0, a);
+      return { ...NONE, over: rings.join(""), ground: seam };
+    }
     case "socket_weld":
       return {
         ...NONE,
