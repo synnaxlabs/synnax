@@ -676,7 +676,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				}, calculator.Config{
 					Now: func() telem.TimeStamp { return stepped },
 				})
-				var stamps []telem.TimeStamp
+				stamps := make([]telem.TimeStamp, 0, 6)
 				for i := range 2 {
 					virtData := telem.NewSeriesV[int64](1, 2, 3)
 					virtData.Alignment = telem.NewAlignment(20, uint32(3*i))
