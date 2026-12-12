@@ -375,8 +375,8 @@ var _ = Describe("Writer CommitHeld", func() {
 					matchUnstamped := SatisfyAll(
 						MatchError(index.ErrDiscontinuous),
 						MatchError(ContainSubstring(
-							"the commit of every sample written from %s waited for "+
-								"index stamps",
+							"the commit of every sample written from %s did not "+
+								"finish at Close",
 							10*telem.SecondTS,
 						)),
 					)
