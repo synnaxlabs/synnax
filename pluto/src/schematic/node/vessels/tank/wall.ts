@@ -97,7 +97,8 @@ const edge = (r: border.Radius, dims: dimensions.Dimensions, by: number): string
 
 /**
  * frame returns where a pipe that leaves the wall on side meets the wall, at the
- * point along that side. r holds the radii that radii returns.
+ * point along that side, and how far the side runs each way from it. r holds the radii
+ * that radii returns.
  */
 export const frame = (
   dims: dimensions.Dimensions,
@@ -136,6 +137,7 @@ export const frame = (
     flat ? { x: along, y: depth } : { x: depth, y: along },
     side,
     (s) => dip(along) - dip(along + s),
+    [along - lo, hi - along],
   );
 };
 
