@@ -4758,7 +4758,8 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
         );
     core->down = false;
-    ASSERT_TRUE(low.retry());
+    // retry() returns false when the forwarder already waits for its turn.
+    static_cast<void>(low.retry());
     ASSERT_EVENTUALLY_TRUE(
         warned(*low_warnings, TURN_WARNING) || !core->taken().empty()
     );
@@ -4872,7 +4873,8 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffAfterTheDrainerWritesTheStoppedGiver) {
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
         );
     core->down = false;
-    ASSERT_TRUE(low.retry());
+    // retry() returns false when the forwarder already waits for its turn.
+    static_cast<void>(low.retry());
     ASSERT_EVENTUALLY_TRUE(
         warned(*low_warnings, TURN_WARNING) || !core->taken().empty()
     );
@@ -4893,6 +4895,62 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffAfterTheDrainerWritesTheStoppedGiver) {
     ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
     ASSERT_NIL(low.close());
     ASSERT_EQ(low.dropped().total(), 0);
+}
+
+/// @brief it should keep a decrease of its turn wait live when the wait spools its
+/// queue after the decrease, so the decrease does not cap the next open.
+TEST_F(ForwarderSpoolTest, KeepsADecreaseOfItsTurnWaitLiveWhenTheWaitSpools) {
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    {
+        Forwarder high(
+            factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+            {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+            {.drain_timeout = x::telem::TimeSpan(0),
+             .breaker = {.base_interval = x::telem::HOUR},
+             .spool = this->spool,
+             .segment_header = header_of({1})}
+        );
+        ASSERT_NIL(high.write(at(1, base)));
+        static_cast<void>(high.close());
+    }
+    const auto shared = this->spool->segments();
+    ASSERT_FALSE(shared.empty());
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder low(
+        server,
+        {.channels = {1},
+         .authorities = {200},
+         .subject = {.key = "low", .name = "low"}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, TURN_WARNING));
+    const auto written = x::telem::Timestamp::now();
+    ASSERT_NIL(low.write(at(2, written)));
+    ASSERT_NIL(low.set_authority({.authorities = {50}}));
+    // A change of the order wakes the wait, which spools what it can. The spooled
+    // frame marks its channel for the other writers.
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    order.set_open(probe, {});
+    order.set_closed(probe);
+    ASSERT_EVENTUALLY_TRUE(
+        order.blocked(probe, {1}, written + x::telem::SECOND, false)
+    );
+    for (const auto key: shared)
+        ASSERT_NIL(this->spool->remove(key));
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{200}));
+    ASSERT_EVENTUALLY_EQ(server->authority_changes->size(), 1);
+    ASSERT_NIL(low.close());
+    ASSERT_EQ(
+        server->authority_changes->at(0).authorities,
+        (std::vector<x::control::Authority>{50})
+    );
 }
 
 /// @brief it should open at the authority of the frames that it queued while it waited
@@ -5585,15 +5643,34 @@ TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesTheOpen) {
     ASSERT_EQ(server->writer_opens.load(), 1);
 }
 
+/// @brief opens writers that refuse each frame as not valid, however many open.
+class RefusingFactory final : public ::driver::pipeline::WriterFactory {
+    class Writer final : public ::driver::pipeline::Writer {
+    public:
+        x::errors::Error write(const x::telem::Frame &) override {
+            return x::errors::VALIDATION;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::atomic<size_t> writer_opens = 0;
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        ++this->writer_opens;
+        return {std::make_unique<Writer>(), x::errors::NIL};
+    }
+};
+
 /// @brief it should stop when the Core refuses a live frame again with no frame sent
 /// since the last refusal, as for an error that each frame repeats.
 TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesEachFrame) {
-    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<int>(16, 0)
-    );
+    const auto server = std::make_shared<RefusingFactory>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
