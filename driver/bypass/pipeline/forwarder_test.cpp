@@ -181,6 +181,17 @@ public:
     std::atomic<size_t> commits = 0;
     /// @brief fails each open at authority 0 as unreachable.
     std::atomic<bool> fail_checks = false;
+    /// @brief makes each check open wait until its canceler ends it.
+    std::atomic<bool> block_checks = false;
+    /// @brief the check opens that wait.
+    std::atomic<size_t> blocked_checks = 0;
+
+    /// @brief ends the check opens that wait, and keeps later ones from waiting.
+    void release_checks() {
+        this->block_checks = false;
+        { std::lock_guard lock(this->mu); }
+        this->cv.notify_all();
+    }
     /// @brief the opens that failed once the Core was lost.
     std::atomic<size_t> failed_opens = 0;
 
@@ -246,8 +257,24 @@ public:
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
         const synnax::framer::WriterConfig &config,
-        const std::shared_ptr<freighter::Canceler> &
+        const std::shared_ptr<freighter::Canceler> &canceler
     ) override {
+        const bool check = config.authorities == std::vector<x::control::Authority>{0};
+        if (this->block_checks && check) {
+            auto ended = std::make_shared<std::atomic<bool>>(false);
+            const auto hold = canceler->hold([this, ended] {
+                *ended = true;
+                { std::lock_guard lock(this->mu); }
+                this->cv.notify_all();
+            });
+            if (!hold) return {nullptr, x::errors::CANCELLED};
+            std::unique_lock lock(this->mu);
+            this->blocked_checks++;
+            this->cv.wait(lock, [this, &ended] {
+                return ended->load() || !this->block_checks;
+            });
+            return {nullptr, x::errors::CANCELLED};
+        }
         std::lock_guard lock(this->mu);
         if (this->unreachable) {
             this->failed_opens++;
@@ -3973,6 +4000,55 @@ TEST_F(ForwarderSpoolTest, GoesOnPastHeldFramesWhenASearchOpenFails) {
         (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8})
     );
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should end a search open that the Core does not answer at the drain
+/// deadline, so a stop does not wait on it.
+TEST_F(ForwarderSpoolTest, EndsASearchOpenAtTheDrainDeadline) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 8; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 1, 2}, stamp(2));
+    server->block_checks = true;
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(8)));
+    ASSERT_EVENTUALLY_EQ(server->blocked_checks.load(), 1);
+    std::atomic<bool> closed = false;
+    std::thread closer([&] {
+        ASSERT_NIL(forwarder.close());
+        closed = true;
+    });
+    x::defer::defer join([&closer] { closer.join(); });
+    // A failed check must not leave the close waiting.
+    x::defer::defer release([&server] { server->release_checks(); });
+    ASSERT_EVENTUALLY_TRUE(closed.load());
+    auto delivered = server->written_values();
+    for (const auto v: this->spooled())
+        delivered.push_back(v);
+    std::ranges::sort(delivered);
+    delivered.erase(std::ranges::unique(delivered).begin(), delivered.end());
+    ASSERT_EQ(delivered, (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8}));
 }
 
 /// @brief it should find the first frame that the Core does not hold, such as after a
