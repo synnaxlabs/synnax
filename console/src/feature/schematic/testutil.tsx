@@ -542,6 +542,7 @@ export const renderSelected = async (configs: Record<string, schematic.NodeConfi
       toolbar: {
         selectedTab: "properties",
         selectedSymbolGroup: "general",
+        symbolSet: "full",
         changing: false,
       },
     },

@@ -1671,6 +1671,7 @@ describe("Schematic tab content", () => {
           toolbar: {
             selectedTab: "properties",
             selectedSymbolGroup: "general",
+            symbolSet: "full",
             changing: false,
           },
         },
@@ -1889,6 +1890,7 @@ describe("Schematic tab content", () => {
           toolbar: {
             selectedTab: "symbols",
             selectedSymbolGroup: "general",
+            symbolSet: "full",
             changing: false,
           },
         },
