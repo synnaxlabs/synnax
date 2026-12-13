@@ -147,3 +147,16 @@ func ToStorage(channels []Channel) []cesium.Channel {
 	}
 	return stored
 }
+
+// StampedIndexes returns the index of each data channel in stored that has one, keyed
+// by the data channel. A writer of stored that auto indexes stamps these indexes, and
+// adds each one that it does not write to its keys.
+func StampedIndexes(stored []cesium.Channel) map[cesium.ChannelKey]cesium.ChannelKey {
+	indexes := make(map[cesium.ChannelKey]cesium.ChannelKey, len(stored))
+	for _, ch := range stored {
+		if !ch.IsIndex && ch.Index != 0 {
+			indexes[ch.Key] = ch.Index
+		}
+	}
+	return indexes
+}

@@ -96,7 +96,7 @@ var _ = Describe("Write task", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		broker.collect("#")
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
@@ -615,8 +615,8 @@ var _ = Describe("Write task", func() {
 					ctx, "plant/outage", ch, jsonField("v", "/v", icd.FloatJSONField{}),
 				)))
 				Eventually(broker.clientCount).Should(Equal(1))
-				port := broker.port
-				broker.stop()
+				broker.refusing.Store(true)
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -633,8 +633,7 @@ var _ = Describe("Write task", func() {
 					To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 
-				broker = startBroker(port)
-				broker.collect("#")
+				broker.refusing.Store(false)
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
 					10*time.Second,

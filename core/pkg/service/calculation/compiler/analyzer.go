@@ -1,0 +1,420 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package compiler
+
+import (
+	"context"
+	"slices"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc"
+	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+)
+
+type cachingResolver struct {
+	arc.SymbolResolver
+	temp struct {
+		// stored holds the analyzed type of each stored channel by key.
+		stored map[channel.Key]types.Type
+		// unstored holds analyzed channels that are not stored yet by path. A stored
+		// channel at the same path resolves first.
+		unstored map[string]*symbol.Symbol
+	}
+	unresolved set.Set[string]
+	readErr    error
+	// resolved holds the key of each channel that the analysis resolved, in the order
+	// of its first use.
+	resolved channel.Keys
+}
+
+// Analyzer parses and type-checks the expressions of calculations. Later expressions
+// resolve the outputs it analyzed with their analyzed types. A path that a stored
+// channel is at resolves to that channel before an analyzed output that is not stored
+// yet. Analyzer is not safe for concurrent use.
+type Analyzer struct {
+	symbols  arc.SymbolResolver
+	resolver *cachingResolver
+	cfg      parser.Config
+	// snap reads the folders of the analyzed outputs that are not stored yet, and the
+	// channels that each analysis keeps.
+	snap gorp.Snapshot
+	// channels reads the channels that each analysis keeps.
+	channels *channel.Service
+	// lookups records the reads of the channels that each analysis keeps. It is nil
+	// when no caller checks them again.
+	lookups *resolver.Lookups
+	// stl holds the Arc standard library symbols, built on the first analysis.
+	// symbol.NewRoot copies them into each analysis, so later analyses reuse them.
+	stl []*symbol.Symbol
+	// allowed returns whether the reader of the diagnostics may retrieve a record. With
+	// none, the diagnostics name no channel that the expression does not.
+	allowed func(resource.ID) bool
+}
+
+// NewAnalyzer returns an Analyzer that resolves channels through symbols. snap reads
+// the folders of the outputs that are not stored yet. With a nil snap, the Analyzer
+// cannot analyze an output that is in a folder and not stored yet.
+func NewAnalyzer(
+	symbols arc.SymbolResolver,
+	snap gorp.Snapshot,
+	cfgs ...parser.Config,
+) *Analyzer {
+	r := &cachingResolver{}
+	r.temp.stored = make(map[channel.Key]types.Type)
+	r.temp.unstored = make(map[string]*symbol.Symbol)
+	return &Analyzer{
+		symbols:  symbols,
+		resolver: r,
+		cfg:      parser.ConfigOf(cfgs...),
+		snap:     snap,
+	}
+}
+
+// WithChannels makes a read, in its snapshot, the channels that an analysis keeps
+// through channels, and record the reads in lookups for resolver.CompileConsistent.
+// lookups may be nil when no caller checks the reads again. It returns a.
+func (a *Analyzer) WithChannels(
+	channels *channel.Service,
+	lookups *resolver.Lookups,
+) *Analyzer {
+	a.channels, a.lookups = channels, lookups
+	return a
+}
+
+// WithAllowed makes the diagnostics of a name the channels that the reader may see:
+// those that allowed accepts, with each of their folders. Use it only when a search of
+// the symbols of a finds only such channels. It returns a.
+func (a *Analyzer) WithAllowed(allowed func(resource.ID) bool) *Analyzer {
+	a.allowed = allowed
+	return a
+}
+
+// reset readies r for an analysis that resolves channels through guard.
+func (r *cachingResolver) reset(guard *resolver.BareGuard) {
+	r.SymbolResolver = guard
+	r.unresolved = make(set.Set[string])
+	r.readErr = nil
+	r.resolved = nil
+}
+
+// textOrder returns the keys of reads in the order that the analysis first resolved
+// them.
+func (r *cachingResolver) textOrder(reads map[uint32]string) channel.Keys {
+	return lo.Filter(r.resolved, func(k channel.Key, _ int) bool {
+		_, ok := reads[uint32(k)]
+		return ok
+	})
+}
+
+func (r *cachingResolver) Resolve(
+	ctx context.Context,
+	name string,
+) (*symbol.Symbol, error) {
+	sym, resolveErr := r.SymbolResolver.Resolve(ctx, name)
+	if errors.Is(resolveErr, query.ErrNotFound) {
+		if s, ok := r.temp.unstored[name]; ok {
+			return s, nil
+		}
+		r.unresolved.Add(name)
+	} else if resolveErr != nil && r.readErr == nil {
+		r.readErr = resolveErr
+	}
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
+	if sym.Kind == symbol.KindChannel && !slices.Contains(
+		r.resolved,
+		channel.Key(sym.ID),
+	) {
+		r.resolved = append(r.resolved, channel.Key(sym.ID))
+	}
+	if t, ok := r.temp.stored[channel.Key(sym.ID)]; ok {
+		analyzed := *sym
+		analyzed.Type = t
+		return &analyzed, nil
+	}
+	return sym, nil
+}
+
+// analysisRoot returns the root of one analysis. Its diagnostics name no channel that
+// the expression does not, unless a has a reader (WithAllowed).
+func (a *Analyzer) analysisRoot() *symbol.Symbol {
+	if a.stl == nil {
+		a.stl = calculationSymbols()
+	}
+	return symbol.NewRoot(
+		a.resolver,
+		a.stl,
+		symbol.WithParserConfig(a.cfg),
+		symbol.WithChannelNamesHidden(a.allowed == nil),
+	)
+}
+
+// newRoot returns the root that the expression of a calculation resolves in: the
+// channels that symbols gives and the standard library with no module that a program
+// can import, since a calculation imports none, and extra. cfg is how the expression is
+// lexed. Its diagnostics name no channel that the expression does not, since no reader
+// filters symbols.
+func newRoot(
+	symbols arc.SymbolResolver,
+	cfg parser.Config,
+	extra ...*symbol.Symbol,
+) *symbol.Symbol {
+	return symbol.NewRoot(
+		symbols,
+		append(calculationSymbols(), extra...),
+		symbol.WithParserConfig(cfg),
+		symbol.WithChannelNamesHidden(true),
+	)
+}
+
+func calculationSymbols() []*symbol.Symbol {
+	return lo.Reject(stl.NewSymbols(), func(s *symbol.Symbol, _ int) bool {
+		return s.Kind == symbol.KindModule && !s.Internal
+	})
+}
+
+// AnalysisResult holds the output of a calculation analysis. When the expression fails
+// analysis with diagnostics, Unresolved, Deps, and the scopes hold what the analysis
+// resolved, and the other fields are zero. Other errors give a zero result.
+type AnalysisResult struct {
+	// ChanDataType is the inferred type of the expression when combined with
+	// operations. For example, a derivative operation will convert the channels return
+	// type to Float64.
+	ChanDataType telem.DataType
+	// ExpressionReturnType is the inferred type of the calculated expression itself.
+	ExpressionReturnType types.Type
+	// Deps lists the keys of channels read by the expression.
+	Deps channel.Keys
+	// TextOrder lists the keys of Deps in the order of their first use in the
+	// expression.
+	TextOrder channel.Keys
+	// Reads names each channel that the expression reads, by its key.
+	Reads map[uint32]string
+	// Unresolved lists symbol names that could not be resolved during analysis.
+	Unresolved []string
+	// root is the scope of the analysis, positioned in the wrapped block. It is nil
+	// when the expression does not parse or a channel read fails.
+	root *symbol.Symbol
+}
+
+// Scoped reports whether r holds the scopes of the expression. It is false when the
+// expression does not parse or a channel read fails.
+func (r AnalysisResult) Scoped() bool { return r.root != nil }
+
+// ScopeAt returns the scope of the analysis at a line of the expression, counted from
+// 1, and a column in runes, counted from 0. It returns nil when r is not Scoped.
+func (r AnalysisResult) ScopeAt(line, column int) *symbol.Symbol {
+	if r.root == nil {
+		return nil
+	}
+	// The "{" of parser.WrapBlock shifts the first line one column right.
+	if line == 1 {
+		column++
+	}
+	return symbol.ScopeAt(r.root, line, column)
+}
+
+// AnalyzeExpression parses expression as the calculation that writes output, infers its
+// return type, and extracts the set of channel dependencies. A derivative operation
+// makes the output a float64 channel. Later calls resolve the output with its analyzed
+// type. kept holds the channels that the stored calculation reads: an expression that
+// reads a channel in a folder of kept by a bare name fails, as resolver.BareGuard
+// describes. Analyzing with kept needs WithChannels. An expression that fails analysis
+// returns *diagnostics.Diagnostics, with positions in the expression. A channel read
+// that fails returns its error.
+func (a *Analyzer) AnalyzeExpression(
+	ctx context.Context,
+	output channel.Channel,
+	expression string,
+	derivative bool,
+	kept ...channel.Key,
+) (AnalysisResult, error) {
+	guard, err := a.guard(ctx, kept)
+	if err != nil {
+		return AnalysisResult{}, err
+	}
+	a.resolver.reset(guard)
+	t, parseErr := parser.ParseBody(expression, a.cfg)
+	if parseErr != nil {
+		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
+	}
+	root := a.analysisRoot()
+	guard.Bind(root)
+	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
+	dataType := statement.AnalyzeFunctionBody(aCtx)
+	if a.resolver.readErr != nil {
+		return AnalysisResult{}, a.resolver.readErr
+	}
+	failed, err := refusal(ctx, aCtx, guard)
+	if err != nil {
+		return AnalysisResult{}, err
+	}
+	if failed != nil {
+		return AnalysisResult{
+			Deps:       reads(aCtx, t),
+			Unresolved: a.resolver.unresolved.Slice(),
+			root:       root,
+		}, parser.UnwrapDiagnostics(failed, expression)
+	}
+	inferredDataType, ok := dataType.ToTelem()
+	if !ok {
+		aCtx.Diagnostics.Add(diagnostics.Errorf(
+			t, "the expression of calculated channel %q returns no value", output.Name,
+		))
+		return AnalysisResult{
+			Deps: reads(aCtx, t),
+			root: root,
+		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
+	}
+	chanType := types.Chan(dataType)
+	if output.LocalKey != 0 {
+		a.resolver.temp.stored[output.Key()] = chanType
+	} else if placeErr := a.placeUnstored(ctx, output, chanType); placeErr != nil {
+		return AnalysisResult{}, placeErr
+	}
+	readNames := readsOf(aCtx, t)
+	if derivative {
+		inferredDataType = telem.Float64T
+	}
+	return AnalysisResult{
+		ChanDataType:         inferredDataType,
+		Deps:                 keysOf(readNames),
+		TextOrder:            a.resolver.textOrder(readNames),
+		Reads:                readNames,
+		ExpressionReturnType: dataType,
+		root:                 root,
+	}, nil
+}
+
+// guard returns the channel resolver of an analysis that keeps the channels with keys
+// kept.
+func (a *Analyzer) guard(
+	ctx context.Context,
+	kept []channel.Key,
+) (*resolver.BareGuard, error) {
+	if len(kept) > 0 && a.channels == nil {
+		return nil, errors.New(
+			"cannot analyze an expression that keeps channels with no channel service",
+		)
+	}
+	lookups := a.lookups
+	if lookups == nil {
+		lookups = new(resolver.Lookups)
+	}
+	return resolver.NewBareGuard(
+		ctx,
+		a.channels,
+		a.snap,
+		lookups,
+		resolver.NewConsistent(a.symbols),
+		nil,
+		kept,
+		a.allowed,
+	)
+}
+
+// refusal returns the diagnostics of the analysis, or else those of the check of guard
+// over the channels that the analysis resolved by name. It returns nil for both when
+// the analysis passes, and an error when the check fails to read.
+func refusal(
+	ctx context.Context,
+	aCtx acontext.Context[parser.IBlockContext],
+	guard *resolver.BareGuard,
+) (*diagnostics.Diagnostics, error) {
+	if !aCtx.Diagnostics.Ok() {
+		return aCtx.Diagnostics, nil
+	}
+	err := guard.Check(ctx, nil)
+	if err == nil {
+		return nil, nil
+	}
+	if diag, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+		return diag, nil
+	}
+	return nil, err
+}
+
+// reads returns the keys of the channels that the analysis of block t resolved, in
+// order.
+func reads(
+	aCtx acontext.Context[parser.IBlockContext],
+	t parser.IBlockContext,
+) channel.Keys {
+	return keysOf(readsOf(aCtx, t))
+}
+
+// readsOf returns the channels that the analysis of block t resolved, by key.
+func readsOf(
+	aCtx acontext.Context[parser.IBlockContext],
+	t parser.IBlockContext,
+) map[uint32]string {
+	funcScope, err := aCtx.Scope.GetChildByParserRule(t)
+	if err != nil {
+		return nil
+	}
+	return funcScope.Channels.Read
+}
+
+// keysOf returns the keys of names, in order.
+func keysOf(names map[uint32]string) channel.Keys {
+	keys := make(channel.Keys, 0, len(names))
+	for k := range names {
+		keys = append(keys, channel.Key(k))
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// placeUnstored makes output, which is not stored yet, resolve at its path with type t.
+// An output in a folder that does not exist has no path, so it places none.
+func (a *Analyzer) placeUnstored(
+	ctx context.Context,
+	output channel.Channel,
+	t types.Type,
+) error {
+	path := output.Name
+	if output.Group != nil {
+		if a.snap == nil {
+			return errors.Newf(
+				"cannot analyze channel %q: it is in a folder and not stored yet",
+				output.Name,
+			)
+		}
+		paths, err := channel.Paths(ctx, a.snap, []channel.Channel{output})
+		if errors.Is(err, query.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		path = channel.PathTexts(paths)[0]
+	}
+	a.resolver.temp.unstored[path] = &symbol.Symbol{
+		Name: path,
+		Kind: symbol.KindChannel,
+		Type: t,
+	}
+	return nil
+}

@@ -46,7 +46,6 @@ class Case(OPCUADriverResponsiveness):
         self.log_client = LogClient(name=self.name)
         self.sims = {}
         self._test_rack_keys = []
-        self._test_device_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 

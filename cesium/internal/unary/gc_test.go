@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -120,17 +121,17 @@ var _ = Describe("Garbage Collection", func() {
 						Expect(frame.Count()).To(Equal(6))
 
 						Expect(
-							frame.SeriesAt(2).TimeRange.End,
+							SeriesAt(frame, 2).TimeRange.End,
 						).To(Equal(33 * telem.SecondTS))
-						series2Data := frame.SeriesAt(2).Unmarshal[int64]()
+						series2Data := SeriesAt(frame, 2).Unmarshal[int64]()
 						Expect(
 							series2Data,
 						).To(ConsistOf(int64(30), int64(31), int64(32)))
 
 						Expect(
-							frame.SeriesAt(3).TimeRange.Start,
+							SeriesAt(frame, 3).TimeRange.Start,
 						).To(Equal(75 * telem.SecondTS))
-						series3Data := frame.SeriesAt(3).Unmarshal[int64]()
+						series3Data := SeriesAt(frame, 3).Unmarshal[int64]()
 						Expect(series3Data).To(ConsistOf(
 							int64(75),
 							int64(76),
@@ -330,7 +331,7 @@ var _ = Describe("Garbage Collection", func() {
 					)
 					Expect(f.Count()).To(Equal(5))
 
-					first := f.SeriesAt(0)
+					first := SeriesAt(f, 0)
 					Expect(
 						first.TimeRange,
 					).To(Equal((10 * telem.SecondTS).Range(17 * telem.SecondTS)))
@@ -338,19 +339,19 @@ var _ = Describe("Garbage Collection", func() {
 						first.Data,
 					).To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13, 14, 15, 16).Data))
 
-					second := f.SeriesAt(1)
+					second := SeriesAt(f, 1)
 					Expect(
 						second.TimeRange,
 					).To(Equal((17 * telem.SecondTS).Range(18*telem.SecondTS + 1)))
 					Expect(second.Data).To(Equal(telem.NewSeriesV[int64](17, 18).Data))
 
-					third := f.SeriesAt(2)
+					third := SeriesAt(f, 2)
 					Expect(
 						third.TimeRange,
 					).To(Equal((26 * telem.SecondTS).Range(26*telem.SecondTS + 1)))
 					Expect(third.Data).To(Equal(telem.NewSeriesV[int64](26).Data))
 
-					fourth := f.SeriesAt(3)
+					fourth := SeriesAt(f, 3)
 					Expect(
 						fourth.TimeRange,
 					).To(Equal((34 * telem.SecondTS).Range(41*telem.SecondTS + 1)))
@@ -358,7 +359,7 @@ var _ = Describe("Garbage Collection", func() {
 						fourth.Data,
 					).To(Equal(telem.NewSeriesV[int64](34, 35, 36, 37, 38, 39, 40, 41).Data))
 
-					fifth := f.SeriesAt(4)
+					fifth := SeriesAt(f, 4)
 					Expect(
 						fifth.TimeRange,
 					).To(Equal((50 * telem.SecondTS).Range(56*telem.SecondTS + 1)))

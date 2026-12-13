@@ -10,63 +10,24 @@
 package service_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
-	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("TCP cut", func() {
 	It("Should grant a policy on every device each TCP server", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		chainKeys := func(chain []gorp.Migration) []string {
-			return lo.Map(chain, func(m gorp.Migration, _ int) string {
-				return m.Key()
-			})
-		}
-		markApplied(
+		every := storeRetrievePolicy(
 			ctx,
 			node.DB,
-			types.Name[role.Role](),
-			chainKeys(roleversions.Migrations)...,
+			resource.ID{Type: resource.TypeDevice},
 		)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[policy.Policy](),
-			chainKeys(policyversions.Migrations)...,
-		)
-		r := role.Role{Key: uuid.New(), Name: "Operator"}
-		Expect(gorp.WrapWriter[role.Key, role.Role](node.DB).Set(ctx, r)).
-			To(Succeed())
-		every := policy.Policy{
-			Key:     uuid.New(),
-			Name:    "Every device",
-			Role:    r.Key,
-			Objects: []resource.ID{{Type: resource.TypeDevice}},
-			Actions: []access.Action{access.ActionRetrieve},
-		}
-		Expect(gorp.WrapWriter[policy.Key, policy.Policy](node.DB).Set(ctx, every)).
-			To(Succeed())
 		layer := MustOpenContext(svclayer.Open(ctx, node))
-		var p policy.Policy
-		Expect(layer.RBAC.Policy.NewRetrieve().
-			Where(policy.MatchKeys(every.Key)).
-			Entry(&p).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(p.Objects).To(ContainElements(
+		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElements(
 			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeTCPServer},
 		))

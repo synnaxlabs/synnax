@@ -20,7 +20,6 @@ import {
 } from "@/secret/actions.gen";
 import type { Secret } from "@/secret/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({ name: z.string() });
 
 const applyPath = (state: Draft<Secret>, action: patch.Action): HandlerResult =>

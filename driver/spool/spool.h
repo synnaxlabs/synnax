@@ -57,6 +57,9 @@ inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a frame is larger than the max_payload or the cap of the spool, so the spool
 /// can never store it.
 inline const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
+/// @brief a frame has a channel that is not in the header of its segment, or a data
+/// type that differs from the header.
+inline const x::errors::Error MISMATCH = BASE_ERROR.sub("mismatch");
 /// @brief a setting of the config is out of its range.
 inline const x::errors::Error INVALID_CONFIG = BASE_ERROR.sub("invalid_config");
 
@@ -193,11 +196,12 @@ public:
     /// @param frame the frame to append. Each of its channels must be in the header,
     /// with the data type of the header.
     /// @returns FULL when the spool has no room for the frame now. TOO_LARGE when the
-    /// encoded frame is larger than Config::max_payload or Config::cap. BASE_ERROR when
-    /// the frame does not match the header or the writer is closed. After a write fails
-    /// to store a valid frame, the writer returns the same error for every later frame.
-    /// Spool::refused counts each of these frames. When only the sync after the frame
-    /// fails, the frame stays in the segment, and readers can read it.
+    /// encoded frame is larger than Config::max_payload or Config::cap. MISMATCH when
+    /// the frame does not match the header. BASE_ERROR when the writer is closed or the
+    /// disk fails. After a write fails to store a valid frame, the writer returns the
+    /// same error for every later frame. Spool::refused counts each of these frames.
+    /// When only the sync after the frame fails, the frame stays in the segment, and
+    /// readers can read it.
     x::errors::Error write(const x::telem::Frame &frame);
 
     /// @returns true when the last write put its frame in the segment, also when it

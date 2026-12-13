@@ -339,6 +339,26 @@ type EdgeLabel = versions.EdgeLabel
 // EdgeLabelPosition is where one copy of an edge's label sits.
 type EdgeLabelPosition = versions.EdgeLabelPosition
 
+// Ends is how a pipe joins a part, as drawn where they meet.
+type Ends = versions.Ends
+
+const (
+	// EndsPlain joins a pipe with no fitting drawn.
+	EndsPlain Ends = versions.EndsPlain
+	// EndsWelded joins a pipe with a weld bead.
+	EndsWelded Ends = versions.EndsWelded
+	// EndsFlanged joins a pipe with a pair of flange rings.
+	EndsFlanged Ends = versions.EndsFlanged
+	// EndsSocketWeld joins a pipe that slides into a socket and is welded.
+	EndsSocketWeld Ends = versions.EndsSocketWeld
+	// EndsTriClamp joins a pipe with a sanitary clamp.
+	EndsTriClamp Ends = versions.EndsTriClamp
+	// EndsGrooved joins a pipe with a grooved coupling.
+	EndsGrooved Ends = versions.EndsGrooved
+	// EndsCompression joins a tube with a compression fitting.
+	EndsCompression Ends = versions.EndsCompression
+)
+
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.

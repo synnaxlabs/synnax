@@ -542,7 +542,7 @@ TEST(StateTest, InitInput_OverwrittenByRealData) {
     EXPECT_EQ(consumer_node.input(0)->at<uint8_t>(0), 1);
 }
 
-/// @brief Helper to create a minimal State for authority/node tests
+/// @brief creates a minimal State for authority and node tests.
 std::shared_ptr<State> create_minimal_state() {
     arc::ir::Node ir_node;
     ir_node.key = "test";

@@ -23,6 +23,7 @@ import (
 
 var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 	var db *cesium.DB
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		db = MustOpen(
 			cesium.Open(

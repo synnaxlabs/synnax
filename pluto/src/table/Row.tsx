@@ -144,14 +144,13 @@ interface VariantCellProps {
   shiftY: number;
 }
 
-// VariantCell is the bridge between the connected Table and the per-variant
-// cell components in @/table/cells. The variant component renders its own
-// <td> (via the Cell primitive); VariantCell wires it to Flux state and a
-// dispatch-backed onChange handler. It takes x/y/width/height as primitives
-// (not a Box) so the memo barrier compares stable scalars; the Box is
-// constructed once per geometry change inside. Selection is read via
-// Selection.useIsMember so a cell re-renders only when its own selection flips,
-// not on every selection event elsewhere in the table.
+// VariantCell is the bridge between the connected Table and the per-variant cell
+// components in @/table/cells. The variant component renders its own <td> (via the Cell
+// primitive); VariantCell wires it to Flux state and a dispatch-backed onChange
+// handler. It takes x/y/width/height as primitives (not a Box) so the memo barrier
+// compares stable scalars; the Box is constructed once per geometry change inside.
+// Selection is read via Selection.useIsMember so a cell re-renders only when its own
+// selection flips, not on every selection event elsewhere in the table.
 const VariantCell = memo(
   ({
     resourceKey,

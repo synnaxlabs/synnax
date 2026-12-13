@@ -142,8 +142,9 @@ struct Drops {
     size_t stopped = 0;
     /// @brief frames still queued when a Core error stopped the forwarder.
     size_t failed = 0;
-    /// @brief frames that the spool did not take while the Core was unreachable or the
-    /// queue was full.
+    /// @brief frames that the spool can never take, as they are too large or do not
+    /// match the channels of their segment, and spilled frames that the spool refused
+    /// while the Core was unreachable.
     size_t unspooled = 0;
     /// @brief replayed frames in a commit that the Core took without control of all
     /// of their channels, so it may have dropped them.
@@ -781,35 +782,36 @@ class Forwarder {
     }
 
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
-    /// does not take, gives its spills to the drainer, and keeps its authority changes
-    /// for the next open. When the spool cannot start a segment yet, it puts the rest
-    /// of batch back in the queue.
+    /// can never take, gives its spills to the drainer, and keeps its authority changes
+    /// for the next open. When the spool cannot take a frame now, as when it is full,
+    /// it puts that frame and the rest of batch back in the queue.
     /// @returns true when it put ops back in the queue.
     bool spool_batch() {
         size_t unspooled = 0;
-        bool unready = false;
+        bool refused = false;
         const auto kept = this->kept_frames();
         for (size_t i = 0; i < this->batch.size(); i++) {
             const auto &entry = this->batch[i];
             if (std::holds_alternative<x::telem::Frame>(entry.op)) {
                 const auto err = kept[i].empty() ? x::errors::NIL
                                                  : this->store(kept[i]);
-                if (err.matches(SPOOL_UNREADY)) {
-                    this->batch.erase(
-                        this->batch.begin(),
-                        this->batch.begin() + static_cast<std::ptrdiff_t>(i)
-                    );
-                    this->unsent();
-                    unready = true;
-                    break;
-                }
-                if (err) {
+                if (err && !err.matches(SPOOL_UNREADY)) {
                     if (!this->spool_err)
                         LOG(WARNING)
                             << "[bypass.forwarder] " << this->config.subject.name
                             << " cannot spool frames: " << err;
                     this->spool_err = err;
+                }
+                if (err.matches(spool::TOO_LARGE) || err.matches(spool::MISMATCH))
                     unspooled++;
+                else if (err) {
+                    this->batch.erase(
+                        this->batch.begin(),
+                        this->batch.begin() + static_cast<std::ptrdiff_t>(i)
+                    );
+                    this->unsent();
+                    refused = true;
+                    break;
                 }
             } else if (
                 const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry.op)
@@ -824,11 +826,11 @@ class Forwarder {
             this->budget->release(entry.bytes);
         }
         this->batch.clear();
-        if (unspooled == 0) return unready;
+        if (unspooled == 0) return refused;
         std::lock_guard lock(this->mu);
         this->drops.unspooled += unspooled;
         this->dropped_total = this->drops.total();
-        return unready;
+        return refused;
     }
 
     /// @brief closes the segment of the outage, so the spool can send it to the Core.
@@ -1213,7 +1215,7 @@ class Forwarder {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name << " retry "
                      << this->failures << " in " << interval.seconds() << " s: " << err;
         const auto until = std::chrono::steady_clock::now() + interval.chrono();
-        // The queue keeps the frames that the spool cannot take yet.
+        // The queue keeps the frames that the spool cannot take now.
         bool spooling = spooled;
         while (true) {
             const auto woke = this->wait_batch(until, spooling);

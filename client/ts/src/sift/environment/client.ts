@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { group } from "@/group";
 import { createOf, reduceAll } from "@/sift/environment/actions";
 import {
   type Action,
@@ -69,6 +70,14 @@ export class Client extends statused.Client<
   New,
   "environments"
 > {
+  /**
+   * Builds requests that move environments between groups. The group must sit under
+   * the rack of each one.
+   */
+  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
+    (key, acts) => this.dispatchRequest(key, acts),
+  );
+
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "sift_environment",
@@ -86,8 +95,8 @@ export class Client extends statused.Client<
       strip: ({ status: _, ...environment }: Environment): Stored => environment,
       request: {
         list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
+        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
+        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
       },
       createUnkeyed: true,
       listFields: LIST_FIELDS,

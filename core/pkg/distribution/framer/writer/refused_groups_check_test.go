@@ -217,21 +217,39 @@ var _ = Describe("Refused writes across index groups", func() {
 		Expect(authorized).To(BeTrue())
 	})
 
-	It("Should commit nothing after a refused write of a data channel until a write "+
-		"lands, though the index sample of the refused write landed",
+	It("Should commit the index sample of a refused write of a data channel, and "+
+		"store the earlier data of the refused channel through its own last stamp "+
+		"at the next commit with control",
 		func(ctx SpecContext) {
+			// storedRange returns the time range of the stored samples of key.
+			storedRange := func(key channel.Key) telem.TimeRange {
+				GinkgoHelper()
+				series := MustSucceed(
+					db.Read(ctx, telem.TimeRangeMax, uint32(key)),
+				).Get(uint32(key)).Series
+				Expect(series).ToNot(BeEmpty())
+				return telem.TimeRange{
+					Start: series[0].TimeRange.Start,
+					End:   series[len(series)-1].TimeRange.End,
+				}
+			}
 			w := open(ctx, "w", group1, 5)
 			Expect(w.Write(write(10, group1))).To(BeTrue())
 			y := open(ctx, "y", channel.Keys{data1}, 6)
 			Expect(w.Write(write(11, group1))).To(BeFalse())
 			Expect(y.Close()).To(Succeed())
 			end, authorized := commit(w)
-			Expect(end).To(Equal(at(10)))
+			Expect(end).To(Equal(at(11) + 1))
 			Expect(authorized).To(BeFalse())
+			Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
+			Expect(storedRange(data1)).To(Equal(at(10).Range(at(10) + 1)))
 			end, authorized = commit(w)
-			Expect(end).To(Equal(at(10)))
+			Expect(end).To(Equal(at(11) + 1))
 			Expect(authorized).To(BeTrue())
-			Expect(stored(ctx, idx1)).To(BeZero())
+			Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
+			Expect(storedRange(data1)).To(Equal(at(10).Range(at(10) + 1)))
 			Expect(w.Write(write(12, group1))).To(BeTrue())
 			end, authorized = commit(w)
 			Expect(end).To(Equal(at(12) + 1))

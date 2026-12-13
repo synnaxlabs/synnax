@@ -298,7 +298,7 @@ const mountLine = (y: (i: number) => number): (() => void) => {
   // Clearing the call log keeps it from growing across frames.
   const frame = (): void => {
     calls.length = 0;
-    component.render(RENDER_PROPS);
+    lineTest.frame(component, RENDER_PROPS);
   };
   frame();
   return frame;
@@ -498,7 +498,7 @@ const mountLive = (
   };
   const frame = (): void => {
     component.yBounds(LIVE_WINDOW);
-    component.render(RENDER_PROPS);
+    lineTest.frame(component, RENDER_PROPS);
     component.findByXValue(RENDER_PROPS, LIVE_TARGET);
     frames++;
   };

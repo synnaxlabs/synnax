@@ -27,8 +27,8 @@ var (
 	// errFull is the error of an entry that does not fit in the log file. Only deletes
 	// and Restarts use the delete reserve at the end of the file.
 	errFull = errors.New("log file is full")
-	// errClosed is the error of an entry appended after Close.
-	errClosed = errors.New("log is closed")
+	// ErrClosed is the error of an entry appended after Close.
+	ErrClosed = errors.New("log is closed")
 	// ErrSyncFailed is the error of each entry after a failed sync of the log. Until
 	// the next start, it is unknown whether the log holds the entries of the failed
 	// frame.
@@ -145,11 +145,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	PrevCRC uint32
-	// DeleteReserve is the space at the end of the log file that only deletes,
-	// Restarts, and take-back Seals may use, a whole number of blocks from
-	// MinDeleteReserve to MaxDeleteReserve. Start and Resume refuse a log file smaller
-	// than MinFileSizeAt of it, so a live log smaller than that does not resume at a
-	// larger reserve.
+	// DeleteReserve is the space at the end of the log file that only deletes and
+	// Restarts may use, a whole number of blocks from MinDeleteReserve to
+	// MaxDeleteReserve. Start and Resume refuse a log file smaller than MinFileSizeAt
+	// of it, so a live log smaller than that does not resume at a larger reserve.
 	//
 	// [OPTIONAL] Default: DeleteReserve
 	DeleteReserve int64
@@ -428,7 +427,7 @@ func (l *Log) refusal() error {
 		return l.mu.err
 	}
 	if l.mu.closing {
-		return errClosed
+		return ErrClosed
 	}
 	return nil
 }
@@ -541,15 +540,20 @@ func (l *Log) write(queue []pending) {
 			flush()
 			size = int64(FrameHeaderSize + len(p.entry))
 		}
-		if start+size > l.size/4*3 && size <= MaxFrame {
+		if failed == nil && start+size > l.size/4*3 && size <= MaxFrame {
 			switched, err := l.switchIfReady(flush)
-			if failed = err; failed != nil {
-				l.refuse(p, failed)
-				continue
+			if err != nil {
+				failed = err
 			}
 			if switched {
 				start, size = l.nextStart(), int64(FrameHeaderSize+len(p.entry))
 			}
+		}
+		// A failed flush refuses each later entry, as one of them can commit after a
+		// refused Commit of the same segments.
+		if failed != nil {
+			l.refuse(p, failed)
+			continue
 		}
 		if err := l.fits(p, start, size); err != nil {
 			// Each entry ahead of a refusal gets its answer first.
