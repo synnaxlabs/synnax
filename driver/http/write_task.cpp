@@ -511,6 +511,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             if (accepted[i]) this->retries[i].dropped = x::errors::NIL;
         const auto now = Clock::now();
         for (auto &p: pending) {
+            error_msgs.push_back(p.err.data);
             auto &r = this->retries[p.ep_idx];
             r.request = std::move(p.request);
             r.err = p.err;
