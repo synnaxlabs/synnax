@@ -39,11 +39,12 @@ def entry(
     mergeable: str = "MERGEABLE",
     base: str = "main",
     head: str = "",
+    enqueued: str = OLD,
 ) -> dict[str, Any]:
     return {
         "position": position,
         "state": state,
-        "enqueuedAt": "2026-12-07T06:00:00Z",
+        "enqueuedAt": enqueued,
         "pullRequest": {
             "id": f"PR_{position}",
             "number": 10000 + position,
@@ -365,9 +366,7 @@ class TestSweep:
         assert "`parent`" in line
         (comment,) = api.writes
         assert comment[0] == f"repos/{REPO}/issues/10002/comments"
-        assert comment[-1].startswith(
-            "body=<!-- queue:stacked 2026-12-07T06:00:00Z -->"
-        )
+        assert comment[-1].startswith(f"body=<!-- queue:stacked {OLD} -->")
 
     def test_should_stay_quiet_on_a_stacked_entry_it_already_flagged(self) -> None:
         api = FakeAPI([entry(2, "UNMERGEABLE", base="parent")], {})
@@ -423,6 +422,22 @@ class TestSweep:
         api = FakeAPI([leaf, middle, root], {})
         assert sweep(api.read, api.write, REPO, NOW) is None
         assert api.writes == []
+
+    def test_should_flag_a_stacked_entry_that_conflicts_with_its_parent(self) -> None:
+        parent = entry(1, "AWAITING_CHECKS", head="a")
+        child = entry(2, "UNMERGEABLE", base="a", mergeable="CONFLICTING")
+        api = FakeAPI([parent, child], {})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("#10002 holds the merge queue at position 2.")
+
+    def test_should_flag_a_stacked_entry_that_waits_too_long(self) -> None:
+        parent = entry(1, "AWAITING_CHECKS", head="a")
+        child = entry(2, "UNMERGEABLE", base="a", enqueued="2026-12-07T06:00:00Z")
+        api = FakeAPI([parent, child], {})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("#10002 holds the merge queue at position 2.")
 
     def test_should_flag_a_stacked_entry_behind_a_waiting_stack(self) -> None:
         parent = entry(1, "AWAITING_CHECKS", head="a")

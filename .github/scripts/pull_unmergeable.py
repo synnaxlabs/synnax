@@ -17,9 +17,10 @@ until it reaches the front, and the groups behind it build on its changes. The s
 looks at the UNMERGEABLE entry with the lowest position. An entry behind it can fail
 only because of it, so the script never looks further. GitHub removes a stacked
 pull request, one whose base is not main, only with its stack. Such an entry is
-UNMERGEABLE while its parents wait ahead of it, so the script skips it then. When a
-stacked entry is first without its parents ahead, the script comments on it once each
-time it enters the queue, prints one line, and removes nothing. Otherwise it removes
+UNMERGEABLE while its parents wait ahead of it, so the script skips it then, unless it
+conflicts with its parent or has waited STACK_WAIT. When any other stacked entry is
+first, the script comments on it once each time it enters the queue, prints one line,
+and removes nothing. Otherwise it removes
 the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
@@ -45,6 +46,9 @@ from pathlib import Path
 from typing import Any
 
 WAIT = timedelta(minutes=10)
+# The merge group of a stack builds within this time, with a margin over the 30 minute
+# timeout of its longest CI job.
+STACK_WAIT = timedelta(hours=1)
 FAILED = ("failure", "timed_out")
 GATE_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE")
 NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
@@ -110,10 +114,15 @@ def failed_gates(commit: dict[str, Any]) -> list[str]:
     return failed
 
 
-def _waits_on_stack(entry: Entry, heads: dict[str, Entry]) -> bool:
-    """Returns True when each parent of the stacked entry, up to the one on main, is
+def _waits_on_stack(entry: Entry, heads: dict[str, Entry], now: datetime) -> bool:
+    """Returns True when the stacked entry does not conflict with its parent, entered
+    the queue less than STACK_WAIT ago, and each parent, up to the one on main, is
     ahead of it in the queue, and that root can still merge. GitHub marks such an
     entry UNMERGEABLE until the merge group of its stack builds."""
+    if entry["pullRequest"]["mergeable"] == "CONFLICTING":
+        return False
+    if datetime.fromisoformat(entry["enqueuedAt"]) <= now - STACK_WAIT:
+        return False
     while entry["pullRequest"]["baseRefName"] != "main":
         parent = heads.get(entry["pullRequest"]["baseRefName"])
         if parent is None or parent["position"] >= entry["position"]:
@@ -122,7 +131,7 @@ def _waits_on_stack(entry: Entry, heads: dict[str, Entry]) -> bool:
     return bool(entry["state"] != "UNMERGEABLE")
 
 
-def stalled_stack(entries: list[Entry]) -> Entry | None:
+def stalled_stack(entries: list[Entry], now: datetime) -> Entry | None:
     """Returns the first UNMERGEABLE entry when its pull request is stacked and does
     not wait on its stack, or None."""
     heads = {e["pullRequest"]["headRefName"]: e for e in entries}
@@ -131,7 +140,7 @@ def stalled_stack(entries: list[Entry]) -> Entry | None:
             continue
         if entry["pullRequest"]["baseRefName"] == "main":
             return None
-        if not _waits_on_stack(entry, heads):
+        if not _waits_on_stack(entry, heads, now):
             return entry
     return None
 
@@ -255,7 +264,7 @@ def sweep(read: Api, write: Api, repo: str, now: datetime) -> str | None:
         *("-f", f"query={QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"),
     )
     entries = json.loads(out)["data"]["repository"]["mergeQueue"]["entries"]["nodes"]
-    stack = stalled_stack(entries)
+    stack = stalled_stack(entries, now)
     if stack is not None:
         return _flag_stack(read, write, repo, stack)
 
