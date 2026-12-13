@@ -30,8 +30,9 @@ import (
 type WriterConfig struct {
 	// Unstored makes the writer claim, stamp, and commit its series and write no byte
 	// to disk. It does not check the order of an index series. It writes only at the
-	// alignments that its caller gives, and never moves the next position of the domain
-	// that it shares with writers that store.
+	// alignments that its caller gives, and never moves the next position or the end of
+	// the domain that it shares with writers that store: a commit ends that domain at
+	// the last stored sample that it commits, and with none it leaves the end as it is.
 	//
 	// [OPTIONAL] - Defaults to false
 	Unstored *bool
@@ -254,16 +255,6 @@ func (w *sharedWriter) setStart(start telem.TimeStamp) error {
 	w.anchor = position{ref: start}
 	w.tracker.currentStart = start
 	return nil
-}
-
-// floorEnd returns end, or the end of the last commit of the domain when that is later
-// and the domain has no preset end. An unstored holder can commit past every stamp that
-// a stored sample gives, and the domain refuses a commit that ends before its last one.
-func (w *sharedWriter) floorEnd(end telem.TimeStamp) telem.TimeStamp {
-	if !w.End.IsZero() {
-		return end
-	}
-	return max(end, w.CommitEnd())
 }
 
 func (w *sharedWriter) endDomain(ctx context.Context) error {
@@ -576,7 +567,7 @@ func (w *Writer) AppendAtUnless(
 	skip func(channel.Key) bool,
 	report error,
 ) (telem.Alignment, bool, error) {
-	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
+	skipped, err := w.useUnless(series, nil, skip, func(dw *sharedWriter) (err error) {
 		if a, err = w.writeLocked(ctx, dw, series, a, stamps, appended); err == nil &&
 			!w.dropped {
 			w.report(dw.session, report)
@@ -608,16 +599,19 @@ func (w *Writer) AppendAtUnless(
 // drops series as WriteAtUnless does. When the writer stored a write before and a is in
 // another alignment domain, other holders wrote over those stamps since its last write,
 // so it writes series at the next position of the domain in place of the drop or the
-// conflict, with the alignment of that position.
+// conflict, with the alignment of that position. When g is not nil, readers see the
+// commit of the domain only once g publishes or reveals it. An index reveals g before
+// it releases the claim's lock.
 func (w *Writer) RestartAtUnless(
 	ctx context.Context,
 	start telem.TimeStamp,
 	series telem.Series,
 	a telem.Alignment,
 	stamps Stamps,
+	g *domain.Group,
 	skip func(channel.Key) bool,
 ) (telem.Alignment, bool, error) {
-	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
+	skipped, err := w.useUnless(series, g, skip, func(dw *sharedWriter) (err error) {
 		if start.IsZero() {
 			start = w.domainStart
 		}
@@ -629,7 +623,7 @@ func (w *Writer) RestartAtUnless(
 		}
 		if w.dropping != dw.session && ends {
 			var overlaps bool
-			overlaps, err = w.endDomainBefore(ctx, dw, start, series.Len(), stamps)
+			overlaps, err = w.endDomainBefore(ctx, dw, start, series.Len(), stamps, g)
 			switch {
 			case (overlaps || errors.Is(err, domain.ErrWriteConflict)) &&
 				w.overtaken(dw, a):
@@ -639,7 +633,7 @@ func (w *Writer) RestartAtUnless(
 				a, err = w.drop(dw, series, dw.tracker.count(dw.Writer))
 				return err
 			case stamps.Count > 0 && unstamped(err):
-				if err = w.endUnstamped(ctx, dw, stamps); err != nil {
+				if err = w.endUnstamped(ctx, dw, stamps, g); err != nil {
 					return err
 				}
 			case err != nil:
@@ -660,13 +654,15 @@ func (w *Writer) RestartAtUnless(
 
 // endDomainBefore commits the domain of dw through the stamp of its last sample and
 // ends it, before a write of n samples from start with stamps. It changes nothing and
-// returns true when the write overlaps the domain. The caller holds the claim's lock.
+// returns true when the write overlaps the domain. The commit is in g. The caller holds
+// the claim's lock.
 func (w *Writer) endDomainBefore(
 	ctx context.Context,
 	dw *sharedWriter,
 	start telem.TimeStamp,
 	n int64,
 	stamps Stamps,
+	g *domain.Group,
 ) (bool, error) {
 	end, err := w.commitEnd(ctx, dw, 0)
 	if err != nil {
@@ -694,7 +690,7 @@ func (w *Writer) endDomainBefore(
 			dw.sessionStart,
 		)
 	}
-	if err = w.commitAt(ctx, dw, end, count, nil); err != nil {
+	if err = w.commitAt(ctx, dw, end, count, g); err != nil {
 		return false, err
 	}
 	return false, dw.endDomain(ctx)
@@ -727,7 +723,7 @@ func (w *Writer) write(
 	if p == derived && *w.cfg.Unstored {
 		return 0, false, w.wrapError(errUnstoredDerived)
 	}
-	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
+	skipped, err := w.useUnless(series, nil, skip, func(dw *sharedWriter) (err error) {
 		a, err = w.writeLocked(ctx, dw, series, a, stamps, p)
 		return err
 	})
@@ -737,11 +733,13 @@ func (w *Writer) write(
 	return a, false, nil
 }
 
-// useUnless validates series and calls f under the claim's lock, unless skip returns
-// true for the channel. It calls a non-nil skip first with no lock and skips at once on
-// true, then again under the lock. It returns true when it skipped f.
+// useUnless validates series and calls f in g under the claim's lock, as useIn does,
+// unless skip returns true for the channel. It calls a non-nil skip first with no lock
+// and skips at once on true, then again under the lock. It returns true when it skipped
+// f.
 func (w *Writer) useUnless(
 	series telem.Series,
+	g *domain.Group,
 	skip func(channel.Key) bool,
 	f func(dw *sharedWriter) error,
 ) (skipped bool, err error) {
@@ -755,7 +753,7 @@ func (w *Writer) useUnless(
 		w.domainStartStale = true
 		return true, nil
 	}
-	err = w.claim.Use(func(dw *sharedWriter) error {
+	err = w.useIn(g, func(dw *sharedWriter) error {
 		if skipped = skip != nil && skip(w.Channel.Key); skipped {
 			return nil
 		}
@@ -765,6 +763,20 @@ func (w *Writer) useUnless(
 		w.domainStartStale = true
 	}
 	return skipped, w.wrapError(err)
+}
+
+// useIn calls f, which commits in g, under the claim's lock. An index then reveals g
+// before it releases the lock: each holder of the claim finds stamps through the index,
+// and a later commit of another holder to the shared domain shows only once g reveals
+// the commits of f.
+func (w *Writer) useIn(g *domain.Group, f func(dw *sharedWriter) error) error {
+	return w.claim.Use(func(dw *sharedWriter) error {
+		err := f(dw)
+		if g != nil && w.Channel.IsIndex {
+			g.Reveal()
+		}
+		return err
+	})
 }
 
 // pastGap returns true when the stored domain that the writer shares holds samples and
@@ -1241,8 +1253,9 @@ func (w *Writer) capError(dw *sharedWriter, limit int64) error {
 // closed holders that a commit asked to store and that no commit stored. It stores them
 // also when the writer wrote nothing in that domain, or when the domain of its last
 // write ended. It calls a non-nil skip only when the index stamps such a sample. When g
-// is not nil, readers see the commit only once g publishes. It returns true for stored
-// when it stored samples, and true for skipped when it skipped them for skip.
+// is not nil, readers see the commit only once g publishes or reveals it. An index
+// reveals g before it releases the claim's lock. It returns true for stored when it
+// stored samples, and true for skipped when it skipped them for skip.
 func (w *Writer) CommitHandedUnless(
 	ctx context.Context,
 	g *domain.Group,
@@ -1251,7 +1264,7 @@ func (w *Writer) CommitHandedUnless(
 	if w.closed {
 		return false, false, w.wrapError(ErrWriterClosed)
 	}
-	err = w.claim.Use(func(dw *sharedWriter) (err error) {
+	err = w.useIn(g, func(dw *sharedWriter) (err error) {
 		stored, skipped, err = w.commitHanded(ctx, dw, g, skip)
 		return err
 	})
@@ -1368,28 +1381,35 @@ func (w *Writer) SetDomainStart(start telem.TimeStamp) {
 // starts a new domain in a new alignment domain, at the start given to SetDomainStart.
 // EndDomainUnless does nothing when the domain holds no data. It returns true when it
 // skipped the end. When the end drops samples of the writer's last write, it reports an
-// error that wraps index.ErrDiscontinuous to the error handler of the DB.
+// error that wraps index.ErrDiscontinuous to the error handler of the DB. When g is not
+// nil, readers see the commit only once g publishes or reveals it. An index reveals g
+// before it releases the claim's lock.
 func (w *Writer) EndDomainUnless(
 	ctx context.Context,
+	g *domain.Group,
 	skip func(channel.Key) bool,
 ) (bool, error) {
 	if w.closed {
 		return false, w.wrapError(ErrWriterClosed)
 	}
 	skipped := false
-	err := w.claim.Use(func(dw *sharedWriter) error {
+	err := w.useIn(g, func(dw *sharedWriter) error {
 		if skip != nil && skip(w.Channel.Key) {
 			skipped = true
 			return nil
 		}
-		return w.endStamped(ctx, dw)
+		return w.endStamped(ctx, dw, g)
 	})
 	return skipped, w.wrapError(err)
 }
 
-// endStamped commits the samples of the domain of dw that the index stamps, then ends
-// the domain. The caller holds the claim's lock.
-func (w *Writer) endStamped(ctx context.Context, dw *sharedWriter) error {
+// endStamped commits, in g, the samples of the domain of dw that the index stamps, then
+// ends the domain. The caller holds the claim's lock.
+func (w *Writer) endStamped(
+	ctx context.Context,
+	dw *sharedWriter,
+	g *domain.Group,
+) error {
 	if dw.Len() == 0 {
 		return nil
 	}
@@ -1397,7 +1417,7 @@ func (w *Writer) endStamped(ctx context.Context, dw *sharedWriter) error {
 	if err != nil {
 		return err
 	}
-	return w.endAt(ctx, dw, p)
+	return w.endAt(ctx, dw, p, g)
 }
 
 // endUnstamped ends the domain of dw as endStamped does, before a write with stamps. It
@@ -1408,6 +1428,7 @@ func (w *Writer) endUnstamped(
 	ctx context.Context,
 	dw *sharedWriter,
 	stamps Stamps,
+	g *domain.Group,
 ) error {
 	p, err := w.stampedPrefix(ctx, dw)
 	if err != nil {
@@ -1424,7 +1445,7 @@ func (w *Writer) endUnstamped(
 			dw.sessionStart,
 		)
 	}
-	return w.endAt(ctx, dw, p)
+	return w.endAt(ctx, dw, p, g)
 }
 
 // prefix is the first samples of a session that the index stamps.
@@ -1459,16 +1480,21 @@ func (w *Writer) stampedPrefix(ctx context.Context, dw *sharedWriter) (prefix, e
 	return p, nil
 }
 
-// endAt reports the samples of the writer's last write past the prefix p, commits p,
-// and ends the domain of dw. The caller holds the claim's lock.
-func (w *Writer) endAt(ctx context.Context, dw *sharedWriter, p prefix) error {
+// endAt reports the samples of the writer's last write past the prefix p, commits p in
+// g, and ends the domain of dw. The caller holds the claim's lock.
+func (w *Writer) endAt(
+	ctx context.Context,
+	dw *sharedWriter,
+	p prefix,
+	g *domain.Group,
+) error {
 	committed := dw.session.committed.Load()
 	if w.pastCap(dw, p.limit) {
 		w.report(dw.session, w.capError(dw, p.limit))
 	}
 	w.reportUnstamped(dw, max(p.k, committed))
 	if p.k > committed {
-		if err := w.commitAt(ctx, dw, p.end, p.k, nil); err != nil {
+		if err := w.commitAt(ctx, dw, p.end, p.k, g); err != nil {
 			return err
 		}
 	}
@@ -1523,7 +1549,7 @@ func (w *Writer) stampedEnd(
 	if err != nil {
 		return 0, err
 	}
-	return dw.floorEnd(approx.Lower + 1), nil
+	return max(approx.Lower+1, dw.CommitEnd()), nil
 }
 
 // reportUnstamped reports an error that wraps index.ErrDiscontinuous when an end that
@@ -1672,8 +1698,9 @@ func (w *Writer) ownStored(dw *sharedWriter) bool {
 // for the commit. When skip holds a data channel at a zero end, a writer whose own
 // samples of the domain a commit stored leaves the commit in place of a skip, as the
 // later samples of other holders wait for their own commits. When g is not nil, readers
-// see the commit only once g publishes. It returns true for left when it leaves the
-// commit, and true for skipped when it skips the commit for skip.
+// see the commit only once g publishes or reveals it. An index reveals g before it
+// releases the claim's lock. It returns true for left when it leaves the commit, and
+// true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -1693,8 +1720,9 @@ func (w *Writer) CommitHeldUnless(
 // domain ended, or when a commit already stored the n samples. Stamps that the group of
 // the writer did not commit yet do not count, and Close drops the samples that wait for
 // them with no report. Close reports any other sample past those that the index stamps.
-// When g is not nil, readers see the commit only once g publishes. It fails when the
-// writer is closed.
+// When g is not nil, readers see the commit only once g publishes or reveals it. An
+// index reveals g before it releases the claim's lock. It fails when the writer is
+// closed.
 func (w *Writer) CommitThrough(
 	ctx context.Context,
 	ref telem.TimeStamp,
@@ -1704,7 +1732,7 @@ func (w *Writer) CommitThrough(
 	if w.closed {
 		return w.wrapError(ErrWriterClosed)
 	}
-	err := w.claim.Use(func(dw *sharedWriter) error {
+	err := w.useIn(g, func(dw *sharedWriter) error {
 		if w.lastSession() != dw.session ||
 			dw.sessionStart != ref ||
 			dw.session.committed.Load() >= n {
@@ -1737,7 +1765,7 @@ func (w *Writer) CommitIndexHeldUnless(
 		return false, false, w.wrapError(ErrWriterClosed)
 	}
 	var thenErr error
-	err = w.claim.Use(func(dw *sharedWriter) error {
+	err = w.useIn(g, func(dw *sharedWriter) error {
 		ending := end.IsZero()
 		if left = !ending && w.ended(dw) || w.stored(dw, end); !left {
 			if skipped = skip != nil && skip(w.Channel.Key); skipped {
@@ -1761,15 +1789,17 @@ func (w *Writer) CommitIndexHeldUnless(
 }
 
 // CommitBeforeLastWriteUnless commits the samples of the shared domain that came before
-// the writer's last write, through the stamp before it or the end of the last commit of
-// the domain when that is later, then calls then, unless skip returns true for the
-// channel. It does both under the claim's lock, so no holder of the claim writes
-// between them. It calls a non-nil skip first with no lock and skips at once on true.
-// Otherwise it calls skip again under the claim's lock. It returns true when it
-// skipped, and returns the error of then as it is. then can lock the claims of other
-// channels, so code that holds one of those claims must not wait for this one.
+// the writer's last write, through the stamp before it, then calls then, unless skip
+// returns true for the channel. It does both under the claim's lock, so no holder of
+// the claim writes between them. It calls a non-nil skip first with no lock and skips
+// at once on true. Otherwise it calls skip again under the claim's lock. It returns
+// true when it skipped, and returns the error of then as it is. then can lock the
+// claims of other channels, so code that holds one of those claims must not wait for
+// this one. When g is not nil, readers see the commit only once g publishes or reveals
+// it. An index reveals g before it releases the claim's lock.
 func (w *Writer) CommitBeforeLastWriteUnless(
 	ctx context.Context,
+	g *domain.Group,
 	skip func(channel.Key) bool,
 	then func() error,
 ) (bool, error) {
@@ -1783,13 +1813,12 @@ func (w *Writer) CommitBeforeLastWriteUnless(
 		skipped bool
 		thenErr error
 	)
-	err := w.claim.Use(func(dw *sharedWriter) error {
+	err := w.useIn(g, func(dw *sharedWriter) error {
 		if skipped = skip != nil && skip(w.Channel.Key); skipped {
 			return nil
 		}
 		if w.wrote == dw.session && w.wroteFrom > dw.session.committed.Load() {
-			end := dw.floorEnd(w.before + 1)
-			if err := w.commitAt(ctx, dw, end, w.wroteFrom, nil); err != nil {
+			if err := w.commitAt(ctx, dw, w.before+1, w.wroteFrom, g); err != nil {
 				return err
 			}
 			w.wroteAt = dw.commits
@@ -1811,7 +1840,7 @@ func (w *Writer) commitWithEnd(
 	leaveHeld bool,
 ) (telem.TimeStamp, bool, bool, error) {
 	skipped, left := false, false
-	err := w.claim.Use(func(dw *sharedWriter) (err error) {
+	err := w.useIn(g, func(dw *sharedWriter) (err error) {
 		if w.ended(dw) {
 			_, skipped, err = w.commitHanded(ctx, dw, g, skip)
 			if err != nil || skipped {
@@ -2008,7 +2037,7 @@ func (w *Writer) commitTo(
 // the writer wrote the stamps of its index series in the session and its group commits
 // that index first, with every stamp of the index domain, so the samples through the
 // last write that landed at the positions of its stamps count as stamped. A lookup
-// cannot see that commit before its Group publishes.
+// cannot see that commit before its Group publishes or reveals it.
 func (w *Writer) commitCount(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -2038,8 +2067,9 @@ func (w *Writer) commitCount(
 // The commit ends past the stamp of the last of the k samples, and not before the last
 // commit, unless the domain has a preset end, which ends each commit of it. When the k
 // samples end at the writer's own last sample, it ends past the stamp that the writer
-// gave that sample, as a lookup cannot see the stamps of the group before it publishes.
-// ownStamps is as commitCount takes it. The caller holds the claim's lock.
+// gave that sample, as a lookup cannot see the stamps of the group before it publishes
+// or reveals them. ownStamps is as commitCount takes it. The caller holds the claim's
+// lock.
 func (w *Writer) prefixEnd(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -2047,7 +2077,9 @@ func (w *Writer) prefixEnd(
 	k int64,
 	ownStamps bool,
 ) (telem.TimeStamp, error) {
-	end = dw.floorEnd(end)
+	if dw.End.IsZero() {
+		end = max(end, dw.CommitEnd())
+	}
 	if w.wrote == dw.session && k == w.wroteTo &&
 		(w.Channel.IsIndex || ownStamps && w.lastGiven) {
 		return max(end, w.wroteLast+1), nil
@@ -2074,8 +2106,7 @@ func (w *Writer) stampsIndex(dw *sharedWriter) bool {
 // commitEnd returns the end of a commit of dw with end as the end of the domain. A zero
 // end commits to the last written sample. The commit ends past the last stamp that a
 // holder of the claim gave, and, for data samples past it, past the stamp of the last
-// one once the index holds it. It never ends before the last commit of dw, unless dw
-// has a preset end. The caller holds the claim's lock.
+// one once the index holds it. The caller holds the claim's lock.
 func (w *Writer) commitEnd(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -2101,9 +2132,8 @@ func (w *Writer) commitEnd(
 		// Add 1 to the end timestamp because the end timestamp is exclusive.
 		end = approx.Lower + 1
 	}
-	// Another holder of the claim may have written samples through a later stamp, or
-	// committed past them.
-	end = dw.floorEnd(max(end, dw.highWaterMark+1))
+	// Another holder of the claim may have written samples through a later stamp.
+	end = max(end, dw.highWaterMark+1)
 	// A sample that another writer of the session wrote with no stamp may lie past end.
 	if !w.Channel.IsIndex && dw.shared {
 		if n := dw.tracker.count(dw.Writer); n > dw.stamped {
@@ -2117,8 +2147,10 @@ func (w *Writer) commitEnd(
 	return end, nil
 }
 
-// commitAt commits the first k samples of the session of dw through end. The caller
-// holds the claim's lock.
+// commitAt commits the first k samples of the session of dw through end. An unstored
+// writer commits only those that the index stamps, through the stamp of the last of
+// them, and commits nothing when a commit already holds each of them. The caller holds
+// the claim's lock.
 func (w *Writer) commitAt(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -2131,6 +2163,15 @@ func (w *Writer) commitAt(
 			return err
 		}
 	}
+	if *w.cfg.Unstored {
+		var err error
+		if end, k, err = w.unstoredCommit(ctx, dw, k); err != nil {
+			return err
+		}
+		if k <= dw.session.committed.Load() {
+			return nil
+		}
+	}
 	if err := dw.CommitPrefix(ctx, end, dw.tracker.size(dw.Writer, k), g); err != nil {
 		return err
 	}
@@ -2140,6 +2181,31 @@ func (w *Writer) commitAt(
 	return nil
 }
 
+// unstoredCommit returns the end and the count of a commit of an unstored writer of the
+// first k samples of the session of dw: the samples that the index stamps, through the
+// stamp of the last of them. When a commit already holds each of those samples, the
+// count is at most the committed count, and the end is zero. The caller holds the
+// claim's lock.
+func (w *Writer) unstoredCommit(
+	ctx context.Context,
+	dw *sharedWriter,
+	k int64,
+) (telem.TimeStamp, int64, error) {
+	n := dw.tracker.count(dw.Writer)
+	if !w.Channel.IsIndex && k > dw.session.committed.Load() {
+		stamped, err := w.stampedCount(ctx, dw, n)
+		if err != nil {
+			return 0, 0, err
+		}
+		k = min(k, stamped)
+	}
+	if k <= dw.session.committed.Load() {
+		return 0, k, nil
+	}
+	end, err := w.stampedEnd(ctx, dw, n, k)
+	return end, k, err
+}
+
 // Close releases the writer's claim, and closes the shared domain writer when the claim
 // was the last of its region. It does not commit the writer's own samples. The samples
 // of the writer's last write that a commit asked to store and that no commit stored go
@@ -2147,7 +2213,9 @@ func (w *Writer) commitAt(
 // the writer already reported samples of that domain: at once when another holder ended
 // the domain, and else when the domain ends or its last holder closes. The last holder
 // first stores the samples that closed holders handed to the domain and that the index
-// stamps, as CommitHandedUnless does, and reports only the rest.
+// stamps, as CommitHandedUnless does, and reports only the rest. Its history change
+// runs once the claim is released. Readers see the commit then, or before the release
+// for an index.
 func (w *Writer) Close() error {
 	if w.closed {
 		return nil
@@ -2156,12 +2224,19 @@ func (w *Writer) Close() error {
 	if s := w.wrote; s != nil && s != w.reported && !s.hand(w.wroteTo) {
 		w.reportHeld()
 	}
-	return w.wrapError(w.claim.Release(func(dw *sharedWriter) error {
+	var g domain.Group
+	err := w.claim.Release(func(dw *sharedWriter) error {
 		// No holder is left to change the session of dw or to wait for its lock.
-		_, _, err := w.commitHanded(context.Background(), dw, nil, nil)
+		_, _, err := w.commitHanded(context.Background(), dw, &g, nil)
+		// As in useIn, lookups find the stamps of an index before the region reopens.
+		if w.Channel.IsIndex {
+			g.Reveal()
+		}
 		dw.reportClosed("before the domain closed")
 		return errors.Combine(err, dw.Close())
-	}))
+	})
+	g.Publish()
+	return w.wrapError(err)
 }
 
 // reportHeld reports an error that wraps index.ErrDiscontinuous for the samples of the

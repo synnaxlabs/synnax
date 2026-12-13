@@ -530,7 +530,7 @@ describe("Symbol node", () => {
   );
 
   it("should stroke a built-in in the theme color with no node color", async () => {
-    const path = await renderBuiltin("filter", "path");
+    const path = await renderBuiltin("nozzle", "path");
     const root = path.closest(".lyra-symbol-colored");
     assert(root != null);
     expect(path.style.stroke).toBe("");

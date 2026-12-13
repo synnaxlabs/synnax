@@ -77,6 +77,7 @@ export interface Spec<
 /**
  * Routing is how lines treat a symbol. Lines route "around" its body and meet it at
  * their handles, meet at its "center" from any side like a junction, or pass
- * "through" it like a group frame.
+ * "through" it like a group frame. A line part routes as "around", and its lines run on
+ * "under" it from each handle to its center.
  */
-export type Routing = "around" | "center" | "through";
+export type Routing = "around" | "center" | "through" | "under";

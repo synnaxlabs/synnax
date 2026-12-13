@@ -10,7 +10,7 @@
 import { type channel, color, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { color as xcolor, uuid } from "@synnaxlabs/x";
+import { border, color as xcolor, uuid } from "@synnaxlabs/x";
 import {
   act,
   render,
@@ -28,9 +28,10 @@ import { Border } from "@/schematic/node/common/border";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
-const state = z.object({ cornerRadii: z.unknown() }).loose();
+const state = z.object({ cornerRadii: z.unknown(), showSurface: z.unknown() }).loose();
 
 const updated = vi.fn();
+const surfaced = vi.fn();
 
 interface RenderResult extends Omit<RTLRenderResult, "rerender"> {
   rerender: (channel: channel.Key) => void;
@@ -43,6 +44,7 @@ class StubScale extends aether.Leaf<typeof state> {
 
   override afterUpdate(): void {
     updated(this.state.cornerRadii);
+    surfaced(this.state.showSurface);
   }
 }
 
@@ -82,6 +84,7 @@ const renderTank = async (
 describe("Tank.Symbol", () => {
   beforeEach(() => {
     updated.mockClear();
+    surfaced.mockClear();
   });
 
   it("should draw no fill when the tank reads no channel", async () => {
@@ -92,6 +95,11 @@ describe("Tank.Symbol", () => {
   it("should draw the fill when the tank reads a channel", async () => {
     await renderTank(7);
     await waitFor(() => expect(updated).toHaveBeenCalled());
+  });
+
+  it("should draw the surface of the level", async () => {
+    await renderTank(7);
+    await waitFor(() => expect(surfaced).toHaveBeenLastCalledWith(true));
   });
 
   it("should draw the fill once a channel is set", async () => {
@@ -110,6 +118,24 @@ describe("Tank.Symbol", () => {
     await waitFor(() => expect(updated).toHaveBeenCalled());
     expect(withDefault).toBeDefined();
     expect(updated.mock.lastCall?.[0]).toEqual(withDefault);
+  });
+
+  it("should clip the fill to the wall's corners, scaled down where they overlap", async () => {
+    // On the default 125 by 200 px tank, 80% by 40% corners scale to 50% by 25%, and
+    // the clip follows the middle of the 2 px wall.
+    const { container } = await renderTank(7, border.constructRadius({ x: 80, y: 40 }));
+    await waitFor(() => expect(updated).toHaveBeenCalled());
+    const corner = { x: 61.5, y: 49 };
+    expect(updated.mock.lastCall?.[0]).toEqual({
+      topLeft: corner,
+      topRight: corner,
+      bottomLeft: corner,
+      bottomRight: corner,
+    });
+    // The wall's outer and inner edges sit half the stroke either side of the clip.
+    const wall = container.querySelector(".pluto-tank__wall path")?.getAttribute("d");
+    expect(wall).toContain("A62.5,50 ");
+    expect(wall).toContain("A60.5,48 ");
   });
 });
 

@@ -123,6 +123,7 @@ func (s *Service) AnalyzeText(
 			snap,
 			lookups,
 			resolver.NewChecked(s.cfg.Channel, snap, lookups),
+			nil,
 			kept,
 			nil,
 		)
