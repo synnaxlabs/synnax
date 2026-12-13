@@ -3620,19 +3620,15 @@ describe("Schematic editing", () => {
       box: DOMRect;
     }
 
-    /** pieces returns each subpath of the paths that pipes draw over every line where
-     * they meet symbols: the seams in the ground when ground is true, and the rings in
-     * the pipe's color when it is not. A pipe joins the shapes of both its ends into
-     * one path of each paint, so each subpath is measured on its own. */
-    const pieces = (ground: boolean): Piece[] => {
-      const passes = document.querySelectorAll(
-        `.${CSS.B("lines")} > g:nth-of-type(2) > g`,
-      );
-      const over = passes[passes.length - 1];
-      if (over == null) return [];
-      const seam = CSS.BE("lines", "ground");
-      const sel = ground ? `path.${seam}` : `path:not(.${seam})`;
-      return [...over.querySelectorAll<SVGPathElement>(sel)].flatMap((path) =>
+    /** passes returns the passes that the lines draw in, in paint order. */
+    const passes = (): Element[] => [
+      ...document.querySelectorAll(`.${CSS.B("lines")} > g:nth-of-type(2) > g`),
+    ];
+
+    /** measure returns each subpath of paths. A pipe joins the shapes of both its ends
+     * into one path of each paint, so each subpath is measured on its own. */
+    const measure = (paths: SVGPathElement[]): Piece[] =>
+      paths.flatMap((path) =>
         (path.getAttribute("d") ?? "")
           .split(/(?=M)/)
           .filter((d) => d !== "")
@@ -3648,6 +3644,43 @@ describe("Schematic editing", () => {
             return piece;
           }),
       );
+
+    /** pieces returns each subpath of the paths that pipes draw over every line where
+     * they meet symbols: the seams in the ground when ground is true, and the rings in
+     * the pipe's color when it is not. */
+    const pieces = (ground: boolean): Piece[] => {
+      const over = passes().at(-1);
+      if (over == null) return [];
+      const seam = CSS.BE("lines", "ground");
+      const sel = ground ? `path.${seam}` : `path:not(.${seam})`;
+      return measure([...over.querySelectorAll<SVGPathElement>(sel)]);
+    };
+
+    /** looks returns each look that pipes draw where they meet symbols, as the box on
+     * the screen that holds it. A look fills paths in the third pass, beside the
+     * stroked walls of the pipes, or in the pass over every line. The subpaths of one
+     * look touch, and the looks at the two ends of a pipe stand apart. */
+    const looks = (): box.Box[] => {
+      const all = passes();
+      const paths = [
+        ...(all[2]?.querySelectorAll<SVGPathElement>("path:not([stroke-width])") ?? []),
+        ...(all.at(-1)?.querySelectorAll<SVGPathElement>("path") ?? []),
+      ];
+      const touches = (a: box.Box, b: box.Box): boolean =>
+        box.left(a) <= box.right(b) &&
+        box.left(b) <= box.right(a) &&
+        box.top(a) <= box.bottom(b) &&
+        box.top(b) <= box.bottom(a);
+      let found: box.Box[] = [];
+      for (const { screen } of measure(paths)) {
+        const piece = box.construct(screen);
+        const near = found.filter((f) => touches(f, piece));
+        found = [
+          ...found.filter((f) => !near.includes(f)),
+          box.bound([piece, ...near]),
+        ];
+      }
+      return found;
     };
 
     /** flanges returns the flanges that pipes draw where they meet symbols, as the seam
@@ -3727,10 +3760,12 @@ describe("Schematic editing", () => {
             const fillets = query(
               `.react-flow__node[data-id="a"] .pluto-nozzle__fillets`,
             ).getBoundingClientRect();
-            const looks = document.querySelectorAll(`.${CSS.B("lines")} [transform]`);
-            expect(looks).toHaveLength(1);
-            const look = looks[0].getBoundingClientRect();
-            const gap = up ? fillets.top - look.bottom : look.left - fillets.right;
+            const drawn = looks();
+            expect(drawn).toHaveLength(1);
+            const [look] = drawn;
+            const gap = up
+              ? fillets.top - box.bottom(look)
+              : box.left(look) - fillets.right;
             expect(gap).toBeCloseTo(2.5, 0);
           });
         },
@@ -3752,11 +3787,7 @@ describe("Schematic editing", () => {
         ],
         [pipe("p", ["a", "q"], ["b", "7"])],
       );
-      await waitFor(() =>
-        expect(
-          document.querySelectorAll(`.${CSS.B("lines")} [transform]`),
-        ).toHaveLength(1),
-      );
+      await waitFor(() => expect(looks()).toHaveLength(1));
     });
 
     it("should draw no pipe look at a nozzle whose own ends are flanged", async () => {
@@ -3774,14 +3805,14 @@ describe("Schematic editing", () => {
         ],
         [pipe("p", ["a", "q"], ["b", "7"])],
       );
-      await waitFor(() =>
+      await waitFor(() => {
         expect(
           document.querySelector(`.react-flow__node[data-id="a"] .pluto-nozzle__ring`),
-        ).not.toBeNull(),
-      );
-      expect(document.querySelectorAll(`.${CSS.B("lines")} [transform]`)).toHaveLength(
-        0,
-      );
+        ).not.toBeNull();
+        // The pipe's walls show that it drew, looks and all.
+        expect(passes()[2]?.querySelector("path[stroke-width]")).not.toBeNull();
+      });
+      expect(looks()).toHaveLength(0);
     });
 
     it("should draw no pipe look at a flanged tank, which draws its own flange", async () => {
