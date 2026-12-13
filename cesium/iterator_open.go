@@ -80,7 +80,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 		uDB, ok := db.mu.dbs.unary[key]
 		if !ok {
-			return nil, db.missingChannel(key)
+			return nil, db.noChannelError(key)
 		}
 		u, err := uDB.OpenIterator(ucfg)
 		if err != nil {
@@ -232,7 +232,7 @@ func (db *DB) openLogIterator(
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
-		return nil, db.missingChannel(key)
+		return nil, db.noChannelError(key)
 	}
 	clock := ch.Clock()
 	c := iter.clock(clock)

@@ -166,7 +166,7 @@ var _ = Describe("Open", func() {
 						}
 						db, errs := openReporting(ctx, s)
 						MustSucceed(db.RetrieveChannel(ctx, key))
-						expectSkipped(ctx, db, 999999)
+						expectSkipped(ctx, db, 999999, key)
 						Expect(db.RetrieveChannels(ctx, key, 999999)).Error().
 							To(beSkipped())
 						Expect(errs).To(Receive(SatisfyAll(
@@ -216,12 +216,14 @@ var _ = Describe("Open", func() {
 						s := MustSucceed(fs.Sub("skipped_log"))
 						db := openDBOnFS(ctx, s, cesium.WithPointerLog())
 						stop := GoRun(ctx, db.Run)
-						key := GenerateChannelKey()
-						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						})).To(Succeed())
+						key, clock := GenerateChannelKey(), GenerateChannelKey()
+						for _, k := range []cesium.ChannelKey{key, clock} {
+							Expect(db.CreateChannel(ctx, cesium.Channel{
+								Key:      k,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							})).To(Succeed())
+						}
 						Expect(writeSeries(
 							ctx,
 							db,
@@ -239,7 +241,7 @@ var _ = Describe("Open", func() {
 						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
 						Expect(errs).ToNot(Receive())
 						stop = GoRun(ctx, db.Run)
-						expectSkipped(ctx, db, key)
+						expectSkipped(ctx, db, key, clock)
 						Expect(stop()).To(Succeed())
 						Expect(db.Close()).To(Succeed())
 						Expect(s.Exists(name)).To(BeTrue())
@@ -899,9 +901,10 @@ func beSkipped() types.GomegaMatcher {
 	)
 }
 
-// expectSkipped expects each retrieve, read, write, and delete of key, whose directory
-// Open skipped, to fail with ErrMetaInvalid.
-func expectSkipped(ctx SpecContext, db *cesium.DB, key cesium.ChannelKey) {
+// expectSkipped expects each call that names key, whose directory Open skipped, to fail
+// with ErrMetaInvalid. The writes name key as the clock, and as a channel of clock,
+// which is an index of db.
+func expectSkipped(ctx SpecContext, db *cesium.DB, key, clock cesium.ChannelKey) {
 	GinkgoHelper()
 	keys := []cesium.ChannelKey{key}
 	Expect(db.RetrieveChannel(ctx, key)).Error().To(beSkipped())
@@ -910,12 +913,19 @@ func expectSkipped(ctx SpecContext, db *cesium.DB, key cesium.ChannelKey) {
 		Bounds:   telem.TimeRangeMax,
 		Channels: keys,
 	})).Error().To(beSkipped())
-	Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-		Start:    10 * telem.SecondTS,
-		Clock:    key,
-		Channels: keys,
-	})).Error().To(beSkipped())
+	for _, c := range []cesium.ChannelKey{key, clock} {
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Start:    10 * telem.SecondTS,
+			Clock:    c,
+			Channels: keys,
+		})).Error().To(beSkipped())
+	}
 	Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(beSkipped())
+	Expect(db.CreateChannel(ctx, cesium.Channel{
+		Key:      GenerateChannelKey(),
+		Index:    key,
+		DataType: telem.Float64T,
+	})).To(beSkipped())
 }
 
 // failExists is an FS whose Exists fails on one path.

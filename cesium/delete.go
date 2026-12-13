@@ -460,7 +460,7 @@ func (db *DB) startTimeRangeDelete(
 	for _, ch := range lo.Uniq(chs) {
 		uDB, ok := db.mu.dbs.unary[ch]
 		if !ok {
-			return nil, nil, db.missingChannel(ch)
+			return nil, nil, db.noChannelError(ch)
 		}
 		deleted.Add(ch)
 		targets = append(targets, deleteTarget{db: uDB})
