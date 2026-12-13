@@ -1420,10 +1420,10 @@ update backup of RFC 0102.
      bytes right before it and unused stamps right after it, each for at least its count
      of samples, and more samples between it and the record before it in the data file
      than stamps between the two in the clock file. A write puts the stamp of each
-     sample in the clock file, so a file that no tear touched never shows the third
-     sign. With another count it goes, unless it is the last record and no unused bytes
-     lie right before it, as when a write made it longer: it then keeps the samples that
-     have stamps.
+     sample in the clock file, so a file that no tear touched shows the third sign only
+     after a write out of time order or a compaction of the clock file. With another
+     count it goes, unless it is the last record and no unused bytes lie right before
+     it, as when a write made it longer: it then keeps the samples that have stamps.
 
    One class stays: a crossing record with the times of one record and the bytes of
    another, where a write out of time order put the unused bytes elsewhere, or a stretch
