@@ -76,33 +76,43 @@ export interface FaceShape {
   fill: string;
 }
 
-/** CORNER_STEP is the longest arc, in pixels, that one segment of a corner stands
- * for. */
+/** CORNER_STEP is the longest corner, in pixels of radius, that one segment of a run
+ * stands for. Its chord strays at most 0.4 px from the corner it follows. */
 const CORNER_STEP = 2.5;
 
-// roundedRun is the run of points around the rectangle that Sketch.rounded draws.
-const roundedRun = (cx: number, cy: number, w: number, h: number, r: number) => {
+// corner adds the points of a quarter turn of radius r about c to out, from the angle
+// from, clockwise on the screen.
+const corner = (c: xy.XY, r: number, from: number, out: xy.XY[]): void => {
+  const steps = Math.max(1, Math.ceil(r / CORNER_STEP));
+  for (let i = 1; i <= steps; i++) {
+    const a = from + (i / steps) * (Math.PI / 2);
+    out.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) });
+  }
+};
+
+// roundedRun is the run of points around the rectangle that Sketch.rounded draws, from
+// the start of its top edge, clockwise on the screen.
+const roundedRun = (
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  r: number,
+): xy.XY[] => {
   const [x0, x1, y0, y1] = [cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2];
-  if (r <= 0)
-    return [
-      { x: x0, y: y0 },
-      { x: x1, y: y0 },
-      { x: x1, y: y1 },
-      { x: x0, y: y1 },
-    ];
-  const steps = Math.max(1, Math.ceil((Math.PI * r) / 2 / CORNER_STEP));
-  const corners: [number, number, number][] = [
-    [x1 - r, y0 + r, -Math.PI / 2],
-    [x1 - r, y1 - r, 0],
-    [x0 + r, y1 - r, Math.PI / 2],
-    [x0 + r, y0 + r, Math.PI],
+  const k = Math.max(0, Math.min(r, w / 2, h / 2));
+  const points: xy.XY[] = [
+    { x: x0 + k, y: y0 },
+    { x: x1 - k, y: y0 },
   ];
-  return corners.flatMap(([x, y, from]) =>
-    Array.from({ length: steps + 1 }, (_, i) => {
-      const a = from + (i / steps) * (Math.PI / 2);
-      return { x: x + r * Math.cos(a), y: y + r * Math.sin(a) };
-    }),
-  );
+  corner({ x: x1 - k, y: y0 + k }, k, -Math.PI / 2, points);
+  points.push({ x: x1, y: y1 - k });
+  corner({ x: x1 - k, y: y1 - k }, k, 0, points);
+  points.push({ x: x0 + k, y: y1 });
+  corner({ x: x0 + k, y: y1 - k }, k, Math.PI / 2, points);
+  points.push({ x: x0, y: y0 + k });
+  corner({ x: x0 + k, y: y0 + k }, k, Math.PI, points);
+  return points;
 };
 
 // plateRun is the run of points around the shape that Sketch.plate draws.
