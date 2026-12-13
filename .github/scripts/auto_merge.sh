@@ -12,11 +12,12 @@
 # Turns auto-merge on or off for a pull request. Usage: auto_merge.sh <pr_number>. It
 # turns auto-merge on for a pull request into main or a release branch that is labeled
 # review/bot, not review/human, and is not a draft. It also turns auto-merge on for a
-# review/human pull request that the bot opened, once a maintainer approved it and no
-# maintainer's last review requests changes. A maintainer is a person with write
-# access, and only the last approval or request for changes of each counts. A
-# review/human pull request that a person opened stays as its author left it. When a
-# pull request stops qualifying, it turns off only auto-merge that the bot turned on;
+# review/human pull request that the bot opened, once a maintainer approved its head
+# commit and no maintainer's last review of the head requests changes. A push after an
+# approval turns it off until a maintainer approves the new head. A maintainer is a
+# person with write access, and only the last approval or request for changes of each
+# on the head counts. A review/human pull request that a person opened stays as its
+# author left it. When a pull request stops qualifying, it turns off only auto-merge that the bot turned on;
 # auto-merge that a person turned on stays on. GitHub does not allow auto-merge on a
 # pull request in a stack, so the script leaves a stacked pull request unchanged. A
 # closed or merged pull request needs no change, and GitHub rejects both calls on one.
@@ -43,7 +44,7 @@ DEQUEUE='mutation($id: ID!) {
 }'
 
 # shellcheck disable=SC2016 # The jq program uses jq variables.
-read -r state stacked want approvable enabled ours held base < <(
+read -r state stacked want approvable enabled ours held head base < <(
     "$API" "repos/$REPO/pulls/$PR" --jq '[.labels[].name] as $l
         | (.draft == false
             and (.base.ref == "main" or (.base.ref | startswith("release/"))))
@@ -55,17 +56,17 @@ read -r state stacked want approvable enabled ours held base < <(
         | (.auto_merge.enabled_by.login == "'"$BOT"'") as $ours
         | "\(.state) \(.stack != null) \($want) \($approvable) "
             + "\(.auto_merge != null) \($ours) \(any($l[]; . == "hold")) "
-            + .base.ref'
+            + "\(.head.sha) " + .base.ref'
 )
 
-# Sets want to true when a maintainer approved the pull request and no maintainer's last
-# review requests changes.
+# Sets want to true when a maintainer approved the head and no maintainer's last review
+# of the head requests changes.
 check_approval() {
     local verdicts login verdict permission approved=false
     # Pages come oldest first, and jq sees one page at a time, so awk keeps the last
     # verdict.
-    verdicts=$("$API" "repos/$REPO/pulls/$PR/reviews?per_page=100" --paginate \
-        --jq '.[] | select(.user.type == "User"
+    verdicts=$(HEAD=$head "$API" "repos/$REPO/pulls/$PR/reviews?per_page=100" --paginate \
+        --jq '.[] | select(.commit_id == env.HEAD and .user.type == "User"
             and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))
             | "\(.user.login) \(.state)"')
     while read -r login verdict; do

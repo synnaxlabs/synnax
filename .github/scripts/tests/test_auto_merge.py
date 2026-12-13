@@ -39,6 +39,7 @@ def pull(
         "labels": [{"name": n} for n in labels],
         "draft": draft,
         "base": {"ref": base},
+        "head": {"sha": "head7"},
         "auto_merge": None
         if enabled_by is None
         else {"enabled_by": {"login": enabled_by}},
@@ -227,8 +228,10 @@ class TestAutoMerge:
         assert decision == "enabled"
 
 
-def review(login: str, state: str, *, kind: str = "User") -> dict[str, Any]:
-    return {"user": {"login": login, "type": kind}, "state": state}
+def review(
+    login: str, state: str, *, kind: str = "User", commit: str = "head7"
+) -> dict[str, Any]:
+    return {"user": {"login": login, "type": kind}, "state": state, "commit_id": commit}
 
 
 @pytest.fixture
@@ -263,6 +266,28 @@ class TestApproval:
         assert decision == "enabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --auto --squash"]
 
+    def test_counts_only_reviews_of_the_head(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn auto-merge on when a maintainer approves the head after a
+        request for changes on an older commit."""
+        reviewed(
+            review("pjdotson", "CHANGES_REQUESTED", commit="old"),
+            review("emilbon99", "APPROVED"),
+        )
+        decision, _ = run(human())
+        assert decision == "enabled"
+
+    def test_turns_off_its_own_auto_merge_after_a_push(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn off its own auto-merge when the approval is of an older
+        commit."""
+        reviewed(review("emilbon99", "APPROVED", commit="old"))
+        decision, calls = run(human(enabled_by=BOT))
+        assert decision == "disabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
     def test_counts_the_last_verdict_of_each_maintainer(
         self, run: Run, reviewed: Callable[..., None]
     ) -> None:
@@ -281,6 +306,7 @@ class TestApproval:
         [
             [],
             [review("emilbon99", "COMMENTED")],
+            [review("emilbon99", "APPROVED", commit="old")],
             [review("outsider", "APPROVED")],
             [review("sedosaur[bot]", "APPROVED", kind="Bot")],
             [review("emilbon99", "APPROVED"), review("emilbon99", "CHANGES_REQUESTED")],
