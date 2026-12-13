@@ -107,14 +107,7 @@ var _ = Describe("Enumeration references", func() {
 					}),
 				},
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &s)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, s.Key)
-				})).To(Succeed())
-			})
+			createSchematic(ctx, &s)
 			Expect(enumSvc.Uses(ctx, db, other.Key)).
 				To(Equal([]resource.ID{schematic.ResourceID(s.Key)}))
 		},
