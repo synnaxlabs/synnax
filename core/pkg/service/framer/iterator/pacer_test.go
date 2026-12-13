@@ -571,6 +571,58 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 		)
 
+		DescribeTable(
+			"Should give a windowed read of a nested calculation from inside "+
+				"a window the values of a full read",
+			func(
+				ctx SpecContext,
+				prefix string,
+				windowedInput bool,
+			) {
+				create(ctx, prefix+"_in", span(1, 20), seconds)
+				avg := []calculation.Operation{{
+					Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: 4 * telem.Second},
+					},
+				}}
+				doubled := calctestutil.Calculation{
+					Name:       prefix + "_doubled",
+					Expression: "return " + prefix + "_in * 2",
+				}
+				nested := calctestutil.Calculation{
+					Name:       prefix,
+					Expression: "return " + prefix + "_doubled + 1",
+				}
+				if windowedInput {
+					doubled.Operations = avg
+				} else {
+					nested.Operations = avg
+				}
+				MustSucceed(creator.Create(ctx, doubled))
+				calc := MustSucceed(creator.Create(ctx, nested))
+				keys := []channel.Key{calc.Key(), calc.Index()}
+				full := read(ctx, iterator.Config{Keys: keys}, iterator.AutoSpan)
+				part := read(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRange{Start: secs(6), End: telem.TimeStampMax},
+				}, iterator.AutoSpan)
+				// The window from 4 s to 8 s gives 12 at 7 s in both reads, so the
+				// doubled input starts at the window, not at 6 s.
+				fullStamps := stamps(full[calc.Index()])
+				from := slices.IndexFunc(fullStamps, func(t telem.TimeStamp) bool {
+					return t >= secs(6)
+				})
+				Expect(fullStamps[from]).To(Equal(secs(7)))
+				Expect(values(full[calc.Key()])[from]).To(Equal(float32(12)))
+				Expect(stamps(part[calc.Index()])).To(Equal(fullStamps[from:]))
+				Expect(
+					values(part[calc.Key()]),
+				).To(Equal(values(full[calc.Key()])[from:]))
+			},
+			Entry("with the window on the calculation", "window_reader", false),
+			Entry("with the window on its calculated input", "window_input", true),
+		)
+
 		It("Should start a running operation at the start of the read", func(
 			ctx SpecContext,
 		) {

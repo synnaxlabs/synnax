@@ -36,8 +36,6 @@ const maxClockChunk = 32768
 type clock struct {
 	it    *framer.Iterator
 	index channel.Key
-	// first is the first channel of the clock, whose last stamps a look-back reads.
-	first channel.Channel
 	// through is the last stamp up to which the clock has read every sample of its
 	// channels in the current pass.
 	through telem.TimeStamp
@@ -95,7 +93,10 @@ type pacedModule struct {
 	clocks []int
 	// leads holds the positions of the clocks that give the module's output its stamps.
 	leads []int
-	// window is the longest duration of a windowed operation in the module's chain.
+	// bases holds the stored channels whose samples give the module's output its
+	// stamps.
+	bases []channel.Channel
+	// window is the longest duration of a windowed operation of the module.
 	window telem.TimeSpan
 	// reads holds the positions of the modules whose output the module reads.
 	reads []int
@@ -180,18 +181,18 @@ type pacerConfig struct {
 type clockKeys struct {
 	byIndex map[channel.Key]int
 	keys    [][]channel.Key
-	// first holds the first channel added to each group.
-	first []channel.Channel
+	// channels holds each channel added, by key.
+	channels map[channel.Key]channel.Channel
 }
 
 // add adds ch to the group of its index, and returns the position of the group.
 func (c *clockKeys) add(ch channel.Channel) int {
+	c.channels[ch.Key()] = ch
 	i, ok := c.byIndex[ch.Index()]
 	if !ok {
 		i = len(c.keys)
 		c.byIndex[ch.Index()] = i
 		c.keys = append(c.keys, []channel.Key{ch.Index()})
-		c.first = append(c.first, ch)
 	}
 	if !slices.Contains(c.keys[i], ch.Key()) {
 		c.keys[i] = append(c.keys[i], ch.Key())
@@ -218,7 +219,10 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	if cfg.chunkSize > 0 {
 		chunk = min(chunk, cfg.chunkSize)
 	}
-	groups := clockKeys{byIndex: make(map[channel.Key]int)}
+	groups := clockKeys{
+		byIndex:  make(map[channel.Key]int),
+		channels: make(map[channel.Key]channel.Channel),
+	}
 	byOutput, err := p.paceModules(cfg, &groups)
 	if err != nil {
 		return nil, err
@@ -232,14 +236,17 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		if err != nil {
 			return nil, err
 		}
-		p.clocks = append(p.clocks, &clock{it: it, index: k[0], first: groups.first[i]})
+		p.clocks = append(p.clocks, &clock{it: it, index: k[0]})
 	}
 	leads := make(set.Set[int])
 	for i := range p.modules {
 		m := &p.modules[i]
-		own := make(set.Set[int])
-		p.addLeads(own, i, byOutput, groups.byIndex)
+		own, bases := make(set.Set[int]), make(set.Set[channel.Key])
+		p.addLeads(own, bases, i, byOutput, groups.byIndex)
 		m.leads = own.Slice()
+		for key := range bases {
+			m.bases = append(m.bases, groups.channels[key])
+		}
 		if cfg.keep.Contains(m.Channel.Key()) || cfg.keep.Contains(m.Channel.Index()) {
 			leads.Add(m.leads...)
 		}
@@ -249,8 +256,9 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	return p, nil
 }
 
-// paceModules sets the clocks that each module of cfg reads, grouped in groups, and the
-// window that it reads back. It returns the position of each module by its output.
+// paceModules sets the clocks that each module of cfg reads, grouped in groups, the
+// window of its operations, and the modules that it reads and holds. It returns the
+// position of each module by its output.
 func (p *pacer) paceModules(
 	cfg pacerConfig,
 	groups *clockKeys,
@@ -284,7 +292,6 @@ func (p *pacer) paceModules(
 			if !ok || j >= i {
 				continue
 			}
-			m.window = max(m.window, p.modules[j].window)
 			m.reads = append(m.reads, j)
 			if joined.Contains(read) {
 				if m.held == nil {
@@ -314,12 +321,13 @@ func window(op calculation.Operation) telem.TimeSpan {
 	}
 }
 
-// addLeads adds to leads the clocks of the primary input of the module at position i:
-// the clock of its primary when it joins its inputs, or else the clocks of the inputs
-// that reset no operation. A calculated input adds its own leads. A module whose inputs
-// give none adds every clock of its chain.
+// addLeads adds to leads the clocks of the primary input of the module at position i,
+// and to bases its stored channels: its primary when it joins its inputs, or else the
+// inputs that reset no operation. A calculated input adds its own leads. A module whose
+// inputs give none adds every clock of its chain.
 func (p *pacer) addLeads(
 	leads set.Set[int],
+	bases set.Set[channel.Key],
 	i int,
 	byOutput map[channel.Key]int,
 	byIndex map[channel.Key]int,
@@ -341,7 +349,7 @@ func (p *pacer) addLeads(
 	added := false
 	for _, in := range inputs {
 		if j, ok := byOutput[in]; ok {
-			p.addLeads(leads, j, byOutput, byIndex)
+			p.addLeads(leads, bases, j, byOutput, byIndex)
 			added = true
 			continue
 		}
@@ -351,6 +359,7 @@ func (p *pacer) addLeads(
 			}
 			if c, ok := byIndex[channel.Key(d.Index)]; ok {
 				leads.Add(c)
+				bases.Add(in)
 				added = true
 			}
 		}
@@ -712,9 +721,9 @@ func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error)
 }
 
 // openPass opens new calculators for a pass that returns the output from start to end.
-// A module whose chain holds a windowed operation reads from the start of the window
-// that holds start. A module starts no later than each module that reads it, and early
-// enough to give its last 17 outputs before the from of each module that holds it. Each
+// A module starts no later than each module that reads it, and early enough to give its
+// last 17 outputs before the from of each module that holds it. A module with a
+// windowed operation then starts at the start of the window that holds that stamp. Each
 // clock reads from the earliest from of the modules whose chains hold it.
 func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error {
 	if err := p.closeCalculators(); err != nil {
@@ -731,26 +740,26 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 			m.from -= m.from % telem.TimeStamp(m.window)
 		}
 		for _, j := range m.reads {
-			back := m.from
-			if u := &p.modules[j]; m.held.Contains(u.Channel.Key()) {
+			u, back := &p.modules[j], m.from
+			if m.held.Contains(u.Channel.Key()) {
 				var err error
 				if back, err = p.lookBack(ctx, u, m.from); err != nil {
 					return err
 				}
 			}
-			p.modules[j].from = min(p.modules[j].from, back)
+			u.from = min(u.from, back)
 		}
 		from = min(from, m.from)
 	}
 	for i, c := range p.clocks {
-		first := telem.TimeStampMax
+		earliest := telem.TimeStampMax
 		for _, m := range p.modules {
 			if slices.Contains(m.clocks, i) {
-				first = min(first, m.from)
+				earliest = min(earliest, m.from)
 			}
 		}
-		c.through, c.ended, c.stamps = first-1, false, nil
-		if !c.it.SetBounds(telem.TimeRange{Start: first, End: end}) ||
+		c.through, c.ended, c.stamps = earliest-1, false, nil
+		if !c.it.SetBounds(telem.TimeRange{Start: earliest, End: end}) ||
 			!c.it.SeekFirst() {
 			if err := c.it.Error(); err != nil {
 				return err
@@ -790,16 +799,16 @@ func (p *pacer) untilOf(m *pacedModule) func() telem.TimeStamp {
 	}
 }
 
-// lookBack returns the first of the last 17 stamps before at of each clock that gives
-// u's output its stamps, or at when none of them has a stamp before at.
+// lookBack returns the first of the last 17 stamps before at of each stored channel
+// that gives u's output its stamps, or at when none of them has a sample before at.
 func (p *pacer) lookBack(
 	ctx context.Context,
 	u *pacedModule,
 	at telem.TimeStamp,
 ) (telem.TimeStamp, error) {
 	back := at
-	for _, l := range u.leads {
-		_, time, err := calculation.LastSamples(ctx, p.framer, p.clocks[l].first, at)
+	for _, base := range u.bases {
+		_, time, err := calculation.LastSamples(ctx, p.framer, base, at)
 		if err != nil {
 			return 0, err
 		}
@@ -884,11 +893,11 @@ func (p *pacer) reached(stamp telem.TimeStamp) bool {
 func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, error) {
 	for i, c := range p.calcs {
 		in := fr
-		if m := p.modules[i]; m.from > p.pass.from && len(m.held) == 0 {
-			_, in = split(fr, m.from)
-		} else if m.from > p.pass.from {
+		if m := p.modules[i]; m.from > p.pass.from {
 			_, in = split(fr.ExcludeKeys(m.held.Slice()), m.from)
-			in = in.Extend(fr.KeepKeys(m.held))
+			if len(m.held) > 0 {
+				in = in.Extend(fr.KeepKeys(m.held))
+			}
 		}
 		for {
 			now, later, next := layer(in)
