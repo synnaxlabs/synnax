@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
@@ -87,10 +86,7 @@ func storeV062(
 		"v63_channel_name_rule",
 	)
 	// The chain of the group table holds no step of the upgrade.
-	markApplied(ctx, n.DB, "Group", lo.Map(
-		groupversions.Migrations,
-		func(m gorp.Migration, _ int) string { return m.Key() },
-	)...)
+	markChainApplied(ctx, n.DB, "Group", groupversions.Migrations)
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{

@@ -35,6 +35,18 @@ export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
 export const flexAlignmentZ = z.enum(FLEX_ALIGNMENTS);
 export type FlexAlignment = z.infer<typeof flexAlignmentZ>;
 
+export const ENDS = [
+  "plain",
+  "welded",
+  "flanged",
+  "socket_weld",
+  "tri_clamp",
+  "grooved",
+  "compression",
+] as const;
+export const endsZ = z.enum(ENDS);
+export type Ends = z.infer<typeof endsZ>;
+
 export const PAGE_TYPES = ["schematic", "lineplot", "log", "table"] as const;
 export const pageTypeZ = z.enum(PAGE_TYPES);
 export type PageType = z.infer<typeof pageTypeZ>;
@@ -772,6 +784,8 @@ export const tankNodeConfigZ = labeledConfigZ
     scaleVisible: z.boolean().default(false),
     /** side is the edge the axis is drawn along. */
     side: spatial.outerLocationZ.default("left"),
+    /** ends is how pipes join the tank's nozzles. Absent takes the schematic's ends. */
+    ends: endsZ.optional(),
   });
 export interface TankNodeConfig extends z.infer<typeof tankNodeConfigZ> {}
 
@@ -794,6 +808,8 @@ export const symbolNodeConfigZ = labeledConfigZ
     variant: z.literal("symbol"),
     /** spec is the symbol that the node draws. */
     spec: symbol.refZ,
+    /** ends is how pipes join the symbol's handles. Absent takes the schematic's ends. */
+    ends: endsZ.optional(),
     /** color is the color that node paint reads. */
     color: zod.nullToUndefined(color.refZ),
     /** disabled is true when the node takes no clicks. */
@@ -1092,6 +1108,11 @@ export const schematicZ = z.object({
   group: group.keyZ.optional(),
   /** project is the project that holds the schematic. */
   project: project.keyZ.optional(),
+  /**
+   * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
+   * plain ends.
+   */
+  ends: endsZ.optional(),
 });
 export interface Schematic extends z.infer<typeof schematicZ> {}
 export interface New extends z.input<typeof schematicZ> {}

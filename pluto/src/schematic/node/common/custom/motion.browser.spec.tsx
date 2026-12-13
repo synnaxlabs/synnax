@@ -367,6 +367,31 @@ describe("Custom.Drawing motion", () => {
       expect(pending()).toBe(0);
     });
 
+    it("should read a valve whose channel has no data as shut", async () => {
+      const valve: schematic.symbol.State = {
+        type: "enumeration",
+        key: "valve",
+        name: "Valve",
+        enumeration: "18dd0627-e014-4c38-9fc8-cd077bdf3888",
+        match: { type: "exact" },
+        default: 0,
+      };
+      const hide: schematic.symbol.Look = {
+        key: "hide",
+        part: "rotor",
+        hidden: true,
+        when: { type: "equals", state: "valve", values: [1] },
+      };
+      const spec = { ...createSpec([SPIN, hide]), states: [...STATES, valve] };
+      const { pending, rerender } = await setup({
+        spec,
+        readings: { valve: reading(0) },
+      });
+      expect(pending()).toBe(1);
+      await rerender({ readings: { valve: reading(NaN) } });
+      expect(pending()).toBe(0);
+    });
+
     it("should read an unknown number state in when at its lower bound", async () => {
       const hide: schematic.symbol.Look = {
         key: "hide",

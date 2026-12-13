@@ -119,7 +119,8 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
-		resource.TypeCANBus:
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer:
 	default:
 		return validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
