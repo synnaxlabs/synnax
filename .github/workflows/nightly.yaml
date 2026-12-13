@@ -71,10 +71,10 @@ jobs:
       - name: Check the oldest supported TypeScript
         run: scripts/check_declarations_ts.sh --window
 
-  # Outside CI, so a new Deno or Bun release fails neither PRs nor a Release that reuses
-  # this run.
+  # Outside CI, so a new Deno, Bun, or Electron release fails neither PRs nor a Release
+  # that reuses this run.
   latest-runtimes:
-    name: Smoke-test the client on the latest Deno and Bun
+    name: Smoke-test the client on the latest Deno, Bun, and Electron
     needs: ci
     if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
     permissions:
