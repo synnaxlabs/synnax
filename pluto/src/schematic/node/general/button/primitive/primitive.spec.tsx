@@ -162,6 +162,30 @@ describe("button symbol", () => {
       expect(onMouseUp).toHaveBeenCalledTimes(1);
     });
 
+    it("should release a momentary press when the window loses focus", () => {
+      const onMouseUp = vi.fn();
+      const { container } = render(
+        <Primitive.Button mode="momentary" onMouseUp={onMouseUp} />,
+      );
+      fireEvent.mouseDown(getButton(container));
+      fireEvent.blur(window);
+      expect(onMouseUp).toHaveBeenCalledTimes(1);
+      fireEvent.mouseUp(document.body);
+      expect(onMouseUp).toHaveBeenCalledTimes(1);
+    });
+
+    it("should release a momentary press when a native drag starts", () => {
+      const onMouseUp = vi.fn();
+      const { container } = render(
+        <Primitive.Button mode="momentary" onMouseUp={onMouseUp} />,
+      );
+      fireEvent.mouseDown(getButton(container));
+      fireEvent.dragStart(document.body);
+      expect(onMouseUp).toHaveBeenCalledTimes(1);
+      fireEvent.blur(window);
+      expect(onMouseUp).toHaveBeenCalledTimes(1);
+    });
+
     it("should send nothing from a disabled button in any mode", () => {
       for (const mode of ["fire", "momentary", "pulse"] as const) {
         const onClick = vi.fn();

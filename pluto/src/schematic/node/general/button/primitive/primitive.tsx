@@ -38,21 +38,28 @@ const primaryOnly = (
         if (e.button === LEFT_BUTTON) handler(e);
       };
 
-// The release of a press can land outside the button, so it is heard on the window.
+// The release of a press can land outside the button, and a native drag or a window
+// that loses focus swallows the mouseup, so each of them releases the hold.
 const useWindowRelease = (onRelease?: () => void): (() => void) | undefined => {
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
   if (onRelease == null) return undefined;
   return () => {
     stop.current?.();
-    const handleUp = (e: MouseEvent): void => {
-      if (e.button !== LEFT_BUTTON) return;
+    const release = (): void => {
       stop.current?.();
       onRelease();
     };
+    const handleUp = (e: MouseEvent): void => {
+      if (e.button === LEFT_BUTTON) release();
+    };
     window.addEventListener("mouseup", handleUp, true);
+    document.addEventListener("dragstart", release, true);
+    window.addEventListener("blur", release);
     stop.current = () => {
       window.removeEventListener("mouseup", handleUp, true);
+      document.removeEventListener("dragstart", release, true);
+      window.removeEventListener("blur", release);
       stop.current = null;
     };
   };
