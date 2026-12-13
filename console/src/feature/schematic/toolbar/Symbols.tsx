@@ -101,7 +101,7 @@ const SET_ITEMS: Record<Schematic.Node.SymbolSet, StaticItem[]> = {
 
 const SymbolPreview = Schematic.Node.REGISTRY.symbol.Preview;
 
-// A preview reads no source, so each state draws at its default and none draws muted.
+// A preview reads no source, so no state draws muted and a valve draws hollow.
 const NO_VALUES: Schematic.Node.Custom.StateValues = new Map();
 
 const createSymbolPreviewConfig = (ref: schematic.symbol.Ref) =>

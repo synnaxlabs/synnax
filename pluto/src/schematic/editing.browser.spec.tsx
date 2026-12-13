@@ -92,6 +92,7 @@ const part = (key: string, position: xy.XY): NewNode => ({
 const BOXES: Record<string, { width: number; height: number; at: xy.XY }> = {
   agitator: { width: 70.4, height: 68.8, at: { x: 0.5, y: 0.01 } },
   anchor_agitator: { width: 69.6, height: 69.6, at: { x: 0.5, y: 0.02 } },
+  side_entry_agitator: { width: 69.6, height: 69.6, at: { x: 0.02, y: 0.5 } },
 };
 
 /** laid returns a length as the page lays it out, in steps of 1/64 px. */
@@ -1588,6 +1589,12 @@ describe("Schematic editing", () => {
     describe("an agitator that lands on a tank", () => {
       const SIDE = { n: { edge: "left", at: 0.3, blind: true } } as const;
       const TOP = { edge: "top", at: 0.5, blind: false } as const;
+      /** LISTED is an agitator as the symbol list drops it. */
+      const LISTED = {
+        variant: "symbol",
+        spec: { type: "builtin", name: "agitator" },
+        orientation: "left",
+      } as const;
 
       /** move drags agitator g by its body so its mount lands at `to`. The diagram
        * starts a drag once the pointer moves 5 px and measures it from there, so the
@@ -1600,6 +1607,15 @@ describe("Schematic editing", () => {
         await step("pointermove", xy.translate(from, lead), 1);
         await glide(xy.translate(from, lead), end, 1);
         await step("pointerup", end, 0);
+      };
+
+      /** dropAt returns where on the screen to drop an agitator from the list so that
+       * its mount lands at mount. A drop puts the agitator's corner at the pointer. */
+      const dropAt = (mount: xy.XY): xy.XY => {
+        const { width, height, at } = BOXES.agitator;
+        const unit = toFlow({ x: 1, y: 0 }).x - toFlow(xy.ZERO).x;
+        const offset = { x: 1 + laid(width) * at.x, y: 1 + laid(height) * at.y };
+        return xy.translate(mount, xy.scale(offset, -1 / unit));
       };
 
       /** stands checks that the mount of agitator g stands over nozzle on the tank's
@@ -1686,14 +1702,9 @@ describe("Schematic editing", () => {
 
       it("should join an agitator dropped from the symbol list onto the top, in one undo step", async () => {
         const s = await renderSchematic([tank("t", { x: 400, y: 160 }, SIDE)]);
-        const config = {
-          variant: "symbol",
-          spec: { type: "builtin", name: "agitator" },
-          orientation: "left",
-        } as const;
         await s.haul(
-          [Schematic.createHaulItem({ key: "g", config })],
-          xy.translate(wallAt("top", 0.5), { x: 2, y: -3 }),
+          [Schematic.createHaulItem({ key: "g", config: LISTED })],
+          dropAt(xy.translate(wallAt("top", 0.5), { x: 2, y: -3 })),
         );
         let nozzle = "";
         await waitFor(async () => {
@@ -1711,6 +1722,66 @@ describe("Schematic editing", () => {
           expect(stored.edges).toEqual([]);
           expect(nozzlesOf(stored)).toEqual(SIDE);
         });
+      });
+
+      it("should form the nozzle under the mount of an agitator dropped from the list", async () => {
+        const s = await renderSchematic([tank("t", { x: 400, y: 160 }, SIDE)]);
+        // A drop puts the agitator's corner at the pointer, so its mount lands half
+        // its width right of the pointer, near the middle of the top.
+        const at = xy.translate(wallAt("top", 0.2), { x: 0, y: -3 });
+        const corner = toFlow(at);
+        await s.haul([Schematic.createHaulItem({ key: "g", config: LISTED })], at);
+        let nozzle = "";
+        await waitFor(async () => {
+          const stored = await s.stored();
+          const added = Object.entries(nozzlesOf(stored)).filter(([k]) => k !== "n");
+          expect(added).toHaveLength(1);
+          [[nozzle]] = added;
+          expect(ends(stored.edges)).toEqual([`g:4>t:${nozzle}`]);
+          // The agitator stands over the nozzle its mount forms, so it moves no more
+          // than a grid step sideways from where it landed.
+          const x = stored.nodes.find((n) => n.key === "g")?.position.x ?? Infinity;
+          expect(Math.abs(x - corner.x)).toBeLessThanOrEqual(Diagram.snap.GRID);
+        });
+        await stands(s, nozzle);
+      });
+
+      it("should join a side entry agitator to the left wall it lands on", async () => {
+        const s = await renderSchematic([
+          tank("t", { x: 400, y: 160 }, SIDE),
+          agitator("g", { x: 200, y: 300 }, "side_entry_agitator"),
+        ]);
+        // The mount lands a few pixels left of the wall, below its blind nozzle.
+        await move(xy.translate(wallAt("left", 0.7), { x: -5, y: 3 }));
+        let nozzle = "";
+        await waitFor(async () => {
+          const stored = await s.stored();
+          const added = Object.entries(nozzlesOf(stored)).filter(([k]) => k !== "n");
+          expect(added.map(([, n]) => n.edge)).toEqual(["left"]);
+          [[nozzle]] = added;
+          expect(ends(stored.edges)).toEqual([`g:4>t:${nozzle}`]);
+        });
+        // The mount stands one grid step left of the nozzle, level with it.
+        await waitFor(() => {
+          const [mount, end] = [toFlow(port("g", "4")), toFlow(port("t", nozzle))];
+          expect(Math.abs(mount.y - end.y)).toBeLessThan(0.5);
+          expect(end.x - mount.x).toBeGreaterThan(4);
+          expect(end.x - mount.x).toBeLessThan(14);
+        });
+      });
+
+      it("should take a free default point of a tank that stores no nozzles, and form none", async () => {
+        const s = await renderSchematic([
+          tank("t", { x: 400, y: 160 }),
+          agitator("g", { x: 200, y: 100 }),
+        ]);
+        await move(xy.translate(port("t", "2"), { x: -3, y: -10 }));
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(ends(stored.edges)).toEqual(["g:4>t:2"]);
+          expect(nozzlesOf(stored)).toEqual({});
+        });
+        await stands(s, "2");
       });
 
       it("should leave an agitator where it lands away from a tank's wall", async () => {

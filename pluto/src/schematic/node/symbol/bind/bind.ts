@@ -41,7 +41,17 @@ export const spec = (
   };
 };
 
+/** @returns the key of each state whose binding sets its default. */
+export const defaulted = (
+  bindings: Pick<schematic.StateBinding, "key" | "default">[],
+): Set<string> =>
+  new Set(bindings.flatMap(({ key, default: d }) => (d == null ? [] : [key])));
+
 type Sourced = Pick<schematic.StateBinding, "key" | "source">;
+
+/** @returns whether a binding gives its state a value: a local value, or a channel. */
+export const sourced = ({ source }: Pick<schematic.StateBinding, "source">): boolean =>
+  source?.type === "local" || (source?.type === "channel" && source.key != null);
 
 /** @returns each channel that a bound state reads or commands, once. */
 export const channels = (bindings: Sourced[]): channel.Key[] =>
@@ -116,7 +126,7 @@ const stateReading = (
 /**
  * @returns the value of each bound state that has a source: the reading of its
  * channel, or its local value. A state whose channel has no data reads as NaN, and a
- * state with no source has no value. Both draw their default.
+ * state with no source has no value. Both read their default.
  */
 export const values = (
   bindings: Sourced[],

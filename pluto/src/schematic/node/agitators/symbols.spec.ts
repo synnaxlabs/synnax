@@ -126,9 +126,21 @@ describe("Agitators", () => {
     ]);
   });
 
+  it("should name each agitator apart from the symbols of the other groups", () => {
+    const own = new Set(Agitators.GROUP.symbols);
+    const others = new Set(
+      Node.GROUPS.flatMap(({ symbols }) => symbols)
+        .filter((s) => !own.has(s))
+        .map((s) => Node.builtinName(s)),
+    );
+    expect(
+      Agitators.GROUP.symbols.filter((s) => others.has(Node.builtinName(s))),
+    ).toEqual([]);
+  });
+
   it.each([
     ["agitator", "Pitched blade turbine", "Agitator"],
-    ["cross_beam_agitator", "Gate", "Gate agitator"],
+    ["cross_beam_agitator", "Gate agitator", "Gate agitator"],
     ["helical_agitator", "Helical ribbon", "Helical ribbon agitator"],
     ["rotary_mixer", "Inline rotor stator", "Rotor stator mixer"],
     ["two_impeller_agitator", "Two impellers", "Agitator"],
