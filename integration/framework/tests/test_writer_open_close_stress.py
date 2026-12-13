@@ -37,7 +37,17 @@ class Client:
 
 
 class Connection:
+    """A connection whose clients fail to open after the first, when
+    fail_after_first is set."""
+
+    def __init__(self, *, fail_after_first: bool = False) -> None:
+        self.fail_after_first = fail_after_first
+        self.created = 0
+
     def create_client(self) -> Client:
+        self.created += 1
+        if self.fail_after_first and self.created > 1:
+            raise RuntimeError("client failed")
         return Client()
 
 
@@ -64,3 +74,12 @@ class TestRun:
         )
         with pytest.raises(RuntimeError, match="writer failed"):
             Case(Connection()).run()
+
+    def test_should_fail_when_a_writer_thread_cannot_create_a_client(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            writer_open_close_stress, "TEST_DURATION", sy.TimeSpan.SECOND
+        )
+        with pytest.raises(RuntimeError, match="client failed"):
+            Case(Connection(fail_after_first=True)).run()

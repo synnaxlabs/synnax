@@ -97,9 +97,10 @@ class WriterOpenCloseStress(TestCase):
 
     def _stress_loop(self) -> None:
         """Rapid open/write/close on shared channels until told to stop."""
-        client = self.synnax_connection.create_client()
+        client: sy.Synnax | None = None
         i = 0
         try:
+            client = self.synnax_connection.create_client()
             while not self._stop.is_set():
                 ch = self._channel_names[i % len(self._channel_names)]
                 op_timer = sy.Timer()
@@ -120,7 +121,8 @@ class WriterOpenCloseStress(TestCase):
                 self._error = e
             self._stop.set()
         finally:
-            client.close()
+            if client is not None:
+                client.close()
 
     def _health_probe(self) -> tuple[bool, sy.TimeSpan]:
         """Attempt channels.create - the operation blocked by the deadlock."""
