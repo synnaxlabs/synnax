@@ -115,6 +115,16 @@ describe("Symbol form", () => {
     );
   });
 
+  it("should show the default of a valve that has a source", async () => {
+    const { findByRole } = await render(
+      "telemetry",
+      { type: "builtin", name: "normally_open_solenoid_valve" },
+      [{ key: "active", source: { type: "local", value: 1 } }],
+    );
+    const trigger = await findByRole("button", { name: /^Default/ });
+    await waitFor(() => expect(trigger.textContent).toContain("Open"));
+  });
+
   it("should keep the edits made while a new enumeration is created", async () => {
     let link: (key: enumeration.Key) => void = () => {};
     prompt.mockImplementationOnce(

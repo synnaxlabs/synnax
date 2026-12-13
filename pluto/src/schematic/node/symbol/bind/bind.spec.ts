@@ -65,6 +65,24 @@ describe("bind.defaulted", () => {
   });
 });
 
+describe("bind.sourced", () => {
+  const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
+    { key: "channel", source: { type: "channel", key: 1 } },
+    { key: "local", source: { type: "local", value: 0 } },
+    { key: "command", source: { type: "channel", command: 2 } },
+    { key: "none" },
+  ];
+
+  it("should be true for a local value or a channel, and false otherwise", () => {
+    expect(bindings.map((b) => bind.sourced(b))).toEqual([true, true, false, false]);
+  });
+
+  it("should be true for each state that values gives a value", () => {
+    const valued = bind.values(bindings, {});
+    for (const b of bindings) expect(bind.sourced(b)).toBe(valued.has(b.key));
+  });
+});
+
 describe("bind.channels", () => {
   it("should list each channel that a state reads or commands once", () => {
     expect(
