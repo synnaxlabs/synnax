@@ -166,6 +166,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       {containers.length === 1 && (
         <Form.Section title="Container">
           <Schematic.Node.GroupBox.WallFields
+            key={containers[0].key}
             value={containers[0].wall}
             onChange={(wall) => handleWall(containers[0], wall)}
           />

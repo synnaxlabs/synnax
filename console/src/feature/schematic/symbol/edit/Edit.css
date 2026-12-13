@@ -466,24 +466,23 @@
     .console-symbol-editor__paint {
         width: 100%;
     }
+}
 
-    .console-symbol-editor__swatch {
-        flex: none;
-        width: 2rem;
-        height: 2rem;
-        border-radius: var(--pluto-border-radius-tiny);
-        border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+/* The paint button and the list of theme grays in its dialog share the swatch. The
+   dialog sits outside the editor, so the swatch does too. */
+.console-symbol-editor__swatch {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--pluto-border-radius-tiny);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
 
-        /* A swatch with no color shows a checkerboard. */
-        background: var(
-            --console-symbol-editor-swatch,
-            repeating-conic-gradient(
-                    var(--pluto-gray-l3) 0 25%,
-                    var(--pluto-gray-l6) 0 50%
-                )
-                50% / 1rem 1rem
-        );
-    }
+    /* A swatch with no color shows a checkerboard. */
+    background: var(
+        --console-symbol-editor-swatch,
+        repeating-conic-gradient(var(--pluto-gray-l3) 0 25%, var(--pluto-gray-l6) 0 50%)
+            50% / 1rem 1rem
+    );
 }
 
 /* The dialog takes the height the window leaves, so only the color library scrolls. A
@@ -517,15 +516,6 @@
     flex: none;
     padding: 1rem 1.5rem;
     border-top: var(--pluto-border);
-}
-
-.console-symbol-editor__role-swatch {
-    flex: none;
-    width: 2rem;
-    height: 2rem;
-    border-radius: var(--pluto-border-radius-tiny);
-    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
-    background: var(--console-symbol-editor-swatch);
 }
 
 .console-symbol-editor__paint-note {
