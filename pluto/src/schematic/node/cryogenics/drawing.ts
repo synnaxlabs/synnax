@@ -173,26 +173,6 @@ const clipped = ([x0, y0]: Point, [x1, y1]: Point, box: Sketch.Box): string => {
   return `M${xy([x0 + dx * t0, y0 + dy * t0])}L${xy([x0 + dx * t1, y0 + dy * t1])}`;
 };
 
-/** below is the part of the closed outline pts at or below y. */
-const below = (pts: Point[], y: number): Point[] =>
-  pts.flatMap((p, i): Point[] => {
-    const q = pts[(i + 1) % pts.length];
-    const out: Point[] = p[1] >= y ? [p] : [];
-    if (p[1] >= y !== q[1] >= y)
-      out.push([p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]), y]);
-    return out;
-  });
-
-/** chord is the line across the closed outline pts at y. */
-const chord = (pts: Point[], y: number): string => {
-  const xs = pts.flatMap((p, i) => {
-    const q = pts[(i + 1) % pts.length];
-    if (p[1] >= y === q[1] >= y) return [];
-    return [p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1])];
-  });
-  return `M${n(Math.min(...xs))} ${n(y)}H${n(Math.max(...xs))}`;
-};
-
 // ---- Bodies
 
 /** Flange places a flange pair: the point of its seam, the side its pipe leaves a body
@@ -276,14 +256,6 @@ const body = (pts: Point[], nozzles: Nozzle[]): Body => {
   };
 };
 
-/** reachTo returns how far past pts a nozzle's walls run to reach the line at, along
- * its axis, such as the wall of a jacket around it. */
-const reachTo = (pts: Point[], z: Nozzle, at: number): number => {
-  const [port] = Sketch.open(pts, [{ ...z, reach: 0 }]).ports;
-  const [dx, dy] = Sketch.OUT[z.side];
-  return (dx + dy) * (at - (dx === 0 ? port[1] : port[0]));
-};
-
 /** evacuated draws a body that holds a vacuum: its hollow wall around a dark inside,
  * with its flanges and any others in the same gray. */
 const evacuated = (b: Body, others: Flange[] = []): string =>
@@ -306,8 +278,10 @@ interface Held {
 const held = (b: Body, { surface, full = false }: Held = {}): string =>
   Sketch.fill(b.inside, GROUND) +
   tint(b.inside, full ? LIQUID : GAS) +
-  (surface == null ? "" : tint(`${polyline(below(b.points, surface))}Z`, LIQUID)) +
-  walls(b.walls + (surface == null ? "" : chord(b.points, surface)));
+  (surface == null
+    ? ""
+    : tint(`${polyline(Sketch.cut(b.points, "y", surface))}Z`, LIQUID)) +
+  walls(b.walls + (surface == null ? "" : Sketch.chord(b.points, surface)));
 
 /** surfaceOf is the height of the surface of a liquid that fills the share level of a
  * body from y0 to y1. */
@@ -858,7 +832,10 @@ const dilution = (): Sketch.Sketch => {
       heater(zigzag(4, 18, 30, 2.4), 1.2) +
       F(plate(23, 10, cond - 25.5, 4, 1)) +
       walls(
-        chord(Sketch.capsulePoints(0, cy, mw - 2 * WALL, mh - 2 * WALL), boundary),
+        Sketch.chord(
+          Sketch.capsulePoints(0, cy, mw - 2 * WALL, mh - 2 * WALL),
+          boundary,
+        ),
         1.2,
       ),
     x0: -mw / 2 - WALL / 2,
@@ -977,7 +954,7 @@ const dewar = (): Sketch.Sketch => {
   const vessel = Sketch.capsulePoints(0, cy, w, h, w / 4);
   const neck: Nozzle = { side: "top", at: 0, size: 12 };
   const jacket = body(Sketch.capsulePoints(0, 0, 66, 184, 16.5), [neck]);
-  const inner = body(vessel, [{ ...neck, reach: reachTo(vessel, neck, -104) }]);
+  const inner = body(vessel, [{ ...neck, reach: Sketch.reachTo(vessel, neck, -104) }]);
   return {
     shapes:
       evacuated(jacket) +
@@ -1024,7 +1001,7 @@ const separator = (): Sketch.Sketch => {
     vessel,
     nozzles.map((z, i) => {
       const [px, py] = jacket.ports[i];
-      return { ...z, reach: reachTo(vessel, z, z.side === "left" ? px : py) };
+      return { ...z, reach: Sketch.reachTo(vessel, z, z.side === "left" ? px : py) };
     }),
   );
   const surface = surfaceOf(-h / 2, h / 2, 0.52);

@@ -279,6 +279,67 @@ describe("Sketch", () => {
     });
   });
 
+  describe("reachTo", () => {
+    const SQUARE: Sketch.Point[] = [
+      [-5, -5],
+      [5, -5],
+      [5, 5],
+      [-5, 5],
+    ];
+
+    it("should reach from the outline to a line past it, out of each side", () => {
+      expect(Sketch.reachTo(SQUARE, { side: "bottom", at: 0, size: 4 }, 12)).toBe(7);
+      expect(Sketch.reachTo(SQUARE, { side: "top", at: 0, size: 4 }, -12)).toBe(7);
+      expect(Sketch.reachTo(SQUARE, { side: "left", at: 0, size: 4 }, -8)).toBe(3);
+    });
+
+    it("should place the port of an opening that reaches it on the line", () => {
+      const opening: Sketch.Opening = { side: "right", at: 0, size: 4 };
+      const reach = Sketch.reachTo(SQUARE, opening, 9);
+      expect(Sketch.open(SQUARE, [{ ...opening, reach }]).ports).toEqual([[9, 0]]);
+    });
+  });
+
+  describe("cut", () => {
+    const SQUARE: Sketch.Point[] = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ];
+
+    it("should keep the part of an outline at or past a line across it", () => {
+      expect(Sketch.cut(SQUARE, "y", 4)).toEqual([
+        [10, 4],
+        [10, 10],
+        [0, 10],
+        [0, 4],
+      ]);
+    });
+
+    it("should keep the part at or before the line on the other side", () => {
+      expect(Sketch.cut(SQUARE, "x", 6, -1)).toEqual([
+        [0, 0],
+        [6, 0],
+        [6, 10],
+        [0, 10],
+      ]);
+    });
+
+    it("should keep all of an outline on the kept side, and none past it", () => {
+      expect(Sketch.cut(SQUARE, "y", -1)).toEqual(SQUARE);
+      expect(Sketch.cut(SQUARE, "y", 11)).toEqual([]);
+    });
+  });
+
+  describe("chord", () => {
+    it("should draw the line across an outline at a height", () => {
+      const circle = Sketch.arcPoints([0, 0], 10, 10, -Math.PI, Math.PI, 361);
+      expect(Sketch.chord(circle, 0)).toBe("M-10 0H10");
+      expect(Sketch.chord(Sketch.boxPoints(0, 0, 20, 10, 0), 2)).toBe("M-10 2H10");
+    });
+  });
+
   describe("createBuiltin", () => {
     it("should draw a built-in at one pixel to each unit of its sketch", () => {
       const spec = Sketch.createBuiltin(Sketch.layout(SQUARE), {});

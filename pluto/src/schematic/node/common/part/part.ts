@@ -92,10 +92,11 @@ const stroke = (
   `stroke-width="${n(w)}" stroke-linecap="${cap}"` +
   `${light ? ` opacity="${LIGHT}"` : ""}${dots ? ' stroke-dasharray="0.01 2.2"' : ""} />`;
 
-const ring = (x0: number, x1: number, a: number): string =>
-  box(x0, x1, -a - OUT, a + OUT, 0.75);
+const ring = (x0: number, x1: number, a: number, y: number = 0): string =>
+  box(x0, x1, y - a - OUT, y + a + OUT, 0.75);
 
-/** Flange is a flange pair as path data, along x on a pipe centered on y = 0. */
+/** Flange is a flange pair as path data, along x on a pipe centered on y = 0 or on the
+ * y that it names. */
 export interface Flange {
   /** rings are the two rings. Fill them in the color of what owns them. */
   rings: [string, string];
@@ -105,7 +106,8 @@ export interface Flange {
 }
 
 /** Mate is the half of a flange pair that a pipe draws against a flange face that a
- * symbol draws, as path data along x on a pipe centered on y = 0. */
+ * symbol draws, as path data along x on a pipe centered on y = 0 or on the y that it
+ * names. */
 export interface Mate {
   /** ring is the pipe's ring. Fill it in the pipe's color. */
   ring: string;
@@ -114,17 +116,18 @@ export interface Mate {
 }
 
 /** mate returns the half of a flange pair that meets a flange face at x0, on a pipe of
- * half width a: the seam, then one ring. */
-export const mate = (x0: number, a: number): Mate => ({
-  ring: ring(x0 + SEAM, x0 + SEAM + FACE, a),
-  seam: box(x0, x0 + SEAM, -a - OUT, a + OUT),
+ * half width a along y: the seam, then one ring. */
+export const mate = (x0: number, a: number, y: number = 0): Mate => ({
+  ring: ring(x0 + SEAM, x0 + SEAM + FACE, a, y),
+  seam: box(x0, x0 + SEAM, y - a - OUT, y + a + OUT),
 });
 
-/** flange returns the flange pair that starts at x0 on a pipe of half width a, the
- * drawing that every flange takes: on a part, at the end of a pipe, and on a nozzle. */
-export const flange = (x0: number, a: number): Flange => {
-  const { ring: second, seam } = mate(x0 + FACE, a);
-  return { rings: [ring(x0, x0 + FACE, a), second], seam };
+/** flange returns the flange pair that starts at x0 on a pipe of half width a along y,
+ * the drawing that every flange takes: on a part, at the end of a pipe, and on a
+ * nozzle. */
+export const flange = (x0: number, a: number, y: number = 0): Flange => {
+  const { ring: second, seam } = mate(x0 + FACE, a, y);
+  return { rings: [ring(x0, x0 + FACE, a, y), second], seam };
 };
 
 /** flanges draws a flange pair centered at x on a pipe of half width a. */
