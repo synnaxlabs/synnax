@@ -17,6 +17,7 @@ import { Process } from "@/schematic/node/process";
 import { Pumps } from "@/schematic/node/pumps";
 import { Safety } from "@/schematic/node/safety";
 import { Sensors } from "@/schematic/node/sensors";
+import { Stands } from "@/schematic/node/stands";
 import { Valves } from "@/schematic/node/valves";
 import { Vessels } from "@/schematic/node/vessels";
 
@@ -30,6 +31,7 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
     ...Pumps.BUILTINS,
     ...Safety.BUILTINS,
     ...Sensors.BUILTINS,
+    ...Stands.BUILTINS,
     ...Valves.BUILTINS,
     ...Vessels.BUILTINS,
   }),
@@ -55,6 +57,7 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
       ...Process.PARTS,
       ...Safety.PARTS,
       ...Sensors.PARTS,
+      ...Stands.PARTS,
     }),
   );
 
@@ -108,6 +111,7 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
     ...Pumps.NAMES,
     ...Safety.NAMES,
     ...Sensors.NAMES,
+    ...Stands.NAMES,
     ...Valves.NAMES,
     ...Vessels.NAMES,
   }),

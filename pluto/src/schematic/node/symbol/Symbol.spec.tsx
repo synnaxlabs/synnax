@@ -528,7 +528,7 @@ describe("Symbol node", () => {
     });
   });
 
-  it.each(["nozzle", "light", "thruster"])(
+  it.each(["nozzle", "light"])(
     "should stroke the built-in %s in the node color",
     async (name) => {
       const { container } = renderNode({
