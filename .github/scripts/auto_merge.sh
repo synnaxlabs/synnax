@@ -11,15 +11,19 @@
 
 # Turns auto-merge on or off for a pull request. Usage: auto_merge.sh <pr_number>. It
 # turns auto-merge on for a pull request into main or a release branch that is labeled
-# review/bot, not review/human, and is not a draft. When a pull request stops
-# qualifying, it turns off only auto-merge that the bot turned on; auto-merge that a
-# person turned on stays on. GitHub does not allow auto-merge on a pull request in a
-# stack, so the script leaves a stacked pull request unchanged. A closed or merged pull
-# request needs no change, and GitHub rejects both calls on one. Prints the decision.
-# A release branch requires a pull request to be up to date, so the script then updates
-# a release pull request with auto-merge on that is behind. For a pull request labeled
-# hold, it turns auto-merge off, whoever turned it on, and removes the pull request from
-# the merge queue.
+# review/bot, not review/human, and is not a draft. It also turns auto-merge on for a
+# review/human pull request that the bot opened, once a maintainer approved it and no
+# maintainer's last review requests changes. A maintainer is a person with write
+# access, and only the last approval or request for changes of each counts. A
+# review/human pull request that a person opened stays as its author left it. When a
+# pull request stops qualifying, it turns off only auto-merge that the bot turned on;
+# auto-merge that a person turned on stays on. GitHub does not allow auto-merge on a
+# pull request in a stack, so the script leaves a stacked pull request unchanged. A
+# closed or merged pull request needs no change, and GitHub rejects both calls on one.
+# Prints the decision. A release branch requires a pull request to be up to date, so
+# the script then updates a release pull request with auto-merge on that is behind. For
+# a pull request labeled hold, it turns auto-merge off, whoever turned it on, and
+# removes the pull request from the merge queue.
 
 set -euo pipefail
 
@@ -39,16 +43,49 @@ DEQUEUE='mutation($id: ID!) {
 }'
 
 # shellcheck disable=SC2016 # The jq program uses jq variables.
-read -r state stacked want enabled ours held base < <(
+read -r state stacked want approvable enabled ours held base < <(
     "$API" "repos/$REPO/pulls/$PR" --jq '[.labels[].name] as $l
-        | (.draft == false and any($l[]; . == "review/bot")
-            and all($l[]; . != "review/human")
+        | (.draft == false
             and (.base.ref == "main" or (.base.ref | startswith("release/"))))
-          as $want
+          as $eligible
+        | ($eligible and any($l[]; . == "review/bot")
+            and all($l[]; . != "review/human")) as $want
+        | ($eligible and any($l[]; . == "review/human")
+            and .user.login == "'"$BOT"'") as $approvable
         | (.auto_merge.enabled_by.login == "'"$BOT"'") as $ours
-        | "\(.state) \(.stack != null) \($want) \(.auto_merge != null) \($ours) "
-            + "\(any($l[]; . == "hold")) " + .base.ref'
+        | "\(.state) \(.stack != null) \($want) \($approvable) "
+            + "\(.auto_merge != null) \($ours) \(any($l[]; . == "hold")) "
+            + .base.ref'
 )
+
+# Sets want to true when a maintainer approved the pull request and no maintainer's last
+# review requests changes.
+check_approval() {
+    local verdicts login verdict permission approved=false
+    # Pages come oldest first, and jq sees one page at a time, so awk keeps the last
+    # verdict.
+    verdicts=$("$API" "repos/$REPO/pulls/$PR/reviews?per_page=100" --paginate \
+        --jq '.[] | select(.user.type == "User"
+            and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))
+            | "\(.user.login) \(.state)"')
+    while read -r login verdict; do
+        permission=$("$API" "repos/$REPO/collaborators/$login/permission" \
+            --jq .permission)
+        case $permission in
+            admin | write) ;;
+            *) continue ;;
+        esac
+        [ "$verdict" = APPROVED ] || return 0
+        approved=true
+    done < <(awk 'NF { last[$1] = $2 } END { for (l in last) print l, last[l] }' \
+        <<< "$verdicts")
+    want=$approved
+}
+
+if [ "$state" = open ] && [ "$held" = false ] && [ "$stacked" = false ] \
+    && [ "$approvable" = true ]; then
+    check_approval
+fi
 if [ "$state" != open ]; then
     echo "unchanged: the pull request is $state"
 elif [ "$held" = true ]; then
