@@ -18,6 +18,7 @@ const BASE: Omit<Core.Core, "key"> = {
   username: "",
   password: "",
   insecure: true,
+  cnsa2: false,
 };
 
 const ALPHA: Core.Core = { ...BASE, key: "alpha", name: "Alpha" };
@@ -110,6 +111,19 @@ describe("set", () => {
       Core.set({ ...ALPHA, clusterKey: "cluster-1" } as Core.SetPayload),
     );
     expect(state.cores[ALPHA.key].clusterKey).toBeUndefined();
+  });
+});
+
+describe("set CNSA 2.0", () => {
+  it("should store a Core without CNSA 2.0 when the caller leaves it out", () => {
+    const { key: _, cnsa2: __, ...address } = ALPHA;
+    const state = reduce(Core.ZERO_SLICE_STATE, Core.set({ ...address, key: "a" }));
+    expect(state.cores.a.cnsa2).toBe(false);
+  });
+
+  it("should store CNSA 2.0 when the caller sets it", () => {
+    const state = reduce(Core.ZERO_SLICE_STATE, Core.set({ ...ALPHA, cnsa2: true }));
+    expect(state.cores[ALPHA.key].cnsa2).toBe(true);
   });
 });
 
@@ -337,10 +351,35 @@ describe("coreZ", () => {
     expect(parsed).not.toHaveProperty("secure");
   });
 
+  // 0.62 stored secure, 0.63 stored insecure, and neither stored cnsa2.
+  it.each<[string, object]>([
+    ["0.62", { secure: true }],
+    ["0.63", { insecure: false, secure: true }],
+  ])("should read a record from %s as a Core without CNSA 2.0", (_, tls) => {
+    const parsed = Core.storedCoreZ.parse({
+      key: "k",
+      name: "Alpha",
+      host: "localhost",
+      port: 9090,
+      username: "synnax",
+      password: "",
+      ...tls,
+    });
+    expect(parsed.cnsa2).toBe(false);
+  });
+
+  it("should keep CNSA 2.0 through a store and a read", () => {
+    const state = { [Core.SLICE_NAME]: withCores({ ...ALPHA, cnsa2: true }) };
+    const stored = Core.PERSIST_EXCLUDE.reduce((s, exclude) => exclude(s), state);
+    const read = Core.sliceStateZ.parse(stored[Core.SLICE_NAME]);
+    expect(read.cores.alpha.cnsa2).toBe(true);
+  });
+
   // The client's params carry behavioral fields; only the address may reach the disk.
   it("should store no field beyond the address and its cluster", () => {
     expect(Object.keys(Core.coreZ.shape).sort()).toEqual([
       "clusterKey",
+      "cnsa2",
       "host",
       "insecure",
       "key",

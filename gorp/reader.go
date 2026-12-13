@@ -47,22 +47,7 @@ func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
 		prefix = key.Prefix[E]()
 	}
 	mustBePointer[E]()
-	return Reader[K, E]{
-		snap:     pointerSnapshot[E]{Snapshot: snap},
-		keyCodec: key.NewCodec[K](prefix),
-	}
-}
-
-// pointerSnapshot is a Snapshot that decodes each entry E into a new value, so that the
-// result of an earlier decode does not change.
-type pointerSnapshot[E any] struct{ Snapshot }
-
-// Decode implements encoding.Decoder.
-func (s pointerSnapshot[E]) Decode(data []byte, value any) error {
-	if e, ok := value.(*E); ok {
-		return decode(s.Snapshot, data, e)
-	}
-	return s.Snapshot.Decode(data, value)
+	return Reader[K, E]{snap: snap, keyCodec: key.NewCodec[K](prefix)}
 }
 
 // Get retrieves a single entry from the database. If the entry does not exist,
@@ -85,7 +70,7 @@ func (r *Reader[K, E]) get(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := r.snap.Decode(b, entry); err != nil {
+	if err := decode(r.snap, b, entry); err != nil {
 		return nil, nil, errors.Combine(err, closer.Close())
 	}
 	return b, closer, nil
@@ -181,7 +166,7 @@ func (k *Iterator[E]) Value() E {
 	}
 	var zero E
 	*k.value = zero
-	if err := k.decoder.Decode(k.Iterator.Value(), k.value); err != nil {
+	if err := decode(k.decoder, k.Iterator.Value(), k.value); err != nil {
 		k.err = err
 		return zero
 	}
