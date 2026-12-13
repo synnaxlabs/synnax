@@ -168,6 +168,26 @@ TEST(OrderTest, OrdersTheDrainerAndAForwarderWithCrossedMarks) {
     ASSERT_EQ(order.first_forwarder({1, 2}), at(20));
 }
 
+/// @brief it should let one of two open forwarders go first when their marks cross on
+/// a shared channel, as when a take marked at the wall clock comes before frames with
+/// an earlier sample time.
+TEST(OrderTest, LetsOneOfTwoWaitingForwardersWithCrossedMarksGoFirst) {
+    Order order;
+    const auto taker = order.owner();
+    const auto other = order.owner();
+    order.mark_change(taker, {1}, at(30));
+    order.mark_segment(1, taker, 1, at(10));
+    order.mark_segment(2, other, 1, at(20));
+    order.set_waiting(taker, at(30));
+    ASSERT_TRUE(order.blocked(taker, {1}, at(30), false));
+    order.set_waiting(other, at(20));
+    ASSERT_FALSE(order.blocked(other, {1}, at(20), false));
+    ASSERT_TRUE(order.blocked(taker, {1}, at(30), false));
+    // The tie-break holds only while the blocker waits.
+    order.set_done(taker);
+    ASSERT_TRUE(order.blocked(other, {1}, at(20), false));
+}
+
 /// @brief it should not count a drainer mark while another owner holds any channel of
 /// its segment, since the Core refuses the drainer's writer on all of them then.
 TEST(OrderTest, SkipsTheDrainerWhileAnotherOwnerHoldsAChannelOfItsSegment) {
