@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // clockEndHold holds the first Stat in the directory dir once armed, until release
@@ -90,19 +89,11 @@ var _ = Describe("Clock end check", func() {
 		)).To(Succeed())
 		keys = []cesium.ChannelKey{iY, dY, iX, d1}
 	})
-	open := func(ctx SpecContext, cfg storageConfig) *storageWriter {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		DeferCleanup(func() {
-			Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
-		})
-		return w
-	}
 	// openBoth opens the session that writes both clocks, and writes one sample to each
 	// channel of it.
 	openBoth := func(ctx SpecContext) *storageWriter {
 		GinkgoHelper()
-		w := open(ctx, storageConfig{
+		w := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "both", Name: "both"},
 			Channels:       keys,
 			Start:          10 * telem.SecondTS,
@@ -130,7 +121,7 @@ var _ = Describe("Clock end check", func() {
 	It("Should refuse to end the domain of an index while another session controls "+
 		"one of its data channels", func(ctx SpecContext) {
 		both := openBoth(ctx)
-		open(ctx, data())
+		db.mustOpenWriter(ctx, data())
 		Expect(both.EndDomain(ctx, iY, iX)).To(MatchError(control.ErrUnauthorized))
 	})
 
@@ -180,7 +171,7 @@ var _ = Describe("Clock end check", func() {
 				telem.NewSeriesV(s),
 			})
 		}
-		last := open(ctx, storageConfig{
+		last := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "last", Name: "last"},
 			Channels:       clock,
 			Start:          10 * telem.SecondTS,
@@ -252,7 +243,7 @@ var _ = Describe("Clock end check", func() {
 	It("Should refuse to end the domain of an index when another session takes one "+
 		"of its data channels while the call ends it", func(ctx SpecContext) {
 		clock := []cesium.ChannelKey{iX, d1}
-		last := open(ctx, storageConfig{
+		last := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "last", Name: "last"},
 			Channels:       clock,
 			Start:          10 * telem.SecondTS,

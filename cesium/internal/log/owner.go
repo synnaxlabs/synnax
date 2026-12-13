@@ -540,15 +540,20 @@ func (l *Log) write(queue []pending) {
 			flush()
 			size = int64(FrameHeaderSize + len(p.entry))
 		}
-		if start+size > l.size/4*3 && size <= MaxFrame {
+		if failed == nil && start+size > l.size/4*3 && size <= MaxFrame {
 			switched, err := l.switchIfReady(flush)
-			if failed = err; failed != nil {
-				l.refuse(p, failed)
-				continue
+			if err != nil {
+				failed = err
 			}
 			if switched {
 				start, size = l.nextStart(), int64(FrameHeaderSize+len(p.entry))
 			}
+		}
+		// A failed flush refuses each later entry, as one of them can commit after a
+		// refused Commit of the same segments.
+		if failed != nil {
+			l.refuse(p, failed)
+			continue
 		}
 		if err := l.fits(p, start, size); err != nil {
 			// Each entry ahead of a refusal gets its answer first.

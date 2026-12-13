@@ -324,7 +324,9 @@ export const Preview = ({
   motionDisabled,
   ...rest
 }: PreviewProps<Config>): ReactElement => {
-  const bound = bindStates(useResolved(rest.spec), rest.states);
+  // A preview shows the drawing alone, so its host centers it. The frame keeps the box
+  // of a node on the canvas, where stored positions need it.
+  const { frame: _, ...bound } = bindStates(useResolved(rest.spec), rest.states);
   return (
     <Drawn
       {...bound}
