@@ -125,6 +125,17 @@ VESSEL_HEADS_CONE: Literal["cone"] = "cone"
 
 VesselHeads = Literal["flat", "dished", "round", "cone"]
 
+VESSEL_SUPPORTS_LEGS: Literal["legs"] = "legs"
+
+VESSEL_SUPPORTS_SKIRT: Literal["skirt"] = "skirt"
+
+VESSEL_SUPPORTS_SADDLES: Literal["saddles"] = "saddles"
+
+VESSEL_SUPPORTS_LUGS: Literal["lugs"] = "lugs"
+
+
+VesselSupports = Literal["legs", "skirt", "saddles", "lugs"]
+
 Key: TypeAlias = UUID
 
 
@@ -752,6 +763,7 @@ class TankNodeConfig(LabeledConfig):
     border_radius: border.Radius | None = None
     shape: VesselShape | None = None
     heads: VesselHeads | None = None
+    supports: VesselSupports | None = None
     caret_visible: bool = False
     scale_visible: bool = False
     side: spatial.OuterLocation = "left"

@@ -849,6 +849,9 @@ NodeConfig union on variant {
                 border radius.
             """
         }
+        supports      VesselSupports?       {
+            @doc value "is what the tank stands or hangs on. Absent draws none."
+        }
         caret_visible bool = false {
             @doc value "shows the caret marking the current level."
         }
@@ -1382,4 +1385,32 @@ VesselHeads enum {
     }
 
     @doc value "is how the ends of a vessel close."
+}
+
+VesselSupports enum {
+    legs    = "legs" {
+        @doc value """
+            stands the vessel on braced legs. A horizontal vessel draws them as saddles.
+        """
+    }
+    skirt   = "skirt" {
+        @doc value """
+            stands the vessel on a skirt under its bottom head. A horizontal vessel
+            draws it as saddles.
+        """
+    }
+    saddles = "saddles" {
+        @doc value """
+            rests a horizontal vessel on two saddles. A vertical vessel or a sphere
+            draws them as legs.
+        """
+    }
+    lugs    = "lugs" {
+        @doc value """
+            hangs a vertical vessel from lugs on its sides. A sphere draws them as legs,
+            and a horizontal vessel as saddles.
+        """
+    }
+
+    @doc value "is what a vessel stands or hangs on."
 }

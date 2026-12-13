@@ -1794,6 +1794,8 @@ type TankNodeConfig struct {
 	// Heads is how the ends of the tank close. Absent draws its corners from its border
 	// radius.
 	Heads *VesselHeads `json:"heads,omitzero" msgpack:"heads,omitempty"`
+	// Supports is what the tank stands or hangs on. Absent draws none.
+	Supports *VesselSupports `json:"supports,omitzero" msgpack:"supports,omitempty"`
 	// CaretVisible shows the caret marking the current level.
 	CaretVisible bool `json:"caret_visible" msgpack:"caret_visible"`
 	// ScaleVisible shows the axis and its tick labels.
@@ -1832,6 +1834,9 @@ func (t TankNodeConfig) Validate() error {
 	}
 	if t.Heads != nil {
 		v.Ternaryf("heads", !t.Heads.IsValid(), "invalid heads: %v", *t.Heads)
+	}
+	if t.Supports != nil {
+		v.Ternaryf("supports", !t.Supports.IsValid(), "invalid supports: %v", *t.Supports)
 	}
 	v.Ternaryf("side", !t.Side.IsValid(), "invalid side: %v", t.Side)
 	if t.Ends != nil {
@@ -2383,6 +2388,35 @@ const (
 func (v VesselHeads) IsValid() bool {
 	switch v {
 	case VesselHeadsFlat, VesselHeadsDished, VesselHeadsRound, VesselHeadsCone:
+		return true
+	default:
+		return false
+	}
+}
+
+// VesselSupports is what a vessel stands or hangs on.
+type VesselSupports string
+
+const (
+	// VesselSupportsLegs stands the vessel on braced legs. A horizontal vessel draws
+	// them as saddles.
+	VesselSupportsLegs VesselSupports = "legs"
+	// VesselSupportsSkirt stands the vessel on a skirt under its bottom head. A
+	// horizontal vessel draws it as saddles.
+	VesselSupportsSkirt VesselSupports = "skirt"
+	// VesselSupportsSaddles rests a horizontal vessel on two saddles. A vertical vessel
+	// or a sphere draws them as legs.
+	VesselSupportsSaddles VesselSupports = "saddles"
+	// VesselSupportsLugs hangs a vertical vessel from lugs on its sides. A sphere draws
+	// them as legs, and a horizontal vessel as saddles.
+	VesselSupportsLugs VesselSupports = "lugs"
+)
+
+// IsValid reports whether v is one of the defined VesselSupports
+// values.
+func (v VesselSupports) IsValid() bool {
+	switch v {
+	case VesselSupportsLegs, VesselSupportsSkirt, VesselSupportsSaddles, VesselSupportsLugs:
 		return true
 	default:
 		return false

@@ -141,4 +141,63 @@ describe("Tank shape and heads form", () => {
     await waitFor(() => expect(result.value(path.shape)).toBe("sphere"));
     expect(result.value(path.dimensions)).toEqual({ width: 125, height: 125 });
   });
+
+  it("should store the supports picked", async () => {
+    const result = renderStyle();
+    await pick("No supports", "Legs");
+    await waitFor(() => expect(result.value(path.supports)).toBe("legs"));
+  });
+
+  it("should clear the supports when No supports is picked", async () => {
+    const result = renderStyle({ supports: "skirt" });
+    await pick("Skirt", "No supports");
+    await waitFor(() => expect(result.value(path.supports)).toBeUndefined());
+  });
+
+  it("should pin No supports under the list, below a divider, with the none icon", async () => {
+    renderStyle({ supports: "legs" });
+    fireEvent.click(screen.getByText("Legs"));
+    const none = await screen.findByRole("option", { name: "No supports" });
+    const list = screen.getByRole("option", { name: "Skirt" }).parentElement;
+    expect(list?.contains(none)).toBe(false);
+    expect(none.querySelector("svg")).not.toBeNull();
+    expect(none.previousElementSibling?.classList.contains("lyra-menu__divider")).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["vertical", ["Legs", "Skirt", "Lugs", "No supports"]],
+    ["horizontal", ["Saddles", "No supports"]],
+    ["sphere", ["Legs", "Skirt", "No supports"]],
+  ] as const)("should offer the supports a %s tank takes", async (shape, names) => {
+    renderStyle({ shape });
+    fireEvent.click(screen.getByText("No supports"));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(names);
+  });
+
+  it.each([
+    ["legs", "Vertical", "Horizontal", "saddles"],
+    ["lugs", "Vertical", "Horizontal", "saddles"],
+    ["lugs", "Vertical", "Sphere", "legs"],
+    ["skirt", "Vertical", "Sphere", "skirt"],
+  ] as const)(
+    "should give a tank on %s, turned from %s to %s, the nearest supports: %s",
+    async (supports, from, to, fitted) => {
+      const result = renderStyle({ supports });
+      await pick(from, to);
+      await waitFor(() => expect(result.value(path.supports)).toBe(fitted));
+    },
+  );
+
+  it("should give a tank on saddles legs when it stands up", async () => {
+    const result = renderStyle({
+      shape: "horizontal",
+      supports: "saddles",
+      dimensions: { width: 200, height: 125 },
+    });
+    await pick("Horizontal", "Vertical");
+    await waitFor(() => expect(result.value(path.supports)).toBe("legs"));
+  });
 });

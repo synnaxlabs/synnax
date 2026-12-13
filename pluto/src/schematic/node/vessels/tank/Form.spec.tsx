@@ -110,6 +110,45 @@ describe("Tank shape and heads form", () => {
   });
 });
 
+describe("Tank supports form", () => {
+  const wrapper = createSynnaxWrapper({ client: null });
+
+  const renderStyle = (config: Partial<schematic.TankNodeConfig> = {}) =>
+    renderForm(
+      <Tank.spec.Form />,
+      schematic.tankNodeConfigZ.parse({ variant: "tank", ...config }),
+      schematic.tankNodeConfigZ,
+      wrapper,
+    );
+
+  it("should show No supports for a tank with no supports", () => {
+    const { getByText } = renderStyle();
+    expect(getByText("Supports")).toBeTruthy();
+    expect(getByText("No supports")).toBeTruthy();
+  });
+
+  it("should show the supports a tank draws when its shape does not take the stored ones", () => {
+    const { getByText, value } = renderStyle({ shape: "horizontal", supports: "legs" });
+    expect(getByText("Saddles")).toBeTruthy();
+    expect(value(path.supports)).toBe("legs");
+  });
+
+  it("should show supports for a sphere", () => {
+    const { getByText } = renderStyle({ shape: "sphere", supports: "skirt" });
+    expect(getByText("Skirt")).toBeTruthy();
+  });
+
+  it("should show no supports for a box", () => {
+    const { queryByText } = renderForm(
+      <Box.spec.Form />,
+      schematic.boxNodeConfigZ.parse({ variant: "box" }),
+      schematic.boxNodeConfigZ,
+      wrapper,
+    );
+    expect(queryByText("Supports")).toBeNull();
+  });
+});
+
 describe("Tank fill form", () => {
   const wrapper = createSynnaxWrapper({ client: null });
 

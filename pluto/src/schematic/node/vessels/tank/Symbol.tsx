@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { border, box, primitive, xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
@@ -21,6 +21,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank/Primitive";
+import { floor } from "@/schematic/node/vessels/tank/supports";
 import { corners, level } from "@/schematic/node/vessels/tank/wall";
 import { Scale as VisScale } from "@/vis/scale";
 
@@ -29,6 +30,9 @@ const STROKE_WIDTH = Border.DEFAULT_STROKE_WIDTH;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
 const OVERLAP = STROKE_WIDTH / 2;
+// The least height of a tank. A resize stops the node's box at it plus the supports, so
+// the bottom of a tank on supports stays put.
+const MIN_HEIGHT = 10;
 
 interface BodyProps extends NodeProps<schematic.TankNodeConfig> {
   staleIndicated: boolean;
@@ -51,8 +55,12 @@ const Body = ({
     ends,
     shape,
     heads,
+    supports,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
+  // The node's box holds the supports below the tank, which keep their height.
+  const below = floor(shape, supports);
+  const start = useRef({ box: dimensions, tank: dimensions });
   return (
     <Grid.Grid
       allowCenter
@@ -60,7 +68,25 @@ const Body = ({
       editable={selected}
       nodeKey={nodeKey}
       keepAspectRatio={shape === "sphere"}
-      onResize={(dimensions) => onConfigChange({ dimensions })}
+      minHeight={MIN_HEIGHT + below}
+      foot={below}
+      onResizeStart={(from) => {
+        start.current = { box: from, tank: dimensions };
+      }}
+      onResize={({ width, height }) => {
+        // A drag that keeps the aspect keeps the aspect of the node's box, supports
+        // included, so the tank keeps its own aspect and its supports their height.
+        const { box: from, tank } = start.current;
+        const kept = width !== from.width && height !== from.height;
+        const next = {
+          width,
+          height: kept
+            ? Math.round((width * tank.height) / tank.width)
+            : height - below,
+        };
+        onConfigChange({ dimensions: next });
+        return { width, height: next.height + below };
+      }}
     >
       <Label.Label config={label} onChange={onConfigChange} />
       <Indicator.Slot stale={staleIndicated} />
@@ -73,6 +99,7 @@ const Body = ({
         ends={ends}
         shape={shape}
         heads={heads}
+        supports={supports}
       />
     </Grid.Grid>
   );

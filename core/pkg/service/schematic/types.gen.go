@@ -386,6 +386,24 @@ const (
 	VesselHeadsCone VesselHeads = versions.VesselHeadsCone
 )
 
+// VesselSupports is what a vessel stands or hangs on.
+type VesselSupports = versions.VesselSupports
+
+const (
+	// VesselSupportsLegs stands the vessel on braced legs. A horizontal vessel draws
+	// them as saddles.
+	VesselSupportsLegs VesselSupports = versions.VesselSupportsLegs
+	// VesselSupportsSkirt stands the vessel on a skirt under its bottom head. A
+	// horizontal vessel draws it as saddles.
+	VesselSupportsSkirt VesselSupports = versions.VesselSupportsSkirt
+	// VesselSupportsSaddles rests a horizontal vessel on two saddles. A vertical vessel
+	// or a sphere draws them as legs.
+	VesselSupportsSaddles VesselSupports = versions.VesselSupportsSaddles
+	// VesselSupportsLugs hangs a vertical vessel from lugs on its sides. A sphere draws
+	// them as legs, and a horizontal vessel as saddles.
+	VesselSupportsLugs VesselSupports = versions.VesselSupportsLugs
+)
+
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.
