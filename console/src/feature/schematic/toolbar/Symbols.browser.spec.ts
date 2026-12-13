@@ -474,6 +474,21 @@ describe("Schematic toolbar Symbols drag preview", () => {
     expect(layer()?.querySelector(".pluto-custom-drawing")).toBeNull();
   });
 
+  it("should picture a valve inside the box that its node keeps", async () => {
+    await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
+    fireEvent.click(await screen.findByText("Valves"));
+    fireEvent.dragStart(await screen.findByText("Gate"), {
+      dataTransfer: new DataTransfer(),
+    });
+    const frame = layer()?.querySelector<HTMLElement>(".pluto-custom-drawing__frame");
+    expect(frame).toBeInstanceOf(HTMLElement);
+    const box = frame!.getBoundingClientRect();
+    const svg = frame!.querySelector("svg")!.getBoundingClientRect();
+    // The drawing sits inside the box, at its anchor, as on a dropped node.
+    expect(svg.width).toBeLessThan(box.width);
+    expect(svg.left).toBeGreaterThan(box.left);
+  });
+
   it("should paint the looks of a remote symbol in its picture", async () => {
     const grp = await client.groups.create({
       scope: "schematic_symbol",

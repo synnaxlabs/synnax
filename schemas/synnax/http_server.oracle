@@ -9,9 +9,9 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
+import "schemas/synnax/http_auth"
 import "schemas/synnax/icd"
 import "schemas/synnax/rack"
-import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
@@ -29,63 +29,6 @@ import "schemas/x/telem"
 
 Key = uuid {
     @doc value "uniquely identifies an HTTP server."
-}
-
-Auth union on type {
-    none {
-        @doc value "sends no credentials."
-    }
-    bearer {
-        token secret.Key {
-            @doc value         "is the secret that holds the bearer token."
-            @validate required
-        }
-
-        @doc value "sends a bearer token in the Authorization header."
-    }
-    basic {
-        username string     {
-            @doc value         "is the user name to authenticate with."
-            @go validate       pattern "^[^:[:cntrl:]]*$" "User name must not contain a colon or a control character"
-            @validate required
-        }
-        password secret.Key {
-            @doc value         "is the secret that holds the password."
-            @validate required
-        }
-
-        @doc value "sends a user name and password with HTTP basic authentication."
-    }
-    api_key_header {
-        key    secret.Key {
-            @doc value         "is the secret that holds the API key."
-            @validate required
-        }
-        header string     {
-            @doc value         "is the name of the header that carries the key."
-            @go validate       pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header must be a token, with no spaces or separators"
-            @validate required
-        }
-
-        @doc value "sends an API key in a request header."
-    }
-    api_key_query_param {
-        key       secret.Key {
-            @doc value         "is the secret that holds the API key."
-            @validate required
-        }
-        parameter string     {
-            @doc value         """
-                is the name of the URL query parameter that carries the key.
-            """
-            @validate required
-        }
-
-        @doc value "sends an API key in a URL query parameter."
-    }
-
-    @doc value  "holds the credentials that the Driver sends with each request."
-    @go marshal
 }
 
 BaseResponse struct {
@@ -308,7 +251,7 @@ Server struct {
         @validate max 64
         @validate min 1
     }
-    auth                    Auth = none {
+    auth                    http_auth.Auth = none {
         @doc value "holds the credentials that the Driver sends with each request."
         @patch
     }

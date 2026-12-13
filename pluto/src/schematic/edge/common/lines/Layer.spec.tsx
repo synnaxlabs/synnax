@@ -155,6 +155,14 @@ describe("Drawing", () => {
       expect(passes.indexOf(socket!.parentElement!)).toBe(2);
     });
 
+    it("should flare an olet in the walls of the line, where it starts", () => {
+      const svg = draw([fitted([{ look: "olet", at: 6 }, undefined])]);
+      const olet = svg.querySelector("path[transform]");
+      expect(olet?.getAttribute("transform")).toBe("matrix(1 0 0 1 16 50)");
+      const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
+      expect(passes.indexOf(olet!.parentElement!)).toBe(2);
+    });
+
     it("should draw a look at the half width it is given", () => {
       const svg = draw([fitted([{ look: "block", at: 0, half: 8 }, undefined])]);
       const group = svg.querySelector("g[transform]");

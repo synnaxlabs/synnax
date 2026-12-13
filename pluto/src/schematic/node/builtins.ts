@@ -67,6 +67,14 @@ export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
 );
 
 /**
+ * frameOf returns the box that a node of the built-in symbol with the given name keeps,
+ * with its drawing at the frame's anchor, or undefined for a symbol that draws at its
+ * own size.
+ */
+export const frameOf = (name: string): Custom.Frame | undefined =>
+  FRAMED.get(name)?.frame;
+
+/**
  * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
  * its ends: a line part draws its own, and an olet or block tee draws a body in their
  * place.

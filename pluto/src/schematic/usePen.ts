@@ -82,6 +82,23 @@ interface Join {
   tap: tee.Tap | null;
 }
 
+/** Aimed is a join, the node it joins on, and how far from the cursor the handle, pipe,
+ * or wall it aims at lies. */
+interface Aimed extends Join {
+  node?: string;
+  d: number;
+}
+
+const NOTHING: Join = { target: null, tap: null };
+
+/** closer returns the join on a tank's wall unless the join off the wall lies nearer
+ * the cursor. The wall stands for the handles of its own tank. */
+const closer = (wall: Aimed | null, off: Aimed | null): Join => {
+  if (wall == null) return off ?? NOTHING;
+  if (off == null || off.node === wall.node || wall.d <= off.d) return wall;
+  return off;
+};
+
 /** Connection is a line a person drags out of a handle before they let go. */
 interface Connection {
   source: Edge.Lines.End;
@@ -209,8 +226,11 @@ export const usePen = (
       if (s.edit == null || (s.target == null && tap == null)) return undefined;
       const { pipe, reversed } = s.edit;
       const left = (reversed ? pipe.source : pipe.target).node;
-      if (routingOf(left) !== "center" || s.target?.node === left) return undefined;
-      return tee.vanishes(edges.current, left, pipe.key) ? left : undefined;
+      const config = configs.current.get(left) as Node.Config | undefined;
+      if (config == null || Node.routingOf(config) !== "center") return undefined;
+      if (s.target?.node === left) return undefined;
+      const joins = Node.heals(config);
+      return tee.vanishes(edges.current, left, pipe.key, joins) ? left : undefined;
     };
 
     const preview = (s: Session): Preview => {
@@ -356,9 +376,32 @@ export const usePen = (
       });
     };
 
-    const takenNear = (s: Session): tee.Tap | null => {
-      const taken = handleNear(s, false);
-      return taken == null ? null : joinAt(s, taken);
+    // offWall returns what a line dropped at the cursor joins away from a tank's wall:
+    // the free handle, else a tee on the pipe that holds the handle in use, else a tee
+    // on a pipe it touches.
+    const offWall = (
+      s: Session,
+      free: Target | null,
+      taken: Target | null,
+    ): Aimed | null => {
+      const from = (p: xy.XY): number => xy.distance(p, s.cursor);
+      if (free != null)
+        return {
+          target: free,
+          tap: null,
+          node: free.node,
+          d: from(free.handle.position),
+        };
+      const held = taken == null ? null : joinAt(s, taken);
+      if (held != null && taken != null)
+        return {
+          target: null,
+          tap: held,
+          node: taken.node,
+          d: from(taken.handle.position),
+        };
+      const tap = tapNear(s);
+      return tap == null ? null : { target: null, tap, d: from(tap.at) };
     };
 
     // moving returns the handle that the end a person pulls leaves, if they pull one.
@@ -376,15 +419,12 @@ export const usePen = (
     // wallNear returns what a line dropped at the cursor joins on the wall of a tank:
     // a nozzle that forms there, else a handle of the tank where the nozzle would form,
     // or the pipe that holds that handle in a tee. It returns null away from a wall.
-    const wallNear = (s: Session): Join | null => {
+    const wallNear = (s: Session): Aimed | null => {
+      const halfOf = (e: schematic.Edge): number =>
+        Edge.resolveSpec(e.config.variant).renderedWidth(e.config.strokeWidth) / 2;
       // The line takes the width of the pipe it redraws or branches from.
       const kin = s.edit?.pipe ?? s.origin?.pipe;
-      const half =
-        (kin == null
-          ? width
-          : Edge.resolveSpec(kin.config.variant).renderedWidth(
-              kin.config.strokeWidth,
-            )) / 2;
+      const half = kin == null ? width / 2 : halfOf(kin);
       const grid = snapRef.current?.disabled === false ? Base.snap.GRID : undefined;
       let nearest = Infinity;
       let found: { node: string; spot: Node.Tank.Spot; at: xy.XY } | null = null;
@@ -413,6 +453,7 @@ export const usePen = (
       }
       if (found == null) return null;
       const { node, spot, at } = found;
+      const d = nearest;
       const internals = nodes().get(node)?.internals;
       const stored = tankOf(node)?.nozzles ?? {};
       const leaving = moving(s);
@@ -428,7 +469,14 @@ export const usePen = (
           free &&
           (Object.keys(stored).length === 0 ||
             (left && stored[p.param]?.blind !== true));
-        const radius = goes ? scale(PULL) : Node.Tank.clearance(half, half);
+        // A new nozzle keeps clear of the fillets of the pipe that holds the handle.
+        const holder = edges.current.find(
+          (e) =>
+            (e.source.node === node && e.source.param === p.param) ||
+            (e.target.node === node && e.target.param === p.param),
+        );
+        const held = holder == null ? half : halfOf(holder);
+        const radius = goes ? scale(PULL) : Node.Tank.clearance(half, held);
         const d = xy.distance(p.position, at);
         if (d <= radius && (best == null || d < best.d)) best = { at: p, free, d };
       }
@@ -437,21 +485,20 @@ export const usePen = (
         return {
           target: { node, handle, param: "", wall: true, nozzle: spot.nozzle },
           tap: null,
+          node,
+          d,
         };
       }
       const { param, ...handle } = best.at;
       const target: Target = { node, handle, param, wall: true };
-      if (best.free) return { target, tap: null };
-      return { target: null, tap: joinAt(s, target) };
+      if (best.free) return { target, tap: null, node, d };
+      return { target: null, tap: joinAt(s, target), node, d };
     };
 
     const aim = (s: Session): void => {
-      const wall = wallNear(s);
-      if (wall != null) ({ target: s.target, tap: s.tap } = wall);
-      else {
-        s.target = handleNear(s, true);
-        s.tap = s.target == null ? (takenNear(s) ?? tapNear(s)) : null;
-      }
+      const free = handleNear(s, true);
+      const taken = free == null ? handleNear(s, false) : null;
+      ({ target: s.target, tap: s.tap } = closer(wallNear(s), offWall(s, free, taken)));
       if (s.origin == null || s.placed[s.placed.length - 1].length > 0) return;
       const facing = tee.side(s.origin, s.cursor);
       if (facing != null) s.source.handle.orientation = facing;
@@ -830,15 +877,12 @@ export const usePen = (
         if (drag == null) drag = start(c, null);
         drag.source = c.source;
         drag.cursor = c.cursor;
-        const wall = wallNear(drag);
-        if (wall != null) ({ target: drag.target, tap: drag.tap } = wall);
-        else {
-          const free =
-            c.target != null && port.free(edges.current, c.source.node, c.target);
-          drag.target = free ? c.target : null;
-          drag.tap =
-            c.target == null ? tapNear(drag) : free ? null : joinAt(drag, c.target);
-        }
+        const free =
+          c.target != null && port.free(edges.current, c.source.node, c.target);
+        ({ target: drag.target, tap: drag.tap } = closer(
+          wallNear(drag),
+          offWall(drag, free ? c.target : null, free ? null : c.target),
+        ));
         settle(drag);
         show(drag);
         return;

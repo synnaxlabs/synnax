@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { border, box, primitive, xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
@@ -30,8 +30,8 @@ const STROKE_WIDTH = Border.DEFAULT_STROKE_WIDTH;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
 const OVERLAP = STROKE_WIDTH / 2;
-// React Flow stops a resize at a 10 px box, which holds a tank with no supports. A tank
-// on supports stops at the same height.
+// The least height of a tank. A resize stops the node's box at it plus the supports, so
+// the bottom of a tank on supports stays put.
 const MIN_HEIGHT = 10;
 
 interface BodyProps extends NodeProps<schematic.TankNodeConfig> {
@@ -61,17 +61,33 @@ const Body = ({
   const deleted = Channel.useDeleted(config.channel);
   // The node's box holds the supports below the tank, which keep their height.
   const below = floor(shape, supports);
+  const start = useRef({ box: dimensions, tank: dimensions });
   return (
     <Grid.Grid
       allowCenter
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
-      onResize={({ width, height }) =>
+      keepAspectRatio={shape === "sphere"}
+      minHeight={MIN_HEIGHT + below}
+      foot={below}
+      onResizeStart={(from) => {
+        start.current = { box: from, tank: dimensions };
+      }}
+      onResize={({ width, height }) => {
+        // A drag that keeps the aspect keeps the aspect of the node's box, supports
+        // included, so the tank keeps its own aspect and its supports their height.
+        const { box: from, tank } = start.current;
+        const kept = width !== from.width && height !== from.height;
         onConfigChange({
-          dimensions: { width, height: Math.max(height - below, MIN_HEIGHT) },
-        })
-      }
+          dimensions: {
+            width,
+            height: kept
+              ? Math.round((width * tank.height) / tank.width)
+              : height - below,
+          },
+        });
+      }}
     >
       <Label.Label config={label} onChange={onConfigChange} />
       <Indicator.Slot stale={staleIndicated} />

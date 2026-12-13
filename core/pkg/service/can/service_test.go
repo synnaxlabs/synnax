@@ -250,6 +250,7 @@ var _ = Describe("Service", func() {
 			disabled := entry(engine, plain)
 			disabled["disabled"] = true
 			disabled["poll"] = map[string]any{"query": "AQ==", "rate": 5}
+			disabled["start_request"] = "AQ=="
 			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
 				classic, entry(engine, speed), disabled,
 			)))
@@ -272,6 +273,12 @@ var _ = Describe("Service", func() {
 				return readConfig(classic, e)
 			}, "entries.0.poll: a CAN device sends frames on its own, so remove the "+
 				"poll"),
+			Entry("that sends the device a start request", func() msgpack.EncodedJSON {
+				e := entry(engine, speed)
+				e["start_request"] = "AQ=="
+				return readConfig(classic, e)
+			}, "entries.0.start_request: a CAN device sends frames on its own, so "+
+				"remove the start request"),
 			Entry("that reads a CAN FD message on a device with no CAN FD",
 				func() msgpack.EncodedJSON {
 					return readConfig(classic, entry(engine, torque))

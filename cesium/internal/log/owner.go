@@ -27,8 +27,8 @@ var (
 	// errFull is the error of an entry that does not fit in the log file. Only deletes
 	// and Restarts use the delete reserve at the end of the file.
 	errFull = errors.New("log file is full")
-	// errClosed is the error of an entry appended after Close.
-	errClosed = errors.New("log is closed")
+	// ErrClosed is the error of an entry appended after Close.
+	ErrClosed = errors.New("log is closed")
 	// ErrSyncFailed is the error of each entry after a failed sync of the log. Until
 	// the next start, it is unknown whether the log holds the entries of the failed
 	// frame.
@@ -427,7 +427,7 @@ func (l *Log) refusal() error {
 		return l.mu.err
 	}
 	if l.mu.closing {
-		return errClosed
+		return ErrClosed
 	}
 	return nil
 }

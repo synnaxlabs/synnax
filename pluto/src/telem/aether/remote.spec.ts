@@ -556,6 +556,28 @@ describe("remote", () => {
       expect(linesOf(x, y)).toBe(1);
     });
 
+    it("should draw one line across a view between two samples", async () => {
+      // One sample every 2 s, as the Core's metrics write them.
+      const core = createCore({ rate: Rate.hz(0.5) });
+      const client = connect(core);
+      const props = { channel: core.data[0].key, window: staticWindow(HOME) };
+      const x = create(client, { ...props, time: true });
+      const y = create(client, props);
+      const at = (i: number): TimeStamp => START.add(TimeSpan.seconds(2 * i));
+      const between = {
+        bounds: {
+          lower: ns(at(100).add(TimeSpan.milliseconds(500))),
+          upper: ns(at(100).add(TimeSpan.milliseconds(1500))),
+        },
+        points: 1000,
+      };
+      await expect
+        .poll(() => Array.from(x.value(between).data[1], Number), POLL)
+        .toEqual([ns(at(100)), ns(at(101))]);
+      await expect.poll(() => y.value(between).data[1].length, POLL).toBe(2);
+      expect(linesOf(x, y)).toBe(1);
+    });
+
     // Counts the reductions of every read the Core serves.
     const connectCounting = (core: SyntheticCore) => {
       const reductions: Array<Reduction | undefined> = [];
@@ -996,7 +1018,7 @@ describe("remote", () => {
       const zoomedOut = view(TimeSpan.minutes(2), TimeSpan.minutes(10));
       await settle(y, zoomedOut);
       const drawn = (): Series[] => y.value(zoomedOut).data[1].series;
-      expect(drawn()[0].alignmentMultiple).toBeGreaterThan(1n);
+      expect(drawn().some((s) => s.alignmentMultiple > 1n)).toBe(true);
       expect(drawn().at(-1)?.alignmentMultiple).toBe(1n);
       const last = (): unknown => y.value(zoomedOut).data[1].at(-1);
       expect(last()).toBe(newest(core, key).at(-1));

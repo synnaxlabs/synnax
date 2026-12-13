@@ -10,7 +10,7 @@
 import "@/schematic/node/vessels/tank/tank.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, color, type xy } from "@synnaxlabs/x";
+import { border, color, xy } from "@synnaxlabs/x";
 import { useNodeId } from "@xyflow/react";
 import { type CSSProperties, type ReactElement, useId, useRef } from "react";
 
@@ -143,6 +143,7 @@ export const Tank = ({
 }: RenderProps): ReactElement => {
   const node = useNodeId();
   const held = Handle.useHeld(node);
+  const wallRef = useRef<SVGSVGElement>(null);
   const look = Handle.useEnds(ends);
   const { width, height } = dimensions;
   const vessel = boxBorderRadius == null;
@@ -177,7 +178,7 @@ export const Tank = ({
     },
   );
   const middle = inset(outer, strokeWidth / 2);
-  const openings = vessel
+  const drawn = vessel
     ? ports.flatMap(({ id, nozzle }) => {
         const line = held.get(id);
         const blind = line == null && nozzle.blind;
@@ -187,9 +188,14 @@ export const Tank = ({
         const where = frame(dimensions, middle, strokeWidth, edge, along);
         const flanged = (nozzle.ends ?? look) === "flanged";
         const tube = line?.tube ?? Nozzle.BLIND;
-        return [Nozzle.opening(where, tube, strokeWidth, 1, flanged, blind)];
+        const opening = Nozzle.opening(where, tube, strokeWidth, 1, flanged, blind);
+        // A pipe's look starts where the flange stands.
+        const start = xy.translate(where.at, xy.scale(where.out, opening.start));
+        return [{ id, opening, start }];
       })
     : [];
+  const openings = drawn.map(({ opening }) => opening);
+  Handle.useReportStarts(wallRef, new Map(drawn.map(({ id, start }) => [id, start])));
   const fillCSS = color.cssString(fillColor);
   const outline = body(outer, dimensions);
   const pipes: Pipe[] = vessel
@@ -231,7 +237,11 @@ export const Tank = ({
       className={CSS.cls(className, CSS.B("tank"), CSS.symbolColored)}
       style={style}
     >
-      <svg className={CSS.BE("tank", "wall")} viewBox={`0 0 ${width} ${height}`}>
+      <svg
+        ref={wallRef}
+        className={CSS.BE("tank", "wall")}
+        viewBox={`0 0 ${width} ${height}`}
+      >
         <Stand supports={supported} outline={outline} pipes={cuts(pipes)} />
         {fillCSS != null && (
           <path className={CSS.BE("tank", "body")} d={outline} fill={fillCSS} />
