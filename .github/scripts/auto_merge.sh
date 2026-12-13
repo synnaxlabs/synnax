@@ -15,17 +15,18 @@
 # review/human pull request that the bot opened, once a maintainer approved its head
 # commit and no maintainer's last review of the head requests changes. When the approval
 # stops holding, after a push or a request for changes, it turns that auto-merge off and
-# removes the pull request from the merge queue. A maintainer is a person with write
-# access, and only the last approval or request for changes of each on the head counts.
-# A review/human pull request that a person opened stays as its author left it. When a
-# pull request stops qualifying, it turns off only auto-merge that the bot turned on;
-# auto-merge that a person turned on stays on. GitHub does not allow auto-merge on a
-# pull request in a stack, so the script leaves a stacked pull request unchanged. A
-# closed or merged pull request needs no change, and GitHub rejects both calls on one.
-# Prints the decision. A release branch requires a pull request to be up to date, so the
-# script then updates a release pull request with auto-merge on that is behind. For a
-# pull request labeled hold, it turns auto-merge off, whoever turned it on, and removes
-# the pull request from the merge queue.
+# removes the pull request from the merge queue. It removes a bot pull request that a
+# maintainer queued by hand only when a maintainer's last review requests changes. A
+# maintainer is a person with write access, and only the last approval or request for
+# changes of each on the head counts. A review/human pull request that a person opened
+# stays as its author left it. When a pull request stops qualifying, it turns off only
+# auto-merge that the bot turned on; auto-merge that a person turned on stays on. GitHub
+# does not allow auto-merge on a pull request in a stack, so the script leaves a stacked
+# pull request unchanged. A closed or merged pull request needs no change, and GitHub
+# rejects both calls on one. Prints the decision. A release branch requires a pull
+# request to be up to date, so the script then updates a release pull request with
+# auto-merge on that is behind. For a pull request labeled hold, it turns auto-merge
+# off, whoever turned it on, and removes the pull request from the merge queue.
 
 set -euo pipefail
 
@@ -61,25 +62,33 @@ read -r state stacked want approvable enabled ours held head base < <(
 )
 
 # Sets want to true when a maintainer approved the head and no maintainer's last review
-# of the head requests changes.
+# of the head requests changes. Sets blocked to true when a maintainer's last review of
+# any commit requests changes.
 check_approval() {
-    local verdicts login verdict permission approved=false
+    local verdicts login on_head last permission approved=false
     # Pages come oldest first, and jq sees one page at a time, so awk keeps the last
     # verdict.
-    verdicts=$(HEAD=$head "$API" "repos/$REPO/pulls/$PR/reviews?per_page=100" \
-        --paginate --jq '.[] | select(.commit_id == env.HEAD and .user.type == "User"
+    verdicts=$("$API" "repos/$REPO/pulls/$PR/reviews?per_page=100" --paginate \
+        --jq '.[] | select(.user.type == "User"
             and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))
-            | "\(.user.login) \(.state)"')
-    while read -r login verdict; do
+            | "\(.user.login) \(.state) \(.commit_id)"')
+    while read -r login on_head last; do
         permission=$("$API" "repos/$REPO/collaborators/$login/permission" \
             --jq .permission)
         case $permission in
             admin | write) ;;
             *) continue ;;
         esac
-        [ "$verdict" = APPROVED ] || return 0
-        approved=true
-    done < <(awk 'NF { last[$1] = $2 } END { for (l in last) print l, last[l] }' \
+        [ "$last" != CHANGES_REQUESTED ] || blocked=true
+        case $on_head in
+            APPROVED) approved=true ;;
+            CHANGES_REQUESTED) return 0 ;;
+        esac
+    done < <(awk -v head="$head" 'NF {
+            last[$1] = $2
+            if ($3 == head) on_head[$1] = $2
+        }
+        END { for (l in last) print l, (l in on_head ? on_head[l] : "-"), last[l] }' \
         <<< "$verdicts")
     want=$approved
 }
@@ -112,6 +121,7 @@ dequeue() {
     fi
 }
 
+blocked=false
 if [ "$state" = open ] && [ "$held" = false ] && [ "$stacked" = false ] \
     && [ "$approvable" = true ]; then
     check_approval
@@ -128,7 +138,8 @@ elif [ "$held" = true ]; then
     fi
 elif [ "$stacked" = true ]; then
     echo "unchanged: the pull request is in a stack"
-elif [ "$approvable" = true ] && [ "$want" = false ]; then
+elif [ "$approvable" = true ] && [ "$want" = false ] \
+    && { [ "$ours" = true ] || [ "$blocked" = true ]; }; then
     dequeue
     [ "$ours" = false ] || gh pr merge "$PR" --repo "$REPO" --disable-auto
     if [ "$removed" = true ]; then

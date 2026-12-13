@@ -345,6 +345,63 @@ class TestApproval:
         assert calls == []
         assert dequeued(gh)
 
+    def test_dequeues_after_a_request_for_changes_on_an_older_commit(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should remove a hand-queued bot pull request whose maintainer's last review,
+        of an older commit, requests changes."""
+        reviewed(review("emilbon99", "CHANGES_REQUESTED", commit="old"))
+        gh.serve("api graphql", queue(2))
+        decision, _ = run(human())
+        assert decision == "disabled: removed from the merge queue"
+        assert dequeued(gh)
+
+    def test_dequeues_its_own_auto_merge_once_the_approval_is_gone(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn off its own auto-merge and remove the pull request from the
+        merge queue after a push past the approval."""
+        reviewed(review("emilbon99", "APPROVED", commit="old"))
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(human(enabled_by=BOT))
+        assert decision == "disabled: removed from the merge queue"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+        assert dequeued(gh)
+
+    @pytest.mark.parametrize(
+        "reviews",
+        [
+            [],
+            [review("emilbon99", "APPROVED", commit="old")],
+            [review("outsider", "CHANGES_REQUESTED")],
+        ],
+    )
+    def test_leaves_a_hand_queued_pull_request(
+        self,
+        gh: FakeGH,
+        run: Run,
+        reviewed: Callable[..., None],
+        reviews: list[dict[str, Any]],
+    ) -> None:
+        """Should leave a bot pull request that a maintainer queued by hand when no
+        maintainer's last review requests changes."""
+        reviewed(*reviews)
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(human())
+        assert decision == "unchanged"
+        assert calls == []
+        assert not any(c[:2] == ["api", "graphql"] for c in gh.calls())
+
+    def test_keeps_a_person_auto_merge_on_a_bot_pull_request(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should keep auto-merge that a person turned on for an unapproved bot pull
+        request."""
+        reviewed()
+        decision, calls = run(human(enabled_by="emilbon99"))
+        assert decision == "unchanged"
+        assert calls == []
+
     def test_leaves_an_approved_queued_pull_request(
         self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
     ) -> None:
