@@ -15,9 +15,9 @@ import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 
-/** Kept is a kind, and the box it keeps in the units of built-in drawings: the width,
- * the height, and where across it the shaft runs, as a share of the width. */
-type Kept = readonly [kind: KindName, width: number, height: number, x: number];
+/** Kept is a kind, and the width and height of the box it keeps, in the units of
+ * built-in drawings. */
+type Kept = readonly [kind: KindName, width: number, height: number];
 
 /**
  * OLD maps the name of each agitator that drew before this family to the kind it
@@ -26,22 +26,22 @@ type Kept = readonly [kind: KindName, width: number, height: number, x: number];
  * mixer keeps its box centered on its line, and its handles "1" and "2".
  */
 const OLD = {
-  agitator: ["pitched", 88, 86, 0.5],
-  propeller_agitator: ["propeller", 87, 87, 0.5],
-  flat_blade_agitator: ["flat", 87, 87, 0.5],
-  paddle_agitator: ["paddle", 87, 87, 0.5],
-  cross_beam_agitator: ["gate", 87, 87, 0.5],
-  helical_agitator: ["ribbon", 87, 87, 0.5],
-  rotary_mixer: ["rotorStator", 50, 33, 0.5],
+  agitator: ["pitched", 88, 86],
+  propeller_agitator: ["propeller", 87, 87],
+  flat_blade_agitator: ["flat", 87, 87],
+  paddle_agitator: ["paddle", 87, 87],
+  cross_beam_agitator: ["gate", 87, 87],
+  helical_agitator: ["ribbon", 87, 87],
+  rotary_mixer: ["rotorStator", 50, 33],
 } as const satisfies Record<string, Kept>;
 
 /** NEW maps the name of each agitator that this family adds to the kind it draws, in
  * a box the size that the old agitators keep. */
 const NEW = {
-  anchor_agitator: ["anchor", 87, 87, 0.5],
-  sawtooth_disperser: ["sawtooth", 87, 87, 0.5],
-  two_impeller_agitator: ["two", 87, 87, 0.5],
-  side_entry_agitator: ["side", 87, 87, 0.5],
+  anchor_agitator: ["anchor", 87, 87],
+  sawtooth_disperser: ["sawtooth", 87, 87],
+  two_impeller_agitator: ["two", 87, 87],
+  side_entry_agitator: ["side", 87, 87],
 } as const satisfies Record<string, Kept>;
 
 const px = (units: number): number =>
@@ -53,11 +53,11 @@ const px = (units: number): number =>
  * once and runs straight. The shaft and impellers reach past the box into the vessel.
  * A side entry agitator's box stands to the left of its handle.
  */
-const boxOf = ([kind, width, height, x]: Kept): Box => {
+const boxOf = ([kind, width, height]: Kept): Box => {
   const dimensions = { width: px(width), height: px(height) };
   if (kind === "rotorStator") return { dimensions, at: { x: 0.5, y: 0.5 } };
-  if (kind === "side") return { dimensions, at: { x: 1, y: x } };
-  return { dimensions, at: { x, y: 1 } };
+  if (kind === "side") return { dimensions, at: { x: 1, y: 0.5 } };
+  return { dimensions, at: { x: 0.5, y: 1 } };
 };
 
 /** SIZED maps the name of each agitator and mixer to how it draws for the width of its
