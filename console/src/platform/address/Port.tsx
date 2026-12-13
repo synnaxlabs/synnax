@@ -7,10 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/address/Port.css";
+
 import { Input } from "@synnaxlabs/lyra/input";
 import { math } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import * as z from "zod";
+
+import { CSS } from "@/platform/css";
 
 const BOUNDS = { lower: 1, upper: math.MAX_UINT16 };
 
@@ -23,21 +27,18 @@ export const portZ = z.coerce
   .min(BOUNDS.lower, RANGE_MESSAGE)
   .max(BOUNDS.upper, RANGE_MESSAGE);
 
-// Fits the five digits of the top port and the padding of the input.
-const STYLE = { width: "calc(5ch + 3rem)", flexGrow: 0 };
-
 export interface PortInputProps extends Omit<
   Input.NumericProps,
   "bounds" | "integer" | "showDragHandle"
 > {}
 
 /** A numeric input that holds a port: a whole number from 1 to 65535. */
-export const PortInput = (props: PortInputProps): ReactElement => (
+export const PortInput = ({ className, ...rest }: PortInputProps): ReactElement => (
   <Input.Numeric
+    className={CSS.cls(CSS.B("port-input"), className)}
     showDragHandle={false}
     bounds={BOUNDS}
     integer
-    style={STYLE}
-    {...props}
+    {...rest}
   />
 );
