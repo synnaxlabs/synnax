@@ -57,6 +57,16 @@ export const MUTED: ReadonlyMap<string, number> = new Map([
   [FAMILIES.pump.enumeration, 0],
 ]);
 
+/**
+ * VALVES holds the enumerations of the built-in valve families. A built-in valve whose
+ * state has no source shows no state unless its node sets its default, so it draws
+ * hollow in its color.
+ */
+export const VALVES: ReadonlySet<string> = new Set([
+  FAMILIES.valve.enumeration,
+  FAMILIES.normallyOpenValve.enumeration,
+]);
+
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
 
