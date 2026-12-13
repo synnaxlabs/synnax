@@ -139,7 +139,8 @@ const tint = (d: string, opacity: number): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${opacity}" stroke="none" />`;
 /** track fills d faintly in the valve's color at all times, with no stroke. */
 const track = (d: string): string =>
-  `<path class="${SOLID}" d="${d}" fill="${COLOR}" fill-opacity="0.18" stroke="none" />`;
+  `<path class="${SOLID}" d="${d}" fill="${COLOR}" fill-opacity="0.18" ` +
+  `stroke="none" />`;
 
 /** Mark is what sits at a valve body's center and names its type. */
 interface Mark {

@@ -13,7 +13,7 @@ import { record } from "@synnaxlabs/x";
 import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
-import { draw, type KindName } from "@/schematic/node/control/drawing";
+import { draw, type KindName } from "@/schematic/node/controls/drawing";
 
 /** KINDS maps the name of each control device to the kind it draws, in the order of
  * the board: hardware, then safety devices. */

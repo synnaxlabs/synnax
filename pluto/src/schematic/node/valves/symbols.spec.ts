@@ -138,7 +138,7 @@ describe("piston and positioner actuators", () => {
     expect(Valves.NAMES[name].name).toBe(shown);
   });
 
-  it("should swap a pneumatic actuator for a positioner without moving a pipe", () => {
+  it("should pick the positioner and the piston on the same body", () => {
     expect(Valves.pick("globe_valve_pneumatic", { actuator: "positioner" })).toBe(
       "globe_valve_positioner",
     );
@@ -146,6 +146,17 @@ describe("piston and positioner actuators", () => {
       "globe_valve_piston",
     );
   });
+
+  it.each(BODIES)(
+    "should keep the handles of %s on a swap to a positioner or a piston",
+    (body) => {
+      const sides = (name: string) =>
+        Valves.BUILTINS[name].handles.map((h) => [h.key, h.orientation]);
+      const pneumatic = sides(`${body}_pneumatic`);
+      expect(sides(`${body}_positioner`)).toEqual(pneumatic);
+      expect(sides(`${body}_piston`)).toEqual(pneumatic);
+    },
+  );
 
   it.each(["globe_valve_piston", "globe_valve_positioner"])(
     "should take a signal on each side and the top of the actuator of %s",
@@ -169,7 +180,7 @@ describe("piston and positioner actuators", () => {
     expect(reach("globe_valve_positioner")).toBeCloseTo(50 / 16, 5);
   });
 
-  it("should show the piston at the top of its stroke only while the valve is open", () => {
+  it("should show the piston at the top of its stroke only while open", () => {
     const spec = Valves.BUILTINS.globe_valve_piston;
     const hides = (part: string) =>
       spec.looks.filter((l) => l.part === part && l.hidden === true).map((l) => l.when);

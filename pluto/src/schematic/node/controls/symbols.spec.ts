@@ -12,7 +12,7 @@ import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
-import { Control } from "@/schematic/node/control";
+import { Controls } from "@/schematic/node/controls";
 
 /** HARDWARE is the control and DAQ hardware, in the board's order. */
 const HARDWARE = [
@@ -40,7 +40,7 @@ const NAMES = [...HARDWARE, ...SAFETY];
 /** REPORTS read the switch enumeration and take no command. */
 const REPORTS = NAMES.filter((n) => !["stack_light", "light", "beacon"].includes(n));
 /** SHAPES is the most shapes that a control device draws. */
-const SHAPES = 16;
+const SHAPES = 15;
 
 /** HANDLES are the handles of each device, keyed, with the side each leaves from: the
  * jacks, terminals, and ports where its wires end. */
@@ -110,10 +110,10 @@ const at = (state: string, value: number): schematic.symbol.Condition => ({
 const hidden = (spec: schematic.symbol.Spec, part: string) =>
   spec.looks.filter((l) => l.part === part && l.hidden === true).map((l) => l.when);
 
-describe("Control", () => {
+describe("Controls", () => {
   it("should list each device in its group, hardware first, then safety", () => {
-    expect(Control.GROUP.symbols).toEqual(NAMES);
-    expect(Object.keys(Control.NAMES)).toEqual(NAMES);
+    expect(Controls.GROUP.symbols).toEqual(NAMES);
+    expect(Object.keys(Controls.NAMES)).toEqual(NAMES);
   });
 
   it("should move the light out of the general group into this one", () => {
@@ -128,7 +128,7 @@ describe("Control", () => {
     ["plc", "PLC", "PLC"],
     ["light", "Light", "Light"],
   ] as const)("should name %s", (key, name, label) => {
-    expect(Control.NAMES[key]).toEqual({ name, label });
+    expect(Controls.NAMES[key]).toEqual({ name, label });
   });
 
   describe.each(NAMES)("%s", (name) => {
@@ -237,7 +237,7 @@ describe("Control", () => {
 
   describe("light", () => {
     const spec = specOf("light");
-    const sized = Control.SIZED.light;
+    const sized = Controls.SIZED.light;
 
     it("should keep its state, with no command", () => {
       expect(spec.states).toEqual([Node.Custom.createFamilyState("light")]);

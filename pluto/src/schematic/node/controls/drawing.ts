@@ -782,7 +782,7 @@ const guard = (): Sketch.Sketch => {
  * reports, a state of the light enumeration, or a state for each tier of a stack
  * light.
  */
-export type Behavior = "report" | "light" | "tiers";
+type Behavior = "report" | "light" | "tiers";
 
 /** Kind draws a device and names the parts that show only while it is on or off. */
 interface Kind {

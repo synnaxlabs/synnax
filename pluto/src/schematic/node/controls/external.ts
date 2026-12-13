@@ -7,15 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Icon } from "@synnaxlabs/lyra/icon";
-
-import { BUILTINS } from "@/schematic/node/control/symbols";
-import type { Group } from "@/schematic/node/group";
-
-export const GROUP: Group = {
-  key: "control",
-  scope: "schematic_symbol",
-  name: "Control",
-  Icon: Icon.Device,
-  symbols: Object.keys(BUILTINS),
-};
+export { GROUP } from "@/schematic/node/controls/group";
+export { BUILTINS, NAMES, SIZED } from "@/schematic/node/controls/symbols";

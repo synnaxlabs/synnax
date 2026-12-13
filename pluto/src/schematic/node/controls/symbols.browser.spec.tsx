@@ -112,7 +112,7 @@ const center = (el: Element): { x: number; y: number } => {
   return { x: left + width / 2, y: top + height / 2 };
 };
 
-describe("Control", () => {
+describe("Controls", () => {
   it.each(["daq_chassis", "plc", "network_switch"])(
     "should light the lamps of %s only while it runs",
     async (name) => {
@@ -125,7 +125,7 @@ describe("Control", () => {
     },
   );
 
-  it("should set each word at its own size and color over the theme's text", async () => {
+  it("should set each word's size and color over the theme's text", async () => {
     const container = await draw("plc", active(1));
     const words = [...container.querySelectorAll("text")];
     const err = words.find((w) => w.textContent === "ERR");
@@ -170,7 +170,7 @@ describe("Control", () => {
     expect(shown(await find(container, ".pluto-control__amber"))).toBe(true);
   });
 
-  it("should tint a light's glass in the color of its state, and glow while on", async () => {
+  it("should tint a light's glass in its state's color and glow while on", async () => {
     const off = await draw("light", active(0));
     const dark = await find(off, ".pluto-control__glow");
     await vi.waitFor(() => expect(shown(dark)).toBe(false));

@@ -497,7 +497,7 @@ describe("Piston actuator", () => {
     return piston.getBoundingClientRect().top;
   };
 
-  it("should ride at the top of its barrel while open and the bottom while shut", async () => {
+  it("should ride high in its barrel while open and low while shut", async () => {
     expect(await head(1)).toBeLessThan(await head(0));
   });
 });

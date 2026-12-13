@@ -10,7 +10,7 @@
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 
 import type { Custom } from "@/schematic/node/common/custom";
-import { Control } from "@/schematic/node/control";
+import { Controls } from "@/schematic/node/controls";
 import { Cryogenics } from "@/schematic/node/cryogenics";
 import { Exchangers } from "@/schematic/node/exchangers";
 import { Fittings } from "@/schematic/node/fittings";
@@ -27,7 +27,7 @@ import { Vessels } from "@/schematic/node/vessels";
 /** BUILTINS maps the name of each built-in symbol to its spec. */
 export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   Object.entries({
-    ...Control.BUILTINS,
+    ...Controls.BUILTINS,
     ...Cryogenics.BUILTINS,
     ...Exchangers.BUILTINS,
     ...Fittings.BUILTINS,
@@ -76,7 +76,7 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries({
-    ...Control.SIZED,
+    ...Controls.SIZED,
     ...Exchangers.SIZED,
     ...Flowmeters.SIZED,
     ...Pumps.SIZED,
@@ -120,7 +120,7 @@ export interface Names {
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES: ReadonlyMap<string, Names> = new Map(
   Object.entries({
-    ...Control.NAMES,
+    ...Controls.NAMES,
     ...Cryogenics.NAMES,
     ...Exchangers.NAMES,
     ...Fittings.NAMES,
