@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type actions, schematic } from "@synnaxlabs/client";
-import { box, id, type location, xy } from "@synnaxlabs/x";
+import { box, id, location, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type RefObject, useEffect } from "react";
 
@@ -35,22 +35,6 @@ const PULL = 8;
 /** NECK is how far out of the wall a joined agitator's mount stands: one grid step,
  * the length of the neck pipe between them. */
 const NECK = Base.snap.GRID;
-
-/** WALL maps the side a mount's pipe leaves toward to the side of a tank it meets. */
-const WALL: Record<location.Outer, location.Outer> = {
-  top: "bottom",
-  bottom: "top",
-  left: "right",
-  right: "left",
-};
-
-/** OUT is the way out of a tank through each of its sides. */
-const OUT: Record<location.Outer, xy.XY> = {
-  top: { x: 0, y: -1 },
-  bottom: { x: 0, y: 1 },
-  left: { x: -1, y: 0 },
-  right: { x: 1, y: 0 },
-};
 
 /** TURN is the orientation that runs a symbol along each axis. */
 const TURN = { x: "left", y: "top" } as const;
@@ -123,7 +107,7 @@ export const useSplice = (
         return null;
       const [mount] = Base.portsOf(node.internals);
       if (mount == null) return null;
-      const side = WALL[mount.orientation];
+      const side = location.swap(mount.orientation);
       const half = tube / 2;
       const zoom = flow.getZoom();
       const grid = snapRef.current?.disabled === false ? Base.snap.GRID : undefined;
@@ -198,7 +182,7 @@ export const useSplice = (
           }),
         );
       }
-      const stand = xy.translate(end, xy.scale(OUT[side], NECK));
+      const stand = xy.translate(end, xy.scale(Edge.Route.OUTWARD[side], NECK));
       const blank = Edge.REGISTRY.pipe.defaultConfig();
       return [
         schematic.setNodePosition({

@@ -1415,6 +1415,32 @@ describe("Schematic editing", () => {
         await stands(s, "m");
       });
 
+      it("should leave an agitator where it lands near a nozzle that a pipe holds", async () => {
+        const nozzles = { m: TOP } as const;
+        const s = await renderSchematic(
+          [
+            tank("t", { x: 400, y: 160 }, nozzles),
+            agitator("g", { x: 200, y: 100 }),
+            valve("v", { x: 600, y: 40 }),
+          ],
+          [pipe("vt", ["v", "1"], ["t", "m"])],
+        );
+        await move(xy.translate(port("t", "m"), { x: -4, y: -10 }));
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(stored.nodes.find((n) => n.key === "g")?.position.x).toBeGreaterThan(
+            300,
+          );
+        });
+        await act(async () => {
+          await frame();
+          await frame();
+        });
+        const stored = await s.stored();
+        expect(ends(stored.edges)).toEqual(["v:1>t:m"]);
+        expect(nozzlesOf(stored)).toEqual(nozzles);
+      });
+
       it("should join an agitator dropped from the symbol list onto the top, in one undo step", async () => {
         const s = await renderSchematic([tank("t", { x: 400, y: 160 }, SIDE)]);
         const config = {

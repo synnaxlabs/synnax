@@ -282,7 +282,8 @@ export interface UsePaintsParams {
    */
   nodeColor?: color.Crude;
   /**
-   * builtin marks a drawing that ships with Pluto. It bands its entry and node fills.
+   * builtin marks a drawing that ships with Pluto. It bands its entry, node, and color
+   * fills.
    */
   builtin?: boolean;
 }
