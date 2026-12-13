@@ -376,6 +376,27 @@ describe("trustCA", () => {
     },
   );
 
+  describe("with groups in tls.DEFAULT_ECDH_CURVE", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("should keep them", async () => {
+      const nodeTLS = process.getBuiltinModule("node:tls");
+      const createSecureContext = vi.fn(nodeTLS.createSecureContext);
+      const getBuiltinModule = process.getBuiltinModule.bind(process);
+      vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
+        id === "node:tls"
+          ? { ...nodeTLS, DEFAULT_ECDH_CURVE: "X25519", createSecureContext }
+          : getBuiltinModule(id),
+      );
+      await trustCA(ca).ready?.();
+      expect(createSecureContext).toHaveBeenCalledWith(
+        expect.objectContaining({ ecdhCurve: undefined }),
+      );
+    });
+  });
+
   describe("in runtimes without a CA option for WebSockets", () => {
     afterEach(() => {
       vi.unstubAllGlobals();

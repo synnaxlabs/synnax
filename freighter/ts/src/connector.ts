@@ -121,12 +121,21 @@ const hasMLKEM = (openssl: string): boolean => {
   return major > 3 || (major === 3 && minor >= 5);
 };
 
+// The connector keeps groups that the user set in tls.DEFAULT_ECDH_CURVE.
+const ecdhCurve = (): string | undefined => {
+  const { DEFAULT_ECDH_CURVE } = process.getBuiltinModule("node:tls");
+  if (DEFAULT_ECDH_CURVE !== "auto" || !hasMLKEM(process.versions.openssl))
+    return undefined;
+  return OPENSSL_GROUPS;
+};
+
 // A CA list in the TLS options makes Node parse every CA again for each connection,
 // so the connector builds each context once.
 const secureContext = (ca?: string) => {
   const { createSecureContext } = process.getBuiltinModule("node:tls");
-  const ecdhCurve = hasMLKEM(process.versions.openssl) ? OPENSSL_GROUPS : undefined;
-  return { secureContext: createSecureContext({ ca: trustedCAs(ca), ecdhCurve }) };
+  return {
+    secureContext: createSecureContext({ ca: trustedCAs(ca), ecdhCurve: ecdhCurve() }),
+  };
 };
 
 const loadUndici = async (ca?: string) => {
