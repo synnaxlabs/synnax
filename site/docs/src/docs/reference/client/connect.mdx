@@ -649,6 +649,10 @@ Groups = DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024
 Then run Python with `OPENSSL_CONF=cnsa2.cnf`. Without the groups, the client raises
 `Unreachable` with the cause when a Core in `cnsa2` mode refuses the connection.
 
+The TypeScript client offers SecP384r1MLKEM1024 and MLKEM1024 in Node.js with OpenSSL
+3.5 or later, and MLKEM1024 in Bun. Deno and browsers cannot choose the groups, so they
+cannot connect to a Core in `cnsa2` mode.
+
 <Divider.Divider x />
 
 ## Proxies
