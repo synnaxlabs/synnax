@@ -195,12 +195,13 @@ func (r *openRequest) run(s *State) {
 // claim of a delete, it waits until the delete releases it and tries again. It returns
 // an error that wraps validate.ErrValidation when the start lies in stored data of one
 // of its keys, and a claim.HeldError of the key when a bounded claim starts inside the
-// claim of another writer. A writer that is not bounded gets no claim on a key that
-// another writer that is not bounded claims, and Unclaimed returns the refusal of its
-// writes of that key. The writer takes over each open segment of its claimed keys that
-// no writer holds, when it has the same clock, type, and version, and every commit of
-// it is durable. The open queues until Run runs it: when ctx ends first, or during a
-// wait, OpenWriter returns the error of ctx, and the writer never opens.
+// claim of another writer, or when the writer is not bounded and another writer that is
+// not bounded holds the key. An inheriting writer gets no claim on such a key instead,
+// and Unclaimed returns the refusal of its writes of that key. The writer takes over
+// each open segment of its claimed keys that no writer holds, when it has the same
+// clock, type, and version, and every commit of it is durable. The open queues until
+// Run runs it: when ctx ends first, or during a wait, OpenWriter returns the error of
+// ctx, and the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
 		s:         s,
