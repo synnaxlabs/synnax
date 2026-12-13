@@ -939,12 +939,12 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
-      const operations: calculation.AvgOperation[] = [
-        { type: "avg", reset: reset.key, duration: TimeSpan.seconds(5) },
-      ];
+      const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
       act(() => {
         result.current.form.set(cpath.expression, `return ${id.create()} * 3`);
-        result.current.form.set(cpath.operations, operations);
+        result.current.form.set(cpath.operations, [
+          { ...window, resetChannel: reset.key },
+        ]);
       });
       const before = await storedOf(calc.key);
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
@@ -956,7 +956,7 @@ describe("queries", () => {
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       const stored = await storedOf(calc.key);
       expect(stored.expression).toEqual(edited);
-      expect(stored.operations).toEqual(operations);
+      expect(stored.operations).toEqual([{ ...window, reset: reset.key }]);
     });
 
     it("should save an edited description of a calculated channel", async () => {
