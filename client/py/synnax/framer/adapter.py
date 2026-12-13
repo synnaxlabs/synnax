@@ -145,6 +145,14 @@ class ReadFrameAdapter:
         ]
         fr.series = [s for _, s in items]
         fr.names.update(self._names)
+        if self._by_name:
+            fr._paths.update(
+                {
+                    k: col
+                    for k, col in self._columns.items()
+                    if isinstance(col, str) and col != self._names[k]
+                }
+            )
         fr.indexes.update(
             {
                 k: s.clock
