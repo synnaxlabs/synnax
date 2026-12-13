@@ -11,6 +11,7 @@ import type { color, schematic } from "@synnaxlabs/client";
 import { box, type location, xy } from "@synnaxlabs/x";
 
 import { Crossings } from "@/schematic/edge/common/lines/crossings";
+import { joints } from "@/schematic/edge/common/lines/joints";
 import { Labels } from "@/schematic/edge/common/lines/labels";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
@@ -25,15 +26,12 @@ import type { diagram } from "@/vis/diagram/aether";
  */
 export const tubeWidth = (strokeWidth: number): number => 2 + 4 * strokeWidth;
 
-/** WALL is the stroke of a tube wall or a jacket, in diagram units. */
-export const WALL = 1.5;
-
 /** JACKET_GAP is the clear space between a tube's wall and its jacket. */
 const JACKET_GAP = 3;
 
 /** jacketWidth maps a jacketed line's stroke width to the outer width of its jacket. */
 export const jacketWidth = (strokeWidth: number): number =>
-  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + WALL);
+  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + joints.WALL);
 
 /** cornerRadius is the radius of a line's corners, measured on its center, so a wider
  * line bends wider. */
@@ -109,6 +107,9 @@ export interface Line {
   labels: Labels.Label[];
   /** labelGroup is the key of the lines that share the line's label, if it has one. */
   labelGroup?: string;
+  /** joint is what the line draws where it meets other tubular lines. Absent for a line
+   * that meets none. */
+  joint?: joints.Joint;
 }
 
 export interface LayoutParams {
@@ -461,6 +462,21 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       tubular: pipe.tubular,
       labels: [],
     });
+  }
+  const met = joints.meet(
+    lines
+      .filter((ln) => ln.tubular)
+      .map((ln) => ({
+        key: ln.key,
+        points: ln.points,
+        width: ln.width,
+        inner: Math.min(ln.width, tubeWidth(ln.strokeWidth)),
+        radius: cornerRadius(ln.width),
+      })),
+  );
+  for (const line of lines) {
+    const joint = met.get(line.key);
+    if (joint != null) line.joint = joint;
   }
   const crossings = Crossings.cross(lines);
   for (const line of lines) {

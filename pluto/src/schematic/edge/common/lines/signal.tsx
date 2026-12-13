@@ -136,13 +136,13 @@ const shapeOf = (glyph: Glyph, scale: number, pen: number): Shape => {
     case "circle": {
       const r = (CIRCLE * scale) / 2;
       const c = CIRCLE_CLEAR * scale;
-      const hub = CSS.BE("lines", "hub");
+      const ground = CSS.BE("lines", "ground");
       return {
         extent: 2 * (r + c) + pen,
         body: (
           <>
-            <circle r={r + c} className={hub} stroke="none" />
-            <circle r={r} className={hub} />
+            <circle r={r + c} className={ground} stroke="none" />
+            <circle r={r} className={ground} />
           </>
         ),
       };

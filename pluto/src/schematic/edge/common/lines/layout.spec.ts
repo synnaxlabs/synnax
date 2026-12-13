@@ -415,6 +415,41 @@ describe("Lines.layout", () => {
     expect(new Set([...aj, ...jb].map((p) => p.y))).toEqual(new Set([20]));
   });
 
+  it("should round the inside corners of a tee in its branch", () => {
+    const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+    const below = body("c", { x: 200, y: 200 });
+    const lines = layout(
+      [A, B, j, below],
+      [
+        pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+        pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left")),
+        pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top")),
+      ],
+    );
+    const branch = lines.get("jc")!.joint!;
+    expect(branch.shapes).toHaveLength(2);
+    // The branch's medium stops at the edge of the main's bore.
+    expect(branch.ends[0].stop).toBe(Lines.tubeWidth(2) / 2 - 1.5);
+    expect(lines.get("aj")!.joint?.shapes ?? []).toEqual([]);
+    expect(lines.get("jb")!.joint?.shapes ?? []).toEqual([]);
+  });
+
+  it("should leave signal lines out of the joints of a tee", () => {
+    const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+    const below = body("c", { x: 200, y: 200 });
+    const signal = { variant: "electric", tubular: false, width: 2 };
+    const lines = layout(
+      [A, B, j, below],
+      [
+        pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+        pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left")),
+        pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top"), signal),
+      ],
+    );
+    expect(lines.get("jc")!.joint).toBeUndefined();
+    expect(lines.get("aj")!.joint?.shapes ?? []).toEqual([]);
+  });
+
   it("should meet signal lines at a junction as one straight tee", () => {
     // The junction's center sits below the run, so the lines decide where the tee sits.
     const j = body("j", { x: 215, y: 17 }, "center", { width: 10, height: 10 });
