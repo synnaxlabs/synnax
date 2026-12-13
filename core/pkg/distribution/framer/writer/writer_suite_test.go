@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +23,8 @@ import (
 func TestWriter(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
+	SetDefaultEventuallyTimeout(30 * time.Second)
+	EnforceDefaultTimeoutsWhenUsingContexts()
 	RunSpecs(t, "Distribution Framer Writer Suite", SuiteConfig())
 }
 

@@ -503,7 +503,9 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				BeEquivalentTo(1),
 			)))
 			holdA.release()
-			Eventually(ctx, closed).Should(Receive(Succeed()))
+			var closeErr error
+			Eventually(ctx, closed).Should(Receive(&closeErr))
+			Expect(closeErr).To(Succeed())
 			expectChain()
 		})
 
@@ -534,7 +536,9 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			Expect(authorized).To(BeTrue())
 			Expect(end).ToNot(BeZero())
 			holdA.release()
-			Eventually(ctx, closed).Should(Receive(Succeed()))
+			var closeErr error
+			Eventually(ctx, closed).Should(Receive(&closeErr))
+			Expect(closeErr).To(Succeed())
 			Expect(b.Close()).To(Succeed())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(dataB)))
 			Expect(fr.Get(uint32(dataB)).Len()).To(BeEquivalentTo(1))
@@ -718,7 +722,9 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				Eventually(ctx, entered).Should(BeClosed())
 				states := make(chan int, 1)
 				go func() { states <- len(svc.ControlStates()) }()
-				Eventually(ctx, states).Should(Receive(Equal(1)))
+				var n int
+				Eventually(ctx, states).Should(Receive(&n))
+				Expect(n).To(Equal(1))
 				release()
 				var x *writer.Writer
 				Eventually(ctx, xOpened).Should(Receive(&x))
