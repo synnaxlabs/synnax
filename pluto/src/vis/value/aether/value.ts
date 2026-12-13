@@ -272,6 +272,16 @@ export class Value
     return clip == null ? drawn : box.intersection(drawn, clip.region);
   }
 
+  /** The text style that a draw sets, so a parent can set it once for many values. */
+  textStyle(): draw2d.TextStyle {
+    return {
+      font: this.internal.fontString,
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      fillStyle: color.hex(this.getTextColor()),
+    };
+  }
+
   draw(layout: Layout | null): void {
     if (layout == null) return;
     const { position, fontHeight, background, clip } = layout;
