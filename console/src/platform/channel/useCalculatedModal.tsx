@@ -60,7 +60,12 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
-const ExpressionEditor = ({ value, onChange }: Input.Control<string>) => {
+interface ExpressionEditorProps extends Input.Control<string> {
+  /** stored is true when the form edits a calculation that the Core stores. */
+  stored: boolean;
+}
+
+const ExpressionEditor = ({ value, onChange, stored }: ExpressionEditorProps) => {
   const editor = useRef<Code.EditorHandle>(null);
   // The editor reads its value only on mount, so it takes each value the form sets,
   // such as the stored expression after a refused save.
@@ -73,6 +78,9 @@ const ExpressionEditor = ({ value, onChange }: Input.Control<string>) => {
         ref={editor}
         initialValue={value}
         language={Arc.NAME}
+        // The Core edits the stored expression on a channel rename, and the form brings
+        // that text here, so the language server must not edit it too.
+        stored={stored}
         onValueChange={onChange}
         extraMenuItems={EXTRA_MENU_ITEMS}
         isBlock
@@ -139,7 +147,7 @@ const Calculated = ({
           )}
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
-              <ExpressionEditor value={value} onChange={onChange} />
+              <ExpressionEditor value={value} onChange={onChange} stored={isEdit} />
             )}
           </Form.Field>
           <Flex.Box x className={CSS.B("operations")} align="start">
