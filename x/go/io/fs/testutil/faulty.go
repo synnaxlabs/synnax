@@ -43,6 +43,8 @@ const (
 	FaultOpList FaultOp = "list"
 	// FaultOpClose names File.Close.
 	FaultOpClose FaultOp = "close"
+	// FaultOpSync names File.Sync.
+	FaultOpSync FaultOp = "sync"
 )
 
 // FaultyFSOption selects an operation a wrapped FS fails.
@@ -123,6 +125,9 @@ func WithFailList(names ...string) FaultyFSOption { return failOn(FaultOpList, n
 func WithFailClose(names ...string) FaultyFSOption {
 	return failOn(FaultOpClose, names)
 }
+
+// WithFailSync fails Sync on each of the given paths. With no path, every Sync fails.
+func WithFailSync(names ...string) FaultyFSOption { return failOn(FaultOpSync, names) }
 
 // WithFailAfter holds every failure back until op has run at least once, so a test can
 // fail the second half of a sequence.
@@ -293,6 +298,13 @@ func (f *faultyFile) WriteAt(p []byte, off int64) (int, error) {
 		return 0, err
 	}
 	return f.File.WriteAt(p, off)
+}
+
+func (f *faultyFile) Sync() error {
+	if err := f.fs.fault(FaultOpSync, f.name); err != nil {
+		return err
+	}
+	return f.File.Sync()
 }
 
 func (f *faultyFile) Close() error {

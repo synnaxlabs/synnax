@@ -1911,6 +1911,77 @@ describe("Feed.subscribe", () => {
         await feed.close();
       }
     });
+
+    it("should read the oldest and the newest sample of one range apart", async () => {
+      // One sample every 2 s, and a view between two of them.
+      const core = createCore({ rate: Rate.hz(0.5) });
+      const key = core.index.key;
+      const sample = START.add(TimeSpan.seconds(200));
+      const view = new TimeRange(
+        sample.add(TimeSpan.milliseconds(500)),
+        sample.add(TimeSpan.milliseconds(1500)),
+      );
+      const points: framer.SubscribeRequest = {
+        keys: [key],
+        window: staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8)))),
+        limit: { variant: "points", count: 100, aggregation: "min_max", view },
+      };
+      // A view reads the oldest stored sample after its tiles.
+      const ranges: TimeRange[] = [];
+      const probe = core.openFeed({
+        ...OPTIONS,
+        readEarliest: async (keys, count, tr) => {
+          ranges.push(tr);
+          return await core.readEarliestTimed(keys, count, tr);
+        },
+      });
+      const probed = probe.subscribe(points);
+      await expect.poll(() => probed.value(key).status.variant, POLL).toBe("success");
+      expect(ranges).toHaveLength(1);
+      probed.close();
+      await probe.close();
+      const [after] = ranges;
+      // A subscription reads when it is first asked for its samples, so the reads of
+      // both wait in one batch.
+      const reads: Array<{ earliest: boolean; tr: TimeRange }> = [];
+      const feed = core.openFeed({
+        ...OPTIONS,
+        batchDebounce: TimeSpan.milliseconds(100),
+        readLatest: async (keys, count, tr) => {
+          reads.push({ earliest: false, tr });
+          return await core.readLatestTimed(keys, count, tr);
+        },
+        readEarliest: async (keys, count, tr) => {
+          reads.push({ earliest: true, tr });
+          return await core.readEarliestTimed(keys, count, tr);
+        },
+      });
+      const drawn = feed.subscribe(points);
+      const newest = feed.subscribe({
+        keys: [key],
+        window: staticWindow(after),
+        limit: { variant: "latest", count: 1 },
+      });
+      try {
+        drawn.value(key);
+        newest.value(key);
+        await expect.poll(() => drawn.value(key).status.variant, POLL).toBe("success");
+        await expect.poll(() => newest.value(key).status.variant, POLL).toBe("success");
+        const ends = reads.filter(({ tr }) => tr.equals(after)).map((r) => r.earliest);
+        expect(ends).toHaveLength(2);
+        expect(new Set(ends)).toEqual(new Set([false, true]));
+        expect(timesOf(drawn.value(key)).at(-1)).toBe(
+          core.readEarliest([key], 1, after).get(key).at(0),
+        );
+        expect(newest.value(key).series.at(-1)).toBe(
+          core.readLatest([key], 1, after).get(key).at(-1),
+        );
+      } finally {
+        drawn.close();
+        newest.close();
+        await feed.close();
+      }
+    });
   });
 
   describe("timeAt", () => {

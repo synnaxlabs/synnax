@@ -53,11 +53,9 @@ struct InputChan {
     /// @brief the member of the node's structure value to read, or empty to read the
     /// whole value.
     structure::Path field;
-    /// @brief the corresponding channel key to write the variable for the node
-    /// from.
+    /// @brief the channel that the value of the node goes to.
     const synnax::channel::Key synnax_key;
-    /// @brief the channel fetched from the Synnax server. This does not need to
-    /// be provided via the JSON configuration.
+    /// @brief the channel of synnax_key, which the task retrieves from the Core.
     synnax::channel::Channel ch;
 
     InputChan(const ::synnax::opcua::ReadChannel &parsed, x::json::Parser &parser):
@@ -90,8 +88,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief whether a bad value of a float channel writes NaN. Otherwise, a bad value
     /// skips the read for every channel on the same index.
     const bool nan_fill_enabled;
-    /// @brief keys of the index channels for the input channels.
-    /// Dynamically populated by querying the Core.
+    /// @brief the index channels of the input channels, retrieved from the Core.
     std::set<synnax::channel::Key> index_keys;
     /// @brief the enabled channels to read from the server.
     std::vector<std::unique_ptr<InputChan>> channels;

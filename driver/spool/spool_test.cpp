@@ -336,7 +336,7 @@ TEST_F(SpoolTest, RejectsFrameWithUnknownChannel) {
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(
         writer->write({7, x::telem::Series(std::vector<float>{1})}),
-        BASE_ERROR
+        MISMATCH
     );
     ASSERT_NIL(writer->write(frame_of(1)));
 }
@@ -347,7 +347,7 @@ TEST_F(SpoolTest, RejectsFrameWithWrongDataType) {
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(
         writer->write({1, x::telem::Series(std::vector<double>{1})}),
-        BASE_ERROR
+        MISMATCH
     );
 }
 

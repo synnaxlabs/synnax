@@ -202,7 +202,8 @@ jobs:
       - name: Start Review - Sedosaur
         run: |
           sleep 120
-          runs=repos/$GH_REPO/actions/workflows/review.sedosaur.yaml/runs
+          workflow=repos/$GH_REPO/actions/workflows/review.sedosaur.yaml
+          runs=$workflow/runs
           waiting=$(.github/scripts/gh_api.sh "$runs?per_page=100" --jq '
             [.workflow_runs[] | select(.display_title == "\(env.PR) repeat" and
               .status != "in_progress" and .status != "completed")] | length')
@@ -216,8 +217,8 @@ jobs:
           # A minute early, in case the clock of the runner is ahead of GitHub.
           SINCE=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)
           for attempt in 1 2 3 4; do
-            if gh workflow run review.sedosaur.yaml --ref "$REF" -f pr="$PR" \
-              -f repeat="$repeat"; then
+            if gh api -X POST "$workflow/dispatches" -f ref="$REF" \
+              -f "inputs[pr]=$PR" -f "inputs[repeat]=$repeat"; then
               exit 0
             fi
             sleep $((attempt * 15))

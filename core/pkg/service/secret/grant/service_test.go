@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// keysWithPrefix returns the keys in db that start with prefix.
 func keysWithPrefix(db *gorp.DB, prefix string) []string {
 	GinkgoHelper()
 	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))

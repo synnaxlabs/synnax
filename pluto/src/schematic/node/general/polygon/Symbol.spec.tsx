@@ -45,7 +45,7 @@ describe("Polygon.spec.Node", () => {
     );
     expect(resizeHandlers.length).toBeGreaterThan(0);
     resizeHandlers[0]({}, { width: 101, height: 101 });
-    // A hexagon: 101 * sin(π / 6) / 0.8 = 63.125.
-    expect(onConfigChange).toHaveBeenLastCalledWith({ sideLength: 63 });
+    // A hexagon: (101 / 0.8 - 2 * (2 + 1)) * sin(π / 6) = 60.125.
+    expect(onConfigChange).toHaveBeenLastCalledWith({ sideLength: 60 });
   });
 });

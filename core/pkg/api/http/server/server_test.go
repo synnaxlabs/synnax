@@ -16,8 +16,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -425,6 +428,45 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		It("Should fail a replay of a record that no longer exists", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			Expect(apiSvc.Replay().Retrieve(
+				ctx,
+				tx,
+				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				idemKey := uuid.New().String()
+				keyed := func(ctx SpecContext) freighter.Context {
+					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
+				}
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				s := newServer()
+				s.Key = uuid.Nil()
+				req := func() apiserver.CreateRequest {
+					return apiserver.CreateRequest{Servers: []server.Server{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
+				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
+				Expect(create(keyed(ctx), apiserver.CreateRequest{})).Error().
+					To(MatchError(idempotency.ErrMismatch))
+				key := res.Servers[0].Key
+				Expect(key).ToNot(Equal(uuid.Nil()))
+				Expect(retrieveServer(ctx, key).Name).To(Equal(s.Name))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.HTTP.Servers.NewWriter(tx).Delete(ctx, key)
+				})).To(Succeed())
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newServer()

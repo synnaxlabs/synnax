@@ -179,8 +179,7 @@ public:
         cfg(std::move(cfg)),
         devs(devs) {}
 
-    /// @brief clears the current write port and values buffer and re-reserves it
-    /// to the allocated size.
+    /// @brief clears ports_buf and values_buf, and reserves alloc entries in each.
     void reset_buffer(const size_t alloc) {
         this->ports_buf.clear();
         this->values_buf.clear();
@@ -200,7 +199,6 @@ public:
     }
 
     x::errors::Error write_curr_state_to_dev() {
-        /// pull all values to the initial state (which is the current state).
         this->reset_buffer(this->cfg.outputs.size());
         for (const auto &[_, ch]: this->cfg.outputs) {
             this->ports_buf.push_back(ch->cfg.port.c_str());

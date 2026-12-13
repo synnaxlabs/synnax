@@ -115,7 +115,13 @@ var _ = Describe("Dispatch", func() {
 		}))
 		frames := rec.Snapshot()
 		Expect(frames).To(Equal([]frame{
-			{Key: p.Key, DispatchKey: "dk", Seq: frames[0].Seq, Actions: acts},
+			{
+				Key:         p.Key,
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions:     acts,
+			},
 		}))
 	})
 

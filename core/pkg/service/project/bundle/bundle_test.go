@@ -206,7 +206,9 @@ func childrenOf(ctx SpecContext, id resource.ID) []resource.Resource {
 		key := MustSucceed(group.KeyFromResourceID(id))
 		ids = MustSucceed(groupSvc.Children(ctx, tx, key))
 	}
-	children := MustSucceed(resourceSvc.Retrieve(ctx, tx, ids...))
+	children := MustSucceed(
+		resourceSvc.Retrieve(ctx, tx, func(resource.ID) bool { return true }, ids...),
+	)
 	Expect(children).To(HaveLen(len(ids)))
 	return children
 }
@@ -854,7 +856,14 @@ var _ = Describe("Import", func() {
 		newTaskID := firstTabResource(retrievePanel(ctx, children[0].ID))
 		Expect(newTaskID.Type).To(Equal(resource.TypeTask))
 		Expect(newTaskID).ToNot(Equal(t.ResourceID()))
-		Expect(resourceSvc.Retrieve(ctx, tx, newTaskID)).To(ConsistOf(
+		Expect(
+			resourceSvc.Retrieve(
+				ctx,
+				tx,
+				func(resource.ID) bool { return true },
+				newTaskID,
+			),
+		).To(ConsistOf(
 			resource.Resource{ID: newTaskID, Name: "Sequence"},
 		))
 	})

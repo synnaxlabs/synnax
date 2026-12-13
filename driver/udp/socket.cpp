@@ -195,6 +195,7 @@ Socket::read(const x::telem::TimeSpan timeout) {
 
 x::errors::Error Socket::write(
     const std::span<const std::uint8_t> data,
+    transport::FrameKind /*kind*/,
     const x::telem::TimeSpan timeout
 ) {
     if (!this->remote)

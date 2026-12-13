@@ -21,10 +21,6 @@ import (
 )
 
 // ErrClosed is returned by Acquire after Close has been called.
-//
-// Acquiring from a closed pool is a programming error: the contract is that the caller
-// stops using the pool before calling Close. ErrClosed exists to surface that bug
-// deterministically rather than silently allocate an untracked adapter.
 var ErrClosed = errors.New("pool: closed")
 
 // Adapter is a poolable resource (such as a network connection) that a Pool caches and
@@ -63,12 +59,8 @@ func Open[K comparable, A Adapter](factory Factory[K, A]) *Pool[K, A] {
 }
 
 // Acquire returns an adapter for the given key, creating one via the Factory if no
-// healthy adapter is already cached.
-//
-// Calling Acquire after Close is a programming error: the contract is that the caller
-// stops using the pool before Close runs. As a safety net for buggy callers, Acquire
-// returns ErrClosed instead of silently allocating an adapter that nothing will ever
-// close.
+// healthy adapter is already cached. Callers must stop using the pool before Close. A
+// call after Close returns ErrClosed.
 func (p *Pool[K, A]) Acquire(key K) (A, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

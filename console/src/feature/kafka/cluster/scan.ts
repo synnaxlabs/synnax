@@ -19,8 +19,8 @@ export const MAKE = "kafka";
 
 export const SCAN_TYPE = "kafka_scan";
 
-/** The Kafka scanner for the task notification rule. A rack has a configured
- * cluster once it holds one. */
+/** The Kafka scanner for the task notification rule. A rack has a configured cluster
+ * once it holds one. */
 export const SCANNER = {
   scanType: SCAN_TYPE,
   hasConfiguredDevice: async (client: Synnax, rack: rack.Key): Promise<boolean> =>

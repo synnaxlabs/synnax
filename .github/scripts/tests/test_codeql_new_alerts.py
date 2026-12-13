@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-import codeql_new_alerts
+import gh
 from codeql_new_alerts import POLL, TIMEOUT, Alert, check, main, new_alerts
 
 REPO = "acme/widgets"
@@ -319,7 +319,7 @@ class TestMain:
     ) -> None:
         summary = tmp_path / "summary.md"
         summary.write_text("before\n")
-        monkeypatch.setattr(codeql_new_alerts, "_gh_api", FakeAPI([[raw(5)]]))
+        monkeypatch.setattr(gh, "api", FakeAPI([[raw(5)]]))
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
         with pytest.raises(SystemExit) as exit:
@@ -331,7 +331,7 @@ class TestMain:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         api = FakeAPI([[raw(1), raw(5)]])
-        monkeypatch.setattr(codeql_new_alerts, "_gh_api", api)
+        monkeypatch.setattr(gh, "api", api)
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         main(["codeql_new_alerts.py", "--work", PULL, MAIN, SHA])
         assert capsys.readouterr().out == (

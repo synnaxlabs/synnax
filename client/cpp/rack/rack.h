@@ -34,22 +34,21 @@ namespace synnax::rack {
 
 const std::string SET_CHANNEL = "sy_rack_set";
 
-/// @brief Type alias for the transport used to create a rack.
+/// @brief the transport used to create a rack.
 using CreateClient = freighter::
     UnaryClient<grpc::rack::CreateRequest, grpc::rack::CreateResponse>;
 
-/// @brief Type alias for the transport used to retrieve a rack.
+/// @brief the transport used to retrieve a rack.
 using RetrieveClient = freighter::
     UnaryClient<grpc::rack::RetrieveRequest, ::api::rack::pb::RetrieveResponse>;
 
-/// @brief Type alias for the transport used to delete a rack.
+/// @brief the transport used to delete a rack.
 using DeleteClient = freighter::
     UnaryClient<grpc::rack::DeleteRequest, google::protobuf::Empty>;
 
 using DispatchClient = freighter::
     UnaryClient<grpc::rack::DispatchRequest, google::protobuf::Empty>;
 
-/// @brief An alias for the type of rack's key.
 using Key = std::uint32_t;
 
 /// @brief Extracts the node ID from a rack key.
