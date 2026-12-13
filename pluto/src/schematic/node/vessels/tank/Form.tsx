@@ -19,7 +19,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type border, deep, type location, primitive, xy } from "@synnaxlabs/x";
+import { deep, type location, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -30,6 +30,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import { Scale } from "@/schematic/node/common/scale";
 import type { FormProps as NodeFormProps } from "@/schematic/node/spec";
+import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
 
@@ -95,14 +96,6 @@ const CORNERS = "corners";
 
 type HeadsKey = schematic.VesselHeads | typeof CORNERS;
 
-/** turned returns a radius turned a quarter turn. */
-const turned = (r: border.Radius): border.Radius => ({
-  topLeft: xy.swap(r.bottomLeft),
-  topRight: xy.swap(r.topLeft),
-  bottomRight: xy.swap(r.topRight),
-  bottomLeft: xy.swap(r.bottomRight),
-});
-
 /**
  * ShapeField picks how the tank stands. Laying a tank down or standing it up turns its
  * box and its corners a quarter turn, and a sphere squares its box. A tank that lies
@@ -114,7 +107,7 @@ const ShapeField = (): ReactElement => {
   const shape = Base.useFieldValue(path.shape, { optional: true }) ?? "vertical";
   const handleChange = (next: schematic.VesselShape): void => {
     if (next === shape) return;
-    const { width, height } = get(path.dimensions).value;
+    const dimensions = get(path.dimensions).value;
     const heads = get(path.heads, { optional: true })?.value;
     const radius = get(path.borderRadius, { optional: true })?.value;
     const supports = get(path.supports, { optional: true })?.value;
@@ -122,15 +115,9 @@ const ShapeField = (): ReactElement => {
       set(path.shape, next);
       if (next === "horizontal" && heads === "cone") set(path.heads, "dished");
       if (fit(next, supports) !== supports) set(path.supports, fit(next, supports));
-      if (next === "sphere") {
-        const side = Math.min(width, height);
-        set(path.dimensions, { width: side, height: side });
-        return;
-      }
-      if (shape === "sphere") return;
-      set(path.dimensions, { width: height, height: width });
-      if (heads == null)
-        set(path.borderRadius, turned(radius ?? Border.DEFAULT_RADIUS));
+      set(path.dimensions, vesselBox(dimensions, shape, next));
+      if (next === "sphere" || shape === "sphere" || heads != null) return;
+      set(path.borderRadius, turned(radius ?? Border.DEFAULT_RADIUS));
     });
   };
   return (

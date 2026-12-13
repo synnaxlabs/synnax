@@ -79,14 +79,14 @@ const Body = ({
         // included, so the tank keeps its own aspect and its supports their height.
         const { box: from, tank } = start.current;
         const kept = width !== from.width && height !== from.height;
-        onConfigChange({
-          dimensions: {
-            width,
-            height: kept
-              ? Math.round((width * tank.height) / tank.width)
-              : height - below,
-          },
-        });
+        const next = {
+          width,
+          height: kept
+            ? Math.round((width * tank.height) / tank.width)
+            : height - below,
+        };
+        onConfigChange({ dimensions: next });
+        return { width, height: next.height + below };
       }}
     >
       <Label.Label config={label} onChange={onConfigChange} />

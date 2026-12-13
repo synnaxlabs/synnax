@@ -18,6 +18,7 @@ import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/
 import {
   type PropsWithChildren,
   type ReactElement,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -105,6 +106,15 @@ const [SnapContext, useSnapContext] = context.create<Base.snap.State | undefined
 });
 
 export { SnapContext };
+
+// Whether the pen joins the line a person drags itself, as on a tank's wall or a pipe,
+// so React Flow connects nothing on the same release.
+const [ClaimContext, useClaimContext] = context.create<RefObject<boolean> | null>({
+  defaultValue: null,
+  displayName: "Schematic.ClaimContext",
+});
+
+export { ClaimContext };
 
 // Whether one of the groups is selected. A selected item that a selected group holds
 // leaves its outline and edit controls to the group.
@@ -319,7 +329,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
   const snapRef = useSyncedRef(useSnapContext());
-  usePen(lines, fullRef, nodeConfigsRef, snapRef);
+  usePen(lines, fullRef, nodeConfigsRef, snapRef, useClaimContext());
   useSplice(lines, fullRef, nodeConfigsRef);
 
   const recompute = (budget?: number): void => {

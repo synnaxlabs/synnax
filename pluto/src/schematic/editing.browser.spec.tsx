@@ -1263,6 +1263,25 @@ describe("Schematic editing", () => {
       },
     );
 
+    it("should make one pipe when a line drops on a wall beside a free handle", async () => {
+      const s = await renderSchematic([
+        ...VALVES,
+        tank("t", { x: 400, y: 60 }),
+        valve("v", { x: 515, y: 180 }),
+      ]);
+      // The drop lands on the wall, within React Flow's reach of the valve's handle.
+      const at = { x: wallAt("right", 0.5).x, y: port("v", "1").y };
+      expect(xy.distance(at, port("v", "1"))).toBeLessThan(30);
+      await drag(port("a", "2"), at);
+      await waitFor(async () => {
+        const { edges } = await s.stored();
+        const fromA = edges.filter(
+          (e) => e.source.node === "a" || e.target.node === "a",
+        );
+        expect(fromA).toHaveLength(1);
+      });
+    });
+
     it("should keep a new nozzle clear of the fillets of a wider pipe", async () => {
       const nozzles = { n: { edge: "left", at: 0.5, blind: false } } as const;
       const s = await renderSchematic(
@@ -2503,6 +2522,50 @@ describe("Schematic editing", () => {
           return node.position.y + height;
         };
         expect(bottom("t")).toBe(bottom("u"));
+      });
+    });
+
+    it("should keep the bottom of a tank on legs when its top left corner keeps its aspect", async () => {
+      const dimensions = { width: 125, height: 200 };
+      const tank = (key: string, x: number, legs: boolean): NewNode => ({
+        key,
+        position: { x, y: 100 },
+        config: {
+          variant: "tank",
+          heads: "dished",
+          dimensions,
+          ...(legs ? { supports: "legs" } : {}),
+        },
+      });
+      const s = await renderSchematic(
+        [tank("t", 100, true), tank("u", 400, false)],
+        [],
+        ["t"],
+      );
+      const corner = (key: string): xy.XY => {
+        const c = center(
+          query(
+            `.react-flow__node[data-id="${key}"] .react-flow__resize-control.top.left`,
+          ),
+        );
+        return { x: Math.round(c.x), y: Math.round(c.y) };
+      };
+      const from = corner("t");
+      await drag(from, xy.translate(from, { x: 40, y: 40 }));
+      await tap(body("u"));
+      await waitFor(() => corner("u"));
+      const bare = corner("u");
+      await drag(bare, xy.translate(bare, { x: 40, y: 40 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        const bottom = (key: string): number => {
+          const node = nodes.find((n) => n.key === key);
+          if (node == null) throw new Error(`no ${key}`);
+          const { height } = schematic.tankNodeConfigZ.parse(node.config).dimensions;
+          expect(height).toBeLessThan(dimensions.height);
+          return node.position.y + height;
+        };
+        expect(Math.abs(bottom("t") - bottom("u"))).toBeLessThan(1);
       });
     });
 
