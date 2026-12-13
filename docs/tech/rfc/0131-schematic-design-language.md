@@ -127,11 +127,11 @@ Schematic { ..., ends? Ends }    the default for a symbol or tank with no settin
 Ends = plain | welded | flanged | socket_weld | tri_clamp | grooved | compression
 ```
 
-A line part (D19), such as the flange part, is a built-in `symbol` whose pipe runs on
-under it. It stores `ends` like any symbol, but ignores it and the schematic's, and no
-form offers it, since the part draws its own ends. Olet and block are tee bodies, so
-they ship as built-in tees, not as `Ends` values, and draw their body in place of an
-ends look.
+A line part (D19), such as the flange part, is a built-in `symbol` that splits its pipe
+in two at its ports. It stores `ends` like any symbol, but ignores it and the
+schematic's, and no form offers it, since the part draws the ends of the two pipes that
+meet its ports. Olet and block are tee bodies, so they ship as built-in tees, not as
+`Ends` values, and draw their body in place of an ends look.
 
 ### 4.3 Valves and pumps
 
