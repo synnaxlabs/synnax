@@ -65,7 +65,7 @@ func (f OldFS) Stat(name string) (xfs.FileInfo, error) {
 // N.domain and removes N.domain_temp too. A removal runs only once a delete has freed
 // every segment of N, so that file then holds only samples that a delete removed.
 func (f OldFS) Remove(name string) error {
-	ok, err := f.FS.Exists(name)
+	ok, err := f.Exists(name)
 	if err != nil {
 		return err
 	}
