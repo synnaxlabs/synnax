@@ -140,6 +140,26 @@ describe("Route.route", () => {
       },
     );
 
+    it("should clear its own symbol from a handle inside it that faces past its middle", () => {
+      // An angled valve's actuator port sits just left of the middle of its box and
+      // faces right, and its line ends below and to the left of the valve.
+      const VALVE = box.construct({ x: 100, y: 100 }, { width: 65.5, height: 92 });
+      const points = Route.route({
+        requests: [
+          {
+            key: "a",
+            source: { position: { x: 130.8, y: 131.6 }, orientation: "right" },
+            target: { position: { x: 60, y: 320 }, orientation: "top" },
+            sourceBox: VALVE,
+            targetBox: box.construct({ x: 60, y: 320 }, { width: 0, height: 0 }),
+          },
+        ],
+        obstacles: [{ key: "valve", box: VALVE }],
+      }).get("a")!;
+      expect(points[1].x).toBeGreaterThan(box.right(VALVE));
+      expect(points[1].y).toBe(131.6);
+    });
+
     it("should still clear its own symbol from a handle on the face it points at", () => {
       const points = Route.route({
         requests: [request("a", 0, 200)],

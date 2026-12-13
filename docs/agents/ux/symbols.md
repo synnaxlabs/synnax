@@ -416,8 +416,9 @@
   and 0.02 for the other old names, 0.5 and 0.02 for the new ones), so a stored agitator
   keeps its shaft and impellers in its tank. The drive stands above the box. A side
   entry agitator's box reaches right into its vessel from a handle on its left edge. A
-  pipe that leaves a handle into its own symbol's box, as the neck does, leaves by the
-  plain stub and runs straight.
+  pipe that leaves a handle on the face behind it, into its own symbol's box, as the
+  neck does, leaves by the plain stub and runs straight. A pipe from a handle inside a
+  symbol, as on an actuator, still runs clear of the symbol.
 - `agitator`, `propeller_agitator`, `flat_blade_agitator`, `paddle_agitator`,
   `cross_beam_agitator`, and `helical_agitator` draw the pitched blade turbine, the
   propeller, the flat blade turbine, the paddle, the gate, and the helical ribbon, and
