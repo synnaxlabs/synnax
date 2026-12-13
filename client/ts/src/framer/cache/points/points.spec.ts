@@ -895,6 +895,52 @@ describe("Points", () => {
         await close();
       }
     });
+
+    it("should give history a calculation's samples that a catch-up read trusted past the commit point", async () => {
+      const tile = cacheBlock.rawTile(START.add(TimeSpan.minutes(10)));
+      const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
+      // The catch-up read fills the last 1.5 s of the block, from the commit point to
+      // the clock, and the stream writes none of the block.
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start: START,
+        now: end.sub(TimeSpan.milliseconds(500)),
+        derived: true,
+      });
+      const calc = core.calculated!;
+      const { joins, subscribe, close } = createPoints(core);
+      const points = subscribe(calc.key, dynamicWindow(TimeSpan.seconds(30)), RAW);
+      const trusted = new TimeRange(end.sub(TimeSpan.milliseconds(1500)), end);
+      // Returns the drawn values whose stamps are in tr.
+      const drawnIn = (tr: TimeRange): number[] => {
+        const { series, time } = points.value();
+        return series.series.flatMap((s, i) =>
+          Array.from(time?.series[i] ?? [])
+            .map((t, j) => ({ t: new TimeStamp(t as bigint), v: s.at(j) as number }))
+            .filter(({ t }) => tr.contains(t))
+            .map(({ v }) => v),
+        );
+      };
+      try {
+        await expect.poll(() => joins.joined(calc.key), POLL).toBe(true);
+        await expect
+          .poll(() => drawnIn(trusted).length, POLL)
+          .toBeGreaterThanOrEqual(99);
+        const count = drawnIn(trusted).length;
+        core.pause([calc.key, core.calculatedIndex!.key], TimeSpan.milliseconds(500));
+        // An input that arrives late changes the history of the trusted samples.
+        core.rewrite(calc.key, trusted, 1000);
+        while (!core.now().after(end.add(cacheReader.COMMIT_MARGIN))) {
+          core.advance(TimeSpan.milliseconds(500));
+          await sleep.sleep(TimeSpan.milliseconds(5));
+        }
+        await expect
+          .poll(() => drawnIn(trusted).filter((v) => v > 500).length, POLL)
+          .toBe(count);
+      } finally {
+        await close();
+      }
+    });
   });
 
   describe("high rate", () => {
