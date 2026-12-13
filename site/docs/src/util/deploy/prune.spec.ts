@@ -12,7 +12,10 @@ import { describe, expect, it, type Mock, vi } from "vitest";
 import {
   createVercel,
   type Deployment,
+  MAX_WAIT,
+  MAX_WAITS,
   prune,
+  RateLimitError,
   RECHECK_EVERY,
   type Vercel,
 } from "@/util/deploy/prune";
@@ -21,8 +24,11 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = 100 * DAY;
 const OPTIONS = { now: NOW, keep: 7 * DAY, limit: 200 };
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status });
+const json = (
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response => new Response(JSON.stringify(body), { status, headers });
 
 // Each call answers with the next response.
 const responses = (...answers: Response[]): Mock<typeof globalThis.fetch> => {
@@ -115,6 +121,30 @@ describe("prune", () => {
     expect(reads()).toEqual(2);
     expect(result).not.toContain(target);
     expect(removed).toHaveLength(RECHECK_EVERY + 1);
+  });
+
+  it("should stop and return what it removed when the rate limit stops it", async () => {
+    const { vercel, removed } = fake([
+      daysAgo("a", 12),
+      daysAgo("b", 11),
+      daysAgo("c", 10),
+      daysAgo("newest", 1),
+    ]);
+    const remove = vercel.remove;
+    vercel.remove = async (id) => {
+      if (id === "b") throw new RateLimitError("DELETE", `/v13/deployments/${id}`);
+      await remove(id);
+    };
+    expect(await prune(vercel, OPTIONS)).toEqual(["a"]);
+    expect(removed).toEqual(["a"]);
+  });
+
+  it("should throw when a removal fails for another reason", async () => {
+    const { vercel } = fake([daysAgo("old", 9), daysAgo("newer", 8)]);
+    vercel.remove = async () => {
+      throw new Error("Vercel returned 500");
+    };
+    await expect(prune(vercel, OPTIONS)).rejects.toThrow("Vercel returned 500");
   });
 
   it("should remove nothing when it cannot read what the domains serve", async () => {
@@ -227,6 +257,51 @@ describe("createVercel", () => {
         "https://api.vercel.com/v13/deployments/dpl_1?teamId=team_1",
       );
       expect(fetch.mock.calls[0][1]?.method).toEqual("DELETE");
+    });
+
+    const limited = (headers: Record<string, string>): Response =>
+      json({}, 429, headers);
+
+    it("should wait for Retry-After and try again", async () => {
+      const fetch = responses(limited({ "Retry-After": "2" }), json({}));
+      const sleep = vi.fn(async () => {});
+      await createVercel({ ...options, fetch, sleep }).remove("dpl_1");
+      expect(sleep.mock.calls).toEqual([[2000]]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("should wait until X-RateLimit-Reset and try again", async () => {
+      const fetch = responses(limited({ "X-RateLimit-Reset": "105" }), json({}));
+      const sleep = vi.fn(async () => {});
+      const now = () => 100_000;
+      await createVercel({ ...options, fetch, sleep, now }).remove("dpl_1");
+      expect(sleep.mock.calls).toEqual([[5000]]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("should throw a RateLimitError when the limit resets too late", async () => {
+      const reset = String((MAX_WAIT + 1000) / 1000);
+      const fetch = responses(limited({ "X-RateLimit-Reset": reset }));
+      const sleep = vi.fn(async () => {});
+      const vercel = createVercel({ ...options, fetch, sleep, now: () => 0 });
+      await expect(vercel.remove("dpl_1")).rejects.toThrow(RateLimitError);
+      expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it("should throw a RateLimitError when Vercel gives no reset time", async () => {
+      const vercel = createVercel({ ...options, fetch: responses(limited({})) });
+      await expect(vercel.remove("dpl_1")).rejects.toThrow(RateLimitError);
+    });
+
+    it("should throw a RateLimitError after it waits MAX_WAITS times", async () => {
+      const fetch = vi.fn(async () => limited({ "Retry-After": "1" }));
+      const sleep = vi.fn(async () => {});
+      const vercel = createVercel({ ...options, fetch, sleep });
+      await expect(vercel.remove("dpl_1")).rejects.toThrow(
+        "Vercel returned 429 for DELETE /v13/deployments/dpl_1",
+      );
+      expect(sleep).toHaveBeenCalledTimes(MAX_WAITS);
+      expect(fetch).toHaveBeenCalledTimes(MAX_WAITS + 1);
     });
   });
 });
