@@ -45,8 +45,8 @@ export const GRID_ACTUATORS = {
   manual: "Hand wheel",
 } as const satisfies Partial<Record<ActuatorKind, string>>;
 
-export type GridBody = keyof typeof GRID_BODIES;
-export type GridActuator = keyof typeof GRID_ACTUATORS;
+type GridBody = keyof typeof GRID_BODIES;
+type GridActuator = keyof typeof GRID_ACTUATORS;
 
 /** Pair is the body and the actuator of a valve of the grid. */
 export interface Pair {
