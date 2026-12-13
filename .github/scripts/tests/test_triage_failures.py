@@ -606,9 +606,8 @@ class TestDigest:
         text = digest(result, SINCE, URL)
         assert text == (
             "*CI failures since 15:00 UTC*\n*New*\n"
-            "• `integration task/ni_counter_read_forms` in "
-            f"<{URL}/actions/runs/1/job/5|Integration / Test (ubuntu) / console-2>, "
-            f"<{URL}/actions/runs/1/job/6|2>, <{URL}/issues/77|#77>"
+            "• `integration task/ni_counter_read_forms`: 2 failures, "
+            f"<{URL}/issues/77|#77>"
         )
 
     def test_should_give_unrelated_job_failures_their_own_lines(self) -> None:
@@ -623,7 +622,12 @@ class TestDigest:
         _, result = run_sweep(fake)
         text = digest(result, SINCE, URL)
         assert text is not None
-        assert text.count("• `no test failed`") == 2
+        assert text.split("\n")[2:] == [
+            "• `Integration / build (windows): no test failed`: 1 failure, "
+            f"<{URL}/actions/runs/1/job/5|job>",
+            "• `lint / Go: no test failed`: 1 failure, "
+            f"<{URL}/actions/runs/1/job/6|job>",
+        ]
 
 
 class TestSlack:
@@ -674,7 +678,7 @@ class TestSlack:
         text = digest(result, SINCE, URL)
         assert text is not None
         assert "*Known flakes*" in text
-        assert f"issue #12; failed {RATE} times in 24 hours" in text
+        assert f"`: {RATE} failures in 24 hours, <{URL}/issues/12|#12>" in text
 
     def test_should_count_the_failures_the_last_sweep_wrote(self) -> None:
         _, result = run_sweep(self.known(RATE - 1, after=True))
@@ -783,7 +787,7 @@ class TestSlack:
         text = digest(result, SINCE, URL)
         assert text is not None
         assert "*Known flakes*" in text
-        assert "fixed 4 times before" in text
+        assert f": 1 failure, <{URL}/issues/78|#78>" in text
 
     def test_should_not_post_a_flake_list_test_with_an_open_fix(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")

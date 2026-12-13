@@ -10,9 +10,9 @@
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 
 import { Arc } from "@/feature/arc";
+import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { ICD } from "@/feature/icd";
@@ -30,6 +30,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { Session } from "@/session";
 
 const DEPS =
@@ -43,7 +44,6 @@ const useLinks = (): void => {
     {
       arc: Arc.useLink(),
       channel: Channel.useLink(),
-      device: Device.useLink(),
       ethercat_slave: EtherCAT.Slave.useLink(),
       http_server: HTTP.Server.useLink(),
       icd: ICD.useLink(),
@@ -60,6 +60,8 @@ const useLinks = (): void => {
       task: Task.useLink(),
       tcp_server: TCP.Server.useLink(),
       udp_socket: UDP.Socket.useLink(),
+      websocket_server: WebSocket.Server.useLink(),
+      can_bus: CAN.Bus.useLink(),
     },
     DEPS,
   );

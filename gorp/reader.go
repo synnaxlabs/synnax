@@ -44,22 +44,7 @@ func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
 	if prefix == nil {
 		prefix = key.Prefix[E]()
 	}
-	if isPointer[E]() {
-		snap = pointerSnapshot[E]{Snapshot: snap}
-	}
 	return Reader[K, E]{snap: snap, keyCodec: key.NewCodec[K](prefix)}
-}
-
-// pointerSnapshot is a Snapshot that decodes each pointer entry E into a new value, so
-// that the result of an earlier decode does not change.
-type pointerSnapshot[E any] struct{ Snapshot }
-
-// Decode implements encoding.Decoder.
-func (s pointerSnapshot[E]) Decode(data []byte, value any) error {
-	if e, ok := value.(*E); ok {
-		return decodePointer(s.Snapshot, data, e)
-	}
-	return s.Snapshot.Decode(data, value)
 }
 
 // Get retrieves a single entry from the database. If the entry does not exist,
@@ -82,7 +67,7 @@ func (r *Reader[K, E]) get(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := r.snap.Decode(b, entry); err != nil {
+	if err := decode(r.snap, b, entry); err != nil {
 		return nil, nil, errors.Combine(err, closer.Close())
 	}
 	return b, closer, nil
@@ -101,9 +86,8 @@ func (r *Reader[K, E]) has(key K) (bool, error) {
 
 // IterOptions configures a Reader iterator.
 type IterOptions struct {
-	// prefix narrows the scan to keys starting with this byte prefix
-	// (appended to the entry-type prefix). Nil scans all entries of
-	// type E.
+	// prefix narrows the scan to keys starting with this byte prefix (appended to the
+	// entry-type prefix). Nil scans all entries of type E.
 	prefix []byte
 	// after starts the scan strictly past this encoded key. Nil starts at the first
 	// key.
@@ -162,11 +146,10 @@ func (r Reader[K, E]) OpenNexter(ctx context.Context) (iter.Seq[E], io.Closer, e
 type Iterator[E any] struct {
 	// Iterator is the underlying byte-level iterator.
 	kv.Iterator
-	// err is the last decode error encountered by Value. Surfaced via
-	// Error().
+	// err is the last decode error encountered by Value. Surfaced via Error().
 	err error
-	// value is the reusable decode buffer; Value returns a pointer to
-	// this and overwrites it on each call.
+	// value is the reusable decode buffer; Value returns a pointer to this and
+	// overwrites it on each call.
 	value *E
 	// decoder decodes the raw bytes of the iterator into E.
 	decoder encoding.Decoder
@@ -181,7 +164,7 @@ func (k *Iterator[E]) Value() (entry *E) {
 	}
 	var zero E
 	*k.value = zero
-	if err := k.decoder.Decode(k.Iterator.Value(), k.value); err != nil {
+	if err := decode(k.decoder, k.Iterator.Value(), k.value); err != nil {
 		k.err = err
 		return nil
 	}
@@ -193,8 +176,8 @@ func (k *Iterator[E]) Error() error {
 	return errors.Join(k.err, k.Iterator.Error())
 }
 
-// Valid returns true if the current iterator Value is pointing
-// to a valid entry and the iterator has not accumulated an error.
+// Valid returns true if the current iterator Value is pointing to a valid entry and the
+// iterator has not accumulated an error.
 func (k *Iterator[E]) Valid() bool {
 	return k.err == nil && k.Iterator.Valid()
 }

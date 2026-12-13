@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -25,9 +26,11 @@ import (
 // from panics in unary handlers, records the stack via ins, and returns a
 // codes.Internal status carrying recovery.ErrPanic encoded as the recovery Middleware
 // encodes it. It is a transport-level backstop for gRPC handlers that do not pass
-// through the Freighter recovery Middleware, such as cluster-internal services.
+// through the Freighter recovery Middleware, such as cluster-internal services. guard
+// checks each recovered panic.
 func RecoveryUnaryServerInterceptor(
 	ins alamos.Instrumentation,
+	guard fault.Guard,
 ) grpc.UnaryServerInterceptor {
 	return func(
 		ctx context.Context,
@@ -38,6 +41,7 @@ func RecoveryUnaryServerInterceptor(
 		defer func() {
 			if r := recover(); r != nil {
 				recovery.LogPanic(ins, info.FullMethod, r, debug.Stack())
+				guard.Check(r)
 				err = panicStatus()
 			}
 		}()
@@ -49,6 +53,7 @@ func RecoveryUnaryServerInterceptor(
 // from panics in streaming handlers, mirroring RecoveryUnaryServerInterceptor.
 func RecoveryStreamServerInterceptor(
 	ins alamos.Instrumentation,
+	guard fault.Guard,
 ) grpc.StreamServerInterceptor {
 	return func(
 		srv any,
@@ -59,6 +64,7 @@ func RecoveryStreamServerInterceptor(
 		defer func() {
 			if r := recover(); r != nil {
 				recovery.LogPanic(ins, info.FullMethod, r, debug.Stack())
+				guard.Check(r)
 				err = panicStatus()
 			}
 		}()

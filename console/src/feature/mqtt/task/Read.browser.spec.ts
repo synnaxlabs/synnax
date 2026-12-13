@@ -74,7 +74,7 @@ const UNREACHABLE = {
     "reach the broker.",
 } as const satisfies ScannerReply;
 
-preloadForms(MQTT.Task.FORMS);
+await preloadForms(MQTT.Task.FORMS);
 
 const TOPIC = "plant/oven";
 
@@ -537,6 +537,38 @@ const findValue = async (
   return within(item);
 };
 
+// The oven topic: a number field and a string field.
+const OVEN_TOPICS = [
+  {
+    topic: TOPIC,
+    payload: '{"temperature": 21.5, "label": "ok"}',
+    shapes: [
+      {
+        fields: [
+          {
+            pointer: "/temperature",
+            type: "number",
+            kind: "float",
+            sample: "21.5",
+            enumLabels: [],
+            optional: false,
+          },
+          {
+            pointer: "/label",
+            type: "string",
+            kind: "string",
+            sample: '"ok"',
+            enumLabels: [],
+            optional: false,
+          },
+        ],
+        count: 1,
+      },
+    ],
+    retained: true,
+  },
+];
+
 /** @returns the fields of the first message of the ICD. */
 const retrieveFields = async (key: string): Promise<icd.JSONField[]> => {
   const [message] = (await client.icds.retrieve(key)).messages;
@@ -547,41 +579,11 @@ describe("MQTT read form", () => {
   // This first test pays the one-time load of the lazy form, which takes over 10 s on
   // a loaded CI runner.
   it("should create a format named after the device and add later picks to it", async () => {
-    const TOPICS = [
-      {
-        topic: TOPIC,
-        payload: '{"temperature": 21.5, "label": "ok"}',
-        shapes: [
-          {
-            fields: [
-              {
-                pointer: "/temperature",
-                type: "number",
-                kind: "float",
-                sample: "21.5",
-                enumLabels: [],
-                optional: false,
-              },
-              {
-                pointer: "/label",
-                type: "string",
-                kind: "string",
-                sample: '"ok"',
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            count: 1,
-          },
-        ],
-        retained: true,
-      },
-    ];
     const { dev, draft } = await renderRead();
     await screen.findByText("No entry selected");
     const scanner = await openScanner(client, dev.rack);
     let dialog = await openAddData();
-    await scanner.answer({ data: { topics: TOPICS, truncated: false } });
+    await scanner.answer({ data: { topics: OVEN_TOPICS, truncated: false } });
     fireEvent.click(
       await dialog.findByRole("checkbox", { name: "Record temperature" }),
     );
@@ -592,7 +594,7 @@ describe("MQTT read form", () => {
       return entries.map(plainOf);
     });
     dialog = await openAddData();
-    await scanner.answer({ data: { topics: TOPICS, truncated: false } });
+    await scanner.answer({ data: { topics: OVEN_TOPICS, truncated: false } });
     fireEvent.click(await dialog.findByRole("checkbox", { name: "Record label" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
     const [temperature, label] = await waitFor(async () => {
@@ -630,36 +632,7 @@ describe("MQTT read form", () => {
     const dialog = await openAddData();
     await scanner.answer({
       data: {
-        topics: [
-          {
-            topic: TOPIC,
-            payload: '{"temperature": 21.5, "label": "ok"}',
-            shapes: [
-              {
-                fields: [
-                  {
-                    pointer: "/temperature",
-                    type: "number",
-                    kind: "float",
-                    sample: "21.5",
-                    enumLabels: [],
-                    optional: false,
-                  },
-                  {
-                    pointer: "/label",
-                    type: "string",
-                    kind: "string",
-                    sample: '"ok"',
-                    enumLabels: [],
-                    optional: false,
-                  },
-                ],
-                count: 1,
-              },
-            ],
-            retained: true,
-          },
-        ],
+        topics: OVEN_TOPICS,
         truncated: false,
       },
     });

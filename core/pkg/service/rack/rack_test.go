@@ -399,6 +399,21 @@ var _ = Describe("Rack", Ordered, func() {
 			Expect(retrieved).To(HaveLen(2))
 		})
 	})
+	Describe("Idempotency", func() {
+		BeforeEach(openTx)
+		It(
+			"Should record the keys of a create in the rack index",
+			func(ctx SpecContext) {
+				rec := gorp.IdempotencyRecord[rack.Key]{
+					Keys: []rack.Key{rack.NewKey(1, 9)},
+					Hash: []byte{1},
+				}
+				Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+				Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+			},
+		)
+	})
+
 	Describe("Retrieve", func() {
 		BeforeEach(openTx)
 		It("Should retrieve a rack by its key", func(ctx SpecContext) {

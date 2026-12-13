@@ -23,6 +23,7 @@ import { createBroker, openScanner } from "@/feature/mqtt/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
+  createTextFormat,
   focusedIn,
   isDimmed,
   pickMessage,
@@ -51,7 +52,7 @@ import { getSwitchInput } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(MQTT.Task.FORMS);
+await preloadForms(MQTT.Task.FORMS);
 
 // Drafts carry no key; the created task mints its own.
 const ZERO_DRAFT: task.New<MQTT.Task.WriteSchemas> = {
@@ -829,19 +830,7 @@ describe("MQTT Write form", () => {
       const { target, message } = await createFormatTarget([
         createField("value", "float"),
       ]);
-      const level = icd.textFieldZ.parse({
-        name: "level",
-        encoding: "delimited",
-        position: 1,
-      });
-      const text = icd.messageZ.parse({
-        name: uniqueName("line"),
-        payload: { format: "text", fields: [level] },
-      });
-      const textICD = await client.icds.create({
-        name: uniqueName("line"),
-        messages: [text],
-      });
+      const { level, message: text, ic: textICD } = await createTextFormat(client);
       const { draft } = await renderWrite([target]);
       await pickMessageFormat(message.name, text.name, textICD.name);
       await waitFor(async () =>
@@ -2549,19 +2538,7 @@ describe("MQTT Write form", () => {
     });
 
     it("should send a picked text message format", async () => {
-      const level = icd.textFieldZ.parse({
-        name: "level",
-        encoding: "delimited",
-        position: 1,
-      });
-      const message = icd.messageZ.parse({
-        name: uniqueName("line"),
-        payload: { format: "text", fields: [level] },
-      });
-      const ic = await client.icds.create({
-        name: uniqueName("valve"),
-        messages: [message],
-      });
+      const { level, message, ic } = await createTextFormat(client, "valve");
       const { dialog, draft } = await openOnPickedTopic();
       await pickMessageFormat("Select message format", message.name, ic.name);
       fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));

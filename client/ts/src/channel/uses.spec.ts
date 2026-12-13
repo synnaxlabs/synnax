@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
 import { labjack } from "@/labjack";
 import { ni } from "@/ni";
 import {
-  countRequests,
   createTestClient,
+  expectUsesFetchOnlyOnMatch,
   RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
@@ -175,34 +175,20 @@ describe("Uses", () => {
     async () => {
       const prefix = `uses_${id.create()}`;
       const otherName = `other_${id.create()}`;
-      const c = createTestClient();
-      await waitForStreamLive(c.connection);
-      const list = c.channels.watch({
-        where: { name: { startsWith: prefix } },
-        includeUses: true,
+      const create = async (name: string) =>
+        (await client.channels.create({ name, dataType: "float32", virtual: true }))
+          .key;
+      await expectUsesFetchOnlyOnMatch({
+        route: "/channel/retrieve",
+        watchMatched: (c) =>
+          c.channels.watch({
+            where: { name: { startsWith: prefix } },
+            includeUses: true,
+          }),
+        watchForeign: (c) => c.channels.watch({ where: { name: { eq: otherName } } }),
+        createMatched: async () => await create(`${prefix}_0`),
+        createForeign: async () => await create(otherName),
       });
-      // Lists the foreign channel that the list with uses does not match.
-      const others = c.channels.watch({ where: { name: { eq: otherName } } });
-      [list, others].forEach((l) => onTestFinished(l.onChange(() => {})));
-      await list.retrieve();
-      await others.retrieve();
-      const count = await countRequests(c);
-      const create = async (name: string): Promise<channel.Channel> =>
-        await client.channels.create({ name, dataType: "float32", virtual: true });
-      const other = await create(otherName);
-      await expect
-        .poll(() => others.getCached()?.records.map((ch) => ch.key))
-        .toEqual([other.key]);
-      // Past the debounce of a refetch that the channel could start.
-      await sleep.sleep(TimeSpan.milliseconds(250));
-      const listFetches = count
-        .to("/channel/retrieve")
-        .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-      expect(listFetches).toHaveLength(0);
-      const matched = await create(`${prefix}_0`);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ key, uses }) => ({ key, uses })))
-        .toEqual([{ key: matched.key, uses: [] }]);
     },
   );
 });

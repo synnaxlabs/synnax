@@ -11,7 +11,6 @@ import {
   access,
   arc,
   channel,
-  device,
   lineplot,
   NotFoundError,
   panel,
@@ -55,6 +54,7 @@ import { createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import {
@@ -269,7 +269,7 @@ const createTaskDeleter = async (): Promise<Client> =>
         arc.TYPE_RESOURCE_ID,
         arc.directory.TYPE_RESOURCE_ID,
         rack.TYPE_RESOURCE_ID,
-        device.TYPE_RESOURCE_ID,
+        Device.SCOPE_RESOURCE_ID,
         channel.TYPE_RESOURCE_ID,
         ranger.TYPE_RESOURCE_ID,
         panel.TYPE_RESOURCE_ID,

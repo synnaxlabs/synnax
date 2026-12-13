@@ -16,7 +16,7 @@ readme = "README.md"
 description = "Shared Python utilities for Synnax"
 keywords = ["synnax"]
 authors = [{ name = "Synnax Labs", email = "support@synnaxlabs.com" }]
-requires-python = ">=3.13,<4"
+requires-python = ">=3.13"
 license = "BUSL-1.1"
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -30,9 +30,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "numpy>=2.5.5,<3",
-    "pandas>=3.1.1,<4",
-    "pydantic>=2.14.4,<3",
+    "numpy>=2.5.5",
+    "pandas>=3.1.1",
+    "pydantic>=2.14.4",
 ]
 
 [project.urls]

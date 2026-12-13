@@ -976,4 +976,27 @@ var _ = Describe("Type Unification", func() {
 			}
 		})
 	})
+
+	DescribeTable(
+		"ConcreteTypeForHint",
+		func(t types.Type, expected string) {
+			Expect(constraints.ConcreteTypeForHint(t)).To(Equal(expected))
+		},
+		Entry("integer constant variable",
+			types.Variable("T", new(types.IntegerConstraint())), "i64"),
+		Entry("float constant variable",
+			types.Variable("T", new(types.FloatConstraint())), "f64"),
+		Entry("numeric constant variable",
+			types.Variable("T", new(types.NumericConstraint())), "f64"),
+		Entry("exact integer float constant variable",
+			types.Variable("T", new(types.ExactIntegerFloatConstraint())), "f64"),
+		Entry("integer constant", types.IntegerConstraint(), "i64"),
+		Entry("float constant", types.FloatConstraint(), "f64"),
+		Entry(
+			"exact integer float constant",
+			types.ExactIntegerFloatConstraint(),
+			"f64",
+		),
+		Entry("concrete type", types.F32(), "f32"),
+	)
 })

@@ -85,6 +85,29 @@ var _ = Describe("Python Actions Plugin", func() {
 			`),
 		)
 
+		It("Should reject two types with actions in one output", func() {
+			source := `
+				@py output "client/py/synnax/counter"
+
+				Counter struct {
+					key uuid
+
+					action Reset {}
+				}
+
+				Gauge struct {
+					key uuid
+
+					action Clear {}
+				}
+			`
+			req := MustGenerateRequest(source, "counter", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"client/py/synnax/counter: only one type with actions is allowed " +
+					"per output, found counter.Counter and counter.Gauge",
+			)))
+		})
+
 		It("Should emit a payload model and an envelope per action", func() {
 			resp := MustGenerate(`
 				@py output "client/py/synnax/counter"

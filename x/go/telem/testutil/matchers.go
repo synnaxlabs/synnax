@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package testutil provides Gomega matchers that compare series and frames in specs.
+// Package testutil provides Gomega matchers and helpers for series and frames in specs.
 package testutil
 
 import (

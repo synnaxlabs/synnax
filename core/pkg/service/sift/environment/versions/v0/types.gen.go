@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"uuid"
 
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -197,6 +198,8 @@ type Environment struct {
 	APIKey secret.Key `json:"api_key" msgpack:"api_key"`
 	// Status is the current connection status of the environment.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the environment sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

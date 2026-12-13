@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, box, type dimensions, primitive, xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { border, box, primitive, xy } from "@synnaxlabs/x";
+import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
@@ -21,32 +21,18 @@ import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank/Primitive";
+import { floor } from "@/schematic/node/vessels/tank/supports";
+import { corners, level } from "@/schematic/node/vessels/tank/wall";
 import { Scale as VisScale } from "@/vis/scale";
 
-const STROKE_WIDTH = 2;
+// The wall draws at the default width, because the tank sets none.
+const STROKE_WIDTH = Border.DEFAULT_STROKE_WIDTH;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
 const OVERLAP = STROKE_WIDTH / 2;
-
-// Converts the tank's percentage-based CSS border radius into the pixel radii of the
-// curve the fill is clipped to, inset by the same overlap.
-const cornerRadii = (
-  borderRadius: schematic.TankNodeConfig["borderRadius"],
-  dims: dimensions.Dimensions,
-): border.Radius => {
-  const detailed = border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS);
-  const radius = (corner: xy.XY): xy.XY =>
-    xy.construct(
-      Math.max(0, (corner.x / 100) * dims.width - OVERLAP),
-      Math.max(0, (corner.y / 100) * dims.height - OVERLAP),
-    );
-  return {
-    topLeft: radius(detailed.topLeft),
-    topRight: radius(detailed.topRight),
-    bottomLeft: radius(detailed.bottomLeft),
-    bottomRight: radius(detailed.bottomRight),
-  };
-};
+// The least height of a tank. A resize stops the node's box at it plus the supports, so
+// the bottom of a tank on supports stays put.
+const MIN_HEIGHT = 10;
 
 interface BodyProps extends NodeProps<schematic.TankNodeConfig> {
   staleIndicated: boolean;
@@ -66,15 +52,41 @@ const Body = ({
     strokeColor,
     dimensions = Border.DEFAULT_DIMENSIONS,
     borderRadius,
+    ends,
+    shape,
+    heads,
+    supports,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
+  // The node's box holds the supports below the tank, which keep their height.
+  const below = floor(shape, supports);
+  const start = useRef({ box: dimensions, tank: dimensions });
   return (
     <Grid.Grid
       allowCenter
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
-      onResize={(dimensions) => onConfigChange({ dimensions })}
+      keepAspectRatio={shape === "sphere"}
+      minHeight={MIN_HEIGHT + below}
+      foot={below}
+      onResizeStart={(from) => {
+        start.current = { box: from, tank: dimensions };
+      }}
+      onResize={({ width, height }) => {
+        // A drag that keeps the aspect keeps the aspect of the node's box, supports
+        // included, so the tank keeps its own aspect and its supports their height.
+        const { box: from, tank } = start.current;
+        const kept = width !== from.width && height !== from.height;
+        const next = {
+          width,
+          height: kept
+            ? Math.round((width * tank.height) / tank.width)
+            : height - below,
+        };
+        onConfigChange({ dimensions: next });
+        return { width, height: next.height + below };
+      }}
     >
       <Label.Label config={label} onChange={onConfigChange} />
       <Indicator.Slot stale={staleIndicated} />
@@ -84,6 +96,10 @@ const Body = ({
         dimensions={dimensions}
         borderRadius={borderRadius}
         fillColor={resolve(fillColor)}
+        ends={ends}
+        shape={shape}
+        heads={heads}
+        supports={supports}
       />
     </Grid.Grid>
   );
@@ -95,7 +111,9 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
   const {
     channel,
     rollingAverage,
-    borderRadius,
+    borderRadius = Border.DEFAULT_RADIUS,
+    shape,
+    heads,
     caretVisible,
     scaleVisible,
     dimensions: dims = Border.DEFAULT_DIMENSIONS,
@@ -116,7 +134,16 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     }),
     direction: "y",
     externalScale: true,
-    cornerRadii: cornerRadii(borderRadius, dims),
+    showSurface: true,
+    outline: level(
+      corners(dims, {
+        shape,
+        heads,
+        borderRadius: border.constructRadius(borderRadius),
+      }),
+      dims,
+      STROKE_WIDTH,
+    ),
   });
   return <Body {...props} staleIndicated={stale} />;
 };

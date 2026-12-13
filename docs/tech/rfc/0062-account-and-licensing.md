@@ -17,13 +17,13 @@ reverse. Nothing connects a person to a machine or a machine to a license.
 This RFC adds that connection. A portal at portal.synnaxlabs.com, an Astro app in
 `site/portal/` deployed apart from the docs, holds accounts through Clerk and
 organizations and licenses in Neon Postgres. The Core gains one license primitive: a JWT
-signed with ML-DSA-44, a post-quantum signature, bound to a machine, and verified
-offline with public keys compiled into the binary. Two paths issue that license key. The
-free edition, Synnax Desktop, signs the user in through the system browser and receives
-a short-lived license that renews while logged in. The enterprise edition, the
-standalone Core, activates through a start flag or the Console with a license that staff
-issued in the portal. Downloads stay public, the Core never phones home, a running Core
-never stops because of time, and the old key format still activates a Core.
+signed with ML-DSA, a post-quantum signature, bound to a machine, and verified offline
+with public keys compiled into the binary. Two paths issue that license key. The free
+edition, Synnax Desktop, signs the user in through the system browser and receives a
+short-lived license that renews while logged in. The enterprise edition, the standalone
+Core, activates through a start flag or the Console with a license that staff issued in
+the portal. Downloads stay public, the Core never phones home, a running Core never
+stops because of time, and the old key format still activates a Core.
 
 ## 1 Motivation
 
@@ -125,13 +125,20 @@ keyless 50-channel tier is removed.
 
 ### 5.1 The license key
 
-A license key is a JWT in JWS compact form, signed with ML-DSA-44 from FIPS 204, which a
-quantum computer cannot forge. The signature is 2,420 bytes, so a license key runs to
-about 3,700 characters. `golang-jwt` has no ML-DSA method, so the Core builds and checks
-the three parts itself with Go's `crypto/mldsa`. The header carries `alg: ML-DSA-44` and
-`kid`. The Core embeds a small set of public keys by `kid`, the anchors. Rotation adds a
-key to the set in one release and moves signing to it. A compromised key leaves the set
-in the next release, and the licenses signed under it are issued again.
+A license key is a JWT in JWS compact form, signed with ML-DSA from FIPS 204, which a
+quantum computer cannot forge. The Core accepts two parameter sets: ML-DSA-44 under
+`kid` `2` and ML-DSA-87 under `kid` `3`. A license key runs to about 3,700 characters
+with ML-DSA-44 and about 6,700 with ML-DSA-87. `golang-jwt` has no ML-DSA method, so the
+Core builds and checks the three parts itself with Go's `crypto/mldsa`. The header
+carries `alg` (`ML-DSA-44` or `ML-DSA-87`) and `kid`. The Core embeds a small set of
+public keys by `kid`, the anchors, and accepts a license key only when `alg` equals the
+parameter set of the anchor that `kid` names. Rotation adds a key to the set in one
+release and moves signing to it. A compromised key leaves the set in the next release,
+and the licenses signed under it are issued again.
+
+The portal signs with the ML-DSA-44 key, `kid` `2`. CNSA 2.0 approves only ML-DSA-87, so
+the portal moves to `kid` `3` after customers run a Core that trusts it. An older Core
+refuses an ML-DSA-87 license key.
 
 The claims are defined once, in `schemas/synnax/license.oracle`, which generates the Go,
 TypeScript, and Python `License` types. The portal's signer uses the TypeScript type.
@@ -168,8 +175,9 @@ must never read as version `1`. Verification also refuses a license key that has
 
 `Sign(priv, kid, license)` and `Verify(anchors, key)` live in the Core's `license`
 package, and only tests call `Sign`. Production signing happens in AWS KMS under an
-`ML_DSA_44` key, so the private key never exists in plaintext. The portal calls KMS
-`Sign` with `ML_DSA_SHAKE_256` and `MessageType: RAW` over the signing input it builds.
+`ML_DSA_44` or `ML_DSA_87` key, so the private key never exists in plaintext. The key
+spec sets `alg` in the header. The portal calls KMS `Sign` with `ML_DSA_SHAKE_256` and
+`MessageType: RAW` over the signing input it builds.
 
 ### 5.2 Fingerprint
 
@@ -520,7 +528,8 @@ clients decode it.
    frame is a published format any language can build. A forged license key buys nothing
    that patching public source does not, by principle 3, but a post-quantum signature
    settles the question in security reviews. The trade is real: a license key grows from
-   about 500 characters to about 3,700.
+   about 500 characters to about 3,700 with ML-DSA-44, and to about 6,700 with
+   ML-DSA-87.
 4. **Claims evolve additively**: New claims are optional, restrictive ones also go in
    `required`, and `claims_version` changes only for a break. An older Core keeps
    working on a newer license key and never honors less than the license key demands.

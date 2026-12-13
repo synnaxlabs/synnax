@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -30,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -180,7 +180,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	}
 	parts := map[uint64]map[cesium.ChannelKey][]byte{}
 	for i, key := range frame.KeysSlice() {
-		s := frame.SeriesAt(i)
+		s := SeriesAt(frame, i)
 		id := uint64(s.TimeRange.Start / telem.SecondTS)
 		if parts[id] == nil {
 			parts[id] = map[cesium.ChannelKey][]byte{}
@@ -210,12 +210,9 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 
 func (e *crashEngine) Close() error { return errors.Combine(e.stop(), e.db.Close()) }
 
-// skipRefused reports if err is the refusal of a recovery to create a channel again
-// after Open skipped its directory, which a damaged meta file or index causes.
-func skipRefused(err error) bool {
-	return err != nil &&
-		strings.Contains(err.Error(), "Open skipped a directory with its key")
-}
+// skipped reports if err is the error of a retrieve of a key whose directory Open
+// skipped, which a damaged meta file or index causes.
+func skipped(err error) bool { return errors.Is(err, cesium.ErrMetaInvalid) }
 
 // run runs the harness on the adapter with one reading of a commit, one fault profile,
 // and one run key. As Durable, a commit promises to survive a crash. As Visible, it
@@ -230,7 +227,7 @@ func run(
 	_, err := crash.Run(ctx, crash.Config{
 		RunKey:         runKey,
 		Open:           openCrashEngine(ack),
-		Corrupt:        skipRefused,
+		Corrupt:        skipped,
 		Commits:        8,
 		Stride:         1,
 		Profile:        profile,
@@ -263,17 +260,17 @@ var _ = DescribeTable("Crash harness",
 	Entry("Durable, FullDisk: R1", crash.Durable, crash.FullDisk, uint64(0), crash.R1,
 		"durable commit 1 is missing"),
 	// A crash can tear the meta file of a channel that a create did not finish. Open
-	// skips its directory, and the recovery cannot create its key again.
+	// skips its directory, and the recovery fails at the retrieve of its key.
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
-		"Open skipped a directory with its key"),
+		"Open skipped the directory of the channel"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
-		"Open skipped a directory with its key"),
+		"Open skipped the directory of the channel"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
-		"Open skipped a directory with its key"),
+		"Open skipped the directory of the channel"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
-		"Open skipped a directory with its key"),
+		"Open skipped the directory of the channel"),
 	// A meta file has no checksum. Open skips the directory of one that a corruption
-	// damaged, and the recovery refuses to create its key again, as R4 allows on a
+	// damaged, and the recovery fails at the retrieve of its key, as R4 allows on a
 	// damaged image. No commit syncs a file, so an image that it opens loses commits.
 	Entry("Durable, OldCorruption: R1", crash.Durable, crash.OldCorruption, uint64(0),
 		crash.R1, "durable commit 1 is missing"),
@@ -281,8 +278,8 @@ var _ = DescribeTable("Crash harness",
 	// commits that no sync made durable.
 	Entry("Durable, OneTimeReadFaults: R1", crash.Durable, crash.OneTimeReadFaults,
 		uint64(0), crash.R1, "durable commit 1 is missing"),
-	// Open skips a channel whose meta file no read returns, and the recovery refuses to
-	// create its key again, as R4 allows. An image that it opens loses commits.
+	// Open skips a channel whose meta file no read returns, and the recovery fails at
+	// the retrieve of its key, as R4 allows. An image that it opens loses commits.
 	Entry("Durable, RepeatedReadFaults: R1", crash.Durable, crash.RepeatedReadFaults,
 		uint64(0), crash.R1, "durable commit 1 is missing"),
 )
@@ -304,13 +301,13 @@ var _ = DescribeTable("Crash harness, ordered entries",
 		Expect(v.Detail).To(ContainSubstring(cause))
 	},
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, crash.R4,
-		"Open skipped a directory with its key"),
+		"Open skipped the directory of the channel"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, crash.R4,
-		"Open skipped a directory with its key"),
+		"Open skipped the directory of the channel"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, crash.R4,
-		"Open skipped a directory with its key"),
+		"Open skipped the directory of the channel"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, crash.R4,
-		"Open skipped a directory with its key"),
+		"Open skipped the directory of the channel"),
 )
 
 // Each entry holds. A Visible commit promises only that a read sees it, and each crash
@@ -329,8 +326,8 @@ var _ = DescribeTable(
 		crash.OneTimeReadFaults,
 		uint64(0),
 	),
-	// Open skips a channel whose meta file no read returns, and the recovery refuses to
-	// create its key again, as R4 allows.
+	// Open skips a channel whose meta file no read returns, and the recovery fails at
+	// the retrieve of its key, as R4 allows.
 	Entry(
 		"Visible, RepeatedReadFaults",
 		crash.Visible,

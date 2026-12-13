@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -454,6 +455,106 @@ var _ = Describe("Dispatch", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			ranges := resource.ID{Type: resource.TypeRange}
+			grant(ctx, access.ActionCreate, u.ResourceID(), ranges)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), ranges)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apiranger.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apiranger.CreateRequest{
+				Ranges: []ranger.Range{
+					{Name: name, TimeRange: telem.NewRangeSeconds(1, 5)},
+				},
+			})
+		}
+
+		It("Should return the same range for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Ranges).To(HaveLen(1))
+			Expect(second.Ranges[0].Key).To(Equal(first.Ranges[0].Key))
+		})
+
+		It("Should return the children that the create returned", func(
+			ctx SpecContext,
+		) {
+			parent := ranger.Range{
+				Key:       uuid.New(),
+				Name:      "parent",
+				TimeRange: telem.NewRangeSeconds(1, 5),
+			}
+			req := func() apiranger.CreateRequest {
+				return apiranger.CreateRequest{Ranges: []ranger.Range{parent, {
+					Name:      "child",
+					TimeRange: telem.NewRangeSeconds(2, 4),
+					Parent:    &parent.Key,
+				}}}
+			}
+			withChildren := func(res apiranger.CreateResponse) []string {
+				GinkgoHelper()
+				Expect(res.Ranges).To(HaveLen(2))
+				var names []string
+				for _, r := range res.Ranges {
+					if r.HasChildren {
+						names = append(names, r.Name)
+					}
+				}
+				return names
+			}
+			keyed := KeyedCtx(AuthedCtx(ctx, u), key)
+			first := withChildren(MustSucceed(create(keyed, req())))
+			Expect(first).To(Equal([]string{"parent"}))
+			Expect(withChildren(MustSucceed(create(keyed, req())))).To(Equal(first))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			rec := &Recorder[ranger.Key, ranger.Action]{}
+			DeferCleanup(svc.Ranger.OnAction(rec.Record))
+			MustSucceed(send(ctx, key))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted range", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Ranger.NewWriter(tx).Delete(ctx, first.Ranges[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should deny a retry without retrieve on the range", func(
+			ctx SpecContext,
+		) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
+				Type: resource.TypeRange,
+			})
+			first := MustSucceed(send(ctx, key))
+			Expect(send(ctx, key)).Error().To(
+				Denied(
+					u,
+					access.ActionRetrieve,
+					ranger.ResourceID(first.Ranges[0].Key),
+				),
+			)
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {

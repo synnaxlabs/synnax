@@ -17,17 +17,16 @@ import { type ReactElement, useId, useSyncExternalStore } from "react";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { useStore } from "@/schematic/edge/common/lines/context";
+import { fittings } from "@/schematic/edge/common/lines/fittings";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import {
   cornerRadius,
   type Line,
   tubeWidth,
-  WALL,
 } from "@/schematic/edge/common/lines/layout";
 import { END, INK, Signal, TEXT } from "@/schematic/edge/common/lines/signal";
 import { DRAFT } from "@/schematic/edge/common/lines/store";
 import { Strokes } from "@/schematic/edge/common/lines/strokes";
-import { Path } from "@/schematic/edge/common/path";
 import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
 
@@ -42,6 +41,12 @@ const RIB = 4;
 
 /** RIB_STRENGTH is the opacity of a hose's ribs. */
 const RIB_STRENGTH = 0.6;
+
+/** clearOf returns how far from an end a hose's ribs start, clear of the part of a
+ * bend that the end draws or leaves to another line, the bore of a main, and the end's
+ * own taper. */
+const clearOf = (end?: joints.End): number =>
+  Math.max(END, end?.bend?.radius ?? 0, end?.stop ?? 0, end?.reach ?? 0);
 
 const selectSelected = (s: EdgesStore): string =>
   s.edges
@@ -65,6 +70,8 @@ interface Passes {
   tints: ReactElement[];
   ribs: ReactElement[];
   paths: ReactElement[];
+  /** over holds what draws over every line, such as the fittings at their ends. */
+  over: ReactElement[];
 }
 
 const newPasses = (): Passes => ({
@@ -75,6 +82,7 @@ const newPasses = (): Passes => ({
   tints: [],
   ribs: [],
   paths: [],
+  over: [],
 });
 
 export interface LayerProps {
@@ -222,7 +230,12 @@ export const Drawing = ({
         <path key={key} {...base} stroke={stroke} strokeWidth={ln.width} />,
       );
       into.linings.push(
-        <path key={key} {...base} className={core} strokeWidth={ln.width - 2 * WALL} />,
+        <path
+          key={key}
+          {...base}
+          className={core}
+          strokeWidth={ln.width - 2 * joints.WALL}
+        />,
       );
     }
     into.walls.push(<path key={key} {...base} stroke={stroke} strokeWidth={tube} />);
@@ -231,11 +244,11 @@ export const Drawing = ({
         <path
           key={key}
           d={Strokes.ribs(
-            ln.points,
+            ln.drawn ?? ln.points,
             radius,
-            tube / 2 - WALL,
+            tube / 2 - joints.WALL,
             RIB * Math.sqrt(ln.strokeWidth / 2),
-            END,
+            [clearOf(ln.joint?.ends[0]), clearOf(ln.joint?.ends[1])],
           )}
           stroke={stroke}
           strokeWidth={1}
@@ -243,12 +256,67 @@ export const Drawing = ({
         />,
       );
     into.cores.push(
-      <path key={key} {...base} className={core} strokeWidth={tube - 2 * WALL} />,
+      <path
+        key={key}
+        {...base}
+        className={core}
+        strokeWidth={tube - 2 * joints.WALL}
+      />,
     );
-    if (fill != null)
-      into.tints.push(
-        <path key={key} {...base} stroke={stroke} strokeWidth={tube - 2 * WALL} />,
+    if (fill != null) {
+      const tint = joints.centerline(
+        ln.drawn ?? ln.points,
+        radius,
+        ln.joint?.ends,
+        true,
       );
+      into.tints.push(
+        <path
+          key={key}
+          {...base}
+          d={tint}
+          stroke={stroke}
+          strokeWidth={tube - 2 * joints.WALL}
+        />,
+      );
+    }
+    ln.joint?.shapes.forEach((shape, i) => {
+      const k = `${key}:${i}`;
+      const wall = <path key={k} d={shape.wall} style={{ fill: stroke }} />;
+      const bore = (
+        <path key={k} d={shape.bore} className={CSS.BE("lines", "ground")} />
+      );
+      if (shape.jacket) {
+        into.jackets.push(wall);
+        into.linings.push(bore);
+        return;
+      }
+      into.walls.push(wall);
+      into.cores.push(bore);
+      if (fill != null)
+        into.tints.push(<path key={k} d={shape.bore} style={{ fill: stroke }} />);
+    });
+    ln.fittings?.forEach((fitting, i) => {
+      if (fitting == null) return;
+      const transform = fittings.frame(ln.points, i === 0, fitting.at);
+      if (transform == null) return;
+      const { walls, over, ground } = fittings.shapes(
+        fitting.look,
+        fitting.half ?? ln.width / 2,
+      );
+      const k = `${key}:fitting:${i}`;
+      if (walls !== "")
+        into.walls.push(
+          <path key={k} d={walls} transform={transform} style={{ fill: stroke }} />,
+        );
+      if (over !== "")
+        into.over.push(
+          <g key={k} transform={transform}>
+            <path d={over} style={{ fill: stroke }} />
+            {ground !== "" && <path d={ground} className={CSS.BE("lines", "ground")} />}
+          </g>,
+        );
+    });
   };
   const render = (p: Passes): ReactElement => (
     <>
@@ -259,12 +327,13 @@ export const Drawing = ({
       <g opacity={TINT}>{p.tints}</g>
       <g>{p.ribs}</g>
       <g>{p.paths}</g>
+      <g>{p.over}</g>
     </>
   );
   const drawnOf = ({ line: ln, draw, look, selected: isSelected }: Input): Drawn => {
     // Signal lines turn on the corners of a tube of their stroke width.
     const radius = cornerRadius(tubular(draw) ? ln.width : tubeWidth(ln.strokeWidth));
-    const d = Path.rounded(ln.points, radius);
+    const d = joints.centerline(ln.drawn ?? ln.points, radius, ln.joint?.ends);
     const passes = newPasses();
     drawInto(passes, ln, draw, look, d, radius, ln.key);
     const labels = ln.labels.map((label, i) => (
@@ -305,8 +374,7 @@ export const Drawing = ({
       bridge: null,
     };
     if (ln.bridges.length === 0) return drawn;
-    const over = { key: ln.key, points: ln.points, width: ln.width };
-    drawn.cuts = ln.bridges.map((b) => joints.bridge(over, b));
+    drawn.cuts = ln.bridges.map((b) => joints.bridge(ln, b));
     const clipID = `${id}-clip-${ln.key}`;
     drawn.clip = (
       <clipPath key={ln.key} id={clipID} clipPathUnits="userSpaceOnUse">
@@ -335,14 +403,12 @@ export const Drawing = ({
     sameInput,
     drawnOf,
   );
-  const byKey = new Map(all.map((dr) => [dr.line.key, dr]));
   const main = newPasses();
   const highlights: ReactElement[] = [];
   const cuts: string[] = [];
   const clips: ReactElement[] = [];
   const bridges: ReactElement[] = [];
   const labels: ReactElement[] = [];
-  const tubes: joints.Tube[] = [];
   for (const dr of all) {
     main.jackets.push(...dr.passes.jackets);
     main.linings.push(...dr.passes.linings);
@@ -351,52 +417,13 @@ export const Drawing = ({
     main.tints.push(...dr.passes.tints);
     main.ribs.push(...dr.passes.ribs);
     main.paths.push(...dr.passes.paths);
+    main.over.push(...dr.passes.over);
     labels.push(...dr.labels);
     if (dr.highlight != null) highlights.push(dr.highlight);
     if (dr.clip != null) clips.push(dr.clip);
     if (dr.bridge != null) bridges.push(dr.bridge);
     cuts.push(...dr.cuts);
-    const ln = dr.line;
-    if (tubular(dr.draw))
-      tubes.push({ key: ln.key, points: ln.points, width: ln.width });
   }
-  joints.hubs(tubes).forEach(({ at, tube }) => {
-    const { line: ln, look, draw } = byKey.get(tube.key)!;
-    const { fill, stroke } = look;
-    const key = `hub:${at.x},${at.y}`;
-    let r = tube.width / 2;
-    if (draw === "jacketed") {
-      main.jackets.push(
-        <circle key={key} cx={at.x} cy={at.y} r={r} style={{ fill: stroke }} />,
-      );
-      main.linings.push(
-        <circle
-          key={key}
-          cx={at.x}
-          cy={at.y}
-          r={r - WALL}
-          className={CSS.BE("lines", "hub")}
-        />,
-      );
-      r = tubeWidth(ln.strokeWidth) / 2;
-    }
-    main.walls.push(
-      <circle key={key} cx={at.x} cy={at.y} r={r} style={{ fill: stroke }} />,
-    );
-    main.cores.push(
-      <circle
-        key={key}
-        cx={at.x}
-        cy={at.y}
-        r={r - WALL}
-        className={CSS.BE("lines", "hub")}
-      />,
-    );
-    if (fill != null)
-      main.tints.push(
-        <circle key={key} cx={at.x} cy={at.y} r={r - WALL} style={{ fill: stroke }} />,
-      );
-  });
   const maskID = `${id}-mask`;
   return (
     <>

@@ -30,24 +30,14 @@
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/compile.h"
 #include "arc/cpp/stl/strings/state.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/time/time.h"
 
 namespace arc::stl::time {
 /// @brief drops every warning, for tests that do not check them.
 const Reporter discard = [](const std::string &, const std::string &) {};
 
-runtime::node::Context make_context(
-    const x::telem::TimeSpan elapsed,
-    const runtime::node::RunReason reason = runtime::node::RunReason::TimerTick
-) {
-    return runtime::node::Context{
-        .cycle = {.elapsed = elapsed, .reason = reason},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 struct TickResult {
     bool fired = false;

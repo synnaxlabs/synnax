@@ -77,7 +77,8 @@ public:
 struct HardwareTimedSampleClockConfig {
     /// @brief allows the sample clock to use a custom time function for testing.
     x::telem::NowFunc now = x::telem::Timestamp::now;
-    /// @brief the sample rate of the task.
+    /// @brief the rate at which the hardware samples, and the rate at which the task
+    /// streams.
     x::telem::Rate sample_rate, stream_rate;
     /// @brief the proportional, integral, and derivative gains of the PID
     /// controller. See: https://en.wikipedia.org/wiki/PID_controller
@@ -181,12 +182,9 @@ public:
     }
 
     x::telem::Timestamp end() override {
-        // We use a fixed increment based on the number of samples per chan and the
-        // sample rate INSTEAD of the stream rate, as sometimes the stream rate does
-        // not reflect the actual real stream rate. This is true in scenarios where
-        // the sample rate is not an even multiple of the stream rate i.e. 2.5 KHz
-        // sample rate and 200 Hz stream rate, where we'd get 12.5 samples per
-        // channel.
+        // The increment uses the sample rate, not the stream rate. The stream rate is
+        // not exact when it does not divide the sample rate, such as a 2.5 kHz sample
+        // rate and a 200 Hz stream rate, which give 12.5 samples per channel.
         const auto fixed_increment = this->cfg.sample_rate.period() *
                                      this->samples_per_chan;
         auto sample_end = this->curr_start_sample_time + fixed_increment;
@@ -228,7 +226,7 @@ inline void generate_index_data(
     const size_t offset
 ) {
     if (index_keys.empty()) return;
-    // Hot path: Common to have one index, and it means we can avoid a deep copy.
+    // One index is the usual case, and it needs no deep copy.
     if (index_keys.size() == 1) {
         auto &s = f.series->at(offset);
         s.clear();

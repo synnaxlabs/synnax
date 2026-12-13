@@ -8,13 +8,21 @@
 # included in the file licenses/APL.txt.
 
 # Builds the Python packages that Release publishes, the same way it does, and checks
-# the distributions before a release can ship them.
+# the distributions before a release can ship them. A full run also installs the wheels
+# on macOS and Windows.
 
 name: Test - Python packages
 
 on:
   workflow_call:
+    inputs: &inputs
+      full:
+        description: Whether to also check the installed wheels on macOS and Windows
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs: *inputs
 
 permissions:
   contents: read
@@ -42,7 +50,8 @@ jobs:
 
       # The oldest Python is the lower bound of requires-python, and the newest is the
       # one the workspace runs.
-      - name: Check the wheels in a clean environment
+      - &check_wheels
+        name: Check the wheels in a clean environment
         run: |
           oldest=$(sed -n 's/^requires-python = ">=\([0-9.]*\).*/\1/p' \
             client/py/pyproject.toml)
@@ -84,6 +93,23 @@ jobs:
             echo "::error::The synnax sdist ships examples."
             exit 1
           fi
+
+  installed:
+    name: Check the installed wheels (${{ matrix.os }})
+    if: inputs.full
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *install_uv
+      - *check_wheels
 
   alpine:
     name: Check the client on Alpine Linux (${{ matrix.os }})

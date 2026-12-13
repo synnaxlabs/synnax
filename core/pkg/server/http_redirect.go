@@ -46,6 +46,9 @@ func redirectToListener(ctx BranchContext) (http.Handler, error) {
 			}
 		}
 		target := "https://" + net.JoinHostPort(host, port) + r.URL.RequestURI()
+		// Lets a browser page see the redirect, so a client without TLS can tell
+		// that the Core uses TLS when the browser does not trust its certificate.
+		w.Header().Set("Access-Control-Allow-Origin", "*")
 		http.Redirect(w, r, target, http.StatusMovedPermanently)
 	}), nil
 }

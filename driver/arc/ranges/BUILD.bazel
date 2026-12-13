@@ -40,6 +40,7 @@ cc_test(
         "//arc/cpp/stl/testutil",
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//driver/arc/testutil",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

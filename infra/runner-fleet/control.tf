@@ -35,7 +35,7 @@ variable "control_instance_type" {
 variable "control_runners" {
   description = "Runners on the control host"
   type        = number
-  default     = 40
+  default     = 64
   validation {
     condition = (
       var.control_runners > 0 && floor(var.control_runners) == var.control_runners

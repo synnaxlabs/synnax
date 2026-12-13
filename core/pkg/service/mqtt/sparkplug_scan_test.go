@@ -35,7 +35,7 @@ var _ = Describe("Sparkplug B browse", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		factory = newFactory(64)
 	})

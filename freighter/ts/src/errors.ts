@@ -46,7 +46,10 @@ export interface UnreachableParams {
   /** Underlying error that caused the target to be unreachable (e.g. the original fetch
    * failure). Preserved on Error.cause for stack-trace continuity. */
   cause?: unknown;
-  /** True when the target received the request, so a resend could repeat it. */
+  /**
+   * False only when the failure proves that the target did not receive the request.
+   * Defaults to true, so a resend could repeat it.
+   */
   delivered?: boolean;
   /** A possible cause and what to do, which the message ends with. */
   hint?: string;
@@ -55,7 +58,10 @@ export interface UnreachableParams {
 /** Thrown when a network target is unreachable. */
 export class Unreachable extends /* @__PURE__ */ FreighterError.sub("unreachable") {
   url: url.URL;
-  /** True when the target received the request, so a resend could repeat it. */
+  /**
+   * False only when the failure proves that the target did not receive the request.
+   * Defaults to true, so a resend could repeat it.
+   */
   readonly delivered: boolean;
   /** A possible cause and what to do, which the message ends with. */
   readonly hint?: string;
@@ -65,7 +71,7 @@ export class Unreachable extends /* @__PURE__ */ FreighterError.sub("unreachable
       message = "Unreachable",
       url: endpoint = url.URL.UNKNOWN,
       cause,
-      delivered = false,
+      delivered = true,
       hint,
     } = params;
     super(
@@ -84,6 +90,12 @@ export class UntrustedCertificate
 
 /** Thrown when a client that uses TLS reaches a target that does not. */
 export class NoTLS extends /* @__PURE__ */ FreighterError.sub("no_tls") {}
+
+/**
+ * Thrown when a client without TLS reaches a target that uses TLS. Its cause is an
+ * UntrustedCertificate when the runtime does not trust the certificate of the target.
+ */
+export class RequiresTLS extends /* @__PURE__ */ FreighterError.sub("requires_tls") {}
 
 // Node and Bun give an OpenSSL code. Deno gives only a message.
 const UNTRUSTED_CODES = new Set([
@@ -119,17 +131,29 @@ const isNoTLS = (err: object): boolean =>
 /**
  * @returns an UntrustedCertificate for the target when the error, or a cause of it, is
  * a certificate that the runtime does not trust, or a NoTLS when it is a target that
- * does not use TLS. Otherwise null.
+ * does not use TLS. A certificate error for a target without TLS is a RequiresTLS
+ * caused by an UntrustedCertificate, because only a redirect to HTTPS can cause it.
+ * Otherwise null.
+ * @param proxied - True when a proxy can open the connection, so a certificate error
+ * can be the proxy's.
  */
 export const asTLSFailure = (
   err: unknown,
   target: url.URL,
-): UntrustedCertificate | NoTLS | null => {
-  if (causedBy(err, isUntrusted))
-    return new UntrustedCertificate(
-      `The certificate of ${target.toString()} is not trusted`,
+  proxied: boolean = false,
+): UntrustedCertificate | NoTLS | RequiresTLS | null => {
+  if (causedBy(err, isUntrusted)) {
+    // A WebSocket does not follow redirects, so only an http target was redirected.
+    // Through a proxy, the certificate can be the proxy's.
+    const redirected = target.protocol === "http" && !proxied;
+    const secure = redirected ? target.replace({ protocol: "https" }) : target;
+    const untrusted = new UntrustedCertificate(
+      `The certificate of ${secure.toString()} is not trusted`,
       { cause: err },
     );
+    if (!redirected) return untrusted;
+    return new RequiresTLS(`${target.toString()} uses TLS`, { cause: untrusted });
+  }
   if (causedBy(err, isNoTLS))
     return new NoTLS(`${target.toString()} does not use TLS`, { cause: err });
   return null;
@@ -145,6 +169,8 @@ const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
   if (UntrustedCertificate.matches(error))
     return { type: UntrustedCertificate.TYPE, data: error.message };
   if (NoTLS.matches(error)) return { type: NoTLS.TYPE, data: error.message };
+  if (RequiresTLS.matches(error))
+    return { type: RequiresTLS.TYPE, data: error.message };
   if (ReceiveOverflow.matches(error))
     return { type: ReceiveOverflow.TYPE, data: error.message };
   if (Timeout.matches(error)) return { type: Timeout.TYPE, data: error.message };
@@ -166,6 +192,8 @@ const freighterErrorDecoder: errors.Decoder = (encoded: errors.Payload) => {
       return new UntrustedCertificate(encoded.data);
     case NoTLS.TYPE:
       return new NoTLS(encoded.data);
+    case RequiresTLS.TYPE:
+      return new RequiresTLS(encoded.data);
     case ReceiveOverflow.TYPE:
       return new ReceiveOverflow(encoded.data);
     case Timeout.TYPE:

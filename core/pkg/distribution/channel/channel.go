@@ -121,7 +121,7 @@ func (c Channel) Index() Key {
 // Lease returns the key of the node that leases the channel.
 func (c Channel) Lease() node.Key { return c.Leaseholder }
 
-// String implements fmt.Stringer. It returns a readable form of the Channel.
+// String implements fmt.Stringer.
 func (c Channel) String() string {
 	if c.Name != "" {
 		return fmt.Sprintf("[%s]<%d>", c.Name, c.Key())
@@ -146,4 +146,17 @@ func ToStorage(channels []Channel) []cesium.Channel {
 		})
 	}
 	return stored
+}
+
+// StampedIndexes returns the index of each data channel in stored that has one, keyed
+// by the data channel. A writer of stored that auto indexes stamps these indexes, and
+// adds each one that it does not write to its keys.
+func StampedIndexes(stored []cesium.Channel) map[cesium.ChannelKey]cesium.ChannelKey {
+	indexes := make(map[cesium.ChannelKey]cesium.ChannelKey, len(stored))
+	for _, ch := range stored {
+		if !ch.IsIndex && ch.Index != 0 {
+			indexes[ch.Key] = ch.Index
+		}
+	}
+	return indexes
 }
