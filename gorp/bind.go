@@ -37,66 +37,58 @@ func BindValue[K Key, T any, E interface {
 	*T
 	Entry[K]
 }](r Retrieve[K, E], value *T) Retrieve[K, E] {
-	r.entries.bindValue(valuePointer[T, E]{value: value})
+	r.entries.bindValues(valuePointer[T, E]{value: value})
 	return r
 }
 
-// valueRef is the value that the pointer entry E points to.
-type valueRef[E any] interface {
-	// get returns a pointer to the value.
-	get() E
-	// zero zeroes the value and returns a pointer to it.
-	zero() E
-	// set copies the value that e points to into the value.
-	set(e E)
-}
-
-// valuePointer is the valueRef of a *T.
-type valuePointer[T any, E interface{ *T }] struct{ value *T }
-
-func (v valuePointer[T, E]) get() E { return E(v.value) }
-
-func (v valuePointer[T, E]) zero() E {
-	var zero T
-	*v.value = zero
-	return E(v.value)
-}
-
-func (v valuePointer[T, E]) set(e E) { *v.value = *e }
-
-// valueBind is a slice of the values that the pointer entry E points to.
+// valueBind is the values that a pointer entry E points to and that a read binds: a
+// slice of them, or one value.
 type valueBind[E any] interface {
-	// next zeroes the element past the end of the slice, growing the slice when it is
-	// full, and returns a pointer to that element.
+	// multiple is true for a slice, and false for one value.
+	multiple() bool
+	// next zeroes the element past the end of a slice, growing the slice when it is
+	// full, and returns a pointer to that element. For one value it zeroes the value
+	// and returns a pointer to it.
 	next() E
-	// keep extends the slice over the element that next returned.
+	// keep extends a slice over the element that next returned. It does nothing for
+	// one value.
 	keep()
-	// reset empties the slice and makes room for n elements.
+	// put keeps a copy of the value that e points to: it appends the copy to a slice,
+	// or sets one value to it.
+	put(e E)
+	// reset empties a slice and makes room for n elements. It does nothing for one
+	// value.
 	reset(n int)
-	// replace sets the slice to the values that entries point to.
-	replace(entries []E)
-	// all returns a pointer to each element of the slice.
+	// replace sets a slice to the values that entries point to, or one value to the
+	// first of them, and returns the number of values set.
+	replace(entries []E) int
+	// all returns a pointer to each bound value.
 	all() []E
-	// mapInPlace replaces each element with the result of f, or removes it when f
-	// returns false, and returns the number of elements kept.
+	// mapInPlace replaces each bound value with the result of f, removes it from a
+	// slice when f returns false, and returns the number of values kept.
 	mapInPlace(f func(E) (E, bool, error)) (int, error)
 }
 
 // valueSlice is the valueBind of a slice of T.
 type valueSlice[T any, E interface{ *T }] struct{ values *[]T }
 
+func (v valueSlice[T, E]) multiple() bool { return true }
+
 func (v valueSlice[T, E]) next() E { return E(nextIn(v.values)) }
 
 func (v valueSlice[T, E]) keep() { keepIn(v.values) }
 
+func (v valueSlice[T, E]) put(e E) { *v.values = append(*v.values, *e) }
+
 func (v valueSlice[T, E]) reset(n int) { resetIn(v.values, n) }
 
-func (v valueSlice[T, E]) replace(entries []E) {
+func (v valueSlice[T, E]) replace(entries []E) int {
 	values := (*v.values)[:0]
 	for _, e := range entries {
 		values = append(values, *e)
 	}
 	*v.values = values
+	return len(entries)
 }
 
 func (v valueSlice[T, E]) all() []E {
@@ -120,6 +112,42 @@ func (v valueSlice[T, E]) mapInPlace(f func(E) (E, bool, error)) (int, error) {
 	}
 	*v.values = kept
 	return len(kept), nil
+}
+
+// valuePointer is the valueBind of one T.
+type valuePointer[T any, E interface{ *T }] struct{ value *T }
+
+func (v valuePointer[T, E]) multiple() bool { return false }
+
+func (v valuePointer[T, E]) next() E {
+	var zero T
+	*v.value = zero
+	return E(v.value)
+}
+
+func (v valuePointer[T, E]) keep() {}
+
+func (v valuePointer[T, E]) put(e E) { *v.value = *e }
+
+func (v valuePointer[T, E]) reset(int) {}
+
+func (v valuePointer[T, E]) replace(entries []E) int {
+	if len(entries) == 0 {
+		return 0
+	}
+	*v.value = *entries[0]
+	return 1
+}
+
+func (v valuePointer[T, E]) all() []E { return []E{E(v.value)} }
+
+func (v valuePointer[T, E]) mapInPlace(f func(E) (E, bool, error)) (int, error) {
+	n, ok, err := f(E(v.value))
+	if err != nil || !ok {
+		return 0, err
+	}
+	*v.value = *n
+	return 1, nil
 }
 
 // nextIn zeroes the element of s past its length, growing s when it is full, and
@@ -163,10 +191,11 @@ type sink[K Key, E Entry[K]] struct {
 	// buf holds the bound slice during the read, and flush writes it back, so the
 	// read does not write the slice header to the heap for each kept candidate.
 	buf []E
-	// values is the slice that BindValues bound, or nil.
+	// values is the slice that BindValues bound or the value that BindValue bound, or
+	// nil.
 	values valueBind[E]
-	// value is the value that BindValue bound, or nil.
-	value valueRef[E]
+	// one is true when values is one value.
+	one bool
 	// cur points to the last candidate.
 	cur *E
 	// scratch holds a candidate that the binding does not hold. For a pointer E it
@@ -198,14 +227,13 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 	switch {
 	case entries.values != nil:
 		s.values = entries.values
+		s.one = !s.values.multiple()
+		s.direct = direct && s.one
 	case entries.isMultiple:
 		s.entries = entries.entries
 		if s.entries != nil {
 			s.buf = *s.entries
 		}
-	case entries.value != nil:
-		s.value = entries.value
-		s.direct = direct
 	default:
 		s.entry = entries.entry
 		s.direct = direct && !s.pointer && s.entry != nil
@@ -253,12 +281,9 @@ func (s *sink[K, E]) decodePointer(d encoding.Decoder, data []byte) (*E, error) 
 	if s.scratch == nil {
 		s.scratch = new(E)
 	}
-	switch {
-	case s.values != nil:
+	if s.values != nil && (!s.one || s.direct) {
 		*s.scratch = s.values.next()
-	case s.direct:
-		*s.scratch = s.value.zero()
-	default:
+	} else {
 		*s.scratch = s.pointee()
 	}
 	if err := d.Decode(data, *s.scratch); err != nil {
@@ -316,14 +341,14 @@ func (s *sink[K, E]) keep() {
 		return
 	}
 	switch {
-	case s.values != nil:
-		s.values.keep()
-	case s.value != nil:
+	case s.one:
 		// The bound value holds a copy, so the next candidate can reuse the slot.
 		if !s.direct {
-			s.value.set(*s.cur)
+			s.values.put(*s.cur)
 		}
 		return
+	case s.values != nil:
+		s.values.keep()
 	case s.entry != nil:
 		if !s.direct {
 			*s.entry = *s.cur
