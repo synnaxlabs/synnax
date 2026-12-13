@@ -9,11 +9,10 @@
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import type { deep, net } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-const PORT_BOUNDS = { lower: 1, upper: 65535 };
+import { PortInput } from "@/platform/address/Port";
 
 export interface FieldProps {
   /** The path to the address in the form values. */
@@ -42,14 +41,11 @@ export const Field = ({
       />
       <Form.Field<number | undefined> path={path.port} label="Port" padHelpText={false}>
         {({ value, onChange }) => (
-          <Input.Numeric
+          <PortInput
             value={value}
             onChange={onChange}
             onClear={() => remove(path.port)}
             placeholder={String(defaultPort)}
-            showDragHandle={false}
-            bounds={PORT_BOUNDS}
-            integer
           />
         )}
       </Form.Field>
