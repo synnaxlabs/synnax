@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { clickInPage } from "@synnaxlabs/lyra/styletest";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { map, TimeSpan, uuid } from "@synnaxlabs/x";
@@ -749,7 +750,7 @@ describe("Panel.Mosaic", () => {
       );
 
     const openMenuOn = async (utils: RenderResult, target: HTMLElement) => {
-      await userEvent.click(target, { button: "right" });
+      fireEvent.contextMenu(target);
       await waitFor(() => expect(utils.getByText("Close")).toBeTruthy());
     };
 
@@ -785,7 +786,7 @@ describe("Panel.Mosaic", () => {
       await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
 
       await openMenuOn(utils, utils.getByText(`name:${b.key}`));
-      await userEvent.click(utils.getByText("Close"));
+      await clickInPage(utils.getByText("Close"));
 
       await waitFor(async () => {
         const fetched = await client.panels.retrieve(p.key);
@@ -808,7 +809,7 @@ describe("Panel.Mosaic", () => {
       await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
 
       await openMenuOn(utils, utils.getByText(`name:${b.key}`));
-      await userEvent.click(utils.getByText("Split horizontally"));
+      await clickInPage(utils.getByText("Split horizontally"));
 
       await waitFor(async () => {
         const fetched = await client.panels.retrieve(p.key);
@@ -1235,7 +1236,7 @@ describe("Panel.Mosaic", () => {
         ),
       });
       await waitFor(() => expect(utils.getByText(`name:${a.key}`)).toBeTruthy());
-      await userEvent.click(utils.getByText(`name:${a.key}`), { button: "right" });
+      fireEvent.contextMenu(utils.getByText(`name:${a.key}`));
       await waitFor(() =>
         expect(document.querySelector(".lyra-menu-context")).toBeTruthy(),
       );

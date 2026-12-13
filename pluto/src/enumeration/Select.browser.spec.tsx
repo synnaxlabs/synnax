@@ -9,7 +9,7 @@
 
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, renderThemed } from "@synnaxlabs/lyra/styletest";
 import { id } from "@synnaxlabs/x";
 import {
   act,
@@ -20,7 +20,7 @@ import {
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { Access } from "@/access";
 import { Enumeration } from "@/enumeration";
@@ -129,7 +129,7 @@ describe("Enumeration select", () => {
         />
       </Wrapper>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    await clickInPage(page.getByRole("button", { name: "Enumeration" }));
     const option = page.getByRole("option", { name: e.name });
     await expect.element(option).toBeVisible();
     // A virtual list puts each option one item height below the last, so a taller
@@ -155,7 +155,7 @@ describe("Enumeration select", () => {
         />
       </Wrapper>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    await clickInPage(page.getByRole("button", { name: "Enumeration" }));
     const option = page.getByRole("option", { name: created[1].name });
     await expect.element(option).toBeVisible();
     const dialog = option.element().closest<HTMLElement>(".lyra-select__dialog");
