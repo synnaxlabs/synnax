@@ -924,43 +924,37 @@ describe("queries", () => {
     });
 
     it("should save no calculation edit when the Core refuses the expression", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const source = await createSource();
       const reset = await client.channels.create({
         name: id.create(),
         dataType: DataType.BOOLEAN,
         virtual: true,
       });
-      const existing = await client.channels.create({
+      const calc = await client.calculations.create({
         name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
         expression: `return ${source.name}`,
       });
       const { result } = await renderHookSuspended(
-        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
-      const operations: channel.Operation[] = [
-        { type: "avg", resetChannel: reset.key, duration: TimeSpan.seconds(5) },
+      const operations: calculation.Operation[] = [
+        { type: "avg", reset: reset.key, duration: TimeSpan.seconds(5) },
       ];
       act(() => {
-        result.current.form.set(path.expression, `return ${id.create()} * 3`);
-        result.current.form.set(path.operations, operations);
+        result.current.form.set(cpath.expression, `return ${id.create()} * 3`);
+        result.current.form.set(cpath.operations, operations);
       });
-      const before = await createTestClient().channels.retrieve(existing.key);
+      const before = await storedOf(calc.key);
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
-      const refused = await createTestClient().channels.retrieve(existing.key);
+      const refused = await storedOf(calc.key);
       expect(refused.expression).toEqual(`return ${source.name}`);
       expect(refused.operations).toEqual(before.operations);
       const edited = `return ${source.name} * 7`;
-      act(() => result.current.form.set(path.expression, edited));
+      act(() => result.current.form.set(cpath.expression, edited));
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
-      const stored = await createTestClient().channels.retrieve(existing.key);
+      const stored = await storedOf(calc.key);
       expect(stored.expression).toEqual(edited);
       expect(stored.operations).toEqual(operations);
     });
