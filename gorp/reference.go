@@ -679,7 +679,7 @@ func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
 			}
 			return resolved[K, F]{
 				keys: keyset.Hashed(keys),
-				eval: func(Context, *F, []byte, []byte) (bool, error) {
+				eval: func(Context, F, []byte, []byte) (bool, error) {
 					return true, nil
 				},
 			}, nil
