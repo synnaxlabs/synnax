@@ -107,8 +107,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   // Line parts and junctions draw their own ends, so the field skips them.
   const joined = over(
     (c) =>
-      (c.variant === "tank" || c.variant === "symbol") &&
-      Schematic.Node.routingOf(c) === "around",
+      (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
   );
   const ends = joined.values("ends");
   const scales = selection.values("scale").map((s) => s ?? 1);

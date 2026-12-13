@@ -270,3 +270,9 @@ export const routingOf = (config: Config): Routing => {
   if (isPart(config)) return "under";
   return resolveSpec(config.variant).routing ?? "around";
 };
+
+/** @returns whether a person sets the ends look of the tank or symbol that the config
+ * draws, which its pipes draw where they meet it. A line part draws its own ends. */
+export const takesEnds = (config: Config): boolean =>
+  config.variant === "tank" ||
+  (config.variant === SYMBOL_VARIANT && routingOf(config) === "around");
