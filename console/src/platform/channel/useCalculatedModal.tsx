@@ -9,7 +9,7 @@
 
 import "@/platform/channel/CalculatedModal.css";
 
-import { type channel, DataType, impact, status, TimeSpan } from "@synnaxlabs/client";
+import { channel, DataType, impact, status, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -57,6 +57,9 @@ const Calculated = ({
   close,
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
+  const resource = primitive.isZero(channelKey)
+    ? undefined
+    : channel.resourceID(channelKey);
   const { capture } = Analytics.use();
   const nameRef = useRef<HTMLInputElement>(null);
   const client = Synnax.use();
@@ -137,6 +140,7 @@ const Calculated = ({
                   onValueChange={onChange}
                   extraMenuItems={EXTRA_MENU_ITEMS}
                   isBlock
+                  resource={resource}
                   bordered
                   rounded
                 />

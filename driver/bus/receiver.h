@@ -50,16 +50,25 @@ const x::telem::TimeSpan REPLY_TIMEOUT = 100 * x::telem::MILLISECOND;
 /// transport into their channels. One decoder matches each frame against the messages
 /// of all entries, as if one entry read them all. Before its first read, and before the
 /// first read after each reopen, it sends the start request of each entry in task
-/// order. It sends one poll query at a time, so replies on a shared bus do not collide:
-/// the next query waits until a frame of the entry that sent the last one arrives, or
-/// until REPLY_TIMEOUT passes. It is not safe for concurrent use.
+/// order. A start request and a poll query go out in the frame kind that frame_kind
+/// gives the first message of their entry. An entry with no message sends text when its
+/// framing keeps_text, and binary otherwise. It sends one poll query at a time, so
+/// replies on a shared bus do not collide: the next query waits until a frame of the
+/// entry that sent the last one arrives, or until REPLY_TIMEOUT passes. It is not safe
+/// for concurrent use.
 class Receiver {
+    /// @brief Request is the transport bytes of a start request or a poll query, and
+    /// the frame kind of the messages of its entry.
+    struct Request {
+        std::vector<std::uint8_t> bytes;
+        transport::FrameKind kind = transport::FrameKind::TEXT;
+    };
+
     /// @brief Poll sends the query of one entry at its rate.
     struct Poll {
         /// @brief entry is the index in the entries of create of the entry.
-        std::size_t entry;
-        /// @brief query holds the transport bytes of the query.
-        std::vector<std::uint8_t> query;
+        std::size_t entry = 0;
+        Request query;
         x::telem::TimeSpan period;
         /// @brief next is the time at which the receiver sends the next query.
         std::chrono::steady_clock::time_point next;
@@ -83,9 +92,9 @@ class Receiver {
     /// each message of reader.
     std::vector<std::size_t> owners;
     std::vector<Poll> polls;
-    /// @brief starts holds the transport bytes of the start request of each entry that
-    /// has one, in task order.
-    std::vector<std::vector<std::uint8_t>> starts;
+    /// @brief starts holds the start request of each entry that has one, in task
+    /// order.
+    std::vector<Request> starts;
     /// @brief started is the number of start requests that went out since the receiver
     /// was created or the transport reopened.
     std::size_t started = 0;
@@ -174,8 +183,8 @@ public:
     /// frame when that is later. After READ_TIMEOUT with no bytes, the framer drops a
     /// partial frame of a stream. A frame of no message adds nothing.
     /// @returns the error of t, after which the receiver drops the bytes in the framer.
-    /// Line errors and overruns of t, framing errors, and decoding errors come back as
-    /// warnings.
+    /// Line errors, overruns, and dropped messages of t, framing errors, and decoding
+    /// errors come back as warnings.
     common::ReadResult read(transport::Transport &t, x::telem::Frame &fr);
 };
 }
