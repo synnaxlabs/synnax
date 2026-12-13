@@ -22,6 +22,7 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -68,7 +69,7 @@ func receiveSeries(
 	Eventually(func(g Gomega) {
 		var res framer.StreamerResponse
 		g.Expect(responses.Outlet()).To(Receive(&res))
-		check(g, res.Frame.SeriesAt(0))
+		check(g, SeriesAt(res.Frame, 0))
 	}).Should(Succeed())
 }
 

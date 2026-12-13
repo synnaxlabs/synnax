@@ -245,7 +245,7 @@ encode_frame(const x::telem::Frame &frame, const Types &types) {
             return {
                 "",
                 x::errors::Error(
-                    BASE_ERROR,
+                    MISMATCH,
                     "channel " + std::to_string(key) + " is not in the header"
                 )
             };
@@ -253,7 +253,7 @@ encode_frame(const x::telem::Frame &frame, const Types &types) {
             return {
                 "",
                 x::errors::Error(
-                    BASE_ERROR,
+                    MISMATCH,
                     "channel " + std::to_string(key) + " has data type " +
                         series.data_type().name() + ", not " + it->second.name()
                 )

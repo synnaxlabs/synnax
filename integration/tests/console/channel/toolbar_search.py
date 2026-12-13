@@ -90,7 +90,10 @@ class ToolbarSearch(ConsoleCase):
         channels = self.console.channels
         old = self.names[1]
         new = f"{self.token}_renamed"
-        channels.tree.rename(channels.tree.wait_for_name("channel:", old), new)
+        item = channels.tree.wait_for_name("channel:", old)
+        key = int(channels.tree.key_of(item))
+        channels.tree.rename(item, new)
+        channels.confirm_rename(key, new)
         channels.tree.wait_for_name("channel:", new)
         self.names[1] = new
         assert self.client.channels.retrieve(f"{self.group_name}.{new}").name == new

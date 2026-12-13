@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -41,12 +40,9 @@ var _ = Describe("Where", Ordered, func() {
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			d device.Device,
-		) rack.Key {
+		env.CreateRacks(ctx, vectors.Distinct(v, func(d device.Device) rack.Key {
 			return d.Rack
-		}))...)
+		})...)
 		for _, d := range v.Records {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &d)
@@ -54,19 +50,11 @@ var _ = Describe("Where", Ordered, func() {
 		}
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[device.Where]) {
-			f := MustSucceed(device.MatchWhere(c.Where))
-			var res []device.Device
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
-		},
-		v.Entries(),
+	vectors.DescribeCases(
+		v,
+		device.MatchWhere,
+		func() device.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
 	)
 
 	It("Should return a path error for an invalid regex", func() {

@@ -119,9 +119,8 @@ protected:
     /// fails.
     synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
         EXPECT_EQ(this->configure_task(entry), nullptr);
-        const auto statuses = this->ctx->snapshot();
-        EXPECT_FALSE(statuses.empty());
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
+        EXPECT_FALSE(this->ctx->snapshot().empty());
+        return this->ctx->last_status();
     }
 
     /// @returns a virtual float64 channel that it creates.
@@ -137,8 +136,7 @@ protected:
 
     /// @returns the last status that the tasks set on the TCP server.
     synnax::tcp::server::Status status() {
-        EXPECT_TRUE(this->ctx->device_snapshot().empty());
-        const auto statuses = this->ctx->resource_snapshot();
+        const auto statuses = this->ctx->device_snapshot();
         EXPECT_FALSE(statuses.empty());
         if (statuses.empty()) return synnax::tcp::server::Status{};
         EXPECT_EQ(
@@ -150,6 +148,23 @@ protected:
         );
         EXPECT_EQ(status.details.server, this->server.key);
         return status;
+    }
+
+    /// @brief starts tsk, and expects the server connected while tsk runs and not
+    /// connected once it stops.
+    void expect_connected_while_running(const std::unique_ptr<task::Task> &tsk) {
+        ASSERT_NE(tsk, nullptr);
+        synnax::task::Command start{.type = "start", .key = "start"};
+        tsk->exec(start, this->cancel);
+        auto status = this->status();
+        EXPECT_TRUE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+        EXPECT_EQ(status.message, "Device connected");
+        tsk->stop(false);
+        status = this->status();
+        EXPECT_FALSE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
+        EXPECT_EQ(status.message, "Device not connected");
     }
 };
 }
@@ -166,18 +181,7 @@ TEST_F(TCPConfigure, MarksServerConnectedWhileReadTaskReads) {
     const auto tsk = this->configure_task(
         create_lines(*this->client, this->channel().key)
     );
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    auto status = this->status();
-    EXPECT_TRUE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Device connected");
-    tsk->stop(false);
-    status = this->status();
-    EXPECT_FALSE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-    EXPECT_EQ(status.message, "Device not connected");
+    this->expect_connected_while_running(tsk);
 }
 
 /// @brief it should mark the TCP server connected while its write task writes, and not
@@ -192,18 +196,7 @@ TEST_F(TCPConfigure, MarksServerConnectedWhileWriteTaskWrites) {
     const auto tsk = this->configure_write_task(
         create_setpoints(*this->client, this->channel().key)
     );
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    auto status = this->status();
-    EXPECT_TRUE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Device connected");
-    tsk->stop(false);
-    status = this->status();
-    EXPECT_FALSE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-    EXPECT_EQ(status.message, "Device not connected");
+    this->expect_connected_while_running(tsk);
 }
 
 /// @brief it should warn that the device cannot be reached, with the error, while its
@@ -287,7 +280,7 @@ TEST_F(TCPConfigure, WritesServerStatusToCore) {
         ASSERT_NIL_P(retrieve(*this->client, this->server.key.to_string()))
     );
     report(transport::Reach::REACHED, x::errors::NIL);
-    const auto reported = this->ctx->resource_snapshot();
+    const auto reported = this->ctx->device_snapshot();
     ASSERT_EQ(reported.size(), 1);
     task::DeviceStatusCache cache(this->client, this->server.rack);
     cache.set(reported[0]);

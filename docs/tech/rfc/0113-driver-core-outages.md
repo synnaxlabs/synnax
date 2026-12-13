@@ -140,17 +140,21 @@ a transient or interrupted Core error never ends `read`.
 
 `spool::Spool` (NEW) is one per Driver, in the state directory
 (`driver/rack/state.h:17-28`), capped at 10 GB by default in the Driver config. A full
-spool refuses new frames and counts them, so each segment stays contiguous. A segment
-holds one forwarder's outage: a header with the cluster key, the subject, and the
-channels with their data types, then the frames as `driver.spool.pb.Frame` records
-without data types, and a close record when its writer closes. A writer starts a new
-segment at 1 GiB, so space frees as segments drain. The spool syncs each second or each
-64 MB. A reader of a closed segment treats any damage as corrupt. At open, the spool
-cuts the damaged tail of a segment without a close record, syncs it, and closes it. The
-cap, a 1 GB free-space floor, the segment size, and both sync limits are Driver config
-settings. The forwarder spools `states->filter(fr, subject)`, the frame the bus
-publishes, and drops virtual calculated channels
-(`core/pkg/service/channel/writer.go:407-408`).
+spool refuses new frames, so each segment stays contiguous. A frame that the spool
+refuses because it is full or its disk fails goes back to the front of the forwarder
+queue with the frames after it, and the forwarder tries the spool again at its next
+backoff. A frame leaves the queue for good only when the queue budget drops it, and the
+forwarder counts it then, once. A frame that the spool can never take, as it is too
+large, is dropped and counted at once. A segment holds one forwarder's outage: a header
+with the cluster key, the subject, and the channels with their data types, then the
+frames as `driver.spool.pb.Frame` records without data types, and a close record when
+its writer closes. A writer starts a new segment at 1 GiB, so space frees as segments
+drain. The spool syncs each second or each 64 MB. A reader of a closed segment treats
+any damage as corrupt. At open, the spool cuts the damaged tail of a segment without a
+close record, syncs it, and closes it. The cap, a 1 GB free-space floor, the segment
+size, and both sync limits are Driver config settings. The forwarder spools
+`states->filter(fr, subject)`, the frame the bus publishes, and drops virtual calculated
+channels (`core/pkg/service/channel/writer.go:407-408`).
 
 The spool and the outbox (§3.4) share one file format, `journal` (NEW). A file starts
 with a magic for its kind, a format version, flags, a random salt, the sync size and
@@ -170,7 +174,9 @@ commit off (`client/cpp/framer/framer.h:282-325`), and moves its read offset onl
 a commit succeeds (RFC 0095 §4.0 and §4.4). When segments share a channel, the drainer
 sends their frames in time order. It reads the next frame of each segment from disk, and
 where their times cross, it commits, closes the writer, and opens the writer of the
-other segment.
+other segment. A spill segment has a smaller key than the outage segment of its run but
+newer frames, so the drainer sends the older segment first, and a task that claims its
+run during the drain gets only the newer one.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
   drainer retries with backoff.
@@ -301,7 +307,7 @@ repeat is allowed.
 | `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                      | All counts and samples arrive, less the gap                                 |
 | `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                     | The coil follows the second; the Core gets the commands of both in order    |
 | `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                       | The stage moves; the status and range arrive with outage times; no loss     |
-| `driver/outage_spool_full` | `cap` 256 kB, `segment_bytes` 64 kB, `sync_bytes` 16 kB, `sync_interval` 1 s, counter at 1 ms | Samples missing after the spool fills equal the refused count               |
+| `driver/outage_spool_full` | `cap` 256 kB, `segment_bytes` 64 kB, `sync_bytes` 16 kB, `sync_interval` 1 s, counter at 1 ms | Missing samples equal the frames the task status counts as dropped          |
 | `driver/outage_restart`    | Driver restart during the outage                                                              | No task runs until the Core returns; the spool and outbox drain             |
 | `driver/outage_new_minor`  | Release-stamped Driver on the dev Core, then a Core one minor up on the same data             | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
 

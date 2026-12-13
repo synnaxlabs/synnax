@@ -18,50 +18,54 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
 	server = grpc.UnaryServer[
-		struct{},
-		*emptypb.Empty,
+		connectivity.CheckRequest,
+		*CheckRequest,
 		connectivity.CheckResponse,
 		*CheckResponse,
 	]
 )
 
-type responseTranslator struct{}
-
-var _ grpc.Translator[connectivity.CheckResponse, *CheckResponse] = (*responseTranslator)(
-	nil,
+type (
+	requestTranslator  struct{}
+	responseTranslator struct{}
 )
+
+var (
+	_ grpc.BackwardTranslator[connectivity.CheckRequest, *CheckRequest]  = requestTranslator{}
+	_ grpc.ForwardTranslator[connectivity.CheckResponse, *CheckResponse] = responseTranslator{}
+)
+
+func (requestTranslator) Backward(
+	_ context.Context,
+	r *CheckRequest,
+) (connectivity.CheckRequest, error) {
+	return connectivity.CheckRequest{ReplayableHash: r.ReplayableHash}, nil
+}
 
 func (responseTranslator) Forward(
 	_ context.Context,
 	r connectivity.CheckResponse,
 ) (*CheckResponse, error) {
+	routes := make([]*Route, len(r.ReplayableRoutes))
+	for i, rt := range r.ReplayableRoutes {
+		routes[i] = &Route{Path: rt.Path, Keyed: rt.Keyed}
+	}
 	return &CheckResponse{
-		ClusterKey:  r.ClusterKey,
-		NodeVersion: r.NodeVersion,
-		NodeTime:    int64(r.NodeTime),
-	}, nil
-}
-
-func (responseTranslator) Backward(
-	_ context.Context,
-	r *CheckResponse,
-) (connectivity.CheckResponse, error) {
-	return connectivity.CheckResponse{
-		ClusterKey:  r.ClusterKey,
-		NodeVersion: r.NodeVersion,
-		NodeTime:    telem.TimeStamp(r.NodeTime),
+		ClusterKey:       r.ClusterKey,
+		NodeVersion:      r.NodeVersion,
+		NodeTime:         int64(r.NodeTime),
+		ReplayableRoutes: routes,
+		ReplayableHash:   r.ReplayableHash,
 	}, nil
 }
 
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	s := &server{
-		RequestTranslator:  grpc.EmptyTranslator{},
+		RequestTranslator:  requestTranslator{},
 		ResponseTranslator: responseTranslator{},
 		ServiceDesc:        &ConnectivityService_ServiceDesc,
 		Errors:             errs,

@@ -178,6 +178,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Idempotency returns the idempotency index of secrets.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // Observe returns an observable that notifies on each committed change to the stored
 // secrets.
 func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Secret]] {

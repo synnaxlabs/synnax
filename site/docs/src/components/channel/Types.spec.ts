@@ -103,6 +103,18 @@ describe("Channel.Types", () => {
       const [set] = chips(await render(VOLTAGE, CURRENT));
       expect(set.map(icon)).toEqual(["ai_voltage", "ai_current"]);
     });
+
+    it("should show no icon on the chip of a type with no icon", async () => {
+      const pane = await container.renderToString(Channel.Type, {
+        props: {
+          ...VOLTAGE,
+          reference: { label: "Manual", href: "https://example.com" },
+        },
+        slots: { default: '<p>Reads a value.</p><svg data-type="body"></svg>' },
+      });
+      const [[chip]] = chips(await renderTypes(pane));
+      expect(elements(chip).filter((node) => node.tagName === "svg")).toEqual([]);
+    });
   });
 
   describe("with groups", () => {

@@ -21,9 +21,9 @@ import {
 } from "@/testutil";
 
 /**
- * Renders ui together with a live {@link Modals.Stack} inside the full console provider
- * stack, so modals opened during the test actually mount. Returns the backing store so
- * a spec can inspect dispatched Core state.
+ * Renders ui together with a live {@link Modals.Stack} inside the full Console provider
+ * stack, so modals opened during the test mount. Returns the backing store so a spec
+ * can inspect dispatched Core state.
  */
 export const renderCoreUI = async (
   ui: ReactNode,
