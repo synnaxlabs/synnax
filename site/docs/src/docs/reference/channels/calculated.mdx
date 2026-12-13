@@ -309,11 +309,14 @@ applies to the result of the expression.
 `min`, `max`, and `avg` give one output sample for each group of input samples that
 Synnax receives, not one for each input sample. They reset in two ways:
 
-- **Window** -> the operation resets at the end of each window. A 10-second window gives
-  the average of each 10-second period, not a moving average, and a window of `0` never
-  resets.
-- **Reset channel** -> the operation resets when a `boolean` reset channel receives
-  `true`. A schematic button or an Arc automation can write to the reset channel.
+- **Window** -> the operation resets at the end of each window. Windows start at
+  multiples of their length, so a 10-second window gives the average of 12:00:00 to
+  12:00:10, then of 12:00:10 to 12:00:20. It is not a moving average, and a window of
+  `0` never resets.
+- **Reset channel** -> a `true` sample of a `boolean` reset channel resets the operation
+  at the first input sample at or after the time of the `true` sample. Each sample of a
+  reset channel with no index takes the time at which Synnax receives it. A schematic
+  button or an Arc automation can write to the reset channel.
 
 `derivative` has no window and no reset channel.
 
