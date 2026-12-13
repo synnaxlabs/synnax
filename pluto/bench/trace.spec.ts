@@ -81,6 +81,17 @@ describe("bench trace", () => {
       expect(workerCPU(events, MARK)).toBeCloseTo(3);
     });
 
+    it("should leave out a held task that the trace lists before its holder", () => {
+      const events = [
+        ...THREADS,
+        mark(0),
+        task(1_000, 1_000, 900),
+        task(1_000, 4_000, 3_000),
+        mark(10_000),
+      ];
+      expect(workerCPU(events, MARK)).toBeCloseTo(3);
+    });
+
     it("should count a task that crosses a mark by its share inside the marks", () => {
       const events = [
         ...THREADS,

@@ -25,7 +25,7 @@ export interface TraceEvent {
 }
 
 /** The trace categories that {@link workerCPU} reads. */
-export const CATEGORIES = ["toplevel", "blink.user_timing"];
+export const TRACE_CATEGORIES = ["toplevel", "blink.user_timing"];
 
 const MARK_CATEGORY = "blink.user_timing";
 const WORKER_THREAD = /^DedicatedWorker/;

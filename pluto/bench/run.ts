@@ -58,7 +58,7 @@ import {
   quantile,
   type Random,
 } from "./stats";
-import { CATEGORIES, type TraceEvent, workerCPU } from "./trace";
+import { TRACE_CATEGORIES, type TraceEvent, workerCPU } from "./trace";
 
 const BENCH = import.meta.dirname;
 const PLUTO = path.resolve(BENCH, "..");
@@ -91,7 +91,6 @@ const PAN_LAG_MS = (PAN_STEPS * PAN_STEP_MS) / 10;
 const TRACE_SHARE = 0.3;
 // The user timing mark at each end of the traced window.
 const TRACE_MARK = "bench:trace";
-const TRACED_MEASURE = "worker thread cpu ms per frame";
 const TRIES = 3;
 const START_VALUE = 7401;
 const VIEWPORT = { width: 1100, height: 600 };
@@ -622,7 +621,7 @@ const tracedWorkerCPU = async (
   info: RendererInfo,
   random: Random,
 ): Promise<number> => {
-  await browser.startTracing(page, { categories: CATEGORIES });
+  await browser.startTracing(page, { categories: TRACE_CATEGORIES });
   await markedStatsOf(page);
   await drive(page, c, info, random, TRACE_SHARE);
   const report = await markedStatsOf(page);
@@ -684,7 +683,13 @@ const measure = async (
     if (c.name === "hover") Object.assign(measures, await storm(page, cdp, random));
     // The trace starts after every other measure is read, so it changes none of them.
     if (r.cdp)
-      measures[TRACED_MEASURE] = await tracedWorkerCPU(browser, page, c, info, random);
+      measures["worker thread cpu ms per frame"] = await tracedWorkerCPU(
+        browser,
+        page,
+        c,
+        info,
+        random,
+      );
     return {
       browser: `${browser.browserType().name()} ${browser.version()}`,
       renderer: info.renderer,
