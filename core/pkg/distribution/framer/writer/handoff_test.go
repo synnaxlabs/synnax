@@ -707,6 +707,56 @@ var _ = Describe("Writes across a handoff", func() {
 				To(Equal([]int64{100, 101}))
 		},
 	)
+	DescribeTable(
+		"Should store the data of two sessions on one index as transfers move the "+
+			"index between them",
+		func(ctx SpecContext, pointerLog bool) {
+			db := mustOpenRelayDB(ctx, pointerLog, newTestRelay(10))
+			other := GenerateChannelKey()
+			firstKeys := channel.Keys{channel.Key(idx), channel.Key(data)}
+			secondKeys := channel.Keys{channel.Key(idx), channel.Key(other)}
+			createClock(ctx, db, firstKeys, control.ConcurrencyExclusive)
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      other,
+				Index:    idx,
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			// commit commits w, which holds the index, and returns the end.
+			commit := func(w *writer.Writer) telem.TimeStamp {
+				GinkgoHelper()
+				end, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeTrue())
+				return end
+			}
+			first := MustSucceed(open(ctx, db, "first", 1, firstKeys))
+			Expect(first.Write(frameOf(firstKeys, 10, 1))).To(BeTrue())
+			Expect(commit(first)).To(Equal(10*telem.SecondTS + 1))
+			second := MustSucceed(open(ctx, db, "second", 2, secondKeys))
+			Expect(second.Write(frameOf(secondKeys, 11, 2))).To(BeTrue())
+			Expect(commit(second)).To(Equal(11*telem.SecondTS + 1))
+			Expect(second.Close()).To(Succeed())
+			Expect(first.Write(frameOf(firstKeys, 12, 3))).To(BeTrue())
+			Expect(commit(first)).To(Equal(12*telem.SecondTS + 1))
+			Expect(first.Close()).To(Succeed())
+			Expect(storedValues(ctx, db, channel.Key(idx))).To(Equal([]int64{
+				int64(10 * telem.SecondTS),
+				int64(11 * telem.SecondTS),
+				int64(12 * telem.SecondTS),
+			}))
+			Expect(storedValues(ctx, db, channel.Key(data))).To(Equal([]int64{1, 3}))
+			Expect(storedValues(ctx, db, channel.Key(other))).To(Equal([]int64{2}))
+			fr := MustSucceed(db.Read(
+				ctx,
+				(11 * telem.SecondTS).Range(13*telem.SecondTS),
+				data,
+			))
+			Expect(
+				fr.Get(data).Series,
+			).To(HaveExactElements(MatchSeriesDataV[int64](3)))
+		},
+		Entry("on the old layout", false),
+		Entry("on the pointer log", true),
+	)
 })
 
 // errSegmentSyncFault is the error of a Sync of a segment file that a
