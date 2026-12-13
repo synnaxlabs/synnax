@@ -411,6 +411,105 @@ describe("impact dialog", () => {
       expect(footer()).not.toContain(UPDATE_FAILED);
       expect(screen.queryByText(task.name)).toBeNull();
     });
+
+    it("titles a group by every deleted channel once a pick deletes one more", async () => {
+      // Arc cannot read a path with a space, so the move keeps the bare name.
+      const folder = await client.groups.create({
+        scope: "channel",
+        name: `rig ${uniqueName("folder")}`,
+      });
+      const index = await createIndex();
+      const data = await createData(index);
+      const program = await client.arcs.create({
+        name: uniqueName("program"),
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `func a() u8 {\n    return ${data.name}\n}` },
+        },
+      });
+      await expect
+        .poll(async () => (await client.arcs.retrieve(program.key)).reads)
+        .toEqual([data.key]);
+      const move = impact.moveChannels([data.key], folder.key);
+      const { token } = await client.impact.plan(move);
+      await client.impact.apply(move, { token });
+      await openDelete(client, [index]);
+      fireEvent.click(await findPickOf(data.name));
+      const kept = await screen.findByRole("region", {
+        name: "Text that still names them",
+      });
+      await within(kept).findByText(program.name);
+    });
+
+    it("titles a group in the singular again once the pick is unchecked", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      const name = uniqueName("alarm");
+      await client.statuses.set({
+        key: uniqueName("status"),
+        name,
+        variant: "warning",
+        message: "Near its limit",
+        time: TimeStamp.now(),
+        owner: channel.resourceID(index.key),
+      });
+      await openDelete(client, [index]);
+      await screen.findByRole("region", { name: "Deleted with it" });
+      fireEvent.click(await findPickOf(data.name));
+      await screen.findByRole("region", { name: "Deleted with them" });
+      await settle();
+      fireEvent.click(pickOf(data.name));
+      const group = await screen.findByRole("region", { name: "Deleted with it" });
+      within(group).getByText(name);
+    });
+
+    it("counts the picked channel in the line of records that keep a link", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      const proj = await client.projects.create({ name: uniqueName("proj") });
+      await client.tables.create({
+        project: proj.key,
+        name: uniqueName("table"),
+        columns: [{ key: "a" }],
+        rows: [
+          {
+            key: "r",
+            cells: [{ key: "a", config: { variant: "value", channel: data.key } }],
+          },
+        ],
+      });
+      await openDelete(client, [index]);
+      fireEvent.click(await findPickOf(data.name));
+      await screen.findByText(
+        "1 more record keeps a link and shows a channel as deleted.",
+      );
+    });
+
+    it("says Remove from task drops each entry that uses a deleted channel", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      const task = await createReadTask(client, [data.key]);
+      await openDelete(client, [index]);
+      fireEvent.click(await findPickOf(data.name));
+      fireEvent.click(await findChoiceOf(task.name));
+      await screen.findByRole("option", {
+        name: (n) =>
+          n.includes("The task stays without each entry that uses a deleted channel."),
+      });
+    });
+
+    // A "Delete task" pick also deletes, but it adds no channel to the delete.
+    it("titles a group by the one channel when a pick deletes a task", async () => {
+      const ch = await createVirtualChannel(client);
+      const plot = await createPlot(client, ch.key);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await pickChoice(task.name, DELETE_TASK);
+      await waitForDelete();
+      const loses = screen.getByRole("region", { name: "Loses the channel" });
+      expect(within(loses).getByText(plot.name)).toBeTruthy();
+    });
   });
 
   describe("task stops", () => {
