@@ -422,6 +422,55 @@ trig => run
 		Expect(inputs("relay")).To(Equal([]string{"r.v7", "r.v119", "r.out"}))
 	})
 
+	It("Should compile the example of the language specification", func(
+		ctx SpecContext,
+	) {
+		prog := compileWithModules(ctx, `
+struct tank {
+    pt    chan f32
+    vlv   chan bool
+    limit f32
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}
+
+func shut(t tank) {
+    t.vlv = false
+}
+
+sequence fill(t tank) {
+    stage open {
+        true -> t.vlv
+        t.pt > t.limit => next
+    }
+    stage done {
+        shut(t)
+    }
+}
+
+a_run := fill(tank_a)
+b_run := fill(tank{pt = b_pt, vlv = b_vlv, limit = 400})
+
+start_a => a_run
+start_b => b_run
+`, nil, channelSymbols(map[string]channelDef{
+			"start_a": {types.Bool(), 1048590},
+			"start_b": {types.Bool(), 1048591},
+			"a_pt":    {types.F32(), 1048592},
+			"a_vlv":   {types.Bool(), 1048593},
+			"b_pt":    {types.F32(), 1048594},
+			"b_vlv":   {types.Bool(), 1048595},
+		}))
+		writes := func(key uint32) bool {
+			return lo.ContainsBy(prog.IR.Nodes, func(n ir.Node) bool {
+				_, ok := n.Channels.Write[key]
+				return ok
+			})
+		}
+		Expect(writes(1048593)).To(BeTrue())
+		Expect(writes(1048595)).To(BeTrue())
+	})
+
 	It("Should take the struct and the sequence that a module exports", func(
 		ctx SpecContext,
 	) {
