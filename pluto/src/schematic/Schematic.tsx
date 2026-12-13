@@ -94,6 +94,7 @@ export interface SchematicProps extends Omit<
   /** Hides the tooltip that shows a symbol's configuration on hover. */
   tooltipsDisabled?: boolean;
 }
+
 /** Dragged is what a drag stop tells of each node that it moved. */
 interface Dragged {
   id: string;

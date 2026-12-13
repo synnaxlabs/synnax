@@ -1552,6 +1552,23 @@ describe("Schematic editing", () => {
       await waitFor(async () => expect(await parentOf(s, "v")).toBeUndefined());
     });
 
+    it("should keep in its container the copy that an Option-drag out leaves", async () => {
+      const s = await renderSchematic([
+        CONTAINER,
+        { ...valve("v", { x: 400, y: 140 }), parent: "c" },
+      ]);
+      fireEvent.dblClick(query('.react-flow__node[data-id="v"]'));
+      await waitFor(() => expect(selectedKeys()).toEqual(["v"]));
+      const from = body("v");
+      await drag(from, xy.translate(from, { x: -300, y: 0 }), { altKey: true });
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        const copy = nodes.find((n) => !["c", "v"].includes(n.key));
+        expect(copy).toMatchObject({ position: { x: 400, y: 140 }, parent: "c" });
+        expect(nodes.find((n) => n.key === "v")?.parent).toBeUndefined();
+      });
+    });
+
     it("should keep a symbol dragged within its container in it", async () => {
       const s = await renderSchematic([
         CONTAINER,
@@ -3055,6 +3072,32 @@ describe("Schematic editing", () => {
       expect(node.config).toMatchObject({ variant: "string_display", channel: ch.key });
       const y = (await s.stored()).nodes.find((n) => n.key === "y");
       expect(y?.config).toMatchObject({ states: [] });
+    });
+
+    it("should put a symbol that channels make inside a container in it", async () => {
+      const [ch] = await createChannels(["", DataType.FLOAT32]);
+      const container: NewNode = {
+        key: "c",
+        position: { x: 150, y: 100 },
+        zIndex: -1,
+        config: {
+          variant: "group_box",
+          wall: {
+            kind: "sealed",
+            outline: { type: "builtin", name: "outline_can" },
+            dimensions: { width: 300, height: 200 },
+          },
+        },
+      };
+      const s = await renderSchematic([...FAR, container]);
+      await s.drop([ch.key], center(query('.react-flow__node[data-id="c"]')));
+      await waitFor(async () => {
+        const nodes = (await s.stored()).nodes.filter(
+          (n) => !KEYS.has(n.key) && n.key !== "c",
+        );
+        expect(nodes).toHaveLength(1);
+        expect(nodes[0]).toMatchObject({ config: { variant: "value" }, parent: "c" });
+      });
     });
 
     describe("in view mode", () => {

@@ -208,7 +208,7 @@ export const Paint = ({
               {ROLES.map((role) => (
                 <Menu.Item key={role} itemKey={role}>
                   <span
-                    className={CSS.BE("symbol-editor", "role-swatch")}
+                    className={CSS.BE("symbol-editor", "swatch")}
                     style={
                       {
                         "--console-symbol-editor-swatch": color.cssString(
