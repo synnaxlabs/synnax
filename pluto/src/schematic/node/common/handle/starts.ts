@@ -13,8 +13,8 @@ import { createContext, type RefObject, use, useLayoutEffect } from "react";
 /**
  * Starts holds, for each node that reports them, the point on the pipe at each of its
  * ports where the pipe's ends look starts, from the top left of the node's box, in
- * diagram units. A tank reports where the flange of each nozzle stands, so a pipe draws
- * its look there, clear of the nozzle's fillets.
+ * diagram units. A tank reports the face of each nozzle's neck, clear of the nozzle's
+ * fillets, where the pipe and its look begin.
  */
 export interface Starts {
   subscribe: (onChange: () => void) => () => void;
