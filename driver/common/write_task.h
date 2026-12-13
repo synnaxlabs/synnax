@@ -135,9 +135,8 @@ public:
     /// task calls it while the sink runs, from the write thread and another thread.
     [[nodiscard]] virtual Warning held_warning() { return {}; }
 
-    /// @brief writes the commands that the sink still holds, and waits until the
-    /// hardware applies them. The task calls it after the last write() and before
-    /// stop().
+    /// @brief ends the commands that the sink still sends in the background. The task
+    /// calls it after the last write() and before stop().
     /// @returns the error of the last write to the hardware, if no write() returned it.
     virtual x::errors::Error flush() { return x::errors::NIL; }
 
