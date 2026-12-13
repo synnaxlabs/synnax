@@ -92,6 +92,7 @@ const part = (key: string, position: xy.XY): NewNode => ({
 const BOXES: Record<string, { width: number; height: number; at: xy.XY }> = {
   agitator: { width: 70.4, height: 68.8, at: { x: 0.5, y: 0.01 } },
   anchor_agitator: { width: 69.6, height: 69.6, at: { x: 0.5, y: 0.02 } },
+  side_entry_agitator: { width: 69.6, height: 69.6, at: { x: 0.02, y: 0.5 } },
 };
 
 /** laid returns a length as the page lays it out, in steps of 1/64 px. */
@@ -1743,6 +1744,44 @@ describe("Schematic editing", () => {
           expect(Math.abs(x - corner.x)).toBeLessThanOrEqual(Diagram.snap.GRID);
         });
         await stands(s, nozzle);
+      });
+
+      it("should join a side entry agitator to the left wall it lands on", async () => {
+        const s = await renderSchematic([
+          tank("t", { x: 400, y: 160 }, SIDE),
+          agitator("g", { x: 200, y: 300 }, "side_entry_agitator"),
+        ]);
+        // The mount lands a few pixels left of the wall, below its blind nozzle.
+        await move(xy.translate(wallAt("left", 0.7), { x: -5, y: 3 }));
+        let nozzle = "";
+        await waitFor(async () => {
+          const stored = await s.stored();
+          const added = Object.entries(nozzlesOf(stored)).filter(([k]) => k !== "n");
+          expect(added.map(([, n]) => n.edge)).toEqual(["left"]);
+          [[nozzle]] = added;
+          expect(ends(stored.edges)).toEqual([`g:4>t:${nozzle}`]);
+        });
+        // The mount stands one grid step left of the nozzle, level with it.
+        await waitFor(() => {
+          const [mount, end] = [toFlow(port("g", "4")), toFlow(port("t", nozzle))];
+          expect(Math.abs(mount.y - end.y)).toBeLessThan(0.5);
+          expect(end.x - mount.x).toBeGreaterThan(4);
+          expect(end.x - mount.x).toBeLessThan(14);
+        });
+      });
+
+      it("should take a free default point of a tank that stores no nozzles, and form none", async () => {
+        const s = await renderSchematic([
+          tank("t", { x: 400, y: 160 }),
+          agitator("g", { x: 200, y: 100 }),
+        ]);
+        await move(xy.translate(port("t", "2"), { x: -3, y: -10 }));
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(ends(stored.edges)).toEqual(["g:4>t:2"]);
+          expect(nozzlesOf(stored)).toEqual({});
+        });
+        await stands(s, "2");
       });
 
       it("should leave an agitator where it lands away from a tank's wall", async () => {
