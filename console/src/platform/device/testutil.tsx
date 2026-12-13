@@ -90,8 +90,9 @@ const useConfigurable = (key: string): Configurable => {
 };
 
 /**
- * Binds the configure form and menu items to test devices of make `acme`. It suggests
- * the first word of the name as the identifier.
+ * Binds the configure form and menu items to the NI device table, where
+ * `createTestDevice` makes its devices. It reports the make `acme` to analytics and
+ * suggests the first word of the name as the identifier.
  */
 export const ADAPTER: Adapter = {
   make: "acme",
@@ -117,10 +118,10 @@ export const ADAPTER: Adapter = {
   }).useUpdate,
 };
 
-/** The configure menu item of devices of make `acme`. */
+/** The configure menu item of the test devices, through {@link ADAPTER}. */
 export const ConfigureMenuItem = createConfigureMenuItem(ADAPTER);
 
-/** The change identifier menu item of devices of make `acme`. */
+/** The change identifier menu item of the test devices, through {@link ADAPTER}. */
 export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
   adapter: ADAPTER,
   icon: "Hardware",
