@@ -100,6 +100,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	calculationSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: db,
