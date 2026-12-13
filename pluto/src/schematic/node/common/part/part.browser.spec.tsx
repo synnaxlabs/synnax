@@ -100,7 +100,8 @@ const renderPart = async (
 };
 
 /** HANDLES holds the handle keys of each line part. A redrawn part keeps the keys it
- * had, so stored pipes stay on their handles. */
+ * had, so stored pipes stay on their handles. An instrument tap's handle 3, on its top,
+ * joins the line to an instrument bubble. */
 const HANDLES: Record<string, string[]> = {
   bell_nozzle: ["1"],
   bellows: ["1", "2"],
@@ -117,7 +118,7 @@ const HANDLES: Record<string, string[]> = {
   flange: ["1", "2"],
   flow_straightener: ["1", "2", "3", "4"],
   heater_element: ["3", "4"],
-  instrument_tap: ["1", "2"],
+  instrument_tap: ["1", "2", "3"],
   orifice: ["1", "2"],
   orifice_plate: ["1", "2"],
   quick_connect: ["1", "2"],

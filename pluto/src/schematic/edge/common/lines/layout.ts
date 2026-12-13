@@ -190,11 +190,12 @@ const endOf = (end: End, body: Body): xy.XY =>
   body.routing === "center" ? box.center(body.box) : end.handle.position;
 
 /**
- * under runs the end of a line at a body that routes "under" on to the body's center,
- * along the run out of its handle. Every other end stays.
+ * under runs the end of a tube at a body that routes "under" on to the body's center,
+ * along the run out of its handle. Every other end stays, so a line with no tube, such
+ * as a connection to an instrument tap, stops at its handle.
  */
-const under = (at: xy.XY, end: End, body: Body): xy.XY => {
-  if (body.routing !== "under") return at;
+const under = (at: xy.XY, end: End, body: Body, tubular: boolean): xy.XY => {
+  if (!tubular || body.routing !== "under") return at;
   const center = box.center(body.box);
   return Route.OUTWARD[end.handle.orientation].x !== 0
     ? { x: center.x, y: at.y }
@@ -557,8 +558,8 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     const points = [...path];
     const last = points.length - 1;
     const drawn = [...path];
-    drawn[0] = under(path[0], pipe.source, source);
-    drawn[last] = under(path[last], pipe.target, target);
+    drawn[0] = under(path[0], pipe.source, source, pipe.tubular);
+    drawn[last] = under(path[last], pipe.target, target, pipe.tubular);
     const runs = !xy.equals(drawn[0], path[0]) || !xy.equals(drawn[last], path[last]);
     lines.push({
       ...(runs ? { drawn } : {}),
