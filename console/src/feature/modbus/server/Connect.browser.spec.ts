@@ -299,6 +299,24 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(stored.connection).toMatchObject({ address: { port: 65535 } });
   });
 
+  it("should store no port when the port is cleared", async () => {
+    const { server, scan } = await createServer();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("1502"), "");
+    expect(screen.getByPlaceholderText("502")).toBeTruthy();
+    await testAndSubmit(scan);
+    expect(await result()).toBe(server.key);
+    const stored = await client.modbus.servers.retrieve({ key: server.key });
+    expect(stored.connection).toMatchObject({
+      address: { host: "modbus-existing.local" },
+    });
+    expect(stored.connection).not.toHaveProperty("address.port");
+  });
+
   it("should make the port field only as wide as the top port", async () => {
     const { server } = await createServer();
     await renderModalOpener(

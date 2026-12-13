@@ -157,13 +157,10 @@ const Connect = ({
                     grow
                     inputProps={HOST_INPUT_PROPS}
                   />
-                  <Form.Field<number>
+                  <Address.PortField
                     path={tcp.address.port}
-                    label="Port"
-                    padHelpText={false}
-                  >
-                    {(p) => <Address.PortInput {...p} />}
-                  </Form.Field>
+                    defaultPort={DEFAULT_TCP_PORT}
+                  />
                 </Flex.Box>
               ) : (
                 <>
@@ -293,6 +290,9 @@ const NAME_INPUT_PROPS = {
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;
+
+// Matches DEFAULT_TCP_PORT in the Driver, which an absent port takes.
+const DEFAULT_TCP_PORT = 502;
 
 const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "localhost" } as const;
 
