@@ -1148,6 +1148,32 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})
 
+		It("Should send nothing when its input closes first", func(ctx SpecContext) {
+			ch := &channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, ch)
+			})).To(Succeed())
+			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
+				Keys:         []channel.Key{ch.Key()},
+				ThrottleRate: telem.Rate(5),
+			}))
+			sCtx, cancel := signal.Isolated()
+			inlet, outlet := confluencetestutil.Attach(s)
+			defer cancel()
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			inlet.Close()
+			var responses []streamer.Response
+			for res := range outlet.Outlet() {
+				responses = append(responses, res)
+			}
+			Expect(responses).To(BeEmpty())
+		},
+		)
+
 		It("Should not throttle when rate is 0", func(ctx SpecContext) {
 			ch := &channel.Channel{
 				Name:     UniqueChannelName(),
