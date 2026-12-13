@@ -1302,11 +1302,15 @@ func (w *logWriter) readUnclaimed() {
 	}
 }
 
-// checkClaimed returns the refusal of the first key of fr that another writer claims
-// and that skip does not skip.
-func (w *logWriter) checkClaimed(fr Frame, skip func(ChannelKey) bool) error {
+// skipHeld asks skip once for each key of fr that another writer claims, and returns
+// the refusal of the first one that skip does not skip. Otherwise it returns a skip
+// that skips each such key without asking skip again.
+func (w *logWriter) skipHeld(
+	fr Frame,
+	skip func(ChannelKey) bool,
+) (func(ChannelKey) bool, error) {
 	if w.unclaimed == 0 {
-		return nil
+		return skip, nil
 	}
 	for i, k := range fr.RawKeys() {
 		lk, ok := w.byKey[k]
@@ -1314,10 +1318,15 @@ func (w *logWriter) checkClaimed(fr Frame, skip func(ChannelKey) bool) error {
 			continue
 		}
 		if skip == nil || !skip(k) {
-			return lk.unclaimed
+			return nil, lk.unclaimed
 		}
 	}
-	return nil
+	return func(k ChannelKey) bool {
+		if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil {
+			return true
+		}
+		return skip != nil && skip(k)
+	}, nil
 }
 
 // dropKept takes the stretch that the clock kept when w has not written, so no write
