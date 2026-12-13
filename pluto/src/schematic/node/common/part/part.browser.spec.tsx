@@ -12,15 +12,19 @@ import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { box } from "@synnaxlabs/x";
+import { act } from "@testing-library/react";
 import {
   type Node as RFNode,
   type NodeTypes,
   ReactFlow,
   ReactFlowProvider,
 } from "@xyflow/react";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -248,6 +252,87 @@ describe("Line parts", () => {
       expect(inLips(0)).toBe(false);
     },
   );
+
+  it("should keep lines clear of a part that spills over its node on a wider pipe", async () => {
+    const Symbol = Node.REGISTRY.symbol.Node;
+    const config = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "builtin", name: "flame_arrestor" },
+    });
+    const nodeTypes: NodeTypes = {
+      part: ({ id }) => (
+        <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      ),
+    };
+    const nodes: RFNode[] = [
+      { id: "p", type: "part", position: { x: 100, y: 100 }, data: {} },
+    ];
+    const store = Keepout.createStore();
+    let setTube = (_: number): void => {};
+    const Held = ({ children }: PropsWithChildren): ReactElement => {
+      const [tube, set] = useState(10);
+      setTube = set;
+      const occupied = Node.Handle.occupiedOf([
+        {
+          key: "pipe",
+          source: { node: "p", param: "1" },
+          target: { node: "x", param: "1" },
+          tube: { width: tube, wall: 1.5 },
+        },
+      ]);
+      return (
+        <Node.Handle.OccupiedProvider value={occupied}>
+          {children}
+        </Node.Handle.OccupiedProvider>
+      );
+    };
+    const { container } = await renderThemed(
+      <SynnaxWrapper>
+        <div style={{ width: 600, height: 600 }}>
+          <Haul.Provider>
+            <ReactFlowProvider>
+              <Keepout.Context value={store}>
+                <Held>
+                  <ReactFlow
+                    className={CSS.B("schematic")}
+                    nodes={nodes}
+                    nodeTypes={nodeTypes}
+                    defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                  />
+                </Held>
+              </Keepout.Context>
+            </ReactFlowProvider>
+          </Haul.Provider>
+        </div>
+      </SynnaxWrapper>,
+    );
+    const node = await vi.waitFor(() => {
+      const el = container.querySelector<HTMLElement>(".react-flow__node");
+      if (el?.querySelector("svg") == null) throw new Error("no drawing");
+      return el;
+    });
+    const size = { width: node.offsetWidth, height: node.offsetHeight };
+    await vi.waitFor(() => expect(store.get().has("p")).toBe(true));
+    // The node keeps its size, and each drawing for a wider pipe spills over it.
+    for (const tube of [14, 20]) {
+      await act(async () => setTube(tube));
+      const drawn = node.querySelector("svg")!.getBoundingClientRect();
+      expect(drawn.width).toBeGreaterThan(size.width);
+      await vi.waitFor(() =>
+        expect(
+          store
+            .get()
+            .get("p")!
+            .some(
+              (b) =>
+                Math.abs(box.width(b) - drawn.width) < 0.5 &&
+                Math.abs(box.height(b) - drawn.height) < 0.5,
+            ),
+        ).toBe(true),
+      );
+    }
+    expect({ width: node.offsetWidth, height: node.offsetHeight }).toEqual(size);
+  });
 
   it("should draw a wider part on a wider pipe", async () => {
     const thin = await renderPart("filter", 6);
