@@ -26,9 +26,10 @@ const BODY = { x: 18, y: 9.5 };
  * bore of a pipe, so the meter's bore runs on from its pipe's. */
 const BORE = 0.28;
 /**
- * LAP is how far a meter's walls and bore run on past each port. A pipe ends half a
- * pixel out of the port, and its ends look starts a pixel further on, so the meter
- * draws over the end of its pipe with no seam and covers none of the look.
+ * LAP is how far a meter's walls and bore run on past each port, in pixels on the
+ * screen at any width and scale. A pipe ends half a pixel out of the port, and its ends
+ * look starts a pixel further on, so the meter draws over the end of its pipe with no
+ * seam and covers none of the look.
  */
 const LAP = 1;
 /** KEPT is how many drawings each meter keeps. */
@@ -86,33 +87,46 @@ const tint = (d: string): string =>
 const casing = ({ walls: w, outline }: Sketch.Opened): string =>
   Sketch.fill(outline, GROUND) + tint(outline) + walls(w);
 
-/** inset moves a port on an axis through the origin LAP toward the origin. */
-const inset = ([x, y]: Point): Point => [
-  x - Math.sign(x) * LAP,
-  y - Math.sign(y) * LAP,
+/**
+ * Pipe is the pipe a meter draws for: its walls sit s from its axis, and they run lap
+ * past each port, both in the units of the drawing. tube is its outer width in pixels.
+ */
+interface Pipe {
+  s: number;
+  lap: number;
+  tube: number;
+}
+
+/** inset moves a port on an axis through the origin lap toward the origin. */
+const inset = ([x, y]: Point, lap: number): Point => [
+  x - Math.sign(x) * lap,
+  y - Math.sign(y) * lap,
 ];
 
 /** Through names the axis that a pipe runs through a body along. */
 type Through = "x" | "y";
 
 /**
- * through cuts a pipe whose walls sit s from its axis through the closed outline pts,
- * along x or along y. Its walls run LAP past its ports. The ports run left then right,
- * or bottom then top.
+ * through cuts a pipe through the closed outline pts, along x or along y. Its walls run
+ * past its ports. The ports run left then right, or bottom then top.
  */
-const through = (pts: Point[], s: number, along: Through = "x"): Sketch.Opened => {
+const through = (
+  pts: Point[],
+  { s, lap }: Pipe,
+  along: Through = "x",
+): Sketch.Opened => {
   const size = 2 * s + WALL;
   const sides: location.Outer[] = along === "x" ? ["left", "right"] : ["bottom", "top"];
   const opened = Sketch.open(
     pts,
-    sides.map((side) => ({ side, at: 0, size, reach: Sketch.FILLET + LAP })),
+    sides.map((side) => ({ side, at: 0, size, reach: Sketch.FILLET + lap })),
   );
-  return { ...opened, ports: opened.ports.map(inset) };
+  return { ...opened, ports: opened.ports.map((p) => inset(p, lap)) };
 };
 
 /** spool is the swelled body that most kinds share, opened by its pipe. */
-const spool = (s: number): Sketch.Opened =>
-  through(Sketch.boxPoints(0, 0, 2 * BODY.x, 2 * BODY.y, 3), s);
+const spool = (pipe: Pipe): Sketch.Opened =>
+  through(Sketch.boxPoints(0, 0, 2 * BODY.x, 2 * BODY.y, 3), pipe);
 
 /** circle is the closed outline of a circle of radius r at c, clockwise. */
 const circle = (c: Point, r: number): Point[] =>
@@ -134,10 +148,9 @@ interface Meter extends Sketch.Box {
   mover?: Mover;
 }
 
-/** Kind draws a kind of meter whose pipe has outer width tube, in pixels, and walls s
- * from its axis in the units of the drawing. */
+/** Kind draws a kind of meter for its pipe. */
 interface Kind {
-  draw: (s: number, tube: number) => Meter;
+  draw: (pipe: Pipe) => Meter;
   /** room is the most s that the body holds. */
   room: number;
 }
@@ -163,13 +176,13 @@ const headTop = (y: number): number => y - Sketch.HEAD - 0.5;
 
 /** onSpool draws a meter whose body is the spool, with inside drawn in it and its head
  * on top. */
-const onSpool = (s: number, inside: string): Meter => {
-  const o = spool(s);
+const onSpool = (pipe: Pipe, inside: string): Meter => {
+  const o = spool(pipe);
   const top = headTop(-BODY.y);
   return {
     shapes: casing(o) + inside + Sketch.head(0, -BODY.y, READING),
-    x0: o.ports[0][0] - LAP - WALL / 2,
-    x1: o.ports[1][0] + LAP + WALL / 2,
+    x0: o.ports[0][0] - pipe.lap - WALL / 2,
+    x1: o.ports[1][0] + pipe.lap + WALL / 2,
     y0: top,
     y1: BOTTOM,
     handles: inline(o, [0, top]),
@@ -179,7 +192,7 @@ const onSpool = (s: number, inside: string): Meter => {
 // ---- Transmitters
 
 /** general draws the spool and its head, with nothing to show inside. */
-const general: Kind["draw"] = (s) => onSpool(s, "");
+const general: Kind["draw"] = (pipe) => onSpool(pipe, "");
 
 /** CORIOLIS is how far from its center a Coriolis meter's pipe meets it. */
 const CORIOLIS = 26;
@@ -188,12 +201,13 @@ const CORIOLIS = 26;
  * coriolis draws the line climbing through a bent measuring tube in its housing and
  * dropping back to the axis. The tube keeps the width of its pipe.
  */
-const coriolis: Kind["draw"] = (_, tube) => {
+const coriolis: Kind["draw"] = ({ lap, tube }) => {
   const [x, top, r] = [12, -25, 6];
+  const end = n(CORIOLIS + lap);
   const d =
-    `M${-CORIOLIS - LAP} 0H${-x - r}Q${-x} 0 ${-x} ${-r}V${top + r}` +
+    `M${-end} 0H${-x - r}Q${-x} 0 ${-x} ${-r}V${top + r}` +
     `Q${-x} ${top} ${-x + r} ${top}H${x - r}Q${x} ${top} ${x} ${top + r}V${-r}` +
-    `Q${x} 0 ${x + r} 0H${CORIOLIS + LAP}`;
+    `Q${x} 0 ${x + r} 0H${end}`;
   const housing = {
     ...Sketch.plate(-19, top - 7, 38, 13 - top, 8),
     lit: "M-11 -31.4H11",
@@ -208,8 +222,8 @@ const coriolis: Kind["draw"] = (_, tube) => {
       walls(d, bore, "butt", ` stroke-opacity="${BORE}"`) +
       F(Sketch.plate(-3.5, top - 4.5, 7, 3, 0.75)) +
       Sketch.head(0, top - 7, READING),
-    x0: -CORIOLIS - LAP,
-    x1: CORIOLIS + LAP,
+    x0: -end,
+    x1: end,
     y0: head,
     y1: 6.5,
     handles: [
@@ -223,14 +237,14 @@ const coriolis: Kind["draw"] = (_, tube) => {
 
 /** magnetic draws a lined spool with a field coil above and below the bore. The field
  * crosses the bore between them. */
-const magnetic: Kind["draw"] = (s) => {
+const magnetic: Kind["draw"] = (pipe) => {
   const coils = [-BODY.y + 1.6, BODY.y - 6.2];
   const ticks = coils
     .flatMap((y) => [-8, -4, 0, 4, 8].map((x) => `M${x} ${n(y + 1.2)}V${n(y + 3.4)}`))
     .join("");
   const field = [-6, 0, 6].map((x) => `M${x} -3.2V3.2`).join("");
   return onSpool(
-    s,
+    pipe,
     F(...coils.map((y) => Sketch.plate(-12, y, 24, 4.6, 1))) +
       Sketch.stroke(ticks, Sketch.STEEL.lit, 1, { cap: "butt" }) +
       walls(field, 1, "butt", ' stroke-dasharray="1 1.6" opacity="0.8"'),
@@ -259,9 +273,9 @@ const blades = (): string => {
 
 /** turbine draws a rotor on a shaft along the axis, held by vanes at each end. Seen
  * from the side, its helical blades cross the bore. */
-const turbine: Kind["draw"] = (s) =>
+const turbine: Kind["draw"] = (pipe) =>
   onSpool(
-    s,
+    pipe,
     walls(`M-13 ${-BLADE}V${BLADE}M13 ${-BLADE}V${BLADE}`, 1.4, "butt") +
       solid(Sketch.rounded(0, 0, 24, 3, 1.5)) +
       Sketch.stroke(blades(), REST, 1.4) +
@@ -270,9 +284,9 @@ const turbine: Kind["draw"] = (s) =>
 
 /** vortex draws a bluff bar across the bore, which sheds vortices by turns above and
  * below it. */
-const vortex: Kind["draw"] = (s) =>
+const vortex: Kind["draw"] = (pipe) =>
   onSpool(
-    s,
+    pipe,
     solid(
       `${polyline([
         [-10, -BODY.y + 1],
@@ -285,8 +299,8 @@ const vortex: Kind["draw"] = (s) =>
 
 /** ultrasonic draws two transducers on the wall, across the bore from each other, and
  * the slant path that sound pulses cross between them. */
-const ultrasonic: Kind["draw"] = (s) => {
-  const o = spool(s);
+const ultrasonic: Kind["draw"] = (pipe) => {
+  const o = spool(pipe);
   const top = headTop(-BODY.y);
   return {
     shapes:
@@ -297,8 +311,8 @@ const ultrasonic: Kind["draw"] = (s) => {
         Sketch.plate(7, BODY.y + 1.5, 6, 5, 1),
       ) +
       Sketch.head(3, -BODY.y, READING),
-    x0: o.ports[0][0] - LAP - WALL / 2,
-    x1: o.ports[1][0] + LAP + WALL / 2,
+    x0: o.ports[0][0] - pipe.lap - WALL / 2,
+    x1: o.ports[1][0] + pipe.lap + WALL / 2,
     y0: top,
     y1: BODY.y + 7,
     handles: inline(o, [3, top]),
@@ -310,8 +324,8 @@ const ultrasonic: Kind["draw"] = (s) => {
  * tube above it that a small part of the flow passes through, between two heater
  * coils.
  */
-const thermal: Kind["draw"] = (s) => {
-  const o = spool(s);
+const thermal: Kind["draw"] = (pipe) => {
+  const o = spool(pipe);
   const y = -BODY.y - 8;
   const tube =
     `M-10 ${-BODY.y + 1}V${y + 3}Q-10 ${y} -7 ${y}H7Q10 ${y} 10 ${y + 3}` +
@@ -334,8 +348,8 @@ const thermal: Kind["draw"] = (s) => {
       walls(tube, 1.6, "round", ` stroke-opacity="${BORE}"`) +
       Sketch.stroke(coils, REST, 1.2) +
       Sketch.head(0, y - 2.5, READING),
-    x0: o.ports[0][0] - LAP - WALL / 2,
-    x1: o.ports[1][0] + LAP + WALL / 2,
+    x0: o.ports[0][0] - pipe.lap - WALL / 2,
+    x1: o.ports[1][0] + pipe.lap + WALL / 2,
     y0: top,
     y1: BOTTOM,
     handles: inline(o, [0, top]),
@@ -357,11 +371,11 @@ const twin = (g: number, r: number): Point[] => {
 };
 
 /** oval draws two oval gears in mesh, a quarter turn apart, in two round chambers. */
-const oval: Kind["draw"] = (s) => {
+const oval: Kind["draw"] = (pipe) => {
   const [rx, ry] = [8.2, 5];
   const g = (rx + ry) / 2;
   const r = rx + 1.8;
-  const o = through(twin(g, r), s);
+  const o = through(twin(g, r), pipe);
   const ellipse = (cx: number, cy: number, ax: number, ay: number): string =>
     `M${n(cx - ax)} ${n(cy)}A${ax} ${ay} 0 1 0 ${n(cx + ax)} ${n(cy)}` +
     `A${ax} ${ay} 0 1 0 ${n(cx - ax)} ${n(cy)}Z`;
@@ -375,8 +389,8 @@ const oval: Kind["draw"] = (s) => {
       Sketch.stroke(`M${-arm} ${-g}H${arm}M0 ${n(g - arm)}V${n(g + arm)}`, REST, 1) +
       Sketch.fill(dot(0, -g, 1.4) + dot(0, g, 1.4), REST) +
       Sketch.head(0, -g - r, READING),
-    x0: o.ports[0][0] - LAP - WALL / 2,
-    x1: o.ports[1][0] + LAP + WALL / 2,
+    x0: o.ports[0][0] - pipe.lap - WALL / 2,
+    x1: o.ports[1][0] + pipe.lap + WALL / 2,
     y0: top,
     y1: bottom,
     handles: inline(o, [0, top], bottom),
@@ -385,12 +399,12 @@ const oval: Kind["draw"] = (s) => {
 
 /** piston draws a ring piston in a round chamber, around a hub and beside a
  * partition. */
-const piston: Kind["draw"] = (s) => {
+const piston: Kind["draw"] = (pipe) => {
   const R = 13;
   const r = 7.6;
   const gap = 0.32;
   const [gx, gy] = [n(r * Math.sin(gap)), n(r * Math.cos(gap))];
-  const o = through(circle([0, 0], R), s);
+  const o = through(circle([0, 0], R), pipe);
   const top = headTop(-R);
   const bottom = R + WALL / 2;
   return {
@@ -400,8 +414,8 @@ const piston: Kind["draw"] = (s) => {
       walls(dot(0, 0, 3), 1.4) +
       Sketch.stroke(`M${gx} ${-gy}A${r} ${r} 0 1 1 ${-gx} ${-gy}`, REST, 2) +
       Sketch.head(0, -R, READING),
-    x0: o.ports[0][0] - LAP - WALL / 2,
-    x1: o.ports[1][0] + LAP + WALL / 2,
+    x0: o.ports[0][0] - pipe.lap - WALL / 2,
+    x1: o.ports[1][0] + pipe.lap + WALL / 2,
     y0: top,
     y1: bottom,
     handles: inline(o, [0, top], bottom),
@@ -417,8 +431,8 @@ const FLOAT = 22;
  * bottom and out at the top, so handles 1 and 4 sit at its inlet, and 2 and 3 at its
  * outlet.
  */
-const rotameter: Kind["draw"] = (s) => {
-  const o = through(Sketch.boxPoints(0, 0, 2 * BODY.y, 48, 2), s, "y");
+const rotameter: Kind["draw"] = (pipe) => {
+  const o = through(Sketch.boxPoints(0, 0, 2 * BODY.y, 48, 2), pipe, "y");
   const glass = "M-3.6 17L-7 -17H7L3.6 17Z";
   const ticks = [0, 1, 2, 3, 4]
     .map((i) => {
@@ -442,8 +456,8 @@ const rotameter: Kind["draw"] = (s) => {
       ),
     x0: -10.7,
     x1: 10.7,
-    y0: top[1] - LAP - WALL / 2,
-    y1: bottom[1] + LAP + WALL / 2,
+    y0: top[1] - pipe.lap - WALL / 2,
+    y1: bottom[1] + pipe.lap + WALL / 2,
     handles: [
       ["1", "bottom", bottom],
       ["2", "top", top],
@@ -460,13 +474,13 @@ const CONE = 7;
 
 /** variable draws a spring loaded variable area meter: a cone in an orifice that the
  * flow pushes back against a spring. The farther back, the more flow. */
-const variable: Kind["draw"] = (s) => {
+const variable: Kind["draw"] = (pipe) => {
   const spring = Array.from({ length: 8 }, (_, i): Point => [
     -2 + (15.5 * i) / 7,
     i === 0 || i === 7 ? 0 : i % 2 === 1 ? -2.6 : 2.6,
   ]);
   const meter = onSpool(
-    s,
+    pipe,
     walls(`M-3 ${-BODY.y + 1}V-4.6M-3 ${BODY.y - 1}V4.6`, 2, "butt") +
       Sketch.stroke(polyline(spring), REST, 1) +
       walls(`M14 ${-BODY.y + 1}V${BODY.y - 1}`, 1.4, "butt") +
@@ -496,13 +510,13 @@ const dp = ([xa, xb]: Point, [ya, yb]: Point): { shapes: string; top: Point } =>
 
 /** onDP draws a meter whose body is the spool, with inside drawn in it and a
  * differential pressure transmitter on taps at xs. */
-const onDP = (s: number, inside: string, xs: Point): Meter => {
-  const o = spool(s);
+const onDP = (pipe: Pipe, inside: string, xs: Point): Meter => {
+  const o = spool(pipe);
   const t = dp(xs, [-BODY.y, -BODY.y]);
   return {
     shapes: casing(o) + inside + t.shapes,
-    x0: o.ports[0][0] - LAP - WALL / 2,
-    x1: o.ports[1][0] + LAP + WALL / 2,
+    x0: o.ports[0][0] - pipe.lap - WALL / 2,
+    x1: o.ports[1][0] + pipe.lap + WALL / 2,
     y0: t.top[1],
     y1: BOTTOM,
     handles: inline(o, t.top),
@@ -510,16 +524,16 @@ const onDP = (s: number, inside: string, xs: Point): Meter => {
 };
 
 /** orifice draws a plate across the bore with a tap on each side of it. */
-const orifice: Kind["draw"] = (s) =>
-  onDP(s, walls(`M0 ${-BODY.y + 1}V-3M0 ${BODY.y - 1}V3`, 2.2, "butt"), [-6, 6]);
+const orifice: Kind["draw"] = (pipe) =>
+  onDP(pipe, walls(`M0 ${-BODY.y + 1}V-3M0 ${BODY.y - 1}V3`, 2.2, "butt"), [-6, 6]);
 
 /** nozzle draws a flow nozzle: the bore curves in to a throat, with taps before it and
  * at it. */
-const nozzle: Kind["draw"] = (s) => {
+const nozzle: Kind["draw"] = (pipe) => {
   const lip = (k: number): string =>
     `M-7 ${n(k * (BODY.y - 0.8))}Q-6.5 ${n(k * 3.2)} -1 ${n(k * 3.2)}H3.5` +
     `V${n(k * (BODY.y - 0.8))}Z`;
-  return onDP(s, solid(lip(-1) + lip(1)), [-10, 6]);
+  return onDP(pipe, solid(lip(-1) + lip(1)), [-10, 6]);
 };
 
 /** ease rises smoothly from 0 at a to 1 at b. */
@@ -535,12 +549,16 @@ const VENTURI = 24;
  * venturi draws the pipe itself narrowing in a short cone to a throat and widening
  * back in a long one, with taps at the inlet and at the throat.
  */
-const venturi: Kind["draw"] = (s) => {
+const venturi: Kind["draw"] = ({ s, lap }) => {
   const t = s * 0.55;
   const h = (x: number): number =>
     s - (s - t) * ease(-16, -7, x) + (s - t) * ease(-2, 18, x);
-  const reach = VENTURI + LAP;
-  const xs = Array.from({ length: 2 * reach + 1 }, (_, k) => k - reach);
+  const reach = VENTURI + lap;
+  const count = 2 * Math.ceil(reach);
+  const xs = Array.from(
+    { length: count + 1 },
+    (_, k) => -reach + (2 * reach * k) / count,
+  );
   const top = xs.map((x): Point => [x, -h(x)]);
   const bottom = xs.map((x): Point => [x, h(x)]);
   const o: Sketch.Opened = {
@@ -704,10 +722,11 @@ export const sized = (
       const k = Math.max(1, tube / PIPE);
       const px = k * Primitive.resolveScale(scale);
       const s = n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));
-      const key = `${tube} ${s}`;
+      const lap = n(LAP / px);
+      const key = `${tube} ${s} ${lap}`;
       let spec = drawn.get(key);
       if (spec == null) {
-        spec = layout(kind.draw(s, tube), k);
+        spec = layout(kind.draw({ s, lap, tube }), k);
         // A resize draws at each scale it passes, so the oldest drawings give way.
         for (const old of drawn.keys()) {
           if (drawn.size < KEPT) break;

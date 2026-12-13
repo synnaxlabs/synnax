@@ -164,10 +164,15 @@ describe("Flowmeters", () => {
     });
 
     it("should grow with a pipe wider than the default", () => {
-      const [width, height] = viewBox(spec);
-      const [wide, high] = viewBox(sizedOf(name).draw(20));
-      expect(wide / width).toBeCloseTo(2, 1);
-      expect(high / height).toBeCloseTo(2, 1);
+      // The span between its ports, which holds no overrun past them.
+      const span = (s: schematic.symbol.Spec): number => {
+        const [width, height] = viewBox(s);
+        const [a, b] = [handle(s, "1").position, handle(s, "2").position];
+        return Math.hypot((b.x - a.x) * width, (b.y - a.y) * height);
+      };
+      const wide = sizedOf(name).draw(20);
+      expect(span(wide) / span(spec)).toBeCloseTo(2, 1);
+      expect(viewBox(wide)[1] / viewBox(spec)[1]).toBeCloseTo(2, 1);
     });
 
     it("should center its drawing on the box it keeps", () => {
@@ -229,17 +234,36 @@ describe("Flowmeters", () => {
     });
   });
 
-  describe.each(ACROSS)("%s", (name) => {
-    it("should run its walls a pixel past each port, under the end of its pipe", () => {
-      const spec = specOf(name);
-      const [width] = viewBox(spec);
-      const walls = /class="pluto-meter__wall" d="M(-?[\d.]+) /.exec(
-        spec.drawing.markup,
-      );
+  describe.each(
+    NAMES.flatMap((name) =>
+      [10, 20].flatMap((tube) =>
+        [0.5, 1, 2].map((scale): [string, number, number] => [name, tube, scale]),
+      ),
+    ),
+  )("%s on a pipe %d wide at scale %d", (name, tube, scale) => {
+    it("should run its walls a screen pixel past each port, over its pipe", () => {
+      const spec = sizedOf(name).draw(tube, scale);
+      const { markup } = spec.drawing;
+      const walls = /class="pluto-meter__wall" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup);
       if (walls == null) throw new Error("expected the walls of the pipe");
-      const port = Math.abs(handle(spec, "1").position.x * width - width / 2);
-      expect(Math.abs(Number(walls[1])) - port).toBeCloseTo(1, 1);
+      const k = Number(/scale\(([\d.]+)\)/.exec(markup)?.[1] ?? 1);
+      const upright = name === UPRIGHT;
+      const [width, height] = viewBox(spec);
+      const { x, y } = handle(spec, "1").position;
+      const port = upright
+        ? Math.abs(y * height - height / 2)
+        : Math.abs(x * width - width / 2);
+      const end = Math.abs(Number(walls[upright ? 2 : 1])) * k;
+      expect((end - port) * scale).toBeCloseTo(1, 1);
     });
+  });
+
+  it("should draw no clip path or mask", () => {
+    for (const name of NAMES)
+      expect({ name, markup: specOf(name).drawing.markup }).toEqual({
+        name,
+        markup: expect.not.stringMatching(/clip|mask/),
+      });
   });
 
   describe.each(OLD)("%s", (name, width) => {
@@ -287,12 +311,11 @@ describe("Flowmeters", () => {
 
     it("should draw its measuring tube as wide as its pipe", () => {
       for (const tube of [6, 20])
-        expect(sizedOf("flowmeter_coriolis").draw(tube).drawing.markup).toContain(
-          `class="pluto-meter__wall" d="M-27 0`,
+        expect(sizedOf("flowmeter_coriolis").draw(tube).drawing.markup).toMatch(
+          new RegExp(
+            `class="pluto-meter__wall" d="M-2[^"]*"[^>]*stroke-width="${tube}"`,
+          ),
         );
-      expect(sizedOf("flowmeter_coriolis").draw(20).drawing.markup).toContain(
-        'stroke-width="20"',
-      );
     });
   });
 
