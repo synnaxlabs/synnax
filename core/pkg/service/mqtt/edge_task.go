@@ -409,17 +409,14 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 				err = e.publishBirth(ctx, client)
 			}
 			if err != nil {
-				// A restart is not a failed start: the next connection tries again.
+				// A restart is not a failed start: the next connection tries again and
+				// settles the start.
 				if ctx.Err() != nil {
-					err = nil
+					e.clearClient(nil)
+					return
 				}
 				e.clearClient(err)
-				if err != nil {
-					e.ins.L.Warn(
-						"failed to start the edge node session",
-						zap.Error(err),
-					)
-				}
+				e.ins.L.Warn("failed to start the edge node session", zap.Error(err))
 				settle()
 				return
 			}
