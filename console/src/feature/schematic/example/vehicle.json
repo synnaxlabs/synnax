@@ -13,6 +13,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [],
@@ -36,6 +40,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [],
@@ -59,6 +67,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [
@@ -95,6 +107,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [
@@ -127,6 +143,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [
@@ -159,6 +179,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "bb72471c-0d8a-421f-aead-152479a46c27"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [
@@ -191,6 +215,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "bb72471c-0d8a-421f-aead-152479a46c27"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [
@@ -219,6 +247,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [],
@@ -242,6 +274,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [],
@@ -265,6 +301,10 @@
       "z_index": 0,
       "config": {
         "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
         "segments": [],
         "stroke_width": 2,
         "bends": [],
@@ -302,6 +342,10 @@
         "spec": {
           "type": "builtin",
           "name": "composite_bottle"
+        },
+        "color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
         },
         "disabled": false,
         "motion_disabled": false,
@@ -381,6 +425,10 @@
           "x": 0,
           "y": 0
         },
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
         "dimensions": {
           "width": 120,
           "height": 220
@@ -444,6 +492,10 @@
         "position": {
           "x": 0,
           "y": 0
+        },
+        "stroke_color": {
+          "type": "named",
+          "key": "bb72471c-0d8a-421f-aead-152479a46c27"
         },
         "dimensions": {
           "width": 120,
@@ -528,6 +580,10 @@
           "type": "builtin",
           "name": "ball_valve_pneumatic"
         },
+        "color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
         "disabled": false,
         "motion_disabled": false,
         "on_click_delay": "0",
@@ -569,6 +625,10 @@
         "spec": {
           "type": "builtin",
           "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "bb72471c-0d8a-421f-aead-152479a46c27"
         },
         "disabled": false,
         "motion_disabled": false,
@@ -612,6 +672,10 @@
           "type": "builtin",
           "name": "quick_disconnect"
         },
+        "color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
         "disabled": false,
         "motion_disabled": false,
         "on_click_delay": "0",
@@ -652,6 +716,10 @@
         "spec": {
           "type": "builtin",
           "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
         },
         "disabled": false,
         "motion_disabled": false,

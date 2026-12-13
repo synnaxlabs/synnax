@@ -4191,7 +4191,7 @@
         "label": {
           "label": "V14",
           "level": "h5",
-          "orientation": "left",
+          "orientation": "right",
           "direction": "x",
           "max_inline_size": 150,
           "align": "center"
