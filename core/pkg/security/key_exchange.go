@@ -14,7 +14,8 @@ import (
 	"strings"
 )
 
-// KeyExchange is a mode that sets the TLS key exchange groups a listener accepts.
+// KeyExchange is a mode that sets the TLS key exchange groups a listener accepts, and
+// in cnsa2 the TLS 1.3 cipher suite.
 type KeyExchange string
 
 const (
@@ -24,7 +25,8 @@ const (
 	// SecP384r1MLKEM1024, and MLKEM1024.
 	KeyExchangeHybrid KeyExchange = "hybrid"
 	// KeyExchangeCNSA2 accepts only the ML-KEM-1024 groups that CNSA 2.0 permits:
-	// SecP384r1MLKEM1024 and MLKEM1024.
+	// SecP384r1MLKEM1024 and MLKEM1024. It also limits every TLS 1.3 handshake of the
+	// process, clients included, to TLS_AES_256_GCM_SHA384.
 	KeyExchangeCNSA2 KeyExchange = "cnsa2"
 )
 
