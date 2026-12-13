@@ -63,6 +63,7 @@ enum Type {
   TYPE_SERIAL_PORT = 43;
   TYPE_CAN_BUS = 44;
   TYPE_CALCULATION = 45;
+  TYPE_WEBSOCKET_SERVER = 46;
 }
 
 // ID is a unique identifier for a Resource. An example:

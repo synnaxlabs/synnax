@@ -3382,6 +3382,9 @@ func (p *Plugin) applyDefault(
 ) (string, bool) {
 	switch defaultVal.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return zodType + ".default(() => new Uint8Array())", false
+		}
 		return fmt.Sprintf(
 			"%s.default(%s)",
 			zodType,
