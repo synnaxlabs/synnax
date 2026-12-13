@@ -172,11 +172,11 @@ void WriteTaskSink::run_retries() {
             this->cv.wait_until(lock, due->next);
             continue;
         }
-        const auto req = *due->request;
+        const auto req = due->request.value();
         due->sending = true;
         lock.unlock();
         const auto [resp, req_err] = this->processor->execute(req);
-        auto err = send_error(req, resp, req_err);
+        const auto err = send_error(req, resp, req_err);
         lock.lock();
         due->sending = false;
         this->cv.notify_all();
@@ -185,13 +185,13 @@ void WriteTaskSink::run_retries() {
         const auto now = Clock::now();
         if (err.matches(errors::TEMPORARY_ERROR) &&
             now + due->wait.chrono() < due->deadline) {
-            due->err = std::move(err);
+            due->err = err;
             due->next = now + due->wait.chrono();
             due->wait = std::min(due->wait * 2, this->retry_cfg.max_wait);
             continue;
         }
         due->request.reset();
-        due->dropped = std::move(err);
+        due->dropped = err;
         lock.unlock();
         this->warning_changed();
         lock.lock();
@@ -260,7 +260,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             const auto i = owners[j];
             auto &queue = queues[i];
             auto &[resp, req_err] = results[j];
-            auto err = send_error(batch[j], resp, req_err);
+            const auto err = send_error(batch[j], resp, req_err);
             if (!err) {
                 sent = true;
                 accepted[i] = true;
@@ -274,7 +274,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 continue;
             }
             // The last request of the queue holds the latest command of each field.
-            failed[i].emplace(std::move(queue.back()), std::move(err));
+            failed[i].emplace(std::move(queue.back()), err);
             queue.clear();
         }
     }
@@ -288,7 +288,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             if (accepted[i]) r.dropped = x::errors::NIL;
             if (!failed[i]) continue;
             r.request = std::move(failed[i]->first);
-            r.err = std::move(failed[i]->second);
+            r.err = failed[i]->second;
             r.next = now + this->retry_cfg.initial_wait.chrono();
             r.deadline = now + this->retry_cfg.window.chrono();
             r.wait = this->retry_cfg.initial_wait * 2;
