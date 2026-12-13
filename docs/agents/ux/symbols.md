@@ -169,8 +169,8 @@
 - A process or position switch reads the switch enumeration and takes no command. A
   process switch's contact is open while normal and closed when tripped. A position
   switch's light is lit while made. Both take the color of the state's entry.
-- Impulse tubes, a current sensor's wire, and the fitting under a sensor take the node's
-  color. Nothing else on a sensor does.
+- Impulse tubes, a current sensor's wire, the fitting under a sensor, and the display
+  bar take the node's color. Nothing else on a sensor does.
 - An instrument bubble is the tag form of ISA 5.1: the head's housing grown to hold the
   tag, shaped by where its function lives. A circle is in the field, a circle with a
   line is on the main panel, a circle in a square is in a DCS or PLC, a hexagon is in a
