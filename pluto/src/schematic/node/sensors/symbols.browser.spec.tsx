@@ -1,0 +1,222 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/schematic/Schematic.css";
+import "@xyflow/react/dist/base.css";
+
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { color } from "@synnaxlabs/x";
+import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
+import type { ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { CSS } from "@/css";
+import { Node } from "@/schematic/node";
+import { createSynnaxWrapper } from "@/testutil";
+import { symbolNode } from "@/vis/symbolNode/aether";
+
+const NOOP = (): void => {};
+const SynnaxWrapper = createSynnaxWrapper({
+  client: null,
+  additionalRegistry: symbolNode.REGISTRY,
+});
+const MEDIUM = color.construct("#2bc46b");
+/** WALL is the width of a pipe's wall. */
+const WALL = 1.5;
+
+interface DrawnProps {
+  name: string;
+  values: Map<string, number>;
+}
+
+/** Drawn draws the built-in sensor with each state at its value, as a node does. */
+const Drawn = ({ name, values }: DrawnProps): ReactElement => {
+  const spec = Node.BUILTINS.get(name);
+  if (spec == null) throw new Error(`${name} is not a built-in`);
+  const paints = Node.Custom.usePaints(spec, values, {
+    builtin: true,
+    nodeColor: MEDIUM,
+  });
+  const readings = Object.fromEntries(
+    [...values].map(([key, value]) => [key, { value }]),
+  );
+  return (
+    <Node.Primitive.Div>
+      <Node.Custom.Drawing spec={spec} builtin paints={paints} readings={readings} />
+    </Node.Primitive.Div>
+  );
+};
+
+const draw = async (name: string, values: Map<string, number>): Promise<Element> => {
+  const { container } = await renderThemed(
+    <SynnaxWrapper>
+      <Drawn name={name} values={values} />
+    </SynnaxWrapper>,
+  );
+  return container;
+};
+
+const find = async (container: Element, selector: string): Promise<SVGElement> =>
+  await vi.waitUntil(() => container.querySelector<SVGElement>(selector));
+
+describe("Sensors", () => {
+  describe("display", () => {
+    it.each([
+      ["pressure_transmitter", 50, "inset(0px 50% 0px 0px)"],
+      ["gas_detector", 25, "inset(0px 75% 0px 0px)"],
+      ["gas_analyzer", 100, "inset(0px 0% 0px 0px)"],
+    ])(
+      "should fill the display of %s from the left to its value of %d",
+      async (name, value, clip) => {
+        const container = await draw(name, new Map([["value", value]]));
+        const bar = await find(container, ".pluto-sensor__reading");
+        await vi.waitFor(() => expect(computed(bar, "clip-path")).toBe(clip));
+      },
+    );
+
+    it("should show only the quiet track while no value arrives", async () => {
+      const container = await draw("temperature_transmitter", new Map());
+      const bar = await find(container, ".pluto-sensor__reading");
+      await vi.waitFor(() =>
+        expect(computed(bar, "clip-path")).toBe("inset(0px 100% 0px 0px)"),
+      );
+    });
+
+    it("should draw the bar in the node color over a quiet track", async () => {
+      const container = await draw("pressure_transmitter", new Map([["value", 50]]));
+      const bar = await find(container, ".pluto-sensor__reading");
+      const track = bar.previousElementSibling;
+      if (track == null) throw new Error("expected the track under the bar");
+      await vi.waitFor(() =>
+        expect(computed(bar, "stroke")).not.toBe(
+          resolve("var(--pluto-symbol-display)", "stroke"),
+        ),
+      );
+      expect(computed(track, "stroke")).toBe(resolve("var(--pluto-gray-l7)", "stroke"));
+    });
+  });
+
+  describe("process switch", () => {
+    it.each([
+      [0, "open"],
+      [1, "closed"],
+    ])("should show its contact at %d as %s", async (value, shown) => {
+      const container = await draw("process_switch", new Map([["active", value]]));
+      const open = await find(container, ".pluto-sensor__open");
+      const closed = await find(container, ".pluto-sensor__closed");
+      await vi.waitFor(() => {
+        expect(computed(open, "display") !== "none").toBe(shown === "open");
+        expect(computed(closed, "display") !== "none").toBe(shown === "closed");
+      });
+    });
+  });
+
+  describe("position switch", () => {
+    it("should light its light only while made", async () => {
+      const quiet = resolve("var(--pluto-gray-l7)", "fill");
+      const made = await draw("position_switch", new Map([["active", 1]]));
+      const lit = await find(made, ".pluto-sensor__light");
+      await vi.waitFor(() => expect(computed(lit, "fill")).not.toBe(quiet));
+      const open = await draw("position_switch", new Map([["active", 0]]));
+      expect(computed(await find(open, ".pluto-sensor__light"), "fill")).toBe(quiet);
+    });
+  });
+
+  describe("displacement sensor", () => {
+    it.each([
+      [0, -4],
+      [50, 0],
+      [100, 4],
+    ])("should move its core at %d by %d pixels", async (value, offset) => {
+      const container = await draw("displacement_sensor", new Map([["value", value]]));
+      const core = await find(container, ".pluto-sensor__core");
+      const at = (): number => {
+        const m = (core as SVGGraphicsElement).transform.baseVal.consolidate();
+        return m?.matrix.e ?? 0;
+      };
+      await vi.waitFor(() => expect(at()).toBeCloseTo(offset, 1));
+    });
+  });
+
+  describe("on a pipe", () => {
+    /** Renders the built-in on a pipe of outer width tube, and returns its node. */
+    const onPipe = async (name: string, tube: number): Promise<HTMLElement> => {
+      const SymbolNode = Node.REGISTRY.symbol.Node;
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+      });
+      const nodeTypes: NodeTypes = {
+        symbol: ({ id }) => (
+          <SymbolNode
+            nodeKey={id}
+            selected={false}
+            config={config}
+            onConfigChange={NOOP}
+          />
+        ),
+      };
+      const occupied = Node.Handle.occupiedOf([
+        {
+          key: "p",
+          source: { node: "s", param: "1" },
+          target: { node: "x", param: "1" },
+          tube: { width: tube, wall: WALL },
+        },
+      ]);
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 400, height: 400 }}>
+            <ReactFlowProvider>
+              <Node.Handle.OccupiedProvider value={occupied}>
+                <ReactFlow
+                  className={CSS.B("schematic")}
+                  nodes={[
+                    {
+                      id: "s",
+                      type: "symbol",
+                      position: { x: 100, y: 100 },
+                      data: {},
+                    },
+                  ]}
+                  nodeTypes={nodeTypes}
+                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                />
+              </Node.Handle.OccupiedProvider>
+            </ReactFlowProvider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      return await vi.waitUntil(() =>
+        container.querySelector<HTMLElement>(".react-flow__node"),
+      );
+    };
+
+    it.each(["pressure_transmitter", "temperature_transmitter", "process_switch"])(
+      "should stand %s on the wall of its pipe at each width",
+      async (name) => {
+        const heights: number[] = [];
+        for (const tube of [6, 20]) {
+          const node = await onPipe(name, tube);
+          const fitting = await vi.waitUntil(() =>
+            node.querySelector<SVGGraphicsElement>(".pluto--solid"),
+          );
+          const handle = node.querySelector(".react-flow__handle");
+          if (handle == null) throw new Error("expected a handle");
+          const axis = handle.getBoundingClientRect();
+          const top = fitting.getBoundingClientRect().top;
+          heights.push(axis.top + axis.height / 2 - top);
+        }
+        // The fitting rises from the pipe's wall, so it starts further from the axis on
+        // the wider pipe, by the change in half its width.
+        expect(heights[1] - heights[0]).toBeCloseTo(7, 0);
+      },
+    );
+  });
+});

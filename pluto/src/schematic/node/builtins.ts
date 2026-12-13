@@ -16,6 +16,7 @@ import { General } from "@/schematic/node/general";
 import { Process } from "@/schematic/node/process";
 import { Pumps } from "@/schematic/node/pumps";
 import { Safety } from "@/schematic/node/safety";
+import { Sensors } from "@/schematic/node/sensors";
 import { Valves } from "@/schematic/node/valves";
 import { Vessels } from "@/schematic/node/vessels";
 
@@ -28,6 +29,7 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
     ...Process.BUILTINS,
     ...Pumps.BUILTINS,
     ...Safety.BUILTINS,
+    ...Sensors.BUILTINS,
     ...Valves.BUILTINS,
     ...Vessels.BUILTINS,
   }),
@@ -47,7 +49,14 @@ export const ALIASES: ReadonlyMap<string, string> = new Map(
  * to its center. BUILTINS holds each part at the default width.
  */
 export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
-  new Map(Object.entries({ ...Fittings.PARTS, ...Process.PARTS, ...Safety.PARTS }));
+  new Map(
+    Object.entries({
+      ...Fittings.PARTS,
+      ...Process.PARTS,
+      ...Safety.PARTS,
+      ...Sensors.PARTS,
+    }),
+  );
 
 /**
  * FRAMED maps the name of each valve and pump that draws for the width of its pipe,
@@ -88,6 +97,7 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
     ...Process.NAMES,
     ...Pumps.NAMES,
     ...Safety.NAMES,
+    ...Sensors.NAMES,
     ...Valves.NAMES,
     ...Vessels.NAMES,
   }),

@@ -129,6 +129,27 @@
   line gray with an empty casing, unless its stopped state has a color of its own. An
   ejector's jet shows only while it runs.
 
+## Sensors
+
+- A transmitter is the flowmeters' round steel head, on what it really sits on: a tap, a
+  thermowell, a probe through a gland, two impulse tubes, or the flange on a top nozzle.
+  A switch has a square head, and its window shows the contact.
+- A sensor on a pipe is a line part: it draws at its own size on the wall of a pipe of
+  any width, and the pipe runs under it. Every other sensor keeps one size.
+- A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
+  body, in a darker steel than the sensor, with wavy ends where it breaks off.
+- Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and
+  gray l2 with a gray l5 edge and a gray l7 lit line for a body.
+- A sensor that measures a value holds it in a number state. Its display bar fills from
+  the left over the state's range, in the node's color, over a quiet gray track. With no
+  value, only the track shows. A displacement sensor's core moves 4 px each way from its
+  middle with the value.
+- A process or position switch reads the switch enumeration and takes no command. A
+  process switch's contact is open while normal and closed when tripped. A position
+  switch's light is lit while made. Both take the color of the state's entry.
+- Impulse tubes, a current sensor's wire, and the fitting under a sensor take the node's
+  color. Nothing else on a sensor does.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
