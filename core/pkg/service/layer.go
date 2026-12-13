@@ -142,6 +142,11 @@ type LayerConfig struct {
 	//
 	// [REQUIRED]
 	Storage *storage.Layer
+	// ErrorHandler gets each storage error that a service survives and no call
+	// returns. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a log of the error by the service that survives it.
+	ErrorHandler func(error)
 	// RootCredentials are the credentials for the root user. If provided, the root
 	// user will be provisioned during service layer initialization.
 	//
@@ -220,6 +225,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.CA = override.Nil(c.CA, other.CA)
 	c.Listeners = override.Slice(c.Listeners, other.Listeners)
 	c.Storage = override.Nil(c.Storage, other.Storage)
+	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.RootCredentials = override.Zero(c.RootCredentials, other.RootCredentials)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	c.WeakPasswordHashes = override.Nil(
@@ -645,6 +651,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
+		Framer:          cfg.Distribution.Framer,
+		ErrorHandler:    cfg.ErrorHandler,
 	}); !ok(err, l.Calculation) {
 		return nil, err
 	}
@@ -654,10 +662,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
 		Namespace:       "Composition",
-		Migrations: []gorp.Migration{l.Calculation.Migration(
-			l.Status,
-			cfg.Distribution.Channel.IssuedAtFirstOpen,
-		)},
+		Migrations: []gorp.Migration{
+			l.Calculation.Migration(
+				l.Status,
+				cfg.Distribution.Channel.IssuedAtFirstOpen,
+			),
+			l.Calculation.PrimaryMigration(),
+		},
 	}); !ok(err, nil) {
 		return nil, err
 	}
