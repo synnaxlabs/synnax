@@ -100,11 +100,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
       store,
       listed: (action) =>
         action.type === "set_parent" || actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/group/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,

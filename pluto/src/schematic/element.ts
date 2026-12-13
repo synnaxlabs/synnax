@@ -90,6 +90,9 @@ export const TAB_FIELDS = {
     own: [
       "scale",
       "borderRadius",
+      "shape",
+      "heads",
+      "supports",
       "level",
       "size",
       "barWidth",
