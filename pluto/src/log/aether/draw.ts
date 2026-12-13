@@ -88,7 +88,8 @@ export const drawSelection = (
   rows: Row[],
   [first, last]: [number, number],
 ): void => {
-  const selected = ({ entry }: Row) => entry >= first && entry <= last;
+  const selected = ({ entry, day }: Row) =>
+    day !== true && entry >= first && entry <= last;
   const start = rows.findIndex(selected);
   if (start === -1) return;
   const end = rows.findLastIndex(selected);

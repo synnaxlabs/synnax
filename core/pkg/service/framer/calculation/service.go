@@ -619,7 +619,24 @@ func (s *Service) openCalculator(
 	if err != nil {
 		return nil, err
 	}
-	calc, err := calculator.Open(ctx, calculator.Config{Module: mod, Failed: failed})
+	calc, err := calculator.Open(
+		ctx,
+		calculator.Config{
+			Module: mod,
+			Failed: failed,
+			Load: func(
+				ctx context.Context,
+				ch channel.Channel,
+			) (telem.Series, telem.Series, error) {
+				return calculation.LastSamples(
+					ctx,
+					s.cfg.Framer,
+					ch,
+					telem.TimeStampMax,
+				)
+			},
+		},
+	)
 	if err != nil {
 		return nil, errors.Wrapf(
 			err, "failed to open calculator for channel %s", mod.Channel,
