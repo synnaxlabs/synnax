@@ -13,7 +13,7 @@ import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { type border, deep, primitive, type xy } from "@synnaxlabs/x";
+import { type border, deep, primitive, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Border } from "@/schematic/node/common/border";
@@ -62,15 +62,12 @@ const CORNERS = "corners";
 type HeadsKey = schematic.VesselHeads | typeof CORNERS;
 
 /** turned returns a radius turned a quarter turn. */
-const turned = (r: border.Radius): border.Radius => {
-  const t = ({ x, y }: xy.XY): xy.XY => ({ x: y, y: x });
-  return {
-    topLeft: t(r.bottomLeft),
-    topRight: t(r.topLeft),
-    bottomRight: t(r.topRight),
-    bottomLeft: t(r.bottomRight),
-  };
-};
+const turned = (r: border.Radius): border.Radius => ({
+  topLeft: xy.swap(r.bottomLeft),
+  topRight: xy.swap(r.topLeft),
+  bottomRight: xy.swap(r.topRight),
+  bottomLeft: xy.swap(r.bottomRight),
+});
 
 /**
  * ShapeField picks how the tank stands. Laying a tank down or standing it up turns its

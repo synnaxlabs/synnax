@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { border, dimensions, location, xy } from "@synnaxlabs/x";
+import { type border, type dimensions, type location, xy } from "@synnaxlabs/x";
 
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
 
@@ -88,8 +88,6 @@ const fit = (a: Corner, b: Corner, length: number): [Corner, Corner] => {
   ];
 };
 
-const swap = ({ x, y }: Corner): Corner => ({ x: y, y: x });
-
 /** Outline is what sets the outline of a vessel. */
 export interface Outline {
   shape?: schematic.VesselShape;
@@ -117,7 +115,7 @@ export const corners = (
   if (heads == null) return rounded(borderRadius, dims);
   if (shape === "horizontal") {
     const end = head(heads === "cone" ? "dished" : heads, height / 2);
-    const [left, right] = fit(end, end, width).map(swap);
+    const [left, right] = fit(end, end, width).map(xy.swap);
     return { topLeft: left, bottomLeft: left, topRight: right, bottomRight: right };
   }
   const half = width / 2;
@@ -249,7 +247,7 @@ export const frame = (
     right: [tr, br],
   }[side];
   // A corner with its run along the side as x, and its run into the tank as y.
-  const sized = (k: Corner): Corner => (flat ? k : { ...swap(k), cone: k.cone });
+  const sized = (k: Corner): Corner => (flat ? k : { ...xy.swap(k), cone: k.cone });
   // dip is how far into the tank the wall sits at t along the side.
   const dip = (t: number): number =>
     Math.max(depth(sized(first), t - lo), depth(sized(last), hi - t));
