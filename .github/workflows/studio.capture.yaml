@@ -41,6 +41,10 @@ env:
 jobs:
   build:
     name: Build
+    # The build runs on the build bots, which a fork's code must not reach.
+    if:
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       actions: read
       contents: write
@@ -127,6 +131,8 @@ jobs:
 
       - name: Capture
         working-directory: studio
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: pnpm run batch "$VIDEOS" --exact --force
 
       - name: Upload to the docs CDN
