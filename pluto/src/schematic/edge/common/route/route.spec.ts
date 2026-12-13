@@ -114,6 +114,43 @@ describe("Route.route", () => {
     );
   });
 
+  describe("a handle that faces into its own symbol", () => {
+    // An agitator's mount sits at the top of its box and its neck leaves down through
+    // the box, into a nozzle just below.
+    const AGITATOR = box.construct({ x: 65, y: 100 }, { width: 70, height: 70 });
+    const neck = (gap: number): Route.Request => ({
+      key: "a",
+      source: { position: { x: 100, y: 101 }, orientation: "bottom" },
+      target: { position: { x: 100, y: 101 + gap }, orientation: "top" },
+      sourceBox: AGITATOR,
+      targetBox: box.construct({ x: 30, y: 100 + gap }, { width: 140, height: 180 }),
+    });
+
+    it.each([0, 1, 6, 12])(
+      "should leave it by the stub alone and run straight to a port %d px ahead",
+      (gap) => {
+        const points = Route.route({
+          requests: [neck(gap)],
+          obstacles: [{ key: "agitator", box: AGITATOR }],
+        }).get("a");
+        expect(points).toEqual([
+          { x: 100, y: 101 - Route.TUCK },
+          { x: 100, y: 101 + gap + Route.TUCK },
+        ]);
+      },
+    );
+
+    it("should still clear its own symbol from a handle on the face it points at", () => {
+      const points = Route.route({
+        requests: [request("a", 0, 200)],
+        obstacles: [],
+      }).get("a")!;
+      expect(points[1].x - points[0].x).toBeGreaterThanOrEqual(
+        Route.DEFAULT_OPTIONS.margin,
+      );
+    });
+  });
+
   it("should take the path with fewer corners over a slightly shorter one", () => {
     const points = Route.route({ requests: [request("a", 0, 200)], obstacles: [] }).get(
       "a",

@@ -96,15 +96,24 @@ const tuck = (end: diagram.EdgeEndpoint): xy.XY => {
   return { x: end.position.x - d.x * TUCK, y: end.position.y - d.y * TUCK };
 };
 
-/** stubEnd runs out of a handle until it clears the handle's own symbol. */
+/**
+ * stubEnd runs out of a handle until it clears the handle's own symbol. A handle that
+ * faces into its own symbol, nearer the face behind it than the face ahead, runs out
+ * the stub alone: its line leaves through the symbol's drawing, as an agitator's neck
+ * leaves its mount down through the box that holds its shaft.
+ */
 const stubEnd = (end: diagram.EdgeEndpoint, own: rect.Rect, stub: number): xy.XY => {
   const d = OUTWARD[end.orientation];
   const p = end.position;
-  let len = stub;
-  if (d.x > 0) len = Math.max(len, own.right - p.x + 1);
-  if (d.x < 0) len = Math.max(len, p.x - own.left + 1);
-  if (d.y > 0) len = Math.max(len, own.bottom - p.y + 1);
-  if (d.y < 0) len = Math.max(len, p.y - own.top + 1);
+  const [ahead, behind] =
+    d.x > 0
+      ? [own.right - p.x, p.x - own.left]
+      : d.x < 0
+        ? [p.x - own.left, own.right - p.x]
+        : d.y > 0
+          ? [own.bottom - p.y, p.y - own.top]
+          : [p.y - own.top, own.bottom - p.y];
+  const len = ahead > behind ? stub : Math.max(stub, ahead + 1);
   return { x: p.x + d.x * len, y: p.y + d.y * len };
 };
 
