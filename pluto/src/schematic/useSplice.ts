@@ -15,22 +15,14 @@ import { type RefObject, useEffect } from "react";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Node } from "@/schematic/node";
-import { port } from "@/schematic/port";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
+import { nearestWall } from "@/schematic/wall";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** TOUCH is how far, in screen pixels, a dropped symbol finds a pipe to join. */
 const TOUCH = 12;
-
-/** REACH is how far, in screen pixels, a dropped agitator's mount finds a tank's wall,
- * as a pipe end does. */
-const REACH = 20;
-
-/** PULL is how near, in screen pixels, a nozzle forms to the middle of a side before
- * it snaps there, as for a pipe end. */
-const PULL = 8;
 
 /** NECK is how far out of the wall a joined agitator's mount stands: one grid step,
  * the length of the neck pipe between them. */
@@ -108,76 +100,39 @@ export const useSplice = (
       const [mount] = Base.portsOf(node.internals);
       if (mount == null) return null;
       const side = location.swap(mount.orientation);
-      const half = tube / 2;
-      const zoom = flow.getZoom();
-      const grid = snapRef.current?.disabled === false ? Base.snap.GRID : undefined;
-      let found: {
-        tank: InternalNode;
-        config: schematic.TankNodeConfig;
-        spot: Node.Tank.Spot;
-        at: xy.XY;
-      } | null = null;
-      let nearest = Infinity;
-      for (const other of nodes().values()) {
-        const tank = configs.current.get(other.id);
-        if (tank?.variant !== "tank" || other.id === node.id) continue;
-        // The node's border holds the tank, so its wall sits inside the border.
-        const { width: inner } = tank.dimensions;
-        const border = Math.max(0, ((other.measured.width ?? inner) - inner) / 2);
-        const origin = xy.translate(other.internals.positionAbsolute, border);
-        const spot = Node.Tank.spot({
-          outline: tank,
-          cursor: xy.sub(probe ?? mount.position, origin),
-          origin,
-          grid,
-          pull: PULL / zoom,
-          reach: REACH / zoom,
-          half,
-        });
-        if (spot == null || spot.nozzle.edge !== side) continue;
-        const at = xy.translate(origin, spot.point);
-        const d = xy.distance(at, probe ?? mount.position);
-        if (d >= nearest) continue;
-        nearest = d;
-        found = { tank: other, config: tank, spot, at };
-      }
-      if (found == null) return null;
-      const { tank, spot, at } = found;
-      const stored = found.config.nozzles ?? {};
-      // A free handle where the nozzle would form takes the mount: a default point near
-      // the spot, or a nozzle whose fillets would meet the new one's.
-      let taken: { at: Base.Port; free: boolean; d: number } | null = null;
-      for (const p of Base.portsOf(tank.internals)) {
-        const free = port.free(edges.current, node.id, {
-          node: tank.id,
-          param: p.param,
-        });
-        const goes = free && Object.keys(stored).length === 0;
-        const radius = goes ? PULL / zoom : Node.Tank.clearance(half, half);
-        const d = xy.distance(p.position, at);
-        if (d <= radius && (taken == null || d < taken.d)) taken = { at: p, free, d };
-      }
-      if (taken != null && !taken.free) return null;
+      const wall = nearestWall({
+        nodes: nodes().values(),
+        configs: configs.current,
+        edges: edges.current,
+        source: node.id,
+        cursor: probe ?? mount.position,
+        zoom: flow.getZoom(),
+        snap: snapRef.current,
+        half: tube / 2,
+        side,
+      });
+      if (wall == null || wall.handle?.free === false) return null;
+      const { tank, config: base, spot, at, handle } = wall;
       const out: schematic.Action[] = [];
       let param: string;
       let end = at;
-      if (taken != null) {
-        param = taken.at.param;
-        end = taken.at.position;
+      if (handle != null) {
+        param = handle.port.param;
+        end = handle.port.position;
       } else {
         param = id.create();
         const held = new Set(
           edges.current.flatMap((e) =>
-            [e.source, e.target].filter((h) => h.node === tank.id).map((h) => h.param),
+            [e.source, e.target].filter((h) => h.node === tank).map((h) => h.param),
           ),
         );
         out.push(
           ...schematic.setChanged({
-            key: tank.id,
-            base: found.config,
+            key: tank,
+            base,
             next: {
-              ...found.config,
-              nozzles: Node.Tank.add(found.config.nozzles, held, param, spot.nozzle),
+              ...base,
+              nozzles: Node.Tank.add(base.nozzles, held, param, spot.nozzle),
             },
           }),
         );
@@ -194,7 +149,7 @@ export const useSplice = (
           edge: {
             key: id.create(),
             source: { node: node.id, param: mount.param },
-            target: { node: tank.id, param },
+            target: { node: tank, param },
             config: { ...blank, bends: [], segments: [] },
           },
         }),
