@@ -62,6 +62,8 @@ type options struct {
 	executor func(f func())
 	// pointerLog opens the database on the pointer log layout.
 	pointerLog bool
+	// identity is the database identity that the caller holds, or 0 when it holds none.
+	identity uint64
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -200,6 +202,10 @@ func WithExecutor(exec func(f func())) Option {
 // WithPointerLog opens the DB on the pointer log layout, which commits writes through
 // one log and syncs them, in place of the old layout.
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
+
+// WithIdentity sets the database identity that the caller holds, from the DB field of
+// DB.Identity at an earlier Open, or 0 when it holds none.
+func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id } }
 
 // WithReadsChecked makes each data read of the pointer log check every block that it
 // reads against the checksum that the write stored, and refuse a block that fails two

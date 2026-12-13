@@ -109,6 +109,8 @@ type engine struct {
 	// orphanHead is the state that recovery replayed, until the orphan pass ends. The
 	// pass keeps the files that it names, also those that a later repair drops.
 	orphanHead *state.Snapshot
+	// converted is true when the open converted the old layout.
+	converted bool
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
 	// the pass cuts. Delete waits for it before it logs its intents, and
@@ -183,7 +185,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 			return nil, nil, err
 		}
 	}
-	e.db = r.db
+	e.db, e.converted = r.db, created && old
 	e.stored = set.New[ChannelKey]()
 	for _, ch := range snapshot.Channels {
 		e.stored.Add(ch.Key)

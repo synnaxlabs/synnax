@@ -89,7 +89,7 @@ func isOrphansDir(name string) bool {
 // It then clears the deletes. Its changes are durable when it returns, and a power loss
 // before then loses no channel. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
-	if err = undoPointerLog(fs); err != nil {
+	if _, err = UndoPointerLog(fs); err != nil {
 		return err
 	}
 	in, _, err := openIntents(fs)
@@ -145,29 +145,31 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	return in.reset()
 }
 
-// undoPointerLog renames each file of the pointer log layout in fs, also of a kind that
-// only a newer version knows, to <name>.<identity>.undone. When files of an earlier
-// undo take that identity, it takes the next identity up that no file takes. It renames
-// the files of the channel directories, then those of the root, then the file it read
-// the identity from, and syncs each directory after its renames. So an undo that a
-// crash cuts short reads the same identity again from that file, and takes the same
-// suffix again.
-func undoPointerLog(fs xfs.FS) error {
+// UndoPointerLog renames each file of the pointer log layout in fs, also of a kind that
+// only a newer version knows, to <name>.<identity>.undone, so the old layout opens fs
+// again and the next Open on the pointer log converts the old layout again. When files
+// of an earlier undo take the identity of the database, it takes the next identity up
+// that no file takes, and it returns the identity that it took. It renames the files of
+// the channel directories, then those of the root, then the file it read the identity
+// from, and syncs each directory after its renames. So an undo that a crash cuts short
+// reads the same identity again from that file, and takes the same suffix again. No DB
+// may be open on fs.
+func UndoPointerLog(fs xfs.FS) (uint64, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
-		return err
+		return 0, err
 	}
 	db, source, err := r.identity()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	keys, err := channelKeys(fs)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	infos, err := fs.List("")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	ids := make(map[string][]uint64)
 	undoneIDs(ids, "", infos)
@@ -176,7 +178,7 @@ func undoPointerLog(fs xfs.FS) error {
 		dir := keyToDirName(key)
 		infos, err := fs.List(dir)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		undoneIDs(ids, dir, infos)
 		for _, info := range infos {
@@ -197,16 +199,17 @@ func undoPointerLog(fs xfs.FS) error {
 		last = []string{source}
 	}
 	live := set.New(slices.Concat(lo.Flatten(dirs), root, last)...)
-	suffix := fmt.Sprintf(".%016x%s", freeID(db, live, ids), undoneSuffix)
+	id := freeID(db, live, ids)
+	suffix := fmt.Sprintf(".%016x%s", id, undoneSuffix)
 	for i, key := range keys {
 		if err = renameAll(fs, keyToDirName(key), dirs[i], suffix); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if err = renameAll(fs, "", root, suffix); err != nil {
-		return err
+		return 0, err
 	}
-	return renameAll(fs, "", last, suffix)
+	return id, renameAll(fs, "", last, suffix)
 }
 
 // undoneIDs adds to ids the identity of each file of infos, in directory dir, that an

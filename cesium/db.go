@@ -185,6 +185,23 @@ type channelDBs struct {
 	unary map[ChannelKey]unary.DB
 }
 
+// Identity is the identity of a database, and what the Open that returned it did.
+type Identity struct {
+	// DB is the database identity, which the caller keeps and passes to WithIdentity at
+	// each later Open. It is 0 on the old layout.
+	DB uint64
+	// Converted is true when the Open converted the old layout.
+	Converted bool
+}
+
+// Identity returns the identity of the database, and what its Open did.
+func (db *DB) Identity() Identity {
+	if db.engine == nil {
+		return Identity{}
+	}
+	return Identity{DB: db.engine.db, Converted: db.engine.converted}
+}
+
 // Read reads from the database at the specified time range and outputs a frame.
 func (db *DB) Read(
 	ctx context.Context,
