@@ -980,11 +980,12 @@ func buildAutoImportEditFromSnapshot(
 // appendModuleMemberCompletions adds completion items for module
 // members reachable from scope (walking via Parent), surfaced under
 // their qualified name when the user has typed a bare prefix. Each item
-// replaces the typed bare prefix with `module.member` and attaches an
-// auto-import edit when the module is not already in scope. Items are
-// deduped by qualified name across the scope chain so a module that
-// appears both as a file-root alias and as an ambient KindModule is
-// only emitted once (the imported alias is encountered first and wins).
+// replaces the typed bare prefix with `name.member`, where name is the
+// import alias or the module name, and attaches an auto-import edit when
+// the module is not already in scope. Each module is emitted once across
+// the scope chain, so a module that appears both as a file-root alias and
+// as an ambient KindModule comes only from the alias, which is
+// encountered first.
 func appendModuleMemberCompletions(
 	items []protocol.CompletionItem,
 	doc *document,
@@ -994,22 +995,19 @@ func appendModuleMemberCompletions(
 	execFilter symbol.ExecContext,
 	cfg parser.Config,
 ) []protocol.CompletionItem {
-	seen := make(set.Set[string])
+	seen := make(set.Set[*symbol.Symbol])
 	for s := scope; s != nil; s = s.Parent {
 		for _, child := range s.Children() {
 			mod, imported, ok := completionModule(child)
-			if !ok {
+			if !ok || seen.Contains(mod) {
 				continue
 			}
+			seen.Add(mod)
 			for _, member := range mod.Children() {
 				if !isMemberCompletion(member, prefix, execFilter) {
 					continue
 				}
-				qualifiedName := mod.Name + "." + member.Name
-				if seen.Contains(qualifiedName) {
-					continue
-				}
-				seen.Add(qualifiedName)
+				qualifiedName := child.Name + "." + member.Name
 				item := qualifiedMemberItem(member, qualifiedName, replace)
 				item.Label = qualifiedName
 				if !imported {

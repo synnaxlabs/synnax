@@ -2006,6 +2006,23 @@ var _ = Describe("Completion", func() {
 		)
 
 		It(
+			"qualifies a bare-name suggestion by the alias of an as import",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"import (time as t)\n\nfunc test() {\n    no\n}",
+				)
+				completions := Completion(server, ctx, docURI, 3, 6)
+				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
+			},
+		)
+
+		It(
 			"appends a call-parens snippet when a function completes in a flow context",
 			func(ctx SpecContext) {
 				OpenArcDocument(
