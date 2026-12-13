@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(220))
+		Expect(names).To(HaveLen(222))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -191,6 +191,32 @@ var _ = Describe("Builtins", func() {
 		Entry("current sensor", "current_sensor"),
 		Entry("voltage sensor", "voltage_sensor"),
 		Entry("vacuum gauge", "vacuum_gauge"),
+	)
+
+	DescribeTable(
+		"Should ship each flowmeter with one number state that holds its flow",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(Equal([]symbol.State{{Variant: symbol.NumberState{
+				BaseState: symbol.BaseState{Key: "value", Name: "Value"},
+				Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+			}}}))
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("general", "flowmeter_general"),
+		Entry("Coriolis", "flowmeter_coriolis"),
+		Entry("electromagnetic", "flowmeter_electromagnetic"),
+		Entry("turbine", "flowmeter_turbine"),
+		Entry("vortex, under its old name", "flowmeter_pulse"),
+		Entry("ultrasonic", "flowmeter_ultrasonic"),
+		Entry("thermal mass", "flowmeter_thermal_mass"),
+		Entry("oval gear, under its old name", "flowmeter_positive_displacement"),
+		Entry("ring piston", "flowmeter_ring_piston"),
+		Entry("rotameter, under its old name", "flowmeter_float_sensor"),
+		Entry("variable area", "flowmeter_variable_area"),
+		Entry("orifice", "flowmeter_orifice"),
+		Entry("flow nozzle", "flowmeter_nozzle"),
+		Entry("venturi", "flowmeter_venturi"),
 	)
 
 	DescribeTable(
