@@ -55,21 +55,16 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 			skipData := func(k cesium.ChannelKey) bool { return k == data }
 			a := MustSucceed(open(1))
 			b, err := open(1)
-			if err == nil {
-				MustSucceed2(a.Write(ctx, frame(1), nil))
-				if _, _, err = b.Write(ctx, frame(2), nil); err != nil {
-					Expect(b.Close()).To(Succeed())
-				}
-			}
 			if err != nil {
-				// A layout that refuses to share the claim, at the open or at the first
-				// write of the second writer, cannot reach the case.
+				// A layout that refuses to share the claim cannot reach the case.
 				Expect(err).To(MatchError(ContainSubstring(
 					"reaches the claim of another writer from",
 				)))
 				Expect(a.Close()).To(Succeed())
 				return
 			}
+			MustSucceed2(a.Write(ctx, frame(1), nil))
+			MustSucceed2(b.Write(ctx, frame(2), nil))
 			MustSucceed2(b.Write(ctx, frame(3), nil))
 			// A controls only the index at its commit, so the commit skips the data
 			// that A holds.

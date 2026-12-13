@@ -15,10 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,9 +43,8 @@ var _ = Describe("Check: an open whose context ends before the owner takes it", 
 				To(MatchError(context.Canceled))
 			run(s)
 			// Each open above would hold a live claim of key 5 if the owner ran it, and
-			// this open would then not claim key 5.
+			// a second live claim of a key fails at any start.
 			w := MustSucceed(s.OpenWriter(context.Background(), cfg))
-			Expect(w.Unclaimed(5)).To(Succeed())
 			Expect(w.Close()).To(Succeed())
 		})
 
@@ -63,17 +59,14 @@ var _ = Describe("Check: an open whose context ends before the owner takes it", 
 			Start: 10,
 		}))
 		cancel()
-		other := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+		Expect(s.OpenWriter(context.Background(), state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
 			Clock: 5,
 			Start: 20,
-		}))
-		// The open ran, so w claims key 5 from 10, and other gets no claim of it.
-		Expect(other.Unclaimed(5)).To(MatchError(claim.ErrHeld))
-		held := MustBeOk(errors.AsType[claim.HeldError](other.Unclaimed(5)))
-		Expect(held.TimeRange.Start).To(Equal(telem.TimeStamp(10)))
-		Expect(held.Reached.Start).To(Equal(telem.TimeStamp(20)))
-		Expect(other.Close()).To(Succeed())
+		})).Error().To(MatchError(ContainSubstring(
+			"writer of key 5 starting at 20 reaches the claim of another writer " +
+				"from 10",
+		)))
 		Expect(w.Close()).To(Succeed())
 	})
 })
