@@ -87,6 +87,27 @@ const part = (key: string, position: xy.XY): NewNode => ({
   },
 });
 
+/** BOXES maps the agitators that the specs place to the size of the box each keeps,
+ * whose bottom edge holds its mount, its only handle, at the middle. */
+const BOXES: Record<string, { width: number; height: number }> = {
+  agitator: { width: 70.4, height: 68.8 },
+  anchor_agitator: { width: 69.6, height: 69.6 },
+};
+
+/** laid returns a length as the page lays it out, in steps of 1/64 px. */
+const laid = (v: number): number => Math.floor(v * 64) / 64;
+
+/** agitator is an agitator of the built-in with the name, whose mount sits at mount.
+ * A node draws its box 1 px in from its position. */
+const agitator = (key: string, mount: xy.XY, name: string = "agitator"): NewNode => {
+  const { width, height } = BOXES[name];
+  return {
+    key,
+    position: { x: mount.x - 1 - laid(width) / 2, y: mount.y - 1 - laid(height) },
+    config: { variant: "symbol", spec: { type: "builtin", name }, orientation: "left" },
+  };
+};
+
 /** junction is a tee's junction, centered on at. */
 const junction = (key: string, at: xy.XY): NewNode => ({
   key,
@@ -556,11 +577,15 @@ const renderSchematic = async (
   await waitFor(() => {
     for (const n of nodes) {
       const { variant } = n.config;
-      // A group box and a line draw no ports, and a tank draws its nozzles.
+      // A group box and a line draw no ports, a tank draws its nozzles, and an
+      // agitator draws only its mount.
       const nozzles = variant === "tank" ? Object.keys(n.config.nozzles ?? {}) : [];
+      const { spec } = n.config as { spec?: schematic.symbol.Ref };
+      const mounted = spec?.type === "builtin" && Object.hasOwn(BOXES, spec.name);
       if (variant === Schematic.Node.GroupBox.VARIANT || variant === "line")
         query(`.react-flow__node[data-id="${n.key}"]`);
-      else expect(port(n.key, nozzles[0] ?? "1").x).toBeGreaterThan(0);
+      else
+        expect(port(n.key, mounted ? "4" : (nozzles[0] ?? "1")).x).toBeGreaterThan(0);
     }
     for (const e of edges) expect(pointsOf(e.key).length).toBeGreaterThan(1);
   });
@@ -1272,6 +1297,45 @@ describe("Schematic editing", () => {
         const stored = await s.stored();
         expect(ends(stored.edges)).toEqual(["a:2>c:2"]);
         expect(nozzlesOf(stored)).toEqual(nozzles);
+      });
+    });
+
+    it("should join an agitator to a tank's top nozzle when its mount drops on it, as a pipe end does", async () => {
+      const nozzles = { m: { edge: "top", at: 0.5, blind: false } } as const;
+      // The mount stands one grid step above the middle of the tank's top.
+      const s = await renderSchematic([
+        tank("t", { x: 400, y: 160 }, nozzles),
+        agitator("g", { x: 461, y: 155 }),
+      ]);
+      await drag(port("g", "4"), port("t", "m"));
+      await waitFor(async () => {
+        const stored = await s.stored();
+        expect(ends(stored.edges)).toEqual(["g:4>t:m"]);
+        expect(nozzlesOf(stored)).toEqual(nozzles);
+      });
+      // The neck runs straight down from the mount into the nozzle.
+      const { edges } = await s.stored();
+      await waitFor(() => {
+        const points = pointsOf(edges[0].key);
+        expect(points).toHaveLength(2);
+        expect(Math.abs(points[0].x - points[1].x)).toBeLessThan(0.5);
+      });
+    });
+
+    it("should form a top nozzle where an agitator's mount drops on the wall", async () => {
+      const side = { n: { edge: "left", at: 0.3, blind: true } } as const;
+      const s = await renderSchematic([
+        tank("t", { x: 400, y: 160 }, side),
+        agitator("g", { x: 461, y: 155 }, "anchor_agitator"),
+      ]);
+      await drag(port("g", "4"), xy.translate(wallAt("top", 0.5), { x: 3, y: 0 }));
+      await waitFor(async () => {
+        const stored = await s.stored();
+        const added = Object.entries(nozzlesOf(stored)).filter(([k]) => k !== "n");
+        expect(added.map(([, n]) => n)).toEqual([
+          { edge: "top", at: 0.5, blind: false },
+        ]);
+        expect(ends(stored.edges)).toEqual([`g:4>t:${added[0][0]}`]);
       });
     });
 
@@ -3489,6 +3553,17 @@ describe("Schematic editing", () => {
       expect(valve.from).toBeLessThan(face + 0.5);
       expect(valve.ring - face).toBeCloseTo(2.5, 0);
       expect(flangeAt("p", "1")).toMatchObject({ rings: 2, seam: 2.5 });
+    });
+
+    it("should leave the ends at an agitator to the agitator, which draws its flange", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 300 }), agitator("g", { x: 400, y: 200 })],
+        [pipe("ga", ["g", "4"], ["a", "1"])],
+      );
+      await setEnds(s.key, "flanged");
+      // Only the valve's end draws a flange: the pipe's ring against its face.
+      await waitFor(() => expect(flanges()).toHaveLength(1));
+      expect(flangeAt("a", "1")).toMatchObject({ rings: 1 });
     });
 
     it("should leave the ends at a junction to the junction, and at a tank to the tank", async () => {
