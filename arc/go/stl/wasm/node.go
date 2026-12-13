@@ -56,7 +56,8 @@ type nodeImpl struct {
 	selIdx        int
 	nodeKeySetter NodeKeySetter
 	stringInputs  []bool
-	// stringSamples views each sample of each streamed string input in this cycle.
+	// stringSamples views each sample of each streamed string input in this cycle. A
+	// view past the length is nil, so it holds no earlier input.
 	stringSamples [][][]byte
 	chanInputs    []bool
 	varInputs     []bool
@@ -216,7 +217,8 @@ func (n *nodeImpl) readStringInputs() {
 		if !n.stringInputs[i] || !n.streamed(i) {
 			continue
 		}
-		samples := n.stringSamples[i][:0]
+		views := n.stringSamples[i]
+		samples := views[:0]
 		for data := n.Input(i).Data; ; {
 			sample, size := telem.UnmarshalVariableSample(data)
 			if size == 0 {
@@ -224,6 +226,9 @@ func (n *nodeImpl) readStringInputs() {
 			}
 			samples = append(samples, sample)
 			data = data[size:]
+		}
+		if len(samples) < len(views) {
+			clear(views[len(samples):])
 		}
 		n.stringSamples[i] = samples
 	}

@@ -12,6 +12,7 @@ package wasm_test
 import (
 	"context"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -2448,6 +2449,44 @@ inline stage {
 				h.NextChanged(ctx, n, "join")
 				Expect(h.Errors()).To(BeEmpty())
 				Expect(h.Output("join", 0)).To(MatchSeriesDataV("xp", "yq", "xr", "ys"))
+			},
+		)
+
+		It("Should hold no view of an earlier, longer string input",
+			func(ctx SpecContext) {
+				g := stringInputGraph("echo", types.String(), `{ return s }`, "s")
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				n := h.CreateNode(ctx, "echo")
+				freed := make(chan struct{})
+				func() {
+					values := make([]string, 1024)
+					for i := range values {
+						values[i] = strings.Repeat("a", 64)
+					}
+					long := telem.NewSeriesV(values...)
+					runtime.AddCleanup(
+						&long.Data[0],
+						func(c chan struct{}) { close(c) },
+						freed,
+					)
+					h.SetInput("src_s", 0, long, stamps(1024))
+					h.NextChanged(ctx, n, "echo")
+				}()
+				h.SetInput(
+					"src_s",
+					0,
+					telem.NewSeriesV("b"),
+					telem.NewSeriesSecondsTSV(2000),
+				)
+				h.NextChanged(ctx, n, "echo")
+				Expect(h.Errors()).To(BeEmpty())
+				Expect(h.Output("echo", 0)).To(MatchSeriesDataV("b"))
+				Eventually(func(g Gomega) {
+					runtime.GC()
+					g.Expect(freed).To(BeClosed())
+				}).Should(Succeed())
+				runtime.KeepAlive(n)
 			},
 		)
 	})
