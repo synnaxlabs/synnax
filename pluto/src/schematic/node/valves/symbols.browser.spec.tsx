@@ -24,7 +24,7 @@ import {
   ReactFlowProvider,
 } from "@xyflow/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
@@ -203,6 +203,111 @@ describe("Valve symbols", () => {
     const center = bodyCenter(container, origin);
     expect(Math.abs(end.x - center.x)).toBeLessThan(EDGE);
     expect(Math.abs(end.y - center.y)).toBeLessThan(TOLERANCE);
+  });
+
+  describe("with a label", () => {
+    /** drawn renders a built-in symbol with a label on side, and returns the boxes of
+     * its node, its drawing, and its label on the screen. */
+    const drawn = async (name: string, side: location.Outer, selected = false) => {
+      const SymbolNode = Node.REGISTRY.symbol.Node;
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+        label: { label: "XV-101", orientation: side },
+      });
+      const nodeTypes: NodeTypes = {
+        symbol: ({ id }) => (
+          <SymbolNode
+            nodeKey={id}
+            selected={selected}
+            config={config}
+            onConfigChange={NOOP}
+          />
+        ),
+      };
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <ReactFlow
+                  className={CSS.cls(CSS.B("schematic"), CSS.editable(true))}
+                  nodes={[
+                    {
+                      id: "v",
+                      type: "symbol",
+                      position: { x: 300, y: 300 },
+                      data: {},
+                      selected,
+                    },
+                  ]}
+                  nodeTypes={nodeTypes}
+                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                />
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      const node = await vi.waitUntil(() =>
+        container.querySelector<HTMLElement>(".react-flow__node"),
+      );
+      const svg = await vi.waitUntil(() =>
+        node.querySelector<SVGSVGElement>(".pluto-symbol-primitive svg"),
+      );
+      const label = await vi.waitUntil(() =>
+        node.querySelector<HTMLElement>(`.${CSS.BE("symbol", "label")}`),
+      );
+      return {
+        node,
+        svg,
+        box: {
+          node: node.getBoundingClientRect(),
+          drawing: svg.getBoundingClientRect(),
+          label: label.getBoundingClientRect(),
+        },
+      };
+    };
+
+    /** gap returns how far a label on side sits from the drawing, and how far its
+     * center sits off the drawing's center along that side. */
+    const gap = async (name: string, side: location.Outer) => {
+      const { box } = await drawn(name, side);
+      const { drawing: d, label: l } = box;
+      const across = {
+        top: d.top - l.bottom,
+        bottom: l.top - d.bottom,
+        left: d.left - l.right,
+        right: l.left - d.right,
+      }[side];
+      const off =
+        side === "top" || side === "bottom"
+          ? l.left + l.width / 2 - (d.left + d.width / 2)
+          : l.top + l.height / 2 - (d.top + d.height / 2);
+      return { across, off };
+    };
+
+    it.each(["top", "bottom", "left", "right"] as const)(
+      "should keep a label on the %s as far from a framed drawing as from one with no frame",
+      async (side) => {
+        // The ISO check valve draws with no frame.
+        const plain = await gap("iso_check_valve", side);
+        const framed = await gap("solenoid_valve", side);
+        expect(framed.across).toBeCloseTo(plain.across, 0);
+        expect(framed.off).toBeCloseTo(0, 0);
+      },
+    );
+
+    it("should ring and fill a selected framed drawing, not its box", async () => {
+      const { node, svg, box } = await drawn("solenoid_valve", "top", true);
+      expect(box.drawing.height).toBeLessThan(box.node.height - 10);
+      expect(getComputedStyle(node).outlineStyle).toBe("none");
+      expect(getComputedStyle(svg).outlineStyle).toBe("solid");
+      expect(getComputedStyle(svg).boxShadow).not.toBe("none");
+      const primitive = svg.closest(".pluto-symbol-primitive");
+      assert(primitive != null);
+      expect(getComputedStyle(primitive).boxShadow).toBe("none");
+    });
   });
 
   describe("on a pipe", () => {
