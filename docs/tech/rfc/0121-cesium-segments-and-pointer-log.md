@@ -635,9 +635,13 @@ file depend on the state alone. A count is the index of the next record minus it
 - **Part**: Sections 4, 5, 6, and 8: sealed segments and their pointers as they were at
   the switch, written once. A kill in the head hides records in parts of its generation
   or older. The checkpointer writes a part again, under a new identity, only when half
-  of its segments are dead, and those marks then leave the head. A delete over old
-  history loads its cut segments' records from their parts, puts them back in the head,
-  and cuts them there; they stay in memory until the next switch.
+  of its segments are dead, and those marks then leave the head. A switch that cannot
+  read the records of a part (§6, row 5c) folds every other part and keeps the kills
+  that name that part in section 3 of the head, so they still hide its records at each
+  read and outlive a restart. Each later switch tries that fold again, and the Core
+  raises a status that names the part. A delete over old history loads its cut segments'
+  records from their parts, puts them back in the head, and cuts them there; they stay
+  in memory until the next switch.
 - **Lazy history**: The engine holds only the state of the head in memory. Reads, the
   claim check of a writer on old time, deletes, and compaction load part chunks through
   a cache.
