@@ -538,7 +538,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
+							Expect(w.EndDomainUnless(ctx, nil, nil)).To(BeFalse())
 							w.SetDomainStart(5 * telem.SecondTS)
 							Expect(
 								w.WriteUnless(ctx, telem.NewSeriesSecondsTSV(5), nil),
