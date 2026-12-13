@@ -51,7 +51,9 @@ func AnalyzeBlock(ctx context.Context[parser.IBlockContext]) {
 func Analyze(ctx context.Context[parser.IStatementContext]) {
 	switch {
 	case ctx.AST.VariableDeclaration() != nil:
-		analyzeVariableDeclaration(ctx.Child(ctx.AST.VariableDeclaration()))
+		if decl := ctx.Child(ctx.AST.VariableDeclaration()); !declareStruct(decl) {
+			analyzeVariableDeclaration(decl)
+		}
 	case ctx.AST.IfStatement() != nil:
 		analyzeIfStatement(ctx.Child(ctx.AST.IfStatement()))
 	case ctx.AST.ForStatement() != nil:
@@ -74,6 +76,9 @@ func Analyze(ctx context.Context[parser.IStatementContext]) {
 func AnalyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
+	if declareStruct(ctx) {
+		return
+	}
 	if !declareBodyCopy(ctx) {
 		analyzeVariableDeclaration(ctx)
 		inferVarKind(ctx)
@@ -564,11 +569,21 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 }
 
 func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
-	name := ctx.AST.IDENTIFIER().GetText()
-	expr := ctx.AST.Expression()
+	declareLocal(
+		ctx, ctx.AST.IDENTIFIER().GetText(), ctx.AST.Type_(), ctx.AST.Expression(),
+	)
+}
+
+// declareLocal declares the variable name with the type of typeCtx and the value expr.
+func declareLocal[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	name string,
+	typeCtx parser.ITypeContext,
+	expr parser.IExpressionContext,
+) {
 	rejectParameterAlias(ctx, expr)
 
-	if expr != nil && ctx.AST.Type_() == nil {
+	if expr != nil && typeCtx == nil {
 		childCtx := ctx.Child(expr)
 		if chanSym := getChannelSymbol(childCtx); chanSym != nil {
 			// Global channel - create a variable that holds the channel key
@@ -597,7 +612,7 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 		ctx,
 		name,
 		expr,
-		ctx.AST.Type_(),
+		typeCtx,
 	)
 	if !varType.IsValid() {
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
@@ -635,8 +650,8 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 
 // rejectParameterAlias reports a declaration that aliases a channel, stage, or sequence
 // parameter.
-func rejectParameterAlias(
-	ctx context.Context[parser.ILocalVariableContext],
+func rejectParameterAlias[T antlr.ParserRuleContext](
+	ctx context.Context[T],
 	expr parser.IExpressionContext,
 ) {
 	if expr == nil {

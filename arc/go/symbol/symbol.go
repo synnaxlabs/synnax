@@ -135,6 +135,8 @@ const (
 	// recognizes KindAmbient as the boundary above the user program — it
 	// walks to the topmost user-program scope and stops there.
 	KindAmbient
+	// KindStruct represents a struct declaration. Its Type.Inputs are its fields.
+	KindStruct
 )
 
 // IsValueVariable reports whether s is a `:=`/`$=` value binding.
@@ -191,6 +193,22 @@ func (s *Symbol) CopyOrigin() *Symbol {
 		return s.Origin
 	}
 	return s
+}
+
+// IsStructVariable reports whether s is a variable that holds a struct value.
+func (s *Symbol) IsStructVariable() bool {
+	return s.Kind == KindVariable && s.Struct != nil
+}
+
+// FieldName returns the name of the variable that holds field of a struct variable.
+func FieldName(variable, field string) string { return variable + "." + field }
+
+// Field returns the variable of the field name of the struct variable s, or nil.
+func (s *Symbol) Field(name string) *Symbol {
+	if !s.IsStructVariable() || s.Parent == nil {
+		return nil
+	}
+	return s.Parent.FindChild(FieldName(s.Name, name))
 }
 
 // IsParameterized reports whether s is a sequence or a top-level stage with parameters.
@@ -314,6 +332,8 @@ type Symbol struct {
 	Target *Symbol
 	// Origin is the variable whose copy of a body this variable names, if not its own.
 	Origin *Symbol
+	// Struct is the declaration of the struct that this variable holds a value of.
+	Struct *Symbol
 	// Used reports whether this alias has been consulted by a Resolve call.
 	// Drives unused-import diagnostics. Only set on KindModuleAlias symbols;
 	// other Kinds leave it false because nothing reads it and writing to
@@ -523,7 +543,7 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	case KindInput, KindOutput, KindLoopVariable:
 		child.ID = s.addIndex()
 	case KindChannel, KindFunction, KindBlock, KindSequence, KindStage, KindConstant,
-		KindLoop, KindModule, KindModuleAlias, KindAmbient:
+		KindLoop, KindModule, KindModuleAlias, KindAmbient, KindStruct:
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
 	}
@@ -564,7 +584,8 @@ func (s *Symbol) appendValues(name string, values []*Symbol) []*Symbol {
 				values = append(values, child)
 			}
 		case KindChannel, KindFunction, KindBlock, KindSequence, KindStage,
-			KindConstant, KindLoop, KindModule, KindModuleAlias, KindAmbient:
+			KindConstant, KindLoop, KindModule, KindModuleAlias, KindAmbient,
+			KindStruct:
 		default:
 			panic("unknown symbol kind " + child.Kind.String())
 		}
@@ -595,6 +616,8 @@ func (k Kind) noun() string {
 		return "constant"
 	case KindModule, KindModuleAlias:
 		return "import"
+	case KindStruct:
+		return "struct"
 	case KindBlock, KindLoop, KindAmbient:
 		return "symbol"
 	default:
@@ -859,6 +882,7 @@ func (s *Symbol) resolvePath(
 	)
 	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
 	param := s.BodyInput(n.Head)
+	holder, field, fieldErr := s.structField(ctx, n)
 	switch {
 	case param != nil:
 		// Only a call knows the stage or sequence, so the call checks the member.
@@ -866,6 +890,8 @@ func (s *Symbol) resolvePath(
 	case memberErr != nil:
 	case variable != nil && tail != "":
 		member = variable.Target.BodyMember(tail)
+	case holder != "":
+		member, memberErr = field, fieldErr
 	case module != nil && !strings.Contains(n.Tail, "."):
 		member, memberErr = module.Resolve(ctx, n.Tail)
 	}
@@ -884,6 +910,9 @@ func (s *Symbol) resolvePath(
 				Path:     path,
 				Variable: strings.TrimSuffix(path, "."+tail),
 			}
+		}
+		if holder != "" {
+			clash = &pathClashError{Path: path, Variable: holder}
 		}
 		if param != nil {
 			clash = &pathClashError{Path: path, Parameter: n.Head}
@@ -912,6 +941,38 @@ func (s *Symbol) resolvePath(
 		keyword: keyword,
 		before:  n.Before,
 	})
+}
+
+// structField returns the struct variable that starts n and the variable of its field.
+func (s *Symbol) structField(
+	ctx context.Context,
+	n parser.Name,
+) (holder string, field *Symbol, err error) {
+	if variable := s.findDeclared(n.Head, (*Symbol).IsStructVariable); variable != nil {
+		if field = variable.Field(n.Tail); field == nil {
+			err = codes.SymbolUndefined.Mark(
+				&noFieldError{Struct: variable.Struct.Name, Field: n.Tail},
+			)
+		}
+		return n.Head, field, err
+	}
+	module := s.findModule(n.Head)
+	name, rest, dotted := strings.Cut(n.Tail, ".")
+	if module == nil || module.Target == nil || !dotted {
+		return "", nil, nil
+	}
+	variable := module.Target.FindChild(name)
+	if variable == nil || !variable.IsStructVariable() {
+		return "", nil, nil
+	}
+	holder = n.Head + "." + name
+	if variable.Field(rest) == nil {
+		return holder, nil, codes.SymbolUndefined.Mark(
+			&noFieldError{Struct: variable.Struct.Name, Field: rest},
+		)
+	}
+	field, err = module.Resolve(ctx, FieldName(name, rest))
+	return holder, field, err
 }
 
 // findModule returns the import alias that name refers to from s. Only an import makes

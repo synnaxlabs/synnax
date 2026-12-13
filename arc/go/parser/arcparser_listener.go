@@ -67,6 +67,18 @@ type ArcParserListener interface {
 	// EnterBodyType is called when entering the bodyType production.
 	EnterBodyType(c *BodyTypeContext)
 
+	// EnterStructDeclaration is called when entering the structDeclaration production.
+	EnterStructDeclaration(c *StructDeclarationContext)
+
+	// EnterStructField is called when entering the structField production.
+	EnterStructField(c *StructFieldContext)
+
+	// EnterStructValue is called when entering the structValue production.
+	EnterStructValue(c *StructValueContext)
+
+	// EnterStructFieldValue is called when entering the structFieldValue production.
+	EnterStructFieldValue(c *StructFieldValueContext)
+
 	// EnterSequenceDeclaration is called when entering the sequenceDeclaration production.
 	EnterSequenceDeclaration(c *SequenceDeclarationContext)
 
@@ -300,6 +312,18 @@ type ArcParserListener interface {
 
 	// ExitBodyType is called when exiting the bodyType production.
 	ExitBodyType(c *BodyTypeContext)
+
+	// ExitStructDeclaration is called when exiting the structDeclaration production.
+	ExitStructDeclaration(c *StructDeclarationContext)
+
+	// ExitStructField is called when exiting the structField production.
+	ExitStructField(c *StructFieldContext)
+
+	// ExitStructValue is called when exiting the structValue production.
+	ExitStructValue(c *StructValueContext)
+
+	// ExitStructFieldValue is called when exiting the structFieldValue production.
+	ExitStructFieldValue(c *StructFieldValueContext)
 
 	// ExitSequenceDeclaration is called when exiting the sequenceDeclaration production.
 	ExitSequenceDeclaration(c *SequenceDeclarationContext)

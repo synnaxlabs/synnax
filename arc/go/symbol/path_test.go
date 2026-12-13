@@ -615,3 +615,78 @@ var _ = Describe("Paths", func() {
 		Expect(channels.names).To(BeZero())
 	})
 })
+
+var _ = Describe("Struct fields", func() {
+	var root, decl, variable, pt *symbol.Symbol
+	BeforeEach(func(ctx SpecContext) {
+		root = symbol.NewRoot(
+			StaticResolver{pathChannel("tank_a.vlv", 9)}, stl.NewSymbols(),
+		)
+		field := types.Chan(types.F64())
+		decl = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "tank",
+			Kind: symbol.KindStruct,
+			Type: types.Type{Name: "tank", FunctionProperties: types.FunctionProperties{
+				Inputs: types.Params{
+					{Name: "pt", Type: field},
+					{Name: "vlv", Type: field},
+				},
+			}},
+		}))
+		variable = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "tank_a", Kind: symbol.KindVariable, Struct: decl,
+		}))
+		pt = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: symbol.FieldName(
+				"tank_a",
+				"pt",
+			),
+			Kind: symbol.KindVariable,
+			Type: field,
+		}))
+		MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: symbol.FieldName(
+				"tank_a",
+				"vlv",
+			),
+			Kind: symbol.KindVariable,
+			Type: field,
+		}))
+	})
+
+	It("Should report only a variable that holds a struct value", func() {
+		Expect(variable.IsStructVariable()).To(BeTrue())
+		Expect(pt.IsStructVariable()).To(BeFalse())
+		Expect(decl.IsStructVariable()).To(BeFalse())
+	})
+
+	It("Should name the variable of a field after the struct variable", func() {
+		Expect(symbol.FieldName("tank_a", "pt")).To(Equal("tank_a.pt"))
+	})
+
+	It("Should return the variable of a field of a struct variable", func() {
+		Expect(variable.Field("pt")).To(BeIdenticalTo(pt))
+		Expect(variable.Field("size")).To(BeNil())
+		Expect(pt.Field("pt")).To(BeNil())
+	})
+
+	It("Should resolve a dotted name to the variable of the field", func(
+		ctx SpecContext,
+	) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "pt"})).
+			To(BeIdenticalTo(pt))
+	})
+
+	It("Should reject a name that is no field of the struct", func(ctx SpecContext) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "size"})).
+			Error().
+			To(MatchError(ContainSubstring("struct 'tank' has no field 'size'")))
+	})
+
+	It("Should reject a field that is also the path of a channel", func(
+		ctx SpecContext,
+	) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "vlv"})).
+			Error().To(MatchError(ContainSubstring("tank_a.vlv (variable tank_a)")))
+	})
+})

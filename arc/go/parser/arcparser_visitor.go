@@ -67,6 +67,18 @@ type ArcParserVisitor interface {
 	// Visit a parse tree produced by ArcParser#bodyType.
 	VisitBodyType(ctx *BodyTypeContext) interface{}
 
+	// Visit a parse tree produced by ArcParser#structDeclaration.
+	VisitStructDeclaration(ctx *StructDeclarationContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#structField.
+	VisitStructField(ctx *StructFieldContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#structValue.
+	VisitStructValue(ctx *StructValueContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#structFieldValue.
+	VisitStructFieldValue(ctx *StructFieldValueContext) interface{}
+
 	// Visit a parse tree produced by ArcParser#sequenceDeclaration.
 	VisitSequenceDeclaration(ctx *SequenceDeclarationContext) interface{}
 

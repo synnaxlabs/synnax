@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -46,6 +47,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	propagateCallChannels(ctx.CallEdges)
 	statement.PromoteChannelReadLocals(ctx)
 	statement.CheckStatefulInitializers(ctx)
+	statement.CheckFieldValues(ctx)
 	liftReassignedVarReads(ctx)
 	detectCallCycles(ctx.CallEdges, ctx.TypeMap, ctx.Diagnostics)
 	rejectBodyCallCycles(ctx)
@@ -116,6 +118,7 @@ func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
 }
 
 func collectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
+	structs.CollectDeclarations(ctx)
 	function.CollectDeclarations(ctx)
 	body.CollectDeclarations(ctx)
 	statement.CollectBodyCopies(ctx)

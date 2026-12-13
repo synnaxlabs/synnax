@@ -55,7 +55,7 @@ func compileIdentifier[ASTNode antlr.ParserRuleContext](
 		return compileFloatConstant(ctx, scope)
 	case symbol.KindFunction, symbol.KindBlock, symbol.KindOutput, symbol.KindSequence,
 		symbol.KindStage, symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient:
+		symbol.KindAmbient, symbol.KindStruct:
 	default:
 		panic("unknown symbol kind " + scope.Kind.String())
 	}

@@ -212,6 +212,7 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 	lexer.AddErrorListener(errs)
 	stream := antlr.NewCommonTokenStream(lexer, 0)
 	stream.Fill()
+	parser.MarkStructBraces(stream.GetAllTokens())
 	sll := &syntaxErrors{}
 	p := parser.NewArcParser(stream)
 	p.RemoveErrorListeners()

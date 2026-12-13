@@ -64,7 +64,7 @@ func isFoldableKind(kind symbol.Kind) bool {
 	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindChannel,
 		symbol.KindBlock, symbol.KindInput, symbol.KindOutput, symbol.KindConstant,
 		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient:
+		symbol.KindAmbient, symbol.KindStruct:
 		return false
 	default:
 		panic("unknown symbol kind " + kind.String())

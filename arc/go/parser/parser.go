@@ -296,6 +296,7 @@ func parseWithContext[T any](
 	if exceeded := checkNesting(stream); exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
+	MarkStructBraces(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -525,6 +526,59 @@ func (p *ArcParser) CalleeTouchesParen() bool {
 	paren := stream.LT(nameIndex + 1)
 	return paren != nil && paren.GetTokenType() == ArcLexerLPAREN &&
 		p.TokensAdjacent(stream.LT(nameIndex), paren)
+}
+
+// StructAhead reports whether the word struct is next, with or without export.
+func (p *ArcParser) StructAhead() bool {
+	stream := p.GetTokenStream()
+	next := stream.LT(1)
+	if next != nil && next.GetTokenType() == ArcLexerEXPORT {
+		next = stream.LT(2)
+	}
+	return next != nil && next.GetTokenType() == ArcLexerIDENTIFIER &&
+		next.GetText() == "struct"
+}
+
+// MarkStructBraces gives the '{' of each struct value in tokens the type STRUCT_LBRACE.
+func MarkStructBraces(tokens []antlr.Token) {
+	visible := make([]int, 0, len(tokens))
+	for i, t := range tokens {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			visible = append(visible, i)
+		}
+	}
+	isType := func(i, tokenType int) bool {
+		return i >= 0 && i < len(visible) &&
+			tokens[visible[i]].GetTokenType() == tokenType
+	}
+	for i := range visible {
+		forHead := isType(i-2, ArcLexerFOR) ||
+			(isType(i-2, ArcLexerCOMMA) && isType(i-4, ArcLexerFOR))
+		if !isType(i, ArcLexerDECLARE) || forHead || !isType(i+1, ArcLexerIDENTIFIER) {
+			continue
+		}
+		name := i + 1
+		for isType(name+1, ArcLexerDOT) && isType(name+2, ArcLexerIDENTIFIER) {
+			name += 2
+		}
+		brace := tokens[visible[min(name+1, len(visible)-1)]]
+		if !isType(name+1, ArcLexerLBRACE) ||
+			brace.GetLine() != tokens[visible[name]].GetLine() {
+			continue
+		}
+		marked := antlr.CommonTokenFactoryDEFAULT.Create(
+			brace.GetSource(),
+			ArcParserSTRUCT_LBRACE,
+			"",
+			brace.GetChannel(),
+			brace.GetStart(),
+			brace.GetStop(),
+			brace.GetLine(),
+			brace.GetColumn(),
+		)
+		marked.SetTokenIndex(brace.GetTokenIndex())
+		tokens[visible[name+1]] = marked
+	}
 }
 
 // FmtSegment is one piece of a format string: literal text, or a placeholder.

@@ -284,6 +284,16 @@ func CollectNamedPrimaries(
 	return primaries
 }
 
+// StructValueOf returns the struct value that is the whole of expr, or nil.
+func StructValueOf(expr IExpressionContext) IStructValueContext {
+	postfix := getPostfixExpression(expr)
+	if postfix == nil || postfix.GetChildCount() != 1 ||
+		postfix.PrimaryExpression() == nil {
+		return nil
+	}
+	return postfix.PrimaryExpression().StructValue()
+}
+
 // GetPrimaryExpression extracts the primary expression from an expression that has no
 // operators. Returns nil if the expression contains any binary or unary operators.
 func GetPrimaryExpression(expr IExpressionContext) IPrimaryExpressionContext {

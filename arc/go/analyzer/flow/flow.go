@@ -485,6 +485,9 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(d)
 		return
 	}
+	if ctx.RejectStruct(sym, name) {
+		return
+	}
 
 	isValueVarSink := (sym.Kind == symbol.KindVariable ||
 		sym.Kind == symbol.KindStatefulVariable) && sym.Type.Kind != types.KindChan

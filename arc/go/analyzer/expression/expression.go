@@ -758,6 +758,9 @@ func analyzeNamedPrimary(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
+	if ctx.RejectStruct(resolved, n.String()) {
+		return
+	}
 	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
 		resolved.IsComputed() && inDeclaredFunction(ctx.Scope) {
 		*ctx.VarReads = append(
@@ -794,6 +797,11 @@ func recordChannelRead(scope, resolved *symbol.Symbol) {
 func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 	if n := parser.PrimaryName(ctx.AST); n.Head != "" {
 		analyzeNamedPrimary(ctx, n)
+		return
+	}
+	if value := ctx.AST.StructValue(); value != nil {
+		ctx.Diagnostics.Add(codes.StructValue.Atf(value,
+			"a struct value is valid only as the whole value of a top-level variable"))
 		return
 	}
 	if lit := ctx.AST.Literal(); lit != nil {

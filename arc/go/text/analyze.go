@@ -1473,7 +1473,7 @@ func analyzeIdentifierByRole(
 	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindChannel,
 		symbol.KindFunction, symbol.KindBlock, symbol.KindInput, symbol.KindOutput,
 		symbol.KindLoop, symbol.KindLoopVariable, symbol.KindModule,
-		symbol.KindModuleAlias, symbol.KindAmbient:
+		symbol.KindModuleAlias, symbol.KindAmbient, symbol.KindStruct:
 		if sym.NamesBodyCopy() {
 			intent := shell.startVariable(sym.CopyOrigin())
 			return flowNodeResult{transition: &intent}, true
@@ -1730,6 +1730,17 @@ func lowerVarDecl(
 	if sym.NamesBodyCopy() {
 		return lowerBodyCopy(ctx, sym, kg, shell)
 	}
+	return lowerVarInit(ctx, sym, expr, kg, shell)
+}
+
+// lowerVarInit lowers the initializer expr of the variable sym.
+func lowerVarInit[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	sym *symbol.Symbol,
+	expr parser.IExpressionContext,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (varEntry, bool) {
 	e := shell.varNodes[sym]
 	if sym.IsComputed() {
 		return lowerComputedDecl(ctx, expr, sym, e, kg, shell)
@@ -1741,6 +1752,48 @@ func lowerVarDecl(
 		return varEntry{}, collectBranch(ctx, expr, sym, kg, shell)
 	}
 	return varEntry{}, lowerDerivation(ctx, expr, e.deref, "value", kg, shell)
+}
+
+// lowerStructVariable lowers the fields of the struct variable that ctx declares.
+func lowerStructVariable(
+	ctx acontext.Context[parser.IVariableDeclarationContext],
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (members ir.Members, nodes []ir.Node, isStruct, ok bool) {
+	local := ctx.AST.LocalVariable()
+	if local == nil {
+		return nil, nil, false, true
+	}
+	value := parser.StructValueOf(local.Expression())
+	if value == nil {
+		return nil, nil, false, true
+	}
+	variable, err := ctx.Scope.Resolve(ctx, local.IDENTIFIER().GetText())
+	if err != nil {
+		return nil, nil, true, true
+	}
+	for _, fieldValue := range value.AllStructFieldValue() {
+		field := variable.Field(fieldValue.IDENTIFIER().GetText())
+		if field == nil {
+			continue
+		}
+		e, ok := lowerVarInit(
+			ctx.Child(fieldValue), field, fieldValue.Expression(), kg, shell,
+		)
+		if !ok {
+			return nil, nil, true, false
+		}
+		if e.init == nil {
+			continue
+		}
+		members = append(
+			members,
+			ir.Member{NodeKey: new(e.init.Key)},
+			ir.Member{NodeKey: new(e.register.Key)},
+		)
+		nodes = append(nodes, *e.init)
+	}
+	return members, nodes, true, true
 }
 
 // lowerBodyCopy lowers the copy of a body that sym names. Only a flow starts it.
@@ -1927,8 +1980,8 @@ func lowerCopy[T antlr.ParserRuleContext](
 // register. Its variable reads bind as VarRefs so it stays an entry node. A `:=`
 // init feeds a feeder param and re-runs on every entry. A `$=` init feeds f0, which
 // the schedulers run on the first entry only.
-func lowerComputedDecl(
-	ctx acontext.Context[parser.IVariableDeclarationContext],
+func lowerComputedDecl[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
 	sym *symbol.Symbol,
 	e varEntry,
@@ -2925,6 +2978,11 @@ func lowerTopLevelItem(
 	shell *shellBuilder,
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	if decl := item.VariableDeclaration(); decl != nil {
+		if members, nodes, isStruct, ok := lowerStructVariable(
+			aCtx.Child(decl), kg, shell,
+		); isStruct {
+			return members, nodes, nil, ok
+		}
 		e, ok := lowerVarDecl(aCtx.Child(decl), kg, shell)
 		if e.scope != nil {
 			return ir.Members{{Scope: e.scope}}, nil, nil, true

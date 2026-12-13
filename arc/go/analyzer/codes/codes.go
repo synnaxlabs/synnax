@@ -374,6 +374,20 @@ func b() {
     a()
 }`,
 	}
+	// StructValue is a struct, or a value of one, that Arc does not accept.
+	StructValue = diagnostics.Kind{
+		Code:     "E3012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "invalid struct",
+		Problem: "A struct value does not give each field of its struct one time, " +
+			"or a struct is in a place that does not accept it.",
+		Example: `struct tank {
+    pt    chan f32
+    limit f32
+}
+
+tank_a := tank{pt = tank_pt}`,
+	}
 	// OutputNeverAssigned is a named output that no path of its function sets.
 	OutputNeverAssigned = diagnostics.Kind{
 		Code:     "W3000",
@@ -814,6 +828,7 @@ var All = []diagnostics.Kind{
 	StatefulVariable,
 	AssignmentTarget,
 	CircularCall,
+	StructValue,
 	OutputNeverAssigned,
 	ImportFailed,
 	ImportOrder,
