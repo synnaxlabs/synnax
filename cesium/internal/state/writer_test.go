@@ -1285,8 +1285,11 @@ var _ = Describe("Writer", func() {
 			))
 			Expect(data.WaitStamps(ctx, c)).
 				To(SatisfyAll(MatchError(context.DeadlineExceeded), undurable))
-			Expect(data.StampsDurable(c)).
-				To(SatisfyAll(MatchError(index.ErrDiscontinuous), undurable))
+			Expect(data.StampsDurable(c)).To(SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				Not(MatchError(state.ErrStampsTakenBack)),
+				undurable,
+			))
 			durable(create(clockID, 5, 5), clockStamp)
 			Expect(data.WaitStamps(context.Background(), c)).To(Succeed())
 			Expect(data.StampsDurable(c)).To(Succeed())
@@ -1314,12 +1317,15 @@ var _ = Describe("Writer", func() {
 			Expect(segments(s.Channel(6))).To(ContainElement(
 				HaveField("Pointers", WithTransform(pointerList, BeEmpty())),
 			))
-			Eventually(waited).Should(Receive(SatisfyAll(
+			tookBack := SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
+				MatchError(state.ErrStampsTakenBack),
 				MatchError(
 					ContainSubstring("clock 5 took back the stamps from 110 to 110"),
 				),
-			)))
+			)
+			Eventually(waited).Should(Receive(tookBack))
+			Expect(data.StampsDurable(c)).To(tookBack)
 		})
 
 		It("Should return as taken the visible data whose stamps the clock takes "+

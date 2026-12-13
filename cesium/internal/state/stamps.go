@@ -20,6 +20,10 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// ErrStampsTakenBack is the error of WaitStamps and StampsDurable when the clock took
+// back stamps that the commits need. No later sync of the clock makes them durable.
+var ErrStampsTakenBack = errors.Wrap(index.ErrDiscontinuous, "stamps taken back")
+
 // stampNeed is the samples of one commit against the stored stamps of a clock, whose
 // stamps the clock must hold.
 type stampNeed struct {
@@ -81,7 +85,7 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 			return false, nil
 		}
 		return true, errors.Wrapf(
-			index.ErrDiscontinuous,
+			ErrStampsTakenBack,
 			"clock %d took back the stamps from %d to %d",
 			clock,
 			n.first,
@@ -113,15 +117,16 @@ func (s *State) checkStampWaits() {
 // samples of each of commits. Each is a commit of w against the stored stamps of the
 // clock, before TakeClock or with no TakeClock. It returns an error that wraps
 // ctx.Err() when ctx ends first, and the commits then stay visible. It returns an error
-// when the clock took back a stamp that commits need, after the owner took back in the
-// same step the visible data of w that needed it.
+// that wraps ErrStampsTakenBack when the clock took back a stamp that commits need,
+// after the owner took back in the same step the visible data of w that needed it.
 func (w *Writer) WaitStamps(ctx context.Context, commits ...*log.Commit) error {
 	return w.waitStamps(ctx, true, commits)
 }
 
 // StampsDurable returns nil when the durable pointers of the clock of w hold the stamps
 // of the samples of each of commits, and otherwise the error that WaitStamps returns at
-// the end of its context, or when the clock took them back. It does not wait.
+// the end of its context, or an error that wraps ErrStampsTakenBack when the clock took
+// them back. It does not wait.
 func (w *Writer) StampsDurable(commits ...*log.Commit) error {
 	return w.waitStamps(context.Background(), false, commits)
 }

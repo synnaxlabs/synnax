@@ -525,6 +525,7 @@ func (c *clockWriter) takeClock(
 	}
 	// The stamps of the clock turn durable before c.own writes: its Write can sync
 	// under e.mu, and a sync that waits for stamps calls SyncClock, which takes e.mu.
+	// For the stamps of a session that failed to close, the sync fails with no call.
 	var err error
 	switch mode {
 	case ModePersistStream:
