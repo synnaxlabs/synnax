@@ -69,6 +69,7 @@ const Body = ({
       nodeKey={nodeKey}
       keepAspectRatio={shape === "sphere"}
       minHeight={MIN_HEIGHT + below}
+      foot={below}
       onResizeStart={(from) => {
         start.current = { box: from, tank: dimensions };
       }}

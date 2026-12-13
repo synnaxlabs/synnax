@@ -267,6 +267,21 @@ describe("Tank supports", () => {
     expect(label.top).toBeGreaterThan(node.bottom);
   });
 
+  it.each([["left"], ["right"]] as const)(
+    "should center a %s label on a tank on legs, not on its legs",
+    async (orientation) => {
+      const { container } = await renderTank({
+        supports: "legs",
+        heads: "dished",
+        label: { label: "TK-101", orientation },
+      });
+      const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
+      const tank = rectOf(container, `.${CSS.B("tank")}`);
+      const off = label.y + label.height / 2 - (tank.y + tank.height / 2);
+      expect(Math.abs(off)).toBeLessThan(1.5);
+    },
+  );
+
   it.each([
     ["no pipe leaves the bottom", [], 0.75],
     ["a pipe leaves the right of the bottom", ["6"], 0.25],

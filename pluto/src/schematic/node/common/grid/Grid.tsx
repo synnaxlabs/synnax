@@ -116,6 +116,11 @@ export interface GridProps extends PropsWithChildren<{}> {
    * drawn. Absent, the body fills the box.
    */
   inset?: Record<location.Outer, number>;
+  /**
+   * foot is the height of a part drawn under the body, such as a tank's supports. Items
+   * beside the body center on the body above it, and items below sit under it.
+   */
+  foot?: number;
 }
 
 // useScaleResize returns Grid resize props that resize a symbol by its scale, using the
@@ -191,6 +196,7 @@ const INSET_TOP = CSS.variable("grid-inset-top");
 const INSET_RIGHT = CSS.variable("grid-inset-right");
 const INSET_BOTTOM = CSS.variable("grid-inset-bottom");
 const INSET_LEFT = CSS.variable("grid-inset-left");
+const FOOT = CSS.variable("grid-foot");
 
 // WebKit keeps the old layout of a vertical-rl label when its slot swaps between the
 // static and editable forms. Only the node lays out again, not the whole diagram.
@@ -356,6 +362,7 @@ export const Grid: FC<GridProps> = ({
   nodeKey,
   orientation = "left",
   inset,
+  foot,
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
   // Position keys keep the body mounted while items come and go.
@@ -369,17 +376,22 @@ export const Grid: FC<GridProps> = ({
   const body = all.filter((child) => !placed.has(child));
   const slots = items.map((i) => `${i.itemKey}@${i.location}`).join();
   const style: CSSProperties | undefined =
-    inset == null
+    inset == null && foot == null
       ? undefined
       : {
-          [INSET_TOP]: `${inset.top}px`,
-          [INSET_RIGHT]: `${inset.right}px`,
-          [INSET_BOTTOM]: `${inset.bottom}px`,
-          [INSET_LEFT]: `${inset.left}px`,
+          ...(inset == null
+            ? {}
+            : {
+                [INSET_TOP]: `${inset.top}px`,
+                [INSET_RIGHT]: `${inset.right}px`,
+                [INSET_BOTTOM]: `${inset.bottom}px`,
+                [INSET_LEFT]: `${inset.left}px`,
+              }),
+          ...(foot == null ? {} : { [FOOT]: `${foot}px` }),
         };
   const insets =
     inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
-  const layout = `${orientation}|${slots}|${insets}`;
+  const layout = `${orientation}|${slots}|${insets}|${foot ?? 0}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
   const prevEditable = useRef(editable);
   useLayoutEffect(() => {
