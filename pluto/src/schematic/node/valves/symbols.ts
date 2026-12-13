@@ -21,7 +21,7 @@ import {
 import { SYMBOL as ISO_CHECK } from "@/schematic/node/valves/IsoCheck";
 
 /** GRID_BODIES are the bodies that take every actuator, with the name each shows. */
-const GRID_BODIES = {
+export const GRID_BODIES = {
   gate: "Gate",
   ball: "Ball",
   globe: "Globe",
@@ -35,8 +35,8 @@ const GRID_BODIES = {
 } as const satisfies Partial<Record<BodyKind, string>>;
 
 /** GRID_ACTUATORS are the actuators every grid body takes, with the name each shows. */
-const GRID_ACTUATORS = {
-  none: "",
+export const GRID_ACTUATORS = {
+  none: "None",
   solenoid: "Solenoid",
   pneumatic: "Pneumatic",
   motor: "Motor",
@@ -45,8 +45,14 @@ const GRID_ACTUATORS = {
   manual: "Hand wheel",
 } as const satisfies Partial<Record<ActuatorKind, string>>;
 
-type GridBody = keyof typeof GRID_BODIES;
-type GridActuator = keyof typeof GRID_ACTUATORS;
+export type GridBody = keyof typeof GRID_BODIES;
+export type GridActuator = keyof typeof GRID_ACTUATORS;
+
+/** Pair is the body and the actuator of a valve of the grid. */
+export interface Pair {
+  body: GridBody;
+  actuator: GridActuator;
+}
 
 const BASES: Record<GridBody, string> = {
   gate: "gate_valve",
@@ -73,31 +79,74 @@ const nameOf = (body: GridBody, actuator: GridActuator): string =>
   NAMED[`${body}.${actuator}`] ??
   (actuator === "none" ? BASES[body] : `${BASES[body]}_${actuator}`);
 
-const GRID_VALVES: Record<string, Valve> = Object.fromEntries(
+// GRID_PAIRS holds the pair that each name of the grid draws.
+const GRID_PAIRS: ReadonlyMap<string, Pair> = new Map(
   record
     .keys(GRID_BODIES)
     .flatMap((body) =>
       record
         .keys(GRID_ACTUATORS)
-        .map((actuator) => [
+        .map((actuator): [string, Pair] => [
           nameOf(body, actuator),
-          { body, actuator, family: "valve" },
+          { body, actuator },
         ]),
     ),
 );
 
-const GRID_NAMES: Record<string, Names> = Object.fromEntries(
-  record.keys(GRID_BODIES).flatMap((body) =>
-    record.keys(GRID_ACTUATORS).map((actuator) => {
-      const shown = GRID_ACTUATORS[actuator];
-      const name =
-        shown === ""
-          ? GRID_BODIES[body]
-          : `${GRID_BODIES[body]}, ${shown.toLowerCase()}`;
-      return [nameOf(body, actuator), { name, label: `${GRID_BODIES[body]} valve` }];
-    }),
-  ),
+const GRID_VALVES: Record<string, Valve> = Object.fromEntries(
+  [...GRID_PAIRS].map(([name, pair]) => [name, { ...pair, family: "valve" }]),
 );
+
+const GRID_NAMES: Record<string, Names> = Object.fromEntries(
+  [...GRID_PAIRS].map(([key, { body, actuator }]) => {
+    const name =
+      actuator === "none"
+        ? GRID_BODIES[body]
+        : `${GRID_BODIES[body]}, ${GRID_ACTUATORS[actuator].toLowerCase()}`;
+    return [key, { name, label: `${GRID_BODIES[body]} valve` }];
+  }),
+);
+
+/**
+ * ALIASES maps each old name that draws the same valve as another built-in to that
+ * built-in. A node that stores an alias still draws, and the symbols toolbar offers
+ * only the built-in it stands for.
+ */
+export const ALIASES: Record<string, string> = {
+  valve: "gate_valve",
+  butterfly_valve_two: "butterfly_valve_one",
+  check_valve_with_arrow: "check_valve",
+  spring_loaded_relief_valve: "relief_valve",
+  angled_spring_loaded_relief_valve: "angled_relief_valve",
+  electric_regulator_motorized: "electric_regulator",
+};
+
+// PAIRS holds the pair that each name of the grid draws, its aliases included.
+const PAIRS: ReadonlyMap<string, Pair> = new Map([
+  ...GRID_PAIRS,
+  ...Object.entries(ALIASES).flatMap(([alias, name]): [string, Pair][] => {
+    const pair = GRID_PAIRS.get(name);
+    return pair == null ? [] : [[alias, pair]];
+  }),
+]);
+
+/** @returns the body and the actuator of the built-in with the name, or undefined when
+ * it draws no valve of the grid. */
+export const pairOf = (name: string): Pair | undefined => PAIRS.get(name);
+
+/**
+ * @returns the name of the built-in that the valve with the name changes to when a
+ * person picks a part of the change. The name stays when it draws no valve of the grid,
+ * or when the change keeps its pair.
+ */
+export const pick = (name: string, change: Partial<Pair>): string => {
+  const pair = PAIRS.get(name);
+  if (pair == null) return name;
+  const { body, actuator } = { ...pair, ...change };
+  return body === pair.body && actuator === pair.actuator
+    ? name
+    : nameOf(body, actuator);
+};
 
 /**
  * VALVES are the valves that are not a plain pair of the grid: the self-acting valves,

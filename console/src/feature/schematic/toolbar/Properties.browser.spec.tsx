@@ -901,6 +901,151 @@ describe("Schematic toolbar Properties", () => {
     });
   });
 
+  describe("valve parts", () => {
+    const createBuiltinConfig =
+      (names: Record<string, string>) =>
+      (key: string): Record<string, unknown> =>
+        schematic.symbolNodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name: names[key] },
+          label: { label: PSchematic.Node.builtinLabel(names[key]) },
+        });
+
+    // valveSection returns the section that holds the Body field.
+    const valveSection = (): HTMLElement => {
+      const section = screen
+        .getByText("Body")
+        .closest<HTMLElement>(".lyra-form-section");
+      assertDefined(section);
+      return section;
+    };
+
+    const triggerOf = (part: "Body" | "Actuator"): HTMLElement =>
+      within(valveSection()).getByRole("button", { name: new RegExp(`^${part}`) });
+
+    it("swaps the valve of one node and takes the swap back in one undo", async () => {
+      const active = schematic.stateBindingZ.parse({
+        key: "active",
+        source: { type: "local", value: 1 },
+      });
+      const { key } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: (k) => ({
+          ...createBuiltinConfig({ n1: "gate_valve" })(k),
+          states: [active],
+        }),
+      });
+      await openTab("Style");
+      await screen.findByText("Body");
+      fireEvent.click(triggerOf("Actuator"));
+      fireEvent.click(await screen.findByRole("option", { name: "Pneumatic" }));
+      const read = async () => {
+        const config = schematic.symbolNodeConfigZ.parse(
+          await retrieveConfig(key, "n1"),
+        );
+        return { spec: config.spec, label: config.label.label, states: config.states };
+      };
+      await expect.poll(read).toEqual({
+        spec: { type: "builtin", name: "gate_valve_pneumatic" },
+        label: "Gate valve",
+        states: [active],
+      });
+      await waitFor(() =>
+        expect(triggerOf("Actuator").textContent).toContain("Pneumatic"),
+      );
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await expect.poll(read).toEqual({
+        spec: { type: "builtin", name: "gate_valve" },
+        label: "Gate valve",
+        states: [active],
+      });
+    });
+
+    it("gives a label that reads the old valve the label of the new one", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createBuiltinConfig({ n1: "gate_valve" }),
+      });
+      await openTab("Style");
+      await screen.findByText("Body");
+      fireEvent.click(triggerOf("Actuator"));
+      fireEvent.click(await screen.findByRole("option", { name: "Solenoid" }));
+      await expect
+        .poll(async () => (await retrieveConfig(key, "n1")).label)
+        .toMatchObject({ label: "Solenoid" });
+    });
+
+    it("shows Mixed for a part that the selected valves do not share", async () => {
+      await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBuiltinConfig({
+          n1: "solenoid_valve",
+          n2: "ball_valve_solenoid",
+        }),
+      });
+      await openTab("Style");
+      await screen.findByText("Body");
+      expect(triggerOf("Body").textContent).toContain("Mixed");
+      expect(triggerOf("Actuator").textContent).toContain("Solenoid");
+    });
+
+    it("sets the body of every selected valve and keeps each actuator", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBuiltinConfig({
+          n1: "solenoid_valve",
+          n2: "ball_valve_pneumatic",
+        }),
+      });
+      await openTab("Style");
+      await screen.findByText("Body");
+      fireEvent.click(triggerOf("Body"));
+      fireEvent.click(await screen.findByRole("option", { name: "Globe" }));
+      await expect
+        .poll(async () =>
+          (
+            await Promise.all(
+              ["n1", "n2"].map(async (k) => (await retrieveConfig(key, k)).spec),
+            )
+          ).map((spec) => (spec as { name: string }).name),
+        )
+        .toEqual(["globe_valve_solenoid", "globe_valve_pneumatic"]);
+    });
+
+    it("edits only the valves of the grid and says how many", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBuiltinConfig({ n1: "valve", n2: "check_valve" }),
+      });
+      await openTab("Style");
+      await screen.findByText("Body");
+      expect(within(valveSection()).getByText("1 of 2")).toBeTruthy();
+      fireEvent.click(triggerOf("Actuator"));
+      fireEvent.click(await screen.findByRole("option", { name: "Motor" }));
+      await expect
+        .poll(async () =>
+          (
+            await Promise.all(
+              ["n1", "n2"].map(async (k) => (await retrieveConfig(key, k)).spec),
+            )
+          ).map((spec) => (spec as { name: string }).name),
+        )
+        .toEqual(["gate_valve_motor", "check_valve"]);
+    });
+
+    it("shows no valve parts when no selected valve is in the grid", async () => {
+      await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBuiltinConfig({ n1: "check_valve", n2: "relief_valve" }),
+      });
+      await openTab("Style");
+      await screen.findByText("Symbol size");
+      expect(screen.queryByText("Body")).toBeNull();
+    });
+  });
+
   describe("edges", () => {
     const renderWithEdge = async () => {
       const Harness = (): ReactElement => <TabToolbar />;

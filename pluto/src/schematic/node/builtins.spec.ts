@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { enumeration } from "@synnaxlabs/client";
+import { type enumeration, NotFoundError, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color } from "@synnaxlabs/x";
@@ -29,7 +29,23 @@ describe("Schematic.Node.BUILTINS", () => {
 
   it("should list each symbol in a group of the symbols toolbar", () => {
     const grouped = new Set(Node.GROUPS.flatMap((g) => g.symbols));
-    expect([...Node.BUILTINS.keys()].filter((name) => !grouped.has(name))).toEqual([]);
+    const listed = (name: string): boolean =>
+      grouped.has(Node.ALIASES.get(name) ?? name);
+    expect([...Node.BUILTINS.keys()].filter((name) => !listed(name))).toEqual([]);
+  });
+
+  it("should list no alias in a group of the symbols toolbar", () => {
+    const grouped = Node.GROUPS.flatMap((g) => g.symbols);
+    expect(grouped.filter((name) => Node.ALIASES.has(name))).toEqual([]);
+  });
+
+  it("should alias only a built-in to another built-in", () => {
+    for (const [alias, name] of Node.ALIASES)
+      expect({
+        alias,
+        name,
+        both: Node.BUILTINS.has(alias) && Node.BUILTINS.has(name),
+      }).toEqual({ alias, name, both: true });
   });
 
   it("should hold no spec for a name that only an object prototype has", () => {
@@ -325,6 +341,79 @@ describe("Schematic.Node.BUILTINS", () => {
           { selectors: [SOLID], fill: RED },
         ]);
       },
+    );
+  });
+});
+
+describe("Schematic.Node.changeBuiltin", () => {
+  const ACTIVE = schematic.stateBindingZ.parse({
+    key: "active",
+    source: { type: "channel", key: 12, command: 13 },
+  });
+  const LEVEL = schematic.stateBindingZ.parse({
+    key: "level",
+    source: { type: "channel", key: 14 },
+  });
+  const RESET: schematic.CommandBinding = { key: "reset", channel: 15 };
+
+  const createConfig = (
+    name: string,
+    fields: Partial<schematic.SymbolNodeConfig> = {},
+  ): schematic.SymbolNodeConfig =>
+    schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name },
+      label: { label: Node.builtinLabel(name) },
+      ...fields,
+    });
+
+  it("should draw the built-in with the name", () => {
+    const next = Node.changeBuiltin(createConfig("gate_valve"), "globe_valve_motor");
+    expect(next.spec).toEqual({ type: "builtin", name: "globe_valve_motor" });
+  });
+
+  it("should keep each binding whose state the new symbol has", () => {
+    const config = createConfig("solenoid_valve", { states: [ACTIVE] });
+    expect(Node.changeBuiltin(config, "ball_valve_pneumatic").states).toEqual([ACTIVE]);
+  });
+
+  it("should drop each binding whose state the new symbol lacks", () => {
+    const config = createConfig("valve", { states: [ACTIVE] });
+    expect(Node.changeBuiltin(config, "check_valve").states).toEqual([]);
+  });
+
+  it("should keep and drop the bindings of one node by their state keys", () => {
+    const config = createConfig("solenoid_valve", {
+      states: [ACTIVE, LEVEL],
+      commands: [RESET],
+    });
+    const next = Node.changeBuiltin(config, "globe_valve");
+    expect({ states: next.states, commands: next.commands }).toEqual({
+      states: [ACTIVE],
+      commands: [],
+    });
+  });
+
+  it("should give a label that reads the old label the label of the new symbol", () => {
+    const next = Node.changeBuiltin(createConfig("gate_valve"), "solenoid_valve");
+    expect(next.label.label).toBe("Solenoid");
+  });
+
+  it("should keep a label that a person wrote", () => {
+    const config = createConfig("gate_valve", {
+      label: schematic.labelConfigZ.parse({ label: "OX-PV-01" }),
+    });
+    expect(Node.changeBuiltin(config, "solenoid_valve").label.label).toBe("OX-PV-01");
+  });
+
+  it("should keep the config when it already draws the built-in", () => {
+    const config = createConfig("gate_valve", { states: [ACTIVE, LEVEL] });
+    expect(Node.changeBuiltin(config, "gate_valve")).toBe(config);
+  });
+
+  it("should throw a NotFoundError for a name that no built-in has", () => {
+    expect(() => Node.changeBuiltin(createConfig("gate_valve"), "nope")).toThrow(
+      NotFoundError,
     );
   });
 });

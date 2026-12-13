@@ -84,6 +84,19 @@
 - Each type has one drawing. The old names of one type, such as the two check valves and
   the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
   stays in the ISO set.
+- The symbols toolbar offers one item per drawing. An old name that draws the same as
+  another item, such as `valve` or `check_valve_with_arrow`, stays valid for the nodes
+  that store it but has no item. `ALIASES` in `valves/symbols.ts` names each one. Change
+  symbol marks the item that the old name draws.
+- The Style tab of a grid valve starts with a Valve section: a Body select and an
+  Actuator select, with None for no actuator. `valve` and `butterfly_valve_two` show
+  them too, since each draws a pair of the grid. A pick swaps the built-in name to the
+  new pair, as one undo step. The node keeps each binding whose state the new valve has
+  and drops the rest. A label that still reads the old valve's label takes the new
+  valve's label, as Change symbol does. A pick that keeps the pair changes nothing.
+- With several items selected, the Valve section edits each grid valve, and says "N of
+  M" when other items are selected too. A part that the valves do not share shows Mixed.
+  A pick sets that part on each valve, and each keeps its other part.
 - A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
   center. It keeps the box valves had before, so a stored position keeps its meaning,
   and its body's center stays put as its pipe changes width.

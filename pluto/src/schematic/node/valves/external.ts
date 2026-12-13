@@ -8,5 +8,14 @@
 // included in the file licenses/APL.txt.
 
 export type { Sized } from "@/schematic/node/valves/drawing";
+export { Fields, type FieldsProps } from "@/schematic/node/valves/Fields";
 export { GROUP } from "@/schematic/node/valves/group";
-export { BUILTINS, NAMES, SIZED } from "@/schematic/node/valves/symbols";
+export {
+  ALIASES,
+  BUILTINS,
+  NAMES,
+  type Pair,
+  pairOf,
+  pick,
+  SIZED,
+} from "@/schematic/node/valves/symbols";
