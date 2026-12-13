@@ -934,8 +934,8 @@ def main(argv: list[str]) -> None:
         print(f"::notice title={UNREAD}::{json.dumps(result.unread)}")
     if result.holds:
         # A workflow command reads % as the start of an escape.
-        text = json.dumps(result.holds).replace("%", "%25")
-        print(f"::notice title={HELD}::{text}")
+        held = json.dumps(result.holds).replace("%", "%25")
+        print(f"::notice title={HELD}::{held}")
     args.out.mkdir(parents=True, exist_ok=True)
     text = digest(result, since, f"https://github.com/{repo}")
     if text:

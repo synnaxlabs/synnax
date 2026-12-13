@@ -113,7 +113,7 @@ EMPTY = {
     r"^search/issues": "",
     r"rerun-failed-jobs$": "",
     r"annotations\?": "",
-    r"compare/main\.\.\.": "",
+    r"compare/main\.\.\.39bcfc9$": "",
 }
 
 
@@ -661,7 +661,8 @@ class TestHold:
         assert result.holds == {}
 
     def test_should_file_when_another_pull_requests_group_failed_it(self) -> None:
-        fake = self.sweep(run(1), run(3, head_branch=self.OTHER, head_sha="f00"))
+        other = run(3, head_branch=self.OTHER, head_sha="f00")
+        fake = self.sweep(run(1), other, **{r"compare/main\.\.\.f00$": ""})
         _, result = run_sweep(fake)
         assert [f.held for f in result.failures] == [False, False]
         assert len(fake.posted(r"issues$")) == 1
