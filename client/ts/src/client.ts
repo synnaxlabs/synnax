@@ -38,7 +38,6 @@ import { channel } from "@/channel";
 import { color } from "@/color";
 import { connection } from "@/connection";
 import { control } from "@/control";
-import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
 import {
@@ -299,7 +298,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
-  device: changes(device.ACTION_CHANNEL_NAME, device.DELETE_CHANNEL_NAME),
+  device: null,
   enumeration: changes(
     enumeration.ACTION_CHANNEL_NAME,
     enumeration.DELETE_CHANNEL_NAME,
@@ -401,7 +400,6 @@ export default class Synnax extends framer.Client {
   readonly statuses: status.Client;
   readonly tasks: task.Client;
   readonly racks: rack.Client;
-  readonly devices: device.Client;
   readonly ethercat: ethercat.Client;
   readonly http: http.Client;
   readonly kafka: kafka.Client;
@@ -640,7 +638,9 @@ export default class Synnax extends framer.Client {
       setGroup: {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
-        device: (keys, to) => this.devices.setGroupRequest(keys, to),
+        device: () => {
+          throw new Error("a legacy device cannot move");
+        },
         ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
         http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
         kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
@@ -705,11 +705,6 @@ export default class Synnax extends framer.Client {
     this.racks = new rack.Client({
       unary,
       tasks: this.tasks,
-      cache,
-      statuses: this.statuses,
-    });
-    this.devices = new device.Client({
-      unary,
       cache,
       statuses: this.statuses,
     });
