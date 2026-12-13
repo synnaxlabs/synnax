@@ -18,3 +18,8 @@
         width: calc(5ch + 4rem);
     }
 }
+
+/* A form section sets a numeric to the control width of the container around it. */
+:has(> .console-port-input) {
+    --pluto-control-width: fit-content;
+}

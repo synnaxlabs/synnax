@@ -27,17 +27,33 @@ export const portZ = z.coerce
   .min(BOUNDS.lower, RANGE_MESSAGE)
   .max(BOUNDS.upper, RANGE_MESSAGE);
 
+const ANY_BOUNDS = { lower: 0, upper: BOUNDS.upper };
+
 export interface PortInputProps extends Omit<
   Input.NumericProps,
-  "bounds" | "integer" | "showDragHandle"
-> {}
+  "bounds" | "integer" | "showDragHandle" | "emptyValue"
+> {
+  /**
+   * Whether port 0 means any port, which the operating system picks. The input then
+   * shows 0 as empty, and an empty input or a typed 0 commits 0.
+   */
+  any?: boolean;
+  /** A stored sentinel, such as 0, that the input shows as empty. */
+  emptyValue?: number;
+}
 
 /** A numeric input that holds a port: a whole number from 1 to 65535. */
-export const PortInput = ({ className, ...rest }: PortInputProps): ReactElement => (
+export const PortInput = ({
+  className,
+  any = false,
+  emptyValue,
+  ...rest
+}: PortInputProps): ReactElement => (
   <Input.Numeric
     className={CSS.cls(CSS.B("port-input"), className)}
     showDragHandle={false}
-    bounds={BOUNDS}
+    bounds={any ? ANY_BOUNDS : BOUNDS}
+    emptyValue={any ? 0 : emptyValue}
     integer
     {...rest}
   />

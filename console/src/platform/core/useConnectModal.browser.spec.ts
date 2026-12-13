@@ -10,6 +10,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { expectNarrowPort } from "@/platform/address/testutil";
 import { Core } from "@/platform/core";
 import {
   connectHostInput,
@@ -141,12 +142,7 @@ describe("useConnectModal", () => {
       fillConnectForm("PortTest", "localhost", "65535");
       const input = connectPortInput();
       await waitFor(() => expect(input.value).toEqual("65535"));
-      const field = input.closest<HTMLElement>(".lyra-input");
-      const width = field?.getBoundingClientRect().width ?? 0;
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
-      // A number field elsewhere is 24rem wide.
-      expect(width).toBeLessThan(16 * rem);
+      expectNarrowPort(input);
     });
   });
 
