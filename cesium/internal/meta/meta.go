@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/migrate"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
@@ -26,8 +27,8 @@ import (
 const File = "meta.json"
 
 // ErrInvalid marks the error of a metadata file that does not decode or validate, or
-// that names another channel.
-var ErrInvalid = errors.New("invalid channel metadata")
+// that names another channel. It wraps place.ErrCorrupt.
+var ErrInvalid = errors.Wrap(place.ErrCorrupt, "invalid channel metadata")
 
 // ErrIgnoreChannel lets callers know that this channel is no longer valid and should be
 // ignored when opening a DB.

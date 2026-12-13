@@ -122,7 +122,8 @@ func (db *DB) keepDirs(ch []Channel, n int) error {
 }
 
 // RetrieveChannels retrieves the channels by the specified keys. It is atomic and will
-// either return all the channels or no channels if there is an error.
+// either return all the channels or no channels if there is an error. It fails for a
+// key as RetrieveChannel does.
 func (db *DB) RetrieveChannels(
 	ctx context.Context,
 	keys ...ChannelKey,
@@ -144,7 +145,9 @@ func (db *DB) RetrieveChannels(
 	return chs, nil
 }
 
-// RetrieveChannel retrieves one channel from the database.
+// RetrieveChannel retrieves one channel from the database. The error wraps
+// ErrMetaInvalid when Open skipped the directory of key, and ErrChannelNotFound when
+// the database holds no channel with key.
 func (db *DB) RetrieveChannel(ctx context.Context, key ChannelKey) (Channel, error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -160,6 +163,12 @@ func (db *DB) RetrieveChannel(ctx context.Context, key ChannelKey) (Channel, err
 func (db *DB) retrieveChannel(key ChannelKey) (Channel, error) {
 	if ch, ok := db.channelOf(key); ok {
 		return ch, nil
+	}
+	if db.mu.skippedDirs.Contains(key) {
+		return Channel{}, channel.Wrap(key, errors.Wrap(
+			ErrMetaInvalid,
+			"Open skipped the directory of the channel",
+		))
 	}
 	return Channel{}, channel.Wrap(key, channel.ErrNotFound)
 }

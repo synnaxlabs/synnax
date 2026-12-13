@@ -21,6 +21,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
@@ -166,7 +167,9 @@ var _ = Describe("Open", func() {
 						db, errs := openReporting(ctx, s)
 						MustSucceed(db.RetrieveChannel(ctx, key))
 						Expect(db.RetrieveChannel(ctx, 999999)).Error().
-							To(MatchError(cesium.ErrChannelNotFound))
+							To(beSkipped())
+						Expect(db.RetrieveChannels(ctx, key, 999999)).Error().
+							To(beSkipped())
 						Expect(errs).To(Receive(SatisfyAll(
 							beMarked(cesium.ErrMetaInvalid),
 							MatchError(ContainSubstring("999999")),
@@ -208,6 +211,41 @@ var _ = Describe("Open", func() {
 				)
 
 				It(
+					"Should skip and report a channel with data whose channel file "+
+						"fails its check on the pointer log, and keep its files",
+					func(ctx SpecContext) {
+						s := MustSucceed(fs.Sub("skipped_log"))
+						db := openDBOnFS(ctx, s, cesium.WithPointerLog())
+						stop := GoRun(ctx, db.Run)
+						key := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      key,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						})).To(Succeed())
+						Expect(writeSeries(
+							ctx,
+							db,
+							key,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						Expect(stop()).To(Succeed())
+						Expect(db.Close()).To(Succeed())
+						name := strconv.Itoa(int(key)) + "/channel"
+						f := MustSucceed(s.Open(name, os.O_RDWR))
+						MustSucceed(f.WriteAt([]byte{0xFF}, 8))
+						Expect(f.Close()).To(Succeed())
+						db, errs := openReporting(ctx, s, cesium.WithPointerLog())
+						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
+						Expect(errs).ToNot(Receive())
+						Expect(db.RetrieveChannel(ctx, key)).Error().To(beSkipped())
+						Expect(db.Close()).To(Succeed())
+						Expect(s.Exists(name)).To(BeTrue())
+					},
+				)
+
+				It(
 					"Should skip and report a channel whose metadata names a data "+
 						"channel as its index, delete nothing, and load the rest",
 					func(ctx SpecContext) {
@@ -226,7 +264,7 @@ var _ = Describe("Open", func() {
 						MustSucceed(db.RetrieveChannel(ctx, idx))
 						MustSucceed(db.RetrieveChannel(ctx, data))
 						Expect(db.RetrieveChannel(ctx, next)).Error().
-							To(MatchError(cesium.ErrChannelNotFound))
+							To(beSkipped())
 						Expect(errs).To(Receive(SatisfyAll(
 							beMarked(cesium.ErrMetaInvalid),
 							MatchError(validate.ErrValidation),
@@ -256,7 +294,7 @@ var _ = Describe("Open", func() {
 						db, errs := openReporting(ctx, s)
 						for _, key := range []cesium.ChannelKey{idx, data} {
 							Expect(db.RetrieveChannel(ctx, key)).Error().
-								To(MatchError(cesium.ErrChannelNotFound))
+								To(beSkipped())
 						}
 						var first, second error
 						Expect(errs).To(Receive(&first))
@@ -299,7 +337,7 @@ var _ = Describe("Open", func() {
 						db, errs := openReporting(ctx, s)
 						MustSucceed(db.RetrieveChannel(ctx, idx))
 						Expect(db.RetrieveChannel(ctx, data)).Error().
-							To(MatchError(cesium.ErrChannelNotFound))
+							To(beSkipped())
 						Expect(errs).To(Receive(SatisfyAll(
 							beMarked(cesium.ErrMetaInvalid),
 							MatchError(ContainSubstring(fmt.Sprintf(
@@ -332,7 +370,7 @@ var _ = Describe("Open", func() {
 						db, errs := openReporting(ctx, s)
 						for _, key := range []cesium.ChannelKey{idx, data} {
 							Expect(db.RetrieveChannel(ctx, key)).Error().
-								To(MatchError(cesium.ErrChannelNotFound))
+								To(beSkipped())
 						}
 						var first, second error
 						Expect(errs).To(Receive(&first))
@@ -376,7 +414,7 @@ var _ = Describe("Open", func() {
 						})
 						db, errs := openReporting(ctx, s)
 						Expect(db.RetrieveChannel(ctx, data)).Error().
-							To(MatchError(cesium.ErrChannelNotFound))
+							To(beSkipped())
 						Expect(errs).To(Receive(SatisfyAll(
 							beMarked(cesium.ErrMetaInvalid),
 							MatchError(ContainSubstring(fmt.Sprintf(
@@ -839,13 +877,25 @@ func setMeta(s fs.FS, key cesium.ChannelKey, fields map[string]any) {
 	Expect(w.Close()).To(Succeed())
 }
 
-// openReporting opens a DB on s whose error handler sends each error to the returned
-// channel.
-func openReporting(ctx SpecContext, s fs.FS) (*cesium.DB, <-chan error) {
+// openReporting opens a DB on s with opts whose error handler sends each error to the
+// returned channel.
+func openReporting(
+	ctx SpecContext,
+	s fs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, <-chan error) {
 	GinkgoHelper()
 	errs := make(chan error, 4)
-	db := openDBOnFS(ctx, s, cesium.WithErrorHandler(func(err error) { errs <- err }))
-	return db, errs
+	opts = append(opts, cesium.WithErrorHandler(func(err error) { errs <- err }))
+	return openDBOnFS(ctx, s, opts...), errs
+}
+
+// beSkipped matches the error of a retrieve of a key whose directory Open skipped.
+func beSkipped() types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(cesium.ErrMetaInvalid),
+		Not(MatchError(cesium.ErrChannelNotFound)),
+	)
 }
 
 // failExists is an FS whose Exists fails on one path.
