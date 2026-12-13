@@ -1754,6 +1754,45 @@ describe("Points", () => {
       }
     });
 
+    it("should read no nearest samples for a live window with no view", async () => {
+      // An xy line sends no view. One sample an hour, so the window reaches past the
+      // raw samples at its edge, and the sample before its first tile is an hour old.
+      const newest = START.add(TimeSpan.hours(9));
+      const core = new SyntheticCore({
+        rate: Rate.hz(1 / 3600),
+        start: START,
+        now: newest.add(TimeSpan.minutes(5)),
+      });
+      // The newest stored sample of a dynamic window reads over all time.
+      const reads: TimeRange[] = [];
+      const { subscribe, close } = createPoints(
+        core,
+        undefined,
+        undefined,
+        undefined,
+        async (keys, count, tr) => {
+          if (!tr.equals(TimeRange.MAX)) reads.push(tr);
+          return await core.readLatestTimed(keys, count, tr);
+        },
+        async (keys, count, tr) => {
+          reads.push(tr);
+          return await core.readEarliestTimed(keys, count, tr);
+        },
+      );
+      const points = subscribe(core.index.key, dynamicWindow(TimeSpan.minutes(10)), {
+        ...TILED,
+        aggregation: "decimate",
+      });
+      try {
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        await sleep.sleep(TimeSpan.milliseconds(50));
+        expect(reads).toEqual([]);
+        expect(stamps(points)).toEqual([newest.valueOf()]);
+      } finally {
+        await close();
+      }
+    });
+
     it("should draw no nearest sample from outside the bound", async () => {
       const core = createSparse();
       const { subscribe, reads, close } = createCounted(core);
@@ -1788,6 +1827,40 @@ describe("Points", () => {
         core.truncate(from);
         store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
         await expect.poll(() => stamps(points), POLL).toEqual([at(100).valueOf()]);
+      } finally {
+        await close();
+      }
+    });
+
+    it("should read a nearest sample again after a history change during its read", async () => {
+      const core = createSparse();
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+      let reads = 0;
+      const { store, subscribe, close } = createPoints(
+        core,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async (keys, count, tr) => {
+          // The first read gets the samples from before the change, as a read that
+          // the change races does.
+          const first = ++reads === 1;
+          const frame = await core.readEarliestTimed(keys, count, tr);
+          if (first) await gate;
+          return frame;
+        },
+      );
+      const key = core.index.key;
+      const points = subscribe(key, home, { ...TILED, view: between });
+      try {
+        await expect.poll(() => reads, POLL).toBe(1);
+        const from = at(101);
+        core.truncate(from);
+        store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
+        release();
+        await expect.poll(() => stamps(points), POLL).toEqual([at(100).valueOf()]);
+        expect(reads).toBe(2);
       } finally {
         await close();
       }

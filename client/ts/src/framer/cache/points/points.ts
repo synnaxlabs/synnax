@@ -120,8 +120,8 @@ const slideKey = ({ view, bound, ...rest }: PointsLimit): Partial<PointsLimit> =
 /**
  * Serves one channel under a points limit: reduced tiles across the window, and raw
  * samples at its edge when it reaches the commit point. The edge streams through a join
- * until the window's end commits, so it holds each sample once. The stored sample
- * nearest each side of the tiles joins them to the samples past them.
+ * until the window's end commits, so it holds each sample once. Under a view, the
+ * stored sample nearest each side of the tiles joins them to the samples past them.
  */
 export class Points {
   private index: channel.Key | null = null;
@@ -717,9 +717,12 @@ export class Points {
   // Returns the ranges whose nearest stored samples join the targets to the samples
   // past them: from where tiles may start to the first target, and from the last
   // target to where tiles may end. Their edges are tile edges, so a view that moves
-  // inside its tiles reads neither again.
+  // inside its tiles reads neither again. A limit with no view, as an xy line sends,
+  // reads neither: nothing clips a sample from before a live window off an axis that
+  // is not time.
   private near(targets: cacheTile.Spec[], home: TimeRange): Near {
-    if (targets.length === 0) return { before: null, after: null };
+    if (targets.length === 0 || this.limit.view == null)
+      return { before: null, after: null };
     const { start, end } = this.cut(home, this.boundary);
     return {
       before: nonEmpty(
