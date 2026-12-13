@@ -54,6 +54,7 @@ void write_domain(
         client.telem.open_writer(absolute_writer_config({time.key, data.key}, first))
     );
     std::vector<x::telem::Timestamp> times;
+    times.reserve(offsets.size());
     for (const auto offset: offsets)
         times.push_back(start + x::telem::SECOND * offset);
     auto fr = x::telem::Frame(2);
