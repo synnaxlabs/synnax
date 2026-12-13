@@ -4953,6 +4953,63 @@ TEST_F(ForwarderSpoolTest, KeepsADecreaseOfItsTurnWaitLiveWhenTheWaitSpools) {
     );
 }
 
+/// @brief it should spool and mark a change of its turn wait and the frames after it,
+/// so the other writers wait for them, and still open at the authority from before
+/// the change.
+TEST_F(ForwarderSpoolTest, SpoolsAChangeOfItsTurnWaitAndTheFramesAfterIt) {
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    {
+        Forwarder high(
+            factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+            {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+            {.drain_timeout = x::telem::TimeSpan(0),
+             .breaker = {.base_interval = x::telem::HOUR},
+             .spool = this->spool,
+             .segment_header = header_of({1})}
+        );
+        ASSERT_NIL(high.write(at(1, base)));
+        static_cast<void>(high.close());
+    }
+    const auto shared = this->spool->segments();
+    ASSERT_FALSE(shared.empty());
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder low(
+        server,
+        {.channels = {1},
+         .authorities = {200},
+         .subject = {.key = "low", .name = "low"}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, TURN_WARNING));
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    const auto later = x::telem::Timestamp::now() + x::telem::SECOND * 10;
+    ASSERT_FALSE(order.blocked(probe, {1}, later, false));
+    ASSERT_NIL(low.set_authority({.authorities = {50}}));
+    ASSERT_NIL(low.write(at(2, x::telem::Timestamp::now())));
+    // A change of the order wakes the wait, which spools its queue. The change and
+    // the frame then mark their channel for the other writers.
+    order.set_open(probe, {});
+    order.set_closed(probe);
+    ASSERT_EVENTUALLY_TRUE(order.blocked(probe, {1}, later, false));
+    for (const auto key: shared)
+        ASSERT_NIL(this->spool->remove(key));
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{200}));
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
+    ASSERT_NIL(low.close());
+    ASSERT_EQ(server->authority_changes->size(), 1);
+    ASSERT_EQ(
+        server->authority_changes->at(0).authorities,
+        (std::vector<x::control::Authority>{50})
+    );
+}
+
 /// @brief it should open at the authority of the frames that it queued while it waited
 /// for its turn, and send a decrease that it queued after them once it sends them.
 TEST_F(ForwarderSpoolTest, SendsADecreaseOfItsTurnWaitAfterItsQueuedFrames) {

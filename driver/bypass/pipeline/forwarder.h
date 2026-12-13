@@ -406,6 +406,10 @@ class Forwarder {
     std::deque<Op> outage;
     /// @brief the marks in order of the authority changes of outage, oldest first.
     std::deque<std::uint64_t> outage_changes;
+    /// @brief how many of the last authority changes of outage the task made while
+    /// the forwarder waited for its turn to open. These are live, so they do not cap
+    /// the open or the changes before them.
+    size_t live_changes = 0;
     /// @brief the segment header once segment_header gives one, for the timestamps
     /// of live frames.
     std::optional<spool::Header> index_header;
@@ -955,6 +959,7 @@ class Forwarder {
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
+                this->live_changes = this->turn_waiting ? this->live_changes + 1 : 0;
             }
             if (refused) {
                 this->batch.erase(
@@ -1100,9 +1105,9 @@ class Forwarder {
     }
 
     /// @returns the authority of each channel after the changes of the outage, also
-    /// those that a replay queued and did not send yet. The live changes in the queue
-    /// stay out, so the frames before them go to the Core at the authority that they
-    /// were written with.
+    /// those that a replay queued and did not send yet. The live changes, in the queue
+    /// or spooled while the forwarder waited for its turn, stay out, so the frames
+    /// before them go to the Core at the authority that they were written with.
     std::vector<x::control::Authority> newest_authorities() {
         auto config = this->config;
         {
@@ -1114,9 +1119,13 @@ class Forwarder {
                     auth != nullptr && entry.replayed)
                     auth->apply(config);
         }
+        size_t capping = this->outage_changes.size() - this->live_changes;
         for (const auto &op: this->outage)
-            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op))
+            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op);
+                auth != nullptr && capping > 0) {
                 auth->apply(config);
+                capping--;
+            }
         return per_channel(config);
     }
 
@@ -1140,11 +1149,16 @@ class Forwarder {
         const std::vector<x::control::Authority> &newest
     ) {
         if (this->outage.empty()) return;
+        size_t capping = this->outage_changes.size() - this->live_changes;
+        this->live_changes = 0;
         for (auto &op: this->outage) {
             auto *auth = std::get_if<::driver::pipeline::Authorities>(&op);
             if (auth == nullptr) continue;
             auth->apply(opened);
-            cap(opened, newest);
+            if (capping > 0) {
+                cap(opened, newest);
+                capping--;
+            }
             *auth = {.keys = opened.channels, .authorities = opened.authorities};
         }
         {
@@ -1186,6 +1200,7 @@ class Forwarder {
                     this->spool->share(key);
         this->outage.clear();
         this->outage_changes.clear();
+        this->live_changes = 0;
         this->order->remove_changes(this->owner);
     }
 
@@ -1251,22 +1266,13 @@ class Forwarder {
         if (const auto err = this->segment->sync()) this->failed_sync(err);
     }
 
-    /// @brief sends the ops of the queue before its first authority change to the
-    /// spool, and syncs the segment when the sync interval is due. The change and the
-    /// ops after it stay in the queue, so the change stays live and does not cap the
-    /// authority of the next open, whenever the wait polls.
+    /// @brief sends the queue to the spool, and syncs the segment when the sync
+    /// interval is due.
     void spool_turn_wait() {
         {
             std::lock_guard lock(this->mu);
-            const auto change = std::ranges::find_if(this->queue, [](const Entry &e) {
-                return std::holds_alternative<::driver::pipeline::Authorities>(e.op);
-            });
-            if (change == this->queue.begin()) return;
-            this->batch.assign(
-                std::make_move_iterator(this->queue.begin()),
-                std::make_move_iterator(change)
-            );
-            this->queue.erase(this->queue.begin(), change);
+            if (this->queue.empty()) return;
+            this->batch.swap(this->queue);
         }
         this->spool_batch();
         if (this->segment == nullptr) return;
