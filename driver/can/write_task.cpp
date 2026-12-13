@@ -47,13 +47,10 @@ public:
 };
 }
 
-transport::Opener
-write_opener(std::shared_ptr<Sessions> sessions, synnax::can::bus::Bus bus) {
-    return [sessions = std::move(sessions), bus = std::move(bus)]()
+transport::Opener write_opener(std::shared_ptr<Session> session) {
+    return [session = std::move(session)]()
                -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
-        auto [session, err] = sessions->acquire(bus);
-        if (err) return {nullptr, err};
-        return {std::make_unique<Sends>(std::move(session)), x::errors::NIL};
+        return {std::make_unique<Sends>(session), x::errors::NIL};
     };
 }
 }

@@ -110,12 +110,12 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<Sessions> &sessions
 );
 
-/// @brief returns the opener of the transport of a write task on bus, as
-/// transport::Connection takes it. Each transport holds the session of bus in sessions
-/// while it is open. A write sends the one frame in its bytes, in the layout that
-/// parse reads, through the session, and a read gets no bytes.
-/// @returns from the opener the errors of Sessions::acquire. A write returns the error
-/// of Session::send, or VALIDATION when its bytes are not one frame.
-transport::Opener
-write_opener(std::shared_ptr<Sessions> sessions, synnax::can::bus::Bus bus);
+/// @brief returns the opener of the transports of a write task on session, as
+/// transport::Connection takes it. The opener holds session, so a transport that
+/// closes after a failed send leaves the port of the session open. A write sends the
+/// one frame in its bytes, in the layout that parse reads, through session, and a read
+/// gets no bytes.
+/// @returns from a write the error of Session::send, or VALIDATION when its bytes are
+/// not one frame.
+transport::Opener write_opener(std::shared_ptr<Session> session);
 }

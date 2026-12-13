@@ -26,7 +26,6 @@
 #include "driver/can/tasks.h"
 #include "driver/errors/errors.h"
 #include "driver/transport/connection.h"
-#include "driver/transport/errors.h"
 
 namespace driver::can {
 using Device = bus::Device<synnax::can::bus::Bus>;
@@ -68,18 +67,15 @@ std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend) 
         .kind = "CAN",
         .connect = [sessions](const Device &dev, const transport::Report &report)
             -> std::pair<std::shared_ptr<transport::Connection>, x::errors::Error> {
-            auto conn = std::make_shared<transport::Connection>(
-                transport::Connection::Config{
-                    .open = write_opener(sessions, dev.props),
+            auto [session, err] = sessions->acquire(dev.props);
+            if (err) return {nullptr, err};
+            return {
+                std::make_shared<transport::Connection>(transport::Connection::Config{
+                    .open = write_opener(std::move(session)),
                     .report = report,
-                }
-            );
-            auto guard = conn->lock();
-            if (const auto err = guard.transport().second.skip(
-                    transport::UNREACHABLE_ERROR
-                ))
-                return {nullptr, err};
-            return {std::move(conn), x::errors::NIL};
+                }),
+                x::errors::NIL,
+            };
         },
         .retrieve = retrieve,
         .datagram = true,

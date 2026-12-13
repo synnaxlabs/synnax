@@ -110,10 +110,8 @@ struct Bus {
         synnax::can::bus::Bus props;
         props.key = x::uuid::create();
         props.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};
-        const auto open = write_opener(
-            std::make_shared<Sessions>(Session::Config{.backend = this->backend}),
-            props
-        );
+        Sessions sessions(Session::Config{.backend = this->backend});
+        const auto open = write_opener(ASSERT_NIL_P(sessions.acquire(props)));
         this->t = ASSERT_NIL_P(open());
     }
 

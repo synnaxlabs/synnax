@@ -227,11 +227,10 @@ void Session::dispatch(const Batch &batch) {
 }
 
 void Session::fail(const x::errors::Error &err) {
-    {
-        std::lock_guard lock(this->send_mu);
-        this->port->close();
-        this->port = nullptr;
-    }
+    // A send that finds no port must find err.
+    std::lock_guard lock(this->send_mu);
+    this->port->close();
+    this->port = nullptr;
     this->failed(err);
 }
 

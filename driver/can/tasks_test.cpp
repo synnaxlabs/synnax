@@ -38,6 +38,7 @@
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 #include "driver/transport/errors.h"
+#include "driver/transport/transport.h"
 
 namespace driver::can {
 namespace {
@@ -356,5 +357,41 @@ TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
         )
     );
     tsk.stop("stop", true);
+}
+
+/// @brief it should hold the session of a write task while its transport closes and
+/// opens again, so the port and the interface of the bus stay open.
+TEST(WriteOpener, HoldsSessionWhileTransportReopens) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto all = sessions(backend);
+    const auto open = write_opener(ASSERT_NIL_P(all->acquire(props())));
+    auto t = ASSERT_NIL_P(open());
+    t.reset();
+    ASSERT_EQ(backend->closes(), 0U);
+    auto other = props();
+    other.key = x::uuid::create();
+    other.name = "brakes";
+    ASSERT_OCCURRED_AS_P(all->acquire(other), transport::CONFIG_ERROR);
+    t = ASSERT_NIL_P(open());
+    ASSERT_NIL(t->write(
+        testutil::frame(0x123, {1}),
+        transport::FrameKind::BINARY,
+        x::telem::SECOND
+    ));
+    ASSERT_EQ(backend->opens(), 1U);
+    ASSERT_EQ(backend->sent(), std::vector{testutil::data_frame(0x123, {1})});
+}
+
+/// @brief it should refuse bytes that are not one frame, and send nothing.
+TEST(WriteOpener, RefusesBytesThatAreNotFrame) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto open = write_opener(ASSERT_NIL_P(sessions(backend)->acquire(props())));
+    const auto t = ASSERT_NIL_P(open());
+    const std::vector<std::uint8_t> bytes{1, 2, 3};
+    ASSERT_OCCURRED_AS(
+        t->write(bytes, transport::FrameKind::BINARY, x::telem::SECOND),
+        x::errors::VALIDATION
+    );
+    ASSERT_TRUE(backend->sent().empty());
 }
 }
