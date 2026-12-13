@@ -127,9 +127,10 @@
   is driven, so a normally open valve fills only its body while open and only its
   actuator while shut. A shut valve draws in the theme's line gray with an empty body,
   unless its shut state has a color of its own. A valve whose channel has no data draws
-  as shut, in its color and its looks, a custom symbol's too. A valve whose state has no
-  source draws its rest state in its color: a valve hollow, a normally open valve with
-  its body filled.
+  as shut, in its color and its looks, a custom symbol's too. A built-in valve whose
+  state has no source draws hollow in its color, a normally open valve too, so it reads
+  as neither open nor shut. Its Default field shows no entry, and an entry that a person
+  picks there draws instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -252,10 +253,11 @@
 
 - A flowmeter's body is its pipe. The pipe walls swell into a short spool around the
   part that measures, through 3 px fillets, and meet the walls of its pipe at any width
-  and scale while the spool holds them. On a node scaled below that, about 70% on a
-  default pipe, the walls narrow to what the spool holds. Each kind reads by its inside:
-  coils, a rotor, a bluff bar, a sound path, a heated tube, oval gears, a ring piston, a
-  float, a cone, or a restriction.
+  and scale while the body holds them. On a node scaled below that, the walls narrow to
+  what the body holds: below about 70% on a default pipe, or about 47% for the ring
+  piston and the venturi. Each kind reads by its inside: coils, a rotor, a bluff bar, a
+  sound path, a heated tube, oval gears, a ring piston, a float, a cone, or a
+  restriction.
 - Every meter but the rotameter carries the sensors' round steel head. Its display bar
   fills from the left with the flow, a number state, over a quiet track. The orifice,
   the flow nozzle, and the venturi run two impulse tubes from taps up to a capsule block
@@ -269,10 +271,14 @@
   range of the flow. A variable area meter's cone moves 7 px downstream over that range.
 - Rotors, gears, the ring piston, vortices, sound pulses, and flow in a meter stay still
   until a rate state turns them.
-- A meter keeps the box flowmeters had before, 71 by 36 units, with its pipe through the
-  middle, so a stored position keeps its meaning. The ultrasonic and thermal mass meters
-  take the same box, so a change of symbol between meters moves no pipe. On a pipe wider
+- A meter keeps the box it had before, 71 by 36 units, or 72 by 36 for the oval gear and
+  the orifice, with its pipe through the middle, so a stored position keeps its meaning.
+  The ultrasonic and thermal mass meters take the general meter's box. On a pipe wider
   than 10 px a meter grows with the pipe, as a valve does.
+- The general, electromagnetic, turbine, vortex, ultrasonic, thermal mass, variable
+  area, and flow nozzle meters share one box and their ports, so a change of symbol
+  between them moves no pipe. Every other meter sets its own ports, so a change to or
+  from it moves the pipe ends.
 - A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
   pipe joins the meter with no seam.
 - The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
