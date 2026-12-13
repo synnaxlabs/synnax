@@ -12,6 +12,7 @@ package oldlayout_test
 import (
 	"context"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,7 +50,8 @@ func files(fs xfs.FS) map[string][]byte {
 // bytes: 40 samples of one writer in commits of 5, where sample i has the stamp i + 1
 // seconds, the int32 i + 1, and a string of i % 7 + 1 bytes of x. three-samples holds
 // an index (1) and a float64 key (2) timed by it, with one commit of three samples:
-// the stamps 1, 2, and 3 seconds and the values 1, 2, and 3.
+// the stamps 1, 2, and 3 seconds and the values 1, 2, and 3. no-samples holds an index
+// (1) and a float64 key (2) timed by it with no samples, and a virtual key (3).
 func fixture(name string) xfs.FS {
 	GinkgoHelper()
 	return MustSucceed(xfs.Default.Sub(path.Join("testdata/v0.62.0", name)))
@@ -101,6 +103,19 @@ func writeOneWriter(ctx context.Context, fs xfs.FS) {
 	Expect(db.Close()).To(Succeed())
 }
 
+// writeNoSamples writes the channels of no-samples that Cesium still creates, all but
+// the virtual key, through the old open path of Cesium to fs.
+func writeNoSamples(ctx context.Context, fs xfs.FS) {
+	GinkgoHelper()
+	db := open(ctx, fs)
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T},
+	)).To(Succeed())
+	Expect(db.Close()).To(Succeed())
+}
+
 // writeThreeSamples writes the samples of three-samples through the old open path of
 // Cesium to fs.
 func writeThreeSamples(ctx context.Context, fs xfs.FS) {
@@ -127,6 +142,26 @@ func writeThreeSamples(ctx context.Context, fs xfs.FS) {
 }
 
 var _ = Describe("Old layout", func() {
+	It("Should read a key with no data file and a virtual key of the fixture",
+		func() {
+			keys := MustSucceed(oldlayout.Read(fixture("no-samples")))
+			Expect(keys).To(HaveLen(3))
+			for _, k := range keys {
+				Expect(k.Counter).To(BeZero())
+				Expect(k.Pointers).To(BeEmpty())
+				Expect(k.Files).To(BeEmpty())
+				Expect(k.Leftovers).To(BeEmpty())
+			}
+			Expect(keys[2].Channel.Virtual).To(BeTrue())
+		})
+
+	It("Should refuse to write a virtual key that holds a counter", func() {
+		Expect(oldlayout.Write(xfs.NewMem(), oldlayout.Key{
+			Channel: oldlayout.Channel{Key: 3, Virtual: true, DataType: telem.Float64T},
+			Counter: 1,
+		})).To(MatchError("virtual key 3 holds a counter, pointers, or data files"))
+	})
+
 	It("Should read the channels, counters, pointers, and files of the fixture",
 		func(ctx SpecContext) {
 			keys := MustSucceed(oldlayout.Read(fixture("one-writer")))
@@ -166,6 +201,7 @@ var _ = Describe("Old layout", func() {
 	},
 		Entry("one writer", "one-writer"),
 		Entry("three samples", "three-samples"),
+		Entry("no samples", "no-samples"),
 	)
 
 	DescribeTable("Should write the root of the old open path byte for byte, which "+
@@ -187,6 +223,10 @@ var _ = Describe("Old layout", func() {
 		for i := range keys {
 			keys[i].Channel.Name = ""
 		}
+		// Cesium no longer creates a virtual channel, so the old open path writes none.
+		keys = slices.DeleteFunc(keys, func(k oldlayout.Key) bool {
+			return k.Channel.Virtual
+		})
 		mem := xfs.NewMem()
 		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
 		Expect(got).To(Equal(files(mem)))
@@ -198,6 +238,7 @@ var _ = Describe("Old layout", func() {
 	},
 		Entry("one writer", "one-writer", writeOneWriter),
 		Entry("three samples", "three-samples", writeThreeSamples),
+		Entry("no samples", "no-samples", writeNoSamples),
 	)
 
 	It("Should write meta.json with no name when the channel has none", func() {

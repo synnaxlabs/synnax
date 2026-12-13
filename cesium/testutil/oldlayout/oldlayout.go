@@ -75,12 +75,13 @@ type Channel struct {
 	Version uint8 `json:"version"`
 }
 
-// Key is the directory of one channel in the old layout.
+// Key is the directory of one channel in the old layout. The directory of a virtual
+// channel holds meta.json alone, so its Counter, Pointers, and Files are empty.
 type Key struct {
 	// Channel is the channel that meta.json holds.
 	Channel Channel
 	// Counter is the value of counter.domain: the number of data files that the
-	// channel made.
+	// channel made. counter.domain is empty while the channel made none.
 	Counter uint32
 	// Pointers are the records of index.domain, in file order.
 	Pointers []Pointer
@@ -94,50 +95,78 @@ type Key struct {
 // Write writes the directory of each of keys to fs as the old layout does: meta.json
 // when the directory lacks one, since the old layout writes it once at the create of
 // the channel, then counter.domain, index.domain, each data file in rising order of N,
-// and each leftover in rising order of name. It syncs nothing.
+// and each leftover in rising order of name. The directory of a virtual channel gets
+// meta.json and its leftovers alone. It syncs nothing.
 func Write(fs xfs.FS, keys ...Key) error {
 	for _, k := range keys {
-		sub, err := fs.Sub(strconv.FormatUint(uint64(k.Channel.Key), 10))
-		if err != nil {
+		if err := writeKey(fs, k); err != nil {
 			return err
 		}
-		if err = writeMeta(sub, k.Channel); err != nil {
+	}
+	return nil
+}
+
+// writeKey writes the directory of k to fs.
+func writeKey(fs xfs.FS, k Key) error {
+	if k.Channel.Virtual &&
+		(k.Counter != 0 || len(k.Pointers) > 0 || len(k.Files) > 0) {
+		return errors.Newf(
+			"virtual key %d holds a counter, pointers, or data files",
+			k.Channel.Key,
+		)
+	}
+	sub, err := fs.Sub(strconv.FormatUint(uint64(k.Channel.Key), 10))
+	if err != nil {
+		return err
+	}
+	if err = writeMeta(sub, k.Channel); err != nil {
+		return err
+	}
+	if !k.Channel.Virtual {
+		if err = writeDomain(sub, k); err != nil {
 			return err
 		}
-		if err = write(sub, counterFile, binary.LittleEndian.AppendUint32(
-			nil,
-			k.Counter,
-		)); err != nil {
+	}
+	for _, name := range slices.Sorted(maps.Keys(k.Leftovers)) {
+		if err = write(sub, name, k.Leftovers[name]); err != nil {
 			return err
 		}
-		b := make([]byte, 0, pointerSize*len(k.Pointers))
-		for _, p := range k.Pointers {
-			b = binary.LittleEndian.AppendUint64(b, uint64(p.Start))
-			b = binary.LittleEndian.AppendUint64(b, uint64(p.End))
-			b = binary.LittleEndian.AppendUint16(b, p.File)
-			b = binary.LittleEndian.AppendUint32(b, p.Offset)
-			b = binary.LittleEndian.AppendUint32(b, p.Size)
-		}
-		if err = write(sub, indexFile, b); err != nil {
+	}
+	return nil
+}
+
+// writeDomain writes counter.domain, index.domain, and each data file of k to fs.
+// counter.domain is empty while the counter is zero, as the old layout creates it.
+func writeDomain(fs xfs.FS, k Key) error {
+	var counter []byte
+	if k.Counter != 0 {
+		counter = binary.LittleEndian.AppendUint32(nil, k.Counter)
+	}
+	if err := write(fs, counterFile, counter); err != nil {
+		return err
+	}
+	b := make([]byte, 0, pointerSize*len(k.Pointers))
+	for _, p := range k.Pointers {
+		b = binary.LittleEndian.AppendUint64(b, uint64(p.Start))
+		b = binary.LittleEndian.AppendUint64(b, uint64(p.End))
+		b = binary.LittleEndian.AppendUint16(b, p.File)
+		b = binary.LittleEndian.AppendUint32(b, p.Offset)
+		b = binary.LittleEndian.AppendUint32(b, p.Size)
+	}
+	if err := write(fs, indexFile, b); err != nil {
+		return err
+	}
+	for _, n := range slices.Sorted(maps.Keys(k.Files)) {
+		if err := write(fs, fileName(n), k.Files[n]); err != nil {
 			return err
-		}
-		for _, n := range slices.Sorted(maps.Keys(k.Files)) {
-			if err = write(sub, fileName(n), k.Files[n]); err != nil {
-				return err
-			}
-		}
-		for _, name := range slices.Sorted(maps.Keys(k.Leftovers)) {
-			if err = write(sub, name, k.Leftovers[name]); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
 }
 
 // Read reads the directory of each channel of the old layout in fs, in rising order of
-// key. It fails on a torn file: a counter.domain that does not hold 4 bytes, or an
-// index.domain that does not hold whole pointers.
+// key. It fails on a torn file: a counter.domain that holds neither 0 nor 4 bytes, or
+// an index.domain that does not hold whole pointers.
 func Read(fs xfs.FS) ([]Key, error) {
 	infos, err := fs.List("")
 	if err != nil {
@@ -184,16 +213,13 @@ func readKey(fs xfs.FS) (Key, error) {
 		Files:     make(map[uint16][]byte),
 		Leftovers: make(map[string][]byte),
 	}
-	if b, err = xfs.ReadFile(fs, counterFile); err != nil {
-		return Key{}, err
-	}
-	if len(b) != 4 {
-		return Key{}, errors.Newf("%s of key %d holds %d bytes, not 4", counterFile,
-			ch.Key, len(b))
-	}
-	k.Counter = binary.LittleEndian.Uint32(b)
-	if k.Pointers, err = readPointers(fs, ch.Key); err != nil {
-		return Key{}, err
+	if !ch.Virtual {
+		if k.Counter, err = readCounter(fs, ch.Key); err != nil {
+			return Key{}, err
+		}
+		if k.Pointers, err = readPointers(fs, ch.Key); err != nil {
+			return Key{}, err
+		}
 	}
 	infos, err := fs.List("")
 	if err != nil {
@@ -201,7 +227,8 @@ func readKey(fs xfs.FS) (Key, error) {
 	}
 	for _, info := range infos {
 		name := info.Name()
-		if name == metaFile || name == counterFile || name == indexFile {
+		if name == metaFile ||
+			(!ch.Virtual && (name == counterFile || name == indexFile)) {
 			continue
 		}
 		b, err := xfs.ReadFile(fs, name)
@@ -209,13 +236,35 @@ func readKey(fs xfs.FS) (Key, error) {
 			return Key{}, err
 		}
 		num, ok := strings.CutSuffix(name, extension)
-		if n, err := strconv.ParseUint(num, 10, 16); ok && err == nil {
+		if n, err := strconv.ParseUint(num, 10, 16); ok && err == nil && !ch.Virtual {
 			k.Files[uint16(n)] = b
 		} else {
 			k.Leftovers[name] = b
 		}
 	}
 	return k, nil
+}
+
+// readCounter reads counter.domain in fs, the directory of key. An empty file holds
+// zero, as the old layout reads it.
+func readCounter(fs xfs.FS, key channel.Key) (uint32, error) {
+	b, err := xfs.ReadFile(fs, counterFile)
+	if err != nil {
+		return 0, err
+	}
+	switch len(b) {
+	case 0:
+		return 0, nil
+	case 4:
+		return binary.LittleEndian.Uint32(b), nil
+	default:
+		return 0, errors.Newf(
+			"%s of key %d holds %d bytes, not 4",
+			counterFile,
+			key,
+			len(b),
+		)
+	}
 }
 
 // readPointers reads the pointers of index.domain in fs, the directory of key.
