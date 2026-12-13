@@ -84,6 +84,20 @@ std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &e
     if (count == 0) return "no messages";
     return (count == 1 ? "message " : "messages ") + names;
 }
+
+/// @returns the error that the framing of ic cannot hold the request of entry, named
+/// kind, for the reason err.
+x::errors::Error unframed(
+    const synnax::icd::ICD &ic,
+    const synnax::bus::ReadEntry &entry,
+    const std::string &kind,
+    const x::errors::Error &err
+) {
+    return refuse(
+        "the framing of ICD " + ic.name + " cannot hold the " + kind +
+        " of the entry that reads " + reads_of(ic, entry) + ": " + err.data()
+    );
+}
 }
 
 std::pair<Receiver, x::errors::Error> Receiver::create(
@@ -132,6 +146,19 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             r.framer = std::move(framer);
         }
     for (std::size_t i = 0; i < entries.size(); i++) {
+        const auto &request = entries[i].start_request;
+        if (request.empty()) continue;
+        std::vector<std::uint8_t> start;
+        if (r.framer == nullptr)
+            start = request;
+        else if (const auto err = r.framer->encode(request, start))
+            return {
+                Receiver{},
+                unframed(sources[i].ic, entries[i], "start request", err)
+            };
+        r.starts.push_back(std::move(start));
+    }
+    for (std::size_t i = 0; i < entries.size(); i++) {
         const auto &entry_poll = entries[i].poll;
         if (!entry_poll.has_value()) continue;
         const auto &poll = *entry_poll;
@@ -139,14 +166,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         if (r.framer == nullptr)
             p.query = poll.query;
         else if (const auto err = r.framer->encode(poll.query, p.query))
-            return {
-                Receiver{},
-                refuse(
-                    "the framing of ICD " + sources[i].ic.name +
-                    " cannot hold the poll query of the entry that reads " +
-                    reads_of(sources[i].ic, entries[i]) + ": " + err.data()
-                ),
-            };
+            return {Receiver{}, unframed(sources[i].ic, entries[i], "poll query", err)};
         r.polls.push_back(std::move(p));
     }
     return {std::move(r), x::errors::NIL};
@@ -205,6 +225,13 @@ std::size_t Receiver::decode(x::telem::Frame &fr, common::Warning &warning) {
     return n;
 }
 
+x::errors::Error Receiver::start(transport::Transport &t) {
+    for (; this->started < this->starts.size(); this->started++)
+        if (auto err = t.write(this->starts[this->started], transport::WRITE_TIMEOUT))
+            return err;
+    return x::errors::NIL;
+}
+
 std::pair<x::telem::TimeSpan, x::errors::Error>
 Receiver::send(transport::Transport &t) {
     if (this->polls.empty()) return {READ_TIMEOUT, x::errors::NIL};
@@ -230,17 +257,23 @@ std::vector<synnax::channel::Key> Receiver::channels() const {
     return this->reader.channels();
 }
 
-void Receiver::clear() {
+void Receiver::drop() {
     if (this->framer != nullptr) this->framer->clear();
 }
 
+void Receiver::reopen() {
+    this->drop();
+    this->started = 0;
+}
+
 common::ReadResult Receiver::fail(const x::errors::Error &err) {
-    this->clear();
+    this->drop();
     return {.error = err};
 }
 
 common::ReadResult Receiver::read(transport::Transport &t, x::telem::Frame &fr) {
     common::ReadResult res;
+    if (const auto start_err = this->start(t)) return this->fail(start_err);
     const auto [timeout, send_err] = this->send(t);
     if (send_err) return this->fail(send_err);
     if (this->framer != nullptr && this->decode(fr, res.warning) > 0) return res;
