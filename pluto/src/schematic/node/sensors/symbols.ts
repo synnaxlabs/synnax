@@ -11,16 +11,16 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
+import type { Sketch } from "@/schematic/node/common/sketch";
 import {
   type Behavior,
   drawFixed,
   drawOnLine,
   type FixedKindName,
   type LineKindName,
-  type Port,
 } from "@/schematic/node/sensors/drawing";
 
-const INLINE: readonly Port[] = [
+const INLINE: readonly Sketch.Port[] = [
   ["1", "left"],
   ["2", "right"],
 ];
@@ -36,7 +36,7 @@ const ON_LINE = {
   level_transmitter: ["level", [["1", "bottom"]], "reading"],
 } as const satisfies Record<
   string,
-  readonly [kind: LineKindName, ports: readonly Port[], behavior: Behavior]
+  readonly [kind: LineKindName, ports: readonly Sketch.Port[], behavior: Behavior]
 >;
 
 /** FIXED maps the name of each other sensor to the kind it draws and what it shows. */
