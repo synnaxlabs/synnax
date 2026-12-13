@@ -91,16 +91,29 @@ def _warn_post_quantum(openssl_version: tuple[int, ...]) -> None:
 
 
 def _cnsa2_gap(
-    python_version: tuple[int, ...], openssl_version: tuple[int, ...]
+    python_version: tuple[int, ...],
+    openssl_version: tuple[int, ...],
+    groups_configured: Callable[[], bool],
 ) -> str | None:
-    """Returns why the client cannot offer the groups of a Core in cnsa2 mode, or None
-    when it can."""
+    """Returns why the client does not offer the groups of a Core in cnsa2 mode, and
+    what to do, or None when it offers them."""
     if openssl_version[:2] < _MIN_POST_QUANTUM_OPENSSL:
         found = ".".join(str(v) for v in openssl_version[:3])
-        return f"this Python links OpenSSL {found}, which has no ML-KEM groups"
+        return (
+            f"this Python links OpenSSL {found}, which has no ML-KEM groups. Use a "
+            "Python build that links OpenSSL 3.5 or later"
+        )
     if python_version[:2] < _MIN_GROUPS_PYTHON:
         found = ".".join(str(v) for v in python_version[:3])
-        return f"Python {found} cannot choose TLS key exchange groups"
+        return (
+            f"Python {found} cannot choose TLS key exchange groups. Use Python 3.15 or "
+            "later, or add the groups in an OpenSSL configuration file"
+        )
+    if groups_configured():
+        return (
+            "an OpenSSL configuration sets the TLS key exchange groups. Add "
+            "SecP384r1MLKEM1024 or MLKEM1024 to its Groups"
+        )
     return None
 
 
@@ -141,9 +154,8 @@ def _groups_configured() -> bool:
 
 
 def _offer_groups(ctx: ssl.SSLContext) -> None:
-    """Adds the CNSA 2.0 groups to the OpenSSL defaults of ctx, unless an OpenSSL
-    configuration sets the groups."""
-    if sys.version_info >= (3, 15) and not _groups_configured():
+    """Adds the CNSA 2.0 groups to the OpenSSL defaults of ctx."""
+    if sys.version_info >= (3, 15):
         # truststore does not pass set_groups to the context that it wraps.
         inner = ctx._ctx if isinstance(ctx, truststore.SSLContext) else ctx
         inner.set_groups(_GROUPS)
@@ -161,8 +173,7 @@ def _handshake_refused(e: BaseException | None) -> bool:
 def _cnsa2_message(e: BaseException, gap: str) -> str:
     return (
         f"{e}. The Core may accept only the CNSA 2.0 key exchange groups "
-        f"SecP384r1MLKEM1024 and MLKEM1024, and {gap}. Use Python 3.15 or later with "
-        "OpenSSL 3.5 or later."
+        f"SecP384r1MLKEM1024 and MLKEM1024, and {gap}."
     )
 
 
@@ -357,7 +368,7 @@ class Transport:
         gap: str | None = None
         if ssl_context is not None:
             _warn_post_quantum(openssl_version)
-            gap = _cnsa2_gap(python_version, openssl_version)
+            gap = _cnsa2_gap(python_version, openssl_version, _groups_configured)
             if gap is None:
                 _offer_groups(ssl_context)
         self.url = url.child("/api/v1/")

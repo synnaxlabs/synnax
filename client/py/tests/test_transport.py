@@ -477,10 +477,18 @@ class TestPostQuantumWarning:
     def test_cnsa2_old_openssl(self) -> None:
         """Should name an OpenSSL before 3.5 as the reason that the client cannot offer
         the CNSA 2.0 groups."""
-        gap = transport._cnsa2_gap((3, 15, 0), (3, 0, 13, 0, 15))
-        assert gap == "this Python links OpenSSL 3.0.13, which has no ML-KEM groups"
-        assert transport._cnsa2_gap((3, 13, 5), (3, 0, 13, 0, 15)) == gap
-        assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15)) is None
+        old = (3, 0, 13, 0, 15)
+        gap = transport._cnsa2_gap((3, 15, 0), old, lambda: False)
+        assert gap is not None
+        assert gap.startswith("this Python links OpenSSL 3.0.13")
+        assert transport._cnsa2_gap((3, 13, 5), old, lambda: False) == gap
+        assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15), lambda: False) is None
+
+    def test_cnsa2_configured_gap(self) -> None:
+        """Should name an OpenSSL configuration that sets the groups as the reason."""
+        gap = transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15), lambda: True)
+        assert gap is not None
+        assert gap.startswith("an OpenSSL configuration sets the TLS key exchange")
 
     def test_exported(self) -> None:
         """Should export the warning class so that users can filter it."""
