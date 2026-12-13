@@ -296,6 +296,31 @@ describe("caseconv", () => {
       ).toEqual({ pairs: { someKey: ["1:2"] } });
     });
 
+    describe("decoding", () => {
+      const decodablePairZ = caseconv.encodeWith(
+        z
+          .union([z.tuple([z.number(), z.number()]), z.string()])
+          .transform((v) => (typeof v === "string" ? v.split(":").map(Number) : v)),
+        ([a, b]) => `${a}:${b}`,
+      );
+
+      it("should decode marked values in an array in an array of a field", () => {
+        const schema = z.object({ pairGrid: z.array(z.array(decodablePairZ)) });
+        expect(caseconv.snakeToCamel({ pair_grid: [["1:2"]] }, { schema })).toEqual({
+          pairGrid: [[[1, 2]]],
+        });
+      });
+
+      it("should decode marked values in the arrays of a record with kept keys", () => {
+        const schema = z.object({
+          pairs: caseconv.preserveKeys(z.record(z.string(), z.array(decodablePairZ))),
+        });
+        expect(
+          caseconv.snakeToCamel({ pairs: { some_key: ["1:2"] } }, { schema }),
+        ).toEqual({ pairs: { some_key: [[1, 2]] } });
+      });
+    });
+
     it("should convert the objects in arrays in a record with kept keys", () => {
       const schema = z.object({
         grids: caseconv.preserveKeys(
