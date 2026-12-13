@@ -49,9 +49,22 @@ describe("fittings", () => {
 
     it("should draw a flange pair 3 out of the walls with a seam of ground", () => {
       const { over, ground } = fittings.shapes("flanged", 5);
+      expect(over.match(/M/g)).toHaveLength(2);
       expect(Math.min(...ys(over))).toBe(-8);
-      expect(Math.max(...xs(over))).toBe(6.5);
-      expect(xs(ground)).toEqual(expect.arrayContaining([2.5, 4]));
+      expect(Math.max(...xs(over))).toBe(7.5);
+      // The seam is as wide as a ring.
+      expect([Math.min(...xs(ground)), Math.max(...xs(ground))]).toEqual([2.5, 5]);
+    });
+
+    it("should draw only the pipe's ring of a flange whose face the part draws", () => {
+      const { walls, over, ground } = fittings.shapes("mate", 5);
+      expect(walls).toBe("");
+      expect(over.match(/M/g)).toHaveLength(1);
+      expect([Math.min(...ys(over)), Math.max(...ys(over))]).toEqual([-8, 8]);
+      // The seam starts at the pipe's end, under the part's outline, and the ring is as
+      // thick as the seam is wide.
+      expect([Math.min(...xs(ground)), Math.max(...xs(ground))]).toEqual([-1, 1.5]);
+      expect([Math.min(...xs(over)), Math.max(...xs(over))]).toEqual([1.5, 4]);
     });
 
     it("should draw a socket in the pipe's walls", () => {

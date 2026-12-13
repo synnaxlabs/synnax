@@ -3237,6 +3237,85 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(flanges()).toHaveLength(1));
     });
 
+    /** flangeAt returns the count of rings and the width of the seam of the flange
+     * that a pipe draws at a port, and where its seam and its first ring start on the
+     * screen. */
+    const flangeAt = (
+      node: string,
+      param: string,
+    ): { rings: number; seam: number; from: number; ring: number } => {
+      const at = port(node, param);
+      const origin = (g: Element): xy.XY => {
+        const o = new DOMPoint(0, 0).matrixTransform(
+          (g as SVGGElement).getScreenCTM()!,
+        );
+        return { x: o.x, y: o.y };
+      };
+      const g = flanges().reduce((a, b) =>
+        xy.distance(origin(a), at) <= xy.distance(origin(b), at) ? a : b,
+      );
+      const [over, ground] = g.querySelectorAll<SVGPathElement>("path");
+      return {
+        rings: over.getAttribute("d")?.match(/M/g)?.length ?? 0,
+        seam: ground.getBBox().width,
+        from: ground.getBoundingClientRect().left,
+        ring: over.getBoundingClientRect().left,
+      };
+    };
+
+    /** faceOf returns where the outline of a symbol's drawing ends on its right, on the
+     * screen. */
+    const faceOf = (node: string): number => {
+      const shapes = [
+        ...query(
+          `.react-flow__node[data-id="${node}"] svg`,
+        ).querySelectorAll<SVGGraphicsElement>("path, circle"),
+      ];
+      return Math.max(
+        ...shapes.map((el) => {
+          const style = getComputedStyle(el);
+          const width = style.stroke === "none" ? 0 : parseFloat(style.strokeWidth);
+          return el.getBoundingClientRect().right + (width * el.getScreenCTM()!.a) / 2;
+        }),
+      );
+    };
+
+    it("should draw only the pipe's ring at a valve, whose flat ends are flange faces, and a whole flange at a pump", async () => {
+      const s = await renderSchematic(
+        [
+          {
+            key: "a",
+            position: { x: 100, y: 100 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "ball_valve" },
+              orientation: "left",
+            },
+          },
+          {
+            key: "p",
+            position: { x: 400, y: 80 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "pump" },
+              orientation: "left",
+            },
+          },
+        ],
+        [pipe("ap", ["a", "2"], ["p", "1"])],
+      );
+      await setEnds(s.key, "flanged");
+      await waitFor(() => expect(flanges()).toHaveLength(2));
+      const valve = flangeAt("a", "2");
+      expect(valve).toMatchObject({ rings: 1, seam: 2.5 });
+      // The seam starts at the valve's flat end, and the ring stands a seam's width
+      // from it, each within half a pixel.
+      const face = faceOf("a");
+      expect(valve.from).toBeLessThan(face + 0.5);
+      expect(valve.ring - face).toBeCloseTo(2.5, 0);
+      expect(flangeAt("p", "1")).toMatchObject({ rings: 2, seam: 2.5 });
+    });
+
     it("should leave the ends at a junction to the junction, and at a tank to the tank", async () => {
       const s = await renderSchematic(
         [

@@ -19,6 +19,27 @@ import { Node } from "@/schematic/node";
 import { Custom } from "@/schematic/node/common/custom";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
+describe("Schematic.Node.flangeFaced", () => {
+  const valves = Node.GROUPS.find((g) => g.key === "valves")?.symbols ?? [];
+
+  it("should face the ends of each valve", () => {
+    expect(valves.length).toBeGreaterThan(0);
+    expect(valves.filter((name) => !Node.flangeFaced(name))).toEqual([]);
+  });
+
+  it("should face the ends of no pump, part, or other symbol", () => {
+    const others = Node.GROUPS.filter((g) => g.key !== "valves").flatMap(
+      (g) => g.symbols,
+    );
+    expect(others).toEqual(expect.arrayContaining(["pump", "flange", "t_junction"]));
+    expect(others.filter((name) => Node.flangeFaced(name))).toEqual([]);
+  });
+
+  it("should face no ends for a name that only an object prototype has", () => {
+    expect(Node.flangeFaced("constructor")).toBe(false);
+  });
+});
+
 describe("Schematic.Node.BUILTINS", () => {
   it("should hold a spec for each symbol that the Core lists", async () => {
     const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
