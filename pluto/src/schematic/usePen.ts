@@ -194,7 +194,6 @@ export const usePen = (
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
   snapRef: RefObject<Base.snap.State | undefined>,
-  claims: RefObject<boolean> | null = null,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
@@ -386,13 +385,17 @@ export const usePen = (
       taken: Target | null,
     ): Aimed | null => {
       const from = (p: xy.XY): number => xy.distance(p, s.cursor);
-      if (free != null)
-        return {
-          target: free,
-          tap: null,
-          node: free.node,
-          d: from(free.handle.position),
-        };
+      if (free != null) {
+        // React Flow connects no handle of a tank, so the pen joins one as it joins the
+        // wall, from the handle's own point: React Flow ends a line it refuses at the
+        // cursor.
+        const internals =
+          tankOf(free.node) == null ? undefined : nodes().get(free.node)?.internals;
+        const handle =
+          internals == null ? null : Base.resolveEndpoint(internals, free.param);
+        const target: Target = handle == null ? free : { ...free, handle, wall: true };
+        return { target, tap: null, node: free.node, d: from(target.handle.position) };
+      }
       const held = taken == null ? null : joinAt(s, taken);
       if (held != null && taken != null)
         return {
@@ -884,16 +887,10 @@ export const usePen = (
           wallNear(drag),
           offWall(drag, free ? c.target : null, free ? null : c.target),
         ));
-        // The pen joins a tank's wall and a pipe itself, so React Flow must not connect
-        // the handle it finds on the same release.
-        if (claims != null)
-          claims.current =
-            drag.target?.wall === true || (drag.target == null && drag.tap != null);
         settle(drag);
         show(drag);
         return;
       }
-      if (claims != null) claims.current = false;
       const last = drag;
       drag = null;
       if (last == null) return;
@@ -936,5 +933,5 @@ export const usePen = (
       detach();
       clear();
     };
-  }, [lines, edges, configs, flow, store, dispatch, hits, snapRef, claims]);
+  }, [lines, edges, configs, flow, store, dispatch, hits, snapRef]);
 };
