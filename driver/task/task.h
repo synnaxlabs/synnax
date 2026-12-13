@@ -255,6 +255,13 @@ public:
         return this->statuses;
     }
 
+    /// @brief returns the last status, or an empty status before the first. Safe to
+    /// read while tasks send more.
+    synnax::task::Status last_status() {
+        std::lock_guard lock(this->mu);
+        return this->statuses.empty() ? synnax::task::Status{} : this->statuses.back();
+    }
+
     /// @brief returns a copy of the device statuses, safe to read while tasks send
     /// more.
     std::vector<synnax::status::Status<x::json::json>> device_snapshot() {

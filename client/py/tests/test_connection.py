@@ -45,6 +45,20 @@ def _make_response(
     )
 
 
+def _checker(
+    *responses: _CheckResponse,
+    errors: list[Exception | None] | None = None,
+    clock_skew_threshold: TimeSpan = TimeSpan.SECOND,
+) -> Checker:
+    """Starts a checker on a mock Core that gives the responses in order."""
+    return Checker(
+        client=MockUnaryClient(responses=list(responses), response_errors=errors),
+        poll_freq=TimeSpan.SECOND * 30,
+        client_version="0.54.0",
+        clock_skew_threshold=clock_skew_threshold,
+    )
+
+
 class _InSyncClient(MockUnaryClient):
     """Answers each check with the midpoint of its own call, as a Core with a clock in
     sync with the host would. The second call blocks until the third call ends."""
@@ -104,26 +118,15 @@ class TestVersionsCompatible:
 class TestChecker:
     def test_connected_on_valid_response(self) -> None:
         """Should report connected status on a valid connectivity response."""
-        mock = MockUnaryClient(responses=[_make_response(), _make_response()])
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-        )
+        checker = _checker(_make_response(), _make_response())
         assert checker.state.status == "connected"
         assert checker.state.cluster_key == "test-cluster"
         checker.stop()
 
     def test_failed_on_error(self) -> None:
         """Should report failed status when the server is unreachable."""
-        mock = MockUnaryClient(
-            responses=[_CheckResponse()],
-            response_errors=[Unreachable(target="localhost:9090")],
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
+        checker = _checker(
+            _CheckResponse(), errors=[Unreachable(target="localhost:9090")]
         )
         assert checker.state.status == "failed"
         assert isinstance(checker.state.error, Unreachable)
@@ -132,15 +135,7 @@ class TestChecker:
     def test_clock_skew_exceeded(self) -> None:
         """Should detect clock skew when server time is far from local time."""
         far_future = Timestamp.now() + TimeSpan.HOUR
-        mock = MockUnaryClient(
-            responses=[_make_response(node_time=far_future), _make_response()]
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-            clock_skew_threshold=TimeSpan.SECOND,
-        )
+        checker = _checker(_make_response(node_time=far_future), _make_response())
         assert checker.state.clock_skew_exceeded is True
         checker.stop()
 
@@ -168,36 +163,15 @@ class TestChecker:
 
     def test_clock_skew_within_threshold(self) -> None:
         """Should not flag skew when server time is close to local time."""
-        mock = MockUnaryClient(responses=[_make_response(), _make_response()])
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-            clock_skew_threshold=TimeSpan.SECOND,
-        )
+        checker = _checker(_make_response(), _make_response())
         assert checker.state.clock_skew_exceeded is False
         checker.stop()
 
     def test_on_change_fires_on_status_transition(self) -> None:
         """Should fire onChange when status transitions."""
-        responses = [
-            _make_response(),
-            _make_response(),
-            _make_response(),
-        ]
-        errors: list[Exception | None] = [
-            Unreachable(target="localhost:9090"),
-            None,
-            None,
-        ]
-        mock = MockUnaryClient(
-            responses=responses,
-            response_errors=errors,
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
+        checker = _checker(
+            *[_make_response()] * 3,
+            errors=[Unreachable(target="localhost:9090"), None, None],
         )
         assert checker.state.status == "failed"
         changes: list[State] = []
@@ -209,12 +183,7 @@ class TestChecker:
 
     def test_stop_halts_background_thread(self) -> None:
         """Should stop the background polling thread."""
-        mock = MockUnaryClient(responses=[_make_response()] * 10)
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-        )
+        checker = _checker(*[_make_response()] * 10)
         checker.stop()
         time.sleep(0.1)
         assert not checker._thread.is_alive()
@@ -245,14 +214,7 @@ class TestChecker:
 
     def test_version_incompatible(self) -> None:
         """Should report incompatible versions when major.minor differs."""
-        mock = MockUnaryClient(
-            responses=[_make_response(node_version="99.0.0"), _make_response()]
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-        )
+        checker = _checker(_make_response(node_version="99.0.0"), _make_response())
         assert checker.state.client_server_compatible is False
         checker.stop()
 
@@ -285,14 +247,7 @@ class TestChecker:
 
     def test_version_compatible(self) -> None:
         """Should report compatible versions when major.minor matches."""
-        mock = MockUnaryClient(
-            responses=[_make_response(node_version="0.54.1"), _make_response()]
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-        )
+        checker = _checker(_make_response(node_version="0.54.1"), _make_response())
         assert checker.state.client_server_compatible is True
         checker.stop()
 

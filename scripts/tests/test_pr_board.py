@@ -639,38 +639,28 @@ class TestGhQuery:
 class TestMain:
     """Tests for the command line."""
 
-    def test_it_prints_the_board_as_json(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
+    @pytest.fixture(autouse=True)
+    def cache(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Caches #10758 in a cache of its own."""
         monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
         Cache().put(pr_board.summarize(raw()[10758]))
+
+    def test_it_prints_the_board_as_json(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         assert pr_board.main(["10758", "--format", "json"]) == 0
         [s] = json.loads(capsys.readouterr().out)
         assert s["ready"] is True
 
     def test_it_prints_the_markdown_board(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
         pr_board.main(["10758", "--format", "markdown"])
         assert "[#10758]" in capsys.readouterr().out
 
     def test_a_failed_search_still_prints_the_given_pull_requests(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
-
         def down(_: Any) -> list[int]:
             raise Transient("API rate limit exceeded")
 
@@ -685,21 +675,13 @@ class TestMain:
             pr_board.main([])
 
     def test_it_reads_the_prs_of_a_fleet(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
         (tmp_path / "fleet").mkdir()
         (tmp_path / "fleet" / "s1.json").write_text('{"prs": [10758]}')
         pr_board.main(["--fleet", "s1", "--format", "json"])
         assert json.loads(capsys.readouterr().out)[0]["number"] == 10758
 
-    def test_a_missing_fleet_fails(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
+    def test_a_missing_fleet_fails(self) -> None:
         with pytest.raises(SystemExit):
             pr_board.main(["--fleet", "nope"])

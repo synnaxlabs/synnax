@@ -637,10 +637,7 @@ TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
     writes.unblock();
     ASSERT_EQ(status, std::future_status::ready);
     ASSERT_EVENTUALLY_EQ_F(
-        [&] {
-            const auto statuses = ctx->snapshot();
-            return statuses.empty() ? "" : statuses.back().message;
-        },
+        [&] { return ctx->last_status().message; },
         std::string("Skipped invalid command")
     );
 }

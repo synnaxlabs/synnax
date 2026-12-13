@@ -165,7 +165,17 @@ var _ = Describe("Version", func() {
 					"publishes, after the delete that kept the version", func(
 					ctx SpecContext,
 				) {
-					w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+					// A commit that fills its file moves the writer to a new domain, so
+					// this DB has room for both commits of one domain.
+					db2 := MustOpen(domain.Open(domain.Config{
+						FS:              openFS(),
+						FileSize:        1 * telem.Kilobyte,
+						Instrumentation: PanicLogger(),
+					}))
+					for k, s := range []telem.TimeStamp{10, 20} {
+						writeDomain(ctx, db2, span(s), []byte{byte(k)})
+					}
+					w := MustSucceed(db2.OpenWriter(ctx, domain.WriterConfig{
 						Start: 60 * telem.SecondTS,
 					}))
 					MustSucceed(w.Write([]byte{5, 6}))
@@ -173,12 +183,13 @@ var _ = Describe("Version", func() {
 					Expect(w.CommitPrefix(ctx, 61*telem.SecondTS, 1, &gA)).To(Succeed())
 					Expect(w.CommitPrefix(ctx, 62*telem.SecondTS, 2, &gB)).To(Succeed())
 					Expect(w.Close()).To(Succeed())
-					deletes := db.Snapshot(0, false)
-					DeferCleanup(func() { db.ReleaseSnapshot(deletes) })
-					remove(ctx, 20)
-					v := MustSucceed(db.Version(deletes))
-					Expect(starts(ctx, v)).
-						To(Equal([]telem.TimeStamp{10, 20, 30, 40, 50}))
+					deletes := db2.Snapshot(0, false)
+					DeferCleanup(func() { db2.ReleaseSnapshot(deletes) })
+					MustSucceed(
+						db2.Delete(ctx, span(20), fixedOffset(0), fixedOffset(1)),
+					)
+					v := MustSucceed(db2.Version(deletes))
+					Expect(starts(ctx, v)).To(Equal([]telem.TimeStamp{10, 20}))
 					// last returns the time range of the last domain of v.
 					last := func() telem.TimeRange {
 						GinkgoHelper()

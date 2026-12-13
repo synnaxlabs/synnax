@@ -52,12 +52,7 @@ var _ = Describe("Where", Ordered, func() {
 				return racks.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 		}
-		for _, d := range v.Records {
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[server.Key, server.Server]().Entry(&d).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		}
+		vectors.Create(ctx, whereDB, v)
 	})
 
 	vectors.DescribeCases(
