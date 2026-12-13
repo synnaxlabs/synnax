@@ -362,14 +362,14 @@ TEST_F(SessionsTest, FailsAcquireWithConfigError) {
 TEST_F(SessionsTest, ReopensFailedPortAfterBackoff) {
     const auto session = this->acquire();
     const auto sub = session->subscribe({standard(0x100)});
-    const x::errors::Error off(transport::UNREACHABLE_ERROR, "can0 is bus-off");
+    const x::errors::Error off(transport::UNREACHABLE_ERROR, "can0 went down");
     this->backend->push({.frames = {testutil::data_frame(0x100, {1})}, .err = off});
     std::vector<Frame> got;
     ASSERT_NIL_P(read(*sub, got));
     ASSERT_EQ(got, std::vector{testutil::data_frame(0x100, {1})});
     const auto err = read(*sub, got).second;
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    ASSERT_EQ(err.data(), "can0 is bus-off");
+    ASSERT_EQ(err.data(), "can0 went down");
     ASSERT_EQ(this->backend->closes(), 1U);
     ASSERT_OCCURRED_AS(
         session->send(testutil::data_frame(0x100, {2}), WAIT),
@@ -385,6 +385,36 @@ TEST_F(SessionsTest, ReopensFailedPortAfterBackoff) {
     );
     ASSERT_EQ(got, std::vector{testutil::data_frame(0x100, {3})});
     ASSERT_NIL(session->send(testutil::data_frame(0x100, {4}), WAIT));
+}
+
+/// @brief it should reopen the failed port of a bus that only sends, and send again.
+TEST_F(SessionsTest, ReopensFailedPortWithNoSubscription) {
+    const auto session = this->acquire();
+    this->backend->push(
+        {.err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down")}
+    );
+    ASSERT_EVENTUALLY_EQ(this->backend->closes(), 1U);
+    const auto err = session->send(testutil::data_frame(0x100, {1}), WAIT);
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    ASSERT_EQ(err.data(), "can0 went down");
+    this->clock.advance(250 * x::telem::MILLISECOND);
+    ASSERT_EVENTUALLY_TRUE(session->send(testutil::data_frame(0x100, {2}), WAIT).ok());
+    ASSERT_EQ(this->backend->opens(), 2U);
+    ASSERT_EQ(this->backend->sent(), std::vector{testutil::data_frame(0x100, {2})});
+}
+
+/// @brief it should give a sent frame to the subscriptions whose filters match it.
+TEST_F(SessionsTest, GivesSentFrameToMatchingSubscriptions) {
+    const auto session = this->acquire();
+    const auto match = session->subscribe({standard(0x100)});
+    const auto other = session->subscribe({standard(0x200)});
+    ASSERT_NIL(session->send(testutil::data_frame(0x100, {1}), WAIT));
+    ASSERT_NIL(session->send(testutil::data_frame(0x200, {2}), WAIT));
+    std::vector<Frame> got;
+    ASSERT_NIL_P(read(*match, got));
+    ASSERT_EQ(got, std::vector{testutil::data_frame(0x100, {1})});
+    ASSERT_NIL_P(read(*other, got));
+    ASSERT_EQ(got, std::vector{testutil::data_frame(0x200, {2})});
 }
 
 /// @brief it should double the wait before each open after a failed open, up to the

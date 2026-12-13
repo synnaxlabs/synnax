@@ -72,12 +72,13 @@ class AdapterClock {
     void restart(const Pair &p);
     /// @brief adds the frame of p to the estimate.
     void observe(const Pair &p);
-    /// @brief ends the current window at the time now, and moves onto the line under
-    /// the pairs of every window.
-    void fit(std::int64_t now);
+    /// @brief ends the current window, whose pair with the least delay is low, at the
+    /// time now, and moves onto the line under the pairs of every window.
+    void fit(const Pair &low, std::int64_t now);
 
 public:
-    /// @brief adds a frame to the estimate.
+    /// @brief adds a frame to the estimate. A frame that the host sent counts too: the
+    /// adapter stamps it when it leaves, and the host gets it back after that.
     /// @param adapter the time of the frame on the clock of the adapter.
     /// @param host the time at which the host received the frame.
     /// @returns the host time of adapter, which is not before the time of the last

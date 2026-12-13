@@ -118,6 +118,19 @@ TEST(AdapterClock, RejectsLateHostTimes) {
     }
 }
 
+/// @brief it should keep its estimate on a bus where every second frame is one that the
+/// host sent, which comes back later than a received frame does.
+TEST(AdapterClock, TakesSentFrames) {
+    Adapter adapter(50e-6);
+    const auto extra = 300 * x::telem::MICROSECOND;
+    for (int i = 0; i < 30000; i++) {
+        adapter.frame(x::telem::MILLISECOND, x::telem::TimeSpan(0));
+        const auto time = adapter.frame(x::telem::MILLISECOND, extra);
+        if (i < 3000) continue;
+        ASSERT_LT((time - adapter.due()).abs(), 20 * x::telem::MICROSECOND);
+    }
+}
+
 /// @brief it should move off a first frame that the host received late with no step,
 /// and give no time before the last one.
 TEST(AdapterClock, SlewsOffLateFirstFrame) {

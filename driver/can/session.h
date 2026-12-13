@@ -234,9 +234,8 @@ private:
     void dispatch(const Batch &batch);
     /// @brief records the health and the counts of batch, and reports them.
     void observe(const Batch &batch);
-    /// @brief sets the status and the error of the bus from the state of the
-    /// controller.
-    void refresh();
+    /// @brief sets the status and the error of the bus for a controller in state.
+    void refresh(ErrorState state);
     /// @brief sets the status of the bus to next, and keeps the counts of the session.
     void describe(synnax::can::bus::Status next);
     /// @brief closes the open port after it failed with err.

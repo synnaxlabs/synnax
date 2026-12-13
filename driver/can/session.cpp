@@ -227,7 +227,7 @@ void Session::restart() {
     this->next_restart = now + this->restart_wait.chrono();
     if (err.data() == this->restart_err.data()) return;
     this->restart_err = err;
-    this->refresh();
+    this->refresh(ErrorState::BUS_OFF);
 }
 
 void Session::align(Batch &batch) {
@@ -281,7 +281,7 @@ void Session::observe(const Batch &batch) {
             this->next_restart = now + this->restart_wait.chrono();
             this->restart_err = x::errors::NIL;
         }
-        this->refresh();
+        this->refresh(health.state);
     }
     auto &details = this->status.details;
     details.tx_errors = health.errors.tx;
@@ -292,14 +292,11 @@ void Session::observe(const Batch &batch) {
     this->reporter.update(this->status);
 }
 
-void Session::refresh() {
-    this->describe(
-        open_status(this->bus, *this->state, this->source, this->restart_err)
-    );
+void Session::refresh(const ErrorState state) {
+    this->describe(open_status(this->bus, state, this->source, this->restart_err));
     std::lock_guard lock(this->mu);
-    this->err = this->state == ErrorState::BUS_OFF
-                  ? bus_off(this->bus, this->restart_err)
-                  : x::errors::NIL;
+    this->err = state == ErrorState::BUS_OFF ? bus_off(this->bus, this->restart_err)
+                                             : x::errors::NIL;
     if (!this->err) return;
     for (auto *sub: this->subs)
         sub->cv.notify_all();

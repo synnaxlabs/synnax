@@ -37,8 +37,8 @@ void AdapterClock::restart(const Pair &p) {
     this->low = p;
 }
 
-void AdapterClock::fit(const std::int64_t now) {
-    this->lows.push_back(*this->low);
+void AdapterClock::fit(const Pair &low, const std::int64_t now) {
+    this->lows.push_back(low);
     if (this->lows.size() > CLOCK_HISTORY) this->lows.pop_front();
     const Pair from{.adapter = now, .offset = this->offset(now)};
     // Offsets near 2^60 lose precision as doubles, so the math is relative to from.
@@ -88,14 +88,15 @@ void AdapterClock::observe(const Pair &p) {
     // A frame that the adapter gives out of order says nothing about its clock.
     if (p.adapter <= this->latest) return;
     this->latest = p.adapter;
-    if (!this->low.has_value() || this->delay(p) < this->delay(*this->low))
-        this->low = p;
+    auto low = this->low.value_or(p);
+    if (this->delay(p) < this->delay(low)) low = p;
+    this->low = low;
     if (p.adapter - *this->opened < CLOCK_WINDOW.nanoseconds()) return;
     // One late frame is a slow host. A window with only late frames is a jump.
-    if (this->delay(*this->low) > jump)
+    if (this->delay(low) > jump)
         this->restart(p);
     else
-        this->fit(p.adapter);
+        this->fit(low, p.adapter);
 }
 
 x::telem::Timestamp

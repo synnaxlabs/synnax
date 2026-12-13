@@ -66,8 +66,8 @@ inline const Report NO_REPORT = [](const synnax::can::bus::Status &) {};
 
 /// @brief Backend is a CAN backend that a spec drives. Each open gives a port onto one
 /// shared bus: a read gives the next arrival that the spec pushed, whatever the filters
-/// of the port, and a write keeps its frame. A restart puts a controller that is
-/// bus-off back on the bus. It is safe for concurrent use.
+/// of the port, and a write keeps its frame and queues it for a read. A restart puts a
+/// controller that is bus-off back on the bus. It is safe for concurrent use.
 class Backend final : public can::Backend {
 public:
     /// @brief Arrival is what one read of a port gives.
@@ -136,8 +136,12 @@ private:
         }
 
         x::errors::Error write(const Frame &frame, x::telem::TimeSpan) override {
-            const std::lock_guard lock(this->state->mu);
-            this->state->sent.push_back(frame);
+            {
+                const std::lock_guard lock(this->state->mu);
+                this->state->sent.push_back(frame);
+                this->state->pending.push_back({.frames = {frame}});
+            }
+            this->state->cv.notify_all();
             return x::errors::NIL;
         }
 

@@ -89,8 +89,10 @@ public:
     /// @brief replaces the contents of batch with the frames that arrive within
     /// timeout, and then the frames that the port holds, up to BATCH_SIZE. Each frame
     /// holds the host time at which it arrived, and the time on the clock of the
-    /// adapter when the adapter has one. A controller that is bus-off gives no error:
-    /// the health of batch reports it.
+    /// adapter when the adapter gives one. The frames include the ones that write sent,
+    /// after the adapter sends them, so read tasks record the frames of write tasks on
+    /// the same bus. A controller that is bus-off gives no error: the health of batch
+    /// reports it.
     /// @returns MISSING_ERROR when the adapter is removed, and
     /// transport::UNREACHABLE_ERROR when the interface goes down or fails. batch then
     /// holds the frames that came before the error.

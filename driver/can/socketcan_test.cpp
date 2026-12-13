@@ -172,6 +172,35 @@ TEST_F(VCANTest, ReadsFrameThatAnotherPortSends) {
     );
 }
 
+/// @brief it should read the frames that it sends, so a read task records the frames
+/// of a write task that shares its port.
+TEST_F(VCANTest, ReadsFrameThatItSends) {
+    const auto port = this->open_on(props(), {filter_of(0x123)});
+    ASSERT_NIL(port->write(testutil::data_frame(0x124, {1}), TIMEOUT));
+    ASSERT_NIL(port->write(testutil::data_frame(0x123, {2}), TIMEOUT));
+    const auto f = next(*port);
+    EXPECT_EQ(f.id, 0x123);
+    EXPECT_EQ(f.data[0], 2);
+    EXPECT_TRUE(read(*port, QUIET).empty());
+}
+
+/// @brief it should give all the frames that the socket holds in one read, in order.
+TEST_F(VCANTest, ReadsHeldFramesInOneBatch) {
+    const auto reader = this->open_on(props(), {filter_of(0x123)});
+    const auto last = this->open_on(props(), {filter_of(0x124)});
+    const auto writer = this->open_on(props(), {});
+    for (std::uint8_t i = 0; i < 5; i++)
+        ASSERT_NIL(writer->write(testutil::data_frame(0x123, {i}), TIMEOUT));
+    ASSERT_NIL(writer->write(testutil::data_frame(0x124, {0}), TIMEOUT));
+    next(*last);
+    Batch batch;
+    ASSERT_NIL(reader->read(batch, TIMEOUT));
+    ASSERT_EQ(batch.frames.size(), 5U);
+    for (std::uint8_t i = 0; i < 5; i++)
+        EXPECT_EQ(batch.frames[i].data[0], i);
+    EXPECT_EQ(batch.dropped, 0U);
+}
+
 /// @brief it should let the kernel drop the frames that match no filter, including an
 /// extended frame with the bits of the standard identifier.
 TEST_F(VCANTest, KernelDropsFramesThatMatchNoFilter) {
