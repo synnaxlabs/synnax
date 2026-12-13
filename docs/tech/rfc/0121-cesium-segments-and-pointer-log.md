@@ -331,13 +331,16 @@ has no record has a directory with segments and no channel file: the log writer 
 the directory and syncs the root before the Create record of its first segment, and open
 loads a directory with no channel file as such a clock when each segment that the state
 holds of its key is a clock segment of that key. A channel file that fails its check, or
-data segments with no channel file, still skip the key with a report. `<g>`, `<p>`, and
-`<S>` are 16 lowercase hex digits, and `<key>` is decimal (`cesium/delete.go:69`). All
-integers are little-endian. Cesium renames no file while it runs, so no rename crosses
-two directories. `SyncDir` of the directory follows each create and each remove that a
-later step depends on. A file is unlinked only after a durable head or a durable later
-frame covers the record that makes it dead, and no reader pins it, so the cut of an
-acked frame (§6, fault 5d) never leaves a live segment with no file.
+data segments with no channel file, still skip the key with a report. Open then skips
+that key alone: a data channel whose clock it skips still reads and deletes, since each
+segment names its clock and the clock's segments hold the stamps. A writer on that
+clock, and a create of a channel on it, are refused. `<g>`, `<p>`, and `<S>` are 16
+lowercase hex digits, and `<key>` is decimal (`cesium/delete.go:69`). All integers are
+little-endian. Cesium renames no file while it runs, so no rename crosses two
+directories. `SyncDir` of the directory follows each create and each remove that a later
+step depends on. A file is unlinked only after a durable head or a durable later frame
+covers the record that makes it dead, and no reader pins it, so the cut of an acked
+frame (§6, fault 5d) never leaves a live segment with no file.
 
 Every checksum is CRC32C (Castagnoli, initial value and final XOR `0xFFFFFFFF`) over a
 32-byte place and then the covered bytes. The place is never stored.
