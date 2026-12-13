@@ -115,8 +115,10 @@
 ## Pumps
 
 - A pump's casing is its pipe: the pipe walls swell around the part that works, through
-  3 px fillets, and meet the walls of its pipe at any width and scale. A casing that
-  cannot hold a wide pipe keeps its size.
+  3 px fillets, and meet the walls of its pipe at any width and scale. Each port opens
+  to the pipe on its handle, so suction and discharge can differ in size, and a port
+  with no pipe opens to the widest pipe the pump holds. A casing that cannot hold a wide
+  pipe keeps its size.
 - A centrifugal pump is a volute. The pipe curls around the impeller and leaves at a
   tangent 18 px above suction, with the impeller in the middle of the casing. Other
   pumps take a round, long, or chambered casing, with both ports on the suction line.
