@@ -18,8 +18,9 @@
 # Go lint, go fix, and clang-tidy too, which the pull request already ran, unless a lint
 # input changed on main after the pull request branched.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
-# pull request only when it targets a release branch, which has no merge queue. The
-# Windows Driver tests follow the same rule, because the Windows bots cost the most.
+# pull request only when it targets a release branch, which has no merge queue. A
+# Driver change starts the Windows Driver tests on the same events, because the Windows
+# bots cost the most.
 
 name: CI
 
