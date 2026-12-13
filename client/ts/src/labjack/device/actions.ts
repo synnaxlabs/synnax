@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -22,7 +22,6 @@ import {
 import { connectionZ, type Device, modelZ, portsZ } from "@/labjack/device/types.gen";
 import { rack } from "@/rack";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
@@ -33,6 +32,7 @@ const documentZ = z.object({
   writeStateIndex: channel.keyZ.optional(),
   model: modelZ,
   ports: portsZ,
+  group: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Device>, action: patch.Action): HandlerResult =>

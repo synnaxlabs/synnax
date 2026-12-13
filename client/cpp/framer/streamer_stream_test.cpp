@@ -129,6 +129,9 @@ namespace {
 /// @brief a channel transport that returns one float32 channel with key 1.
 class OneChannelRetrieve final : public channel::RetrieveClient {
 public:
+    /// @brief the number of retrieve requests the transport received.
+    int calls = 0;
+
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
     std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error> send_with(
@@ -136,6 +139,7 @@ public:
         grpc::channel::RetrieveRequest &,
         const freighter::SendOptions &
     ) override {
+        ++this->calls;
         ::api::channel::pb::RetrieveResponse res;
         auto *ch = res.add_channels();
         ch->set_key(1);
@@ -271,6 +275,21 @@ TEST(StreamerStream, DecodesFirstFrameAfterMissedMarker) {
     ASSERT_EQ(frame.size(), 1);
 }
 
+/// @brief it should retrieve no channels at the open, since it only decodes, and
+/// retrieve the channels of each set_channels call.
+TEST(StreamerStream, RetrievesChannelsOnlyOnSetChannels) {
+    const auto retrieve = std::make_shared<OneChannelRetrieve>();
+    const Client client{
+        std::make_unique<FramesThenEndClient>(0, freighter::ERR_EOF),
+        nullptr,
+        channel::Client(retrieve, nullptr)
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    ASSERT_EQ(retrieve->calls, 0);
+    ASSERT_NIL(streamer.set_channels({1}));
+    ASSERT_EQ(retrieve->calls, 1);
+}
+
 /// @brief it should return the error the stream ends with when frames are still in
 /// flight at close.
 TEST(StreamerStream, CloseReturnsErrorAfterInFlightFrames) {
@@ -332,9 +351,10 @@ TEST(StreamerStream, CancelsOpenToSilentCore) {
     ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
 }
 
-/// @brief it should fail the open with a DECODE error that names both versions when
-/// the Core at another version sends a channel this client does not know.
-TEST(StreamerStream, OpenFailsOnAChannelFromAnotherVersion) {
+/// @brief it should open a streamer on a channel from another version, since the open
+/// retrieves no channels, and fail set_channels with a DECODE error that names both
+/// versions when the Core sends a channel this client does not know.
+TEST(StreamerStream, SetChannelsFailsOnAChannelFromAnotherVersion) {
     const auto versions = skewed_versions();
     const Client client{
         std::make_unique<KeyChangeThenMissedClient>(),
@@ -350,7 +370,8 @@ TEST(StreamerStream, OpenFailsOnAChannelFromAnotherVersion) {
         ),
         versions
     };
-    const auto [_, err] = client.open_streamer(StreamerConfig{.channels = {1}});
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto err = streamer.set_channels({1});
     ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
     ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
 }

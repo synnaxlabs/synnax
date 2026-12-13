@@ -11,38 +11,21 @@ import type { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Table } from "@/table";
 import { ContextMenu } from "@/table/contextMenu";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 
 const client = createTestClient();
 
-// Single-hook bootstrap so the suspending useEnsure is not followed by other
-// hooks, which trips a React 19 concurrent replay warning (same pattern as
-// table queries.spec.tsx).
 const loadTable = async (
   wrapper: React.FC<PropsWithChildren>,
   key: table.Key,
 ): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    Table.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Errors.SuspenseBoundary loading={null}>
-        <Bootstrap />
-      </Errors.SuspenseBoundary>,
-      { wrapper },
-    );
-  });
-  await utils.findByTestId("loaded");
+  await renderResolved(() => Table.useEnsure({ key }), wrapper);
 };
 
 const textCell = (key: string) => ({

@@ -53,6 +53,7 @@
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
+#include "driver/websocket/websocket.h"
 
 namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
@@ -81,6 +82,9 @@ const std::string OUTBOX_FAILURE_MSG = "Failed to open outbox";
 /// @brief the message of the rack status when the outbox cannot send.
 const std::string OUTBOX_STUCK_MSG = "Outbox stuck";
 
+/// @brief the message of the rack status when the outbox fails to write to its disk.
+const std::string OUTBOX_WRITE_MSG = "Failed to write to outbox";
+
 /// @brief the message of the rack status when the Arc status keys file has a fault.
 const std::string KEYS_WARNING_MSG = "Fault in Arc status keys file";
 
@@ -96,6 +100,11 @@ status::Health outbox_stuck(
     const x::telem::TimeSpan &stuck_after,
     const x::errors::Error &err
 );
+
+/// @brief returns the warning of an outbox in dir that failed to write a call to its
+/// disk with err.
+status::Health
+outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &err);
 
 /// @brief returns the error that tells the user why the outbox in dir cannot open and
 /// what to do. It matches err.
@@ -180,7 +189,8 @@ inline std::vector<std::string> built_integrations() {
         file::INTEGRATION_NAME,
         serial::INTEGRATION_NAME,
         tcp::INTEGRATION_NAME,
-        udp::INTEGRATION_NAME
+        udp::INTEGRATION_NAME,
+        websocket::INTEGRATION_NAME
     };
     std::ranges::copy(platform_integrations(), std::back_inserter(integrations));
 #ifndef SYNNAX_NILINUXRT
@@ -229,6 +239,10 @@ struct Config {
     x::errors::Error outbox_err;
     /// @brief the warning of a stuck outbox, which the rack status reports.
     std::shared_ptr<status::Alert> outbox_alert = std::make_shared<status::Alert>();
+    /// @brief the warning of an outbox that holds calls a failed write left only in
+    /// memory, which the rack status reports.
+    std::shared_ptr<status::Alert>
+        outbox_write_alert = std::make_shared<status::Alert>();
     /// @brief the warning of a fault in the status keys file, which the rack status
     /// reports until a key saves.
     std::shared_ptr<status::Alert> keys_alert = std::make_shared<status::Alert>();

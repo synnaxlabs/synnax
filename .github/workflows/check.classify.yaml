@@ -137,8 +137,8 @@ jobs:
             title: C++ client API
             paths: client/cpp scripts/surface_cpp.py
             uv: true
-    # The Windows Core surface builds the Core once without a cache, in about 20 minutes.
-    # The base build then reuses each package the pull request did not change.
+    # The Windows Core surface restores the build cache that main saves, so the head and
+    # the base each compile only the packages that differ from main.
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -188,17 +188,21 @@ jobs:
           cache: false
 
       # The cache paths are part of the cache version, so they match the save in
-      # build.docker.yaml.
+      # build.docker.yaml for the Core and in warm.go.yaml for Windows.
       - name: Key the Core build cache
         id: go-key
-        if: steps.base.outputs.touched == 'true' && matrix.surface == 'core'
+        if:
+          steps.base.outputs.touched == 'true' && (matrix.surface == 'core' ||
+          matrix.surface == 'core-windows')
         env:
+          KIND: ${{ matrix.surface == 'core' && 'core' || 'surface-windows' }}
           SUM: ${{ hashFiles('core/go.sum') }}
         run: |
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
-            echo "sum=go-build-core-$SUM-"
+            echo "kind=go-build-$KIND-"
+            echo "sum=go-build-$KIND-$SUM-"
           } >> "$GITHUB_OUTPUT"
 
       # Without a cache, the head and the base each build the whole Core, which takes up
@@ -219,6 +223,18 @@ jobs:
           restore-keys: |
             ${{ steps.go-key.outputs.sum }}
             go-build-core-
+
+      # Main saves this cache in warm.go.yaml. With it, the head and the base each
+      # compile only the packages that differ from main.
+      - name: Restore the Windows Core build cache
+        if: steps.base.outputs.touched == 'true' && matrix.surface == 'core-windows'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.go-key.outputs.build }}
+          key: ${{ steps.go-key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.go-key.outputs.sum }}
+            ${{ steps.go-key.outputs.kind }}
 
       - name: Download the Go modules
         if: steps.base.outputs.touched == 'true' && matrix.go
@@ -249,8 +265,10 @@ jobs:
           CGO_ENABLED: 0
           # The head's surface.sh runs, and a head older than its -trimpath flag would
           # build the Core twice without a cache, which takes more than 45 minutes on
-          # Windows. Go applies this flag only to the commands that take it.
-          GOFLAGS: -trimpath
+          # Windows. Some Core packages take 2 GB each to compile, and eight at once ran
+          # a 16 GB build bot out of memory, so -p caps the compiles at four. Go applies
+          # these flags only to the commands that take them.
+          GOFLAGS: -trimpath -p=4
           SURFACE: ${{ matrix.surface }}
         run: |
           # A branch older than the surface reports cannot be compared, so a human

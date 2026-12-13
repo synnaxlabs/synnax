@@ -51,6 +51,11 @@ trustPolicyExclude:
 lockfile:
   includeResolutionSettings: true
 
+# Releases younger than pnpm's minimum age. Remove each one after it is a day old.
+minimumReleaseAgeExclude:
+  - playwright-core@1.66.0
+  - playwright@1.66.0
+
 overrides:
   # GHSA-9wv6-86v2-598j. Lift when @vercel/routing-utils ships a fixed version.
   '@vercel/routing-utils>path-to-regexp': 6.3.0
@@ -73,6 +78,9 @@ overrides:
   # CVE-2026-144292 and CVE-2026-140391. @codingame/monaco-vscode-api pins dompurify
   # 3.4.17 up to its latest release. Lift when it moves to 3.5 or later.
   '@codingame/monaco-vscode-api>dompurify': ^3.5.1
+  # GHSA-9j36-46c5-8qff, GHSA-2xp8-p559-r942, and GHSA-4x64-245j-54h4. svgo 4.1 and
+  # css-select 6 both ask for css-what 7. Lift when svgo moves to css-what 8.1 or later.
+  css-what@7: ^8.1.0
 
 # Replaces makeRe(), which minimatch 11 removes. Lift with the minimatch override.
 patchedDependencies:
@@ -196,7 +204,7 @@ catalog:
   mathjs: ^15.2.0
   mdast-util-gfm: ^3.1.0
   mdast-util-to-markdown: ^2.2.3
-  playwright: ^1.65.1
+  playwright: ^1.66.0
   pluralize: ^8.0.0
   postcss: ^8.5.30
   postcss-html: ^2.0.1

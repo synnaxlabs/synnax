@@ -26,6 +26,7 @@ import (
 var _ = Describe("Resource", func() {
 	It("Should keep the stored name", func() {
 		Expect(types.Name[v0.Resource]()).To(Equal("Resource"))
+		Expect(types.Name[*v0.Resource]()).To(Equal("Resource"))
 	})
 
 	Describe("GorpKey", func() {

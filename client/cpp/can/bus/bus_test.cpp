@@ -1,0 +1,63 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <variant>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/can/bus/actions.gen.h"
+#include "client/cpp/can/bus/json.gen.h"
+#include "x/cpp/testutil/testutil.h"
+
+namespace synnax::can::bus {
+/// @brief it should round trip a bus through JSON.
+TEST(Bus, RoundTrips) {
+    Bus b;
+    b.key = x::uuid::create();
+    b.rack = 1;
+    b.name = "Engine bus";
+    b.interface = "can0";
+    b.bitrate = 250000;
+    b.fd = FD{.data_bitrate = 5000000};
+    b.listen_only = true;
+    x::json::Parser parser(b.to_json());
+    const auto parsed = Bus::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.key, b.key);
+    ASSERT_EQ(parsed.backend, BACKEND_SOCKETCAN);
+    ASSERT_EQ(parsed.interface, "can0");
+    ASSERT_EQ(parsed.bitrate, 250000);
+    ASSERT_TRUE(parsed.fd.has_value());
+    ASSERT_EQ(parsed.fd.value_or(FD{}).data_bitrate, 5000000);
+    ASSERT_TRUE(parsed.listen_only);
+}
+
+/// @brief it should fill the defaults of a bus.
+TEST(Bus, Defaults) {
+    x::json::Parser parser(
+        x::json::json{{"rack", 1}, {"name", "Engine bus"}, {"interface", "can0"}}
+    );
+    const auto parsed = Bus::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.backend, BACKEND_SOCKETCAN);
+    ASSERT_EQ(parsed.bitrate, 500000);
+    ASSERT_FALSE(parsed.fd.has_value());
+    ASSERT_FALSE(parsed.listen_only);
+}
+
+/// @brief it should round trip a set action through JSON.
+TEST(Action, RoundTripsSet) {
+    const Action action = set(SetPayload{.path = {"bitrate"}, .value = 250000});
+    x::json::Parser parser(to_json(action));
+    const auto parsed = parse_action(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_TRUE(std::holds_alternative<SetPayload>(parsed));
+    ASSERT_EQ(to_json(parsed), to_json(action));
+}
+}

@@ -34,7 +34,6 @@ const BoxBorderRadiusNumeric = ({
     value={value ?? Border.DEFAULT_BOX_RADIUS}
     onChange={onChange}
     {...Form.DIMENSIONS_INPUT_PROPS}
-    integer
   />
 );
 
@@ -102,6 +101,7 @@ export const TankForm = ({
           <Form.RadiusFields path={path.borderRadius} />
         )}
         {showStrokeWidth && <Form.StrokeWidthField />}
+        {!showBorderRadius && <Form.EndsField />}
       </Base.Section>
       <Base.Section title="Dimensions">
         <Base.NumericField

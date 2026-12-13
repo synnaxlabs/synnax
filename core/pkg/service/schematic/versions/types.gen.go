@@ -333,3 +333,23 @@ type EdgeLabel = v14.EdgeLabel
 
 // EdgeLabelPosition is where one copy of an edge's label sits.
 type EdgeLabelPosition = v14.EdgeLabelPosition
+
+// Ends is how a pipe joins a part, as drawn where they meet.
+type Ends = v14.Ends
+
+const (
+	// EndsPlain joins a pipe with no fitting drawn.
+	EndsPlain Ends = v14.EndsPlain
+	// EndsWelded joins a pipe with a weld bead.
+	EndsWelded Ends = v14.EndsWelded
+	// EndsFlanged joins a pipe with a pair of flange rings.
+	EndsFlanged Ends = v14.EndsFlanged
+	// EndsSocketWeld joins a pipe that slides into a socket and is welded.
+	EndsSocketWeld Ends = v14.EndsSocketWeld
+	// EndsTriClamp joins a pipe with a sanitary clamp.
+	EndsTriClamp Ends = v14.EndsTriClamp
+	// EndsGrooved joins a pipe with a grooved coupling.
+	EndsGrooved Ends = v14.EndsGrooved
+	// EndsCompression joins a tube with a compression fitting.
+	EndsCompression Ends = v14.EndsCompression
+)

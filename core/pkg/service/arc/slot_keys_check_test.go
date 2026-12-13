@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/telem"
@@ -129,22 +130,32 @@ sequence main {
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
-			calc = channel.Channel{
-				Name:       "sk_calc",
-				Virtual:    true,
-				Expression: "total $= 0.0\ntotal = total + sk_low\nreturn total",
-			}
 			src = channel.Channel{
 				Name:     "sk_src",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				for _, ch := range []*channel.Channel{&free, &low, &sink, &calc, &src} {
+				for _, ch := range []*channel.Channel{&free, &low, &sink, &src} {
 					if err := channelSvc.NewWriter(tx).Create(ctx, ch); err != nil {
 						return err
 					}
 				}
+				return nil
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				created, err := calculationSvc.NewWriter(tx).CreateOutput(
+					ctx,
+					&calculation.Calculation{
+						Expression: "total $= 0.0\ntotal = total + sk_low\n" +
+							"return total",
+					},
+					channel.Channel{Name: "sk_calc"},
+				)
+				if err != nil {
+					return err
+				}
+				calc = created[0]
 				return nil
 			})).To(Succeed())
 			Expect(free.Key().Lease()).To(Equal(node.KeyFree))
@@ -312,6 +323,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 					MatchTasks:       arcTaskSvc.MatchArcs,
 					Status:           statusSvc,
 					ImEx:             imex.NewService(),
+					Calculation:      calculationSvc,
 					TaskSyncDebounce: 5 * telem.Millisecond,
 				}))
 				Expect(started.FillLists(ctx)).To(Succeed())

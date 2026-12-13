@@ -43,7 +43,6 @@ public:
     indirect(const indirect &other):
         ptr(other.ptr ? std::make_unique<T>(*other.ptr) : nullptr) {}
 
-    /// @brief Move constructor
     indirect(indirect &&) noexcept = default;
 
     /// @brief Copy assignment - deep copies the value if present
@@ -54,7 +53,6 @@ public:
         return *this;
     }
 
-    /// @brief Move assignment
     indirect &operator=(indirect &&) noexcept = default;
 
     /// @brief Nullptr assignment - clears the value
@@ -69,17 +67,14 @@ public:
         return *this;
     }
 
-    /// @brief Check if value is present
     [[nodiscard]] explicit operator bool() const noexcept { return ptr != nullptr; }
 
-    /// @brief Check if value is present
+    /// @brief returns true if the indirect holds a value.
     [[nodiscard]] bool has_value() const noexcept { return ptr != nullptr; }
 
-    /// @brief Arrow operator for member access
     [[nodiscard]] T *operator->() noexcept { return ptr.get(); }
     [[nodiscard]] const T *operator->() const noexcept { return ptr.get(); }
 
-    /// @brief Dereference operator
     [[nodiscard]] T &operator*() & noexcept { return *ptr; }
     [[nodiscard]] const T &operator*() const & noexcept { return *ptr; }
     [[nodiscard]] T &&operator*() && noexcept { return std::move(*ptr); }
@@ -99,7 +94,6 @@ public:
     /// @brief Swap with another indirect
     void swap(indirect &other) noexcept { ptr.swap(other.ptr); }
 
-    /// @brief Equality comparison
     [[nodiscard]] bool operator==(std::nullptr_t) const noexcept { return !ptr; }
     [[nodiscard]] bool operator!=(std::nullptr_t) const noexcept {
         return ptr != nullptr;

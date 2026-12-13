@@ -588,6 +588,7 @@ var _ = Describe("Codec", func() {
 				CaretVisible: false,
 				ScaleVisible: true,
 				Side:         spatial.OuterLocation("top"),
+				Ends:         new(v14.Ends("plain")),
 			}}),
 			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Name: "test_1"}}),
 			Entry("symbol variant", v14.NodeConfig{Variant: v14.SymbolNodeConfig{
@@ -595,34 +596,35 @@ var _ = Describe("Codec", func() {
 				ScaledConfig:    fullyPopulatedScaledConfig,
 				StalenessConfig: fullyPopulatedStalenessConfig,
 				Spec:            symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_2"}},
+				Ends:            new(v14.Ends("plain")),
 				Color: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 				}}),
-				Disabled:       true,
-				MotionDisabled: false,
-				OnClickDelay:   telem.TimeSpan(8),
+				Disabled:       false,
+				MotionDisabled: true,
+				OnClickDelay:   telem.TimeSpan(9),
 				States: []v14.StateBinding{
 					{
-						Units:       new(string("test_9")),
-						Precision:   new(uint8(11)),
+						Units:       new(string("test_10")),
+						Precision:   new(uint8(12)),
 						Notation:    new(notation.Notation("standard")),
-						Key:         "test_12",
-						Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(15)), Command: new(channel.Key(16))}}),
-						Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+						Key:         "test_13",
+						Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(16)), Command: new(channel.Key(17))}}),
+						Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 						Match:       new(symbol.Matcher{Variant: symbol.ExactMatcher{}}),
-						Bounds:      new(spatial.ClosedBounds{Lower: 19.5, Upper: 20.5}),
-						Default:     new(float64(21.5)),
+						Bounds:      new(spatial.ClosedBounds{Lower: 20.5, Upper: 21.5}),
+						Default:     new(float64(22.5)),
 					},
 				},
-				Commands: []v14.CommandBinding{{Key: "test_23", Channel: channel.Key(25)}},
+				Commands: []v14.CommandBinding{{Key: "test_24", Channel: channel.Key(26)}},
 				Control: new(v14.ControlStateConfig{
-					Authority:       new(control.Authority(27)),
-					Hidden:          true,
-					ChipHidden:      false,
-					IndicatorHidden: true,
+					Authority:       new(control.Authority(28)),
+					Hidden:          false,
+					ChipHidden:      true,
+					IndicatorHidden: false,
 					Orientation:     spatial.Location("top"),
 				}),
-				Mirrored: true,
+				Mirrored: false,
 			}}),
 		)
 	})
@@ -704,6 +706,7 @@ var _ = Describe("Codec", func() {
 				},
 				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+				Ends:    new(v14.Ends("plain")),
 			}),
 			Entry("zero values", v14.Schematic{
 				Key:     uuid.Nil(),
@@ -712,6 +715,7 @@ var _ = Describe("Codec", func() {
 				Edges:   []v14.Edge{},
 				Group:   nil,
 				Project: nil,
+				Ends:    nil,
 			}),
 			Entry("empty collections", v14.Schematic{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -720,10 +724,12 @@ var _ = Describe("Codec", func() {
 				Edges:   []v14.Edge{},
 				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Ends:    new(v14.Ends("plain")),
 			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v14.Schematic]()).To(Equal("Schematic"))
+			Expect(types.Name[*v14.Schematic]()).To(Equal("Schematic"))
 		})
 	})
 	Describe("SegmentedEdgeConfig", func() {
@@ -1063,6 +1069,7 @@ func BenchmarkEncodeDecodeSchematic(b *testing.B) {
 		},
 		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+		Ends:    new(v14.Ends("plain")),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1976,6 +1983,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			CaretVisible: false,
 			ScaleVisible: true,
 			Side:         spatial.OuterLocation("top"),
+			Ends:         new(v14.Ends("plain")),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1997,34 +2005,35 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			ScaledConfig:    fullyPopulatedScaledConfig,
 			StalenessConfig: fullyPopulatedStalenessConfig,
 			Spec:            symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_2"}},
+			Ends:            new(v14.Ends("plain")),
 			Color: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 			}}),
-			Disabled:       true,
-			MotionDisabled: false,
-			OnClickDelay:   telem.TimeSpan(8),
+			Disabled:       false,
+			MotionDisabled: true,
+			OnClickDelay:   telem.TimeSpan(9),
 			States: []v14.StateBinding{
 				{
-					Units:       new(string("test_9")),
-					Precision:   new(uint8(11)),
+					Units:       new(string("test_10")),
+					Precision:   new(uint8(12)),
 					Notation:    new(notation.Notation("standard")),
-					Key:         "test_12",
-					Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(15)), Command: new(channel.Key(16))}}),
-					Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+					Key:         "test_13",
+					Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(16)), Command: new(channel.Key(17))}}),
+					Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 					Match:       new(symbol.Matcher{Variant: symbol.ExactMatcher{}}),
-					Bounds:      new(spatial.ClosedBounds{Lower: 19.5, Upper: 20.5}),
-					Default:     new(float64(21.5)),
+					Bounds:      new(spatial.ClosedBounds{Lower: 20.5, Upper: 21.5}),
+					Default:     new(float64(22.5)),
 				},
 			},
-			Commands: []v14.CommandBinding{{Key: "test_23", Channel: channel.Key(25)}},
+			Commands: []v14.CommandBinding{{Key: "test_24", Channel: channel.Key(26)}},
 			Control: new(v14.ControlStateConfig{
-				Authority:       new(control.Authority(27)),
-				Hidden:          true,
-				ChipHidden:      false,
-				IndicatorHidden: true,
+				Authority:       new(control.Authority(28)),
+				Hidden:          false,
+				ChipHidden:      true,
+				IndicatorHidden: false,
 				Orientation:     spatial.Location("top"),
 			}),
-			Mirrored: true,
+			Mirrored: false,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2147,6 +2156,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 			},
 			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+			Ends:    new(v14.Ends("plain")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2162,6 +2172,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 			Edges:   []v14.Edge{},
 			Group:   nil,
 			Project: nil,
+			Ends:    nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2177,6 +2188,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 			Edges:   []v14.Edge{},
 			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			Ends:    new(v14.Ends("plain")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

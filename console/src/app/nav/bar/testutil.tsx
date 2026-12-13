@@ -32,11 +32,8 @@ export const withActiveProject = (
   state: ConsolePreloadedState = {},
 ): ConsolePreloadedState => withSelectedProject(ACTIVE_PROJECT.key, state);
 
-// renderBar mounts ui against a real client so access-gated nav items and the user/
-// connection badges resolve through the production query path, and returns the render
-// result plus the Redux store for asserting dispatched navigation actions. The keys are
-// the Console's own. The app tree items wrap ui, as they wrap the nav drawers in
-// production.
+// renderBar mounts ui against a real client, and returns the render result and the
+// Redux store. The app tree items wrap ui, as they wrap the nav drawers in production.
 //
 // React holds a commit's passive effects while a sibling subtree is suspended, and the
 // panel selector suspends. A synchronous mount returns before they flush, so no bar

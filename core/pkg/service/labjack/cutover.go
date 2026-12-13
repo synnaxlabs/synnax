@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -30,7 +31,7 @@ import (
 
 // legacyMigration moves each LabJack device of the legacy device table into the device
 // table, under legacy.TypedKey of its key. Each moved device keeps its status. A device
-// whose properties do not decode or whose typed row is invalid is quarantined. Every
+// whose properties do not decode or whose typed row is invalid is dropped. Every
 // LabJack device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
@@ -143,7 +144,8 @@ func (s *Service) move(
 ) error {
 	next, err := typedDevice(d)
 	if err != nil {
-		return legacy.Quarantine(ctx, tx, ins, d, err.Error())
+		legacy.Drop(ins, d, err.Error())
+		return nil
 	}
 	if err = s.dropChannels(ctx, tx, ins, channels, d, &next); err != nil {
 		return err
@@ -165,9 +167,15 @@ func (s *Service) move(
 	}
 	w := s.Devices.NewWriter(tx)
 	next.Key = legacy.TypedKey(d.Key)
+	if next.Group, err = legacy.KeepGroup(
+		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
-			return legacy.Quarantine(ctx, tx, ins, d, err.Error())
+			legacy.Drop(ins, d, err.Error())
+			return nil
 		}
 		return err
 	}
@@ -175,13 +183,6 @@ func (s *Service) move(
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
-	}
-	if d.Group != nil {
-		ins.L.Warn(
-			"a LabJack device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
 	}
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, tx, statuses, d.Key, next.ResourceID(),

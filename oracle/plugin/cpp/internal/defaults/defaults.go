@@ -48,6 +48,9 @@ func (r Renderer) Literal(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, r.Table) == "bytes" {
+			return r.wrapDistinct(typeRef, "{}")
+		}
 		return r.wrapDistinct(typeRef, literal.CppString(val.StringValue))
 	case resolution.ValueKindInt:
 		return r.wrapDistinct(typeRef, strconv.FormatInt(val.IntValue, 10))

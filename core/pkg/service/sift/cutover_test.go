@@ -140,14 +140,11 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	DescribeTable("Should quarantine and delete a device that cannot move",
+	DescribeTable("Should drop and delete a device that cannot move",
 		func(ctx SpecContext, props func() map[string]any) {
 			dev := create(ctx, "sift", props())
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-			b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(deviceSvc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
@@ -178,7 +175,7 @@ var _ = Describe("DeviceMigration", func() {
 		}),
 	)
 
-	It("Should quarantine a device on a rack without Sift", func(ctx SpecContext) {
+	It("Should drop a device on a rack without Sift", func(ctx SpecContext) {
 		r := rack.Rack{Name: "Other"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
@@ -190,9 +187,6 @@ var _ = Describe("DeviceMigration", func() {
 		})
 		run(ctx)
 		Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-		b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 	})
 
 	It("Should move each device once", func(ctx SpecContext) {
@@ -205,7 +199,7 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
 	})
 
-	It("Should move a device out of its group", func(ctx SpecContext) {
+	It("Should keep the group of a device", func(ctx SpecContext) {
 		g := group.Group{Name: "Environments", Parent: new(rackKey.ResourceID())}
 		dev := device.Device{
 			Key:      uuid.New().String(),
@@ -227,7 +221,7 @@ var _ = Describe("DeviceMigration", func() {
 			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
 		run(ctx)
-		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
 	})
 
 	It("Should keep an environment that already has the key of a device",

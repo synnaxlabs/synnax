@@ -193,8 +193,7 @@ export class Client extends query.Retriever<
     const statusStore = statuses.store;
     const affectedDeviceKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, "device");
-    // Explicitly omit 'status' from the device type to make sure we aren't
-    // storing two copies of the statuses in the store.
+    // The status table holds device statuses, so this table omits them.
     const store = cache.createTable<Key, Omit<Device, "status">>({
       name: "devices",
       fetch: async (keys) =>

@@ -9,12 +9,9 @@
 
 from collections.abc import Sequence
 from typing import Literal, override
-from uuid import UUID, uuid4
-
-from pydantic import JsonValue
 
 from freighter import UnaryClient
-from synnax import certificate, device, rack as rack_, secret, task
+from synnax import task
 from synnax.opcua import bindings, server
 from synnax.opcua.types_gen import (
     ReadChannel,
@@ -148,95 +145,3 @@ class WriteTask(
 
 MAKE = "opc"
 MODEL = "OPC UA"
-
-
-class Device(device.Device):
-    """An OPC UA server device.
-
-    :param endpoint: The OPC UA server endpoint URL (e.g. "opc.tcp://localhost:4840/").
-    :param username: Username for authentication.
-    :param password: The key of the secret that holds the password. The Driver reads
-        it when it connects. A password in plain text raises a TypeError.
-    :param security_mode: Security mode: "None", "Sign", or "SignAndEncrypt".
-    :param security_policy: Security policy name.
-    :param client_certificate: The key of the certificate that the Driver presents to
-        the server. A file certificate must be on the rack of the device. When empty,
-        the Driver presents the certificate that it generates.
-    :param server_certificate: The key of the server certificate to trust. When
-        empty, the Driver trusts the certificate that the server presents on its first
-        connection, and saves it as a certificate.
-    :param certificate_validation_disabled: Whether the Driver accepts any server
-        certificate. Use only to troubleshoot a connection.
-    :param client_timeout_ms: The timeout of each request and connection attempt, in
-        milliseconds.
-    :param secure_channel_lifetime_ms: The lifetime of each secure channel before the
-        Driver renews it, in milliseconds.
-    :param session_timeout_ms: How long the server keeps a session with no requests,
-        in milliseconds.
-    :param name: Human-readable name for the device.
-    :param location: Physical location or description.
-    :param rack: Rack key this device belongs to.
-    :param key: Unique key for the device. Auto-generated if empty.
-    :param configured: Whether the device has been configured.
-    """
-
-    def __init__(
-        self,
-        *,
-        endpoint: str,
-        username: str = "",
-        password: secret.Key | None = None,
-        security_mode: SecurityMode = "None",
-        security_policy: SecurityPolicy = "None",
-        client_certificate: certificate.Key | None = None,
-        server_certificate: certificate.Key | None = None,
-        certificate_validation_disabled: bool = False,
-        client_timeout_ms: int = 5_000,
-        secure_channel_lifetime_ms: int = 600_000,
-        session_timeout_ms: int = 1_200_000,
-        name: str = "",
-        location: str = "",
-        rack: rack_.Key = 0,
-        key: device.Key = "",
-        configured: bool = True,
-    ):
-        if not key:
-            key = str(uuid4())
-        # The Driver expects snake_case property names.
-        connection: dict[str, JsonValue] = {
-            "endpoint": endpoint,
-            "security_mode": security_mode,
-            "security_policy": security_policy,
-            "certificate_validation_disabled": certificate_validation_disabled,
-            "client_timeout_ms": client_timeout_ms,
-            "secure_channel_lifetime_ms": secure_channel_lifetime_ms,
-            "session_timeout_ms": session_timeout_ms,
-        }
-        if username:
-            connection["username"] = username
-        for field, value, item in (
-            ("password", password, "secret"),
-            ("client_certificate", client_certificate, "certificate"),
-            ("server_certificate", server_certificate, "certificate"),
-        ):
-            if value is None:
-                continue
-            if not isinstance(value, UUID):
-                raise TypeError(f"{field} must be the key of a {item}")
-            connection[field] = str(value)
-        props: dict[str, JsonValue] = {
-            "version": "2.0.0",
-            "connection": connection,
-            "read": {"indexes": [], "channels": {}, "fields": []},
-            "write": {"channels": {}},
-        }
-        super().__init__(
-            key=key,
-            location=location,
-            rack=rack,
-            name=name,
-            make=MAKE,
-            model=MODEL,
-            configured=configured,
-            properties=props,
-        )

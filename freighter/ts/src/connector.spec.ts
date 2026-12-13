@@ -44,11 +44,13 @@ import { WebSocketServer } from "ws";
 import * as z from "zod";
 
 import {
+  type Connector,
   defaultConnector,
   HTTPClient,
   trustCA,
   Unreachable,
   UntrustedCertificate,
+  viaTLSProxy,
   WebSocketClient,
 } from "@/index";
 
@@ -745,5 +747,77 @@ describe("proxies", () => {
       const port = plainEndpoint.port.toString();
       expect(tunnels).toEqual([port, port]);
     });
+  });
+});
+
+describe("viaTLSProxy", () => {
+  const recorder = (): { connector: Connector; targets: string[] } => {
+    const targets: string[] = [];
+    const connector: Connector = {
+      fetch: async (target) => {
+        targets.push(target);
+        return await Promise.reject(new TypeError("Failed to fetch"));
+      },
+      dial: async (target) => {
+        targets.push(target);
+        return await Promise.reject(new Error("closed"));
+      },
+    };
+    return { connector, targets };
+  };
+  const PROXY = "http://127.0.0.1:5000/secret";
+
+  it("should send a request to the target's host and port under the proxy", async () => {
+    const { connector, targets } = recorder();
+    const proxied = viaTLSProxy(PROXY, connector);
+    const init = { method: "POST", body: new Uint8Array(), headers: {} };
+    await expect(
+      proxied.fetch("https://core.lan:9090/api/v1/x?a=1", init),
+    ).rejects.toThrow();
+    expect(targets).toEqual([
+      "http://127.0.0.1:5000/secret/core.lan/9090/api/v1/x?a=1",
+    ]);
+  });
+
+  it("should dial a stream through the WebSocket form of the proxy", async () => {
+    const { connector, targets } = recorder();
+    await expect(
+      viaTLSProxy(`${PROXY}/`, connector).dial("wss://[::1]/api/v1/stream", {}),
+    ).rejects.toThrow();
+    expect(targets).toEqual([
+      "ws://127.0.0.1:5000/secret/%5B%3A%3A1%5D/443/api/v1/stream",
+    ]);
+  });
+
+  it("should send through an https proxy as wss", async () => {
+    const { connector, targets } = recorder();
+    const proxied = viaTLSProxy("https://proxy.lan/p", connector);
+    await expect(proxied.dial("wss://core:9090/s", {})).rejects.toThrow();
+    expect(targets).toEqual(["wss://proxy.lan/p/core/9090/s"]);
+  });
+
+  it("should reject a proxy that is not an http or https URL", () => {
+    expect(() => viaTLSProxy("127.0.0.1:5000")).toThrow("not a valid TLS proxy URL");
+    expect(() => viaTLSProxy("ftp://127.0.0.1")).toThrow("not a valid TLS proxy URL");
+  });
+
+  it("should give the same Unreachable as a direct request when the proxy closes", async () => {
+    const server = createHTTPServer((req) => req.socket.destroy());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => {
+      server.close();
+    });
+    const { port } = server.address() as AddressInfo;
+    const client = new HTTPClient({
+      endpoint: new url.URL({ host: "core.lan", port: 9090 }),
+      codec: binary.JSON_CODEC,
+      secure: true,
+      connector: viaTLSProxy(`http://127.0.0.1:${port}/secret`),
+    });
+    const err = await client
+      .send("/x", { message: "a" }, messageZ, messageZ)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Unreachable);
+    expect((err as Unreachable).url?.host).toEqual("core.lan");
   });
 });

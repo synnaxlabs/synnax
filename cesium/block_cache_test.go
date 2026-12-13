@@ -79,6 +79,7 @@ func openCounted(
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithReadsChecked(),
+		cesium.WithLogFileSize(minLogFileSize),
 	))
 	StartRun(db.Run)
 	createWithIndex(ctx, db, idx, data, telem.Int64T)
@@ -266,6 +267,7 @@ var _ = Describe("Block cache", func() {
 			stamps []telem.TimeStamp
 			it     *cesium.Iterator
 		)
+		BeforeEach(func() { DeferCleanup(func() { db, it = nil, nil }) })
 		// open writes domains of per samples, and opens an iterator over them.
 		open := func(ctx SpecContext, domains, per int) {
 			GinkgoHelper()

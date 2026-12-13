@@ -27,6 +27,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -90,6 +91,7 @@ func backUpMeta(fs, backup xfs.FS) {
 
 var _ = Describe("Meta backup", func() {
 	var fs, backup xfs.FS
+	BeforeEach(func() { DeferCleanup(func() { fs, backup = nil, nil }) })
 	BeforeEach(func() {
 		root := xfs.NewMem()
 		fs = MustSucceed(root.Sub("db"))
@@ -394,14 +396,16 @@ var _ = Describe("Meta backup", func() {
 				Expect(f.Close()).To(Succeed())
 			}
 		}
-		// writeOld writes three samples at 1 second to metaIndexCh and metaDataCh on
-		// the old layout in fs, and backs up their metadata.
-		writeOld := func(ctx context.Context, fs xfs.FS) {
+		// writeOld writes to fs the root of the old layout that Cesium at core/v0.62.0
+		// wrote with three samples at 1 second to metaIndexCh and metaDataCh, and backs
+		// up their metadata.
+		writeOld := func(fs xfs.FS) {
 			GinkgoHelper()
-			db := openDBOnFS(ctx, fs)
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-			writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-			Expect(db.Close()).To(Succeed())
+			root := MustSucceed(
+				xfs.Default.Sub("testutil/oldlayout/testdata/v0.62.0/three-samples"),
+			)
+			Expect(oldlayout.Write(fs, MustSucceed(oldlayout.Read(root))...)).
+				To(Succeed())
 			backUpMeta(fs, backup)
 		}
 
@@ -409,7 +413,7 @@ var _ = Describe("Meta backup", func() {
 			"its database, so the old layout opens the database again", func(
 			ctx SpecContext,
 		) {
-			writeOld(ctx, fs)
+			writeOld(fs)
 			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
 			Expect(files).To(ContainElements(
 				"0000000000000001.head",
@@ -427,7 +431,7 @@ var _ = Describe("Meta backup", func() {
 		It("Should take the identity from a log header when no head passes", func(
 			ctx SpecContext,
 		) {
-			writeOld(ctx, fs)
+			writeOld(fs)
 			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
 			head := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
 			MustSucceed(head.WriteAt(make([]byte, 64), 0))
@@ -441,7 +445,7 @@ var _ = Describe("Meta backup", func() {
 		It("Should rename with identity 0 when no head or log header passes", func(
 			ctx SpecContext,
 		) {
-			writeOld(ctx, fs)
+			writeOld(fs)
 			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
 			tear(fs)
 
@@ -453,7 +457,7 @@ var _ = Describe("Meta backup", func() {
 		})
 
 		It("Should keep the files of an earlier undo", func(ctx SpecContext) {
-			writeOld(ctx, fs)
+			writeOld(fs)
 			first := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			kept := lo.Map(first, func(file string, _ int) []byte {
@@ -473,7 +477,7 @@ var _ = Describe("Meta backup", func() {
 			"Should keep the files of an undo at a channel delete on the old "+
 				"layout, and create the channel again",
 			func(ctx SpecContext) {
-				writeOld(ctx, fs)
+				writeOld(fs)
 				files := undone(
 					convert(ctx, fs, rand.NewPCG(1, 2), 10),
 					rand.NewPCG(1, 2),
@@ -528,7 +532,7 @@ var _ = Describe("Meta backup", func() {
 
 		It("Should keep the files of an undo at a failed create of a channel with "+
 			"the key", func(ctx SpecContext) {
-			writeOld(ctx, fs)
+			writeOld(fs)
 			files := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			db := openDBOnFS(ctx, fs)
@@ -540,14 +544,14 @@ var _ = Describe("Meta backup", func() {
 			blocked := cesium.Channel{Key: 5, IsIndex: true, DataType: telem.TimestampT}
 			db = openDBOnFS(ctx, fs)
 			Expect(db.CreateChannel(ctx, blocked, metaIndexCh, metaDataCh)).
-				To(MatchError(ContainSubstring("not a directory")))
+				To(MatchError(syscall.ENOTDIR))
 			Expect(db.Close()).To(Succeed())
 			expectUndone(fs, files)
 		})
 
 		It("Should keep the files of an undo of a channel whose delete RestoreMeta "+
 			"finishes", func(ctx SpecContext) {
-			writeOld(ctx, fs)
+			writeOld(fs)
 			files := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			db := openDBOnFS(ctx, fs)
@@ -569,7 +573,7 @@ var _ = Describe("Meta backup", func() {
 
 		It("Should take the next identity up when the files of an earlier undo have "+
 			"the names of its identity", func(ctx SpecContext) {
-			writeOld(ctx, fs)
+			writeOld(fs)
 			first := convert(ctx, fs, rand.NewPCG(1, 2), 10)
 			tear(fs)
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
@@ -596,7 +600,7 @@ var _ = Describe("Meta backup", func() {
 			"Should keep the files of an earlier undo at a channel delete on the pointer "+
 				"log, and create the channel again",
 			func(ctx SpecContext) {
-				writeOld(ctx, fs)
+				writeOld(fs)
 				first := undone(
 					convert(ctx, fs, rand.NewPCG(1, 2), 10),
 					rand.NewPCG(1, 2),
@@ -668,7 +672,7 @@ var _ = Describe("Meta backup", func() {
 			"Should leave the key out of torn and keep the files of an earlier undo when "+
 				"the sync of their directory fails at a channel delete on the pointer log",
 			func(ctx SpecContext) {
-				writeOld(ctx, fs)
+				writeOld(fs)
 				first := undone(
 					convert(ctx, fs, rand.NewPCG(1, 2), 10),
 					rand.NewPCG(1, 2),
@@ -724,7 +728,7 @@ var _ = Describe("Meta backup", func() {
 		) {
 			base := MustSucceed(fault.New(fault.Config{}))
 			data := MustSucceed(base.Sub("db"))
-			writeOld(ctx, data)
+			writeOld(data)
 			convert(ctx, data, rand.NewPCG(1, 2), 10)
 			damage(ctx, data)
 			want := lo.Map(logFiles(data), func(file string, _ int) string {

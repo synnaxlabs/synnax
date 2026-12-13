@@ -11,7 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { deep, type dimensions, type location, TimeSpan, xy } from "@synnaxlabs/x";
 
 import type { Loop, Mover } from "@/schematic/node/common/custom/loop";
-import { matched } from "@/schematic/node/common/custom/paint";
+import { drawn, matched } from "@/schematic/node/common/custom/paint";
 
 /** Reading is what one state of a symbol reads. */
 export interface Reading {
@@ -395,8 +395,9 @@ const applies = (look: schematic.symbol.Look, ctx: Context): boolean => {
   if (look.when == null) return true;
   const state = ctx.states.get(look.when.state);
   if (state == null) return false;
-  const value = ctx.readings[look.when.state]?.value ?? NaN;
-  return look.when.values.includes(matched(state, value));
+  const reading = ctx.readings[look.when.state];
+  const value = reading == null ? matched(state, NaN) : drawn(state, reading.value);
+  return look.when.values.includes(value);
 };
 
 // resolve returns the motions that the looks in effect give each part, by part key. A

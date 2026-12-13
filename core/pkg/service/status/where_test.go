@@ -61,19 +61,11 @@ var _ = Describe("Where", Ordered, func() {
 		}
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[status.Where]) {
-			f := MustSucceed(status.MatchWhere[any](c.Where))
-			var res []status.Status[any]
-			Expect(svc.NewRetrieve[any]().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, tx)).To(Succeed())
-			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
-		},
-		v.Entries(),
+	vectors.DescribeCases(
+		v,
+		status.MatchWhere[any],
+		func() status.Retrieve[any] { return svc.NewRetrieve[any]() },
+		func() gorp.Snapshot { return tx },
 	)
 
 	DescribeTable(

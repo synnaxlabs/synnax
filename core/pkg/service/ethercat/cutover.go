@@ -20,14 +20,17 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -107,7 +110,7 @@ type network struct {
 // legacyMigration moves each EtherCAT slave of the legacy device table into the slave
 // table, under device.TypedKey of its key. The slaves of each rack and network go under
 // one new master, in bus order. Each moved slave keeps its status. A slave whose
-// properties do not decode or that is invalid is quarantined, and so is each slave of
+// properties do not decode or that is invalid is dropped, and so is each slave of
 // an invalid master. Every EtherCAT slave leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
@@ -136,7 +139,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				}
 				if err != nil {
 					reason := errors.Wrap(err, "properties do not decode").Error()
-					if err = m.quarantine(ctx, d, reason); err != nil {
+					if err = m.drop(ctx, d, reason); err != nil {
 						return err
 					}
 					continue
@@ -162,11 +165,9 @@ type move struct {
 	ins alamos.Instrumentation
 }
 
-// quarantine quarantines d and deletes it from the legacy table.
-func (m move) quarantine(ctx context.Context, d device.Device, reason string) error {
-	if err := device.Quarantine(ctx, m.tx, m.ins, d, reason); err != nil {
-		return err
-	}
+// drop drops d and deletes it from the legacy table.
+func (m move) drop(ctx context.Context, d device.Device, reason string) error {
+	device.Drop(m.ins, d, reason)
 	return m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, d.Key)
 }
 
@@ -193,13 +194,17 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			break
 		}
 	}
-	err := m.svc.Masters.NewWriter(m.tx).Create(ctx, &mst)
+	g, err := m.group(ctx, rows)
 	if err != nil {
+		return err
+	}
+	mst.Group = g
+	if err = m.svc.Masters.NewWriter(m.tx).Create(ctx, &mst); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
 		for _, r := range rows {
-			if err := m.quarantine(ctx, r.Device, err.Error()); err != nil {
+			if err := m.drop(ctx, r.Device, err.Error()); err != nil {
 				return err
 			}
 		}
@@ -225,8 +230,34 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 	)
 }
 
+// group returns the group of the master of rows: the group that every slave of rows
+// sits in, or nil when they sit in no group or in different ones. A slave sits on its
+// master, so it cannot keep a group of its own.
+func (m move) group(ctx context.Context, rows []legacyRow) (*group.Key, error) {
+	first := rows[0]
+	for _, r := range rows {
+		if lo.FromPtr(r.Group) != lo.FromPtr(first.Group) {
+			for _, r := range rows {
+				if r.Group != nil {
+					m.warn(r.Device, "an EtherCAT slave left its group because the "+
+						"slaves of its network sit in different groups")
+				}
+			}
+			return nil, nil
+		}
+	}
+	return device.KeepGroup(
+		ctx,
+		m.tx,
+		m.ins,
+		first.Device,
+		resource.TypeEtherCATMaster,
+		first.Rack.ResourceID(),
+	)
+}
+
 // slave moves r into the slave table under the master with key mst. It returns false
-// when it quarantines r.
+// when it drops r.
 func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, error) {
 	p := r.props
 	next := slave.Slave{
@@ -259,11 +290,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
 		}
-		return false, m.quarantine(ctx, r.Device, err.Error())
-	}
-	if r.Group != nil {
-		m.warn(r.Device, "an EtherCAT slave left its group because typed devices "+
-			"have no groups")
+		return false, m.drop(ctx, r.Device, err.Error())
 	}
 	if err := device.CarryStatus[slave.StatusDetails](
 		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),

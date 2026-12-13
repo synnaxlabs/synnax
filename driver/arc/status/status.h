@@ -66,6 +66,10 @@ inline std::string refused_description(
     const auto dropped = (held ? "Holding " : "Dropped ") + std::to_string(count) +
                          (count == 1 ? " set" : " sets") +
                          (held ? " to try again" : "");
+    if (err.matches(::driver::outbox::BEHIND))
+        return dropped +
+               ", because the Driver has not yet written the changes before them to "
+               "its disk. Check the disk of the Driver, or set statuses less often.";
     if (err.matches(::driver::outbox::FULL))
         return dropped +
                ", because the Driver holds the most changes it can until the Core "
@@ -223,10 +227,10 @@ inline x::errors::Error validate_string(
 }
 
 /// @brief Flow node for `status.set`. Queues a set on every trigger and emits the
-/// last resolved key on Output(0). Inputs are read at fire time so
-/// var-bound params track the referenced variable's latest value. Its output is truthy
-/// once it queues a set, or drops one too large for the outbox, so a sequence step
-/// moves on before the set resolves.
+/// last resolved key on Output(0). Inputs are read at fire time so var-bound params
+/// track the referenced variable's latest value. Its output is truthy once it queues a
+/// set, or drops one too large for the outbox, so a sequence step moves on before the
+/// set resolves.
 class SetStatus : public ::arc::runtime::node::Node {
     ::arc::runtime::state::Node state;
     std::shared_ptr<::driver::outbox::Outbox> outbox;

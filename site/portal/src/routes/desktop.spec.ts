@@ -9,14 +9,14 @@
 
 import { uuid } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as unlinkRoute } from "@/pages/api/activations/[key]/unlink";
 import { POST as linkRoute } from "@/pages/api/desktop/link";
 import { OPTIONS, POST as renewRoute } from "@/pages/api/desktop/renew";
 import { POST as desktopUnlinkRoute } from "@/pages/api/desktop/unlink";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { toResponse } from "@/server/errors";
 import { hashSecret, setBanned } from "@/server/license/desktop";
 import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
@@ -54,13 +54,9 @@ interface Linked {
 }
 
 describe("desktop routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let harness: Harness;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
   beforeEach(async () => {
-    await store.clear();
     harness = createHarness(store);
     harness.directory.people.user_a = {
       email: "ada@example.com",

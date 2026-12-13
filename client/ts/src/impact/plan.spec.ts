@@ -7,14 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { errors, url } from "@synnaxlabs/x";
+import { beforeAll, describe, expect, it } from "vitest";
 
 // The channel module loads first, before errors and impact. Decoding the error below
 // must not need impact's schema, which reads the channel module as it loads.
 import { channel } from "@/channel";
 import { impact } from "@/impact";
 import { PlanChangedError } from "@/index";
+import { Transport } from "@/transport";
+
+// A transport registers the decoders of every error the Core sends.
+beforeAll(
+  () =>
+    new Transport({ url: new url.URL({ host: "localhost", port: 1 }), insecure: true }),
+);
 
 describe("planOf", () => {
   it("should parse the plan that a decoded plan-changed error carries", () => {
@@ -39,5 +46,22 @@ describe("planOf", () => {
     const changed = decoded as PlanChangedError;
     expect(changed.message).toEqual("the records that the change touches changed");
     expect(impact.planOf(changed)).toEqual(impact.planZ.parse(sent));
+  });
+});
+
+describe("entryZ", () => {
+  const record = { type: "arc", key: "8c1b8c4e-6c1e-4a5e-9a39-4f1a3e0c2b11" };
+
+  it("should parse the notes of an entry", () => {
+    const notes: impact.Note[] = ["bare_rebind", "unreadable_path"];
+    expect(
+      impact.entryZ.parse({ record, effect: "keep", choices: [], notes }).notes,
+    ).toEqual(notes);
+  });
+
+  it("should parse an entry with no notes as one with none", () => {
+    expect(impact.entryZ.parse({ record, effect: "keep", choices: [] }).notes).toEqual(
+      [],
+    );
   });
 });

@@ -68,6 +68,8 @@ public:
     [[nodiscard]] telem::Timestamp not_before() const { return this->valid_from; }
     /// @returns the end of the validity period.
     [[nodiscard]] telem::Timestamp not_after() const { return this->valid_to; }
+    /// @returns the size of the public key in bits, such as 3072 for RSA-3072.
+    [[nodiscard]] size_t key_bits() const { return this->public_key_bits; }
     /// @returns true if the time is inside the validity period.
     [[nodiscard]] bool valid_at(telem::Timestamp time) const;
 
@@ -88,6 +90,7 @@ private:
     std::string san_uri;
     telem::Timestamp valid_from;
     telem::Timestamp valid_to;
+    size_t public_key_bits = 0;
 
     [[nodiscard]] std::array<unsigned char, 20> sha1_hash() const;
 };

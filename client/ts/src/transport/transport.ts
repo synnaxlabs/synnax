@@ -14,11 +14,14 @@ import {
   HTTPClient,
   type KeepAlive,
   type Middleware,
+  type Replayable,
   type UnaryClient,
   unaryWithBreaker,
   WebSocketClient,
 } from "@synnaxlabs/freighter";
 import { binary, type breaker, type CrudeTimeSpan, type url } from "@synnaxlabs/x";
+
+import { registerErrors } from "@/errors";
 
 /** Configures a {@link Transport}. */
 export interface TransportConfig {
@@ -30,6 +33,11 @@ export interface TransportConfig {
   insecure: boolean;
   /** Receives each failed attempt that the unary client retries. */
   onRetry?: (error: Error) => void;
+  /**
+   * Allows the unary client to retry a request that the Core may have received.
+   * Defaults to allowing none.
+   */
+  replayable?: Replayable;
   /**
    * Opens the connections. Defaults to the global fetch and WebSocket. In Node,
    * defaults to a connector that trusts the operating system certificate store and
@@ -61,10 +69,12 @@ export class Transport {
     retry = {},
     insecure,
     onRetry,
+    replayable,
     connector = defaultConnector(),
     streamOpenTimeout,
     streamKeepAlive,
   }: TransportConfig) {
+    registerErrors();
     const secure = !insecure;
     this.url = url.child("/api/v1/");
     const codec = new binary.JSONCodec();
@@ -73,7 +83,7 @@ export class Transport {
     // client deliberately skips the breaker's retry wrapper: an upload body may be a
     // one-shot ReadableStream that cannot be re-sent on a retry.
     const http = new HTTPClient({ endpoint: this.url, codec, secure, connector });
-    this.unary = unaryWithBreaker(http, retry, onRetry);
+    this.unary = unaryWithBreaker(http, retry, onRetry, replayable);
     this.unaryNoRetry = http;
     this.file = http;
     this.stream = new WebSocketClient({

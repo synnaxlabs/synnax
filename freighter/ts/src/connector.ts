@@ -265,3 +265,41 @@ export const trustCA = (caCert: string): Connector => {
       "certificate to the operating system or browser certificate store.",
   );
 };
+
+const DEFAULT_PORTS: Record<string, string> = {
+  "http:": "80",
+  "https:": "443",
+  "ws:": "80",
+  "wss:": "443",
+};
+
+/**
+ * Returns a connector that sends each request and stream through a TLS proxy, which
+ * opens the TLS connection to the target and checks its certificate. A request to
+ * https://host:port/path goes to <proxy>/host/port/path, and a stream to
+ * wss://host:port/path goes to the same path over ws or wss.
+ * @param proxy - The base URL of the proxy, such as http://127.0.0.1:5000/secret.
+ * @param connector - Reaches the proxy. Defaults to {@link defaultConnector}.
+ * @throws {Error} if proxy is not an http or https URL.
+ */
+export const viaTLSProxy = (
+  proxy: string,
+  connector: Connector = defaultConnector(),
+): Connector => {
+  if (!isProxyURL(proxy)) throw new Error(`"${proxy}" is not a valid TLS proxy URL`);
+  const base = new URL(proxy);
+  const prefix = `${base.host}${base.pathname.replace(/\/$/, "")}`;
+  const rewrite = (target: string, protocol: string): string => {
+    const { hostname, port, protocol: from, pathname, search } = new URL(target);
+    const p = port === "" ? DEFAULT_PORTS[from] : port;
+    return `${protocol}//${prefix}/${encodeURIComponent(hostname)}/${p}${pathname}${search}`;
+  };
+  const wsProtocol = base.protocol === "https:" ? "wss:" : "ws:";
+  return {
+    ready: connector.ready,
+    fetch: async (target, init) =>
+      await connector.fetch(rewrite(target, base.protocol), init),
+    dial: async (url, headers) =>
+      await connector.dial(rewrite(url, wsProtocol), headers),
+  };
+};

@@ -36,7 +36,7 @@ listens on, with an optional remote address that it sends to. The
 
 ## Connect a device
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
@@ -74,8 +74,22 @@ socket = client.udp.sockets.create(
 )
 ```
 
-Leave out `remote` when no task writes to the device or polls it. To get the device
-again, call `client.udp.sockets.retrieve(name="Flow controller")`.
+Leave out `remote` when no task writes to the device or polls it.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const socket = await client.udp.sockets.create({
+  name: "Flow controller",
+  rack: rack.key,
+  local: { port: 5006 },
+  remote: { host: "192.168.1.30", port: 5005 },
+});
+```
+
+Leave out `remote` when no task writes to the device or polls it.
 
   </Fragment>
 </Client.Tabs>
@@ -84,14 +98,14 @@ again, call `client.udp.sockets.retrieve(name="Flow controller")`.
 
 ## Local and remote addresses
 
-| Console label  | Python field  | Default | Notes                                                                                           |
-| -------------- | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| Address        | `local.host`  | Empty   | The local IP address to listen on. Empty listens on all interfaces.                             |
-| Port           | `local.port`  | `0`     | The local port. `0`, or none in Python, lets the operating system pick one, with a remote only. |
-| Connect from   | `rack`        |         | The Driver that opens the port.                                                                 |
-| Remote address | `remote`      | Off     | Where the Driver sends datagrams.                                                               |
-| Host           | `remote.host` |         | The IP address or hostname of the device.                                                       |
-| Port           | `remote.port` |         | The UDP port of the device.                                                                     |
+| Console label  | Client field  | Default | Notes                                                                                                   |
+| -------------- | ------------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| Address        | `local.host`  | Empty   | The local IP address to listen on. Empty listens on all interfaces.                                     |
+| Port           | `local.port`  | `0`     | The local port. `0`, or no port in the clients, lets the operating system pick one, with a remote only. |
+| Connect from   | `rack`        |         | The Driver that opens the port.                                                                         |
+| Remote address | `remote`      | Off     | Where the Driver sends datagrams.                                                                       |
+| Host           | `remote.host` |         | The IP address or hostname of the device.                                                               |
+| Port           | `remote.port` |         | The UDP port of the device.                                                                             |
 
 A device with a remote address takes datagrams only from the remote host, and sends
 datagrams to the remote host and port. A device with no remote address takes datagrams
@@ -100,6 +114,34 @@ remote address.
 
 All tasks on one device share one port. One datagram holds at most 65507 bytes, or 65527
 bytes over IPv6.
+
+<Divider.Divider x />
+
+## Find and delete sockets
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+socket = client.udp.sockets.retrieve(name="Flow controller")
+sockets = client.udp.sockets.retrieve(rack=rack.key)
+client.udp.sockets.delete(socket.key)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const socket = await client.udp.sockets.retrieve({ name: "Flow controller" });
+const sockets = await client.udp.sockets.retrieve({ rack: rack.key });
+await client.udp.sockets.delete(socket.key);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+To get the status of a socket, pass `include_status=True` in Python or
+`includeStatus: true` in TypeScript.
 
 <Divider.Divider x />
 

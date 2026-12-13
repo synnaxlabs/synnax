@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-# Suppress WebSocket keepalive ping warnings
 import warnings
 
 warnings.filterwarnings("ignore", message=".*keepalive ping.*")
@@ -89,21 +88,14 @@ class Config(TypedDict):
 
 
 class TestCase(ABC):
-    """
-    Parent class for all test cases in the integration test framework.
-
-    This class handles the connection to Synnax server and provides
-    three key lifecycle methods that can be overridden by subclasses:
+    """Parent class for all test cases in the integration test framework. It connects
+    to the Core and gives three lifecycle methods for subclasses to override:
 
     - setup(): Configure, add channels and subscriptions
-
     - run(): The main test logic (NOT async!)
-
     - teardown(): Cleanup, unload configs, open vents, etc.
-
     """
 
-    # Configuration constants
     DEFAULT_READ_TIMEOUT: sy.CrudeTimeSpan = 1 * sy.TimeSpan.SECOND
     # Paces should_stop and every `while self.should_continue` control loop.
     STOP_POLL_RATE: sy.TimeSpan = 200 * sy.TimeSpan.MILLISECOND
@@ -157,7 +149,6 @@ class TestCase(ABC):
         # name ends in its unit, such as wait_20ms_spread_ms.
         self.metrics: dict[str, float] = {}
 
-        # Cache channel name strings
         self._ch_time = f"{self.name}_time"
         self._ch_uptime = f"{self.name}_uptime"
         self._ch_state = f"{self.name}_state"
@@ -252,7 +243,6 @@ class TestCase(ABC):
     def _wait_for_client_completion(
         self, timeout: sy.CrudeTimeSpan = 5 * sy.TimeSpan.SECOND
     ) -> None:
-        """Wait for client threads to complete."""
         timeout_secs = sy.TimeSpan.from_seconds(timeout).seconds
         self.streamer.join(timeout=timeout_secs)
         if self._telemetry_writer is not None:
@@ -260,7 +250,6 @@ class TestCase(ABC):
 
     def _check_expectation(self) -> None:
         """Check if test met expected outcome and handle failures gracefully."""
-        # Convert PENDING to PASSED if no final status set
         if self._status == STATUS.PENDING:
             self.STATUS = STATUS.PASSED
 
@@ -331,9 +320,7 @@ class TestCase(ABC):
 
     @abstractmethod
     def run(self) -> None:
-        """
-        Main test logic.
-        """
+        """Main test logic."""
         raise NotImplementedError("Subclasses must implement the run() method")
 
     @contextmanager
@@ -553,26 +540,22 @@ class TestCase(ABC):
 
     @property
     def name(self) -> str:
-        """Get the name of the test case."""
         return self._name
 
     @name.setter
     def name(self, value: str) -> None:
-        """Set the name of the test case."""
         self._name = value
 
     @property
     def STATUS(self) -> STATUS:
-        """Get the current test status."""
         return self._status
 
     @STATUS.setter
     def STATUS(self, value: STATUS) -> None:
         """Set the test status and update telemetry if client is running."""
-        # Only allow status changes to higher-priority statuses
+        # A status can only change to a status of equal or higher priority.
         if value.value >= self._status.value:
             self._status = value
-            # Update telemetry if client thread is running
             if hasattr(self, "tlm") and self.is_client_running():
                 try:
                     self.tlm[self._ch_state] = value.value
@@ -583,22 +566,18 @@ class TestCase(ABC):
 
     @property
     def uptime(self) -> float:
-        """Get the uptime of the test case."""
         return float(self.tlm.get(self._ch_uptime, -1))
 
     @property
     def time(self) -> float:
-        """Get the uptime of the test case."""
         return float(self.tlm.get(self._ch_time, -1))
 
     @property
     def state(self) -> float:
-        """Get the state of the test case."""
         return float(self.tlm.get(self._ch_state, -1))
 
     @property
     def manual_timeout(self) -> sy.CrudeTimeSpan | None:
-        """Get the manual timeout of the test case."""
         return self._manual_timeout
 
     @property
@@ -614,7 +593,6 @@ class TestCase(ABC):
         return not self.should_stop
 
     def set_manual_timeout(self, value: sy.CrudeTimeSpan) -> None:
-        """Set the manual timeout of the test case."""
         self._manual_timeout = value
         self.log(f"Manual timeout set ({sy.TimeSpan.from_seconds(value)})")
 
@@ -644,7 +622,6 @@ class TestCase(ABC):
         self.log(f"Configured with: {', '.join(log_parts)}")
 
     def is_client_running(self) -> bool:
-        """Check if client threads are running."""
         return self._telemetry_writer is not None and self._telemetry_writer.is_alive()
 
     def fail(self, message: str | None = None) -> NoReturn:

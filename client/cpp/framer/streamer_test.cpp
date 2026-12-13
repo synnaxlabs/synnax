@@ -106,6 +106,35 @@ TEST(StreamerTests, testStreamSetChannels) {
     ASSERT_NIL(streamer.close());
 }
 
+/// @brief it should return NOT_FOUND from set_channels for a key that has no channel,
+/// and keep streaming its previous channels.
+TEST(StreamerTests, SetChannelsMissingKeyKeepsChannels) {
+    auto client = new_test_client();
+    auto data = create_virtual_channel(client);
+    auto streamer = ASSERT_NIL_P(
+        client.telem.open_streamer(synnax::framer::StreamerConfig{{data.key}})
+    );
+    ASSERT_OCCURRED_AS(streamer.set_channels({data.key, 1000}), x::errors::NOT_FOUND);
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
+    ));
+    const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
+    auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
+    ASSERT_EQ(res_frame.size(), 1);
+    ASSERT_EQ(res_frame.series->at(0).values<float>()[0], 1.0);
+    ASSERT_NIL(writer.close());
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should return NOT_FOUND from open_streamer for a key that has no channel.
+TEST(StreamerTests, OpenMissingKey) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.telem.open_streamer(synnax::framer::StreamerConfig{{1000}}),
+        x::errors::NOT_FOUND
+    );
+}
+
 /// @brief it should read frames after setting the channels the streamer already has.
 TEST(StreamerTests, StreamSetSameChannels) {
     auto client = new_test_client();

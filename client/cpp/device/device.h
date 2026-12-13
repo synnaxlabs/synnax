@@ -153,13 +153,9 @@ public:
     x::errors::Error del(const std::vector<std::string> &keys) const;
 
 private:
-    /// @brief Device creation transport.
     std::unique_ptr<CreateClient> device_create_client;
-    /// @brief Device retrieval transport.
     std::unique_ptr<RetrieveClient> device_retrieve_client;
-    /// @brief Device deletion transport.
     std::unique_ptr<DeleteClient> device_delete_client;
-    /// @brief Device dispatch transport.
     std::unique_ptr<DispatchClient> device_dispatch_client;
 };
 

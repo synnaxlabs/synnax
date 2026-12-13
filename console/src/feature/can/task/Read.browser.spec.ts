@@ -12,7 +12,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
-import { createCANDevice } from "@/feature/can/testutil";
+import { createBus, createBusRack } from "@/feature/can/testutil";
 import {
   awaitEditableForm,
   clickListButton,
@@ -22,7 +22,7 @@ import {
   selectFromDropdown,
 } from "@/platform/task/testutil";
 
-preloadForms(CAN.Task.FORMS);
+await preloadForms(CAN.Task.FORMS);
 
 const client = createTestClient();
 
@@ -30,7 +30,7 @@ const NO_CAN_ID = "Message has no CAN identifier";
 
 /** Opens a new CAN read task, adds an entry, and returns the entry's tree item. */
 const addEntry = async (): Promise<HTMLElement> => {
-  const dev = await createCANDevice(client);
+  const dev = await createBus(client, (await createBusRack(client)).key);
   const draft = await client.tasks.create(
     {
       name: "read task",
@@ -49,9 +49,10 @@ const addEntry = async (): Promise<HTMLElement> => {
 };
 
 describe("CAN read task form", () => {
-  it("should offer no poll on an entry, since a CAN device sends on its own", async () => {
+  it("should offer no start request or poll on an entry, since a CAN device sends on its own", async () => {
     await addEntry();
     await findDetailsButton("Add message");
+    expect(screen.queryByLabelText(/^Start request/)).toBeNull();
     expect(screen.queryByLabelText(/^Query/)).toBeNull();
     expect(screen.queryByLabelText(/^Rate/)).toBeNull();
   });

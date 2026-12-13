@@ -11,13 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
     channel as channel_,
+    group as group_,
     icd,
     rack as rack_,
     secret,
@@ -26,6 +27,7 @@ from synnax import (
 )
 from synnax.resource import ID
 from x import filter, net, payload, telem, validate
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -185,6 +187,8 @@ class Where(BaseModel):
         key: Selects by key.
         name: Selects by name.
         rack: Selects by rack.
+        groups: Matches the brokers in any of the given groups.
+        grouped: Matches the brokers in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -195,6 +199,13 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -208,6 +219,8 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -284,6 +297,7 @@ class Broker(BaseModel):
         edge_commands: Bind the tags that the Core publishes as an edge node to
             channels.
         status: Is the current connection status of the broker.
+        group: Is the group the broker sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -303,6 +317,7 @@ class Broker(BaseModel):
     writes: list[Write] = Field(default_factory=list)
     edge_commands: list[EdgeCommand] = Field(default_factory=list)
     status: Status | None = None
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

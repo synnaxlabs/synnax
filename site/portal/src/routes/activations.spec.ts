@@ -10,13 +10,13 @@
 import { uuid } from "@synnaxlabs/x";
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as downloadRoute } from "@/pages/api/activations/[key]/download";
 import { POST as nameRoute } from "@/pages/api/activations/[key]/name";
 import { POST as releaseRoute } from "@/pages/api/activations/[key]/release";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import type { Team } from "@/server/directory";
 import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
 import { PER_ACTOR } from "@/server/ratelimit";
@@ -38,18 +38,13 @@ const ACME = "org_acme";
 const EARLIER = new Date("2026-09-10T00:00:00Z");
 
 describe("activation routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
   let lic: schema.License;
   let act: schema.Activation;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
     addPerson(MEMBER, [{ clerkOrgID: ACME, name: "Acme", role: "org:member" }]);
     addPerson(OUTSIDER);

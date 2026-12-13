@@ -15,6 +15,7 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/can/bus"
 @go output  "core/pkg/service/can/bus"
+@pb
 @py output  "client/py/synnax/can/bus"
 @ts output  "client/ts/src/can/bus"
 
@@ -61,6 +62,7 @@ ReadChannels struct {
     @cpp omit
     @doc value  "holds the channels that a deploy made for one message."
     @go marshal
+    @pb omit
 }
 
 WriteChannel struct {
@@ -74,6 +76,7 @@ WriteChannel struct {
     @cpp omit
     @doc value  "holds the command channel that a deploy made for one bound field."
     @go marshal
+    @pb omit
 }
 
 StatusDetails struct {
@@ -151,6 +154,7 @@ Bus struct {
             <entry>#<message>. The next deploy reuses them.
         """
         @patch
+        @pb omit
         @ts preserve_keys
     }
     writes      map<string, WriteChannel> = {} {
@@ -161,6 +165,7 @@ Bus struct {
             as <target>#<field>. The next deploy reuses them.
         """
         @patch
+        @pb omit
         @ts preserve_keys
     }
     status      Status?                   {

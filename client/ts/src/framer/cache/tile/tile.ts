@@ -29,9 +29,11 @@ import { reader } from "@/framer/cache/reader";
 import type { store as cacheStore } from "@/framer/cache/store";
 import type { Frame } from "@/framer/frame";
 
-// Returns the time that the read brought for the series, reduced with it, or undefined
-// for a series that the read left untimed.
-const timeOf = (frame: Frame, s: Series): Series | undefined => {
+/**
+ * @returns the time that the read brought for the series, reduced with it, or undefined
+ * for a series that the read left untimed.
+ */
+export const timeOf = (frame: Frame, s: Series): Series | undefined => {
   try {
     return frame.time(s);
   } catch (e) {

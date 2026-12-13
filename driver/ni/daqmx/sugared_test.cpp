@@ -107,6 +107,7 @@ TEST(SugaredAPITest, testParsesLatenessWithoutMessageLookup) {
         {DAQmxErrorWaitForNextSampClkDetectedMissedSampClk, MISSED_SAMPLE_CLOCK},
         {DAQmxErrorWaitForNextSampleClockOrReadDetected3OrMoreMissedSampClks,
          MISSED_SAMPLE_CLOCKS},
+        {DAQmxErrorMultipleWritesBetweenSampClks, MULTIPLE_WRITES_PER_CLOCK},
     };
     for (const auto &[status, expected]: cases) {
         auto api = std::make_shared<FakeAPI>();
@@ -114,6 +115,7 @@ TEST(SugaredAPITest, testParsesLatenessWithoutMessageLookup) {
         SugaredAPI dmx(api);
         const auto err = dmx.StartTask(nullptr);
         EXPECT_EQ(err.type(), expected.type()) << status;
+        EXPECT_EQ(err.data(), expected.data()) << status;
         EXPECT_EQ(api->message_lookups, 0) << status;
     }
 }

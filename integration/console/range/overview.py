@@ -241,7 +241,6 @@ class Overview(Surface):
         )
 
     def close_csv_download_modal(self) -> None:
-        """Close the CSV download modal."""
         close_btn = self.layout.page.locator("button:has(svg.lyra-icon--close)").first
         close_btn.click(timeout=2000)
         self.layout.page.get_by_text("Download data for").wait_for(

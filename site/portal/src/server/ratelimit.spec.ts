@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { NOW } from "@/server/license/testutil";
 import { check, PER_ACTOR, PER_ORGANIZATION, WINDOW_MS } from "@/server/ratelimit";
 import { createOrganization } from "@/testutil";
@@ -18,14 +18,10 @@ import { createOrganization } from "@/testutil";
 const MINUTE = 60 * 1000;
 
 describe("ratelimit.check", () => {
-  let store: Memory;
+  const store = useMemory();
   let org: schema.Organization;
   let other: schema.Organization;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
   beforeEach(async () => {
-    await store.clear();
     org = await createOrganization(store, { kind: "team", clerkOrgID: "org_a" });
     other = await createOrganization(store, { kind: "team", clerkOrgID: "org_b" });
   });

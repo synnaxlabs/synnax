@@ -39,29 +39,14 @@ describe("Input", () => {
     });
 
     describe("size", () => {
-      it("should render a small input if the size is small", () => {
-        const c = render(<Input.Text size="small" value="" onChange={vi.fn()} />);
-        const container = c.getByRole("textbox").parentElement;
-        expect(container?.className).toContain("lyra--height-small");
-      });
-
-      it("should render a large input if the size is large", () => {
-        const c = render(<Input.Text size="large" value="" onChange={vi.fn()} />);
-        const container = c.getByRole("textbox").parentElement;
-        expect(container?.className).toContain("lyra--height-large");
-      });
-
-      it("should render a huge input if the size is huge", () => {
-        const c = render(<Input.Text size="huge" value="" onChange={vi.fn()} />);
-        const container = c.getByRole("textbox").parentElement;
-        expect(container?.className).toContain("lyra--height-huge");
-      });
-
-      it("should render a tiny input if the size is tiny", () => {
-        const c = render(<Input.Text size="tiny" value="" onChange={vi.fn()} />);
-        const container = c.getByRole("textbox").parentElement;
-        expect(container?.className).toContain("lyra--height-tiny");
-      });
+      it.each(["small", "large", "huge", "tiny"] as const)(
+        "should render the height of the %s size",
+        (size) => {
+          const c = render(<Input.Text size={size} value="" onChange={vi.fn()} />);
+          const container = c.getByRole("textbox").parentElement;
+          expect(container?.className).toContain(`lyra--height-${size}`);
+        },
+      );
     });
 
     describe("variant", () => {

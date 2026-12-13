@@ -440,6 +440,7 @@ describe("activate", () => {
       });
       const failing: Signer = {
         kid: "2",
+        algorithm: async () => "ML-DSA-87",
         sign: async () => {
           throw new Error("KMS unavailable");
         },

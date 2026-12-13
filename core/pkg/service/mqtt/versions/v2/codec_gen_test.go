@@ -87,6 +87,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v2.ReadConfig]()).To(Equal("mqtt_read_config"))
+			Expect(types.Name[*v2.ReadConfig]()).To(Equal("mqtt_read_config"))
 		})
 	})
 	Describe("ReadEntry", func() {

@@ -19,7 +19,7 @@ import freighter
 import synnax as sy
 from synnax import color as color_, label, ranger
 from synnax.state import Latest, State
-from tests.channel import RetrieveCounter
+from tests.channel import RetrieveCounter, create_indexed
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
@@ -1319,16 +1319,7 @@ class TestRangeConstructor:
 class TestRangeData:
     def test_basic_read(self, client: sy.Synnax) -> None:
         """It should correctly read data from a channel on a range"""
-        idx_ch = client.channels.create(
-            name=random_name(),
-            data_type="timestamp",
-            is_index=True,
-        )
-        data_ch = client.channels.create(
-            name=random_name(),
-            data_type="float32",
-            index=idx_ch.key,
-        )
+        idx_ch, data_ch = create_indexed(client, "float32")
         start = sy.Timestamp.now()
         end = start + 3 * sy.TimeSpan.SECOND
         idx_ch.write(
@@ -1353,16 +1344,7 @@ class TestRangeData:
 
     def test_array_operators(self, client: sy.Synnax) -> None:
         """It should apply NumPy operators to the channel's data on the range"""
-        idx_ch = client.channels.create(
-            name=random_name(),
-            data_type="timestamp",
-            is_index=True,
-        )
-        data_ch = client.channels.create(
-            name=random_name(),
-            data_type="float32",
-            index=idx_ch.key,
-        )
+        idx_ch, data_ch = create_indexed(client, "float32")
         start = sy.Timestamp.now()
         idx_ch.write(start, [start + i * sy.TimeSpan.SECOND for i in range(3)])
         data_ch.write(start, [1.0, 2.0, 3.0])
@@ -1383,16 +1365,7 @@ class TestRangeData:
 
     def test_basic_write(self, client: sy.Synnax) -> None:
         """It should correctly write data to the range"""
-        idx_ch = client.channels.create(
-            name=random_name(),
-            data_type="timestamp",
-            is_index=True,
-        )
-        data_ch = client.channels.create(
-            name=random_name(),
-            data_type="float32",
-            index=idx_ch.key,
-        )
+        idx_ch, data_ch = create_indexed(client, "float32")
         start = sy.Timestamp.now()
         end = start + 3 * sy.TimeSpan.SECOND
         rng = client.ranges.create(

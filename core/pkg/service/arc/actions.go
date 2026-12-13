@@ -379,7 +379,7 @@ type document struct {
 func edit(state Arc, a patch.Action) (Arc, error) {
 	if patch.Field(a) != "graph" {
 		b := state.Base()
-		d, err := patch.Edit(document{Name: b.Name}, a.Apply)
+		d, err := patch.Edit(document{Name: b.Name}, a)
 		if err != nil {
 			return Arc{}, err
 		}

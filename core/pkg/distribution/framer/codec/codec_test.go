@@ -751,6 +751,51 @@ var _ = Describe("Codec", func() {
 			}).To(PanicWith("dynamic codec was not updated for first call to Encode"))
 		})
 
+		Describe("UpdateDecodeOnly", func() {
+			fr := frame.NewMulti(
+				channel.Keys{dataCh, idxCh},
+				[]telem.Series{
+					telem.NewSeriesV[float32](1, 2, 3),
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+				},
+			)
+
+			It("Should decode frames of keys that it never resolved", func(
+				ctx SpecContext,
+			) {
+				encoder := codec.NewDynamic(resolver)
+				Expect(encoder.Update(ctx, []channel.Key{dataCh, idxCh})).To(Succeed())
+				decoder := codec.NewDynamic(nil)
+				decoder.UpdateDecodeOnly([]channel.Key{idxCh, dataCh, idxCh})
+				Expect(decoder.Initialized()).To(BeTrue())
+				for range 2 {
+					encoded := MustSucceed(encoder.Encode(ctx, fr))
+					Expect(MustSucceed(decoder.Decode(encoded)).Frame).
+						To(MatchFrame(fr.Frame))
+				}
+			})
+
+			It("Should panic on an encode while its state is the newest", func(
+				ctx SpecContext,
+			) {
+				c := codec.NewDynamic(nil)
+				c.UpdateDecodeOnly([]channel.Key{dataCh, idxCh})
+				Expect(func() {
+					MustSucceed(c.Encode(ctx, fr))
+				}).To(PanicWith(
+					"framer codec: Encode called on a state from UpdateDecodeOnly",
+				))
+			})
+
+			It("Should encode again after an Update", func(ctx SpecContext) {
+				c := codec.NewDynamic(resolver)
+				c.UpdateDecodeOnly([]channel.Key{dataCh, idxCh})
+				Expect(c.Update(ctx, []channel.Key{dataCh, idxCh})).To(Succeed())
+				encoded := MustSucceed(c.Encode(ctx, fr))
+				Expect(MustSucceed(c.Decode(encoded)).Frame).To(MatchFrame(fr.Frame))
+			})
+		})
+
 		It(
 			"Should use the correct encode/decode state even if the codecs are out of sync",
 			func(ctx SpecContext) {
@@ -1492,7 +1537,7 @@ var _ = Describe("Codec", func() {
 				fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
 				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
 				Expect(decoded.Count()).To(Equal(1))
-				merged := decoded.SeriesAt(0)
+				merged := SeriesAt(decoded, 0)
 				Expect(merged.Unmarshal[int32]()).To(Equal([]int32{1, 2, 3, 4}))
 				Expect(merged.AlignmentMultiple).To(Equal(uint32(3)))
 			},
@@ -1510,8 +1555,8 @@ var _ = Describe("Codec", func() {
 				fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
 				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
 				Expect(decoded.Count()).To(Equal(2))
-				Expect(decoded.SeriesAt(0).AlignmentMultiple).To(Equal(uint32(2)))
-				Expect(decoded.SeriesAt(1).AlignmentMultiple).To(BeZero())
+				Expect(SeriesAt(decoded, 0).AlignmentMultiple).To(Equal(uint32(2)))
+				Expect(SeriesAt(decoded, 1).AlignmentMultiple).To(BeZero())
 			},
 		)
 
@@ -1636,10 +1681,10 @@ var _ = Describe("Codec", func() {
 
 				Expect(decoded.KeysSlice()).To(Equal([]channel.Key{2, 2}))
 				Expect(
-					decoded.SeriesAt(0),
+					SeriesAt(decoded, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[float64](10)))
 				Expect(
-					decoded.SeriesAt(1),
+					SeriesAt(decoded, 1),
 				).To(MatchSeriesData(telem.NewSeriesV[float64](20, 21)))
 			},
 		)
@@ -1776,7 +1821,7 @@ var _ = Describe("Bool Bit Packing", func() {
 			encoded := encodeBools(ctx, make([]bool, len(samples))...)
 			copy(encoded[len(encoded)-len(packed):], packed)
 			decoded := MustSucceed(newCodec().Decode(encoded))
-			Expect(decoded.SeriesAt(0)).To(
+			Expect(SeriesAt(decoded, 0)).To(
 				MatchSeriesData(telem.NewSeriesV(samples...)),
 			)
 		})
@@ -1789,7 +1834,7 @@ var _ = Describe("Bool Bit Packing", func() {
 			encoded := encodeBools(ctx, samples...)
 			Expect(encoded).To(HaveLen(header + (len(samples)+7)/8))
 			decoded := MustSucceed(newCodec().Decode(encoded))
-			Expect(decoded.SeriesAt(0)).To(
+			Expect(SeriesAt(decoded, 0)).To(
 				MatchSeriesData(telem.NewSeriesV(samples...)),
 			)
 		},

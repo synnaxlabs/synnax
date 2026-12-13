@@ -27,8 +27,8 @@ from tests.driver.task import (
     WriteTaskCase,
     create_channel,
     create_index,
-    delete_channels,
 )
+from tests.hitl.loopback import open_loopback
 
 T4_SERIAL = 440022190
 """The serial number of the T4, which the Driver matches its device by."""
@@ -175,29 +175,10 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
             device=self.tsk.config.device,
             channels=[output],
         )
-        self.client.tasks.configure(write)
-        try:
-            with (
-                self.tsk.run(timeout=self.COMMAND_TIMEOUT),
-                write.run(timeout=self.COMMAND_TIMEOUT),
-                self.client.open_streamer(inputs) as streamer,
-                self.client.open_writer(
-                    sy.Timestamp.now(),
-                    [output.cmd_channel, cmd_idx.key],
-                    enable_auto_commit=True,
-                ) as writer,
-            ):
-
-                def command(level: float) -> None:
-                    writer.write(
-                        {output.cmd_channel: level, cmd_idx.key: sy.Timestamp.now()}
-                    )
-
-                self.drive(streamer, inputs, command)
-        finally:
-            # The Core refuses to delete a channel that a task uses.
-            self.client.tasks.delete(write.key)
-            delete_channels(self.client, [output.cmd_channel, output.state_channel])
+        with open_loopback(
+            self.client, self.tsk, write, [output], inputs, self.COMMAND_TIMEOUT
+        ) as (streamer, command):
+            self.drive(streamer, inputs, lambda level: command([level]))
 
     def drive(
         self,

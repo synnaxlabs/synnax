@@ -378,6 +378,7 @@ std::pair<Certificate, errors::Error> Certificate::parse(const std::string_view 
         }
     cert.valid_from = to_timestamp(crt.valid_from);
     cert.valid_to = to_timestamp(crt.valid_to);
+    cert.public_key_bits = mbedtls_pk_get_bitlen(&crt.pk);
     return {std::move(cert), errors::NIL};
 }
 

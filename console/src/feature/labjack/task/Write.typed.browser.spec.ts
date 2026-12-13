@@ -26,7 +26,7 @@ import {
 
 const client = createTestClient();
 
-preloadForms(LabJack.Task.FORMS);
+await preloadForms(LabJack.Task.FORMS);
 
 const createReadDraft = async (device: string, channels: LabJack.Task.ReadChannel[]) =>
   await client.tasks.create(

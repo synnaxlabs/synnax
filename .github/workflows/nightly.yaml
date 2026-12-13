@@ -24,7 +24,7 @@ jobs:
     name: CI
     # A called workflow gets no more than its caller grants. In CI, the fail-fast job
     # asks for actions: write and checks: read, the shepherd job asks for issues: read,
-    # and the paths filter asks for pull-requests: read.
+    # and the Changes job asks for pull-requests: read.
     permissions:
       actions: write
       checks: read
@@ -92,6 +92,56 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # Outside CI, so a new major or pre-release of a dependency fails neither PRs nor a
+  # Release that reuses this run. The published packages set no upper bound on their
+  # runtime dependencies, so these jobs catch a break before users install it.
+  newest-python:
+    name: Test ${{ matrix.name }} on the newest dependencies
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Alamos
+            directory: alamos/py
+          - name: X
+            directory: x/py
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      directory: ${{ matrix.directory }}
+      newest: true
+
+  newest-python-freighter:
+    name: Test Freighter on the newest dependencies
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.freighter_image != '' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      directory: freighter/py
+      freighter_image: ${{ needs.ci.outputs.freighter_image }}
+      newest: true
+
+  newest-python-client:
+    name: Test the Python client on the newest dependencies
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      core_image: ${{ needs.ci.outputs.core_image }}
+      directory: client/py
+      newest: true
+      type_check_dir: ./synnax ./examples ./tests
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   # Only this run saves the Go caches of most modules, and a failed run saves some.
   prune:
@@ -190,6 +240,9 @@ jobs:
       - ci
       - typescript-window
       - latest-runtimes
+      - newest-python
+      - newest-python-freighter
+      - newest-python-client
       - prune
       - triage-prompt
       - triage

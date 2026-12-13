@@ -77,7 +77,7 @@ interface ResolvedUse {
 
 /** Orders uses by name, then by key, so equal names keep one order. */
 const USE_ORDER = compare.chain<ResolvedUse>(
-  compare.by(({ resource: r }) => r.name),
+  compare.by(({ resource: r }) => r.name, compare.natural),
   compare.by(({ resource: r }) => r.id.key),
 );
 

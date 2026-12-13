@@ -307,7 +307,7 @@
               "name": "keyword.other.arc"
             },
             "2": {
-              "name": "entity.name.function.arc"
+              "name": "entity.name.type.sequence.arc"
             }
           },
           "end": "\\}",
@@ -325,7 +325,7 @@
               "name": "keyword.other.arc"
             },
             "2": {
-              "name": "entity.name.function.arc"
+              "name": "entity.name.type.stage.arc"
             }
           },
           "end": "\\}",

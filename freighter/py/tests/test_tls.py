@@ -13,34 +13,30 @@ import pytest
 
 from freighter import (
     URL,
-    AsyncWebsocketClient,
-    HTTPClient,
     Unreachable,
-    WebsocketClient,
 )
 from x.codec import JSONCodec
 
-from .interface import Message, create_registry
+from .interface import (
+    Message,
+    create_async_ws_client,
+    create_http_client,
+    create_ws_client,
+)
 
 
 def _send(url: URL, ctx: ssl.SSLContext) -> Message:
-    client = HTTPClient(
-        url=url, codec=JSONCodec(), registry=create_registry(), ssl_context=ctx
-    )
+    client = create_http_client(url, ssl_context=ctx)
     return client.send("/echo", Message(id=1, message="hi"), Message)
 
 
 def _stream(url: URL, ctx: ssl.SSLContext) -> None:
-    client = WebsocketClient(
-        encoder=JSONCodec(), registry=create_registry(), base_url=url, ssl_context=ctx
-    )
+    client = create_ws_client(url, ssl_context=ctx)
     client.stream("/stream", Message, Message).close_send()
 
 
 async def _stream_async(url: URL, ctx: ssl.SSLContext) -> None:
-    client = AsyncWebsocketClient(
-        encoder=JSONCodec(), registry=create_registry(), base_url=url, ssl_context=ctx
-    ).with_codec(JSONCodec())
+    client = create_async_ws_client(url, ssl_context=ctx).with_codec(JSONCodec())
     await (await client.stream("/stream", Message, Message)).close_send()
 
 
@@ -86,13 +82,7 @@ class TestWebsocket:
     ) -> None:
         """Should open streams while the server sends TLS 1.3 session tickets."""
         server_ctx.num_tickets = 16
-        client = WebsocketClient(
-            encoder=JSONCodec(),
-            registry=create_registry(),
-            base_url=ws_url,
-            ssl_context=trusted_ctx,
-            open_timeout=2,
-        )
+        client = create_ws_client(ws_url, ssl_context=trusted_ctx, open_timeout=2)
         for _ in range(100):
             client.stream("/stream", Message, Message).close_send()
 

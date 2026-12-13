@@ -27,7 +27,6 @@ const renderSelect = async (
 ) =>
   await renderSelectInForm(
     {
-      make: NI.Device.MAKE,
       icon: NI.Device.HARDWARE.icon,
       onConfigure,
       variant,

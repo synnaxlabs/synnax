@@ -55,7 +55,10 @@ export const channelEntryZ = z.object({
    */
   precision: zod.uint8.max(17).optional(),
   /** alias is a human-readable alias displayed in place of the channel name. */
-  alias: z.string().check(zod.maxLength(64)).default(""),
+  alias: z
+    .string()
+    .check(zod.maxLength(64, { label: "Alias" }))
+    .default(""),
   /**
    * timestampConfig formats the values of a timestamp channel. It has no effect on line
    * times.

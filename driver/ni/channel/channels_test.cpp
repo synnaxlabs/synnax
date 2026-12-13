@@ -88,6 +88,62 @@ x::json::json channel_json(const x::json::json &fields) {
     return j;
 }
 
+/// @brief applies a bridge channel with fields over the bridge fields that most test
+/// channels share, and checks the port and range of the one call it made to fn.
+void apply_bridge(const x::json::json &fields, const std::string &fn) {
+    auto j = channel_json(
+        {{"key", "channel_a"},
+         {"port", 0},
+         {"range", {{"lower", 0}, {"upper", 1}}},
+         {"bridge_config", "FullBridge"},
+         {"nominal_bridge_resistance", 0},
+         {"voltage_excit_source", "Internal"},
+         {"voltage_excit_val", 0}}
+    );
+    j.update(fields);
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, fn, call));
+    EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
+    EXPECT_EQ(call["args"]["minVal"], 0);
+    EXPECT_EQ(call["args"]["maxVal"], 1);
+}
+
+/// @brief returns the fields of a bridge channel of type with table scaling from the
+/// electrical and physical values vals.
+x::json::json table_fields(
+    const std::string &type,
+    const x::json::json &vals,
+    const std::string &physical_units,
+    const std::string &units
+) {
+    return {
+        {"type", type},
+        {"electrical_vals", vals},
+        {"electrical_units", "mVoltsPerVolt"},
+        {"physical_vals", vals},
+        {"physical_units", physical_units},
+        {"units", units},
+    };
+}
+
+/// @brief returns the fields of a bridge channel of type with two point linear scaling.
+x::json::json two_point_lin_fields(
+    const std::string &type,
+    const std::string &physical_units,
+    const std::string &units
+) {
+    return {
+        {"type", type},
+        {"first_electrical_val", 0},
+        {"second_electrical_val", 1},
+        {"electrical_units", "mVoltsPerVolt"},
+        {"first_physical_val", 0},
+        {"second_physical_val", 1},
+        {"physical_units", physical_units},
+        {"units", units},
+    };
+}
+
 /// @brief returns a J thermocouple channel with the CJC source cjc.
 x::json::json thermocouple_json(const x::json::json &cjc) {
     return channel_json(
@@ -161,22 +217,12 @@ TEST(ChannelsTest, ParseAIAccelChargeChan) {
 }
 
 TEST(ChannelsTest, ParseAIBridgeChan) {
-    const auto j = channel_json(
+    ASSERT_NO_FATAL_FAILURE(apply_bridge(
         {{"type", "ai_bridge"},
-         {"key", "channel_a"},
-         {"port", 0},
-         {"bridge_config", "FullBridge"},
          {"nominal_bridge_resistance", 1},
-         {"voltage_excit_source", "Internal"},
-         {"voltage_excit_val", 0},
-         {"range", {{"lower", 0}, {"upper", 1}}},
-         {"units", "mVoltsPerVolt"}}
-    );
-    nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIBridgeChan", call));
-    EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
-    EXPECT_EQ(call["args"]["minVal"], 0);
-    EXPECT_EQ(call["args"]["maxVal"], 1);
+         {"units", "mVoltsPerVolt"}},
+        "CreateAIBridgeChan"
+    ));
 }
 
 TEST(ChannelsTest, ParseAICurrentChan) {
@@ -200,51 +246,17 @@ TEST(ChannelsTest, ParseAICurrentChan) {
 }
 
 TEST(ChannelsTest, ParseAIForceBridgeTableChan) {
-    const auto j = channel_json(
-        {{"type", "ai_force_bridge_table"},
-         {"key", "channel_a"},
-         {"port", 0},
-         {"range", {{"lower", 0}, {"upper", 1}}},
-         {"bridge_config", "FullBridge"},
-         {"nominal_bridge_resistance", 0},
-         {"voltage_excit_source", "Internal"},
-         {"voltage_excit_val", 0},
-         {"electrical_vals", {1, 2, 3}},
-         {"electrical_units", "mVoltsPerVolt"},
-         {"physical_vals", {1, 2, 3}},
-         {"physical_units", "Newtons"},
-         {"units", "Newtons"}}
-    );
-    nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIForceBridgeTableChan", call));
-    EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
-    EXPECT_EQ(call["args"]["minVal"], 0);
-    EXPECT_EQ(call["args"]["maxVal"], 1);
+    ASSERT_NO_FATAL_FAILURE(apply_bridge(
+        table_fields("ai_force_bridge_table", {1, 2, 3}, "Newtons", "Newtons"),
+        "CreateAIForceBridgeTableChan"
+    ));
 }
 
 TEST(ChannelsTest, ParseAIForceBridgeTwoPointLinChan) {
-    const auto j = channel_json(
-        {{"type", "ai_force_bridge_two_point_lin"},
-         {"key", "channel_a"},
-         {"port", 0},
-         {"range", {{"lower", 0}, {"upper", 1}}},
-         {"bridge_config", "FullBridge"},
-         {"nominal_bridge_resistance", 0},
-         {"voltage_excit_source", "Internal"},
-         {"voltage_excit_val", 0},
-         {"first_electrical_val", 0},
-         {"second_electrical_val", 1},
-         {"electrical_units", "mVoltsPerVolt"},
-         {"first_physical_val", 0},
-         {"second_physical_val", 1},
-         {"physical_units", "Newtons"},
-         {"units", "Newtons"}}
-    );
-    nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIForceBridgeTwoPointLinChan", call));
-    EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
-    EXPECT_EQ(call["args"]["minVal"], 0);
-    EXPECT_EQ(call["args"]["maxVal"], 1);
+    ASSERT_NO_FATAL_FAILURE(apply_bridge(
+        two_point_lin_fields("ai_force_bridge_two_point_lin", "Newtons", "Newtons"),
+        "CreateAIForceBridgeTwoPointLinChan"
+    ));
 }
 
 TEST(ChannelsTest, ParseAIForceIEPEChan) {
@@ -289,53 +301,26 @@ TEST(ChannelsTest, ParseAIMicrophoneChan) {
 }
 
 TEST(ChannelsTest, ParseAIPressureBridgeTableChan) {
-    const auto j = channel_json(
-        {{"type", "ai_pressure_bridge_table"},
-         {"key", "channel_a"},
-         {"port", 0},
-         {"range", {{"lower", 0}, {"upper", 1}}},
-         {"bridge_config", "FullBridge"},
-         {"nominal_bridge_resistance", 0},
-         {"voltage_excit_source", "Internal"},
-         {"voltage_excit_val", 0},
-         {"electrical_vals", {1, 2}},
-         {"electrical_units", "mVoltsPerVolt"},
-         {"physical_vals", {1, 2}},
-         {"physical_units", "PoundsPerSquareInch"},
-         {"units", "Pascals"}}
-    );
-    nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIPressureBridgeTableChan", call));
-    EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
-    EXPECT_EQ(call["args"]["minVal"], 0);
-    EXPECT_EQ(call["args"]["maxVal"], 1);
+    ASSERT_NO_FATAL_FAILURE(apply_bridge(
+        table_fields(
+            "ai_pressure_bridge_table",
+            {1, 2},
+            "PoundsPerSquareInch",
+            "Pascals"
+        ),
+        "CreateAIPressureBridgeTableChan"
+    ));
 }
 
 TEST(ChannelsTest, ParseAIPressureBridgeTwoPointLinChan) {
-    const auto j = channel_json(
-        {{"type", "ai_pressure_bridge_two_point_lin"},
-         {"key", "channel_a"},
-         {"port", 0},
-         {"range", {{"lower", 0}, {"upper", 1}}},
-         {"bridge_config", "FullBridge"},
-         {"nominal_bridge_resistance", 0},
-         {"voltage_excit_source", "Internal"},
-         {"voltage_excit_val", 0},
-         {"first_electrical_val", 0},
-         {"second_electrical_val", 1},
-         {"electrical_units", "mVoltsPerVolt"},
-         {"first_physical_val", 0},
-         {"second_physical_val", 1},
-         {"physical_units", "PoundsPerSquareInch"},
-         {"units", "Pascals"}}
-    );
-    nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateAIPressureBridgeTwoPointLinChan", call)
-    );
-    EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
-    EXPECT_EQ(call["args"]["minVal"], 0);
-    EXPECT_EQ(call["args"]["maxVal"], 1);
+    ASSERT_NO_FATAL_FAILURE(apply_bridge(
+        two_point_lin_fields(
+            "ai_pressure_bridge_two_point_lin",
+            "PoundsPerSquareInch",
+            "Pascals"
+        ),
+        "CreateAIPressureBridgeTwoPointLinChan"
+    ));
 }
 
 TEST(ChannelsTest, ParseAIRTDChan) {
@@ -447,53 +432,26 @@ TEST(ChannelsTest, ParseAIThermocoupleBuiltinCJC) {
 }
 
 TEST(ChannelsTest, ParseAITorqueBridgeTableChan) {
-    const auto j = channel_json(
-        {{"type", "ai_torque_bridge_table"},
-         {"key", "channel_a"},
-         {"port", 0},
-         {"range", {{"lower", 0}, {"upper", 1}}},
-         {"bridge_config", "FullBridge"},
-         {"nominal_bridge_resistance", 0},
-         {"voltage_excit_source", "Internal"},
-         {"voltage_excit_val", 0},
-         {"electrical_vals", {1, 2, 3}},
-         {"electrical_units", "mVoltsPerVolt"},
-         {"physical_vals", {1, 2, 3}},
-         {"physical_units", "NewtonMeters"},
-         {"units", "NewtonMeters"}}
-    );
-    nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAITorqueBridgeTableChan", call));
-    EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
-    EXPECT_EQ(call["args"]["minVal"], 0);
-    EXPECT_EQ(call["args"]["maxVal"], 1);
+    ASSERT_NO_FATAL_FAILURE(apply_bridge(
+        table_fields(
+            "ai_torque_bridge_table",
+            {1, 2, 3},
+            "NewtonMeters",
+            "NewtonMeters"
+        ),
+        "CreateAITorqueBridgeTableChan"
+    ));
 }
 
 TEST(ChannelsTest, ParseAITorqueBridgeTwoPointLinChan) {
-    const auto j = channel_json(
-        {{"type", "ai_torque_bridge_two_point_lin"},
-         {"key", "channel_a"},
-         {"port", 0},
-         {"range", {{"lower", 0}, {"upper", 1}}},
-         {"bridge_config", "FullBridge"},
-         {"nominal_bridge_resistance", 0},
-         {"voltage_excit_source", "Internal"},
-         {"voltage_excit_val", 0},
-         {"first_electrical_val", 0},
-         {"second_electrical_val", 1},
-         {"electrical_units", "mVoltsPerVolt"},
-         {"first_physical_val", 0},
-         {"second_physical_val", 1},
-         {"physical_units", "NewtonMeters"},
-         {"units", "NewtonMeters"}}
-    );
-    nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateAITorqueBridgeTwoPointLinChan", call)
-    );
-    EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
-    EXPECT_EQ(call["args"]["minVal"], 0);
-    EXPECT_EQ(call["args"]["maxVal"], 1);
+    ASSERT_NO_FATAL_FAILURE(apply_bridge(
+        two_point_lin_fields(
+            "ai_torque_bridge_two_point_lin",
+            "NewtonMeters",
+            "NewtonMeters"
+        ),
+        "CreateAITorqueBridgeTwoPointLinChan"
+    ));
 }
 
 TEST(ChannelsTest, ParseAIVelocityIEPEChan) {
@@ -1166,6 +1124,59 @@ INSTANTIATE_TEST_SUITE_P(
         RangeCase{"ai_voltage_rms", "CreateAIVoltageRMSChan"},
         RangeCase{"ai_voltage_with_excit", "CreateAIVoltageChanWithExcit"},
         RangeCase{"ao_current", "CreateAOCurrentChan"}
+    ),
+    [](const ::testing::TestParamInfo<RangeCase> &info) { return info.param.type; }
+);
+
+class ChannelScaleTest : public ::testing::TestWithParam<RangeCase> {};
+
+/// @brief it should create the custom scale of a channel once, and name the same scale
+/// each time the channel is applied.
+TEST_P(ChannelScaleTest, CreatesScaleOnce) {
+    const auto &[type, fn] = GetParam();
+    const bool output = type.starts_with("ao_");
+    x::json::json j = {
+        {"type", type},
+        {"key", "channel_a"},
+        {"port", 0},
+        {"range", {{"lower", -2}, {"upper", 3}}},
+        {"custom_scale",
+         {{"type", "linear"},
+          {"slope", 2.0},
+          {"y_intercept", 1.0},
+          {"pre_scaled_units", "Volts"},
+          {"scaled_units", "Pascals"}}},
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
+    };
+    x::json::Parser p(j);
+    const auto check = [&](const auto &chan) {
+        ASSERT_NIL(p.error());
+        ASSERT_NE(chan, nullptr);
+        chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod2");
+        std::shared_ptr<daqmx::MockAPI> mock;
+        const auto dmx = mock_dmx(mock);
+        ASSERT_NIL(chan->apply(dmx, nullptr));
+        ASSERT_NIL(chan->apply(dmx, nullptr));
+        const auto scales = mock->calls_to("CreateLinScale");
+        ASSERT_EQ(scales.size(), 1);
+        const auto calls = mock->calls_to(fn);
+        ASSERT_EQ(calls.size(), 2);
+        EXPECT_EQ(calls[0]["args"]["customScaleName"], scales[0]["args"]["name"]);
+        EXPECT_EQ(calls[1]["args"]["customScaleName"], scales[0]["args"]["name"]);
+    };
+    if (output)
+        check(parse_output(p, "ni_analog_write"));
+    else
+        check(parse_input(p, "ni_analog_read"));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Types,
+    ChannelScaleTest,
+    ::testing::Values(
+        RangeCase{"ai_voltage", "CreateAIVoltageChan"},
+        RangeCase{"ai_charge", "CreateAIChargeChan"},
+        RangeCase{"ao_voltage", "CreateAOVoltageChan"}
     ),
     [](const ::testing::TestParamInfo<RangeCase> &info) { return info.param.type; }
 );

@@ -50,6 +50,12 @@ TEST_F(CertificateTest, CreateSetsIdentityFields) {
     ASSERT_FALSE(id.private_key.empty());
 }
 
+/// @brief it should make an RSA key of KEY_BITS.
+TEST_F(CertificateTest, CreateKeySize) {
+    ASSERT_EQ(KEY_BITS, 3072);
+    ASSERT_EQ(identity.certificate.key_bits(), 3072);
+}
+
 /// @brief it should give two certificates with the same name different thumbprints.
 TEST_F(CertificateTest, ThumbprintsDiffer) {
     ASSERT_NE(identity.certificate.thumbprint(), other.certificate.thumbprint());

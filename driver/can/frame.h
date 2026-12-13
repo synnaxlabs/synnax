@@ -14,7 +14,7 @@
 #include <span>
 #include <utility>
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
@@ -79,7 +79,7 @@ const synnax::icd::CANIdentifier *identifier(const synnax::icd::Message &msg);
 /// @brief checks that the CAN device dev can carry the frames of message msg of ic.
 /// @returns CONFIGURATION_ERROR when msg is a CAN FD frame and dev has no CAN FD.
 x::errors::Error check_fd(
-    const bus::Device<synnax::can::Properties> &dev,
+    const bus::Device<synnax::can::bus::Bus> &dev,
     const synnax::icd::ICD &ic,
     const synnax::icd::Message &msg
 );

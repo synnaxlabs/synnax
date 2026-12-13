@@ -12,6 +12,7 @@
 #include "client/cpp/arc/arc.h"
 #include "client/cpp/auth/apikey/apikey.h"
 #include "client/cpp/auth/auth.h"
+#include "client/cpp/can/bus/bus.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
@@ -36,6 +37,7 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/udp/socket/socket.h"
+#include "client/cpp/websocket/server/server.h"
 #include "freighter/cpp/freighter.h"
 
 namespace freighter::grpc {
@@ -109,8 +111,12 @@ struct Transport {
     std::unique_ptr<tcp::server::RetrieveClient> tcp_server_retrieve;
     std::unique_ptr<serial::port::CreateClient> serial_port_create;
     std::unique_ptr<serial::port::RetrieveClient> serial_port_retrieve;
+    std::unique_ptr<can::bus::CreateClient> can_bus_create;
+    std::unique_ptr<can::bus::RetrieveClient> can_bus_retrieve;
     std::unique_ptr<udp::socket::CreateClient> udp_socket_create;
     std::unique_ptr<udp::socket::RetrieveClient> udp_socket_retrieve;
+    std::unique_ptr<websocket::server::CreateClient> websocket_server_create;
+    std::unique_ptr<websocket::server::RetrieveClient> websocket_server_retrieve;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
     std::shared_ptr<status::SetClient> status_set;
     std::shared_ptr<status::DeleteClient> status_delete;

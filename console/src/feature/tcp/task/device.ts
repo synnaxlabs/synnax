@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { tcp } from "@synnaxlabs/client";
+
 import { Server } from "@/feature/tcp/server";
 import type { Bus } from "@/platform/bus";
 
@@ -14,6 +16,7 @@ import type { Bus } from "@/platform/bus";
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof Server.useConfigured>> = {
   channels: Server.CHANNELS,
   use: Server.useConfigured,
+  resourceID: tcp.server.resourceID,
   useConnectModal: Server.useConnectModal,
   useNoneSelected: Server.useNoneSelected,
   Select: Server.Select,

@@ -59,10 +59,8 @@ export interface RenderLogOptions {
   additionalRegistry?: aether.ComponentRegistry;
 }
 
-// renderLog creates a log on the server, mounts Component inside the panel and tab
-// scopes of a seeded resource tab (the way the mosaic renders a tab) with the log
-// loaded into the Flux cache, and returns the render result plus the Redux store and
-// log key.
+// renderLog creates a log on the server and mounts Component in a seeded resource tab,
+// as the mosaic does. It returns the render result, the Redux store, and the log key.
 export const renderLog = async (
   Component: ComponentType,
   {

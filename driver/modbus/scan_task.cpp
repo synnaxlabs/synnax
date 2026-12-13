@@ -62,16 +62,15 @@ common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &) {
+x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->modbus.servers.retrieve(
         srv::Where{.rack = this->task.rack}
     );
-    if (err) return {{}, err};
+    if (err) return err;
     auto statuses = this->check(servers);
     if (const auto set_err = this->set_statuses(statuses))
         LOG(ERROR) << SCAN_LOG_PREFIX << "failed to propagate statuses: " << set_err;
-    return {{}, x::errors::NIL};
+    return x::errors::NIL;
 }
 
 std::vector<srv::Status> Scanner::check(const std::vector<srv::Server> &servers) {

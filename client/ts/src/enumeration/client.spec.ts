@@ -252,12 +252,13 @@ describe("enumeration.Client", () => {
           ),
         ])
         .catch((e: unknown) => e);
-      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
       expect(err).toBeInstanceOf(PathError);
       expect(err).toMatchObject({
         path: ["requests", "1"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(/^requests\.1: decoding document: /),
+        message: expect.stringMatching(
+          /^requests\.1: \[key\]: the path names no editable field/,
+        ),
       });
       for (const c of [client, createTestClient()])
         await expect(c.enumerations.retrieve(key)).rejects.toThrow(

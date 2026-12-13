@@ -11,7 +11,7 @@ import { lineplot } from "@synnaxlabs/client";
 import { Canvas } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
@@ -26,7 +26,7 @@ import { installMissingGPU } from "@/testutil";
 
 const { Content } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
 
-beforeAll(Content.preload);
+await Content.preload();
 
 describe("LinePlot tab content", () => {
   describe("when the canvas has no GPU", () => {
