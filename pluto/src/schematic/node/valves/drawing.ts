@@ -441,6 +441,17 @@ const ACTUATORS = {
 /** ActuatorKind names what drives a valve. */
 export type ActuatorKind = keyof typeof ACTUATORS;
 
+/** DRIVEN are the actuators that a signal drives. */
+const DRIVEN: ReadonlySet<ActuatorKind> = new Set([
+  "solenoid",
+  "pneumatic",
+  "motor",
+  "proportional",
+  "cryogenic",
+  "electronic",
+  "head",
+]);
+
 /** Keys sets the key of a valve's handles, by where each sits. A valve whose handles
  * had other keys before it was drawn from a body and actuator keeps them. */
 export type Keys = Partial<Record<"left" | "top" | "right" | "in" | "out", string>>;
@@ -640,25 +651,37 @@ const layout = (
 /** PIPE_WIDTH is the outer width of the pipe a valve draws for when none holds it. */
 const PIPE_WIDTH = 10;
 
-/** scaleFor returns the size a valve draws at on a pipe of outer width tube. Built-in
- * drawings show at BASE_SCALE of their units. */
-const scaleFor = (tube: number): number => (REACH * tube) / (L * Primitive.BASE_SCALE);
+/**
+ * LEAST is the least half length of a valve in pixels, so that it reads and takes a
+ * click on the thinnest pipe: 30 across with a driven actuator, 26 for a hand, check,
+ * or self-acting valve.
+ */
+const LEAST = { driven: 15, other: 13 };
+
+/** scaleFor returns the size a valve draws at on a pipe of outer width tube, with a
+ * half length of at least least pixels. Built-in drawings show at BASE_SCALE of their
+ * units. */
+const scaleFor = (tube: number, least: number): number =>
+  Math.max(REACH * tube, least) / (L * Primitive.BASE_SCALE);
 
 /** sized returns a valve that draws for the width of its pipe. The body's center stays
  * at the same point of the box valves had before they sized to their pipes. */
 export const sized = (valve: Valve): Custom.Sized => {
   const full = layout(valve, 1);
+  const least = DRIVEN.has(valve.actuator) ? LEAST.driven : LEAST.other;
   // A valve draws for few widths and scales, so each drawing is made once.
   const drawn = new Map<string, schematic.symbol.Spec>();
   return {
     frame: { dimensions: full.dimensions, anchor: full.anchor },
     draw: (tube = PIPE_WIDTH, scale = 1) => {
+      const k = scaleFor(tube, least);
       // A sense line drops to the wall of the pipe, which keeps its width at any scale.
-      const pipe = n(PIPE / Primitive.resolveScale(scale));
+      const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
+      const pipe = n(tube / (2 * px));
       const key = `${tube} ${pipe}`;
       let spec = drawn.get(key);
       if (spec == null) {
-        spec = layout(valve, scaleFor(tube), pipe).spec;
+        spec = layout(valve, k, pipe).spec;
         drawn.set(key, spec);
       }
       return spec;

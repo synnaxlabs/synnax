@@ -295,6 +295,17 @@ describe("Valve symbols", () => {
      * sized to its pipe: a half length of 41.5 at the built-in scale of 0.8. */
     const WAS = (HALF * 0.8) / 1.75;
 
+    it.each([
+      ["solenoid_valve", 30],
+      ["manual_valve", 26],
+    ])(
+      "should draw %s at least %i px across on the thinnest pipe",
+      async (name, across) => {
+        const { left, right } = await ports(name, 6);
+        expect(xy.distance(left, right)).toBeCloseTo(across, 0);
+      },
+    );
+
     it.each([1, 2])(
       "should drop a regulator's sense line onto the top wall of its pipe at scale %d",
       async (scale) => {
@@ -304,6 +315,9 @@ describe("Valve symbols", () => {
         }
       },
     );
+
+    /** LEAST is the least half length of each valve the specs place, in pixels. */
+    const LEAST: Record<string, number> = { solenoid_valve: 15, regulator: 13 };
 
     const PLACEMENTS: Array<[name: string, placement: Placement]> = [
       ["solenoid_valve", {}],
@@ -320,7 +334,8 @@ describe("Valve symbols", () => {
       it("should reach 1.75 pipe widths times its scale each side of its body", async () => {
         for (const tube of [6, 10, 20]) {
           const { left, right } = await ports(name, tube, placement);
-          expect(xy.distance(left, right)).toBeCloseTo(2 * 1.75 * tube * scale, 0);
+          const half = Math.max(1.75 * tube, LEAST[name]);
+          expect(xy.distance(left, right)).toBeCloseTo(2 * half * scale, 0);
         }
       });
 
