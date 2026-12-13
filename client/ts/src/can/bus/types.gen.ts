@@ -17,13 +17,13 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
-export const BACKENDS = ["socketcan"] as const;
-export const backendZ = z.enum(BACKENDS);
-export type Backend = z.infer<typeof backendZ>;
-
 export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
+
+export const BACKENDS = ["socketcan"] as const;
+export const backendZ = z.enum(BACKENDS);
+export type Backend = z.infer<typeof backendZ>;
 
 /** FD configures the CAN FD data phase of a bus. */
 export const fdZ = z.object({
@@ -60,13 +60,33 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
+/** SocketcanAdapter reaches the bus through a Linux SocketCAN network interface. */
+export const socketcanAdapterZ = z.object({
+  backend: z.literal("socketcan"),
+  /**
+   * interface is the name of the network interface that the Driver opens, such as can0.
+   */
+  interface: z.string().min(1, "Interface is required"),
+});
+export interface SocketcanAdapter extends z.infer<typeof socketcanAdapterZ> {}
+
+/** Adapter is the CAN adapter that the Driver opens to reach a bus. */
+export const adapterZ = z.discriminatedUnion("backend", [socketcanAdapterZ]);
+export type Adapter = SocketcanAdapter;
+
+export const ADAPTER_SCHEMAS: {
+  [K in Backend]: z.ZodType<Extract<Adapter, { backend: K }>>;
+} = {
+  socketcan: socketcanAdapterZ,
+};
+
 /** StatusDetails identifies the bus and rack that a status pertains to. */
 export const statusDetailsZ = z.object({
   /** rack is the key of the rack the bus belongs to. */
   rack: rack.keyZ,
   /** bus is the key of the bus. */
   bus: keyZ,
-  /** connected is true when a task on the bus holds its interface open. */
+  /** connected is true when a task on the bus holds its adapter open. */
   connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
@@ -117,7 +137,7 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
-/** Bus is a CAN bus that a rack's Driver reaches through a network interface. */
+/** Bus is a CAN bus that a rack's Driver reaches through a CAN adapter. */
 export const busZ = z.object({
   /** key uniquely identifies the bus. */
   key: keyZ.default(uuid.create),
@@ -125,13 +145,8 @@ export const busZ = z.object({
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the bus. */
   name: z.string().min(1, "Name is required"),
-  /** backend is the driver library that the Driver reaches the bus through. */
-  backend: backendZ.default("socketcan"),
-  /**
-   * interface is the name of the network interface that the Driver opens to reach the
-   * bus, such as can0.
-   */
-  interface: z.string().min(1, "Interface is required"),
+  /** adapter is the CAN adapter that the Driver opens to reach the bus. */
+  adapter: adapterZ,
   /** bitrate is the nominal bitrate of the bus, in bits/s. */
   bitrate: z.uint32().gt(0).default(500000),
   /** fd configures CAN FD. Absent when the bus carries only classic frames. */
