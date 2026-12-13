@@ -211,6 +211,23 @@ protected:
         EXPECT_EQ(status.details.server, this->server.key);
         return status;
     }
+
+    /// @brief starts tsk, and expects the server connected while tsk runs and not
+    /// connected once it stops.
+    void expect_connected_while_running(const std::unique_ptr<task::Task> &tsk) {
+        ASSERT_NE(tsk, nullptr);
+        synnax::task::Command start{.type = "start", .key = "start"};
+        tsk->exec(start, this->cancel);
+        auto status = this->status();
+        EXPECT_TRUE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+        EXPECT_EQ(status.message, "Device connected");
+        tsk->stop(false);
+        status = this->status();
+        EXPECT_FALSE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
+        EXPECT_EQ(status.message, "Device not connected");
+    }
 };
 }
 
@@ -265,18 +282,7 @@ TEST_F(WebSocketConfigure, MarksServerConnectedWhileReadTaskReads) {
     const auto tsk = this->configure_task(
         create_lines(*this->client, this->channel().key)
     );
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    auto status = this->status();
-    EXPECT_TRUE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Device connected");
-    tsk->stop(false);
-    status = this->status();
-    EXPECT_FALSE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-    EXPECT_EQ(status.message, "Device not connected");
+    this->expect_connected_while_running(tsk);
 }
 
 /// @brief it should mark the WebSocket server connected while its write task writes,
@@ -286,18 +292,7 @@ TEST_F(WebSocketConfigure, MarksServerConnectedWhileWriteTaskWrites) {
     const auto tsk = this->configure_write_task(
         create_setpoints(*this->client, this->channel().key)
     );
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    auto status = this->status();
-    EXPECT_TRUE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Device connected");
-    tsk->stop(false);
-    status = this->status();
-    EXPECT_FALSE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-    EXPECT_EQ(status.message, "Device not connected");
+    this->expect_connected_while_running(tsk);
 }
 
 /// @brief it should warn that the device cannot be reached, with the error, while its
