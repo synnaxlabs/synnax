@@ -252,6 +252,60 @@ func BenchmarkWASMNodeBatch(b *testing.B) {
 	}
 }
 
+// BenchmarkWASMNodeStringInput measures one cycle of a WASM node over a string input of
+// 32,768 samples, the length of a joined history step.
+func BenchmarkWASMNodeStringInput(b *testing.B) {
+	const count = 32768
+	ctx := context.Background()
+	g := stringInputGraph("length", types.I64(), `{ return len(s) }`, "s")
+	mod, err := arc.CompileGraph(ctx, g, NewRoot(nil))
+	if err != nil {
+		b.Fatalf("Failed to compile graph: %v", err)
+	}
+	a, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+	if diagnostics != nil && !diagnostics.Ok() {
+		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
+	}
+	s, err := node.New(a)
+	if err != nil {
+		b.Fatalf("Failed to create program state: %v", err)
+	}
+	module := newBenchModule(ctx, b, mod.WASM)
+	n, err := module.Create(node.Config{
+		Node:    a.Nodes.Get("length"),
+		State:   s.Node("length"),
+		Program: mod,
+	})
+	if err != nil {
+		b.Fatalf("Failed to create WASM node: %v", err)
+	}
+	values := make([]string, count)
+	for i := range values {
+		values[i] = "0123456789abcdef"
+	}
+	src := s.Node("src_s")
+	*src.Output(0) = telem.NewSeriesV(values...)
+	*src.OutputTime(0) = stamps(count)
+	nctx := node.Context{
+		Context:       ctx,
+		ReserveStamps: testutil.ReserveStamps(0),
+		MarkDone:      func() {},
+		MarkChanged:   func(int) {},
+		ReportError:   func(err error) { b.Fatal(err) },
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		src.MarkFresh(0)
+		n.Next(nctx)
+		module.Strings.Clear()
+	}
+	b.StopTimer()
+	b.ReportMetric(
+		float64(b.Elapsed().Nanoseconds())/float64(b.N*count),
+		"ns/sample",
+	)
+}
+
 // newSharedBench creates count affine nodes on one module, all fed by the same x, a,
 // and b.
 func newSharedBench(b *testing.B, count int) (affineBench, []node.Node) {

@@ -9,9 +9,9 @@
 
 import asyncio
 import os
-import platform
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import warnings
@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+import trustme
 from urllib3 import HTTPConnectionPool
 from urllib3.connection import HTTPConnection
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProxyError
@@ -80,16 +81,10 @@ async def _open_ack(ws: async_server.ServerConnection) -> None:
     await ws.recv()
 
 
-# trustme needs cryptography, which has no Windows ARM wheel.
-_WINDOWS_ARM = sys.platform == "win32" and platform.machine() == "ARM64"
-
-
 @pytest.fixture(scope="module")
 def certs(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     """Writes a CA certificate, and a server certificate chain and key that the CA
     signs. Returns the two paths."""
-    import trustme
-
     ca = trustme.CA()
     directory = tmp_path_factory.mktemp("certs")
     ca_path, server_path = directory / "ca.crt", directory / "server.pem"
@@ -140,14 +135,34 @@ def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
     http.server_close()
 
 
-def _transport(url: URL, ca_cert: str | None = None) -> Transport:
+def _transport(
+    url: URL,
+    ca_cert: str | None = None,
+    python_version: tuple[int, ...] = sys.version_info[:3],
+) -> Transport:
     return Transport(
         url=url,
         instrumentation=NOOP,
         registry=create_registry(),
         secure=True,
         ca_cert=ca_cert,
+        python_version=python_version,
     )
+
+
+# The key exchange groups that a Core in cnsa2 mode accepts.
+_CNSA2_GROUPS = "SecP384r1MLKEM1024:MLKEM1024"
+
+
+def _limit_groups(server_ctx: ssl.SSLContext, groups: str) -> None:
+    """Limits the key exchange groups of the server, or skips the spec when this Python
+    cannot."""
+    if ssl.OPENSSL_VERSION_INFO[:2] < (3, 5):
+        pytest.skip("ML-KEM groups need OpenSSL 3.5")
+    if sys.version_info >= (3, 15):
+        server_ctx.set_groups(groups)
+    else:
+        pytest.skip("A server can limit its key exchange groups from Python 3.15")
 
 
 async def _connect(endpoints: tuple[URL, URL], ca_cert: str | None = None) -> None:
@@ -238,7 +253,6 @@ class TestKeepAlive:
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(_WINDOWS_ARM, reason="trustme does not install on Windows ARM")
 class TestTLS:
     async def test_ca_cert(self, tls_endpoints: tuple[URL, URL], ca_cert: str) -> None:
         """Should trust a Core certificate that ca_cert signs."""
@@ -289,11 +303,57 @@ class TestTLS:
         ca_cert: str,
     ) -> None:
         """Should negotiate X25519MLKEM768 with a Core that offers only that group."""
-        if sys.version_info >= (3, 15):
-            server_ctx.set_groups("X25519MLKEM768")
-            await _connect(tls_endpoints, ca_cert)
-        else:
-            pytest.skip("A server can limit its key exchange groups from Python 3.15")
+        _limit_groups(server_ctx, "X25519MLKEM768")
+        await _connect(tls_endpoints, ca_cert)
+
+    async def test_cnsa2(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should connect to a Core that accepts only the CNSA 2.0 groups."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        await _connect(tls_endpoints, ca_cert)
+
+    async def test_cnsa2_system_store(
+        self, tls_endpoints: tuple[URL, URL], server_ctx: ssl.SSLContext
+    ) -> None:
+        """Should offer the CNSA 2.0 groups through the system store, so the handshake
+        reaches the certificate check."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            _transport(tls_endpoints[1]).stream.stream("/", Empty, Empty)
+
+    async def test_cnsa2_gap(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should name the missing CNSA 2.0 groups when a Python that cannot offer them
+        connects to a Core that accepts only them."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        # The asyncio server closes a refused handshake without the alert that the Core
+        # sends, so the streams also dial the HTTP server.
+        client = _transport(tls_endpoints[0], ca_cert, (3, 14, 6))
+        cause = "Python 3.14.6 cannot choose TLS key exchange groups"
+        with pytest.raises(Unreachable, match=cause):
+            client.unary.send("/", Empty(), Empty)
+        with pytest.raises(Unreachable, match=cause):
+            client.stream.stream("/", Empty, Empty)
+        with pytest.raises(Unreachable, match=cause):
+            await client.stream_async.stream("/", Empty, Empty)
+
+    async def test_cnsa2_gap_other_failure(
+        self, tls_endpoints: tuple[URL, URL]
+    ) -> None:
+        """Should keep the error of a failure that is not a refused handshake when the
+        Python cannot offer the CNSA 2.0 groups."""
+        with pytest.raises(ssl.SSLCertVerificationError):
+            _transport(tls_endpoints[1], python_version=(3, 14, 6)).stream.stream(
+                "/", Empty, Empty
+            )
 
     async def test_untrusted(self, tls_endpoints: tuple[URL, URL]) -> None:
         """Should reject a Core certificate that the system store does not trust."""
@@ -352,6 +412,36 @@ def _post_quantum_warnings(
     return [w for w in caught if issubclass(w.category, PostQuantumTLSWarning)]
 
 
+@pytest.mark.skipif(
+    sys.version_info < (3, 15) or ssl.OPENSSL_VERSION_INFO[:2] < (3, 5),
+    reason="The client chooses groups from Python 3.15 and OpenSSL 3.5",
+)
+class TestConfiguredGroups:
+    @pytest.mark.parametrize(
+        ("groups", "configured"),
+        [(None, False), ("X25519:P-256", True)],
+        ids=["no_groups", "groups"],
+    )
+    def test_cnsa2_configured_groups(
+        self, tmp_path: Path, groups: str | None, configured: bool
+    ) -> None:
+        """Should keep the groups that an OpenSSL configuration sets."""
+        conf = tmp_path / "openssl.cnf"
+        lines = ["openssl_conf = init", "[init]", "ssl_conf = ssl", "[ssl]"]
+        if groups is not None:
+            lines += ["system_default = tls", "[tls]", f"Groups = {groups}"]
+        conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        script = "from synnax import transport; print(transport._groups_configured())"
+        out = subprocess.run(
+            [sys.executable, "-c", script],
+            env={**os.environ, "OPENSSL_CONF": str(conf)},
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        assert out.stdout.strip() == str(configured)
+
+
 class TestPostQuantumWarning:
     @pytest.fixture(autouse=True)
     def _clear_warned(self) -> Iterator[None]:
@@ -376,6 +466,22 @@ class TestPostQuantumWarning:
         """Should not warn when TLS is off."""
         caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 13, 0, 15))
         assert caught == []
+
+    def test_cnsa2_old_openssl(self) -> None:
+        """Should name an OpenSSL before 3.5 as the reason that the client cannot offer
+        the CNSA 2.0 groups."""
+        old = (3, 0, 13, 0, 15)
+        gap = transport._cnsa2_gap((3, 15, 0), old, lambda: False)
+        assert gap is not None
+        assert gap.startswith("this Python links OpenSSL 3.0.13")
+        assert transport._cnsa2_gap((3, 13, 5), old, lambda: False) == gap
+        assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15), lambda: False) is None
+
+    def test_cnsa2_configured_gap(self) -> None:
+        """Should name an OpenSSL configuration that sets the groups as the reason."""
+        gap = transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15), lambda: True)
+        assert gap is not None
+        assert gap.startswith("an OpenSSL configuration sets the TLS key exchange")
 
     def test_exported(self) -> None:
         """Should export the warning class so that users can filter it."""

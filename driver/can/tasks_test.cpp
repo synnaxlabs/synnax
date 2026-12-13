@@ -55,7 +55,7 @@ channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
 /// @returns a classic CAN device on can0.
 synnax::can::bus::Bus props() {
     synnax::can::bus::Bus p;
-    p.interface = "can0";
+    p.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};
     return p;
 }
 
