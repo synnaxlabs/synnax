@@ -204,6 +204,58 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 		)
 
+		// nested creates prefix_fast, prefix_slow, prefix_scaled as twice prefix_slow,
+		// and returns prefix as prefix_fast + prefix_scaled, a calculation that joins a
+		// calculated input other than its primary.
+		nested := func(ctx SpecContext, prefix string) channel.Channel {
+			GinkgoHelper()
+			create(ctx, prefix+"_fast", span(1, 10), seconds)
+			create(ctx, prefix+"_slow", []float64{2, 5, 8}, tens)
+			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       prefix + "_scaled",
+				Expression: "return " + prefix + "_slow * 2",
+			}))
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       prefix,
+				Expression: "return " + prefix + "_fast + " + prefix + "_scaled",
+			}))
+		}
+
+		It("Should give a read that starts after a held calculated sample the full "+
+			"read's values", func(ctx SpecContext) {
+			calc := nested(ctx, "nested_mid")
+			out := read(
+				ctx,
+				iterator.Config{
+					Keys:   []channel.Key{calc.Key(), calc.Index()},
+					Bounds: telem.TimeRange{Start: secs(3), End: secs(10)},
+				},
+				iterator.AutoSpan,
+			)
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{43, 44, 105, 106, 107, 168, 169},
+			))
+			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(span(3, 9)...)))
+		})
+
+		It("Should give a latest read the held sample of a calculated input", func(
+			ctx SpecContext,
+		) {
+			calc := nested(ctx, "nested_latest")
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:      []channel.Key{calc.Key(), calc.Index()},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 2,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+			Expect(values(iter.Value().Get(calc.Key()).Series)).
+				To(Equal([]float32{169, 170}))
+			Expect(stamps(iter.Value().Get(calc.Index()).Series)).
+				To(Equal(stampsAt(9, 10)))
+			Expect(iter.Close()).To(Succeed())
+		})
+
 		It("Should give no output past the hold limit, and a new series after it",
 			func(ctx SpecContext) {
 				create(ctx, "gap_fast", span(1, 25), seconds)
