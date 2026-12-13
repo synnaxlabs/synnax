@@ -192,7 +192,9 @@ export const usePen = (
       if (s.edit == null || (s.target == null && tap == null)) return undefined;
       const { pipe, reversed } = s.edit;
       const left = (reversed ? pipe.source : pipe.target).node;
-      if (routingOf(left) !== "center" || s.target?.node === left) return undefined;
+      const config = configs.current.get(left) as Node.Config | undefined;
+      if (config == null || !Node.heals(config) || s.target?.node === left)
+        return undefined;
       return tee.vanishes(edges.current, left, pipe.key) ? left : undefined;
     };
 

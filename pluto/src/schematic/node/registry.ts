@@ -257,6 +257,13 @@ export const isJunction = (config: Config): config is schematic.SymbolNodeConfig
   config.spec.type === "builtin" &&
   Vessels.JUNCTIONS.has(config.spec.name);
 
+/** @returns whether the junction that the config draws heals away when its pipes go,
+ * as a T or cross does. An olet or block tee is a fitting, so it stays. */
+export const heals = (config: Config): boolean =>
+  isJunction(config) &&
+  config.spec.type === "builtin" &&
+  !Vessels.TEE_BODIES.has(config.spec.name);
+
 /**
  * teeLookOf returns what the lines draw at a tee: the body of an olet or block tee, or
  * its ends look, else the schematic's.
