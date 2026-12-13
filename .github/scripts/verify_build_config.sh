@@ -26,13 +26,11 @@ DEBUG=${11}
 SIGNED=${12}
 BUILD_DESKTOP=${13:-false}
 
-# Verify that at least one platform is selected
 if [ "$PLATFORM_WINDOWS" != "true" ] && [ "$PLATFORM_MACOS" != "true" ] && [ "$PLATFORM_UBUNTU" != "true" ] && [ "$PLATFORM_DOCKER" != "true" ] && [ "$PLATFORM_NILINUXRT" != "true" ]; then
     echo "Error: No platforms selected. Please select at least one platform to build for."
     exit 1
 fi
 
-# Verify that at least one build target is selected
 if [ "$BUILD_DRIVER" != "true" ] && [ "$BUILD_CONSOLE" != "true" ] && [ "$BUILD_CONSOLE_TAURI" != "true" ] && [ "$BUILD_CORE" != "true" ]; then
     echo "Error: No build targets selected. Please select at least one target to build."
     exit 1

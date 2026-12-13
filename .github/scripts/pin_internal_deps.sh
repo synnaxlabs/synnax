@@ -16,8 +16,7 @@
 # Each constraint is derived from the depended-on package's own version, not the
 # depending package's. This keeps the published metadata satisfiable even when versions
 # diverge: if synnax is 0.55.2 but synnax-x is still 0.55.1, synnax pins
-# "synnax-x>=0.55.1,<0.56.0" (the release that actually exists) rather than demanding a
-# nonexistent 0.55.2.
+# "synnax-x>=0.55.1,<0.56.0" rather than demanding a nonexistent 0.55.2.
 #
 # uv does not rewrite workspace dependency constraints at publish time, and the
 # pyproject.toml entries are intentionally left unconstrained for local development.
