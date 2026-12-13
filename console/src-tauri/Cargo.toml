@@ -89,6 +89,8 @@ tokio = { version = "1.54.1", features = [
 ] }
 
 [dev-dependencies]
+# The version that tauri-plugin-updater uses, to check that it takes the proxy's TLS.
+reqwest = { version = "0.13.5", default-features = false }
 tauri = { version = "2.12.7", features = ["test"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "test-util"] }

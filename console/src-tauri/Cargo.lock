@@ -4246,6 +4246,7 @@ dependencies = [
  "keyring-core",
  "objc2-core-graphics",
  "percent-encoding",
+ "reqwest",
  "rustls",
  "rustls-platform-verifier",
  "serde",

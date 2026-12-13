@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -92,7 +92,7 @@ fn ca_path(value: Option<&OsStr>) -> Option<PathBuf> {
 /// the dev server at `dev`, and trusts the CA file that `ca`, the value of
 /// [`CA_CERT_VAR`], names.
 pub fn start(dev: Option<String>, ca: Option<&OsStr>) -> io::Result<(Proxy, String)> {
-    let config = config(ca_path(ca).as_deref())?;
+    let config = config(ca)?;
     let proxy = Proxy::bind(origins(dev), config)?;
     let url = proxy.url()?;
     Ok((proxy, url))
@@ -100,10 +100,10 @@ pub fn start(dev: Option<String>, ca: Option<&OsStr>) -> io::Result<(Proxy, Stri
 
 /// Returns a TLS 1.3 client configuration with the CNSA 2.0 provider. It trusts the
 /// certificates that the operating system trusts, as the webview does, and the CA
-/// certificates in the PEM file at ca, if given.
-pub fn config(ca: Option<&Path>) -> io::Result<ClientConfig> {
+/// certificates in the PEM file that `ca`, the value of [`CA_CERT_VAR`], names.
+pub fn config(ca: Option<&OsStr>) -> io::Result<ClientConfig> {
     let provider = Arc::new(provider());
-    let roots = match ca {
+    let roots = match ca_path(ca).as_deref() {
         Some(path) => CertificateDer::pem_file_iter(path)
             .and_then(|certs| certs.collect::<Result<Vec<_>, _>>())
             .map_err(|e| io::Error::other(format!("cannot read {}: {e}", path.display())))?,
@@ -937,14 +937,29 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn gives_the_updater_client_the_cnsa_2_algorithms() {
+        let core = start_core(provider()).await;
+        let provider = Arc::new(provider());
+        let config = config_with(provider.clone(), verifier(CA, &provider)).unwrap();
+        let client = reqwest::Client::builder()
+            .tls_backend_preconfigured(config)
+            .build()
+            .unwrap();
+        let url = format!("https://localhost:{}/console/update/latest.json", core.port);
+        let res = client.get(url).send().await.unwrap();
+        assert_eq!(res.headers()["x-group"], "MLKEM1024");
+        assert_eq!(res.headers()["x-suite"], "TLS13_AES_256_GCM_SHA384");
+    }
+
     #[test]
     fn reads_the_extra_ca_file() {
         let dir = tempfile::tempdir().unwrap();
         let ca = dir.path().join("ca.pem");
         std::fs::write(&ca, CA).unwrap();
-        assert!(config(Some(&ca)).is_ok());
+        assert!(config(Some(ca.as_os_str())).is_ok());
         assert!(config(None).is_ok());
-        let err = config(Some(&dir.path().join("missing.pem"))).unwrap_err();
+        let err = config(Some(dir.path().join("missing.pem").as_os_str())).unwrap_err();
         assert!(err.to_string().contains("missing.pem"), "{err}");
     }
 
