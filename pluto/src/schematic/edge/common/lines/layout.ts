@@ -52,6 +52,9 @@ export interface Body {
   routing: Node.Routing | "free";
   /** keepouts are the parts drawn outside the body, such as the name. */
   keepouts: box.Box[];
+  /** fitting is the look of a tee that lines meet at the center of: its ends look, or
+   * its olet or block body. */
+  fitting?: Exclude<fittings.Look, "mate">;
 }
 
 /** End is one end of a pipe: the symbol it connects to and the handle it uses. */
@@ -122,8 +125,8 @@ export interface Line {
   /** joint is what the line draws where it meets other tubular lines. Absent for a line
    * that meets none. */
   joint?: joints.Joint;
-  /** fittings are what the line draws where it meets the parts at its first and last
-   * points. */
+  /** fittings are the looks the line draws at its first and last points, where it
+   * meets a symbol or a tee. */
   fittings?: [fittings.Fitting | undefined, fittings.Fitting | undefined];
   /** drawn is the path the line draws, where it differs from points: it runs on past a
    * handle to the center of a line part, under the part. It is for drawing alone. */
@@ -358,6 +361,108 @@ const fittingAt = (
   return { look: fitting, at };
 };
 
+/** directionOf returns the direction a line leaves its first or last point, or null for
+ * a line with no length. */
+const directionOf = (points: xy.XY[], first: boolean): xy.XY | null => {
+  const start = first ? points[0] : points[points.length - 1];
+  const step = first ? 1 : -1;
+  for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step)
+    if (!xy.equals(points[i], start)) return xy.normalize(xy.sub(points[i], start));
+  return null;
+};
+
+/** room returns how far a line runs straight from its first or last point before its
+ * first corner starts to curve. A line that runs straight to its other end has room up
+ * to the fitting there, or to the fillets of the tee there when tee is true. */
+const room = (line: Line, first: boolean, tee: boolean): number => {
+  const { points } = line;
+  const start = first ? points[0] : points[points.length - 1];
+  const step = first ? 1 : -1;
+  for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
+    const len = xy.distance(start, points[i]);
+    if (len === 0) continue;
+    const through = first ? i === points.length - 1 : i === 0;
+    if (!through) return len - cornerRadius(line.width);
+    const far = line.fittings?.[first ? 1 : 0];
+    const a = line.width / 2;
+    return len - Math.max(tee ? a + 2.5 : 0, far == null ? 0 : fittings.extent(far, a));
+  }
+  return 0;
+};
+
+/** TeeArm is one tubular line that leaves a tee. */
+interface TeeArm {
+  line: Line;
+  first: boolean;
+  /** u is the direction the arm leaves the tee, or null for a line with no length. */
+  u: xy.XY | null;
+}
+
+/**
+ * teeFittings gives each tubular line that meets a tee with a fitting the look it
+ * draws on its arm: an ends look past the fillets on every arm, an olet on each branch,
+ * or a block on the widest arm. A look that the arm's straight run cannot hold draws
+ * nothing.
+ */
+const teeFittings = (
+  bodies: ReadonlyMap<string, Body>,
+  junctions: Iterable<Route.Junction>,
+  lines: Line[],
+): void => {
+  const byKey = new Map(lines.map((ln) => [ln.key, ln]));
+  const tees = [...junctions];
+  // centered holds each line end that meets a tee, by its line's key and end.
+  const centered = new Set(
+    tees.flatMap(({ ends }) => ends.map(({ line, first }) => `${line} ${first}`)),
+  );
+  for (const j of tees) {
+    const look = bodies.get(j.key)?.fitting;
+    if (look == null || look === "plain") continue;
+    const arms = j.ends.flatMap(({ line: key, first }): TeeArm[] => {
+      const line = byKey.get(key);
+      if (line == null || !line.tubular) return [];
+      return [{ line, first, u: directionOf(line.points, first) }];
+    });
+    if (arms.length === 0) continue;
+    const reach = Math.max(...arms.map(({ line }) => line.width / 2));
+    const set = ({ line, first }: TeeArm, fitting: fittings.Fitting): void => {
+      const both = line.fittings ?? [undefined, undefined];
+      line.fittings = first ? [fitting, both[1]] : [both[0], fitting];
+    };
+    // A block is a body, so it draws while any pipe meets it.
+    if (look === "block") {
+      const widest = arms.reduce((a, b) => (b.line.width > a.line.width ? b : a));
+      set(widest, { look, at: 0, half: reach + 3.5 });
+      continue;
+    }
+    // Two lines meet as a bend or a straight run, where no look draws.
+    if (arms.length < 3) continue;
+    const place = (arm: TeeArm, fitting: fittings.Fitting): void => {
+      const { line, first } = arm;
+      const tee = centered.has(`${line.key} ${!first}`);
+      if (fittings.extent(fitting, line.width / 2) <= room(line, first, tee))
+        set(arm, fitting);
+    };
+    // opposite returns the arm that runs straight on from arm, if any.
+    const opposite = (arm: TeeArm): TeeArm | undefined =>
+      arms.find(
+        (o) => o !== arm && arm.u != null && o.u != null && xy.dot(arm.u, o.u) < -0.99,
+      );
+    if (look === "olet") {
+      for (const arm of arms)
+        if (opposite(arm) == null) place(arm, { look, at: reach });
+      continue;
+    }
+    const at = fittings.armAt(look, reach);
+    for (const arm of arms) {
+      // A thin run tapers from the wide run it meets head on, so its look starts past
+      // the taper, at its own size.
+      const taper = arm.line.joint?.ends[arm.first ? 0 : 1].reach ?? 0;
+      place(arm, { look, at: Math.max(at, taper) });
+    }
+  }
+};
+
 /**
  * layout turns pipes into drawn lines. A pipe with drawn corners keeps them, and the
  * router draws the leg from each handle to its nearest corner. A pipe with a dragged
@@ -530,6 +635,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     const joint = met.get(line.key);
     if (joint != null) line.joint = joint;
   }
+  teeFittings(bodies, junctions.values(), lines);
   const crossings = Crossings.cross(lines);
   for (const line of lines) {
     line.bridges = crossings.bridges.get(line.key) ?? [];

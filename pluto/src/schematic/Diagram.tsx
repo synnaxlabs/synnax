@@ -327,6 +327,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         box: Base.internalNodeBox(node),
         routing: Node.routingOf(config),
         keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
+        fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
       });
     }
     // Corners of a path between two symbols that move together move with them.
@@ -338,11 +339,11 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         deltas.set(node.id, xy.sub(node.position, at));
     }
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
-    // A pipe draws the ends look of the symbol it meets at a handle. A line part or a
-    // junction takes the pipe to its center and draws its own look. Where the symbol
-    // draws the faces of its flanges, a flanged pipe draws only its own ring. A tank
-    // draws the flange of its nozzle in its own color, and a pipe draws any other look
-    // from where that flange stands, which the tank reports.
+    // A pipe draws the ends look of the symbol it meets at a handle. A line part takes
+    // the pipe to its center and draws its own look, and a tee's look draws on its
+    // arms. Where the symbol draws the faces of its flanges, a flanged pipe draws only
+    // its own ring. A tank draws the flange of its nozzle in its own color, and a pipe
+    // draws any other look from where that flange stands, which the tank reports.
     const fittingOf = (
       node: string,
       port: string,

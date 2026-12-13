@@ -88,7 +88,7 @@ func Builtins() []Builtin {
 		"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",
 		"check_valve_with_arrow", "electric_regulator", "electric_regulator_motorized",
 		"iso_check_valve", "regulator", "regulator_manual", "cross_junction",
-		"t_junction",
+		"t_junction", "olet_tee", "block_tee",
 	} {
 		out = append(out, static(name))
 	}

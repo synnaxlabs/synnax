@@ -50,7 +50,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(98))
+		Expect(names).To(HaveLen(100))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -72,6 +72,8 @@ var _ = Describe("Builtins", func() {
 		Entry("drain", "drain"),
 		Entry("spray nozzle", "spray_nozzle"),
 		Entry("bell nozzle", "bell_nozzle"),
+		Entry("olet tee", "olet_tee"),
+		Entry("block tee", "block_tee"),
 	)
 
 	DescribeTable(

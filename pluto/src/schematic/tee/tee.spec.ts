@@ -421,6 +421,38 @@ describe("tee", () => {
       expect(positionsOf(added)).toEqual([0.25]);
     });
 
+    // withTee returns the schematic with the junction drawn as the built-in tee name.
+    const withTee = (name: string, edges: schematic.Edge[]): schematic.Schematic => {
+      const state = current(edges);
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+      });
+      return {
+        ...state,
+        nodes: state.nodes.map((n) => (n.key === "j" ? { ...J, config } : n)),
+      };
+    };
+
+    it("should keep a block tee and its pipes when one of its three pipes goes", () => {
+      expect(tee.heal(withTee("block_tee", [head, rest, branch]), [remove])).toEqual([
+        remove,
+      ]);
+    });
+
+    it("should remove a block tee when its last pipe goes", () => {
+      expect(tee.heal(withTee("block_tee", [branch]), [remove])).toEqual([
+        remove,
+        schematic.removeNode({ key: "j" }),
+      ]);
+    });
+
+    it("should join the two pipes left at an olet tee, as at a T", () => {
+      expect(tee.heal(withTee("olet_tee", [head, rest, branch]), [remove])).toEqual(
+        tee.heal(current([head, rest, branch]), [remove]),
+      );
+    });
+
     it("should leave a junction that still holds three pipes", () => {
       const other = edge("s", { node: "c", param: "1" }, { node: "j", param: "4" });
       const actions = [schematic.removeEdge({ key: "s" })];
@@ -462,6 +494,11 @@ describe("tee", () => {
     describe("vanishes", () => {
       it("should be true when the junction keeps two pipes of one kind", () => {
         expect(tee.vanishes([head, rest, branch], "j", "r")).toBe(true);
+      });
+
+      it("should be false for a block tee that keeps two pipes", () => {
+        expect(tee.vanishes([head, rest, branch], "j", "r", false)).toBe(false);
+        expect(tee.vanishes([branch], "j", "r", false)).toBe(true);
       });
 
       it("should be true when the junction keeps no pipe", () => {

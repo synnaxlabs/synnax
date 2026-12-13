@@ -104,7 +104,6 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const hasColors = mainColors.length > 0 || secondary.length > 0 || refs.length > 0;
   const colored = [...configs.values()].filter(colorsOf).length;
 
-  // Line parts and junctions draw their own ends, so the field skips them.
   const joined = over(
     (c) =>
       (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),

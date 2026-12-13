@@ -41,6 +41,14 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
   new Map(Object.entries({ ...Fittings.PARTS, ...Process.PARTS, ...Safety.PARTS }));
 
 /**
+ * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
+ * its ends: a line part draws its own, and an olet or block tee draws a body in their
+ * place.
+ */
+export const fixedEnds = (name: string): boolean =>
+  PARTS.has(name) || Vessels.TEE_BODIES.has(name);
+
+/**
  * flangeFaced returns whether the ends of the built-in symbol with the given name are
  * flange faces, as the flat ends of each valve's body are. A flanged pipe adds only its
  * own ring there.

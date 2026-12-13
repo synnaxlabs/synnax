@@ -89,16 +89,40 @@ describe("fittings", () => {
       { x: 50, y: 40 },
     ];
 
-    it("should run x from just past the first point into the line", () => {
+    it("should run x from a distance past the first point into the line", () => {
       expect(fittings.frame(points, true, 1)).toBe("matrix(1 0 0 1 11 0)");
     });
 
-    it("should run x from just before the last point back into the line", () => {
+    it("should run x from a distance before the last point back into the line", () => {
       expect(fittings.frame(points, false, 1)).toBe("matrix(0 -1 1 0 50 39)");
     });
 
     it("should give no frame for a line with no length", () => {
       expect(fittings.frame([points[0], points[0]], true, 1)).toBeNull();
+    });
+  });
+
+  describe("armAt", () => {
+    it("should start a look past the fillets of the widest arm", () => {
+      expect(fittings.armAt("welded", 5)).toBe(7.5);
+    });
+
+    it("should start a tall look far enough out to clear the next arm", () => {
+      expect(fittings.armAt("grooved", 5)).toBe(11);
+    });
+  });
+
+  describe("tee bodies", () => {
+    it("should flare an olet out of the run's wall", () => {
+      const { walls } = fittings.shapes("olet", 5);
+      expect(Math.min(...ys(walls))).toBe(-8);
+      expect(Math.max(...xs(walls))).toBe(4);
+    });
+
+    it("should draw a block as a square of the given half side", () => {
+      const { over } = fittings.shapes("block", 8.5);
+      expect(Math.min(...xs(over))).toBe(-8.5);
+      expect(Math.max(...ys(over))).toBe(8.5);
     });
   });
 });
