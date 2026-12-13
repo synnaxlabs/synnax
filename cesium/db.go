@@ -249,10 +249,10 @@ func (db *DB) Run(ctx context.Context) error {
 // returns nil once all are closed. Close waits for the removals of deleted channels. It
 // starts none, except the removal of an index that a removal it waits for frees, so the
 // next Open removes the files of a deleted channel that is open when Close starts. On
-// the pointer log layout, Run's return waits for each writer sync and DeleteTimeRange
-// in progress, but neither Run's return nor Close waits for open writers and iterators.
-// After Run returns, make no call on them but Close: the Close of a writer then returns
-// ErrDBClosed at once, and only closes its own files.
+// the pointer log layout, Run's return waits for each writer Sync or Close and each
+// DeleteTimeRange in progress, but neither Run's return nor Close waits for open
+// writers and iterators. After Run returns, make no call on them but Close: the Close
+// of a writer then returns ErrDBClosed at once, and only closes its own files.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()
