@@ -202,6 +202,7 @@ var _ = Describe("Retired channels", func() {
 		"sy_range_alias_set",
 		"sy_range_alias_delete",
 		"sy_range_alias_action_set",
+		"sy_device_action_set",
 	}
 	retrieve := func(
 		ctx SpecContext,
