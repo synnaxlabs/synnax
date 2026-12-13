@@ -37,7 +37,7 @@ Each entry of a task reads the messages of one ICD.
 
 ## Create a CAN read task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the bus and select **Create read task**. You can
@@ -45,11 +45,9 @@ Each entry of a task reads the messages of one ICD.
 2. Click **Add entry**.
 3. Select the entry. In **Message format**, select the message, or select **New binary
    message**.
-4. For a new message, click **Open in editor** next to **Message format**. Set the
-   **Identifier** to **CAN**, and enter the **ID**. Select **Extended ID** for a 29-bit
-   ID.
-5. Back in the task, click **Add field** for each value. Select a field to set its start
-   bit and length.
+4. For a new message, under **Frame**, set **Identifier** to **CAN**, and enter the
+   **ID**. Select **Extended ID** for a 29-bit ID.
+5. Click **Add field** for each value. Select a field to set its start bit and length.
 6. Under **Channel**, set the **Data type**.
 7. Click the dot of a field to turn it on or off.
 8. Click <Icon.Play /> (**Deploy and start**).
@@ -108,17 +106,86 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { can } from "@synnaxlabs/client";
+
+const bus = await client.can.buses.retrieve({ name: "Engine" });
+const time = await client.channels.create({
+  name: "engine_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const speed = await client.channels.create({
+  name: "engine_speed",
+  index: time.key,
+  dataType: "float64",
+});
+
+const ic = await client.icds.create({
+  name: "Engine",
+  messages: [
+    {
+      name: "EEC1",
+      payload: {
+        format: "binary",
+        identifier: { type: "can", id: 0x0cf00400, extended: true },
+        fields: [
+          {
+            name: "speed",
+            kind: "unsigned",
+            startBit: 24,
+            bitLength: 16,
+            scale: 0.125,
+            units: "rpm",
+          },
+        ],
+      },
+    },
+  ],
+});
+const [eec1] = ic.messages;
+const [speedField] = eec1.payload.fields;
+
+const task = await client.tasks.create({
+  name: "Engine",
+  rack: bus.rack,
+  type: "can_read",
+  config: can.readConfigZ.parse({
+    device: bus.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [
+          {
+            message: eec1.key,
+            bindings: [{ field: speedField.key, channel: speed.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                     |
+| Console label | Client field           | Default | Notes                                                     |
 | ------------- | ---------------------- | ------- | --------------------------------------------------------- |
 | CAN bus       | `device`               |         | The key of the bus.                                       |
 | Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
 | Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+
+TypeScript uses camel case, such as `autoStart`.
 
 Entry settings:
 

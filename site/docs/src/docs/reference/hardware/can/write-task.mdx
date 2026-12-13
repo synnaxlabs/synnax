@@ -44,7 +44,7 @@ Each field sends the commands of a channel, a fixed value, or its
 
 ## Create a CAN write task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the bus and select **Create write task**. You can
@@ -52,9 +52,9 @@ Each field sends the commands of a channel, a fixed value, or its
 2. Click **Add target**.
 3. Select the target. In **Message format**, select the message, or select **New binary
    message**.
-4. For a new message, click **Open in editor** next to **Message format**. Set the
-   **Identifier** to **CAN**, and enter the **ID**.
-5. Back in the task, click **Add field** for each value.
+4. For a new message, under **Frame**, set **Identifier** to **CAN**, and enter the
+   **ID**.
+5. Click **Add field** for each value.
 6. Select a field. Under **Source**, select **Channel**, **Value**, or **Default**.
 7. To send on a cycle, enter a **Period** in milliseconds, such as `10`. Leave it empty
    to send on each command.
@@ -116,16 +116,88 @@ Leave out `period` to send on each command. To send a fixed value, bind the fiel
 `sy.icd.ValueWriteBinding`.
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { can } from "@synnaxlabs/client";
+import { TimeSpan } from "@synnaxlabs/x";
+
+const bus = await client.can.buses.retrieve({ name: "Engine" });
+const time = await client.channels.create({
+  name: "torque_cmd_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const torqueCmd = await client.channels.create({
+  name: "torque_cmd",
+  index: time.key,
+  dataType: "float64",
+});
+
+const ic = await client.icds.create({
+  name: "Motor",
+  messages: [
+    {
+      name: "TorqueRequest",
+      payload: {
+        format: "binary",
+        identifier: { type: "can", id: 0x200 },
+        fields: [
+          {
+            name: "torque",
+            kind: "integer",
+            startBit: 0,
+            bitLength: 16,
+            scale: 0.1,
+            units: "Nm",
+          },
+        ],
+      },
+    },
+  ],
+});
+const [request] = ic.messages;
+const [torque] = request.payload.fields;
+
+const task = await client.tasks.create({
+  name: "Motor",
+  rack: bus.rack,
+  type: "can_write",
+  config: can.writeConfigZ.parse({
+    device: bus.key,
+    targets: [
+      {
+        icd: ic.key,
+        message: {
+          message: request.key,
+          bindings: [{ type: "channel", field: torque.key, channel: torqueCmd.key }],
+        },
+        period: TimeSpan.milliseconds(10).nanoseconds,
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+Leave out `period` to send on each command. To send a fixed value, give the binding
+`type: "value"` and a `value`, such as `{ type: "integer", value: "50" }`.
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
 
 ## Task options
 
-| Console label | Python field | Default | Notes                                        |
+| Console label | Client field | Default | Notes                                        |
 | ------------- | ------------ | ------- | -------------------------------------------- |
 | CAN bus       | `device`     |         | The key of the bus.                          |
 | Auto start    | `auto_start` | Off     | Starts the task each time the Driver starts. |
+
+TypeScript uses camel case, such as `autoStart`.
 
 Target settings:
 
