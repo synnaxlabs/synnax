@@ -174,10 +174,8 @@ describe("Drawing", () => {
 
     it("should flare an olet in the walls of the line, where it starts", () => {
       const svg = draw([fitted([{ look: "olet", at: 6 }, undefined])]);
-      const olet = svg.querySelector("path[transform]");
-      expect(olet?.getAttribute("transform")).toBe("matrix(1 0 0 1 16 50)");
-      const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
-      expect(passes.indexOf(olet!.parentElement!)).toBe(2);
+      const olet = passes(svg)[2].querySelector("path:not([stroke-width])");
+      expect(span(olet?.getAttribute("d") ?? null)).toEqual([14.5, 20, 42, 58]);
     });
 
     it("should draw a look at the half width it is given", () => {
