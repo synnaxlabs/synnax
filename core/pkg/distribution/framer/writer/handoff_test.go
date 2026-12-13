@@ -306,16 +306,18 @@ var _ = Describe("Writes across a handoff", func() {
 				int64(11 * telem.SecondTS),
 				int64(12 * telem.SecondTS),
 			}))
-			Expect(storedValues(ctx, db, channel.Key(data))).To(Equal([]int64{1, 3}))
-			Expect(storedValues(ctx, db, channel.Key(other))).To(Equal([]int64{2}))
-			fr := MustSucceed(db.Read(
-				ctx,
-				(11 * telem.SecondTS).Range(13*telem.SecondTS),
-				data,
-			))
+			// read returns the series of key over [start, end) in seconds.
+			read := func(key cesium.ChannelKey, start, end telem.TimeStamp) []telem.Series {
+				GinkgoHelper()
+				tr := (start * telem.SecondTS).Range(end * telem.SecondTS)
+				return MustSucceed(db.Read(ctx, tr, key)).Get(key).Series
+			}
+			Expect(read(data, 10, 11)).To(HaveExactElements(MatchSeriesDataV[int64](1)))
 			Expect(
-				fr.Get(data).Series,
-			).To(HaveExactElements(MatchSeriesDataV[int64](3)))
+				read(other, 11, 12),
+			).To(HaveExactElements(MatchSeriesDataV[int64](2)))
+			Expect(read(data, 11, 12)).To(BeEmpty())
+			Expect(read(data, 12, 13)).To(HaveExactElements(MatchSeriesDataV[int64](3)))
 		},
 		Entry("on the old layout", false),
 		Entry("on the pointer log", true),
