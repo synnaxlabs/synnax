@@ -1,0 +1,178 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package storage_test
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// openOnLog opens a Layer of cfg with Cesium on the pointer log, commits the update
+// that the open starts, and runs the Layer. The returned close stops the run and closes
+// the Layer.
+func openOnLog(
+	ctx context.Context,
+	cfg storage.LayerConfig,
+) (*storage.Layer, func() error, error) {
+	cfg.PointerLogEnabled = new(true)
+	l, err := storage.OpenLayer(ctx, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	if l.Update != nil {
+		if err = l.Update.Commit(); err != nil {
+			return nil, nil, errors.Join(err, l.Close(ctx))
+		}
+	}
+	stop := GoRun(ctx, l.Run)
+	return l, func() error { return errors.Join(stop(), l.Close(ctx)) }, nil
+}
+
+// storedIdentity returns the Cesium identity that the key-value store of l holds.
+func storedIdentity(l *storage.Layer) (uint64, error) {
+	b, closer, err := l.KV.Get([]byte("cesium.identity"))
+	if err != nil {
+		return 0, err
+	}
+	if len(b) != 8 {
+		return 0, errors.Join(errors.Newf("%d bytes", len(b)), closer.Close())
+	}
+	return binary.LittleEndian.Uint64(b), closer.Close()
+}
+
+// samplesOf returns the bytes of indexCh and dataCh that a read of l returns.
+func samplesOf(
+	ctx context.Context,
+	l *storage.Layer,
+) (map[cesium.ChannelKey][]byte, error) {
+	fr, err := l.TS.Read(ctx, telem.TimeRangeMax, indexCh.Key, dataCh.Key)
+	if err != nil {
+		return nil, err
+	}
+	data := make(map[cesium.ChannelKey][]byte)
+	for _, key := range []cesium.ChannelKey{indexCh.Key, dataCh.Key} {
+		for _, s := range fr.Get(key).Series {
+			data[key] = append(data[key], s.Data...)
+		}
+	}
+	return data, nil
+}
+
+// undoneIn returns the names in the Cesium directory of fs, under dir, that an undo
+// moved aside.
+func undoneIn(fs xfs.FS, dir string) ([]string, error) {
+	infos, err := fs.List(filepath.Join(dir, "cesium"))
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, info := range infos {
+		if strings.HasSuffix(info.Name(), ".undone") {
+			names = append(names, info.Name())
+		}
+	}
+	return names, nil
+}
+
+var _ = Describe("Cesium identity", func() {
+	It("Should store the identity of a new database and open with it", func(
+		ctx SpecContext,
+	) {
+		dir := newDataDir()
+		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+		id := l.TS.Identity().DB
+		Expect(id).ToNot(BeZero())
+		Expect(storedIdentity(l)).To(Equal(id))
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		written := MustSucceed(samplesOf(ctx, l))
+		Expect(closeLayer()).To(Succeed())
+
+		l, closeLayer = MustSucceed2(openOnLog(ctx, cfg))
+		Expect(l.TS.Identity()).To(Equal(cesium.Identity{DB: id}))
+		Expect(samplesOf(ctx, l)).To(Equal(written))
+		Expect(closeLayer()).To(Succeed())
+		Expect(undoneIn(xfs.Default, dir)).To(BeEmpty())
+	})
+
+	It("Should convert the old layout again after an undo of the update, and store "+
+		"the new identity", func(ctx SpecContext) {
+		dir := newDataDir()
+		l := openLayer(ctx, dir, "0.62.0")
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		before := MustSucceed(samplesOf(ctx, l))
+		Expect(l.Close(ctx)).To(Succeed())
+		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+		id := l.TS.Identity()
+		Expect(id.Converted).To(BeTrue())
+		write(ctx, l, 100, indexCh.Key, dataCh.Key)
+		Expect(closeLayer()).To(Succeed())
+
+		Expect(MustSucceed(newBackups(dir).Undo()).Backup.Version).To(Equal("0.62.0"))
+		l, closeLayer = MustSucceed2(openOnLog(ctx, cfg))
+		again := l.TS.Identity()
+		Expect(again.Converted).To(BeTrue())
+		Expect(again.DB).ToNot(Equal(id.DB))
+		Expect(storedIdentity(l)).To(Equal(again.DB))
+		Expect(samplesOf(ctx, l)).To(Equal(before))
+		Expect(closeLayer()).To(Succeed())
+		Expect(undoneIn(xfs.Default, dir)).To(ContainElement(
+			fmt.Sprintf("0000000000000001.head.%016x.undone", id.DB),
+		))
+	})
+
+	It("Should back up no Cesium file of the pointer log, and keep every Cesium file "+
+		"at the undo", func(ctx SpecContext) {
+		dir := newDataDir()
+		l, closeLayer := MustSucceed2(openOnLog(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+		))
+		id := l.TS.Identity().DB
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(closeLayer()).To(Succeed())
+		l, closeLayer = MustSucceed2(openOnLog(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.64.0"},
+		))
+		write(ctx, l, 100, indexCh.Key, dataCh.Key)
+		written := MustSucceed(samplesOf(ctx, l))
+		Expect(closeLayer()).To(Succeed())
+		Expect(archiveEntries(archiveFile(dir, onlyBackup(dir)))).
+			To(HaveEach(HavePrefix("kv/")))
+		files := entries(filepath.Join(dir, "cesium"))
+
+		Expect(MustSucceed(newBackups(dir).Undo()).OrphanedDir).To(BeEmpty())
+		Expect(entries(filepath.Join(dir, "cesium"))).To(Equal(files))
+		l, closeLayer = MustSucceed2(openOnLog(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+		))
+		Expect(l.TS.Identity()).To(Equal(cesium.Identity{DB: id}))
+		Expect(samplesOf(ctx, l)).To(Equal(written))
+		Expect(closeLayer()).To(Succeed())
+	})
+})

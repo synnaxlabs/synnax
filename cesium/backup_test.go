@@ -87,7 +87,9 @@ func entryNames(fs xfs.FS, dir string) []string {
 // backUpMeta copies the metadata files of the database in fs to backup.
 func backUpMeta(fs, backup xfs.FS) {
 	GinkgoHelper()
-	for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
+	files, oldLayout := MustSucceed2(cesium.MetaFiles(fs))
+	Expect(oldLayout).To(BeTrue())
+	for _, file := range files {
 		MustSucceed(backup.Sub(path.Dir(file)))
 		Expect(xfs.CopyFile(fs, backup, file)).To(Succeed())
 	}
@@ -112,7 +114,9 @@ var _ = Describe("Meta backup", func() {
 				Expect(db.Close(ctx)).To(Succeed())
 				Expect(entryNames(fs, "2")).To(ContainElement(Not(Equal("meta.json"))))
 
-				Expect(cesium.MetaFiles(fs)).To(ConsistOf("1/meta.json", "2/meta.json"))
+				files, oldLayout := MustSucceed2(cesium.MetaFiles(fs))
+				Expect(oldLayout).To(BeTrue())
+				Expect(files).To(ConsistOf("1/meta.json", "2/meta.json"))
 			},
 		)
 
@@ -128,7 +132,45 @@ var _ = Describe("Meta backup", func() {
 				MustSucceed(fs.Sub("notes"))
 				Expect(MustSucceed(fs.Open("5", os.O_CREATE)).Close()).To(Succeed())
 
-				Expect(cesium.MetaFiles(fs)).To(ConsistOf("1/meta.json"))
+				files, oldLayout := MustSucceed2(cesium.MetaFiles(fs))
+				Expect(oldLayout).To(BeTrue())
+				Expect(files).To(ConsistOf("1/meta.json"))
+			},
+		)
+
+		It(
+			"Should return no files for a database on the pointer log, whose undo keeps "+
+				"its files",
+			func(ctx SpecContext) {
+				db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+				stop := StartRun(db.Run)
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
+				stop()
+				Expect(db.Close()).To(Succeed())
+
+				files, oldLayout := MustSucceed2(cesium.MetaFiles(fs))
+				Expect(oldLayout).To(BeFalse())
+				Expect(files).To(BeEmpty())
+			},
+		)
+
+		It(
+			"Should return the metadata files of a root whose pointer log an undo moved "+
+				"aside",
+			func(ctx SpecContext) {
+				old := openDBOnFS(ctx, fs)
+				Expect(old.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				writeSamples(ctx, old, 1, metaIndexCh.Key, metaDataCh.Key)
+				Expect(old.Close()).To(Succeed())
+				db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+				Expect(db.Close()).To(Succeed())
+				Expect(MustSucceed2(cesium.MetaFiles(fs))).To(BeEmpty())
+				MustSucceed(cesium.UndoPointerLog(fs))
+
+				files, oldLayout := MustSucceed2(cesium.MetaFiles(fs))
+				Expect(oldLayout).To(BeTrue())
+				Expect(files).To(ConsistOf("1/meta.json", "2/meta.json"))
 			},
 		)
 	})
@@ -352,7 +394,8 @@ var _ = Describe("Meta backup", func() {
 			start telem.TimeStamp,
 		) []string {
 			GinkgoHelper()
-			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
+			files, _ := MustSucceed2(cesium.MetaFiles(fs))
+			for _, file := range files {
 				Expect(fs.Remove(file)).To(Succeed())
 			}
 			db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))

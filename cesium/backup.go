@@ -41,25 +41,34 @@ func layoutFile(name string) bool {
 }
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the
-// database in fs. A copy of these files is a backup of the database without telemetry.
-// No DB may be open on fs.
-func MetaFiles(fs xfs.FS) ([]string, error) {
+// database in fs, and true. A copy of these files is a backup of the database without
+// telemetry. It returns false and no paths when fs holds a head of the pointer log: a
+// backup of that database holds no file of fs, and its restore leaves fs as it is. No
+// DB may be open on fs.
+func MetaFiles(fs xfs.FS) ([]string, bool, error) {
+	r := &recovery{fs: fs}
+	if _, err := r.list(); err != nil {
+		return nil, false, err
+	}
+	if len(r.heads) > 0 {
+		return nil, false, nil
+	}
 	keys, err := channelKeys(fs)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	files := make([]string, 0, len(keys))
 	for _, key := range keys {
 		file := path.Join(keyToDirName(key), meta.File)
 		exists, err := fs.Exists(file)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if exists {
 			files = append(files, file)
 		}
 	}
-	return files, nil
+	return files, true, nil
 }
 
 // OrphansDir is the name of a directory in the root that holds channels which a caller

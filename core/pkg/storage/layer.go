@@ -396,11 +396,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		gorp.WithWaitWarning(cfg.GorpWaitWarning),
 	)
 
-	// Open the time-series engine.
-	if ts, err = openTS(ctx, cfg, tsFS); !ok(err, nil) {
+	// Open the time-series engine with the identity of its database, which the Core
+	// stores before it serves, so that an open of files it did not write refuses.
+	held, err := readIdentity(l.KV)
+	if err != nil {
+		return nil, err
+	}
+	if ts, err = openTS(ctx, cfg, tsFS, held); !ok(err, nil) {
 		return nil, err
 	}
 	l.TS = ts
+	if id := l.TS.Identity().DB; id != 0 && id != held {
+		if err = writeIdentity(ctx, l.KV, id); err != nil {
+			return nil, err
+		}
+	}
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.PointerLogEnabled = *cfg.PointerLogEnabled
@@ -645,7 +655,14 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), nil
 }
 
-func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error) {
+// openTS opens the time-series engine on fs, for a caller that holds the database
+// identity held, or 0 for none.
+func openTS(
+	ctx context.Context,
+	cfg LayerConfig,
+	fs xfs.FS,
+	held uint64,
+) (*cesium.DB, error) {
 	if cfg.TSEngine != TSEngineCesium {
 		return nil, errors.Newf(
 			"[storage] - unsupported time-series engine: %s",
@@ -655,6 +672,7 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 	opts := []cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithInstrumentation(cfg.Child("ts")),
+		cesium.WithIdentity(held),
 	}
 	if cfg.ErrorHandler != nil {
 		opts = append(opts, cesium.WithErrorHandler(cfg.ErrorHandler))

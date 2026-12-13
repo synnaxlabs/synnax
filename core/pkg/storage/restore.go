@@ -111,19 +111,25 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	if err != nil {
 		return Restored{}, err
 	}
-	for _, dir := range []string{kvDir, cesiumDir} {
-		if exists, err := src.Exists(dir); err != nil {
-			return Restored{}, err
-		} else if !exists {
-			return Restored{}, errors.Newf("backup %s has no %s directory", name, dir)
-		}
+	if exists, err := src.Exists(kvDir); err != nil {
+		return Restored{}, err
+	} else if !exists {
+		return Restored{}, errors.Newf("backup %s has no %s directory", name, kvDir)
+	}
+	// A backup of a database on the pointer log holds no Cesium directory, and the
+	// restore leaves the Cesium files as they are.
+	holdsTS, err := src.Exists(cesiumDir)
+	if err != nil {
+		return Restored{}, err
 	}
 	if err = xfs.WriteFile(b.fs, restoreMarkerFile, []byte(name)); err != nil {
 		return Restored{}, err
 	}
-	orphaned, err := b.restoreTS(src)
-	if err != nil {
-		return Restored{}, err
+	var orphaned string
+	if holdsTS {
+		if orphaned, err = b.restoreTS(src); err != nil {
+			return Restored{}, err
+		}
 	}
 	if err = b.replaceKV(src); err != nil {
 		return Restored{}, err
