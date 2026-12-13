@@ -84,7 +84,7 @@ const NONE: Shapes = { walls: "", over: "", ground: "" };
 
 /** shapes returns what a pipe of half width a draws for the look. A block draws a
  * square of half side a. */
-export const shapes = (look: Look, a: number): Shapes => {
+const shapes = (look: Look, a: number): Shapes => {
   switch (look) {
     case "olet":
       return {

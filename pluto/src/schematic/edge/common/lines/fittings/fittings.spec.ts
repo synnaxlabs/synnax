@@ -34,21 +34,37 @@ const ys = (d: string): number[] => ends(d).map(({ y }) => y);
 
 const xs = (d: string): number[] => ends(d).map(({ x }) => x);
 
+/** shapes returns what a look of half width a draws at the start of a line that runs
+ * along x from the origin, where the line's units are the look's own frame. */
+const shapes = (look: fittings.Look, a: number): Record<string, string> => {
+  const line = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+  ];
+  const { walls, over } = fittings.paint([{ look, at: 0 }, undefined], line, a);
+  const of = (paint: fittings.Paint): string =>
+    over
+      .filter((p) => p.paint === paint)
+      .map(({ d }) => d)
+      .join("");
+  return { walls: walls.join(""), over: of("color"), ground: of("ground") };
+};
+
 describe("fittings", () => {
   describe("shapes", () => {
     it("should draw nothing for plain ends", () => {
-      expect(fittings.shapes("plain", 5)).toEqual({ walls: "", over: "", ground: "" });
+      expect(shapes("plain", 5)).toEqual({ walls: "", over: "", ground: "" });
     });
 
     it("should stand a weld bead 0.75 out of the walls", () => {
-      const { over } = fittings.shapes("welded", 5);
+      const { over } = shapes("welded", 5);
       expect(Math.min(...ys(over))).toBe(-5.75);
       expect(Math.max(...ys(over))).toBe(5.75);
       expect(Math.max(...xs(over))).toBe(1.5);
     });
 
     it("should draw a flange pair 3 out of the walls with a seam of ground", () => {
-      const { over, ground } = fittings.shapes("flanged", 5);
+      const { over, ground } = shapes("flanged", 5);
       expect(over.match(/M/g)).toHaveLength(2);
       expect(Math.min(...ys(over))).toBe(-8);
       expect(Math.max(...xs(over))).toBe(7.5);
@@ -57,7 +73,7 @@ describe("fittings", () => {
     });
 
     it("should draw only the pipe's ring of a flange whose face the part draws", () => {
-      const { walls, over, ground } = fittings.shapes("mate", 5);
+      const { walls, over, ground } = shapes("mate", 5);
       expect(walls).toBe("");
       expect(over.match(/M/g)).toHaveLength(1);
       expect([Math.min(...ys(over)), Math.max(...ys(over))]).toEqual([-8, 8]);
@@ -68,7 +84,7 @@ describe("fittings", () => {
     });
 
     it("should draw a socket in the pipe's walls", () => {
-      const { walls, over } = fittings.shapes("socket_weld", 5);
+      const { walls, over } = shapes("socket_weld", 5);
       expect(over).toBe("");
       expect(Math.max(...ys(walls))).toBe(6.5);
     });
@@ -76,7 +92,7 @@ describe("fittings", () => {
     it.each(["tri_clamp", "grooved", "compression"] as const)(
       "should draw a %s over the pipe",
       (fitting) => {
-        const { over } = fittings.shapes(fitting, 5);
+        const { over } = shapes(fitting, 5);
         expect(Math.min(...ys(over))).toBeLessThan(-5);
       },
     );
@@ -169,13 +185,13 @@ describe("fittings", () => {
 
   describe("tee bodies", () => {
     it("should flare an olet out of the run's wall", () => {
-      const { walls } = fittings.shapes("olet", 5);
+      const { walls } = shapes("olet", 5);
       expect(Math.min(...ys(walls))).toBe(-8);
       expect(Math.max(...xs(walls))).toBe(4);
     });
 
     it("should draw a block as a square of the given half side", () => {
-      const { over } = fittings.shapes("block", 8.5);
+      const { over } = shapes("block", 8.5);
       expect(Math.min(...xs(over))).toBe(-8.5);
       expect(Math.max(...ys(over))).toBe(8.5);
     });
