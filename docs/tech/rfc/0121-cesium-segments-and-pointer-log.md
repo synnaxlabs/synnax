@@ -834,8 +834,11 @@ to a writer, and the Core and its other writers go on.
     trailer.
 11. When the sealed records of the head pass the part size (8 MiB), open asks the log
     for one switch (§5.3) and does not wait for it, so a switch that cannot run does not
-    keep the database closed. When the live log holds no entry, open writes a plain mark
-    first, so the switch does not wait for a write. This holds for head 1 of a
+    keep the database closed. A switch waits for an entry in the live log, and a mark
+    holds none. So when no segment is open, open logs a Restart, which then seals
+    nothing, and the switch runs at once. When a segment is open (a clean stop before
+    the switch ran), a Restart would seal a segment that a writer can take over, so open
+    logs nothing, and the first commit starts the switch. This holds for head 1 of a
     conversion (§9 step 6) and for any other such head.
 
 ### 5.6 Seal, deletes, and compaction
