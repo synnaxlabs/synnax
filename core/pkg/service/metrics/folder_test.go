@@ -153,6 +153,7 @@ func openFolder(ctx context.Context) metrics.ServiceConfig {
 	calcs := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
+		Framer:  node.Framer,
 	}))
 	graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,

@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from typing import Required, TypedDict
+from uuid import UUID
 
 from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError, expect
 
@@ -303,12 +304,29 @@ class ChannelClient(ResourceClient):
         else:
             self.show_channels()
         items = []
+        keys = []
         for name in names:
             item = self.tree.find_by_name(self.ITEM_PREFIX, str(name))
             if item is None:
                 raise ValueError(f"Channel {name} not found")
             items.append(item)
-        self.tree.group(items, group_name)
+            keys.append(int(self.tree.key_of(item)))
+        group_key = self.tree.group(items, group_name)
+        self._confirm_move(keys, group_key)
+
+    def _confirm_move(self, keys: list[int], group_key: str) -> None:
+        """Wait for a move of channels into a group to land, and press Move when the
+        change dialog asks.
+
+        :param keys: The keys of the channels that move.
+        :param group_key: The key of the group that the channels move into.
+        """
+        self.layout.confirm_change(
+            "Move",
+            lambda: all(
+                str(ch.group) == group_key for ch in self.client.channels.retrieve(keys)
+            ),
+        )
 
     def rename_group(
         self,
@@ -327,7 +345,12 @@ class ChannelClient(ResourceClient):
             self.expand_group(parent_group)
         else:
             self.show_channels()
-        self.tree.rename_group(old_name, new_name)
+        item = self.tree.get_group(old_name)
+        key = UUID(self.tree.key_of(item))
+        self.tree.rename(item, new_name)
+        self.layout.confirm_change(
+            "Rename", lambda: self.client.groups.retrieve(key).name == new_name
+        )
 
     def delete_group(self, name: str, *, parent_group: str | None = None) -> None:
         """Delete a channel group via context menu.
@@ -363,7 +386,9 @@ class ChannelClient(ResourceClient):
         source = self.tree.find_by_name(self.ITEM_PREFIX, channel_name)
         if source is None:
             raise ValueError(f"Channel '{channel_name}' not found")
-        self.tree.move_to_group(source, group_name)
+        key = int(self.tree.key_of(source))
+        group_key = self.tree.move_to_group(source, group_name)
+        self._confirm_move([key], group_key)
         self.hide_channels()
 
     def expand_group(self, name: str) -> None:
@@ -471,11 +496,24 @@ class ChannelClient(ResourceClient):
 
     def _rename_single_channel(self, *, old_name: str, new_name: str) -> None:
         item = self._ctx_menu_action(old_name, "Rename")
+        key = int(self.tree.key_of(item))
         channel_name_element = item.locator("p.lyra-text--editable")
         channel_name_element.click()
         channel_name_element.fill(new_name)
         self.layout.press_enter()
+        self.confirm_rename(key, new_name)
         self.hide_channels()
+
+    def confirm_rename(self, key: int, name: str) -> None:
+        """Wait for a rename of a channel to land, and press Rename when the change
+        dialog asks.
+
+        :param key: The key of the channel that the rename changes.
+        :param name: The new name of the channel.
+        """
+        self.layout.confirm_change(
+            "Rename", lambda: self.client.channels.retrieve(key).name == name
+        )
 
     def delete(self, names: str | list[str] | tuple[str]) -> None:
         """Deletes one or more channels via console UI."""

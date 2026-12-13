@@ -15,7 +15,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { readFloors, writeFloors } from "./floors";
 
-const KEY = { host: "server-3", browser: "chromium 159", renderer: "gpu", pairs: 20 };
+const KEY = {
+  host: "server-3",
+  browser: "chromium 159",
+  renderer: "gpu",
+  glRenderer: "Intel UHD 770",
+  pairs: 20,
+};
 const DATE = new Date("2026-12-08T12:00:00Z");
 
 describe("bench floors", () => {
@@ -61,6 +67,24 @@ describe("bench floors", () => {
     writeFloors(file, { ...KEY, pairs: 12 }, { table: { cpu: 0.05 } }, DATE);
     expect(readFloors(file, KEY)).toEqual({ table: { cpu: 0.03 } });
     expect(readFloors(file, software)).toEqual({ table: { cpu: 0.2 } });
+  });
+
+  it("should keep the floors of two GPUs of one host apart", () => {
+    const nvidia = { ...KEY, glRenderer: "NVIDIA RTX A2000" };
+    writeFloors(file, KEY, { table: { cpu: 0.03 } }, DATE);
+    writeFloors(file, nvidia, { table: { cpu: 0.08 } }, DATE);
+    expect(readFloors(file, KEY)).toEqual({ table: { cpu: 0.03 } });
+    expect(readFloors(file, nvidia)).toEqual({ table: { cpu: 0.08 } });
+  });
+
+  it("should not read a floor whose record names no GPU", () => {
+    const { glRenderer: _, ...older } = KEY;
+    const record = {
+      ...older,
+      cases: { table: { date: DATE, floors: { cpu: 0.03 } } },
+    };
+    fs.writeFileSync(file, JSON.stringify({ "server-3|chromium 159|gpu|20": record }));
+    expect(readFloors(file, KEY)).toEqual({});
   });
 
   it("should read an infinite floor back", () => {
