@@ -434,8 +434,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		}
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1)))
-		var stored []int64
-		for _, s := range read(ctx, held) {
+		series := read(ctx, held)
+		stored := make([]int64, 0, len(series))
+		for _, s := range series {
 			stored = append(stored, s.Unmarshal[int64]()...)
 		}
 		Expect(stored).To(Equal([]int64{2, 4}))
@@ -969,13 +970,14 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(14*telem.SecondTS + 1))
 		Expect(w.Close()).To(Succeed())
 		Expect(reports).ToNot(Receive())
-		var stored []int64
-		for _, s := range read(ctx, data) {
+		series := read(ctx, data)
+		stored := make([]int64, 0, len(series))
+		for _, s := range series {
 			stored = append(stored, s.Unmarshal[int64]()...)
 		}
 		Expect(stored).To(Equal([]int64{10, 11, 12, 13, 14}))
 		segments := 0
-		for _, name := range entryNames(fs, fmt.Sprint(idx)) {
+		for _, name := range entryNames(fs, strconv.FormatUint(uint64(idx), 10)) {
 			if strings.HasSuffix(name, ".seg") {
 				segments++
 			}
