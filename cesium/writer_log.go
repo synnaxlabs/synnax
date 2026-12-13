@@ -46,6 +46,11 @@ type logWriter struct {
 	unstored bool
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
+	// skip is the predicate of the running Write, which skipHeldKeys calls.
+	skip func(ChannelKey) bool
+	// skipHeldKeys is heldOrSkipped, bound at open so that a Write allocates nothing
+	// for it.
+	skipHeldKeys func(ChannelKey) bool
 	// stamps places the samples of a writer that does not write its clock, and is nil
 	// for a writer that does. failed is the error of the first Commit after the placer
 	// stopped with an error, which every later Commit and Close return.
@@ -185,6 +190,7 @@ func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, 
 		fresh:      true,
 		syncClock:  cfg.SyncClock,
 	}
+	w.skipHeldKeys = w.heldOrSkipped
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
 		return nil, err
@@ -1304,7 +1310,8 @@ func (w *logWriter) readUnclaimed() {
 
 // skipHeld asks skip once for each key of fr that another writer claims, and returns
 // the refusal of the first one that skip does not skip. Otherwise it returns a skip
-// that skips each such key without asking skip again.
+// that skips each key of w that another writer claims, and asks skip for the others,
+// until the next call.
 func (w *logWriter) skipHeld(
 	fr Frame,
 	skip func(ChannelKey) bool,
@@ -1321,12 +1328,17 @@ func (w *logWriter) skipHeld(
 			return nil, lk.unclaimed
 		}
 	}
-	return func(k ChannelKey) bool {
-		if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil {
-			return true
-		}
-		return skip != nil && skip(k)
-	}, nil
+	w.skip = skip
+	return w.skipHeldKeys, nil
+}
+
+// heldOrSkipped reports whether another writer claims k, or the skip of the running
+// Write skips it.
+func (w *logWriter) heldOrSkipped(k ChannelKey) bool {
+	if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil {
+		return true
+	}
+	return w.skip != nil && w.skip(k)
 }
 
 // dropKept takes the stretch that the clock kept when w has not written, so no write

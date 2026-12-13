@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"sync/atomic"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -291,6 +293,41 @@ var _ = Describe("Handoff", func() {
 		Expect(holder.Close()).To(Succeed())
 		Expect(stored(ctx, data)).To(Equal(int64(5)))
 		Expect(stored(ctx, other)).To(BeZero())
+	})
+
+	It("Should allocate nothing for a write that skips a channel that another writer "+
+		"claims", func(ctx SpecContext) {
+		other := createOther(ctx)
+		Expect(committedFirst(ctx, clock, data).Close()).To(Succeed())
+		holder := openOther(ctx, other)
+		w := MustSucceed(db.OpenWriter(ctx, next(clock, data, other)))
+		fr := telem.MultiFrame(
+			[]cesium.ChannelKey{clock, data, other},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(14),
+				telem.NewSeriesV[int64](5),
+				telem.NewSeriesV[int64](5),
+			},
+		)
+		skipAll := func(cesium.ChannelKey) bool { return true }
+		var (
+			skipped bool
+			err     error
+		)
+		allocs := testing.AllocsPerRun(100, func() {
+			_, skipped, err = w.Write(ctx, fr, skipAll)
+		})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(skipped).To(BeTrue())
+		// A test build reads the ID of the goroutine that runs skip from a stack trace
+		// on the heap, once for the held channel and once for the clock.
+		want := 0.0
+		if invariants.Enabled {
+			want = 2
+		}
+		Expect(allocs).To(Equal(want))
+		Expect(w.Close()).To(Succeed())
+		Expect(holder.Close()).To(Succeed())
 	})
 
 	It("Should refuse the writes of a writer after a handoff moves its keys",
