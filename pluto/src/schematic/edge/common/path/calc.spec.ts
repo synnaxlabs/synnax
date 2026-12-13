@@ -57,4 +57,30 @@ describe("Path.rounded", () => {
       ),
     ).toEqual("M0,0L5,0Q10,0 10,5L10,100");
   });
+
+  it("moves each end inward by a positive trim and outward by a negative one", () => {
+    expect(Path.rounded(HORIZONTAL, 6, [10, -5])).toEqual("M10,50L105,50");
+  });
+
+  it("keeps every corner where it was when it trims an end", () => {
+    const bent = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ];
+    expect(Path.rounded(bent, 6, [50, 0])).toEqual("M50,0L94,0Q100,0 100,6L100,100");
+  });
+
+  it("never trims an end past the curve of the nearest corner", () => {
+    const bent = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ];
+    expect(Path.rounded(bent, 6, [99, 0])).toEqual("M94,0L94,0Q100,0 100,6L100,100");
+  });
+
+  it("never trims the ends of a straight path past each other", () => {
+    expect(Path.rounded(HORIZONTAL, 6, [80, 40])).toEqual("M60,50L60,50");
+  });
 });

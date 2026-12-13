@@ -5575,7 +5575,9 @@ TEST_F(OutageTest, KeepsCalculationsWhenReloadFails) {
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
     // The Arc names the deleted channel, so it no longer compiles. A rename would not
     // do, as the Core edits the Arc text to the new name.
-    this->post("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}});
+    ASSERT_NIL_P(
+        post_api("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}})
+    );
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
     this->publish(a.key, 4.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 8.0f));
@@ -5680,7 +5682,9 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
     // The Arc names the deleted channel, so it no longer compiles.
-    this->post("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}});
+    ASSERT_NIL_P(
+        post_api("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}})
+    );
     ASSERT_EVENTUALLY_EQ(this->warnings("Failed to reload calculations"), 1);
     control->fail = true;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(

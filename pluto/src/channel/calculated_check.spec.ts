@@ -32,7 +32,9 @@ const live = async (client: Client) => {
   return await createAsyncSynnaxWrapper({ client });
 };
 
-// A folder for one test, so that a list of it holds every channel that matches.
+// A folder for one test, so that a list of it holds every channel that matches. A
+// calculation names its input by the path from the top level, as the input is in the
+// folder.
 interface Folder {
   key: group.Key;
   virtual: () => Promise<channel.Channel>;
@@ -41,7 +43,7 @@ interface Folder {
 }
 
 const newFolder = async (): Promise<Folder> => {
-  const { key } = await createChannelGroup(root);
+  const { key, name: folderName } = await createChannelGroup(root);
   const virtual = async () =>
     await root.channels.create({
       name: id.create(),
@@ -67,7 +69,7 @@ const newFolder = async (): Promise<Folder> => {
     const src = await virtual();
     const { output } = await root.calculations.create({
       name: id.create(),
-      expression: `return ${src.name} * 2`,
+      expression: `return ${folderName}.${src.name} * 2`,
       group: key,
     });
     return await root.channels.retrieve(output);
