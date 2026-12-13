@@ -10,7 +10,7 @@
 import datetime as dt
 import json
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import pytest
@@ -22,6 +22,11 @@ from mypy_boto3_ce.type_defs import (
     GroupDefinitionTypeDef,
     GroupTypeDef,
     MetricValueTypeDef,
+)
+from mypy_boto3_ec2.literals import InstanceTypeType
+from mypy_boto3_ec2.type_defs import (
+    DescribeSpotPriceHistoryResultTypeDef,
+    ResponseMetadataTypeDef,
 )
 from mypy_boto3_pricing.type_defs import FilterTypeDef
 
@@ -133,15 +138,29 @@ class SpotPrices:
     """Stands in for the EC2 client: two spot prices for c7a.2xlarge in us-east-2a,
     and none for anything else."""
 
-    def describe_spot_price_history(self, **kw: Any) -> dict[str, Any]:
-        if kw["InstanceTypes"] != ["c7a.2xlarge"] or kw["AvailabilityZone"] != "a":
-            return {"SpotPriceHistory": []}
-        at = dt.datetime(2026, 12, 13, tzinfo=dt.UTC)
+    def describe_spot_price_history(
+        self,
+        *,
+        InstanceTypes: Sequence[InstanceTypeType],
+        ProductDescriptions: Sequence[str],
+        AvailabilityZone: str,
+        StartTime: dt.datetime,
+        EndTime: dt.datetime,
+    ) -> DescribeSpotPriceHistoryResultTypeDef:
+        meta: ResponseMetadataTypeDef = {
+            "RequestId": "",
+            "HTTPStatusCode": 200,
+            "HTTPHeaders": {},
+            "RetryAttempts": 0,
+        }
+        if InstanceTypes != ["c7a.2xlarge"] or AvailabilityZone != "a":
+            return {"SpotPriceHistory": [], "ResponseMetadata": meta}
         return {
             "SpotPriceHistory": [
-                {"Timestamp": at - dt.timedelta(hours=1), "SpotPrice": "0.2"},
-                {"Timestamp": at, "SpotPrice": "0.16"},
-            ]
+                {"Timestamp": StartTime - dt.timedelta(hours=1), "SpotPrice": "0.2"},
+                {"Timestamp": StartTime, "SpotPrice": "0.16"},
+            ],
+            "ResponseMetadata": meta,
         }
 
 

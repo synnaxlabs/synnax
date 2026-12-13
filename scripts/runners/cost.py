@@ -18,9 +18,9 @@ import datetime as dt
 import json
 import math
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any, NotRequired, Protocol, TypedDict
+from typing import Any, NotRequired, Protocol, TypedDict, cast
 
 import synnax as sy
 from mypy_boto3_ce.literals import GranularityType, MetricType
@@ -35,6 +35,8 @@ from mypy_boto3_cloudwatch.type_defs import (
     MetricDataQueryTypeDef,
     MetricDataResultTypeDef,
 )
+from mypy_boto3_ec2.literals import InstanceTypeType
+from mypy_boto3_ec2.type_defs import DescribeSpotPriceHistoryResultTypeDef
 from mypy_boto3_pricing.type_defs import FilterTypeDef
 
 from aws import REGIONS
@@ -159,12 +161,12 @@ class SpotHistory(Protocol):
     def describe_spot_price_history(
         self,
         *,
-        InstanceTypes: list[str],
-        ProductDescriptions: list[str],
+        InstanceTypes: Sequence[InstanceTypeType],
+        ProductDescriptions: Sequence[str],
         AvailabilityZone: str,
         StartTime: dt.datetime,
         EndTime: dt.datetime,
-    ) -> dict[str, Any]: ...
+    ) -> DescribeSpotPriceHistoryResultTypeDef: ...
 
 
 class Account(Protocol):
@@ -267,7 +269,7 @@ class Prices:
         key = ("spot", info["type"], info["zone"], product)
         if key not in self.cache:
             history = self.ec2[info["region"]].describe_spot_price_history(
-                InstanceTypes=[info["type"]],
+                InstanceTypes=[cast(InstanceTypeType, info["type"])],
                 ProductDescriptions=[product],
                 AvailabilityZone=info["zone"],
                 StartTime=at,
