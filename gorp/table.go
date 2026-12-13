@@ -11,7 +11,6 @@ package gorp
 
 import (
 	"context"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -125,11 +124,12 @@ func (t *Table[K, E]) Close() error {
 // idx.Filter, SortedIndex.FilterRange, and Referenced fall back to a sequential scan so
 // queries continue to return correct results. Every other read of a failed index
 // returns ErrIndexInvalid: idx.Get, Dependents, and the reference checks of each write
-// and delete.
+// and delete. OpenTable panics when E is not a pointer type.
 func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
+	mustBePointer[E]()
 	typeName := types.Name[E]()
 	if overlaps(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
 		return nil, errors.Newf(
@@ -304,8 +304,6 @@ func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d.table = t
 	return d
 }
-
-func (t *Table[K, E]) entryType() reflect.Type { return reflect.TypeFor[E]() }
 
 func overlaps(a, b string) bool {
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)

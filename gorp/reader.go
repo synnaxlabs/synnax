@@ -33,7 +33,9 @@ type Reader[K Key, E Entry[K]] struct {
 	snap     Snapshot
 }
 
-// WrapReader wraps the given Snapshot to provide a strongly typed Reader.
+// WrapReader wraps the given Snapshot to provide a strongly typed Reader. It panics
+// when
+// E is not a pointer type.
 func WrapReader[K Key, E Entry[K]](snap Snapshot) Reader[K, E] {
 	return wrapReader[K, E](snap, nil)
 }
@@ -44,20 +46,21 @@ func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
 	if prefix == nil {
 		prefix = key.Prefix[E]()
 	}
-	if isPointer[E]() {
-		snap = pointerSnapshot[E]{Snapshot: snap}
+	mustBePointer[E]()
+	return Reader[K, E]{
+		snap:     pointerSnapshot[E]{Snapshot: snap},
+		keyCodec: key.NewCodec[K](prefix),
 	}
-	return Reader[K, E]{snap: snap, keyCodec: key.NewCodec[K](prefix)}
 }
 
-// pointerSnapshot is a Snapshot that decodes each pointer entry E into a new value, so
-// that the result of an earlier decode does not change.
+// pointerSnapshot is a Snapshot that decodes each entry E into a new value, so that the
+// result of an earlier decode does not change.
 type pointerSnapshot[E any] struct{ Snapshot }
 
 // Decode implements encoding.Decoder.
 func (s pointerSnapshot[E]) Decode(data []byte, value any) error {
 	if e, ok := value.(*E); ok {
-		return decodePointer(s.Snapshot, data, e)
+		return decode(s.Snapshot, data, e)
 	}
 	return s.Snapshot.Decode(data, value)
 }
