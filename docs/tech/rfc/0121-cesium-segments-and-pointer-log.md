@@ -1387,7 +1387,37 @@ update backup of RFC 0102.
    directory, leaves it in place, and reports its key. It does the same for a directory
    whose `meta.json` does not decode, does not validate, or names another key, and for a
    data channel whose index directory it skips. Step 8 never removes a skipped
-   directory.
+   directory. The old layout rewrites `index.domain` in place with no sync
+   (`cesium/internal/domain/index_persist.go`), so a power loss can leave each 512-byte
+   sector of it with the bytes of another write, or with zeros. A disk writes a sector
+   whole. So a 26-byte record inside one sector is whole, and a record that crosses a
+   sector edge can join two records. The old files hold no checksum, so the conversion
+   relies on this limit. The new layout does not: its CRCs find a tear at any byte. The
+   conversion places the records of each file in this order, and logs the channel, the
+   file, and the time range of each record that it cuts or drops:
+   - Whole records first. Of two with the same start and offset, the longer stays. Of
+     two that overlap in time over other bytes of one file, the later one in the file
+     stays, and the other keeps its samples outside the overlap. Two that claim the same
+     bytes for other times come from a file that the old compaction moved: the stamps
+     decide in a clock file, and a data file keeps neither.
+   - A crossing record of a clock keeps the stamps that lie in its time range.
+   - A crossing record of a data channel keeps only samples that no whole record holds,
+     by where the sector edge cuts it. Cut inside its start: its end, offset, and size
+     come from one write, so its last sample takes the last stamp before its end. Cut
+     inside its size: its start and offset come from one write, so its first sample
+     takes the first stamp of its range, and it holds as many samples as that range has
+     stamps. Both stop at a gap between index records.
+   - Cut between those, nothing joins its times to its bytes. With as many samples as
+     stamps it stays, unless the bytes right before it and the stamps right after it are
+     both unused, each for at least its count of samples: a tear between two records
+     leaves both. With another count it goes, unless it is the last record and no unused
+     bytes lie right before it, as when a write made it longer: it then keeps the
+     samples that have stamps.
+
+   One class stays: a crossing record with the times of one record and the bytes of
+   another, where a write out of time order put the unused bytes elsewhere. Every field
+   looks right, so the conversion keeps it, as the old layout reads it.
+
 3. Apply the rule of `TruncateToIndex` once, in memory: a data pointer keeps the samples
    that its clock has stamps for. Log each cut. The cut of step 2 runs first, so a
    pointer that covers index bytes past the end of their file never keeps data samples
