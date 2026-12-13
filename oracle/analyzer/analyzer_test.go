@@ -7666,3 +7666,63 @@ Doc struct {
 		))
 	})
 })
+
+var _ = Describe("Enums that drop unknown values", func() {
+	var loader *MockFileLoader
+	BeforeEach(func() { loader = NewMockFileLoader() })
+	analyze := func(source string) *diagnostics.Files {
+		GinkgoHelper()
+		_, diag := Analyze(source, "test", loader)
+		return diag
+	}
+	const tag = `Tag enum {
+    a = "a"
+
+    @unknown drop
+}
+`
+
+	It("Should accept a list of the enum", func() {
+		diag := analyze(tag + `
+Doc struct {
+    tags Tag[] = []
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
+	DescribeTable("Should refuse a field that holds the enum outside a list",
+		func(fieldType string) {
+			Expect(analyze(tag + "\nDoc struct {\n    tag " + fieldType + "\n}").
+				Error()).To(ContainSubstring(
+				"field tag of Doc holds enum Tag, which has @unknown drop",
+			))
+		},
+		Entry("a single value", "Tag"),
+		Entry("an optional value", "Tag?"),
+		Entry("a map key", "map<Tag, string>"),
+		Entry("a fixed-size list", "Tag[2]"),
+	)
+
+	DescribeTable("Should refuse a malformed @unknown domain",
+		func(source, message string) {
+			Expect(analyze(source).Error()).To(ContainSubstring(message))
+		},
+		Entry("an int enum", "Tag enum {\n    a = 1\n\n    @unknown drop\n}",
+			"only a string enum can drop unknown values"),
+		Entry("another expression", "Tag enum {\n    a = \"a\"\n\n    @unknown keep\n}",
+			"whose one form is @unknown drop"),
+		Entry("a value", "Tag enum {\n    a = \"a\"\n\n    @unknown drop 1\n}",
+			"whose one form is @unknown drop"),
+	)
+
+	It("Should refuse a union that borrows the enum", func() {
+		Expect(analyze(tag + `
+A struct {
+    x string
+}
+
+U union on tag Tag {
+    a A
+}`).Error()).To(ContainSubstring("union U borrows enum Tag, which has @unknown drop"))
+	})
+})

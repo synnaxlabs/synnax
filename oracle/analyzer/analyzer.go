@@ -465,6 +465,8 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateUnion(c, typ)
 		validateIntEnum(c, typ)
 		validateRemovedMembers(c, typ)
+		validateUnknownDrop(c, typ)
+		validateUnknownDropFields(c, typ)
 		validateImexRemovedReach(c, typ)
 		validateFieldOverrides(c, typ)
 	}
@@ -2913,6 +2915,12 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 		))
 		return
 	}
+	if resolution.DropsUnknown(enumType) {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"union %s borrows enum %s, which has @unknown drop; a reader cannot drop "+
+				"the discriminator of a variant", typ.Name, enumType.Name))
+		return
+	}
 	if _, removes := enumType.Domains["removed"]; removes {
 		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
 			"union %s borrows enum %s, which has @removed; stored values of the "+
@@ -2996,6 +3004,54 @@ func validateRemovedMembers(c *analysisCtx, typ resolution.Type) {
 			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
 				"enum %s removes member %s, but names no migration key that deletes "+
 					"its stored values", typ.Name, expr.Name))
+		}
+	}
+}
+
+// validateUnknownDrop checks the `@unknown` domain of typ: only a string enum can
+// carry it, and its one expression is a bare drop.
+func validateUnknownDrop(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["unknown"]
+	if !ok {
+		return
+	}
+	form, isEnum := typ.Form.(resolution.EnumForm)
+	if !isEnum || form.IsIntEnum {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @unknown, but only a string enum can drop unknown values",
+			typ.Name))
+		return
+	}
+	if len(dom.Expressions) != 1 || dom.Expressions[0].Name != "drop" ||
+		len(dom.Expressions[0].Values) != 0 {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"enum %s has @unknown, whose one form is @unknown drop", typ.Name))
+	}
+}
+
+// validateUnknownDropFields refuses a field of typ that holds an enum with
+// `@unknown drop` other than as the element of a list. A reader drops an unknown
+// value from a list, but a single value or a map key has nothing to drop to.
+func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
+	form, ok := typ.Form.(resolution.StructForm)
+	if !ok {
+		return
+	}
+	for _, f := range form.Fields {
+		refs := []resolution.TypeRef{f.Type}
+		if f.Type.Name == "Map" {
+			refs = f.Type.TypeArgs
+		} else if f.Type.Name == "Array" && f.Type.ArraySize != nil {
+			refs = f.Type.TypeArgs
+		}
+		for _, ref := range refs {
+			enum, _, ok := resolution.Dealias(ref, c.table)
+			if !ok || !resolution.DropsUnknown(enum) {
+				continue
+			}
+			c.report(diagnostics.Errorf(ruleCtx(f.AST),
+				"field %s of %s holds enum %s, which has @unknown drop; only a list "+
+					"%s[] can hold it", f.Name, typ.Name, enum.Name, enum.Name))
 		}
 	}
 }
