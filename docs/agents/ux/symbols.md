@@ -85,7 +85,7 @@
 
 - A valve is a body, a mark at its center that names its type, and an actuator on a stem
   above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
-  needle, angle, three way, and three way ball) takes each of the six actuators, and
+  needle, angle, three way, and three way ball) takes each of the eight actuators, and
   each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
   and four way bodies take no actuator, and the mass flow controller takes only its own
   head.
