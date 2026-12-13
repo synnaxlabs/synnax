@@ -98,7 +98,7 @@ cc_test(
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/defer",
-        "//x/cpp/fs",
+        "//x/cpp/fs:file",
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
