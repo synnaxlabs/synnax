@@ -15,7 +15,7 @@ import pytest
 
 from agent.drain import System, drain
 
-UNIT = "actions.runner.synnaxlabs.agent-claude-1-{}.service"
+UNIT = "actions.runner.synnaxlabs.host-agent-1-r{}.service"
 
 
 def process(proc: Path, pid: int, *, comm: str, unit: str) -> None:
@@ -70,7 +70,7 @@ class TestSystem:
 FAKE_SYSTEMCTL = """#!/bin/sh
 echo "$@" >> "$LOG"
 if [ "$1" = list-units ]; then
-    echo "actions.runner.synnaxlabs.agent-claude-1-1.service loaded active running x"
+    echo "actions.runner.synnaxlabs.host-agent-1-r1.service loaded active running x"
 fi
 """
 

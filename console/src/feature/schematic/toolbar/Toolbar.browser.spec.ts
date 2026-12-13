@@ -34,7 +34,7 @@ const SETPOINT_LOSS = "Pressure loses its Setpoint settings.";
 const VALVE_LOSS = "Valve loses its Valve settings.";
 const VALVE_TO_VALUE_LOSS = "Valve loses the State binding and its Valve settings.";
 
-preloadTab();
+await preloadTab();
 
 describe("Toolbar symbol change", () => {
   it("should ask before it removes the bindings the new symbol lacks", async () => {

@@ -43,7 +43,9 @@ import (
 )
 
 // testReconnectInterval is the reconnect interval of the factories of specs, so a spec
-// that drops the clients of the broker waits less for them to connect again.
+// that drops the clients of the broker waits less for them to connect again. Each
+// attempt waits twice as long as the one before it, so the attempts come 0.2, 0.6, and
+// 1.4 s after a drop. With the default of 1 s, only one attempt comes in the first 2 s.
 const testReconnectInterval = 200 * time.Millisecond
 
 func newFactory(queueSize int) driver.Factory {
@@ -159,6 +161,46 @@ func (c *stallingClient) Publish(
 	return stalledToken{}
 }
 
+// subscribeStall strands the first subscribe of its factory's clients, so a spec can
+// act while a session starts.
+type subscribeStall struct {
+	// stalled is true once a subscribe stalled.
+	stalled atomic.Bool
+}
+
+func (s *subscribeStall) factory() driver.Factory {
+	GinkgoHelper()
+	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
+		QueueSize:         64,
+		ReconnectInterval: testReconnectInterval,
+		NewClient: func(opts *paho.ClientOptions) paho.Client {
+			return &subscribeStallingClient{Client: paho.NewClient(opts), stall: s}
+		},
+	}))
+}
+
+type subscribeStallingClient struct {
+	paho.Client
+	stall *subscribeStall
+}
+
+func (c *subscribeStallingClient) Subscribe(
+	topic string,
+	qos byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	if !c.stall.stalled.CompareAndSwap(false, true) {
+		return c.Client.Subscribe(topic, qos, callback)
+	}
+	return stalledToken{}
+}
+
 // createRack creates a rack that runs the MQTT integration, for the brokers and tasks
 // of one spec.
 func createRack(ctx context.Context) rack.Key {
@@ -194,7 +236,6 @@ func createBroker(
 	return b
 }
 
-// withClientID sets the client ID of a broker.
 func withClientID(id string) func(*mqttbroker.Broker) {
 	return func(b *mqttbroker.Broker) { b.ClientID = new(id) }
 }

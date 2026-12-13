@@ -198,14 +198,26 @@ export const count = (n: number, noun: string, plural: string = `${noun}s`): str
 export const formatFloat = (value: number, bits: 32 | 64 = 64): string => {
   const f32 = Math.fround(value);
   if (Object.is(value, -0) || (bits === 32 && Object.is(f32, -0))) return "-0";
-  if (bits === 64 || !Number.isFinite(value)) return String(value);
-  const exact = exactDecimal(f32);
-  for (let p = 1; p <= 9; p++) {
-    const parsed =
-      exact.digits.length === p + 1 && exact.digits.endsWith("5")
-        ? roundTieToEven(exact, p)
-        : parseFloat(f32.toPrecision(p));
-    if (Math.fround(parsed) === f32) return String(parsed);
+  if (bits === 64) return String(value);
+  if (!Number.isFinite(f32)) return String(f32);
+  const { negative, digits, exponent } = exactDecimal(f32);
+  const sign = negative ? "-" : "";
+  for (let p = 1; p < digits.length && p <= 9; p++) {
+    const cut = digits.length - p;
+    const parse = (head: bigint): number =>
+      parseFloat(`${sign}${head}e${exponent + cut}`);
+    const down = BigInt(digits.slice(0, p));
+    const up = down + 1n;
+    const downOK = Math.fround(parse(down)) === f32;
+    const upOK = Math.fround(parse(up)) === f32;
+    if (!downOK && !upOK) continue;
+    if (!upOK) return String(parse(down));
+    if (!downOK) return String(parse(up));
+    // Both round trip: take the closer one, and the even one on a tie.
+    const rest = BigInt(digits.slice(p));
+    const half = 5n * 10n ** BigInt(cut - 1);
+    const roundUp = rest > half || (rest === half && down % 2n === 1n);
+    return String(parse(roundUp ? up : down));
   }
   return String(f32);
 };
@@ -234,11 +246,4 @@ const exactDecimal = (f32: number): ExactDecimal => {
   exponent += digits.length - trimmed.length;
   digits = trimmed;
   return { negative: bits >>> 31 === 1, digits, exponent };
-};
-
-// toPrecision rounds a tie up. The other runtimes round it to the even digit.
-const roundTieToEven = ({ negative, digits, exponent }: ExactDecimal, p: number) => {
-  const head = BigInt(digits.slice(0, p));
-  const even = head % 2n === 0n ? head : head + 1n;
-  return parseFloat(`${negative ? "-" : ""}${even}e${exponent + 1}`);
 };

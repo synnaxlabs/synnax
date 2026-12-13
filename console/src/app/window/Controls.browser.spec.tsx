@@ -10,7 +10,7 @@
 import { Drift } from "@synnaxlabs/drift";
 import { resolve } from "@synnaxlabs/lyra/styletest";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
 
@@ -93,7 +93,8 @@ describe("Window controls on Windows", () => {
 
   it("should turn close red with a white glyph on hover", async () => {
     const close = await renderPrimary(WORKSPACE);
-    await userEvent.hover(close);
+    // The tooltip opens on a timer, which can fire before a slow hover returns.
+    await act(async () => await userEvent.hover(close));
     expect(getComputedStyle(close).color).toBe(resolve("var(--pluto-white)"));
     expect(getComputedStyle(close, "::before").backgroundColor).toBe(
       resolve("var(--pluto-error-m1)", "background-color"),

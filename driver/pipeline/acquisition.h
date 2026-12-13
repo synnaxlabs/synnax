@@ -113,8 +113,8 @@ public:
 
     /// @brief closes the writer, returning any error that occurred during normal
     /// operation. After a transient error (synnax::errors::classify), the acquisition
-    /// pipeline backs off and retries with no retry limit. Any other error is
-    /// permanent, and the pipeline exits.
+    /// pipeline backs off and retries with no retry limit, unless a read error of the
+    /// source stopped it. Any other error is permanent, and the pipeline exits.
     [[nodiscard]] virtual x::errors::Error close() = 0;
 
     virtual ~Writer() = default;

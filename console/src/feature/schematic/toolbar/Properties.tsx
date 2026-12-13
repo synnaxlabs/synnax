@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { schematic } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
@@ -31,12 +33,7 @@ const path = deep.path<{ variant: Schematic.ElementConfig["variant"] }>();
 export const Properties = (): ReactElement => {
   const selected = Session.Schematic.useSelectSelected();
   const configByKey = Schematic.useConfigs({ keys: selected });
-  if (selected.length === 0 || configByKey.size === 0)
-    return (
-      <Text.Text status="disabled" center>
-        Select a schematic element to configure its properties
-      </Text.Text>
-    );
+  if (selected.length === 0 || configByKey.size === 0) return <SchematicConfig />;
   if (selected.length > 1) return <MultiConfig configByKey={configByKey} />;
   const elKey = selected[0];
   const config = configByKey.get(elKey);
@@ -48,6 +45,29 @@ export const Properties = (): ReactElement => {
   return <IndividualConfig key={`${elKey}:${symbolKey}`} elKey={elKey} />;
 };
 Properties.displayName = "PropertiesControls";
+
+/** The settings of the whole schematic, while nothing is selected. */
+const SchematicConfig = (): ReactElement => {
+  const ends = Schematic.useEnds();
+  const dispatch = Schematic.useSingleDispatch();
+  return (
+    <Flex.Box className={CSS.BE("schematic", "properties")} y>
+      <Form.Sections x>
+        <Form.Section title="Schematic">
+          <Input.Item label="Pipe ends" align="start" padHelpText={false}>
+            <Schematic.Ends.Select
+              value={ends ?? "plain"}
+              onChange={(value) => dispatch([schematic.set({ path: ["ends"], value })])}
+            />
+          </Input.Item>
+        </Form.Section>
+      </Form.Sections>
+      <Text.Text status="disabled" center>
+        Select a schematic element to configure its properties
+      </Text.Text>
+    </Flex.Box>
+  );
+};
 
 interface IndividualConfigProps {
   elKey: string;

@@ -25,12 +25,14 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -348,6 +350,89 @@ var _ = Describe("Create", func() {
 			{access.ActionUpdate, t.Rack.ResourceID()},
 		}
 	}
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			t   task.Task
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = createUser(ctx)
+			t = newTask()
+			grantAll(ctx, u, createNeeds(t)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, t.ResourceID()})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apitask.CreateResponse, error) {
+			sent := t
+			sent.Name = name
+			return create(
+				KeyedCtx(AuthedCtx(ctx, u), key),
+				apitask.CreateRequest{Tasks: []task.Task{sent}},
+			)
+		}
+
+		It("Should return the same task for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, "Created"))
+			second := MustSucceed(send(ctx, "Created"))
+			Expect(second.Tasks).To(HaveLen(1))
+			Expect(second.Tasks[0].Key).To(Equal(t.Key))
+			Expect(first.Tasks[0].Status).ToNot(BeNil())
+			Expect(second.Tasks[0].Status).ToNot(BeNil())
+			Expect(second.Tasks[0].Status.Key).To(Equal(first.Tasks[0].Status.Key))
+			Expect(second.Tasks[0].Status.Variant).
+				To(Equal(first.Tasks[0].Status.Variant))
+			Expect(second.Tasks[0].Status.Message).
+				To(Equal(first.Tasks[0].Status.Message))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			rec := &Recorder[task.Key, task.Action]{}
+			DeferCleanup(svc.Task.OnAction(rec.Record))
+			MustSucceed(send(ctx, "Created"))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted task", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Delete(ctx, t.Key, false)
+			})).To(Succeed())
+			Expect(send(ctx, "Created")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should fail a retry whose stored status does not decode", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &status.Status[string]{
+					Owner:   new(t.ResourceID()),
+					Name:    "Created",
+					Variant: status.VariantError,
+					Time:    telem.Now(),
+					Details: "not task details",
+				})
+			})).To(Succeed())
+			Expect(send(ctx, "Created")).Error().
+				To(MatchError(ContainSubstring("msgpack")))
+		})
+
+		It("Should deny a retry without retrieve on the task", func(ctx SpecContext) {
+			u = createUser(ctx)
+			grantAll(ctx, u, createNeeds(t)...)
+			MustSucceed(send(ctx, "Created"))
+			Expect(send(ctx, "Created")).Error().
+				To(Denied(u, access.ActionRetrieve, t.ResourceID()))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(send(ctx, "Other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {

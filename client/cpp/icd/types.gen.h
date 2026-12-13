@@ -74,6 +74,7 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 constexpr const char *IMPORT_FORMAT_DBC = "dbc";
 constexpr const char *IMPORT_FORMAT_CSV = "csv";
 constexpr const char *IMPORT_FORMAT_XLSX = "xlsx";
+constexpr const char *IMPORT_FORMAT_XTCE = "xtce";
 
 constexpr const char *LENGTH_SIZE_ONE = "one";
 constexpr const char *LENGTH_SIZE_TWO = "two";

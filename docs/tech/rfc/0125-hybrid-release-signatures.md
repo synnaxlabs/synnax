@@ -193,7 +193,8 @@ each.
 ## 6 Resolved decisions
 
 1. **ML-DSA-87, not 65 or 44**: Size does not matter for a release file, and CNSA 2.0
-   approves only ML-DSA-87. License keys use ML-DSA-44 because users type them.
+   approves only ML-DSA-87. The Core accepts license keys signed with ML-DSA-44 or
+   ML-DSA-87, and the portal moves to ML-DSA-87 after customers upgrade.
 2. **Separate files, not one combined file**: A combined file would break the old
    verifiers that read `.sig`. Both halves are always required (§2.1), so a stripped
    half fails and a binding composite adds nothing.

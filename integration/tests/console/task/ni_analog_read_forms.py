@@ -250,7 +250,7 @@ class NIAnalogReadForms(NIRackCase):
             electrical_units="VoltsPerVolt",
         )
         ni_ai.add_channel(
-            name="ForceBridge_3",
+            name="ForceBridge_4",
             chan_type=channel_type,
             device=device_name,
             force_units="KilogramForce",

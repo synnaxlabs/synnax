@@ -484,6 +484,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   // Documents with a fetch in flight, each with whether a frame or a write for it came
   // during the fetch.
   private readonly fetching = new Map<Key, boolean>();
+  // The table stamp at which the last fetch of each doc began.
+  private readonly fetchedAt = new Map<Key, query.Stamp>();
 
   constructor(opts: ControllerParams<Key, State, Action>) {
     this.params = {
@@ -518,8 +520,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // with no delete event.
     this.docs.hold({
       held: () => [...this.rebases.keys(), ...this.queues.keys(), ...this.undos.keys()],
-      drop: (keys) => keys.forEach((key) => this.reads.delete(key)),
+      drop: (keys) =>
+        keys.forEach((key) => {
+          this.reads.delete(key);
+          this.fetchedAt.delete(key);
+        }),
       creating: () => this.creating(),
+      // A fetch that began at or after the write, in flight or done, repairs the doc.
+      skipped: (writes) =>
+        writes.forEach((stamp, key) => {
+          const at = this.fetchedAt.get(key);
+          if (at == null || at < stamp) this.refetch(key);
+        }),
     });
     this.docs.intercept({
       base: (key) => (this.writing ? undefined : this.rebases.get(key)?.base),
@@ -540,6 +552,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private drop(key: Key): void {
     this.undos.delete(key);
     this.reads.delete(key);
+    this.fetchedAt.delete(key);
     this.unechoed.delete(key);
     this.stale.delete(key);
     this.release(key);
@@ -779,16 +792,22 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     key: Key,
     r: Rebase<State, Action>,
     origin: query.SetOrigin = "local",
+    seq?: number,
   ): void {
-    this.set(key, this.rebuild(key, r), origin);
+    this.set(key, this.rebuild(key, r), origin, seq);
   }
 
-  private set(key: Key, doc: State, origin: query.SetOrigin = "local"): void {
+  private set(
+    key: Key,
+    doc: State,
+    origin: query.SetOrigin = "local",
+    seq?: number,
+  ): void {
     this.markFetch(key);
     this.writing = true;
     try {
-      if (origin === "stream") this.docs.mirrorSet(key, doc);
-      else this.docs.set(key, doc);
+      if (origin === "stream") this.docs.mirrorSet(key, doc, seq);
+      else this.docs.set(key, doc, seq);
     } finally {
       this.writing = false;
     }
@@ -828,6 +847,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     actions: Action[],
     // Applies to a foreign frame. The echo of an entry of this client is local.
     origin: query.SetOrigin = "local",
+    seq?: number,
   ): { own: boolean; targets: readonly string[] } {
     const i = r.pending.findIndex((p) => p.dispatchKey === dispatchKey);
     let applied: ReturnType<Reducer<State, Action>> | null = null;
@@ -847,10 +867,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (i !== -1) this.leave(...r.pending.splice(i, 1));
     if (held) {
       this.markFetch(key);
-      this.docs.stampWrite(key);
+      this.docs.stampWrite(key, seq);
       // A list that the Core answered before it applied the entry places the key again.
       this.docs.renotify(key);
-    } else this.write(key, r, i === -1 ? origin : "local");
+    } else this.write(key, r, i === -1 ? origin : "local", seq);
     if (r.pending.length === 0) this.release(key);
     return { own: i !== -1, targets: applied?.targets ?? [] };
   }
@@ -1553,11 +1573,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (this.fetching.has(key) && this.docs.get(key) == null) return;
     if (seq !== 0) this.dropReads(key, seq);
     if (seq !== 0 && seq <= this.docs.seqOf(key)) {
-      this.skipFrame(key, dispatchKey, actions);
+      this.skipFrame(key, seq, dispatchKey, actions);
       return;
     }
     try {
-      this.applyFrame(key, dispatchKey, actions);
+      // A frame from a Core that predates seqs has seq 0.
+      this.applyFrame(key, seq === 0 ? undefined : seq, dispatchKey, actions);
     } catch (exc) {
       this.params.onError(
         new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
@@ -1566,7 +1587,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     }
   }
 
-  private skipFrame(key: Key, dispatchKey: string, actions: Action[]): void {
+  private skipFrame(
+    key: Key,
+    seq: number,
+    dispatchKey: string,
+    actions: Action[],
+  ): void {
     if (this.forgetUnechoed(key, dispatchKey)) return;
     const r = this.rebases.get(key);
     const i = r?.pending.findIndex((p) => p.dispatchKey === dispatchKey) ?? -1;
@@ -1574,7 +1600,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       // The read replaced the base, so the base holds the entry.
       const shown = this.docs.get(key);
       this.leave(...r.pending.splice(i, 1));
-      this.write(key, r);
+      this.write(key, r, "local", seq);
       // The doc already showed the entry, so the write told no one. A read that the
       // Core answered before it applied the entry must learn of it, as in settle.
       if (this.docs.get(key) === shown) this.docs.renotify(key);
@@ -1584,7 +1610,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const doc = this.docs.get(key);
     if (doc == null) return;
     // A list that skipped the fetch of the doc reads the write of the frame.
-    this.set(key, doc, "stream");
+    this.set(key, doc, "stream", seq);
     // The first read that holds the frame, or the last read when a read that left the
     // doc as it was holds it.
     const at = this.reads.get(key)?.[0].tick;
@@ -1624,14 +1650,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return true;
   }
 
-  private applyFrame(key: Key, dispatchKey: string, actions: Action[]): void {
+  private applyFrame(
+    key: Key,
+    seq: number | undefined,
+    dispatchKey: string,
+    actions: Action[],
+  ): void {
     if (this.forgetUnechoed(key, dispatchKey)) return;
     const doc = this.docs.get(key);
     if (doc == null) {
       // Anything but a create predates our knowledge of the doc, so it drops.
       const created = actions.length > 0 ? this.params.createOf(actions[0]) : undefined;
       if (created != null) {
-        this.docs.mirrorSet(key, this.params.reduce(created, actions.slice(1)).next);
+        const { next } = this.params.reduce(created, actions.slice(1));
+        this.docs.mirrorSet(key, next, seq);
         return;
       }
       if (actions.some((action) => this.params.listed(action))) void this.fetch(key);
@@ -1640,11 +1672,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const r = this.rebases.get(key);
     if (r == null) {
       const { next, targets } = this.params.reduce(doc, actions);
-      this.docs.mirrorSet(key, next);
+      this.docs.mirrorSet(key, next, seq);
       this.markRemoteTouched(key, targets);
       return;
     }
-    const { own, targets } = this.settle(key, r, dispatchKey, actions, "stream");
+    const { own, targets } = this.settle(key, r, dispatchKey, actions, "stream", seq);
     if (!own) this.markRemoteTouched(key, targets);
   }
 
@@ -1666,13 +1698,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     try {
       do {
         this.fetching.set(key, false);
-        await this.docs.retrieve([key], { refresh: true });
+        await this.docs.track(async (since) => {
+          this.fetchedAt.set(key, since);
+          await this.docs.retrieve([key], { refresh: true });
+        });
         if (this.rebases.has(key)) {
           this.stale.add(key);
           return;
         }
       } while (this.fetching.get(key) === true);
     } catch (exc) {
+      // A failed fetch repairs nothing.
+      this.fetchedAt.delete(key);
       // A deleted or denied doc joins no list. The connection status reports a lost
       // session, and the reconcile after a reconnect or login fetches every doc again.
       if (
@@ -1686,6 +1723,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       );
     } finally {
       this.fetching.delete(key);
+      // The table reports no skip of a key that it does not hold.
+      if (!this.docs.has(key)) this.fetchedAt.delete(key);
     }
   }
 

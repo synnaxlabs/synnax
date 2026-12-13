@@ -32,8 +32,7 @@ import (
 
 // Series is a strongly-typed array of telemetry samples backed by a binary buffer.
 // Supports both fixed-density primitive types and variable-density types (strings,
-// JSON). Designed for high-performance, memory-efficient storage and streaming of
-// time-series data.
+// JSON).
 type Series struct {
 	// TimeRange is the time range covered by the samples in this series.
 	TimeRange TimeRange `json:"time_range"`
@@ -245,9 +244,8 @@ func (s Series) Last() Series {
 	}
 }
 
-// CopyValue copies the sample at srcIdx in src to dstIdx in dst.
-// dst and src must have the same DataType, and that DataType cannot be of variable
-// density.
+// CopyValue copies the sample at srcIdx in src to dstIdx in dst. dst and src must have
+// the same DataType, and that DataType cannot be of variable density.
 func CopyValue(dst, src Series, dstIdx, srcIdx int) {
 	if dst.DataType != src.DataType || dst.DataType.IsVariable() ||
 		src.DataType.IsVariable() {
@@ -440,10 +438,7 @@ func NewMultiSeries(series []Series) MultiSeries {
 // by their alignment.
 func NewMultiSeriesV(series ...Series) MultiSeries { return NewMultiSeries(series) }
 
-// AlignmentBounds returns the alignment bounds of the MultiSeries. The lower bound is
-// the alignment of the first sample in the series, and the upper bound is the alignment
-// of the last sample in the series + 1, i.e., the lower value is inclusive, and the
-// upper value is exclusive.
+// AlignmentBounds returns the alignment bounds of the MultiSeries.
 func (m MultiSeries) AlignmentBounds() AlignmentBounds {
 	if len(m.Series) == 0 {
 		return AlignmentBoundsZero

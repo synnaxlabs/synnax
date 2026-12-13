@@ -88,7 +88,8 @@ def _exact_float(value: float | np.floating) -> float | Fraction:
     """
     if isinstance(value, float) or not np.isfinite(value):
         return float(value)
-    return Fraction(*value.as_integer_ratio())
+    # A long double holds every NumPy float exactly.
+    return Fraction(*np.longdouble(value).as_integer_ratio())
 
 
 def _stamp_operand(

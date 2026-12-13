@@ -33,7 +33,7 @@ export const STAFF_ORG_ID = "org_staff";
 export const CRON_SECRET = "cron-secret";
 export const WEBHOOK_SECRET = `whsec_${Buffer.from("secret").toString("base64")}`;
 
-const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-44");
+const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-87");
 
 /** Harness is a portal on an in-memory store, directory, mailer, and audience. */
 export interface Harness {

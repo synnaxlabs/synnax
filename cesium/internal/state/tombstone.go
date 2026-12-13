@@ -337,7 +337,7 @@ type Edge struct {
 
 // Ends holds the durable pointers at the ends of the deleted range of one key.
 type Ends struct {
-	// Key is the key.
+	// Key is the channel key whose deleted range the ends bound.
 	Key uint32
 	// Left and Right are the durable pointers that hold the start and the end of the
 	// range, or nil when no pointer holds that end.
@@ -580,8 +580,7 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 	before := make(map[uint32]*log.Tombstone, len(ts))
 	for _, t := range ts {
 		ch := s.core.channels[t.Key]
-		if ch == nil || !slices.Contains(d.claimed, ch) ||
-			s.core.intents.Contains(t.Key) {
+		if !slices.Contains(d.claimed, ch) || s.core.intents.Contains(t.Key) {
 			return channel.Wrap(t.Key, channel.ErrNotFound)
 		}
 		if err := s.core.checkTombstone(t, before); err != nil {

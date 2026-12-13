@@ -17,6 +17,7 @@ export {
   useMeet,
   useStore,
 } from "@/schematic/edge/common/lines/context";
+export { joints } from "@/schematic/edge/common/lines/joints";
 export {
   Drawing,
   type DrawingProps,

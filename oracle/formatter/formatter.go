@@ -118,7 +118,6 @@ func (f *formatter) emitLeadingComments() bool {
 			if tok.GetTokenType() == parser.OracleLexerNEWLINE {
 				continue
 			}
-			// Stop at first non-newline default channel token
 			break
 		}
 	}
@@ -393,7 +392,6 @@ func (f *formatter) formatStructFull(ctx *parser.StructFullContext) {
 	f.write(ctx.IDENT().GetText())
 	f.write(" struct")
 
-	// Type params come before extends
 	if ctx.TypeParams() != nil {
 		f.formatTypeParams(ctx.TypeParams())
 	}
@@ -462,7 +460,6 @@ func (f *formatter) formatAliasBody(ctx parser.IAliasBodyContext) {
 }
 
 func (f *formatter) formatTypeParams(ctx parser.ITypeParamsContext) {
-	// Try inline first
 	inlineStr := f.formatTypeParamsToString(ctx)
 	if f.currentLineLen()+len(inlineStr) <= maxLineLen {
 		f.write(inlineStr)

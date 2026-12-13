@@ -49,14 +49,30 @@ const colorsOf = (config: Config): boolean =>
     (f) => Category.FIELDS.get(config.variant)?.has(f) === true,
   );
 
+interface GridValve {
+  key: string;
+  config: schematic.SymbolNodeConfig;
+  /** The built-in name that the node draws. */
+  name: string;
+  pair: Schematic.Node.Valves.Pair;
+}
+
+const gridValvesOf = (configs: Map<string, Config>): GridValve[] =>
+  [...configs].flatMap(([key, config]) => {
+    if (config.variant !== "symbol" || config.spec.type !== "builtin") return [];
+    const { name } = config.spec;
+    const pair = Schematic.Node.Valves.pairOf(name);
+    return pair == null ? [] : [{ key, config, name, pair }];
+  });
+
 /** @returns whether the Style tab has a field for any of the configs. */
 export const hasStyle = (configs: Map<string, Config>): boolean =>
   declaresTab(configs, "style") || linesOf(configs).size > 0;
 
 /**
- * The colors, the symbol size, and the line style of several elements. One Color field
- * sets the main color of each element. Stroke, Fill, and Text show for the elements
- * where they are not the main color.
+ * The valve parts, the colors, the symbol size, the pipe ends, and the line style of
+ * several elements. One Color field sets the main color of each element. Stroke, Fill,
+ * and Text show for the elements where they are not the main color.
  */
 export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const theme = Theming.use();
@@ -104,12 +120,41 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const hasColors = mainColors.length > 0 || secondary.length > 0 || refs.length > 0;
   const colored = [...configs.values()].filter(colorsOf).length;
 
+  const joined = over(
+    (c) =>
+      (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
+  );
+  const ends = joined.values("ends");
   const scales = selection.values("scale").map((s) => s ?? 1);
   const scale = MultiEdit.common(scales);
   const lines = linesOf(configs);
+  const valves = gridValvesOf(configs);
+  // A pick sets one part of each valve, and each keeps its other part.
+  const handleValve = (change: Partial<Schematic.Node.Valves.Pair>): void =>
+    handleChange(
+      valves.map(({ key, config, name }) => ({
+        key,
+        base: config,
+        next: Schematic.Node.changeBuiltin(
+          config,
+          Schematic.Node.Valves.pick(name, change),
+        ),
+      })),
+    );
 
   return (
     <Form.Sections x>
+      {valves.length > 0 && (
+        <Form.Section
+          title="Valve"
+          actions={<Reach count={valves.length} total={total} />}
+        >
+          <Schematic.Node.Valves.Fields
+            pairs={valves.map((v) => v.pair)}
+            onChange={handleValve}
+          />
+        </Form.Section>
+      )}
       {hasColors && (
         <MultiEdit.ColorsSection actions={<Reach count={colored} total={total} />}>
           {mainColors.length > 0 && (
@@ -142,6 +187,21 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"
               onChange={(v) => selection.set("scale", parseFloat((v / 100).toFixed(2)))}
+            />
+          </Input.Item>
+        </Form.Section>
+      )}
+      {ends.length > 0 && (
+        <Form.Section
+          title="Pipe ends"
+          actions={<Reach count={ends.length} total={total} />}
+        >
+          <Input.Item label="Ends" align="start" padHelpText={false}>
+            <Schematic.Ends.Select
+              value={ends[0]}
+              inherits
+              mixed={ends.some((e) => e !== ends[0])}
+              onChange={(v) => joined.set("ends", v)}
             />
           </Input.Item>
         </Form.Section>

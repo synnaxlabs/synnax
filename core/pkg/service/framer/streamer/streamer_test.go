@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -67,23 +68,34 @@ var _ = Describe("Streamer", Ordered, func() {
 			Status:  statusSvc,
 			Group:   groups,
 		}))
-		creator = calctestutil.Creator{DB: node.DB, Channel: channelSvc}
+		calcSvc := MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
+			DB:      node.DB,
+			Channel: channelSvc,
+			Framer:  node.Framer,
+		}))
+		creator = calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}
 		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
 			DB:      node.DB,
 			Framer:  node.Framer,
 			Channel: channelSvc,
 		}))
 		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-			DB:      node.DB,
-			Channel: channelSvc,
-			Status:  statusSvc,
-			Group:   groups,
+			DB:          node.DB,
+			Calculation: calcSvc,
+			Channel:     channelSvc,
+			Status:      statusSvc,
+			Group:       groups,
 		}))
 		calc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
 			Channel:      channelSvc,
+			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
 		}))
 		StartRun(calc.Run)
@@ -699,14 +711,10 @@ var _ = Describe("Streamer", Ordered, func() {
 		It("Should send the time of a calculated channel with its values", func(
 			ctx SpecContext,
 		) {
-			calculation := &channel.Channel{
+			calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf("return %s + %s", dataCh1.Name, dataCh2.Name),
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, calculation)
-			})).To(Succeed())
+			}))
 			keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
@@ -1139,6 +1147,33 @@ var _ = Describe("Streamer", Ordered, func() {
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})
+
+		It("Should send nothing when its input closes first", func(ctx SpecContext) {
+			ch := &channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, ch)
+			})).To(Succeed())
+			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
+				Keys:         []channel.Key{ch.Key()},
+				ThrottleRate: telem.Rate(5),
+			}))
+			sCtx, cancel := signal.Isolated()
+			inlet, outlet := confluencetestutil.Attach(s)
+			defer cancel()
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			inlet.Close()
+			select {
+			case res, ok := <-outlet.Outlet():
+				Expect(ok).To(BeFalse(), "unexpected response: %v", res)
+			case <-time.After(2 * time.Second):
+				Fail("the streamer did not close its outlet")
+			}
+		},
+		)
 
 		It("Should not throttle when rate is 0", func(ctx SpecContext) {
 			ch := &channel.Channel{

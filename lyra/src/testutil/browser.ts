@@ -16,3 +16,10 @@ import { setupBrowser } from "@/styletest";
 
 failOnConsoleOutput();
 setupBrowser();
+
+declare module "vitest/browser" {
+  interface BrowserCommands {
+    /** Turns the operating system's Reduce motion setting on or off for the page. */
+    emulateReducedMotion: (reduced: boolean) => Promise<void>;
+  }
+}
