@@ -300,16 +300,26 @@ export const Drawing = ({
       if (fitting == null) return;
       const placed = fittings.place(fitting, ln.points, i === 0, ln.width / 2);
       if (placed == null) return;
-      const { walls, over, ground } = placed;
+      const { walls, over, ground, transform } = placed;
       const k = `${key}:fitting:${i}`;
       if (walls !== "")
-        into.walls.push(<path key={k} d={walls} style={{ fill: stroke }} />);
-      if (over === "") return;
-      into.over.push(<path key={k} d={over} style={{ fill: stroke }} />);
-      if (ground !== "")
-        into.over.push(
-          <path key={`${k}:ground`} d={ground} className={CSS.BE("lines", "ground")} />,
+        into.walls.push(
+          <path key={k} d={walls} transform={transform} style={{ fill: stroke }} />,
         );
+      if (over === "") return;
+      const color = <path key={k} d={over} style={{ fill: stroke }} />;
+      const seam =
+        ground === "" ? null : (
+          <path key={`${k}:ground`} d={ground} className={CSS.BE("lines", "ground")} />
+        );
+      if (transform != null)
+        into.over.push(
+          <g key={k} transform={transform}>
+            {color}
+            {seam}
+          </g>,
+        );
+      else into.over.push(color, ...(seam == null ? [] : [seam]));
     });
   };
   const render = (p: Passes): ReactElement => (

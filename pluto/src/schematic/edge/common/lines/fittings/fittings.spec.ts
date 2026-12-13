@@ -124,6 +124,21 @@ describe("fittings", () => {
     it("should draw nothing on a line with no length", () => {
       expect(fittings.place(welded, [points[0], points[0]], true, 5)).toBeNull();
     });
+
+    it("should draw a look in a square frame with no transform", () => {
+      expect(fittings.place(welded, points, true, 5)?.transform).toBeUndefined();
+    });
+
+    it("should turn a look on a slanted end with a transform", () => {
+      const slanted = [
+        { x: 0, y: 0 },
+        { x: 100, y: 2 },
+      ];
+      const placed = fittings.place(welded, slanted, true, 5)!;
+      expect(placed.transform).toBe("matrix(1 0.02 -0.02 1 1 0.02)");
+      // The look stays in its own frame, where a weld bead runs from x = 0.
+      expect(placed.over).toMatch(/^M0\.75 -5\.75H/);
+    });
   });
 
   describe("armAt", () => {

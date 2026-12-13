@@ -189,6 +189,21 @@ describe("Drawing", () => {
       expect(span(over[2].getAttribute("d"))[1]).toBe(199);
     });
 
+    it("should turn a flange on a slanted end with a transform", () => {
+      const slanted: Lines.Line = {
+        ...line("s", "pipe", [
+          { x: 0, y: 0 },
+          { x: 100, y: 2 },
+        ]),
+        fittings: [{ look: "flanged", at: 1 }, undefined],
+      };
+      const groups = passes(draw([slanted]))
+        .at(-1)!
+        .querySelectorAll("g[transform]");
+      expect(groups).toHaveLength(1);
+      expect(groups[0].querySelectorAll("path")).toHaveLength(2);
+    });
+
     it("should draw nothing where a part joins pipes plainly", () => {
       const svg = draw([
         fitted([

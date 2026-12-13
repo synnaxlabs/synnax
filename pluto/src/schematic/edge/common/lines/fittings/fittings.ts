@@ -175,6 +175,15 @@ const frame = (points: xy.XY[], first: boolean, at: number): Part.Frame | null =
   return null;
 };
 
+/** Placed is what a fitting draws at the end of its line. */
+export interface Placed extends Shapes {
+  /** transform is the SVG transform that draws the shapes, when the line leaves its end
+   * at a slant. The browser smooths the edges of a turned rectangle differently from
+   * the same rectangle drawn turned, so only a square frame draws in the line's units.
+   */
+  transform?: string;
+}
+
 /** place returns the shapes of fitting at the end of points that first names, for a
  * line of half width half, in the line's units. It returns null for a line with no
  * length. */
@@ -183,13 +192,16 @@ export const place = (
   points: xy.XY[],
   first: boolean,
   half: number,
-): Shapes | null => {
+): Placed | null => {
   const f = frame(points, first, at);
   if (f == null) return null;
-  const { walls, over, ground } = shapes(look, own ?? half);
+  const local = shapes(look, own ?? half);
+  const { origin: o, along: u, across: v } = f;
+  if (u.x !== 0 && u.y !== 0)
+    return { ...local, transform: `matrix(${u.x} ${u.y} ${v.x} ${v.y} ${o.x} ${o.y})` };
   return {
-    walls: Part.place(walls, f),
-    over: Part.place(over, f),
-    ground: Part.place(ground, f),
+    walls: Part.place(local.walls, f),
+    over: Part.place(local.over, f),
+    ground: Part.place(local.ground, f),
   };
 };
