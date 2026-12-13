@@ -48,13 +48,23 @@ func newHandoffCrash(ctx SpecContext) *handoffCrash {
 	return h
 }
 
-// writer opens a writer of the clock and the data from start seconds.
+// writer opens a writer of the clock and the data from start.
 func (h *handoffCrash) writer(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
+	GinkgoHelper()
+	return h.openWriter(ctx, start, false)
+}
+
+func (h *handoffCrash) openWriter(
+	ctx SpecContext,
+	start telem.TimeStamp,
+	bounded bool,
+) *cesium.Writer {
 	GinkgoHelper()
 	w := MustSucceed(h.db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: []cesium.ChannelKey{h.clock, h.data},
 		Clock:    h.clock,
 		Start:    start,
+		Bounded:  bounded,
 	}))
 	h.open = append(h.open, w)
 	return w
@@ -143,6 +153,23 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			})
 		}
 	}
+	// expectKept checks that each crash image of h reads the samples at seconds, then
+	// closes the writers of h.
+	expectKept := func(ctx SpecContext, h *handoffCrash, seconds ...int64) {
+		GinkgoHelper()
+		values := make([]int64, len(seconds))
+		for i, s := range seconds {
+			values[i] = s - 9
+		}
+		for _, cfg := range crashes {
+			gotStamps, gotValues := h.recovered(ctx, MustSucceed(h.disk.Crash(cfg)))
+			Expect(gotStamps).To(Equal(seconds), "crash %+v", cfg)
+			Expect(gotValues).To(Equal(values), "crash %+v", cfg)
+		}
+		for len(h.open) > 0 {
+			h.close(h.open[len(h.open)-1])
+		}
+	}
 	// steps runs the steps after the handoff of from to to, and returns the last
 	// second that a sync or a close made durable.
 	type steps func(ctx SpecContext, h *handoffCrash, from, to *cesium.Writer) int64
@@ -159,18 +186,11 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 				h.commit(ctx, from, 10, 11, 12, 13)
 			}
 			last := run(ctx, h, from, h.hand(ctx, from, 13))
-			var want, wantValues []int64
+			var want []int64
 			for s := int64(10); s <= last; s++ {
-				want, wantValues = append(want, s), append(wantValues, s-9)
+				want = append(want, s)
 			}
-			for _, cfg := range crashes {
-				stamps, values := h.recovered(ctx, MustSucceed(h.disk.Crash(cfg)))
-				Expect(stamps).To(Equal(want), "crash %+v", cfg)
-				Expect(values).To(Equal(wantValues), "crash %+v", cfg)
-			}
-			for len(h.open) > 0 {
-				h.close(h.open[len(h.open)-1])
-			}
+			expectKept(ctx, h, want...)
 		},
 		Entry("at a sync of the next writer, with the old writer open", false,
 			steps(func(ctx SpecContext, h *handoffCrash, _, to *cesium.Writer) int64 {
@@ -228,7 +248,41 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 				},
 			),
 		),
+		Entry(
+			"at a sync of the next writer, after a second handoff of the old writer",
+			false,
+			steps(
+				func(ctx SpecContext, h *handoffCrash, from, to *cesium.Writer) int64 {
+					Expect(h.db.Handoff(ctx, from, to)).Error().To(SatisfyAll(
+						MatchError(ContainSubstring("does not claim channel")),
+						beMarked(cesium.ErrHandoffRefused),
+					))
+					h.close(from)
+					h.commit(ctx, to, 14)
+					Expect(to.Sync(ctx)).To(Succeed())
+					return 14
+				},
+			),
+		),
 	)
+
+	It("Should refuse a handoff from a bounded writer to a writer with no claim, and "+
+		"keep the commits that the bounded writer syncs after it", func(ctx SpecContext) {
+		h := newHandoffCrash(ctx)
+		// A writer that claims the keys from 100 s leaves the next writer no claim, so
+		// only the bound of from refuses the handoff.
+		h.writer(ctx, 100*telem.SecondTS)
+		from := h.openWriter(ctx, 10*telem.SecondTS, true)
+		h.commit(ctx, from, 10, 11)
+		to := h.writer(ctx, 13*telem.SecondTS+1)
+		Expect(h.db.Handoff(ctx, from, to)).Error().To(SatisfyAll(
+			MatchError(ContainSubstring("or is bounded")),
+			beMarked(cesium.ErrHandoffRefused),
+		))
+		h.commit(ctx, from, 12)
+		Expect(from.Sync(ctx)).To(Succeed())
+		expectKept(ctx, h, 10, 11, 12)
+	})
 
 	It("Should refuse a handoff of a writer to itself, and keep the writer",
 		func(ctx SpecContext) {
