@@ -254,7 +254,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			telem.NewSeriesSecondsTSV(13, 14, 15),
 		))).To(BeTrue())
 		p.release()
-		Eventually(ctx, ended).Should(Receive(BeFalse()))
+		Expect(receive(ctx, ended)).To(BeFalse())
 		_, authorized := MustSucceed2(taker.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(taker.Close()).To(Succeed())

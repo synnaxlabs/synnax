@@ -203,7 +203,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				lowWrote,
 			).ShouldNot(Receive(), "the hold did not catch the write")
 			hold.Free()
-			Eventually(ctx, lowWrote).Should(Receive(Not(HaveOccurred())))
+			Expect(receive(ctx, lowWrote)).To(Not(HaveOccurred()))
 			var high opened
 			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())

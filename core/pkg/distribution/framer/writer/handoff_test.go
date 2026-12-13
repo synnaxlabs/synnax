@@ -253,8 +253,8 @@ var _ = Describe("Writes across a handoff", func() {
 			highWrites := write(high, frameOf(keys, 11, 2))
 			Consistently(highWrites).ShouldNot(Receive())
 			release()
-			Eventually(ctx, lowWrites).Should(Receive(BeTrue()))
-			Eventually(ctx, highWrites).Should(Receive(BeTrue()))
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			Expect(receive(ctx, highWrites)).To(BeTrue())
 			var first, second relay.Response
 			Eventually(ctx, r.Outlet()).Should(Receive(&first))
 			Eventually(ctx, r.Outlet()).Should(Receive(&second))
@@ -447,7 +447,7 @@ var _ = Describe("Writes across a handoff", func() {
 				write(second, frameOf(keys, 11, 2)),
 			).Should(Receive(BeTrue()))
 			release()
-			Eventually(ctx, firstWrites).Should(Receive(BeTrue()))
+			Expect(receive(ctx, firstWrites)).To(BeTrue())
 		},
 		Entry("on a leased virtual channel", layout{virtual: true}),
 		Entry("on a shared stored channel", layout{shared: true}),
@@ -492,8 +492,8 @@ var _ = Describe("Writes across a handoff", func() {
 				write(high, frameOf(uKeys, 11, 3)),
 			).Should(Receive(BeTrue()))
 			release()
-			Eventually(ctx, lowWrites).Should(Receive(BeTrue()))
-			Eventually(ctx, midWrites).Should(Receive(BeFalse()))
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			Expect(receive(ctx, midWrites)).To(BeFalse())
 			var res relay.Response
 			for range 3 {
 				Eventually(ctx, r.Outlet()).Should(Receive(&res))
@@ -536,8 +536,8 @@ var _ = Describe("Writes across a handoff", func() {
 			_, committed := MustSucceed2(high.Commit())
 			Expect(committed).To(BeTrue())
 			release()
-			Eventually(ctx, lowWrites).Should(Receive(BeTrue()))
-			Eventually(ctx, midWrites).Should(Receive(BeFalse()))
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			Expect(receive(ctx, midWrites)).To(BeFalse())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(
 				fr.Get(data).Series,
@@ -576,9 +576,9 @@ var _ = Describe("Writes across a handoff", func() {
 			cWrites := write(c, frameOf(x, 12, 3))
 			Consistently(cWrites).ShouldNot(Receive())
 			release()
-			Eventually(ctx, zWrites).Should(Receive(BeTrue()))
-			Eventually(ctx, aWrites).Should(Receive(BeTrue()))
-			Eventually(ctx, cWrites).Should(Receive(BeTrue()))
+			Expect(receive(ctx, zWrites)).To(BeTrue())
+			Expect(receive(ctx, aWrites)).To(BeTrue())
+			Expect(receive(ctx, cWrites)).To(BeTrue())
 			Expect(valuesIn(streamedFrames(ctx, r, 3), x[1])).To(Equal([]int64{2, 3}))
 			Expect(storedValues(ctx, db, x[1])).To(Equal([]int64{2, 3}))
 		},
@@ -610,8 +610,8 @@ var _ = Describe("Writes across a handoff", func() {
 			Consistently(aWrites).ShouldNot(Receive())
 			takeover(ctx, db, x)
 			fs.free()
-			Eventually(ctx, bWrites).Should(Receive(BeTrue()))
-			Eventually(ctx, aWrites).Should(Receive(BeTrue()))
+			Expect(receive(ctx, bWrites)).To(BeTrue())
+			Expect(receive(ctx, aWrites)).To(BeTrue())
 			frames := streamedFrames(ctx, r, 2)
 			for _, key := range []channel.Key{x[1], y[1]} {
 				Expect(valuesIn(frames, key)).To(Equal([]int64{1, 2}))
@@ -646,8 +646,8 @@ var _ = Describe("Writes across a handoff", func() {
 			// If a read q before its wait at p, b and a would wait for each other.
 			takeover(ctx, db, q)
 			fs.free()
-			Eventually(ctx, bWrites).Should(Receive(BeTrue()))
-			Eventually(ctx, aWrites).Should(Receive(BeFalse()))
+			Expect(receive(ctx, bWrites)).To(BeTrue())
+			Expect(receive(ctx, aWrites)).To(BeFalse())
 			frames := streamedFrames(ctx, r, 2)
 			for key, values := range map[channel.Key][]int64{
 				p[1]: {1, 2},

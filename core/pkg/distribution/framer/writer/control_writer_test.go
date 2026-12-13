@@ -1388,7 +1388,7 @@ var _ = Describe("End domain while control moves", func() {
 			MustSucceed(b.Write(ctx, frameOf(idx1, data1)))
 			Expect(ended).ToNot(Receive())
 			fs.free()
-			Eventually(ctx, ended).Should(Receive(MatchError(control.ErrUnauthorized)))
+			Expect(receive(ctx, ended)).To(MatchError(control.ErrUnauthorized))
 			visible := func() int64 {
 				GinkgoHelper()
 				return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data1)).
@@ -1915,7 +1915,7 @@ var _ = Describe("Control order", func() {
 				afterRelease := transfers()
 				authorized := write(b)
 				fs.free()
-				Eventually(ctx, closed).Should(Receive(BeNil()))
+				Expect(receive(ctx, closed)).To(BeNil())
 				Expect(b.Close()).To(Succeed())
 				Expect(afterRelease).To(Equal([]string{"c1: a->b"}))
 				Expect(authorized).To(BeTrue())
