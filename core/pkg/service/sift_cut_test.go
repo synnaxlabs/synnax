@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -52,10 +51,12 @@ var _ = Describe("Sift cut", func() {
 	// storeStaging stores a legacy Sift device with an API key, which moves on open.
 	storeStaging := func(ctx SpecContext) {
 		GinkgoHelper()
-		markApplied(ctx, node.DB, types.Name[secret.Secret](), lo.Map(
+		markChainApplied(
+			ctx,
+			node.DB,
+			types.Name[secret.Secret](),
 			secretversions.NewMigrations(coreRack.Key),
-			func(m gorp.Migration, _ int) string { return m.Key() },
-		)...)
+		)
 		apiKey := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: uuid.New(), Name: "Sift API key"},
 		}}

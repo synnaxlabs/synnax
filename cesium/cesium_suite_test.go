@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -64,6 +65,14 @@ func createWithIndex(
 		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
 		cesium.Channel{Key: data, Index: index, DataType: dt},
 	)).To(Succeed())
+}
+
+// skipping returns a filter that skips keys, or nil when keys is empty.
+func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
+	if len(keys) == 0 {
+		return nil
+	}
+	return set.New(keys...).Contains
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }

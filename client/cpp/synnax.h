@@ -43,6 +43,7 @@
 #include "client/cpp/transport.h"
 #include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
+#include "client/cpp/websocket/client.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
@@ -269,6 +270,8 @@ public:
     ::synnax::can::Client can;
     /// @brief Clients for managing UDP sockets.
     ::synnax::udp::Client udp;
+    /// @brief Clients for managing WebSocket servers.
+    ::synnax::websocket::Client websocket;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -439,6 +442,12 @@ public:
             .sockets = ::synnax::udp::socket::Client(
                 std::move(this->t.udp_socket_create),
                 std::move(this->t.udp_socket_retrieve)
+            ),
+        },
+        websocket{
+            .servers = ::synnax::websocket::server::Client(
+                std::move(this->t.websocket_server_create),
+                std::move(this->t.websocket_server_retrieve)
             ),
         },
         statuses(

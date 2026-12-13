@@ -23,24 +23,6 @@ describe("toArray", () => {
     expect(array.toArray({ key: "value" })).toEqual([{ key: "value" }]);
   });
 
-  it("should handle empty arrays", () => {
-    const input: number[] = [];
-    expect(array.toArray(input)).toBe(input);
-  });
-});
-
-describe("nullToArray", () => {
-  it("should return the same array if input is already an array", () => {
-    const input = [1, 2, 3];
-    expect(array.toArray(input)).toBe(input);
-  });
-
-  it("should wrap a single value in an array", () => {
-    expect(array.toArray(1)).toEqual([1]);
-    expect(array.toArray("test")).toEqual(["test"]);
-    expect(array.toArray({ key: "value" })).toEqual([{ key: "value" }]);
-  });
-
   it("should return an empty array for null input", () => {
     expect(array.toArray(null)).toEqual([]);
   });

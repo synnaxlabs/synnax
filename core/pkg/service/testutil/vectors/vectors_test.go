@@ -57,6 +57,33 @@ var _ = Describe("Aliases", func() {
 	})
 })
 
+var _ = Describe("Create", func() {
+	It("Should create each record", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		v := Vectors[pet, string]{Records: map[string]pet{
+			"rex":   {Key: 1, Kind: "dog"},
+			"felix": {Key: 2, Kind: "cat"},
+		}}
+		Create(ctx, db, v)
+		var res []pet
+		Expect(gorp.NewRetrieve[int32, pet]().Entries(&res).Exec(ctx, db)).
+			To(Succeed())
+		Expect(res).To(ConsistOf(lo.Values(v.Records)))
+	})
+})
+
+var _ = Describe("Distinct", func() {
+	It("Should return each distinct value once", func() {
+		v := Vectors[pet, string]{Records: map[string]pet{
+			"rex":   {Key: 1, Kind: "dog"},
+			"fido":  {Key: 2, Kind: "dog"},
+			"felix": {Key: 3, Kind: "cat"},
+		}}
+		Expect(Distinct(v, func(p pet) string { return p.Kind })).
+			To(ConsistOf("dog", "cat"))
+	})
+})
+
 var _ = Describe("Entries", func() {
 	It("Should return one entry for each case", func() {
 		v := MustSucceed(Read[ranger.Range, ranger.Where]("ranges"))

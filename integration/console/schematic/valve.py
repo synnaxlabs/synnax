@@ -26,7 +26,7 @@ class Valve(Symbol):
         command_channel: str | None = None,
         show_control_chip: bool = True,
         activation_delay: float | None = None,
-        symbol_type: str = "Generic",
+        symbol_type: str = "Gate",
         rotatable: bool = True,
     ):
         """Initialize a valve symbol with configuration.
@@ -38,7 +38,7 @@ class Valve(Symbol):
         :param show_control_chip: Whether to show the control chip (optional)
         :param activation_delay: Milliseconds the valve must be held before it actuates
             (optional)
-        :param symbol_type: The type of symbol (default: "Valve")
+        :param symbol_type: The name of the symbol in the toolbar (default: "Gate")
         :param rotatable: Whether the symbol can be rotated (default: True)
         """
         super().__init__(label=label, symbol_type=symbol_type, rotatable=rotatable)

@@ -82,6 +82,7 @@ import { Transport } from "@/transport";
 import { udp } from "@/udp";
 import { user } from "@/user";
 import { view } from "@/view";
+import { websocket } from "@/websocket";
 
 export const synnaxParamsZ = z.object({
   host: z.string({ error: "Host is required" }).min(1, "Host is required"),
@@ -363,6 +364,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
+  websocket_server: changes(
+    websocket.server.SET_CHANNEL_NAME,
+    websocket.server.DELETE_CHANNEL_NAME,
+  ),
 };
 
 /**
@@ -412,6 +417,7 @@ export default class Synnax extends framer.Client {
   readonly sift: sift.Client;
   readonly tcp: tcp.Client;
   readonly udp: udp.Client;
+  readonly websocket: websocket.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
   readonly views: view.Client;
@@ -660,6 +666,8 @@ export default class Synnax extends framer.Client {
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
         tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
         udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
+        websocket_server: (keys, to) =>
+          this.websocket.servers.setGroupRequest(keys, to),
       },
     });
     this.channels = new channel.Client({
@@ -721,6 +729,7 @@ export default class Synnax extends framer.Client {
     this.can = new can.Client({ unary, cache, statuses: this.statuses });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
     this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
+    this.websocket = new websocket.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
       unary,
       stream: this.transport.stream,

@@ -141,7 +141,9 @@ TEST_F(VCANTest, LinkReadsVirtualInterface) {
 TEST_F(VCANTest, ReadsFrameThatAnotherSocketSends) {
     const auto reader = this->open_on(props(), {filter_of(0x123)});
     const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(writer->write(frame(0x123, {0xAB, 0xCD}), TIMEOUT));
+    ASSERT_NIL(
+        writer->write(frame(0x123, {0xAB, 0xCD}), transport::FrameKind::BINARY, TIMEOUT)
+    );
     const auto bytes = next(*reader);
     ASSERT_EQ(bytes.size(), CLASSIC_SIZE);
     const auto f = ASSERT_NIL_P(parse(bytes));
@@ -158,9 +160,13 @@ TEST_F(VCANTest, ReadsFrameThatAnotherSocketSends) {
 TEST_F(VCANTest, KernelDropsFramesThatMatchNoFilter) {
     const auto reader = this->open_on(props(), {filter_of(0x123)});
     const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(writer->write(frame(0x124, {1}), TIMEOUT));
-    ASSERT_NIL(writer->write(frame(0x123 | EXTENDED_FLAG, {2}), TIMEOUT));
-    ASSERT_NIL(writer->write(frame(0x123, {3}), TIMEOUT));
+    ASSERT_NIL(writer->write(frame(0x124, {1}), transport::FrameKind::BINARY, TIMEOUT));
+    ASSERT_NIL(writer->write(
+        frame(0x123 | EXTENDED_FLAG, {2}),
+        transport::FrameKind::BINARY,
+        TIMEOUT
+    ));
+    ASSERT_NIL(writer->write(frame(0x123, {3}), transport::FrameKind::BINARY, TIMEOUT));
     const auto bytes = next(*reader);
     const auto f = ASSERT_NIL_P(parse(bytes));
     EXPECT_EQ(f.id, 0x123);
@@ -173,7 +179,7 @@ TEST_F(VCANTest, KernelDropsFramesThatMatchNoFilter) {
 TEST_F(VCANTest, ReadsNoFramesWithNoFilters) {
     const auto silent = this->open_on(props(), {});
     const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(writer->write(frame(0x123, {1}), TIMEOUT));
+    ASSERT_NIL(writer->write(frame(0x123, {1}), transport::FrameKind::BINARY, TIMEOUT));
     EXPECT_TRUE(ASSERT_NIL_P(silent->read(QUIET)).data.empty());
 }
 
@@ -183,7 +189,7 @@ TEST_F(VCANTest, StampsFrameWithKernelReceiveTime) {
     const auto reader = this->open_on(props(), {filter_of(0x7FF)});
     const auto writer = this->open_on(props(), {});
     const auto before = x::telem::Timestamp::now();
-    ASSERT_NIL(writer->write(frame(0x7FF, {1}), TIMEOUT));
+    ASSERT_NIL(writer->write(frame(0x7FF, {1}), transport::FrameKind::BINARY, TIMEOUT));
     const auto sent = x::telem::Timestamp::now();
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const auto chunk = ASSERT_NIL_P(reader->read(TIMEOUT));
@@ -196,7 +202,11 @@ TEST_F(VCANTest, StampsFrameWithKernelReceiveTime) {
 TEST_F(VCANTest, ReadsExtendedFrame) {
     const auto reader = this->open_on(props(), {filter_of(0x18FEF100, true)});
     const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(writer->write(frame(0x18FEF100 | EXTENDED_FLAG, {9}), TIMEOUT));
+    ASSERT_NIL(writer->write(
+        frame(0x18FEF100 | EXTENDED_FLAG, {9}),
+        transport::FrameKind::BINARY,
+        TIMEOUT
+    ));
     const auto bytes = next(*reader);
     const auto f = ASSERT_NIL_P(parse(bytes));
     EXPECT_EQ(f.id, 0x18FEF100);
@@ -212,7 +222,11 @@ TEST_F(VCANTest, ReadsFDFrame) {
     std::vector<std::uint8_t> data(12);
     for (std::size_t i = 0; i < data.size(); i++)
         data[i] = static_cast<std::uint8_t>(i);
-    ASSERT_NIL(writer->write(frame(0x200, data, FD_SIZE), TIMEOUT));
+    ASSERT_NIL(writer->write(
+        frame(0x200, data, FD_SIZE),
+        transport::FrameKind::BINARY,
+        TIMEOUT
+    ));
     const auto bytes = next(*reader);
     ASSERT_EQ(bytes.size(), FD_SIZE);
     const auto f = ASSERT_NIL_P(parse(bytes));
@@ -279,7 +293,11 @@ TEST_F(VCANTest, ReportsFullSendQueueAsUnreachable) {
         return -1;
     };
     const auto t = ASSERT_NIL_P(open(props(), {}, calls));
-    const auto err = t->write(frame(0x123, {1}), x::telem::TimeSpan(0));
+    const auto err = t->write(
+        frame(0x123, {1}),
+        transport::FrameKind::BINARY,
+        x::telem::TimeSpan(0)
+    );
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_NE(err.data().find(VCAN + " cannot queue more frames"), std::string::npos);
 }
@@ -293,7 +311,7 @@ TEST_F(VCANTest, ReportsInterfaceThatGoesDownOnWrite) {
         return -1;
     };
     const auto t = ASSERT_NIL_P(open(props(), {}, calls));
-    const auto err = t->write(frame(0x123, {1}), TIMEOUT);
+    const auto err = t->write(frame(0x123, {1}), transport::FrameKind::BINARY, TIMEOUT);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_EQ(err.data(), VCAN + " went down");
 }

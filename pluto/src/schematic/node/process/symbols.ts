@@ -32,7 +32,7 @@ const LINE = {
  * given outer width. */
 export const PARTS = Part.sized(LINE);
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in process symbol to its spec. */
 export const BUILTINS = {
   ...Part.specs(LINE),
   agitator: AGITATOR,
@@ -47,7 +47,7 @@ export const BUILTINS = {
   rotary_mixer: ROTARY_MIXER,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in process symbol to its names. */
 export const NAMES = {
   agitator: { name: "Agitator", label: "Agitator" },
   cross_beam_agitator: { name: "Cross beam agitator", label: "Cross beam agitator" },
