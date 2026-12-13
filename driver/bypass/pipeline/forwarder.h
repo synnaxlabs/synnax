@@ -346,7 +346,8 @@ class Forwarder {
     std::chrono::steady_clock::time_point drops_shown_at;
     /// @brief the spool segment of the current outage.
     std::unique_ptr<spool::Writer> segment;
-    /// @brief the error that kept the last frame out of the spool.
+    /// @brief the error that kept the last frame out of the spool. The task status
+    /// shows a refusal until a frame goes to the spool or a Core writer opens.
     x::errors::Error spool_err;
     /// @brief the failed sync or close of a spool segment, after which spooled frames
     /// can be lost. The task status shows it until drop_report_interval passes or a
@@ -603,6 +604,11 @@ class Forwarder {
             );
             return;
         }
+        if (this->spool_err && !this->spool_err.matches(spool::TOO_LARGE) &&
+            !this->spool_err.matches(spool::MISMATCH)) {
+            this->show("Failed to spool frames", this->spool_description());
+            return;
+        }
         if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
             if (this->shown_message != "Dropped frames" ||
                 std::chrono::steady_clock::now() - this->drops_shown_at >=
@@ -618,6 +624,17 @@ class Forwarder {
             "Falling behind the Core",
             paced ? PACED_DESCRIPTION : this->lag_description
         );
+    }
+
+    /// @returns why the spool refuses frames and what to do, for the task status.
+    [[nodiscard]] std::string spool_description() const {
+        const std::string held = "The Driver keeps the frames of the Core outage in "
+                                 "memory, and drops new frames once its queue is full.";
+        if (this->spool_err.matches(spool::FULL))
+            return "The Driver's spool for Core outages is full. " + held +
+                   " Free disk space, or raise the spool size in the Driver config.";
+        return "The Driver cannot write its spool for Core outages. " + held +
+               " Check the disk of the spool directory. " + this->spool_err.data();
     }
 
     /// @brief leaves the final drop count on the task status, which shows it in the
@@ -804,6 +821,7 @@ class Forwarder {
             if (std::holds_alternative<x::telem::Frame>(entry.op)) {
                 const auto err = kept[i].empty() ? x::errors::NIL
                                                  : this->store(kept[i]);
+                if (!err && !kept[i].empty()) this->spool_err = x::errors::NIL;
                 if (err && !err.matches(SPOOL_UNREADY)) {
                     if (!this->spool_err)
                         LOG(WARNING)
