@@ -273,6 +273,59 @@ var _ = Describe("Writer", func() {
 				))
 			},
 		)
+		DescribeTable(
+			"Should refuse to open a session that writes a data channel that the writer of "+
+				"another session holds",
+			func(ctx SpecContext, sharedFirst bool) {
+				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+					InMemory:          new(true),
+					PointerLogEnabled: new(true),
+				}))
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
+				)
+				DeferCleanup(StartRun(st.Run))
+				host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
+				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:        "time",
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
+					Leaseholder: 1,
+				}}))[0]
+				data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:        "data",
+					LocalIndex:  idx.LocalKey,
+					DataType:    telem.Int64T,
+					Leaseholder: 1,
+				}}))[0]
+				shared := channel.Keys{idx.Key(), data.Key()}
+				own := channel.Keys{data.Key()}
+				liveKeys, refusedKeys := shared, own
+				if !sharedFirst {
+					liveKeys, refusedKeys = own, shared
+				}
+				live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "live", Name: "Live"},
+					Keys:           liveKeys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				Expect(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           refusedKeys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				})).Error().To(And(
+					MatchError(control.ErrUnauthorized),
+					MatchError(
+						ContainSubstring("because writer [Live]<live> holds it"),
+					),
+				))
+				Expect(live.Close()).To(Succeed())
+			},
+			Entry("after the writer of its clock", true),
+			Entry("before the writer of its clock", false),
+		)
 	})
 
 	Describe("Requests", func() {
@@ -678,59 +731,6 @@ var _ = Describe("Writer", func() {
 			Expect(w.EndDomain(s.keys)).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 		})
-		DescribeTable(
-			"Should refuse to open a session that writes a data channel that the writer of "+
-				"another session holds",
-			func(ctx SpecContext, sharedFirst bool) {
-				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-					InMemory:          new(true),
-					PointerLogEnabled: new(true),
-				}))
-				DeferCleanup(
-					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
-				)
-				DeferCleanup(StartRun(st.Run))
-				host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
-				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-					Name:        "time",
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
-					Leaseholder: 1,
-				}}))[0]
-				data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-					Name:        "data",
-					Index:       idx.Key(),
-					DataType:    telem.Int64T,
-					Leaseholder: 1,
-				}}))[0]
-				shared := channel.Keys{idx.Key(), data.Key()}
-				own := channel.Keys{data.Key()}
-				liveKeys, refusedKeys := shared, own
-				if !sharedFirst {
-					liveKeys, refusedKeys = own, shared
-				}
-				live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "live", Name: "Live"},
-					Keys:           liveKeys,
-					Start:          10 * telem.SecondTS,
-					Sync:           new(true),
-				}))
-				Expect(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: testSubject,
-					Keys:           refusedKeys,
-					Start:          10 * telem.SecondTS,
-					Sync:           new(true),
-				})).Error().To(And(
-					MatchError(control.ErrUnauthorized),
-					MatchError(
-						ContainSubstring("because writer [Live]<live> holds it"),
-					),
-				))
-				Expect(live.Close()).To(Succeed())
-			},
-			Entry("after the writer of its clock", true),
-			Entry("before the writer of its clock", false),
-		)
 	})
 
 	Describe("Several Clocks", func() {
