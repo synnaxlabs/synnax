@@ -423,6 +423,14 @@ export class HTTPClient
       const err = errors.fromUnknown(e);
       const tls = asTLSFailure(err, url);
       if (tls != null) return tls;
+      const connectorHint = this.connector.hint?.(err);
+      if (connectorHint != null)
+        return new Unreachable({
+          url,
+          cause: err,
+          delivered: false,
+          hint: connectorHint,
+        });
       if (!shouldCastToUnreachable(err)) return err;
       const hint = browserHint(url, err, answered);
       const delivered = answered || !isUnsent(err);
