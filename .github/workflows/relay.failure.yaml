@@ -41,8 +41,9 @@ jobs:
     # No retry: a dispatch that fails with a 5xx can still start a run.
     steps:
       # Agent - Requeue runs the job that held the report of a run again, alone, when
-      # it runs no job again. Every job that failed then failed in an earlier attempt,
-      # which the relay already started for. A failed check relays.
+      # it runs no job again. The relay already started for the jobs that failed in
+      # earlier attempts, so it relays then only when the report job fails. A failed
+      # check relays.
       - name: Check whether only the report job ran in this attempt
         id: alone
         run: |
@@ -50,7 +51,8 @@ jobs:
           hold="Hold the report for a later attempt"
           others=$(gh api --paginate "$jobs" --jq ".jobs[]
             | select(.status == \"completed\" and .run_attempt == $GITHUB_RUN_ATTEMPT
-              and all(.steps[]; .name != \"$hold\")) | .id") || others=unknown
+              and (.conclusion == \"failure\"
+                or all(.steps[]; .name != \"$hold\"))) | .id") || others=unknown
           if [ -z "$others" ]; then alone=true; else alone=false; fi
           echo "alone=$alone" >> "$GITHUB_OUTPUT"
 

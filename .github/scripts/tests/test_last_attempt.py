@@ -196,6 +196,12 @@ class TestRelay:
         out = self.alone(tmp_path, b, report_job(2, "skipped"), attempt=2)
         assert out == "alone=true"
 
+    def test_should_relay_when_the_report_job_fails_alone(self, tmp_path: Path) -> None:
+        b = agent_job("failure", DRAINED, attempt=1)
+        report = {**report_job(2, "skipped"), "conclusion": "failure"}
+        out = self.alone(tmp_path, b, report, attempt=2)
+        assert out == "alone=false"
+
     def test_should_relay_when_the_check_fails(self, tmp_path: Path) -> None:
         out = self.alone(tmp_path, report_job(2, "skipped"), attempt=2, fail=True)
         assert out == "alone=false"
