@@ -24,7 +24,6 @@ const TEST_COLOR = "#7C5CE0";
 const PLOT = "OX Pressures";
 /** Video time the flow phase takes, however long the stand flows. */
 const FLOW_SHOWN = TimeSpan.seconds(4);
-const REST = { x: 26, y: 600 };
 
 /**
  * Video for the ranges section of the v0.62 release notes: during a live coldflow, an
@@ -72,7 +71,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const line = (name: string): Locator =>
       toolbar.getByRole("listitem", { name, exact: true }).first();
     await session.waitFor(line(CAMPAIGN));
-    await session.moveTo(REST);
+    await session.moveTo(capture.NAV_PARK);
     await session.settleWall(1500);
     await session.settle(1200);
 
@@ -90,7 +89,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     };
     const showStrip = async (): Promise<void> => {
       session.endZoom();
-      await session.moveTo(REST);
+      await session.moveTo(capture.NAV_PARK);
       await session.zoom(strip, stripZoom);
     };
     const action = async (name: string, tooltip: string): Promise<void> => {
@@ -145,7 +144,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.hold(300);
     await action("Coldflow 12", "Stop");
     await session.waitFor(recent.getByRole("listitem", { name: "Coldflow 12" }));
-    await session.moveTo(REST);
+    await session.moveTo(capture.NAV_PARK);
     await session.zoom([running, recent.getByRole("listitem").first()], 2);
     await session.hold(2000);
     session.endZoom();

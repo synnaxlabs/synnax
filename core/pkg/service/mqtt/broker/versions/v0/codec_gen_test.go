@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -96,6 +97,7 @@ var _ = Describe("Codec", func() {
 						Channel:  channel.Key(29),
 					},
 				},
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
 			}),
 			Entry("zero values", v0.Broker{
 				Key:       uuid.Nil(),
@@ -113,6 +115,7 @@ var _ = Describe("Codec", func() {
 				Reads:        []v0.Read{},
 				Writes:       []v0.Write{},
 				EdgeCommands: []v0.EdgeCommand{},
+				Group:        nil,
 			}),
 			Entry("empty collections", v0.Broker{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -130,6 +133,7 @@ var _ = Describe("Codec", func() {
 				Reads:        []v0.Read{},
 				Writes:       []v0.Write{},
 				EdgeCommands: []v0.EdgeCommand{},
+				Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -312,6 +316,7 @@ func BenchmarkEncodeDecodeBroker(b *testing.B) {
 				Channel:  channel.Key(29),
 			},
 		},
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -512,6 +517,7 @@ func FuzzDecodeBroker(f *testing.F) {
 					Channel:  channel.Key(29),
 				},
 			},
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -536,6 +542,7 @@ func FuzzDecodeBroker(f *testing.F) {
 			Reads:        []v0.Read{},
 			Writes:       []v0.Write{},
 			EdgeCommands: []v0.EdgeCommand{},
+			Group:        nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -560,6 +567,7 @@ func FuzzDecodeBroker(f *testing.F) {
 			Reads:        []v0.Read{},
 			Writes:       []v0.Write{},
 			EdgeCommands: []v0.EdgeCommand{},
+			Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -532,6 +532,20 @@ var _ = Describe("Group", Ordered, func() {
 		})
 	})
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the group index", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			rec := gorp.IdempotencyRecord[group.Key]{
+				Keys: []group.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Search", func() {
 		var tx gorp.Tx
 		BeforeEach(func() { tx = DeferClose(db.OpenTx()) })

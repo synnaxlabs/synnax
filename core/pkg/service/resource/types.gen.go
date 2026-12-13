@@ -99,6 +99,10 @@ const (
 	TypeSerialPort Type = versions.TypeSerialPort
 	// TypeCANBus identifies a CAN bus.
 	TypeCANBus Type = versions.TypeCANBus
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = versions.TypeCalculation
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = versions.TypeWebsocketServer
 )
 
 // ID is a unique identifier for a Resource. An example:

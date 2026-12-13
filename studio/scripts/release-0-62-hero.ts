@@ -202,8 +202,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await fitOperator(session);
     // The tank pressure cycles in its TPC band a few seconds after the valve opens.
     await session.settle(5000);
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settleWall(1500);
     await session.settle(1200);
     await session.still("window");

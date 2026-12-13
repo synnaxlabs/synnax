@@ -10,11 +10,14 @@
 package device_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -102,6 +105,33 @@ var _ = Describe("Cutover", func() {
 			Expect(svc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, tx)).To(BeTrue())
+		})
+	})
+
+	Describe("KeepGroup", func() {
+		keep := func(ctx SpecContext, g *group.Group) *group.Key {
+			GinkgoHelper()
+			g.Key, g.Scope = uuid.New(), resource.TypeDevice
+			Expect(gorp.NewCreate[group.Key, group.Group]().Entry(g).Exec(ctx, tx)).
+				To(Succeed())
+			dev.Group = &g.Key
+			return MustSucceed(device.KeepGroup(
+				ctx,
+				tx,
+				alamos.Instrumentation{},
+				dev,
+				resource.TypeModbusServer,
+				dev.Rack.ResourceID(),
+			))
+		}
+
+		It("Should keep a group under the rack of the record", func(ctx SpecContext) {
+			g := group.Group{Name: "Pumps", Parent: new(dev.Rack.ResourceID())}
+			Expect(keep(ctx, &g)).To(Equal(&g.Key))
+		})
+
+		It("Should drop a group that the record cannot sit in", func(ctx SpecContext) {
+			Expect(keep(ctx, &group.Group{Name: "Top"})).To(BeNil())
 		})
 	})
 

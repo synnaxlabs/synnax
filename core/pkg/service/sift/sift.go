@@ -64,7 +64,6 @@ func retrieveEnvironment(
 	return e, nil
 }
 
-// connectionOf returns the connection to the Sift API of e.
 func connectionOf(
 	ctx context.Context,
 	cfg FactoryConfig,
@@ -77,7 +76,6 @@ func connectionOf(
 	return c, err
 }
 
-// connect opens a connection to the Sift API of e.
 func connect(
 	ctx context.Context,
 	cfg FactoryConfig,

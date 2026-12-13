@@ -48,6 +48,121 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 	}
 }
 
+// BenchmarkCommitDataPointerLog writes one frame of float32 samples from a writer that
+// does not write its clock, on stamps that a writer of the clock stores in the same
+// iteration, and commits it, on the pointer log on an in-memory file system. The clock
+// first holds sealed segments of earlier stamps. The write and commit of the clock are
+// outside the timer. A commit of data that syncs calls the SyncClock of its writer,
+// which syncs the clock inside the timer.
+func BenchmarkCommitDataPointerLog(b *testing.B) {
+	const samples = 125
+	for _, c := range []struct{ channels, sealed int }{
+		{channels: 1},
+		{channels: 32},
+		{channels: 1, sealed: 10_000},
+	} {
+		b.Run(fmt.Sprintf(
+			"channels=%d/samples=%d/sealed=%d",
+			c.channels,
+			samples,
+			c.sealed,
+		), func(b *testing.B) {
+			benchmarkCommitData(b, c.channels, samples, c.sealed)
+		})
+	}
+}
+
+func benchmarkCommitData(b *testing.B, channels, samples, sealed int) {
+	b.Helper()
+	db := openBenchDB(b, true, cesium.WithPointerLog())
+	keys := createIndexedChannels(b, db, 1, channels)
+	clock := openBenchClock(b, db, keys[:1])
+	start := sealClock(b, clock, keys[0], sealed)
+	data, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels:  keys[1:],
+		Clock:     1,
+		Start:     start,
+		SyncClock: clock.Sync,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	values := telem.NewSeries(make([]float32, samples))
+	stamps := make([]telem.TimeStamp, samples)
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		for i := range stamps {
+			stamps[i] = start + telem.TimeStamp(i)
+		}
+		writeAndCommit(b, clock, telem.UnaryFrame(keys[0], telem.NewSeries(stamps)))
+		series := make([]telem.Series, channels)
+		for i := range series {
+			series[i] = values
+		}
+		b.StartTimer()
+		writeAndCommit(b, data, telem.MultiFrame(keys[1:], series))
+		start += telem.TimeStamp(samples)
+	}
+	b.StopTimer()
+	// The close of the clock syncs the stamps that the last commits of data need.
+	for _, w := range []*cesium.Writer{clock, data} {
+		if err := w.Close(); err != nil {
+			b.Error(err)
+		}
+	}
+}
+
+// sealClock writes n segments of the clock key through w from the first second, which
+// the span bound of a segment seals at their second stamp, and returns the stamp after
+// the last.
+func sealClock(
+	b *testing.B,
+	w *cesium.Writer,
+	key cesium.ChannelKey,
+	n int,
+) telem.TimeStamp {
+	b.Helper()
+	start := telem.SecondTS
+	for range n {
+		writeAndCommit(b, w, telem.UnaryFrame(
+			key,
+			telem.NewSeriesV(start, start.Add(7*telem.Day)),
+		))
+		start = start.Add(7*telem.Day + 1)
+	}
+	return start
+}
+
+// openBenchClock opens a writer of channels, timed by the first of the channels that
+// createIndexedChannels makes, from the first second.
+func openBenchClock(
+	b *testing.B,
+	db *cesium.DB,
+	channels []cesium.ChannelKey,
+) *cesium.Writer {
+	b.Helper()
+	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels: channels,
+		Clock:    1,
+		Start:    telem.SecondTS,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return w
+}
+
+func writeAndCommit(b *testing.B, w *cesium.Writer, fr cesium.Frame) {
+	b.Helper()
+	if _, _, err := w.Write(b.Context(), fr, nil); err != nil {
+		b.Fatal(err)
+	}
+	if _, _, err := w.Commit(b.Context(), nil); err != nil {
+		b.Fatal(err)
+	}
+}
+
 // BenchmarkOpenPointerLog opens and closes a database on disk whose head names its
 // first log, which holds frames of one commit each up to 1 MiB before the switch to the
 // next log at three quarters of the file. So the recovery of the longest log that an
@@ -116,7 +231,7 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 		if _, _, err = w.Commit(b.Context(), nil); err != nil {
 			b.Fatal(err)
 		}
-		if err = w.Sync(); err != nil {
+		if err = w.Sync(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -197,7 +312,7 @@ func benchmarkCommit(b *testing.B, db *cesium.DB, indexes, channels, samples int
 			}
 		}
 		for _, w := range writers {
-			if err := w.Sync(); err != nil {
+			if err := w.Sync(b.Context()); err != nil {
 				b.Fatal(err)
 			}
 		}

@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import TypedDict
+
 from playwright.sync_api import (
     Locator,
     Page,
@@ -27,11 +29,26 @@ _READ_JS = """(elements) => elements.map((el) => {
   return {
     message: text(".lyra-notification__message"),
     description: text(".lyra-notification__description"),
-    variant: el.querySelector("svg[color*='error']") == null ? "info" : "error",
+    color: el.querySelector(".lyra-notification__indicator")?.style.color ?? "",
   };
 })"""
 
-_NOTIFICATIONS: TypeAdapter[list[sy.Status]] = TypeAdapter(list[sy.Status])
+# The indicator carries its variant only as the color it paints with, set on its style.
+_VARIANT_COLORS: dict[str, sy.status.Variant] = {
+    "var(--pluto-error-z)": "error",
+    "var(--pluto-warning-m1)": "warning",
+    "var(--pluto-primary-z)": "success",
+    "var(--pluto-text-disabled)": "disabled",
+}
+
+
+class _Toast(TypedDict):
+    message: str
+    description: str
+    color: str
+
+
+_TOASTS: TypeAdapter[list[_Toast]] = TypeAdapter(list[_Toast])
 
 
 def click_past(target: Locator) -> None:
@@ -78,7 +95,14 @@ class NotificationsClient:
         while timer.elapsed() < timeout_span:
             # One call reads every notification, so a toast that arrives mid-read cannot
             # shift the others.
-            notifications = _NOTIFICATIONS.validate_python(self._read())
+            notifications = [
+                sy.Status(
+                    message=t["message"],
+                    description=t["description"],
+                    variant=_VARIANT_COLORS.get(t["color"], "info"),
+                )
+                for t in _TOASTS.validate_python(self._read())
+            ]
             if len(notifications) > 0:
                 return notifications
             sy.sleep(poll_interval)

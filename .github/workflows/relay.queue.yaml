@@ -70,18 +70,15 @@ jobs:
           "$RUNNER_TEMP/line.txt"
 
       # It also runs after a failure, which can print the pull request it left out of
-      # the queue.
+      # the queue. Each line ends with its own link.
       - name: Post the requeue and the removal to Slack
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-          RUN_URL:
-            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
-            github.run_id }}
         run: |
           line=$(cat "$RUNNER_TEMP/line.txt" 2> /dev/null || true)
           [ -n "$line" ] || exit 0
-          jq --null-input --arg text "$line $RUN_URL" '{text: $text}' |
+          jq --null-input --arg text "$line" '{text: $text}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
 

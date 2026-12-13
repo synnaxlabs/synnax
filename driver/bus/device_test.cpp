@@ -33,7 +33,11 @@ public:
         return {{}, x::errors::NIL};
     }
 
-    x::errors::Error write(std::span<const std::uint8_t>, x::telem::TimeSpan) override {
+    x::errors::Error write(
+        std::span<const std::uint8_t>,
+        transport::FrameKind,
+        x::telem::TimeSpan
+    ) override {
         return x::errors::NIL;
     }
 };
@@ -49,7 +53,7 @@ Devices<Properties> idle_devices() {
     );
 }
 
-/// @brief parses the stored properties of a device, as retrieve_device does.
+/// @brief returns a device whose properties parse from stored.
 template<typename Properties>
 Device<Properties> device(const x::json::json &stored) {
     x::json::Parser parser(stored);

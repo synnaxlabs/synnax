@@ -37,7 +37,6 @@ namespace driver::can {
 class Source final : public common::Source {
     transport::Opener open;
     icd::Reader reader;
-    /// @brief bound holds the channel of each binding.
     std::vector<synnax::channel::Channel> bound;
     bool data_saving_disabled;
     /// @brief conn is the connection to the socket while the source runs.

@@ -48,9 +48,9 @@ for (const pane of panes) {
     const option: Option = {
         type: attribute(tag, "id"),
         name: attribute(tag, "data-name"),
-        icon: pane.match(
-            /<h4 class="channel-type__name"[^>]*>[\s\S]*?(<svg[\s\S]*?<\/svg>)/,
-        )?.[1],
+        icon: pane
+            .match(/<h4 class="channel-type__name"[^>]*>([\s\S]*?)<\/h4>/)?.[1]
+            .match(/<svg[\s\S]*?<\/svg>/)?.[0],
         pane,
     };
     options.push(option);
