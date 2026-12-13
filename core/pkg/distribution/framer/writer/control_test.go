@@ -1219,6 +1219,94 @@ var _ = Describe("Control moved from Cesium", func() {
 							)))
 						},
 					)
+
+					It(
+						"Should leave an index alone when the call names no data channel of it",
+						func(ctx SpecContext) {
+							var (
+								idxA = GenerateChannelKey()
+								cmdA = GenerateChannelKey()
+								idxB = GenerateChannelKey()
+								cmdB = GenerateChannelKey()
+							)
+							Expect(db.CreateChannel(
+								ctx,
+								cesium.Channel{
+									Key:      idxA,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      cmdA,
+									Index:    idxA,
+									DataType: telem.Uint8T,
+								},
+								cesium.Channel{
+									Key:      idxB,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      cmdB,
+									Index:    idxB,
+									DataType: telem.Uint8T,
+								},
+							)).To(Succeed())
+
+							seq := MustOpen(db.OpenWriter(ctx, storageConfig{
+								Channels: []cesium.ChannelKey{idxA, cmdA, idxB, cmdB},
+								Authorities: []xcontrol.Authority{
+									xcontrol.Authority(0),
+								},
+								Start:             10 * telem.SecondTS,
+								ErrOnUnauthorized: new(false),
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_5",
+									Name: "seq_5",
+								},
+							}))
+							operator := MustOpen(db.OpenWriter(
+								ctx,
+								storageConfig{
+									Channels: []cesium.ChannelKey{idxB},
+									Authorities: []xcontrol.Authority{
+										xcontrol.Authority(1),
+									},
+									Start:             10 * telem.SecondTS,
+									ErrOnUnauthorized: new(false),
+									ControlSubject: xcontrol.Subject{
+										Key:  "operator_5",
+										Name: "operator_5",
+									},
+								},
+							))
+							MustSucceed(operator.Write(ctx, telem.UnaryFrame(
+								idxB, telem.NewSeriesSecondsTSV(10),
+							)))
+
+							Expect(seq.SetAuthority(storageConfig{
+								Channels: []cesium.ChannelKey{idxB},
+								Authorities: []xcontrol.Authority{
+									xcontrol.Authority(210),
+								},
+								ControlSubject: testSubject,
+							})).To(Succeed())
+							expectUnauthorized(operator.Write(ctx, telem.UnaryFrame(
+								idxB, telem.NewSeriesSecondsTSV(11),
+							)))
+
+							Expect(seq.SetAuthority(storageConfig{
+								Channels: []cesium.ChannelKey{cmdA},
+								Authorities: []xcontrol.Authority{
+									xcontrol.Authority(100),
+								},
+								ControlSubject: testSubject,
+							})).To(Succeed())
+							expectUnauthorized(operator.Write(ctx, telem.UnaryFrame(
+								idxB, telem.NewSeriesSecondsTSV(12),
+							)))
+						},
+					)
 				})
 
 				Describe("Mismatched Authorization", func() {
