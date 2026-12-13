@@ -3332,10 +3332,46 @@ describe("Schematic editing", () => {
   });
 
   describe("pipe ends", () => {
-    /** flanges returns the flange pairs that pipes draw where they meet symbols. */
-    const flanges = (): Element[] => [
-      ...document.querySelectorAll(`.${CSS.B("lines")} g[transform]`),
-    ];
+    /** Piece is one subpath of a path that pipes draw over every line, measured on the
+     * screen and in the units of the diagram. */
+    interface Piece {
+      screen: DOMRect;
+      box: DOMRect;
+    }
+
+    /** pieces returns each subpath of the paths that pipes draw over every line where
+     * they meet symbols: the seams in the ground when ground is true, and the rings in
+     * the pipe's color when it is not. A pipe joins the shapes of both its ends into
+     * one path of each paint, so each subpath is measured on its own. */
+    const pieces = (ground: boolean): Piece[] => {
+      const passes = document.querySelectorAll(
+        `.${CSS.B("lines")} > g:nth-of-type(2) > g`,
+      );
+      const over = passes[passes.length - 1];
+      if (over == null) return [];
+      const seam = CSS.BE("lines", "ground");
+      const sel = ground ? `path.${seam}` : `path:not(.${seam})`;
+      return [...over.querySelectorAll<SVGPathElement>(sel)].flatMap((path) =>
+        (path.getAttribute("d") ?? "")
+          .split(/(?=M)/)
+          .filter((d) => d !== "")
+          .map((d) => {
+            const probe = path.cloneNode() as SVGPathElement;
+            probe.setAttribute("d", d);
+            path.after(probe);
+            const piece = {
+              screen: probe.getBoundingClientRect(),
+              box: probe.getBBox(),
+            };
+            probe.remove();
+            return piece;
+          }),
+      );
+    };
+
+    /** flanges returns the flanges that pipes draw where they meet symbols, as the seam
+     * that each flange holds. */
+    const flanges = (): Piece[] => pieces(true);
     const setEnds = async (key: string, value: schematic.Ends): Promise<void> =>
       await act(async () => {
         await client.schematics.dispatch(key, schematic.set({ path: ["ends"], value }));
@@ -3382,21 +3418,23 @@ describe("Schematic editing", () => {
       param: string,
     ): { rings: number; seam: number; from: number; ring: number } => {
       const at = port(node, param);
-      const origin = (g: Element): xy.XY => {
-        const o = new DOMPoint(0, 0).matrixTransform(
-          (g as SVGGElement).getScreenCTM()!,
-        );
-        return { x: o.x, y: o.y };
-      };
-      const g = flanges().reduce((a, b) =>
-        xy.distance(origin(a), at) <= xy.distance(origin(b), at) ? a : b,
+      const center = ({ screen: r }: Piece): xy.XY => ({
+        x: r.left + r.width / 2,
+        y: r.top + r.height / 2,
+      });
+      const seam = flanges().reduce((a, b) =>
+        xy.distance(center(a), at) <= xy.distance(center(b), at) ? a : b,
       );
-      const [over, ground] = g.querySelectorAll<SVGPathElement>("path");
+      // The rings of the flange stand against its seam, well short of the other end of
+      // the pipe.
+      const rings = pieces(false).filter(
+        (r) => xy.distance(center(r), center(seam)) < 3 * seam.screen.width + 2,
+      );
       return {
-        rings: over.getAttribute("d")?.match(/M/g)?.length ?? 0,
-        seam: ground.getBBox().width,
-        from: ground.getBoundingClientRect().left,
-        ring: over.getBoundingClientRect().left,
+        rings: rings.length,
+        seam: seam.box.width,
+        from: seam.screen.left,
+        ring: Math.min(...rings.map(({ screen }) => screen.left)),
       };
     };
 
@@ -3466,9 +3504,11 @@ describe("Schematic editing", () => {
       await setEnds(s.key, "flanged");
       await waitFor(() => {
         expect(flanges()).toHaveLength(2);
-        expect(document.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`)).toHaveLength(
-          2,
-        );
+        // The tank joins the rings of its flanges into one path.
+        const rings = [...document.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`)];
+        expect(
+          rings.flatMap((r) => r.getAttribute("d")?.match(/M/g) ?? []),
+        ).toHaveLength(2);
       });
     });
   });
