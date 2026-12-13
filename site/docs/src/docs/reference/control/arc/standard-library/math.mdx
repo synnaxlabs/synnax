@@ -80,10 +80,8 @@ import math
 tank_pt -> math.avg(duration=5s) -> tank_pt_avg
 ```
 
-An integer trigger gives an integer average, rounded toward zero. The Core sums integers
-exactly and floats in `f64`. A Driver sums in `f64`, so a large integer trigger can lose
-precision on a Driver, and values near the top of the `i64` or `u64` range can give a
-wrong average.
+An integer trigger gives an integer average, rounded toward zero. The Core and the
+Driver sum integers exactly and floats in `f64`.
 
 <Divider.Divider x />
 
