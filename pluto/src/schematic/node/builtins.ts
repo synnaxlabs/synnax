@@ -9,6 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
+import type { Custom } from "@/schematic/node/common/custom";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
@@ -39,6 +40,22 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
  */
 export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
   new Map(Object.entries({ ...Fittings.PARTS, ...Process.PARTS, ...Safety.PARTS }));
+
+/**
+ * FRAMED maps the name of each valve that draws for the width of its pipe, inside a box
+ * of a fixed size, to how it draws.
+ */
+export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
+  Object.entries(Valves.SIZED),
+);
+
+/**
+ * frameOf returns the box that a node of the built-in symbol with the given name keeps,
+ * with its drawing at the frame's anchor, or undefined for a symbol that draws at its
+ * own size.
+ */
+export const frameOf = (name: string): Custom.Frame | undefined =>
+  FRAMED.get(name)?.frame;
 
 /**
  * fixedEnds returns whether the drawing of the built-in symbol with the given name sets

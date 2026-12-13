@@ -15,6 +15,7 @@ import { bounds, color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
+import { MUTED } from "@/schematic/node/common/custom/builtin";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -27,8 +28,8 @@ export interface Paint {
 
 /**
  * StateValues is the value of every state of a symbol, or the value of each state by
- * its key. A state with no value in the map, or a NaN value, reads its default entry,
- * or the lower bound of a number state.
+ * its key. A state with no value in the map has no source, and a NaN value is a source
+ * with no data. Both read the default entry, or the lower bound of a number state.
  */
 export type StateValues = number | ReadonlyMap<string, number>;
 
@@ -42,6 +43,8 @@ export interface PaintContext {
   nodeColor?: color.Color;
   /** defaultEntryColor is the color of an entry that has no color. */
   defaultEntryColor: color.Color;
+  /** mutedEntryColor is the color of the shut entry of a valve when it has no color. */
+  mutedEntryColor: color.Color;
 }
 
 type Field = "stroke" | "fill";
@@ -75,6 +78,19 @@ export const matched = (state: schematic.symbol.State, value: StateValues): numb
   return v >= lower && v < upper ? 1 : 0;
 };
 
+/**
+ * @returns the value that state draws at value. A driven valve whose channel has no
+ * data draws as shut, in its color and its looks. Any other state draws its match.
+ */
+export const drawn = (state: schematic.symbol.State, value: StateValues): number => {
+  const shut =
+    state.type === "enumeration" && state.enumeration != null
+      ? MUTED.get(state.enumeration)
+      : undefined;
+  const v = typeof value === "number" ? value : value.get(state.key);
+  return shut != null && v != null && Number.isNaN(v) ? shut : matched(state, value);
+};
+
 const entryColor = (
   state: schematic.symbol.State | undefined,
   ctx: PaintContext,
@@ -84,14 +100,16 @@ const entryColor = (
     state.enumeration == null
       ? []
       : (ctx.enumerations.get(state.enumeration)?.entries ?? []);
-  const value = matched(state, ctx.value);
+  const muted = state.enumeration == null ? undefined : MUTED.get(state.enumeration);
+  const value = drawn(state, ctx.value);
   const entry =
     entries.find((e) => e.value === value) ??
     entries.find((e) => e.value === state.default);
-  return (
-    (entry?.color == null ? undefined : ctx.resolve(entry.color)) ??
-    ctx.defaultEntryColor
-  );
+  const own = entry?.color == null ? undefined : ctx.resolve(entry.color);
+  if (own != null) return own;
+  // A valve with no source shows no state, so it never draws muted.
+  const sourced = typeof ctx.value === "number" || ctx.value.has(state.key);
+  return sourced && muted === value ? ctx.mutedEntryColor : ctx.defaultEntryColor;
 };
 
 // The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp
@@ -129,6 +147,8 @@ const resolvePaint = (
   if (paint == null) return undefined;
   const c = baseColor(paint, states, ctx);
   if (c == null) return undefined;
+  // A shut valve's line gray is meant to recede, so the band never lifts it.
+  if (c === ctx.mutedEntryColor) return c;
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
     band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
   // Contrast reads on the entry color as a fill of the drawing shows it.
@@ -147,7 +167,7 @@ export const applies = (
 ): boolean => {
   if (look.when == null) return true;
   const state = states.get(look.when.state);
-  return state != null && look.when.values.includes(matched(state, value));
+  return state != null && look.when.values.includes(drawn(state, value));
 };
 
 interface ResolvedLook {
@@ -226,6 +246,7 @@ const usePaintContext = (
     enumerations,
     nodeColor: node,
     defaultEntryColor: node ?? t.colors.gray.l11,
+    mutedEntryColor: t.colors.gray.l8,
   };
 };
 

@@ -96,6 +96,21 @@
 - Each type has one drawing. The old names of one type, such as the two check valves and
   the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
   stays in the ISO set.
+- A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
+  center. It keeps the box valves had before, so a stored position keeps its meaning,
+  and its body's center stays put as its pipe changes width. While a person views the
+  schematic, only the drawing takes a press: a press beside it, in its box, reaches the
+  pipe or canvas under the box. While a person edits, a press anywhere in the box
+  selects and moves the valve, and no press sends it a command.
+- A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
+  or self-acting valve, so one on the thinnest pipe still reads and takes a click.
+- The body of an open valve fills at 40% of its color, and its actuator fills while it
+  is driven, so a normally open valve fills only its body while open and only its
+  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
+  unless its shut state has a color of its own. A valve whose channel has no data draws
+  as shut, in its color and its looks, a custom symbol's too. A valve whose state has no
+  source draws its rest state in its color: a valve hollow, a normally open valve with
+  its body filled.
 
 ## Schematic editing
 

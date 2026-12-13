@@ -11,10 +11,11 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 import {
   type ActuatorKind,
   type BodyKind,
-  draw,
+  sized,
   type Valve,
 } from "@/schematic/node/valves/drawing";
 import { SYMBOL as ISO_CHECK } from "@/schematic/node/valves/IsoCheck";
@@ -144,9 +145,14 @@ const VALVES: Record<string, Valve> = {
   mass_flow_controller: { body: "mfc", actuator: "head" },
 };
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** SIZED maps the name of each valve that draws for the width of its pipe to how it
+ * draws. */
+export const SIZED: Record<string, Custom.Sized> = record.map(VALVES, (v) => sized(v));
+
+/** BUILTINS maps the name of each built-in symbol to its spec, drawn for a pipe of the
+ * default width. */
 export const BUILTINS: Record<string, schematic.symbol.Spec> = {
-  ...record.map(VALVES, (v) => draw(v)),
+  ...record.map(SIZED, (s) => s.draw()),
   iso_check_valve: ISO_CHECK,
 };
 

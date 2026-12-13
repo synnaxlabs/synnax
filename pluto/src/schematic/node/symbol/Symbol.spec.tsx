@@ -913,6 +913,35 @@ describe("Symbol node", () => {
     expect(parse.mock.calls.length).toBe(parsed);
   });
 
+  it("should parse the markup of a valve in a frame once while its channel reads", async () => {
+    const now = TimeStamp.now();
+    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+    const [reading] = core.data;
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+    const { container } = renderNode(
+      {
+        spec: { type: "builtin", name: "solenoid_valve" },
+        color: COLOR,
+        states: [
+          {
+            key: "active",
+            source: { type: "channel", key: reading.key },
+            match: WITHIN,
+          },
+        ],
+      },
+      createCoreWrapper(core),
+    );
+    await act(
+      async () => await vi.waitFor(() => expect(core.streams(reading.key)).toBe(true)),
+    );
+    await vi.waitFor(() => expect(container.querySelector("path")).not.toBeNull());
+    const parsed = parse.mock.calls.length;
+    await act(async () => core.advance(TimeSpan.seconds(1)));
+    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    expect(parse.mock.calls.length).toBe(parsed);
+  });
+
   it("should warn for a custom symbol whose markup does not parse", async () => {
     const { key, Wrapper } = await createCustomSymbol("<svg><rect></svg>");
     const { findByText } = renderNode({ spec: { type: "custom", key } }, Wrapper);
@@ -949,6 +978,24 @@ describe("Symbol node", () => {
       </LocalWrapper>,
     );
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+  });
+
+  it("should draw the preview of a valve with no source in its color, not muted", async () => {
+    const { container } = render(
+      <LocalWrapper>
+        <Node.REGISTRY.symbol.Preview
+          {...schematic.symbolNodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "solenoid_valve" },
+            color: COLOR,
+          })}
+        />
+      </LocalWrapper>,
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+    );
+    expect(container.querySelector(FILLED)).toBeNull();
   });
 
   it.each([
