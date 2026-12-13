@@ -2058,6 +2058,46 @@ var _ = Describe("Completion", func() {
 			},
 		)
 
+		DescribeTable(
+			"does not offer the bare module name of a module imported under an alias",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, line, char)
+				Expect(HasCompletion(completions.Items, "time")).To(BeFalse())
+			},
+			Entry(
+				"analyzed document",
+				"import (time as t)\n\nfunc test() {\n    ti\n}",
+				uint32(3), uint32(6),
+			),
+			Entry(
+				"document with a parse error",
+				"import (time as t)\n\nfunc test() {\n    ti\n",
+				uint32(3), uint32(6),
+			),
+		)
+
+		DescribeTable(
+			"inserts the alias for a member of a module imported under an alias",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, line, char)
+				item := MustBeOk(FindCompletion(completions.Items, "now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+			},
+			Entry(
+				"analyzed document",
+				"import (time as t)\n\nfunc test() {\n    x := time.\n}",
+				uint32(3), uint32(14),
+			),
+			Entry(
+				"document with a parse error",
+				"import (time as t)\n\nfunc test() {\n    x := time.\n",
+				uint32(3), uint32(14),
+			),
+		)
+
 		It(
 			"appends a call-parens snippet when a function completes in a flow context",
 			func(ctx SpecContext) {

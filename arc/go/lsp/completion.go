@@ -615,9 +615,12 @@ func qualifiedCompletions(
 	if mod == nil || mod.Kind != symbol.KindModule {
 		return nil
 	}
-	var importEdit []protocol.TextEdit
+	var (
+		name       = moduleName
+		importEdit []protocol.TextEdit
+	)
 	if !imported {
-		importEdit = buildAutoImportEdit(doc, mod.Name, cfg)
+		name, importEdit = importBinding(doc, mod.Name, cfg)
 	}
 	var items []protocol.CompletionItem
 	for _, sym := range mod.Children() {
@@ -629,7 +632,8 @@ func qualifiedCompletions(
 			!strings.HasPrefix(sym.Name, memberPrefix) {
 			continue
 		}
-		item := qualifiedMemberItem(sym, moduleName+"."+sym.Name, replace)
+		item := qualifiedMemberItem(sym, name+"."+sym.Name, replace)
+		item.FilterText = protocol.NewOptional(moduleName + "." + sym.Name)
 		item.AdditionalTextEdits = importEdit
 		items = append(items, item)
 	}
@@ -683,7 +687,11 @@ func scopeCompletions(
 		}
 		item := symbolCompletionItem(sym)
 		if sym.Kind == symbol.KindModule {
-			item.AdditionalTextEdits = buildAutoImportEdit(doc, sym.Name, cfg)
+			name, importEdit := importBinding(doc, sym.Name, cfg)
+			if name != sym.Name {
+				continue
+			}
+			item.AdditionalTextEdits = importEdit
 		}
 		applyInvocationSuffix(&item, sym)
 		items = append(items, item)
@@ -725,7 +733,7 @@ func symbolCompletionItem(sym *symbol.Symbol) protocol.CompletionItem {
 	// "invalid" fallback as the completion's detail, which is wrong for
 	// the user. The Module completion kind also gives the editor an
 	// accurate icon. The auto-import edit for a bare KindModule is
-	// attached by the caller via buildAutoImportEdit, which needs the
+	// attached by the caller via importBinding, which needs the
 	// document context this function does not have.
 	if sym.Kind == symbol.KindModule || sym.Kind == symbol.KindModuleAlias {
 		return protocol.CompletionItem{
@@ -961,21 +969,18 @@ func applyInvocationSuffix(item *protocol.CompletionItem, sym *symbol.Symbol) {
 	item.InsertTextFormat = protocol.InsertTextFormatSnippet
 }
 
-// buildAutoImportEdit returns the AdditionalTextEdits that import
-// moduleName into doc. See buildAutoImportEditFromSnapshot for the edit
-// semantics; this wrapper exists for callers that still hold a *document
-// rather than snapshotted fields.
-func buildAutoImportEdit(
+// importBinding returns the name that the document text binds to moduleName, and the
+// edits that import moduleName when the text does not import it. The symbol tree has
+// no alias while the document has a parse error, so the name comes from the text.
+func importBinding(
 	doc *document,
 	moduleName string,
 	cfg parser.Config,
-) []protocol.TextEdit {
-	return buildAutoImportEditFromSnapshot(
-		doc.displayContent(),
-		doc.IR.Symbols,
-		moduleName,
-		cfg,
-	)
+) (string, []protocol.TextEdit) {
+	if alias, ok := sourceImportAlias(doc.displayContent(), moduleName, cfg); ok {
+		return alias, nil
+	}
+	return moduleName, formatter.AddImport(doc.IR.Symbols, moduleName)
 }
 
 // buildAutoImportEditFromSnapshot returns the edits that import moduleName into the
@@ -1034,15 +1039,7 @@ func appendModuleMemberCompletions(
 					continue
 				}
 				if !resolved {
-					// The symbol tree has no alias while the document has a parse
-					// error, so read the bound name from the text.
-					if alias, ok := sourceImportAlias(
-						doc.displayContent(), mod.Name, cfg,
-					); ok {
-						name = alias
-					} else {
-						importEdit = formatter.AddImport(doc.IR.Symbols, mod.Name)
-					}
+					name, importEdit = importBinding(doc, mod.Name, cfg)
 					resolved = true
 				}
 				qualifiedName := name + "." + member.Name
