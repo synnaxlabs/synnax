@@ -164,8 +164,9 @@ describe("log/aether/Log", () => {
     });
 
     // Remeasures the Log with metrics, then renders it with its first entry selected.
+    // Hidden timestamps keep a day row out of the first row.
     const measure = (m: TextMetrics) => {
-      const overrides = { selectionStart: 0, selectionEnd: 0 };
+      const overrides = { selectionStart: 0, selectionEnd: 0, timestampsHidden: true };
       const s = setup([makeEntry(0)], REGION_500, overrides);
       vi.spyOn(s.recorder.text, "metrics").mockReturnValue(m);
       s.updateState(overrides);
@@ -2318,6 +2319,35 @@ describe("log/aether/Log", () => {
       recorder.clear();
       leaf.render();
       expect(bands(recorder)).toHaveLength(1);
+    });
+
+    it("should not highlight the day row above a selected entry", () => {
+      const bandOf = (timestampsHidden: boolean) => {
+        const overrides = { selectionStart: 0, selectionEnd: 0, timestampsHidden };
+        const { leaf, recorder, updateState } = setup(
+          [makeEntry(0)],
+          REGION_500,
+          overrides,
+        );
+        const metrics = {
+          width: 8,
+          actualBoundingBoxAscent: 8,
+          actualBoundingBoxDescent: 2,
+          fontBoundingBoxAscent: 10,
+        } as TextMetrics;
+        vi.spyOn(recorder.text, "metrics").mockReturnValue(metrics);
+        updateState(overrides);
+        recorder.clear();
+        leaf.render();
+        const [band] = bands(recorder);
+        assert(band != null);
+        const [, y, , height] = band.args as number[];
+        return { y, height, lineHeight: leaf.lineHeight };
+      };
+      const withoutDay = bandOf(true);
+      const { y, height, lineHeight } = bandOf(false);
+      expect(height).toBeCloseTo(lineHeight);
+      expect(y).toBeCloseTo(withoutDay.y + lineHeight);
     });
   });
 
