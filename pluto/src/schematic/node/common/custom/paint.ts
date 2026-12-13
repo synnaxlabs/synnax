@@ -43,7 +43,10 @@ export interface PaintContext {
   nodeColor?: color.Color;
   /** defaultEntryColor is the color of an entry that has no color. */
   defaultEntryColor: color.Color;
-  /** mutedEntryColor is the color of the shut entry of a valve when it has no color. */
+  /**
+   * mutedEntryColor is the color of the entry of driven equipment at rest, such as a
+   * shut valve or a stopped pump, when it has no color.
+   */
   mutedEntryColor: color.Color;
 }
 
@@ -132,7 +135,7 @@ const resolvePaint = (
   if (paint == null) return undefined;
   const c = baseColor(paint, states, ctx);
   if (c == null) return undefined;
-  // A shut valve's line gray is meant to recede, so the band never lifts it.
+  // The line gray of equipment at rest is meant to recede, so the band never lifts it.
   if (c === ctx.mutedEntryColor) return c;
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
     band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
