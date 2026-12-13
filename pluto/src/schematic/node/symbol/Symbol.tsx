@@ -49,6 +49,8 @@ interface DrawnProps
     Resolved,
     Pick<Config, "color" | "orientation" | "mirrored" | "scale" | "motionDisabled"> {
   value: Custom.StateValues;
+  /** defaulted holds the keys of the states whose node sets their default. */
+  defaulted: ReadonlySet<string>;
   readings?: Record<string, Custom.Reading>;
   onClick?: () => void;
   partClicks?: Record<string, () => void>;
@@ -70,6 +72,7 @@ const Drawn = ({
   scale,
   motionDisabled,
   value,
+  defaulted,
   readings,
   onClick,
   partClicks,
@@ -78,7 +81,7 @@ const Drawn = ({
   disabled,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
-  const paints = Custom.usePaints(spec, value, { nodeColor, builtin });
+  const paints = Custom.usePaints(spec, value, { nodeColor, builtin, defaulted });
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
   const className = CSS.cls(CSS.B("symbol"), !builtin && CSS.BM("symbol", "custom"));
@@ -287,6 +290,7 @@ export const Node = ({
         scale={scale}
         motionDisabled={motionDisabled}
         value={value}
+        defaulted={bind.defaulted(states)}
         readings={bind.stateReadings(states, readings)}
         onClick={onClick}
         partClicks={deleted ? undefined : partClicks}
@@ -336,6 +340,7 @@ export const Preview = ({
       scale={scale}
       motionDisabled={motionDisabled}
       value={NO_VALUES}
+      defaulted={bind.defaulted(rest.states)}
     />
   );
 };
