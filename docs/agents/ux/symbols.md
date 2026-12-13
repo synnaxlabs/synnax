@@ -55,7 +55,9 @@
   its branch out of the run's wall, and a block tee draws a block over the joint. A thin
   run's look starts past its taper, at its own size. A look draws only on an arm that
   runs straight far enough to hold it, clear of a corner and of the look at its other
-  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it.
+  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. An
+  olet or block tee is a fitting, so it stays when its pipes go, where a T or a cross
+  closes up.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
