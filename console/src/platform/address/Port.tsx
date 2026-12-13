@@ -11,7 +11,7 @@ import "@/platform/address/Port.css";
 
 import { Input } from "@synnaxlabs/lyra/input";
 import { math } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { CSSProperties, ReactElement } from "react";
 import * as z from "zod";
 
 import { CSS } from "@/platform/css";
@@ -45,12 +45,15 @@ export interface PortInputProps extends Omit<
 /** A numeric input that holds a port: a whole number from 1 to 65535. */
 export const PortInput = ({
   className,
+  style,
   any = false,
   emptyValue,
   ...rest
 }: PortInputProps): ReactElement => (
   <Input.Numeric
     className={CSS.cls(CSS.B("port-input"), className)}
+    // A form section sets the width of a numeric to its control width.
+    style={{ ...style, "--pluto-control-width": "fit-content" } as CSSProperties}
     showDragHandle={false}
     bounds={any ? ANY_BOUNDS : BOUNDS}
     emptyValue={any ? 0 : emptyValue}
