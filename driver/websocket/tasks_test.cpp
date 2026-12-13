@@ -237,12 +237,6 @@ protected:
         entry.start_request.assign(start_request.begin(), start_request.end());
         this->create_read(entry, ic);
     }
-
-    /// @returns the last status of the task.
-    [[nodiscard]] synnax::task::Status last_status() const {
-        const auto statuses = this->ctx->snapshot();
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
-    }
 };
 }
 
@@ -307,8 +301,8 @@ TEST_F(WebSocketTasks, WarnsAboutDroppedMessage) {
     ASSERT_TRUE(this->reader->start("start", this->cancel));
     ASSERT_EVENTUALLY_TRUE(this->dev.send("T,1," + std::string(40, 'x')));
     ASSERT_TRUE(this->dev.send("T,2"));
-    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Dropped messages");
-    EXPECT_EQ(this->last_status().variant, synnax::status::VARIANT_WARNING);
+    ASSERT_EVENTUALLY_EQ(this->ctx->last_status().message, "Dropped messages");
+    EXPECT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_WARNING);
     ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 1);
     EXPECT_EQ(this->writes->writes->at(0).at<double>(2, 0), 2);
 }
@@ -345,23 +339,13 @@ TEST_F(PingingTasks, KeepsIdleWriteConnection) {
     );
     std::vector<x::telem::Frame> commands;
     commands.emplace_back(2, x::telem::Series(4.5));
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    t.name = "websocket write";
-    this->writer = std::make_unique<common::WriteTask>(
-        t,
+    this->writer = bus::testutil::write_task(
         this->ctx,
-        common::unlimited_retry_config(t.name),
-        std::make_unique<bus::Sink>(
-            this->acquire(),
-            std::move(sender),
-            std::vector<synnax::channel::Key>{2}
-        ),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory(
-            {2},
-            std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
-        )
+        "websocket write",
+        this->acquire(),
+        std::move(sender),
+        2,
+        std::move(commands)
     );
     ASSERT_TRUE(this->writer->start("start", this->cancel));
     ASSERT_EVENTUALLY_EQ(this->dev.messages().size(), 1);

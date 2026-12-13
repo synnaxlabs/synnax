@@ -227,8 +227,9 @@
   it. A drag on the end grip pulls the end off the tee.
 - A pulled end starts from the corners the line shows. A pulled end let go on empty
   canvas goes back. A new line let go there places a corner, and the pen goes on.
-- A connection point holds one line. A line dropped on a connection point in use joins
-  that point's line through a new tee 24 px out, one major grid step.
+- A connection point holds one line. Handles of one symbol at one point are one
+  connection point. A line dropped on a connection point in use joins that point's line
+  through a new tee 24 px out, one major grid step.
 - An old schematic's shared connection points become tees 24 px out when an editor first
   turns on edit mode, in one change that undo does not take back. A viewer never
   converts.

@@ -63,11 +63,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				opened := openDBOnFS(ctx, openFS(), o...)
 				DeferCleanup(func() { Expect(opened.Close()).To(Succeed()) })
 				db = opened
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				)).To(Succeed())
+				createWithIndex(ctx, db, idx, data, telem.Int64T)
 			}
 			// stamp writes the stamps of the index, in seconds, with a writer of the
 			// index alone, and closes it.

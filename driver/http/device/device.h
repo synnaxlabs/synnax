@@ -47,7 +47,7 @@ struct ConnectionConfig {
 [[nodiscard]] std::string base_url(const ::synnax::http::server::Server &server);
 
 /// @brief returns the connection settings of server, and reads its secrets and
-/// certificates. The rack reads them because the server uses them.
+/// certificates.
 /// @returns the error of a read.
 [[nodiscard]] std::pair<ConnectionConfig, x::errors::Error> read_connection(
     const ::synnax::http::server::Server &server,
