@@ -30,7 +30,10 @@ var _ = Describe(
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					append([]cesium.Option{cesium.WithFS(xfs.NewMem())}, opts...)...,
+					append([]cesium.Option{
+						cesium.WithFS(xfs.NewMem()),
+						cesium.WithLogFileSize(minLogFileSize),
+					}, opts...)...,
 				))
 				stop := StartRun(db.Run)
 				DeferCleanup(func() {

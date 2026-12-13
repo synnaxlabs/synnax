@@ -117,6 +117,10 @@ func (db *DB) unprotectedCountDelete() {
 		idx := &index{Instrumentation: db.idx.Instrumentation}
 		idx.mu.pointers = slices.Clone(db.idx.mu.pointers)
 		idx.mu.staged = slices.Clone(db.idx.mu.staged)
+		// The index changes the commits of a staged domain in place.
+		for i := range idx.mu.staged {
+			idx.mu.staged[i].commits = slices.Clone(idx.mu.staged[i].commits)
+		}
 		idx.mu.rewrites = maps.Clone(db.idx.mu.rewrites)
 		db.idx.snapshots[n-1].version = &Version{db: db, idx: idx}
 	}

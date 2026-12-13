@@ -195,13 +195,15 @@ var _ = Describe("Writer Behavior", func() {
 				db = mustOpenDBOnFS(ctx, fs)
 			})
 			// layoutDB returns db for the old layout, and for the pointer log a new
-			// database in a directory of fs, which closes when the spec ends.
+			// database in a new directory of fs. The end of the spec closes the
+			// database and removes its directory.
 			layoutDB := func(ctx SpecContext, pointerLog bool) *cesium.DB {
 				GinkgoHelper()
 				if !pointerLog {
 					return db
 				}
 				dir := "pointer-log-" + strconv.Itoa(int(GenerateChannelKey()))
+				DeferCleanup(func() { Expect(fs.Remove(dir)).To(Succeed()) })
 				return mustOpenDBOnFS(
 					ctx,
 					MustSucceed(fs.Sub(dir)),
@@ -3953,6 +3955,69 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(ws.Close()).To(Succeed())
 						},
 					)
+					DescribeTable(
+						"Should move the samples past the stamps of the index to the "+
+							"next file at a file switch, and read every sample back",
+						func(ctx SpecContext, sample func(i int) telem.Series) {
+							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+								cesium.WithFS(fs),
+								cesium.WithFileSizeCap(40*telem.Byte),
+								cesium.WithInstrumentation(PanicLogger()),
+							))
+							StartRun(db2.Run)
+							Expect(db2.CreateChannel(
+								ctx,
+								cesium.Channel{
+									Key:      index,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      basic,
+									Index:    index,
+									DataType: sample(0).DataType,
+								},
+							)).To(Succeed())
+							open := func(key cesium.ChannelKey) *cesium.Writer {
+								GinkgoHelper()
+								return MustSucceed(
+									db2.OpenWriter(ctx, cesium.WriterConfig{
+										Start:    10 * telem.SecondTS,
+										Clock:    index,
+										Channels: []cesium.ChannelKey{key},
+									}),
+								)
+							}
+							idx, data := open(index), open(basic)
+							const rounds = 16
+							expected := sample(0).Data
+							mustWrite(ctx, data, telem.UnaryFrame(basic, sample(0)))
+							for i := range rounds {
+								mustWrite(ctx, idx, telem.UnaryFrame(
+									index,
+									telem.NewSeriesSecondsTSV(telem.TimeStamp(10+i)),
+								))
+								mustCommit(ctx, idx)
+								if i < rounds-1 {
+									next := sample(i + 1)
+									expected = append(expected, next.Data...)
+									mustWrite(ctx, data, telem.UnaryFrame(basic, next))
+								}
+								mustCommit(ctx, data)
+							}
+							Expect(data.Close()).To(Succeed())
+							Expect(idx.Close()).To(Succeed())
+							fr := MustSucceed(db2.Read(ctx, telem.TimeRangeMax, basic))
+							Expect(fr.Count()).To(BeNumerically(">", 1))
+							Expect(fr.Get(basic).Data()).To(Equal(expected))
+						},
+						Entry("fixed density", func(i int) telem.Series {
+							return telem.NewSeriesV(int64(i))
+						}),
+						Entry("variable density", func(i int) telem.Series {
+							return telem.NewSeriesV(strings.Repeat("v", i%3+1))
+						}),
+					)
 				})
 			})
 
@@ -7415,16 +7480,15 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 	DescribeTable(
 		"Should write the data of a writer past a gap that a skip left, behind the "+
 			"end of a commit of a stream-only writer",
-		func(ctx SpecContext, opts ...cesium.Option) {
+		func(ctx SpecContext, stamp telem.TimeStamp, opts ...cesium.Option) {
 			setup(ctx, opts...)
 			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
 			write(ctx, s, 10)
-			half := 11*telem.SecondTS + 500*telem.MillisecondTS
 			MustSucceed2(u.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{index, data},
-				[]telem.Series{telem.NewSeriesV(half), telem.NewSeriesV[int64](11)},
+				[]telem.Series{telem.NewSeriesV(stamp), telem.NewSeriesV[int64](11)},
 			), nil))
-			Expect(mustCommit(ctx, u)).To(Equal(half + 1))
+			Expect(mustCommit(ctx, u)).To(Equal(stamp + 1))
 			MustSucceed2(s.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{index, data},
 				[]telem.Series{
@@ -7438,6 +7502,128 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 			Expect(stored.Series).To(HaveLen(2))
 			Expect(stored.Series[0]).To(MatchSeriesDataV[int64](10))
 			Expect(stored.Series[1]).To(MatchSeriesDataV[int64](12))
+		},
+		Entry(
+			"before the next stored stamp, on the old layout",
+			11*telem.SecondTS+500*telem.MillisecondTS,
+		),
+		Entry(
+			"before the next stored stamp, on the pointer log",
+			11*telem.SecondTS+500*telem.MillisecondTS,
+			cesium.WithPointerLog(),
+		),
+		Entry(
+			"after the next stored stamp, on the old layout",
+			12*telem.SecondTS+500*telem.MillisecondTS,
+		),
+		Entry(
+			"after the next stored stamp, on the pointer log",
+			12*telem.SecondTS+500*telem.MillisecondTS,
+			cesium.WithPointerLog(),
+		),
+	)
+
+	DescribeTable(
+		"Should store each sample that a writer stores behind the end of a commit of "+
+			"a stream-only writer, across a file switch",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, append(opts, cesium.WithFileSizeCap(10*telem.Byte))...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10)
+			write(ctx, u, 12)
+			Expect(mustCommit(ctx, u)).To(Equal(12*telem.SecondTS + 1))
+			write(ctx, s, 11)
+			Expect(mustCommit(ctx, s)).To(Equal(11*telem.SecondTS + 1))
+			half := 11*telem.SecondTS + 500*telem.MillisecondTS
+			MustSucceed2(s.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{telem.NewSeriesV(half), telem.NewSeriesV[int64](12)},
+			), nil))
+			Expect(mustCommit(ctx, s)).To(Equal(half + 1))
+			values := make([]int64, 0, 3)
+			for _, series := range MustSucceed(
+				db.Read(ctx, telem.TimeRangeMax, data),
+			).Get(data).Series {
+				values = append(values, series.Unmarshal[int64]()...)
+			}
+			Expect(values).To(Equal([]int64{10, 11, 12}))
+			stamps := make([]telem.TimeStamp, 0, 3)
+			for _, series := range MustSucceed(
+				db.Read(ctx, telem.TimeRangeMax, index),
+			).Get(index).Series {
+				stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
+			}
+			Expect(stamps).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				11 * telem.SecondTS,
+				half,
+			}))
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable(
+		"Should leave the end of the stored samples at a commit of a stream-only "+
+			"writer that holds none of them, and return the end of its own stamps",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10)
+			Expect(mustCommit(ctx, s)).To(Equal(10*telem.SecondTS + 1))
+			write(ctx, u, 12)
+			Expect(mustCommit(ctx, u)).To(Equal(12*telem.SecondTS + 1))
+			write(ctx, u, 13)
+			Expect(mustCommit(ctx, u)).To(Equal(13*telem.SecondTS + 1))
+			for _, key := range []cesium.ChannelKey{index, data} {
+				stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
+				Expect(stored.Series).To(HaveLen(1))
+				Expect(stored.Series[0].TimeRange).
+					To(Equal((10 * telem.SecondTS).SpanRange(1)))
+			}
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable(
+		"Should read back the samples that a writer stored before a commit of a "+
+			"stream-only writer, after its own commit",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10, 11)
+			write(ctx, u, 12)
+			Expect(mustCommit(ctx, u)).To(Equal(12*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, s)).To(Equal(11*telem.SecondTS + 1))
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(stored.Series).To(HaveLen(1))
+			Expect(stored.Series[0]).To(MatchSeriesDataV[int64](10, 11))
+			Expect(stored.Series[0].TimeRange).
+				To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable(
+		"Should store the data samples behind each stamp that a commit of a "+
+			"stream-only writer stores, after the writer that wrote them closes",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10)
+			write(ctx, u, 12)
+			Expect(mustCommit(ctx, u)).To(Equal(12*telem.SecondTS + 1))
+			Expect(u.Close()).To(Succeed())
+			Expect(s.Close()).To(Succeed())
+			stamps := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index)).Get(index)
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(stored.Series).To(HaveLen(len(stamps.Series)))
+			for i, series := range stamps.Series {
+				Expect(stored.Series[i].TimeRange).To(Equal(series.TimeRange))
+				Expect(stored.Series[i].Len()).To(Equal(series.Len()))
+			}
 		},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),

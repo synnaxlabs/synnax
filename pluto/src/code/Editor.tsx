@@ -10,6 +10,7 @@
 import "@/code/Editor.css";
 
 import type { ILanguageFeaturesService } from "@codingame/monaco-vscode-api/services";
+import { resource } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -101,6 +102,11 @@ interface UseProps {
   isBlock?: boolean;
   /** isModule marks the document as an Arc module for the language server. */
   isModule?: boolean;
+  /**
+   * resource is the stored record that the document edits, so that the language server
+   * can check the document as it checks the record. Read when the editor is created.
+   */
+  resource?: resource.ID;
   /**
    * stored marks the document as the live text of a stored Arc. The language server
    * gives it no edits of a channel rename, since the Core edits the stored text.
@@ -257,17 +263,21 @@ const BLOCK_FRAGMENT = binary.encodeBase64(
   { alphabet: "base64url" },
 );
 
-const createBlockURI = (): string => `arc://block/${id.create()}#${BLOCK_FRAGMENT}`;
+const createURI = (kind: string, res?: resource.ID): string => {
+  const path = res == null ? id.create() : `${resource.idToString(res)}/${id.create()}`;
+  return `arc://${kind}/${path}`;
+};
 
 const createCustomURI = (
   isBlock: boolean,
   isModule: boolean,
   stored: boolean,
+  res?: resource.ID,
 ): string | undefined => {
-  if (isBlock) return createBlockURI();
+  if (isBlock) return `${createURI("block", res)}#${BLOCK_FRAGMENT}`;
   const query = stored ? "?stored" : "";
-  if (isModule) return `arc://module/${id.create()}${query}`;
-  if (stored) return `arc://automation/${id.create()}${query}`;
+  if (isModule) return `${createURI("module", res)}${query}`;
+  if (stored || res != null) return `${createURI("automation", res)}${query}`;
   return undefined;
 };
 
@@ -354,6 +364,7 @@ const use = ({
   language,
   isBlock = false,
   isModule = false,
+  resource,
   stored = false,
   scrollBeyondLastLine = false,
   openContextMenu,
@@ -378,7 +389,9 @@ const use = ({
   );
   const cursorRenameable = useRenameAvailable(editor, monaco);
 
-  const [customURI] = useState(() => createCustomURI(isBlock, isModule, stored));
+  const [customURI] = useState(() =>
+    createCustomURI(isBlock, isModule, stored, resource),
+  );
 
   useEffect(() => {
     if (containerRef.current == null) return;
@@ -460,7 +473,7 @@ const Blur = (): null => {
 };
 
 export interface EditorProps
-  extends Omit<Flex.BoxProps, "value" | "onChange" | "ref">, UseProps {
+  extends Omit<Flex.BoxProps, "value" | "onChange" | "ref" | "resource">, UseProps {
   ref?: Ref<EditorHandle>;
   loading?: ReactNode;
   /** extraMenuItems are appended to the context menu, so a consumer can add
@@ -485,6 +498,7 @@ const EditorInternal = ({
   language,
   isBlock,
   isModule,
+  resource,
   stored,
   scrollBeyondLastLine,
   extensions,
@@ -502,6 +516,7 @@ const EditorInternal = ({
     language,
     isBlock,
     isModule,
+    resource,
     stored,
     scrollBeyondLastLine,
     openContextMenu: menuProps.open,
