@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
+#include <iterator>
+#include <mutex>
 #include <set>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -58,6 +62,27 @@ std::pair<GeneratorType, x::errors::Error> parse_generator(const std::string &st
         GeneratorType::UUID,
         x::errors::Error(x::errors::VALIDATION, "unknown generator type '" + str + "'"),
     };
+}
+
+/// @returns the error of a sent request whose data names the request, or nil when the
+/// endpoint accepted it.
+x::errors::Error
+send_error(const Request &req, const Response &resp, const x::errors::Error &req_err) {
+    const auto name = std::string(to_string(req.method)) + " " + req.url;
+    if (req_err) return {req_err, name + ": " + req_err.data};
+    const auto status_err = errors::from_status(resp.status_code);
+    if (!status_err) return x::errors::NIL;
+    auto msg = name + " returned " + std::to_string(resp.status_code);
+    if (!resp.body.empty()) msg += ": " + resp.body;
+    return {status_err, msg};
+}
+
+/// @returns the text of err as a sentence: its data, or its type when it has no data,
+/// ending in one period.
+std::string sentence(const x::errors::Error &err) {
+    auto text = err.data.empty() ? err.type : err.data;
+    if (!text.empty() && text.back() != '.') text += '.';
+    return text;
 }
 }
 
@@ -204,12 +229,15 @@ std::pair<WriteTaskConfig, x::errors::Error> WriteTaskConfig::parse(
 WriteTaskSink::WriteTaskSink(
     WriteTaskConfig cfg,
     std::shared_ptr<Processor> processor,
-    std::vector<Request> base_requests
+    std::vector<Request> base_requests,
+    RetryConfig retry_cfg
 ):
     Sink(cfg.cmd_keys),
     cfg(std::move(cfg)),
     processor(std::move(processor)),
-    base_requests(std::move(base_requests)) {
+    base_requests(std::move(base_requests)),
+    retry_cfg(retry_cfg),
+    retries(this->cfg.endpoints.size()) {
     this->endpoints.reserve(this->cfg.endpoints.size());
     for (size_t i = 0; i < this->cfg.endpoints.size(); i++) {
         const auto &ep = this->cfg.endpoints[i];
@@ -252,6 +280,124 @@ WriteTaskSink::WriteTaskSink(
         if (!ep.disabled) this->channel_to_endpoint[ep.channel.channel] = i;
         this->endpoints.push_back(std::move(state));
     }
+    this->retry_thread = std::thread(&WriteTaskSink::run_retries, this);
+}
+
+WriteTaskSink::~WriteTaskSink() {
+    {
+        std::lock_guard lock(this->mu);
+        this->stopping = true;
+    }
+    this->cv.notify_all();
+    this->retry_thread.join();
+}
+
+x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &) {
+    std::lock_guard lock(this->mu);
+    for (auto &r: this->retries) {
+        r.request.reset();
+        r.dropped = x::errors::NIL;
+    }
+    this->held_err = x::errors::NIL;
+    return x::errors::NIL;
+}
+
+void WriteTaskSink::drop_retries(std::unique_lock<std::mutex> &lock) {
+    for (auto &r: this->retries)
+        r.request.reset();
+    // A retry that is on the wire would land after the task stops.
+    this->cv.wait(lock, [this] {
+        return std::ranges::none_of(this->retries, &Retry::sending);
+    });
+}
+
+x::errors::Error WriteTaskSink::flush() {
+    std::unique_lock lock(this->mu);
+    this->drop_retries(lock);
+    return std::exchange(this->held_err, x::errors::NIL);
+}
+
+x::errors::Error WriteTaskSink::stop() {
+    std::unique_lock lock(this->mu);
+    this->drop_retries(lock);
+    return x::errors::NIL;
+}
+
+common::Warning WriteTaskSink::held_warning() {
+    std::lock_guard lock(this->mu);
+    if (this->held_err)
+        return {
+            .message = "Failed to write commands",
+            .description = sentence(this->held_err),
+        };
+    std::vector<std::string> dropped;
+    std::vector<std::string> waiting;
+    for (const auto &r: this->retries)
+        if (r.dropped)
+            dropped.push_back(sentence(r.dropped));
+        else if (r.request)
+            waiting.push_back(sentence(r.err));
+    std::vector<std::string> description;
+    if (!dropped.empty())
+        description.push_back(
+            x::strings::join(dropped, " ") +
+            " The task stopped sending the command. Check the device, then send the "
+            "command again."
+        );
+    if (!waiting.empty())
+        description.push_back(
+            x::strings::join(waiting, " ") +
+            " The task sends the command again until the device accepts it."
+        );
+    if (description.empty()) return {};
+    return {
+        .message = dropped.empty() ? "Retrying command" : "Dropped command",
+        .description = x::strings::join(description, " "),
+    };
+}
+
+void WriteTaskSink::run_retries() {
+    std::unique_lock lock(this->mu);
+    while (!this->stopping) {
+        Retry *due = nullptr;
+        for (auto &r: this->retries)
+            if (r.request && (due == nullptr || r.next < due->next)) due = &r;
+        if (due == nullptr) {
+            this->cv.wait(lock);
+            continue;
+        }
+        if (Clock::now() < due->next) {
+            this->cv.wait_until(lock, due->next);
+            continue;
+        }
+        const auto req = due->request.value();
+        due->sending = true;
+        lock.unlock();
+        const auto [resp, req_err] = this->processor->execute(req);
+        const auto err = send_error(req, resp, req_err);
+        lock.lock();
+        due->sending = false;
+        this->cv.notify_all();
+        const bool fatal = err && !err.matches(errors::TEMPORARY_ERROR);
+        // stop() forgets a retry that was sending, but flush() returns its error.
+        if (!due->request && !fatal) continue;
+        const auto now = Clock::now();
+        if (err.matches(errors::TEMPORARY_ERROR) &&
+            now + due->wait.chrono() < due->deadline) {
+            due->err = err;
+            due->next = now + due->wait.chrono();
+            due->wait = std::min(due->wait * 2, this->retry_cfg.max_wait);
+            continue;
+        }
+        due->request.reset();
+        if (fatal)
+            this->held_err = err;
+        else
+            due->dropped = err;
+        lock.unlock();
+        this->warning_changed();
+        lock.lock();
+    }
 }
 
 std::string
@@ -279,11 +425,17 @@ WriteTaskSink::build_body(const Endpoint &ep, const x::json::json &sample_val) {
 }
 
 x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
+    {
+        std::lock_guard lock(this->mu);
+        if (this->held_err) return std::exchange(this->held_err, x::errors::NIL);
+    }
     struct PendingRequest {
         Request request;
         size_t ep_idx;
         synnax::channel::Key ch_key;
         x::telem::Series series;
+        /// @brief the error of the last send, when it was temporary.
+        x::errors::Error err;
     };
 
     std::vector<PendingRequest> pending;
@@ -330,13 +482,38 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         });
     }
 
+    {
+        std::lock_guard lock(this->mu);
+        for (const auto &p: pending)
+            this->retries[p.ep_idx].request.reset();
+    }
+
     std::vector<std::string> error_msgs;
     std::string first_error_type;
+    std::vector<bool> accepted(this->endpoints.size(), false);
+    std::vector<PendingRequest> failing;
 
     while (!pending.empty()) {
+        std::vector<PendingRequest> sendable;
+        std::vector<PendingRequest> deferred;
+        {
+            // A retry that is on the wire would land after the newer command, so its
+            // endpoint waits for it, and the other endpoints send.
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [&] {
+                return std::ranges::any_of(pending, [&](const auto &p) {
+                    return !this->retries[p.ep_idx].sending;
+                });
+            });
+            for (auto &p: pending)
+                if (this->retries[p.ep_idx].sending)
+                    deferred.push_back(std::move(p));
+                else
+                    sendable.push_back(std::move(p));
+        }
         std::vector<Request> batch;
-        batch.reserve(pending.size());
-        for (const auto &p: pending)
+        batch.reserve(sendable.size());
+        for (const auto &p: sendable)
             batch.push_back(p.request);
         auto results = processor->execute(batch);
 
@@ -345,54 +522,52 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         x::telem::Frame success_frame;
 
         for (size_t i = 0; i < results.size(); i++) {
-            const auto &p = pending[i];
-            const auto &ep = this->endpoints[p.ep_idx];
+            auto &p = sendable[i];
             auto &[resp, req_err] = results[i];
-
-            x::errors::Error err = x::errors::NIL;
-            if (req_err)
-                err = req_err;
-            else if (
-                auto status_err = errors::from_status(resp.status_code); status_err
-            )
-                err = status_err;
+            const auto err = send_error(p.request, resp, req_err);
 
             if (!err) {
                 made_progress = true;
+                accepted[p.ep_idx] = true;
                 success_frame.emplace(p.ch_key, p.series.shallow_copy());
                 continue;
             }
 
             if (err.matches(errors::TEMPORARY_ERROR)) {
-                still_pending.push_back(std::move(pending[i]));
+                p.err = err;
+                still_pending.push_back(std::move(p));
             } else {
                 made_progress = true;
                 if (first_error_type.empty()) first_error_type = err.type;
-                auto msg = std::string(to_string(ep.method)) + " " +
-                           base_requests[p.ep_idx].url;
-                if (req_err)
-                    msg += ": " + req_err.data;
-                else {
-                    msg += " returned " + std::to_string(resp.status_code);
-                    if (!resp.body.empty()) msg += ": " + resp.body;
-                }
-                error_msgs.push_back(std::move(msg));
+                error_msgs.push_back(err.data);
             }
         }
 
         if (!success_frame.empty()) this->set_state(success_frame);
-        pending = std::move(still_pending);
-        if (!made_progress) break;
+        if (!made_progress)
+            std::ranges::move(still_pending, std::back_inserter(failing));
+        else
+            std::ranges::move(still_pending, std::back_inserter(deferred));
+        pending = std::move(deferred);
     }
 
-    for (const auto &p: pending) {
-        if (first_error_type.empty()) first_error_type = errors::TEMPORARY_ERROR.type;
-        const auto &ep = this->endpoints[p.ep_idx];
-        error_msgs.push_back(
-            std::string(to_string(ep.method)) + " " + base_requests[p.ep_idx].url +
-            ": timed out"
-        );
+    {
+        std::lock_guard lock(this->mu);
+        for (size_t i = 0; i < accepted.size(); i++)
+            if (accepted[i]) this->retries[i].dropped = x::errors::NIL;
+        const auto now = Clock::now();
+        for (auto &p: failing) {
+            error_msgs.push_back(p.err.data);
+            auto &r = this->retries[p.ep_idx];
+            r.dropped = x::errors::NIL;
+            r.request = std::move(p.request);
+            r.err = p.err;
+            r.next = now + this->retry_cfg.initial_wait.chrono();
+            r.deadline = now + this->retry_cfg.window.chrono();
+            r.wait = this->retry_cfg.initial_wait * 2;
+        }
     }
+    this->cv.notify_all();
 
     if (!skipped.empty())
         this->warn({
@@ -400,7 +575,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             .description = x::strings::join(skipped, " "),
         });
 
-    if (error_msgs.empty()) return x::errors::NIL;
+    if (first_error_type.empty()) return x::errors::NIL;
     return {first_error_type, x::strings::join(error_msgs, "; ")};
 }
 

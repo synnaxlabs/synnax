@@ -88,7 +88,7 @@ struct ConnectionConfig {
     /// @param parser the JSON parser to read configuration from.
     [[nodiscard]] explicit ConnectionConfig(x::json::Parser parser):
         base_url(parser.field<std::string>("base_url")),
-        timeout(parser.field<uint32_t>("timeout_ms", 100) * x::telem::MILLISECOND),
+        timeout(parser.field<uint32_t>("timeout_ms", 1000) * x::telem::MILLISECOND),
         max_concurrent_requests(parser.field<std::size_t>(
             "max_concurrent_requests",
             DEFAULT_MAX_CONCURRENT_REQUESTS
