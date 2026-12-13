@@ -140,14 +140,34 @@ def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
     http.server_close()
 
 
-def _transport(url: URL, ca_cert: str | None = None) -> Transport:
+def _transport(
+    url: URL,
+    ca_cert: str | None = None,
+    python_version: tuple[int, ...] = sys.version_info[:3],
+) -> Transport:
     return Transport(
         url=url,
         instrumentation=NOOP,
         registry=create_registry(),
         secure=True,
         ca_cert=ca_cert,
+        python_version=python_version,
     )
+
+
+# The key exchange groups that a Core in cnsa2 mode accepts.
+_CNSA2_GROUPS = "SecP384r1MLKEM1024:MLKEM1024"
+
+
+def _limit_groups(server_ctx: ssl.SSLContext, groups: str) -> None:
+    """Limits the key exchange groups of the server, or skips the spec when this Python
+    cannot."""
+    if ssl.OPENSSL_VERSION_INFO[:2] < (3, 5):
+        pytest.skip("ML-KEM groups need OpenSSL 3.5")
+    if sys.version_info >= (3, 15):
+        server_ctx.set_groups(groups)
+    else:
+        pytest.skip("A server can limit its key exchange groups from Python 3.15")
 
 
 async def _connect(endpoints: tuple[URL, URL], ca_cert: str | None = None) -> None:
@@ -289,11 +309,57 @@ class TestTLS:
         ca_cert: str,
     ) -> None:
         """Should negotiate X25519MLKEM768 with a Core that offers only that group."""
-        if sys.version_info >= (3, 15):
-            server_ctx.set_groups("X25519MLKEM768")
-            await _connect(tls_endpoints, ca_cert)
-        else:
-            pytest.skip("A server can limit its key exchange groups from Python 3.15")
+        _limit_groups(server_ctx, "X25519MLKEM768")
+        await _connect(tls_endpoints, ca_cert)
+
+    async def test_cnsa2(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should connect to a Core that accepts only the CNSA 2.0 groups."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        await _connect(tls_endpoints, ca_cert)
+
+    async def test_cnsa2_system_store(
+        self, tls_endpoints: tuple[URL, URL], server_ctx: ssl.SSLContext
+    ) -> None:
+        """Should offer the CNSA 2.0 groups through the system store, so the handshake
+        reaches the certificate check."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            _transport(tls_endpoints[1]).stream.stream("/", Empty, Empty)
+
+    async def test_cnsa2_gap(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should name the missing CNSA 2.0 groups when a Python that cannot offer them
+        connects to a Core that accepts only them."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        # The asyncio server closes a refused handshake without the alert that the Core
+        # sends, so the streams also dial the HTTP server.
+        client = _transport(tls_endpoints[0], ca_cert, (3, 14, 6))
+        cause = "Python 3.14.6 cannot choose TLS key exchange groups"
+        with pytest.raises(Unreachable, match=cause):
+            client.unary.send("/", Empty(), Empty)
+        with pytest.raises(Unreachable, match=cause):
+            client.stream.stream("/", Empty, Empty)
+        with pytest.raises(Unreachable, match=cause):
+            await client.stream_async.stream("/", Empty, Empty)
+
+    async def test_cnsa2_gap_other_failure(
+        self, tls_endpoints: tuple[URL, URL]
+    ) -> None:
+        """Should keep the error of a failure that is not a refused handshake when the
+        Python cannot offer the CNSA 2.0 groups."""
+        with pytest.raises(ssl.SSLCertVerificationError):
+            _transport(tls_endpoints[1], python_version=(3, 14, 6)).stream.stream(
+                "/", Empty, Empty
+            )
 
     async def test_untrusted(self, tls_endpoints: tuple[URL, URL]) -> None:
         """Should reject a Core certificate that the system store does not trust."""
@@ -376,6 +442,13 @@ class TestPostQuantumWarning:
         """Should not warn when TLS is off."""
         caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 13, 0, 15))
         assert caught == []
+
+    def test_cnsa2_old_openssl(self) -> None:
+        """Should name an OpenSSL before 3.5 as the reason that the client cannot offer
+        the CNSA 2.0 groups."""
+        gap = transport._cnsa2_gap((3, 15, 0), (3, 0, 13, 0, 15))
+        assert gap == "this Python links OpenSSL 3.0.13, which has no ML-KEM groups"
+        assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15)) is None
 
     def test_exported(self) -> None:
         """Should export the warning class so that users can filter it."""

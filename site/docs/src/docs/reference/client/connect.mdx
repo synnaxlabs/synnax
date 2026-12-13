@@ -629,6 +629,26 @@ Most runtimes offer only X25519MLKEM768 by default, so check each runtime first.
 Driver and the C++ client offer MLKEM1024 from version 0.63. See
 [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
+The Python client offers SecP384r1MLKEM1024 and MLKEM1024 with Python 3.15 or later and
+OpenSSL 3.5 or later. Python 3.13 and 3.14 cannot choose the groups. With OpenSSL 3.5 or
+later, you can add the groups in an OpenSSL configuration file, such as `cnsa2.cnf`:
+
+```ini
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_init
+
+[ssl_init]
+system_default = groups
+
+[groups]
+Groups = DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024
+```
+
+Then run Python with `OPENSSL_CONF=cnsa2.cnf`. Without the groups, the client raises
+`Unreachable` with the cause when a Core in `cnsa2` mode refuses the connection.
+
 <Divider.Divider x />
 
 ## Proxies
