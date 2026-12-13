@@ -71,19 +71,7 @@ var _ = Describe(
 						"index commits the stamps before or after the commit",
 					func(ctx SpecContext, lagging bool) {
 						idx, data := GenerateChannelKey(), GenerateChannelKey()
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      data,
-								Index:    idx,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, data, telem.Int64T)
 						open := func(key cesium.ChannelKey) *cesium.Writer {
 							GinkgoHelper()
 							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -132,15 +120,7 @@ var _ = Describe(
 					"with no error and no report, when the writer wrote after that "+
 					"commit", func(ctx SpecContext) {
 					idx, data := GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, data, telem.Int64T)
 					open := func(key cesium.ChannelKey) *cesium.Writer {
 						GinkgoHelper()
 						return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -178,19 +158,7 @@ var _ = Describe(
 						"commit and then skipped the channel",
 					func(ctx SpecContext, skipByCommit bool) {
 						idx, data := GenerateChannelKey(), GenerateChannelKey()
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      data,
-								Index:    idx,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, data, telem.Int64T)
 						open := func(key cesium.ChannelKey) *cesium.Writer {
 							GinkgoHelper()
 							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

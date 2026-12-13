@@ -848,6 +848,11 @@ NodeConfig union on variant {
         side          spatial.OuterLocation = spatial.OuterLocationLeft {
             @doc value "is the edge the axis is drawn along."
         }
+        ends          Ends?                 {
+            @doc value """
+                is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+            """
+        }
 
         @doc value "is the configuration for tank vessel symbols."
     }
@@ -864,6 +869,12 @@ NodeConfig union on variant {
     symbol extends LabeledConfig, ScaledConfig, StalenessConfig {
         spec            symbol.Ref          {
             @doc value "is the symbol that the node draws."
+        }
+        ends            Ends?               {
+            @doc value """
+                is how pipes join the symbol's handles. Absent takes the schematic's
+                ends.
+            """
         }
         color           color.Ref?          {
             @doc value "is the color that node paint reads."
@@ -936,6 +947,13 @@ Schematic struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+    }
+    ends    Ends?        {
+        @doc value """
+            is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
+        """
+        @patch
     }
 
     action Create {
@@ -1294,4 +1312,30 @@ EdgeLabelPosition struct {
 
     @doc value  "is where one copy of an edge's label sits."
     @go marshal
+}
+
+Ends enum {
+    plain       = "plain" {
+        @doc value "joins a pipe with no fitting drawn."
+    }
+    welded      = "welded" {
+        @doc value "joins a pipe with a weld bead."
+    }
+    flanged     = "flanged" {
+        @doc value "joins a pipe with a pair of flange rings."
+    }
+    socket_weld = "socket_weld" {
+        @doc value "joins a pipe that slides into a socket and is welded."
+    }
+    tri_clamp   = "tri_clamp" {
+        @doc value "joins a pipe with a sanitary clamp."
+    }
+    grooved     = "grooved" {
+        @doc value "joins a pipe with a grooved coupling."
+    }
+    compression = "compression" {
+        @doc value "joins a tube with a compression fitting."
+    }
+
+    @doc value "is how a pipe joins a part, as drawn where they meet."
 }

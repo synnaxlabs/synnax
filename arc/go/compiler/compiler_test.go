@@ -4758,6 +4758,29 @@ var _ = Describe("Compiler", func() {
 				Expect(results[0]).To(Equal(uint64(0))) // false
 			},
 		)
+
+		It(
+			"Should keep long string literals intact after a named output write",
+			func(ctx SpecContext) {
+				long := strings.Repeat("a", 5000)
+				output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
+			func split() {x i64} (lo i64, hi i64) {
+				lo = x
+				hi = x
+			}
+
+			func main() bool {
+				s := "%s"
+				return s == "%s"
+			}
+			`, long, long), nil))
+				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+				strMod.SetMemory(mod.Memory())
+				MustSucceed(mod.ExportedFunction("split").Call(ctx, 7))
+				results := MustSucceed(mod.ExportedFunction("main").Call(ctx))
+				Expect(results).To(Equal([]uint64{1}))
+			},
+		)
 	})
 
 	Describe("Unit Conversion Synthetic Functions", func() {

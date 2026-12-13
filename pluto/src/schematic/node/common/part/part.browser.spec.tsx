@@ -201,6 +201,23 @@ describe("Line parts", () => {
     expect(seam).toBe(probe("var(--pluto-gray-l0)"));
   });
 
+  it.each([6, 10, 20])(
+    "should open a seam as wide as a ring in a flange on a pipe %i wide",
+    async (tube) => {
+      const svg = await renderPart("flange", tube);
+      const [ring, seam, other] = [...svg.querySelectorAll("path")].map((s) =>
+        s.getBBox(),
+      );
+      expect(ring.width).toBeCloseTo(2.5, 2);
+      expect(seam.width).toBeCloseTo(ring.width, 2);
+      expect(other.width).toBeCloseTo(ring.width, 2);
+      // The seam closes the gap between the rings, and stands out as far as they do.
+      expect(seam.x).toBeCloseTo(ring.x + ring.width, 2);
+      expect(other.x).toBeCloseTo(seam.x + seam.width, 2);
+      expect(seam.height).toBeCloseTo(ring.height, 2);
+    },
+  );
+
   /** center returns the center of a drawing's port, from the top left of its node. */
   const center = (svg: SVGSVGElement, port: string): { x: number; y: number } => {
     const node = svg.closest(".react-flow__node");

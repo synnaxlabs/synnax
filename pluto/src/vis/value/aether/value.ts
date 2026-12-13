@@ -29,7 +29,6 @@ import { staleness } from "@/vis/staleness/aether";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 // How far left of the digits the negative sign draws, as a multiple of the font height.
-// It seems to keep the sign in the right place.
 const NEGATIVE_SIGN_OFFSET = 0.6;
 
 // Below this contrast against the background a color is illegible and gets swapped for
