@@ -132,8 +132,7 @@ func checkIndexes(
 		}
 		ch, err := ts.RetrieveChannel(ctx, k.Key)
 		// A directory that an older Core wrote for a virtual channel holds no channel,
-		// and
-		// storage reads no channel from a directory that it skipped.
+		// and storage reads no channel from a directory that it skipped.
 		if errors.Is(err, cesium.ErrChannelNotFound) ||
 			errors.Is(err, cesium.ErrMetaInvalid) {
 			continue
