@@ -197,8 +197,7 @@ var _ = Describe("Writer Behavior", func() {
 			})
 			// layoutDB returns db for the old layout, and for the pointer log a new
 			// database with opts in a new directory of fs. The end of the spec closes
-			// the
-			// database and removes its directory.
+			// the database and removes its directory.
 			layoutDB := func(
 				ctx SpecContext,
 				pointerLog bool,
