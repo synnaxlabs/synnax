@@ -455,6 +455,9 @@ inline CANIdentifier CANIdentifier::parse(x::json::Parser parser) {
     result.fd = parser.field<bool>("fd", false);
     result.bitrate_switched = parser.field<bool>("bitrate_switched", false);
     result.mask = parser.field<std::optional<std::uint32_t>>("mask");
+    result.transport = parser.has("transport")
+                         ? parse_transport(parser.child("transport"))
+                         : Transport{std::in_place_type<FrameTransport>};
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -466,6 +469,7 @@ inline x::json::json CANIdentifier::to_json() const {
     j["fd"] = this->fd;
     j["bitrate_switched"] = this->bitrate_switched;
     if (this->mask.has_value()) j["mask"] = *this->mask;
+    j["transport"] = ::synnax::icd::to_json(this->transport);
     j["type"] = this->type;
     return j;
 }
@@ -1282,6 +1286,42 @@ inline x::json::json UnsignedRawValue::to_json() const {
     return j;
 }
 
+inline FrameTransport FrameTransport::parse(x::json::Parser parser) {
+    FrameTransport result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json FrameTransport::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
+inline J1939Transport J1939Transport::parse(x::json::Parser parser) {
+    J1939Transport result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json J1939Transport::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
+inline FastPacketTransport FastPacketTransport::parse(x::json::Parser parser) {
+    FastPacketTransport result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json FastPacketTransport::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
 inline Identifier parse_identifier(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
     if (discriminator == "can") return CANIdentifier::parse(parser);
@@ -1446,6 +1486,19 @@ inline RawValue parse_raw_value(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const RawValue &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline Transport parse_transport(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "frame") return FrameTransport::parse(parser);
+    if (discriminator == "j1939") return J1939Transport::parse(parser);
+    if (discriminator == "fast_packet") return FastPacketTransport::parse(parser);
+    parser.field_err("type", "unknown Transport type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const Transport &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

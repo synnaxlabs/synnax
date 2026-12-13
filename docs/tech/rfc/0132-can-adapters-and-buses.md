@@ -355,9 +355,14 @@ the wire marks an NMEA 2000 group as fast packet, so the ICD must say it. Two th
 the 654 groups in the canboat database use it.
 
 DBC import sets `j1939` for a long group in a J1939 file, which it detects today
-(`core/pkg/service/icd/dbc.go:274`), instead of marking it CAN FD. The joined payload
-goes to the ICD reader as one message, so field decoding does not change. The CAN
-identifier shipped in v0.62.0, so a migration sets `frame` on each stored identifier.
+(`core/pkg/service/icd/dbc.go:274`), instead of marking it CAN FD. It sets `fast_packet`
+for a message whose `TransportProtocolType` attribute is `NMEATP`, the one marker of a
+fast packet in a DBC file that we found, which CSS Electronics defines. A long group in
+an NMEA 2000 file with no marker gets `j1939`, and a user changes it in the ICD editor.
+The joined payload goes to the ICD reader as one message, so field decoding does not
+change. The CAN identifier shipped in v0.62.0, so a migration sets `frame` on each
+stored identifier. A J1939 transfer does not carry the priority of its message, so a
+`j1939` message matches at any priority.
 
 ### 4.9 Raw frames and the trace
 

@@ -208,18 +208,19 @@ var _ = Describe("Codec", func() {
 								Fd:              true,
 								BitrateSwitched: false,
 								Mask:            new(uint32(14)),
+								Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 							}}),
 							Fields: []v1.BinaryField{
 								{Variant: v1.FloatBinaryField{
 									BinaryBaseField: fullyPopulatedBinaryBaseField,
-									Default:         new(payload.Float(15.5)),
+									Default:         new(payload.Float(16.5)),
 								}},
 							},
 						}},
-						CycleTime: new(telem.TimeSpan(17)),
+						CycleTime: new(telem.TimeSpan(18)),
 					},
 				},
-				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_18"}}),
+				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
 			}),
 			Entry("zero values", v1.ICD{
 				Key:      uuid.Nil(),
@@ -256,6 +257,7 @@ var _ = Describe("Codec", func() {
 				Fd:              true,
 				BitrateSwitched: false,
 				Mask:            new(uint32(6)),
+				Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 			}}),
 			Entry("field variant", v1.Identifier{Variant: v1.FieldIdentifier{
 				Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -382,15 +384,16 @@ var _ = Describe("Codec", func() {
 						Fd:              false,
 						BitrateSwitched: true,
 						Mask:            new(uint32(11)),
+						Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 					}}),
 					Fields: []v1.BinaryField{
 						{Variant: v1.FloatBinaryField{
 							BinaryBaseField: fullyPopulatedBinaryBaseField,
-							Default:         new(payload.Float(12.5)),
+							Default:         new(payload.Float(13.5)),
 						}},
 					},
 				}},
-				CycleTime: new(telem.TimeSpan(14)),
+				CycleTime: new(telem.TimeSpan(15)),
 			}),
 			Entry("zero values", v1.Message{
 				Key:  uuid.Nil(),
@@ -423,11 +426,12 @@ var _ = Describe("Codec", func() {
 					Fd:              true,
 					BitrateSwitched: false,
 					Mask:            new(uint32(8)),
+					Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 				}}),
 				Fields: []v1.BinaryField{
 					{Variant: v1.FloatBinaryField{
 						BinaryBaseField: fullyPopulatedBinaryBaseField,
-						Default:         new(payload.Float(9.5)),
+						Default:         new(payload.Float(10.5)),
 					}},
 				},
 			}}),
@@ -600,6 +604,22 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("constant variant", v1.TimestampDefault{Variant: v1.ConstantTimestampDefault{Value: telem.TimeStamp(2)}}),
 			Entry("now variant", v1.TimestampDefault{Variant: v1.NowTimestampDefault{}}),
+		)
+	})
+	Describe("Transport", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v1.Transport) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v1.Transport
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("frame variant", v1.Transport{Variant: v1.FrameTransport{}}),
+			Entry("j1939 variant", v1.Transport{Variant: v1.J1939Transport{}}),
+			Entry("fast_packet variant", v1.Transport{Variant: v1.FastPacketTransport{}}),
 		)
 	})
 	Describe("UUIDDefault", func() {
@@ -813,18 +833,19 @@ func BenchmarkEncodeDecodeICD(b *testing.B) {
 						Fd:              true,
 						BitrateSwitched: false,
 						Mask:            new(uint32(14)),
+						Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 					}}),
 					Fields: []v1.BinaryField{
 						{Variant: v1.FloatBinaryField{
 							BinaryBaseField: fullyPopulatedBinaryBaseField,
-							Default:         new(payload.Float(15.5)),
+							Default:         new(payload.Float(16.5)),
 						}},
 					},
 				}},
-				CycleTime: new(telem.TimeSpan(17)),
+				CycleTime: new(telem.TimeSpan(18)),
 			},
 		},
-		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_18"}}),
+		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -848,6 +869,7 @@ func BenchmarkEncodeDecodeIdentifier(b *testing.B) {
 		Fd:              true,
 		BitrateSwitched: false,
 		Mask:            new(uint32(6)),
+		Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -920,15 +942,16 @@ func BenchmarkEncodeDecodeMessage(b *testing.B) {
 				Fd:              false,
 				BitrateSwitched: true,
 				Mask:            new(uint32(11)),
+				Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 			}}),
 			Fields: []v1.BinaryField{
 				{Variant: v1.FloatBinaryField{
 					BinaryBaseField: fullyPopulatedBinaryBaseField,
-					Default:         new(payload.Float(12.5)),
+					Default:         new(payload.Float(13.5)),
 				}},
 			},
 		}},
-		CycleTime: new(telem.TimeSpan(14)),
+		CycleTime: new(telem.TimeSpan(15)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -954,11 +977,12 @@ func BenchmarkEncodeDecodePayload(b *testing.B) {
 			Fd:              true,
 			BitrateSwitched: false,
 			Mask:            new(uint32(8)),
+			Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 		}}),
 		Fields: []v1.BinaryField{
 			{Variant: v1.FloatBinaryField{
 				BinaryBaseField: fullyPopulatedBinaryBaseField,
-				Default:         new(payload.Float(9.5)),
+				Default:         new(payload.Float(10.5)),
 			}},
 		},
 	}}
@@ -1106,6 +1130,23 @@ func BenchmarkEncodeDecodeTimestampDefault(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v1.TimestampDefault
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeTransport(b *testing.B) {
+	seed := v1.Transport{Variant: v1.FrameTransport{}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v1.Transport
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1492,18 +1533,19 @@ func FuzzDecodeICD(f *testing.F) {
 							Fd:              true,
 							BitrateSwitched: false,
 							Mask:            new(uint32(14)),
+							Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 						}}),
 						Fields: []v1.BinaryField{
 							{Variant: v1.FloatBinaryField{
 								BinaryBaseField: fullyPopulatedBinaryBaseField,
-								Default:         new(payload.Float(15.5)),
+								Default:         new(payload.Float(16.5)),
 							}},
 						},
 					}},
-					CycleTime: new(telem.TimeSpan(17)),
+					CycleTime: new(telem.TimeSpan(18)),
 				},
 			},
-			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_18"}}),
+			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1567,6 +1609,7 @@ func FuzzDecodeIdentifier(f *testing.F) {
 			Fd:              true,
 			BitrateSwitched: false,
 			Mask:            new(uint32(6)),
+			Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1842,15 +1885,16 @@ func FuzzDecodeMessage(f *testing.F) {
 					Fd:              false,
 					BitrateSwitched: true,
 					Mask:            new(uint32(11)),
+					Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 				}}),
 				Fields: []v1.BinaryField{
 					{Variant: v1.FloatBinaryField{
 						BinaryBaseField: fullyPopulatedBinaryBaseField,
-						Default:         new(payload.Float(12.5)),
+						Default:         new(payload.Float(13.5)),
 					}},
 				},
 			}},
-			CycleTime: new(telem.TimeSpan(14)),
+			CycleTime: new(telem.TimeSpan(15)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1907,11 +1951,12 @@ func FuzzDecodePayload(f *testing.F) {
 				Fd:              true,
 				BitrateSwitched: false,
 				Mask:            new(uint32(8)),
+				Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 			}}),
 			Fields: []v1.BinaryField{
 				{Variant: v1.FloatBinaryField{
 					BinaryBaseField: fullyPopulatedBinaryBaseField,
-					Default:         new(payload.Float(9.5)),
+					Default:         new(payload.Float(10.5)),
 				}},
 			},
 		}}
@@ -2298,6 +2343,53 @@ func FuzzDecodeTimestampDefault(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v1.TimestampDefault
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeTransport(f *testing.F) {
+	{
+		seed := v1.Transport{Variant: v1.FrameTransport{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.Transport{Variant: v1.J1939Transport{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.Transport{Variant: v1.FastPacketTransport{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v1.Transport
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v1.Transport
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

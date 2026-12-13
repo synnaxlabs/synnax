@@ -314,6 +314,52 @@ export const RAW_VALUE_SCHEMAS: {
   unsigned: unsignedRawValueZ,
 };
 
+/** FrameTransport sends the message in one CAN frame. */
+export const frameTransportZ = z.object({
+  type: z.literal("frame"),
+});
+export interface FrameTransport extends z.infer<typeof frameTransportZ> {}
+
+/**
+ * J1939Transport sends the message as a J1939 parameter group: in one CAN frame, or,
+ * when it is longer than 8 bytes, in several that the J1939-21 transport protocol
+ * joins. The message takes the identifier of the group, not of the frames that carry
+ * its parts.
+ */
+export const j1939TransportZ = z.object({
+  type: z.literal("j1939"),
+});
+export interface J1939Transport extends z.infer<typeof j1939TransportZ> {}
+
+/**
+ * FastPacketTransport sends the message as an NMEA 2000 fast packet, which splits up to
+ * 223 bytes over several CAN frames.
+ */
+export const fastPacketTransportZ = z.object({
+  type: z.literal("fast_packet"),
+});
+export interface FastPacketTransport extends z.infer<typeof fastPacketTransportZ> {}
+
+export const TRANSPORT_TYPES = ["frame", "j1939", "fast_packet"] as const;
+export const transportTypeZ = z.enum(TRANSPORT_TYPES);
+export type TransportType = z.infer<typeof transportTypeZ>;
+
+/** Transport is how a message crosses a CAN bus. */
+export const transportZ = z.discriminatedUnion("type", [
+  frameTransportZ,
+  j1939TransportZ,
+  fastPacketTransportZ,
+]);
+export type Transport = FrameTransport | J1939Transport | FastPacketTransport;
+
+export const TRANSPORT_SCHEMAS: {
+  [K in TransportType]: z.ZodType<Extract<Transport, { type: K }>>;
+} = {
+  frame: frameTransportZ,
+  j1939: j1939TransportZ,
+  fast_packet: fastPacketTransportZ,
+};
+
 /** FloatJSONMatch matches a JSON number equal to a float. */
 export const floatJSONMatchZ = jsonBaseMatchZ.extend({
   type: z.literal("float"),
@@ -604,6 +650,8 @@ export const canIdentifierZ = z.object({
    * identifiers must match exactly.
    */
   mask: z.uint32().optional(),
+  /** transport is how the message crosses the bus. */
+  transport: transportZ.prefault({ type: "frame" }),
 });
 export interface CANIdentifier extends z.infer<typeof canIdentifierZ> {}
 

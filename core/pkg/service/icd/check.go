@@ -31,7 +31,13 @@ const (
 	maxExtendedCANID = 0x1FFFFFFF
 	maxCANLength     = 8
 	maxCANFDLength   = 64
-	maxBitLength     = 64
+	// maxJ1939Length is the most bytes the J1939-21 transport protocol joins: 255
+	// frames of 7 bytes.
+	maxJ1939Length = 1785
+	// maxFastPacketLength is the most bytes an NMEA 2000 fast packet holds: 6 in its
+	// first frame, and 7 in each of up to 31 more.
+	maxFastPacketLength = 223
+	maxBitLength        = 64
 )
 
 // Check returns every problem in the ICD as an error at the path of the bad value: the
@@ -835,12 +841,26 @@ func (c *checker) checkIdentifier(
 				"only a CAN FD frame can switch bitrates",
 			)
 		}
-		if maxLength := canLength(id); p.Length != nil && *p.Length > maxLength {
+		maxLength, carrier := canLength(id)
+		if multiFrame(id) {
+			if !id.Extended {
+				c.addf(
+					pathOf(idPath, "extended"),
+					"%s needs an extended identifier",
+					carrier,
+				)
+			}
+			if id.Fd {
+				c.addf(pathOf(idPath, "fd"), "%s cannot use CAN FD frames", carrier)
+			}
+		}
+		if p.Length != nil && *p.Length > maxLength {
 			c.addf(
 				pathOf(path, "length"),
-				"length %d exceeds the %d bytes a CAN frame carries",
+				"length %d exceeds the %d bytes %s carries",
 				*p.Length,
 				maxLength,
+				carrier,
 			)
 		}
 	case FieldIdentifier:
@@ -885,12 +905,16 @@ func (c *checker) checkBinaryField(path []string, p BinaryPayload, f BinaryField
 	if p.Identifier == nil {
 		return
 	}
-	if id, ok := p.Identifier.Variant.(CANIdentifier); ok &&
-		lastByte(base) >= int(canLength(id)) {
+	id, ok := p.Identifier.Variant.(CANIdentifier)
+	if !ok {
+		return
+	}
+	if maxLength, carrier := canLength(id); lastByte(base) >= int(maxLength) {
 		c.addf(
 			pathOf(path, "start_bit"),
-			"field extends past the %d bytes a CAN frame carries",
-			canLength(id),
+			"field extends past the %d bytes %s carries",
+			maxLength,
+			carrier,
 		)
 	}
 }
@@ -1033,12 +1057,29 @@ func coveredBits(f BinaryBaseField) []int {
 
 func validBitLength(n uint8) bool { return n >= 1 && n <= maxBitLength }
 
-// canLength returns the most bytes a frame with the given identifier carries.
-func canLength(id CANIdentifier) uint16 {
-	if id.Fd {
-		return maxCANFDLength
+// canLength returns the most bytes a message with the given identifier carries, and
+// what carries them.
+func canLength(id CANIdentifier) (maxLength uint16, carrier string) {
+	switch id.Transport.Variant.(type) {
+	case J1939Transport:
+		return maxJ1939Length, "a J1939 message"
+	case FastPacketTransport:
+		return maxFastPacketLength, "an NMEA 2000 fast packet"
 	}
-	return maxCANLength
+	if id.Fd {
+		return maxCANFDLength, "a CAN frame"
+	}
+	return maxCANLength, "a CAN frame"
+}
+
+// multiFrame reports whether a message with the given identifier can cross the bus in
+// more than one frame.
+func multiFrame(id CANIdentifier) bool {
+	switch id.Transport.Variant.(type) {
+	case J1939Transport, FastPacketTransport:
+		return true
+	}
+	return false
 }
 
 // integral reports whether the binary field f holds an integer.

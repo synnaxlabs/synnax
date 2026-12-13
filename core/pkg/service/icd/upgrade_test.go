@@ -108,6 +108,33 @@ func sampleText(dt telem.DataType, data []byte) string {
 	}
 }
 
+// releasedCANIdentifiers are the identifiers of the messages in can.hex and can.json,
+// as this version reads them.
+var releasedCANIdentifiers = []icd.CANIdentifier{
+	{ID: 0x101, Transport: icd.Transport{Variant: icd.FrameTransport{}}},
+	{
+		ID:        0x18FECA00,
+		Extended:  true,
+		Fd:        true,
+		Mask:      new(uint32(0x03FFFF00)),
+		Transport: icd.Transport{Variant: icd.FrameTransport{}},
+	},
+	{
+		ID:              0x7FF,
+		Fd:              true,
+		BitrateSwitched: true,
+		Transport:       icd.Transport{Variant: icd.FrameTransport{}},
+	},
+}
+
+// canIdentifiers returns the CAN identifier of each of messages.
+func canIdentifiers(messages []icd.Message) []icd.CANIdentifier {
+	GinkgoHelper()
+	return lo.Map(messages, func(m icd.Message, _ int) icd.CANIdentifier {
+		return canIdentifier(m)
+	})
+}
+
 var _ = Describe("Upgrade", func() {
 	It("Should key ICDs by the type name that v0 used", func() {
 		Expect(types.Name[v0.ICD]()).To(Equal("ICD"))
@@ -202,6 +229,15 @@ var _ = Describe("Upgrade of the ICDs that 0.62.0 stored", func() {
 					" references it through enumeration: validation error"),
 			))
 		})
+
+	It(
+		"Should give each CAN identifier the frame transport and keep its other parts",
+		func(ctx SpecContext) {
+			_, _, _, ic := open(ctx, "can.hex")
+			Expect(canIdentifiers(ic.Messages)).To(Equal(releasedCANIdentifiers))
+			Expect(icd.Check(ic, nil)).To(BeEmpty())
+		},
+	)
 
 	DescribeTable("Should decode the documents of a 0.62.0 decode fixture",
 		func(
