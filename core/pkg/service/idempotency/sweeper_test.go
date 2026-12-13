@@ -64,7 +64,6 @@ var _ = Describe("Sweeper", func() {
 		}))
 	}
 
-	// run runs s until the spec ends.
 	run := func(ctx context.Context, s *idempotency.Sweeper) {
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan error, 1)

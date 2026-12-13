@@ -205,6 +205,59 @@ describe("Valve symbols", () => {
     expect(Math.abs(end.y - center.y)).toBeLessThan(TOLERANCE);
   });
 
+  describe.each([
+    [
+      "a thumbnail",
+      `.${CSS.B("symbol-thumbnail")}`,
+      (config: Node.ConfigOf<"symbol">) => <Node.Thumbnail config={config} />,
+    ],
+    [
+      "a list item",
+      "[data-host]",
+      (config: Node.ConfigOf<"symbol">) => (
+        <div
+          data-host
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: 60,
+            height: 60,
+          }}
+        >
+          <Node.REGISTRY.symbol.Preview {...config} scale={0.75} />
+        </div>
+      ),
+    ],
+  ])("in %s", (_, selector, host) => {
+    it.each(["valve", "solenoid_valve", "check_valve"])(
+      "should draw %s whole at the center of its host",
+      async (name) => {
+        const config = Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+        });
+        const { container } = await renderThemed(
+          <SynnaxWrapper>{host(config)}</SynnaxWrapper>,
+        );
+        const root = container.querySelector(selector);
+        const svg = container.querySelector(`.${CSS.BE("symbol", "drawing")}`);
+        if (root == null || svg == null) throw new Error("no drawing");
+        const box = root.getBoundingClientRect();
+        const drawing = svg.getBoundingClientRect();
+        expect(drawing.left).toBeGreaterThanOrEqual(box.left - TOLERANCE);
+        expect(drawing.right).toBeLessThanOrEqual(box.right + TOLERANCE);
+        expect(drawing.top).toBeGreaterThanOrEqual(box.top - TOLERANCE);
+        expect(drawing.bottom).toBeLessThanOrEqual(box.bottom + TOLERANCE);
+        const center = (r: DOMRect) => ({
+          x: r.left + r.width / 2,
+          y: r.top + r.height / 2,
+        });
+        expect(xy.distance(center(drawing), center(box))).toBeLessThan(TOLERANCE);
+      },
+    );
+  });
+
   describe("with a label", () => {
     /** drawn renders a built-in symbol with a label on side, and returns the boxes of
      * its node, its drawing, and its label on the screen. */

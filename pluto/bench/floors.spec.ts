@@ -21,6 +21,7 @@ const KEY = {
   renderer: "gpu",
   glRenderer: "Intel UHD 770",
   pairs: 20,
+  version: 2,
 };
 const DATE = new Date("2026-12-08T12:00:00Z");
 
@@ -84,6 +85,16 @@ describe("bench floors", () => {
       cases: { table: { date: DATE, floors: { cpu: 0.03 } } },
     };
     fs.writeFileSync(file, JSON.stringify({ "server-3|chromium 159|gpu|20": record }));
+    expect(readFloors(file, KEY)).toEqual({});
+  });
+
+  it("should not read a floor of another bench version", () => {
+    writeFloors(file, { ...KEY, version: 1 }, { pan: { cpu: 0.03 } }, DATE);
+    const { version: _, ...older } = KEY;
+    const record = { ...older, cases: { pan: { date: DATE, floors: { cpu: 0.03 } } } };
+    const unversioned = "server-3|chromium 159|gpu|Intel UHD 770|20";
+    const records = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.writeFileSync(file, JSON.stringify({ ...records, [unversioned]: record }));
     expect(readFloors(file, KEY)).toEqual({});
   });
 
