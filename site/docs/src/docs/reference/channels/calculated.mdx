@@ -297,8 +297,9 @@ The channels that an expression names are its inputs.
 ### Names and paths
 
 Refer to an input by its name, such as `tank_pressure`, or by its path, such as
-`stand_a.tank_pressure`. A name finds the channel in any group. A path starts at a
-top-level group and finds only the channel at that path.
+`stand_a.tank_pressure`. A name with no `.` finds only the channel of that name at the
+top level. For a channel in a group, use its path. A path starts at a top-level group
+and finds only the channel at that path.
 
 ### Rename, move, or delete an input
 
