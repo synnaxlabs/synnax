@@ -99,10 +99,15 @@ describe("Group.SelectionContextMenu", () => {
     });
     expect(created.scope).toBe("channel");
     expect(created.parent).toBeUndefined();
-    expect((await client.groups.retrieve({ key: child.key })).parent).toEqual(
-      group.resourceID(created.key),
+    // In the channel tree, the selection moves into the group once the Core creates it.
+    await waitFor(async () =>
+      expect((await client.groups.retrieve({ key: child.key })).parent).toEqual(
+        group.resourceID(created.key),
+      ),
     );
-    expect((await client.channels.retrieve(ch.key)).group).toBe(created.key);
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(created.key),
+    );
   });
 });
 

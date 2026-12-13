@@ -44,6 +44,8 @@ const specOf = (name: string): schematic.symbol.Spec => {
   return spec;
 };
 
+const on = (tube: number): Node.Custom.Tubes => new Map([["1", tube]]);
+
 const sizedOf = (name: string): Node.Custom.Sized => {
   const sized = Flowmeters.SIZED[name];
   if (sized == null) throw new Error(`expected ${name} to draw for its pipe`);
@@ -160,7 +162,9 @@ describe("Flowmeters", () => {
 
     it("should draw for the width of its pipe", () => {
       const sized = sizedOf(name);
-      expect(sized.draw(20).drawing.markup).not.toBe(sized.draw(6).drawing.markup);
+      expect(sized.draw(on(20)).drawing.markup).not.toBe(
+        sized.draw(on(6)).drawing.markup,
+      );
     });
 
     it("should grow with a pipe wider than the default", () => {
@@ -170,7 +174,7 @@ describe("Flowmeters", () => {
         const [a, b] = [handle(s, "1").position, handle(s, "2").position];
         return Math.hypot((b.x - a.x) * width, (b.y - a.y) * height);
       };
-      const wide = sizedOf(name).draw(20);
+      const wide = sizedOf(name).draw(on(20));
       expect(span(wide) / span(spec)).toBeCloseTo(2, 1);
       expect(viewBox(wide)[1] / viewBox(spec)[1]).toBeCloseTo(2, 1);
     });
@@ -227,7 +231,7 @@ describe("Flowmeters", () => {
     ),
   )("%s on a pipe %d wide at scale %d", (name, tube, scale) => {
     it("should meet the walls of its pipe", () => {
-      expect(wallAt(name, sizedOf(name).draw(tube, scale)) * scale).toBeCloseTo(
+      expect(wallAt(name, sizedOf(name).draw(on(tube), scale)) * scale).toBeCloseTo(
         tube / 2 - WALL / 2,
         1,
       );
@@ -242,7 +246,7 @@ describe("Flowmeters", () => {
     ),
   )("%s on a pipe %d wide at scale %d", (name, tube, scale) => {
     it("should run its walls a screen pixel past each port, over its pipe", () => {
-      const spec = sizedOf(name).draw(tube, scale);
+      const spec = sizedOf(name).draw(on(tube), scale);
       const { markup } = spec.drawing;
       const walls = /class="pluto-meter__wall" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup);
       if (walls == null) throw new Error("expected the walls of the pipe");
@@ -311,7 +315,7 @@ describe("Flowmeters", () => {
 
     it("should draw its measuring tube as wide as its pipe", () => {
       for (const tube of [6, 20])
-        expect(sizedOf("flowmeter_coriolis").draw(tube).drawing.markup).toMatch(
+        expect(sizedOf("flowmeter_coriolis").draw(on(tube)).drawing.markup).toMatch(
           new RegExp(
             `class="pluto-meter__wall" d="M-2[^"]*"[^>]*stroke-width="${tube}"`,
           ),
@@ -377,7 +381,7 @@ describe("Flowmeters", () => {
 
   it("should draw a meter as before after a resize passes many scales", () => {
     const sized = sizedOf("flowmeter_general");
-    for (let k = 0; k < 100; k++) sized.draw(10, 1 + k / 50);
+    for (let k = 0; k < 100; k++) sized.draw(on(10), 1 + k / 50);
     expect(sized.draw()).toEqual(specOf("flowmeter_general"));
   });
 });

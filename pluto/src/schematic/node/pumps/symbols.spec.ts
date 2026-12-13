@@ -14,6 +14,9 @@ import { describe, expect, it } from "vitest";
 import { Custom } from "@/schematic/node/common/custom";
 import { Pumps } from "@/schematic/node/pumps";
 
+/** on holds one pipe of outer width tube, on the suction handle. */
+const on = (tube: number): Custom.Tubes => new Map([["1", tube]]);
+
 const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
 
 /** FRAMES are the pumps and the square box each had before it drew from code. */
@@ -188,17 +191,61 @@ describe("Pumps", () => {
     });
 
     it("should draw its pipe walls for the width of its pipe", () => {
-      expect(sized.draw(20).drawing.markup).not.toBe(sized.draw(6).drawing.markup);
+      expect(sized.draw(on(20)).drawing.markup).not.toBe(
+        sized.draw(on(6)).drawing.markup,
+      );
+    });
+
+    it("should open each port to the pipe on its handle", () => {
+      const pipes = new Map([
+        ["1", 12],
+        ["2", 8],
+      ]);
+      expect(sized.draw(pipes).drawing.markup).not.toBe(
+        sized.draw(on(12)).drawing.markup,
+      );
+    });
+
+    it("should open a port that no pipe holds to the widest pipe", () => {
+      const both = new Map([
+        ["1", 12],
+        ["2", 12],
+      ]);
+      expect(sized.draw(on(12))).toBe(sized.draw(both));
     });
 
     it("should draw its pipe walls for the scale of its node", () => {
-      expect(sized.draw(10, 2).drawing.markup).not.toBe(sized.draw(10).drawing.markup);
+      expect(sized.draw(on(10), 2).drawing.markup).not.toBe(
+        sized.draw(on(10)).drawing.markup,
+      );
+    });
+
+    it.each([0, -2, NaN, Infinity])(
+      "should draw at scale 1 for a stored scale of %d",
+      (scale) => {
+        expect(sized.draw(on(10), scale).drawing.markup).toBe(
+          sized.draw(on(10), 1).drawing.markup,
+        );
+      },
+    );
+
+    it("should keep every shape of its moving part stroked, so it runs as drawn", () => {
+      // The running look strokes each shape of the rotor, so a shape with no stroke
+      // there would draw one.
+      const markup = sized.draw().drawing.markup;
+      const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+      const rotor = [...doc.querySelectorAll(".pluto-pump__rotor")].flatMap((g) => [
+        g,
+        ...g.querySelectorAll("*"),
+      ]);
+      expect(rotor.length).toBeGreaterThan(0);
+      expect(rotor.filter((el) => el.getAttribute("stroke") === "none")).toEqual([]);
     });
   });
 
   it("should draw a pump as before after a resize passes many scales", () => {
     const sized = Pumps.SIZED.pump;
-    for (let k = 0; k < 100; k++) sized.draw(10, 1 + k / 50);
+    for (let k = 0; k < 100; k++) sized.draw(on(10), 1 + k / 50);
     expect(sized.draw()).toEqual(specOf("pump"));
   });
 });

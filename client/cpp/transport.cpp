@@ -59,6 +59,7 @@
 #include "core/pkg/transport/grpc/task/task.pb.h"
 #include "core/pkg/transport/grpc/tcp/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/udp/socket/socket.grpc.pb.h"
+#include "core/pkg/transport/grpc/websocket/server/server.grpc.pb.h"
 
 namespace synnax::details {
 namespace {
@@ -354,6 +355,22 @@ Transport::Transport(
         ::api::udp_socket::pb::RetrieveRequest,
         ::api::udp_socket::pb::RetrieveResponse,
         grpc::udp_socket::UDPSocketRetrieveService>(pool, base_target, versions);
+    this->websocket_server_create = unary<
+        grpc::websocket_server::CreateRequest,
+        grpc::websocket_server::CreateResponse,
+        grpc::websocket_server::WebSocketServerCreateService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->websocket_server_retrieve = unary<
+        ::api::websocket_server::pb::RetrieveRequest,
+        ::api::websocket_server::pb::RetrieveResponse,
+        grpc::websocket_server::WebSocketServerRetrieveService>(
+        pool,
+        base_target,
+        versions
+    );
     this->control_retrieve = unary<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -495,6 +512,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     can_bus_retrieve->use(mw);
     udp_socket_create->use(mw);
     udp_socket_retrieve->use(mw);
+    websocket_server_create->use(mw);
+    websocket_server_retrieve->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);

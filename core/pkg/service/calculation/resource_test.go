@@ -35,6 +35,7 @@ var _ = Describe("Resources", func() {
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channels,
+			Framer:  node.Framer,
 		}))
 		provider = svc.Resources()
 		creator = calctestutil.Creator{DB: node.DB, Channel: channels, Calculation: svc}

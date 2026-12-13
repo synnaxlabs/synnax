@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location } from "@synnaxlabs/x";
 
-import type { Custom } from "@/schematic/node/common/custom";
+import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -718,7 +718,8 @@ export const sized = (
   const drawn = new Map<string, schematic.symbol.Spec>();
   return {
     frame: { dimensions },
-    draw: (tube = PIPE, scale = 1) => {
+    draw: (tubes, scale = 1) => {
+      const tube = Custom.widest(tubes) ?? PIPE;
       const k = Math.max(1, tube / PIPE);
       const px = k * Primitive.resolveScale(scale);
       const s = n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));

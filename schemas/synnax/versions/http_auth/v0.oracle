@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/secret/v1"
+
+Auth union on type {
+    none {
+        @doc value "sends no credentials."
+    }
+    bearer {
+        token secret.Key {
+            @doc value "is the secret that holds the bearer token."
+        }
+
+        @doc value "sends a bearer token in the Authorization header."
+    }
+    basic {
+        username string     {
+            @doc value "is the user name to authenticate with."
+        }
+        password secret.Key {
+            @doc value "is the secret that holds the password."
+        }
+
+        @doc value "sends a user name and password with HTTP basic authentication."
+    }
+    api_key_header {
+        key    secret.Key {
+            @doc value "is the secret that holds the API key."
+        }
+        header string     {
+            @doc value "is the name of the header that carries the key."
+        }
+
+        @doc value "sends an API key in a request header."
+    }
+    api_key_query_param {
+        key       secret.Key {
+            @doc value "is the secret that holds the API key."
+        }
+        parameter string     {
+            @doc value "is the name of the URL query parameter that carries the key."
+        }
+
+        @doc value "sends an API key in a URL query parameter."
+    }
+
+    @doc value  "holds the credentials that the Driver sends with each request."
+    @go marshal
+}
