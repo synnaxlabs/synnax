@@ -1251,6 +1251,25 @@ describe("Schematic editing", () => {
       },
     );
 
+    it("should make one pipe when a line drops on a wall beside a free handle", async () => {
+      const s = await renderSchematic([
+        ...VALVES,
+        tank("t", { x: 400, y: 60 }),
+        valve("v", { x: 515, y: 180 }),
+      ]);
+      // The drop lands on the wall, within React Flow's reach of the valve's handle.
+      const at = { x: wallAt("right", 0.5).x, y: port("v", "1").y };
+      expect(xy.distance(at, port("v", "1"))).toBeLessThan(30);
+      await drag(port("a", "2"), at);
+      await waitFor(async () => {
+        const { edges } = await s.stored();
+        const fromA = edges.filter(
+          (e) => e.source.node === "a" || e.target.node === "a",
+        );
+        expect(fromA).toHaveLength(1);
+      });
+    });
+
     it("should keep a new nozzle clear of the fillets of a wider pipe", async () => {
       const nozzles = { n: { edge: "left", at: 0.5, blind: false } } as const;
       const s = await renderSchematic(
