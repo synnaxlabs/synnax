@@ -154,10 +154,6 @@ type Writer struct {
 	// started denotes whether the writer has a start. A writer without one cannot
 	// write.
 	started bool
-	// staged denotes whether the writer's last commit was in a Group, so that the index
-	// can hold a staged domain at stagedStart.
-	staged      bool
-	stagedStart telem.TimeStamp
 	// closed denotes whether the writer is closed. A closed writer returns an error
 	// when attempts to Write or Commit with it are made.
 	closed bool
@@ -180,7 +176,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error)
 	started := !cfg.Start.IsZero()
 	if started && db.idx.overlap(cfg.domain()) {
 		return nil, errors.Wrap(
-			NewRangeWriteConflictError(cfg.domain(), db.idx.timeRange()),
+			newRangeWriteConflictError(cfg.domain(), db.idx.timeRange()),
 			"cannot open writer because there is already data in the writer's time range",
 		)
 	}
@@ -234,7 +230,7 @@ func (w *Writer) SetStart(start telem.TimeStamp) error {
 	cfg.Start = start
 	if w.idx.overlap(cfg.domain()) {
 		return errors.Wrap(
-			NewRangeWriteConflictError(cfg.domain(), w.idx.timeRange()),
+			newRangeWriteConflictError(cfg.domain(), w.idx.timeRange()),
 			"cannot start writer because there is already data in the writer's time range",
 		)
 	}
@@ -307,8 +303,8 @@ func (w *Writer) Write(p []byte) (int, error) {
 // disk only once the interval passes.
 //
 // When g is not nil, the commit is in g: readers see the domain as it was before the
-// commit until g publishes. A writer holds one such domain at a time, so readers also
-// see it once the writer commits to another domain or closes.
+// commit until g publishes or reveals it and they see each earlier commit to the
+// domain, also after w commits to another domain or closes.
 func (w *Writer) CommitPrefix(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -413,10 +409,6 @@ func (w *Writer) index(
 	if err != nil {
 		return err
 	}
-	if w.staged && w.stagedStart != ptr.Start {
-		w.idx.reveal(w.stagedStart)
-	}
-	w.staged, w.stagedStart = g != nil, ptr.Start
 	// The index holds the pointer even when persisting it fails, so a retry updates it.
 	w.prevCommit = ptr.End
 	if shouldPersist {
@@ -469,10 +461,6 @@ func (w *Writer) Close() error {
 func (w *Writer) release() error {
 	defer w.onClose()
 	w.closed = true
-	if w.staged {
-		w.idx.reveal(w.stagedStart)
-		w.staged = false
-	}
 	if *w.EnableAutoCommit && w.AutoIndexPersistInterval > 0 {
 		return w.idx.persist()
 	}

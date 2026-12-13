@@ -651,6 +651,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			})).To(Succeed())
 			return ch
 		}
+		// pathIn returns the path of ch in the top-level folder g.
+		pathIn := func(g group.Group, ch channel.Channel) string {
+			return g.Name + "." + ch.Name
+		}
 		del := func(ctx SpecContext, key channel.Key) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -690,7 +694,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			g := createFolder(ctx)
 			dead := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			c := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", dead.Name),
+				Expression: fmt.Sprintf("return %s * 2", pathIn(g, dead)),
 				Primary:    new(dead.Key()),
 			}
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
@@ -710,7 +714,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				in := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 				dead := createIn(ctx, g, UniqueChannelName(), telem.BooleanT)
 				c := calculation.Calculation{
-					Expression: fmt.Sprintf("return %s * 2", in.Name),
+					Expression: fmt.Sprintf("return %s * 2", pathIn(g, in)),
 					Operations: resetOn(dead.Key()),
 				}
 				Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
@@ -726,7 +730,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				g := createFolder(ctx)
 				dead := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 				c := calculation.Calculation{
-					Expression: fmt.Sprintf("return %s * 2", dead.Name),
+					Expression: fmt.Sprintf("return %s * 2", pathIn(g, dead)),
 				}
 				Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 				del(ctx, dead.Key())
@@ -767,7 +771,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			a := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			b := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			c := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+				Expression: fmt.Sprintf("return %s + %s", pathIn(g, a), pathIn(g, b)),
 			}
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 			del(ctx, a.Key())
@@ -791,7 +795,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			a := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			b := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			c := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+				Expression: fmt.Sprintf("return %s + %s", pathIn(g, a), pathIn(g, b)),
 				Primary:    new(a.Key()),
 			}
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
@@ -809,7 +813,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			g := createFolder(ctx)
 			dead := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			c := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", dead.Name),
+				Expression: fmt.Sprintf("return %s * 2", pathIn(g, dead)),
 			}
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 			del(ctx, dead.Key())
@@ -827,7 +831,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			in := createIn(ctx, p, UniqueChannelName(), telem.Float32T)
 			dead := createIn(ctx, p, UniqueChannelName(), telem.BooleanT)
 			c := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", in.Name),
+				Expression: fmt.Sprintf("return %s * 2", pathIn(p, in)),
 				Operations: resetOn(dead.Key()),
 			}
 			outputName := UniqueChannelName()
@@ -858,7 +862,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				in := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 				dead := createIn(ctx, g, UniqueChannelName(), telem.BooleanT)
 				c := calculation.Calculation{
-					Expression: fmt.Sprintf("return %s * 2", in.Name),
+					Expression: fmt.Sprintf("return %s * 2", pathIn(g, in)),
 					Operations: resetOn(dead.Key()),
 				}
 				outputName := UniqueChannelName()
@@ -1260,7 +1264,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				dead := createChannelsIn(ctx, &g.Key, UniqueChannelName())
 				src := createChannels(ctx, UniqueChannelName())
 				k := createArc(ctx, arc.Source{Variant: arc.TextSource{Text: text.Text{
-					Raw: src[0].Name + " * 2.0 -> " + dead[0].Name,
+					Raw: src[0].Name + " * 2.0 -> " + g.Name + "." + dead[0].Name,
 				}}})
 				Eventually(func(g Gomega) {
 					g.Expect(

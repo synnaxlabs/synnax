@@ -56,7 +56,11 @@ TEST_F(PtyTest, ReadsWhatThePeerWrites) {
 /// @brief it should write a query and read the answer of the device.
 TEST_F(PtyTest, AnswersAQueryInARoundTrip) {
     const auto port = ASSERT_NIL_P(Port::open(this->props()));
-    ASSERT_NIL(port->write(bytes("MEAS:VOLT?\n"), x::telem::SECOND));
+    ASSERT_NIL(port->write(
+        bytes("MEAS:VOLT?\n"),
+        transport::FrameKind::BINARY,
+        x::telem::SECOND
+    ));
     EXPECT_EQ(this->peer_read(11), "MEAS:VOLT?\n");
     this->peer_write("12.5\n");
     const auto chunk = ASSERT_NIL_P(port->read(x::telem::SECOND));
@@ -105,7 +109,11 @@ TEST_F(PtyTest, ReadsAndWritesFromDifferentThreads) {
     for (int i = 0; i < 5; i++) {
         {
             std::lock_guard lock(mu);
-            ASSERT_NIL(port->write(bytes("Q?\n"), x::telem::SECOND));
+            ASSERT_NIL(port->write(
+                bytes("Q?\n"),
+                transport::FrameKind::BINARY,
+                x::telem::SECOND
+            ));
         }
         ASSERT_EQ(this->peer_read(3), "Q?\n");
         this->peer_write(std::to_string(i));
@@ -123,7 +131,11 @@ TEST_F(PtyTest, ReadsAndWritesFromDifferentThreads) {
 TEST_F(PtyTest, FailsAWriteThatTimesOut) {
     const auto port = ASSERT_NIL_P(Port::open(this->props()));
     const std::string data(std::size_t{4} * 1024 * 1024, 'x');
-    const auto err = port->write(bytes(data), 50 * x::telem::MILLISECOND);
+    const auto err = port->write(
+        bytes(data),
+        transport::FrameKind::BINARY,
+        50 * x::telem::MILLISECOND
+    );
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -137,9 +149,16 @@ TEST_F(PtyTest, FailsAWriteThatTimesOut) {
 TEST_F(PtyTest, ClosesAtOnceAndKeepsTheErrorAfterAFailedWrite) {
     const auto failed = ASSERT_NIL_P(Port::open(this->props()));
     const std::string data(std::size_t{4} * 1024 * 1024, 'x');
-    const auto err = failed->write(bytes(data), 50 * x::telem::MILLISECOND);
+    const auto err = failed->write(
+        bytes(data),
+        transport::FrameKind::BINARY,
+        50 * x::telem::MILLISECOND
+    );
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    expect_same(failed->write(bytes("x"), x::telem::SECOND), err);
+    expect_same(
+        failed->write(bytes("x"), transport::FrameKind::BINARY, x::telem::SECOND),
+        err
+    );
     expect_same(failed->read(x::telem::SECOND).second, err);
     const auto next = ASSERT_NIL_P(Port::open(this->props()));
     this->peer_write("next");
@@ -154,7 +173,10 @@ TEST_F(PtyTest, ClosesAtOnceAndKeepsTheErrorAfterAFailedRead) {
     const auto [chunk, err] = failed->read(x::telem::SECOND);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     expect_same(failed->read(x::telem::SECOND).second, err);
-    expect_same(failed->write(bytes("x"), x::telem::SECOND), err);
+    expect_same(
+        failed->write(bytes("x"), transport::FrameKind::BINARY, x::telem::SECOND),
+        err
+    );
 }
 
 /// @brief it should apply two stop bits and hardware flow control to the terminal.
@@ -225,7 +247,9 @@ TEST_F(PtyTest, OpensAgainThroughAStableLinkOnceTheDeviceReturns) {
 /// @brief it should send the written bytes before it closes.
 TEST_F(PtyTest, SendsWrittenBytesBeforeClosing) {
     auto port = ASSERT_NIL_P(Port::open(this->props()));
-    ASSERT_NIL(port->write(bytes("bye"), x::telem::SECOND));
+    ASSERT_NIL(
+        port->write(bytes("bye"), transport::FrameKind::BINARY, x::telem::SECOND)
+    );
     std::string got;
     std::thread peer([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));

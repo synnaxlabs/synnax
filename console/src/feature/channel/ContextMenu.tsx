@@ -135,7 +135,7 @@ export const ContextMenu = ({
       {canDelete && (
         <Base.DeleteItem
           onClick={() =>
-            openDelete({
+            void openDelete({
               change: impact.deleteChannels(keys),
               names: channels.map((ch) => ch.name),
             })
