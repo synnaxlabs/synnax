@@ -371,7 +371,7 @@ describe("useCreateModal", () => {
             variant: "error",
             name: taken.name,
             message: "Failed to create channel",
-            description: `0.name: channel with name '${taken.name}' already exists`,
+            description: `0.name: a channel named '${taken.name}' already exists in the same group`,
           }),
         ),
       );
