@@ -176,7 +176,11 @@ sends their frames in time order. It reads the next frame of each segment from d
 where their times cross, it commits, closes the writer, and opens the writer of the
 other segment. A spill segment has a smaller key than the outage segment of its run but
 newer frames, so the drainer sends the older segment first, and a task that claims its
-run during the drain gets only the newer one.
+run during the drain gets only the newer one. The drainer also stops before the frames
+that are later than the earliest mark of a running forwarder on the same channels. Each
+party has one key, the time of its next frame and then its owner id, with the drainer
+first. Each waits only for a strictly earlier key, so the party with the earliest key
+never waits, and crossed marks cannot stop them all.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
   drainer retries with backoff.
