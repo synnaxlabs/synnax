@@ -85,7 +85,7 @@ export const NAMES = {
   propeller_agitator: { name: "Propeller", label: "Propeller agitator" },
   flat_blade_agitator: { name: "Flat blade turbine", label: "Flat blade turbine" },
   paddle_agitator: { name: "Paddle", label: "Paddle agitator" },
-  cross_beam_agitator: { name: "Gate", label: "Gate agitator" },
+  cross_beam_agitator: { name: "Gate agitator", label: "Gate agitator" },
   anchor_agitator: { name: "Anchor", label: "Anchor agitator" },
   helical_agitator: { name: "Helical ribbon", label: "Helical ribbon agitator" },
   sawtooth_disperser: { name: "Sawtooth disperser", label: "Disperser" },
