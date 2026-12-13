@@ -121,10 +121,10 @@ describe("Tank supports form", () => {
       wrapper,
     );
 
-  it("should show None for a tank with no supports", () => {
+  it("should show No supports for a tank with no supports", () => {
     const { getByText } = renderStyle();
     expect(getByText("Supports")).toBeTruthy();
-    expect(getByText("None")).toBeTruthy();
+    expect(getByText("No supports")).toBeTruthy();
   });
 
   it("should show the supports a tank draws when its shape does not take the stored ones", () => {

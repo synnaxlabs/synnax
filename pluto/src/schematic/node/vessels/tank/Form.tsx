@@ -10,7 +10,9 @@
 import type { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { type border, deep, primitive, xy } from "@synnaxlabs/x";
@@ -69,6 +71,17 @@ const SUPPORTS: Record<schematic.VesselSupports, string> = {
 const NO_SUPPORTS = "none";
 
 type SupportsKey = schematic.VesselSupports | typeof NO_SUPPORTS;
+
+// NO_SUPPORTS_ITEM is pinned under the list, as the empty option of every select is.
+const NO_SUPPORTS_ITEM = (
+  <>
+    <Menu.Divider />
+    <Select.Item<SupportsKey> itemKey={NO_SUPPORTS} textValue="No supports">
+      <Icon.None />
+      No supports
+    </Select.Item>
+  </>
+);
 
 /** CORNERS is the key of the heads option that draws corners from the border radius,
  * which reads as absent heads. */
@@ -174,8 +187,8 @@ const SupportsField = ({ shape }: { shape?: schematic.VesselShape }): ReactEleme
         onChange={(key: SupportsKey) =>
           set(path.supports, key === NO_SUPPORTS ? undefined : key)
         }
+        footer={NO_SUPPORTS_ITEM}
       >
-        <Select.Item itemKey={NO_SUPPORTS}>None</Select.Item>
         {offered(shape).map((key) => (
           <Select.Item key={key} itemKey={key}>
             {SUPPORTS[key]}
