@@ -85,6 +85,59 @@ describe("Part.place", () => {
   });
 });
 
+describe("Part.bounds", () => {
+  it("should hold every point of the path data, grown by half a pixel", () => {
+    const b = Part.bounds("M0,0L10,0L10,5Z");
+    expect([box.left(b), box.top(b), box.right(b), box.bottom(b)]).toEqual([
+      -2, -2, 12, 7,
+    ]);
+  });
+
+  it("should read H and V from the point before them", () => {
+    const b = Part.bounds("M1 1H9V4");
+    expect([box.right(b), box.bottom(b)]).toEqual([11, 6]);
+  });
+
+  it("should grow by half the stroke", () => {
+    const b = Part.bounds("M0 0L10 0", { stroke: 2 });
+    expect(box.top(b)).toBe(-3);
+  });
+
+  it("should grow by the radius of an arc of at most a half turn", () => {
+    const b = Part.bounds("M0 0A1 1 0 0 1 2 0");
+    expect(box.top(b)).toBe(-3);
+  });
+
+  it("should grow by the diameter of a larger arc", () => {
+    const b = Part.bounds("M0 0A1 1 0 1 1 2 0");
+    expect(box.top(b)).toBe(-4);
+  });
+
+  it("should hold the control points of a curve", () => {
+    const b = Part.bounds("M0 0Q5 10 10 0");
+    expect(box.bottom(b)).toBe(12);
+  });
+
+  it("should grow by half a pixel in the units of the drawing", () => {
+    const b = Part.bounds("M0 0L10 0", { perPixel: 0.5 });
+    expect(box.top(b)).toBe(-1);
+  });
+
+  it("should read H and V after a close from the start of the closed path", () => {
+    const b = Part.bounds("M0 0H1V8ZH5");
+    expect([box.right(b), box.bottom(b)]).toEqual([7, 10]);
+    expect(box.top(Part.bounds("M0 0H1V8ZH5"))).toBe(-2);
+  });
+
+  it("should throw on a relative command", () => {
+    expect(() => Part.bounds("M0 0l1 1")).toThrow(/cannot read/);
+  });
+
+  it("should throw on text before the first command", () => {
+    expect(() => Part.bounds("0 0L1 1")).toThrow(/cannot read/);
+  });
+});
+
 describe("Part.join", () => {
   it("should join pieces of one paint that touch nothing", () => {
     const joined = Part.join([piece("a", at(0, 0)), piece("a", at(10, 0))]);

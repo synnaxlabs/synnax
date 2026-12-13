@@ -36,6 +36,13 @@ const HALF_PIXEL = 1 / (2 * diagram.MIN_ZOOM);
 
 const round = (v: number): number => Math.round(v * 1000) / 1000;
 
+/** bulge returns how far an arc of radius r between ends chord apart runs past the box
+ * of its ends: its radius when it turns at most half way round, and its diameter when
+ * large is 1. A radius too short to span the ends grows to half the chord, as SVG
+ * draws it. */
+const bulge = (r: number, large: number, chord: number): number =>
+  (large === 1 ? 2 : 1) * Math.max(r, chord / 2);
+
 const COMMANDS = /([MLHVAZ])([^MLHVAZ]*)/g;
 
 /** ARGS is how many numbers each command that place reads takes. */
@@ -63,7 +70,7 @@ export const place = (d: string, { origin, along, across }: Frame): Placed => {
     ];
     return `${px} ${py}`;
   };
-  // The box grows by half a pixel, and past the ends of an arc by its diameter.
+  // The box grows by half a pixel, and by how far an arc runs past its ends.
   let grow = HALF_PIXEL * scale;
   let read = 0;
   let [x, y] = [0, 0];
@@ -99,9 +106,10 @@ export const place = (d: string, { origin, along, across }: Frame): Placed => {
         const [rx, ry, rotation, large, sweep] = v;
         if (rx !== ry)
           throw new Error(`place cannot turn the elliptical arc "${command}"`);
-        [x, y] = [v[5], v[6]];
         const r = round(rx * scale);
-        grow = Math.max(grow, HALF_PIXEL * scale + 2 * r);
+        const chord = Math.hypot(v[5] - x, v[6] - y) * scale;
+        grow = Math.max(grow, HALF_PIXEL * scale + bulge(r, large, chord));
+        [x, y] = [v[5], v[6]];
         const turn = mirrored ? 1 - sweep : sweep;
         out += `A${r} ${r} ${rotation} ${large} ${turn} ${to(x, y)}`;
         break;
@@ -117,6 +125,99 @@ export const place = (d: string, { origin, along, across }: Frame): Placed => {
     d: out,
     box: box.construct({ x: x0 - grow, y: y0 - grow }, { x: x1 + grow, y: y1 + grow }),
   };
+};
+
+/** POINTS is how many numbers each command that bounds reads takes per step. */
+const POINTS: Record<string, number> = {
+  M: 2,
+  L: 2,
+  H: 1,
+  V: 1,
+  Q: 4,
+  C: 6,
+  A: 7,
+  Z: 0,
+};
+
+const ANY_COMMAND = /([A-Za-z])([^A-Za-z]*)/g;
+
+export interface BoundsOptions {
+  /** stroke is the width of the stroke that paints d. */
+  stroke?: number;
+  /** perPixel is how many units of the drawing span a pixel at a zoom of 1. */
+  perPixel?: number;
+}
+
+/**
+ * bounds returns the box that holds path data d, grown as place grows its boxes, so
+ * path data that place does not make can join with join. d holds only absolute M, L,
+ * H, V, Q, C, A, and Z commands, and bounds throws on any other. A curve's box holds
+ * its control points.
+ */
+export const bounds = (
+  d: string,
+  { stroke = 0, perPixel = 1 }: BoundsOptions = {},
+): box.Box => {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  const base = HALF_PIXEL * perPixel + stroke / 2;
+  let grow = base;
+  let read = 0;
+  let [x, y] = [0, 0];
+  let [sx, sy] = [0, 0];
+  const at = (px: number, py: number): void => {
+    [x, y] = [px, py];
+    [x0, y0, x1, y1] = [
+      Math.min(x0, px),
+      Math.min(y0, py),
+      Math.max(x1, px),
+      Math.max(y1, py),
+    ];
+  };
+  for (const [command, name, args] of d.matchAll(ANY_COMMAND)) {
+    read += command.length;
+    const step = POINTS[name];
+    const v =
+      args.trim() === ""
+        ? []
+        : args
+            .trim()
+            .split(/[\s,]+/)
+            .map(Number);
+    if (
+      step == null ||
+      (step === 0 ? v.length > 0 : v.length === 0 || v.length % step !== 0) ||
+      v.some(Number.isNaN)
+    )
+      throw new Error(`bounds cannot read the path command "${command}"`);
+    if (name === "Z") [x, y] = [sx, sy];
+    for (let i = 0; i < v.length; i += step)
+      switch (name) {
+        case "H":
+          at(v[i], y);
+          break;
+        case "V":
+          at(x, v[i]);
+          break;
+        case "A":
+          grow = Math.max(
+            grow,
+            base +
+              bulge(
+                Math.max(v[i], v[i + 1]),
+                v[i + 3],
+                Math.hypot(v[i + 5] - x, v[i + 6] - y),
+              ),
+          );
+          at(v[i + 5], v[i + 6]);
+          break;
+        default:
+          for (let j = 0; j < step; j += 2) at(v[i + j], v[i + j + 1]);
+          if (name === "M" && i === 0) [sx, sy] = [x, y];
+      }
+  }
+  if (read !== d.length) throw new Error(`bounds cannot read the path data "${d}"`);
+  if (x0 > x1) return box.ZERO;
+  return box.construct({ x: x0 - grow, y: y0 - grow }, { x: x1 + grow, y: y1 + grow });
 };
 
 /** Piece is placed path data that fills with one paint. */
