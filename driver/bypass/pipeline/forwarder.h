@@ -362,8 +362,9 @@ class Forwarder {
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     synnax::framer::WriterConfig config;
-    /// @brief config with each authority change that the task queued. Requires mu.
-    synnax::framer::WriterConfig requested;
+    /// @brief the authority of each channel of config after each authority change that
+    /// the task queued. Kept only with an order, which reads it. Requires mu.
+    std::vector<x::control::Authority> requested;
     const std::shared_ptr<Budget> budget;
     const std::chrono::nanoseconds drop_report_interval;
     const std::chrono::nanoseconds drain_timeout;
@@ -1070,6 +1071,32 @@ class Forwarder {
             config.authorities.empty() ? x::control::AUTHORITY_ABSOLUTE
                                        : config.authorities[0]
         );
+    }
+
+    /// @brief applies authorities to requested, as Authorities::apply does to a
+    /// config. Requires mu.
+    /// @returns true when it lowers the authority of a channel.
+    bool request_locked(const ::driver::pipeline::Authorities &authorities) {
+        bool lowers = false;
+        const auto set = [&](const size_t at, const x::control::Authority next) {
+            if (next < this->requested[at]) lowers = true;
+            this->requested[at] = next;
+        };
+        const auto &values = authorities.authorities;
+        if (authorities.keys.empty()) {
+            const auto all = values.empty() ? x::control::AUTHORITY_ABSOLUTE
+                                            : values[0];
+            for (size_t i = 0; i < this->requested.size(); i++)
+                set(i, values.size() == this->requested.size() ? values[i] : all);
+            return lowers;
+        }
+        const auto &channels = this->config.channels;
+        for (size_t i = 0; i < authorities.keys.size(); i++) {
+            const auto it = std::ranges::find(channels, authorities.keys[i]);
+            if (it == channels.end()) continue;
+            set(it - channels.begin(), values[values.size() == 1 ? 0 : i]);
+        }
+        return lowers;
     }
 
     /// @returns the authority of each channel after the changes of the outage, also
@@ -2522,7 +2549,7 @@ public:
     ):
         server(std::move(server)),
         config(std::move(config)),
-        requested(this->config),
+        requested(per_channel(this->config)),
         budget(cfg.budget),
         drop_report_interval(cfg.drop_report_interval.chrono()),
         drain_timeout(cfg.drain_timeout.chrono()),
@@ -2789,12 +2816,8 @@ public:
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
-            const auto prior = per_channel(this->requested);
-            authorities.apply(this->requested);
-            const auto next = per_channel(this->requested);
-            if (entry.extra != nullptr)
-                for (size_t i = 0; i < next.size(); i++)
-                    if (next[i] < prior[i]) entry.extra->releases = true;
+            if (this->order != nullptr)
+                entry.extra->releases = this->request_locked(authorities);
             this->budget->reserve(entry.bytes, true);
             this->spill = nullptr;
             this->spilling.store(false, std::memory_order_relaxed);
