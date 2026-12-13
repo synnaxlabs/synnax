@@ -88,9 +88,9 @@ func NewInstrumentedEntry[IK, OK gorp.Key, I gorp.Entry[IK], O gorp.Entry[OK]](
 				if err = iter.Error(); err != nil {
 					return err
 				}
-				newEntry, err = transform(ctx, *old, ins)
+				newEntry, err = transform(ctx, old, ins)
 				if err != nil {
-					return errors.Wrapf(err, "entry %v (transform)", (*old).GorpKey())
+					return errors.Wrapf(err, "entry %v (transform)", old.GorpKey())
 				}
 				if err = writer.Set(ctx, newEntry); err != nil {
 					return err

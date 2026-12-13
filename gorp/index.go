@@ -47,13 +47,13 @@ type Index[K Key, E Entry[K]] interface {
 	// implementations hold a write lock across the populate phase and
 	// signal readiness to readers blocked in Filter; skipping finish leaks
 	// the lock and deadlocks every blocked reader.
-	populate() (func(entry *E), func(error))
+	populate() (func(entry E), func(error))
 	// stageSet records a pending insert or update of entry against tx's
 	// per-tx delta, keyed by entry.GorpKey(). Committed index state is
 	// not modified until tx commits. When tx has no per-tx identity (a
 	// DB used directly), the mutation applies to committed state
 	// immediately.
-	stageSet(tx Tx, entry *E)
+	stageSet(tx Tx, entry E)
 	// stageDelete records a pending deletion of key against tx's per-tx
 	// delta. Committed index state is not modified until tx commits.
 	// When tx has no per-tx identity, the deletion applies to committed
@@ -145,7 +145,7 @@ func probeEach[K Key, V comparable](
 // leaves its keys unbounded, so holds checks every entry.
 func indexFilter[K Key, E Entry[K], V comparable](
 	store indexStore[K, V],
-	holds func(e *E, in func(V) bool) bool,
+	holds func(e E, in func(V) bool) bool,
 	values []V,
 ) Filter[K, E] {
 	captured := lo.Uniq(values)
@@ -162,7 +162,7 @@ func indexFilter[K Key, E Entry[K], V comparable](
 			}
 			return resolved[K, E]{keys: keyset.Hashed(keys)}, nil
 		},
-		eval: func(_ Context, e *E, _, _ []byte) (bool, error) {
+		eval: func(_ Context, e E, _, _ []byte) (bool, error) {
 			return holds(e, in), nil
 		},
 	}
@@ -170,8 +170,8 @@ func indexFilter[K Key, E Entry[K], V comparable](
 
 // holdsValue returns a predicate reporting whether in holds the field that extract
 // reads.
-func holdsValue[E any, V comparable](extract func(e *E) V) func(*E, func(V) bool) bool {
-	return func(e *E, in func(V) bool) bool { return in(extract(e)) }
+func holdsValue[E any, V comparable](extract func(e E) V) func(E, func(V) bool) bool {
+	return func(e E, in func(V) bool) bool { return in(extract(e)) }
 }
 
 // LookupIndex is an in-memory exact-match secondary index on a field of type V
@@ -181,7 +181,7 @@ type LookupIndex[K Key, E Entry[K], V comparable] struct {
 	// name is the human-readable index name, used in diagnostics.
 	name string
 	// extract reads the indexed field from an entry.
-	extract func(e *E) V
+	extract func(e E) V
 	store   *index.Lookup[*txState, K, V]
 }
 
@@ -191,7 +191,7 @@ type LookupIndex[K Key, E Entry[K], V comparable] struct {
 // reads the stored entry and must not change it.
 func NewLookupIndex[K Key, E Entry[K], V comparable](
 	name string,
-	extract func(e *E) V,
+	extract func(e E) V,
 ) *LookupIndex[K, E, V] {
 	return &LookupIndex[K, E, V]{
 		name:    name,
@@ -203,14 +203,14 @@ func NewLookupIndex[K Key, E Entry[K], V comparable](
 // Name implements Index.
 func (l *LookupIndex[K, E, V]) Name() string { return l.name }
 
-func (l *LookupIndex[K, E, V]) populate() (func(*E), func(error)) {
+func (l *LookupIndex[K, E, V]) populate() (func(E), func(error)) {
 	insert, finish := l.store.Populate()
-	return func(entry *E) { insert((*entry).GorpKey(), l.extract(entry)) },
+	return func(entry E) { insert(entry.GorpKey(), l.extract(entry)) },
 		func(err error) { finish(populateErr(l.name, err)) }
 }
 
-func (l *LookupIndex[K, E, V]) stageSet(tx Tx, entry *E) {
-	l.store.Stage(tx.txIdentity(), (*entry).GorpKey(), l.extract(entry))
+func (l *LookupIndex[K, E, V]) stageSet(tx Tx, entry E) {
+	l.store.Stage(tx.txIdentity(), entry.GorpKey(), l.extract(entry))
 }
 
 func (l *LookupIndex[K, E, V]) stageDelete(tx Tx, key K) {
@@ -263,7 +263,7 @@ type SortedIndex[K Key, E Entry[K], V cmp.Ordered] struct {
 	// name is the human-readable index name, used in diagnostics.
 	name string
 	// extract reads the indexed field from an entry.
-	extract func(e *E) V
+	extract func(e E) V
 	store   *index.Sorted[*txState, K, V]
 }
 
@@ -272,7 +272,7 @@ type SortedIndex[K Key, E Entry[K], V cmp.Ordered] struct {
 // integers, floats, or strings). extract reads the stored entry and must not change it.
 func NewSortedIndex[K Key, E Entry[K], V cmp.Ordered](
 	name string,
-	extract func(e *E) V,
+	extract func(e E) V,
 ) *SortedIndex[K, E, V] {
 	return &SortedIndex[K, E, V]{
 		name:    name,
@@ -284,14 +284,14 @@ func NewSortedIndex[K Key, E Entry[K], V cmp.Ordered](
 // Name implements Index.
 func (s *SortedIndex[K, E, V]) Name() string { return s.name }
 
-func (s *SortedIndex[K, E, V]) populate() (func(*E), func(error)) {
+func (s *SortedIndex[K, E, V]) populate() (func(E), func(error)) {
 	insert, finish := s.store.Populate()
-	return func(entry *E) { insert((*entry).GorpKey(), s.extract(entry)) },
+	return func(entry E) { insert(entry.GorpKey(), s.extract(entry)) },
 		func(err error) { finish(populateErr(s.name, err)) }
 }
 
-func (s *SortedIndex[K, E, V]) stageSet(tx Tx, entry *E) {
-	s.store.Stage(tx.txIdentity(), (*entry).GorpKey(), s.extract(entry))
+func (s *SortedIndex[K, E, V]) stageSet(tx Tx, entry E) {
+	s.store.Stage(tx.txIdentity(), entry.GorpKey(), s.extract(entry))
 }
 
 func (s *SortedIndex[K, E, V]) stageDelete(tx Tx, key K) {
@@ -342,7 +342,7 @@ func (s *SortedIndex[K, E, V]) FilterRange(lower, upper *Bound[V]) Filter[K, E] 
 			}
 			return resolved[K, E]{keys: keyset.Hashed(keys)}, nil
 		},
-		eval: func(_ Context, e *E, _, _ []byte) (bool, error) {
+		eval: func(_ Context, e E, _, _ []byte) (bool, error) {
 			return index.InRange(s.extract(e), lower, upper), nil
 		},
 		span: &span[K]{

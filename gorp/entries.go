@@ -31,8 +31,7 @@ type Entry[K Key] interface {
 	GorpKey() K
 }
 
-// Entries is a query option used to bind entities from a retrieve query or
-// write values to a create query.
+// Entries is the binding of a retrieve query: the entry or the slice that it fills.
 type Entries[K Key, E Entry[K]] struct {
 	// entry is set when the client binds a single entry. Mutually
 	// exclusive with entries.
