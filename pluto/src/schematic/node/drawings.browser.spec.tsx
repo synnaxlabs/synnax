@@ -155,7 +155,7 @@ const readRecord = async (path: string): Promise<string | null> => {
   try {
     return await commands.readFile(`src/schematic/node/${path}`);
   } catch (e) {
-    if (!(e instanceof Error)) throw new Error(String(e));
+    if (!(e instanceof Error)) throw new Error(String(e), { cause: e });
     if (e.message.includes("ENOENT")) return null;
     throw e;
   }
