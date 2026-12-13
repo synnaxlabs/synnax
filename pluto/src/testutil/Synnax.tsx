@@ -24,6 +24,7 @@ import type { aether } from "@/aether/aether";
 import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { color as aetherColor } from "@/color/aether";
+import { Custom } from "@/schematic/node/common/custom";
 import { Placement } from "@/schematic/placement";
 import { Status } from "@/status";
 import { status } from "@/status/aether";
@@ -159,20 +160,23 @@ export const createSynnaxWrapper = ({
     inner = <Staleness.Provider>{inner}</Staleness.Provider>;
     inner = <Placement.Provider>{inner}</Placement.Provider>;
     if (telemFactories != null) inner = <Telem.Provider>{inner}</Telem.Provider>;
+    // As in Pluto's provider, motion wraps everything, so a drawing that moves draws.
     return (
-      <AetherProvider>
-        <Status.Aggregator log={log}>
-          <Alamos.Provider level="warn">
-            <Synnax.TestProvider client={client} status={connectionStatus}>
-              <Suspense fallback={null}>
-                <ThemingSeed>
-                  <FixedSeries>{inner}</FixedSeries>
-                </ThemingSeed>
-              </Suspense>
-            </Synnax.TestProvider>
-          </Alamos.Provider>
-        </Status.Aggregator>
-      </AetherProvider>
+      <Custom.MotionProvider>
+        <AetherProvider>
+          <Status.Aggregator log={log}>
+            <Alamos.Provider level="warn">
+              <Synnax.TestProvider client={client} status={connectionStatus}>
+                <Suspense fallback={null}>
+                  <ThemingSeed>
+                    <FixedSeries>{inner}</FixedSeries>
+                  </ThemingSeed>
+                </Suspense>
+              </Synnax.TestProvider>
+            </Alamos.Provider>
+          </Status.Aggregator>
+        </AetherProvider>
+      </Custom.MotionProvider>
     );
   };
   return Wrapper;

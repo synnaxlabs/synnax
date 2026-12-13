@@ -14,6 +14,7 @@ import { type ReactElement, type RefCallback, useState } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { labelInside } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
@@ -258,6 +259,7 @@ export const Node = ({
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
+  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
   return (
     <Grid.Grid
       editable={selected}
@@ -265,6 +267,7 @@ export const Node = ({
       orientation={orientation}
       onRotate={onConfigChange}
       inset={placed?.inset}
+      allowCenter={inside}
       {...scaleResize}
     >
       <Label.Label config={label} onChange={onConfigChange} />

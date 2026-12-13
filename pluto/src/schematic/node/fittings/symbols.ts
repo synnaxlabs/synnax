@@ -34,7 +34,7 @@ const LINE = {
       ["4", "right"],
     ],
   ],
-  instrument_tap: ["tap", Part.INLINE],
+  instrument_tap: ["tap", [...Part.INLINE, ["3", "top"]]],
   orifice: ["orifice", Part.INLINE],
   orifice_plate: ["plate", Part.INLINE],
   quick_connect: ["quick", Part.INLINE],

@@ -398,3 +398,6 @@ const (
 	// them as legs, and a horizontal vessel as saddles.
 	VesselSupportsLugs VesselSupports = v14.VesselSupportsLugs
 )
+
+// Nozzle is a short pipe in the wall of a tank, where a pipe connects.
+type Nozzle = v14.Nozzle

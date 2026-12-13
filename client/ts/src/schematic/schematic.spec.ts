@@ -246,6 +246,83 @@ describe("Schematic", () => {
       ]);
     });
 
+    describe("tank nozzles", () => {
+      const nozzles = {
+        "4": { edge: "bottom", at: 0.5, blind: false },
+        aB3xQ: { edge: "left", at: 0.3, blind: true, ends: "flanged" },
+      } satisfies Record<string, schematic.Nozzle>;
+
+      test("setNode keeps the nozzles of a tank under their keys", async () => {
+        const { schem } = await newProjectSchematic(client);
+        await client.schematics.dispatch(schem.key, [
+          schematic.setNode({ node: node("n1", tank({ nozzles })) }),
+        ]);
+        const res = await client.schematics.retrieve(schem.key);
+        expect(res.nodes[0].config).toMatchObject({ variant: "tank", nozzles });
+      });
+
+      test("a tank created with no nozzles reads them as empty", async () => {
+        const proj = await client.projects.create({ name: "tanks" });
+        const created = await client.schematics.create({
+          project: proj.key,
+          name: "tanks",
+          nodes: [{ key: "t", position: { x: 0, y: 0 }, config: { variant: "tank" } }],
+        });
+        const res = await client.schematics.retrieve(created.key);
+        expect(res.nodes[0].config).toMatchObject({ variant: "tank", nozzles: {} });
+      });
+
+      test("a set on one nozzle adds it and keeps the others", async () => {
+        const { schem } = await newProjectSchematic(client);
+        await client.schematics.dispatch(schem.key, [
+          schematic.setNode({ node: node("n1", tank({ nozzles })) }),
+        ]);
+        const added = { edge: "top", at: 0.4, blind: false } as const;
+        await client.schematics.dispatch(schem.key, [
+          schematic.set({
+            path: ["nodes", "n1", "config", "nozzles", "zY9"],
+            value: added,
+          }),
+          schematic.remove({ path: ["nodes", "n1", "config", "nozzles"], key: "4" }),
+        ]);
+        const res = await client.schematics.retrieve(schem.key);
+        expect(res.nodes[0].config).toMatchObject({
+          nozzles: { aB3xQ: nozzles.aB3xQ, zY9: added },
+        });
+        expect(res.nodes[0].config).not.toHaveProperty(["nozzles", "4"]);
+      });
+
+      test("a path into a nozzle is refused", async () => {
+        const { schem } = await newProjectSchematic(client);
+        await client.schematics.dispatch(schem.key, [
+          schematic.setNode({ node: node("n1", tank({ nozzles })) }),
+        ]);
+        await expect(
+          client.schematics.dispatch(schem.key, [
+            schematic.set({
+              path: ["nodes", "n1", "config", "nozzles", "4", "blind"],
+              value: true,
+            }),
+          ]),
+        ).rejects.toThrow("the value takes only a whole set");
+      });
+
+      test("a nozzle off its edge is refused", async () => {
+        const { schem } = await newProjectSchematic(client);
+        await client.schematics.dispatch(schem.key, [
+          schematic.setNode({ node: node("n1", tank()) }),
+        ]);
+        await expect(
+          client.schematics.dispatch(schem.key, [
+            schematic.set({
+              path: ["nodes", "n1", "config", "nozzles", "n"],
+              value: { edge: "top", at: 1.5, blind: false },
+            }),
+          ]),
+        ).rejects.toThrow("at");
+      });
+    });
+
     test("setNode keeps the shape and heads of a tank", async () => {
       const { schem } = await newProjectSchematic(client);
       const config = tank({ shape: "horizontal", heads: "dished" });

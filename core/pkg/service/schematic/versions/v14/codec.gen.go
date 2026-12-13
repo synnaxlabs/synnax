@@ -947,6 +947,16 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		w.Bool(v.Nozzles != nil)
+		if v.Nozzles != nil {
+			w.Uint32(uint32(len(v.Nozzles)))
+			for key, val := range v.Nozzles {
+				w.String(key)
+				if err := val.EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
 		w.Bool(v.CaretVisible)
 		w.Bool(v.ScaleVisible)
 		w.String(string(v.Side))
@@ -2063,6 +2073,30 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				v.Supports = &hv
 			}
 		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.Nozzles = make(map[string]Nozzle, n)
+				for range n {
+					var key string
+					var val Nozzle
+					if key, err = r.String(); err != nil {
+						return err
+					}
+					if err = val.DecodeOrc(r); err != nil {
+						return err
+					}
+					v.Nozzles[key] = val
+				}
+			}
+		}
 		if v.CaretVisible, err = r.Bool(); err != nil {
 			return err
 		}
@@ -2212,6 +2246,56 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		nc.Variant = v
 	default:
 		return errors.Newf("NodeConfig: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (nv Nozzle) EncodeOrc(w *orc.Writer) error {
+	w.String(string(nv.Edge))
+	w.Float64(float64(nv.At))
+	w.Bool(nv.Blind)
+	if nv.Ends != nil {
+		w.Bool(true)
+		w.String(string(*nv.Ends))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (nv *Nozzle) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		nv.Edge = spatial.OuterLocation(rawV)
+	}
+	if nv.At, err = r.Float64(); err != nil {
+		return err
+	}
+	if nv.Blind, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Ends
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = Ends(rawV)
+			}
+			nv.Ends = &hv
+		}
 	}
 	return nil
 }

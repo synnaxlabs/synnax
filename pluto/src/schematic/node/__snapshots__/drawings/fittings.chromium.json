@@ -1842,7 +1842,8 @@
         "box": "1 1 31 10",
         "handles": {
           "1": "top 16.5 1",
-          "2": "bottom 16.5 11"
+          "2": "bottom 16.5 11",
+          "3": "right 32 6"
         },
         "shapes": [
           "20 3.75 7.5 4.5 | none | oklch(0.01 0.01 262.38) | 2px | butt | none | non-scaling-stroke",
@@ -1856,7 +1857,8 @@
         "box": "1 1 31 10",
         "handles": {
           "1": "top 16.5 1",
-          "2": "bottom 16.5 11"
+          "2": "bottom 16.5 11",
+          "3": "right 32 6"
         },
         "shapes": [
           "20 3.75 7.5 4.5 | none | oklch(0.65 0.18 256.52) | 2px | butt | none | non-scaling-stroke",
@@ -1870,7 +1872,8 @@
         "box": "1 1 62 20",
         "handles": {
           "1": "top 32 1",
-          "2": "bottom 32 21"
+          "2": "bottom 32 21",
+          "3": "right 63 11"
         },
         "shapes": [
           "39 6.5 15 9 | none | oklch(0.01 0.01 262.38) | 2px | butt | none | non-scaling-stroke",
@@ -1884,7 +1887,8 @@
         "box": "1 1 62 20",
         "handles": {
           "1": "top 32 1",
-          "2": "bottom 32 21"
+          "2": "bottom 32 21",
+          "3": "right 63 11"
         },
         "shapes": [
           "39 6.5 15 9 | none | oklch(0.65 0.18 256.52) | 2px | butt | none | non-scaling-stroke",
@@ -1898,7 +1902,8 @@
         "box": "1 1 10 31",
         "handles": {
           "1": "left 1 16.5",
-          "2": "right 11 16.5"
+          "2": "right 11 16.5",
+          "3": "top 6 1"
         },
         "shapes": [
           "3.75 5.5 4.5 7.5 | none | oklch(0.01 0.01 262.38) | 2px | butt | none | non-scaling-stroke",
@@ -1912,7 +1917,8 @@
         "box": "1 1 10 31",
         "handles": {
           "1": "left 1 16.5",
-          "2": "right 11 16.5"
+          "2": "right 11 16.5",
+          "3": "top 6 1"
         },
         "shapes": [
           "3.75 5.5 4.5 7.5 | none | oklch(0.65 0.18 256.52) | 2px | butt | none | non-scaling-stroke",
@@ -1926,7 +1932,8 @@
         "box": "1 1 20 62",
         "handles": {
           "1": "left 1 32",
-          "2": "right 21 32"
+          "2": "right 21 32",
+          "3": "top 11 1"
         },
         "shapes": [
           "6.5 10 9 15 | none | oklch(0.01 0.01 262.38) | 2px | butt | none | non-scaling-stroke",
@@ -1940,7 +1947,8 @@
         "box": "1 1 20 62",
         "handles": {
           "1": "left 1 32",
-          "2": "right 21 32"
+          "2": "right 21 32",
+          "3": "top 11 1"
         },
         "shapes": [
           "6.5 10 9 15 | none | oklch(0.65 0.18 256.52) | 2px | butt | none | non-scaling-stroke",
@@ -1954,7 +1962,8 @@
         "box": "1 1 10 31",
         "handles": {
           "1": "right 11 16.5",
-          "2": "left 1 16.5"
+          "2": "left 1 16.5",
+          "3": "bottom 6 32"
         },
         "shapes": [
           "3.75 20 4.5 7.5 | none | oklch(0.01 0.01 262.38) | 2px | butt | none | non-scaling-stroke",
@@ -1968,7 +1977,8 @@
         "box": "1 1 10 31",
         "handles": {
           "1": "right 11 16.5",
-          "2": "left 1 16.5"
+          "2": "left 1 16.5",
+          "3": "bottom 6 32"
         },
         "shapes": [
           "3.75 20 4.5 7.5 | none | oklch(0.65 0.18 256.52) | 2px | butt | none | non-scaling-stroke",
@@ -1982,7 +1992,8 @@
         "box": "1 1 20 62",
         "handles": {
           "1": "right 21 32",
-          "2": "left 1 32"
+          "2": "left 1 32",
+          "3": "bottom 11 63"
         },
         "shapes": [
           "6.5 39 9 15 | none | oklch(0.01 0.01 262.38) | 2px | butt | none | non-scaling-stroke",
@@ -1996,7 +2007,8 @@
         "box": "1 1 20 62",
         "handles": {
           "1": "right 21 32",
-          "2": "left 1 32"
+          "2": "left 1 32",
+          "3": "bottom 11 63"
         },
         "shapes": [
           "6.5 39 9 15 | none | oklch(0.65 0.18 256.52) | 2px | butt | none | non-scaling-stroke",
@@ -2010,7 +2022,8 @@
         "box": "1 1 31 10",
         "handles": {
           "1": "bottom 16.5 11",
-          "2": "top 16.5 1"
+          "2": "top 16.5 1",
+          "3": "left 1 6"
         },
         "shapes": [
           "5.5 3.75 7.5 4.5 | none | oklch(0.01 0.01 262.38) | 2px | butt | none | non-scaling-stroke",
@@ -2024,7 +2037,8 @@
         "box": "1 1 31 10",
         "handles": {
           "1": "bottom 16.5 11",
-          "2": "top 16.5 1"
+          "2": "top 16.5 1",
+          "3": "left 1 6"
         },
         "shapes": [
           "5.5 3.75 7.5 4.5 | none | oklch(0.65 0.18 256.52) | 2px | butt | none | non-scaling-stroke",
@@ -2038,7 +2052,8 @@
         "box": "1 1 62 20",
         "handles": {
           "1": "bottom 32 21",
-          "2": "top 32 1"
+          "2": "top 32 1",
+          "3": "left 1 11"
         },
         "shapes": [
           "10 6.5 15 9 | none | oklch(0.01 0.01 262.38) | 2px | butt | none | non-scaling-stroke",
@@ -2052,7 +2067,8 @@
         "box": "1 1 62 20",
         "handles": {
           "1": "bottom 32 21",
-          "2": "top 32 1"
+          "2": "top 32 1",
+          "3": "left 1 11"
         },
         "shapes": [
           "10 6.5 15 9 | none | oklch(0.65 0.18 256.52) | 2px | butt | none | non-scaling-stroke",

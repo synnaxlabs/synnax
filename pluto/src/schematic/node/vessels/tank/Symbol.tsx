@@ -56,6 +56,7 @@ const Body = ({
     shape,
     heads,
     supports,
+    nozzles,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
   // The node's box holds the supports below the tank, which keep their height.
@@ -84,6 +85,7 @@ const Body = ({
         shape={shape}
         heads={heads}
         supports={supports}
+        nozzles={nozzles}
       />
     </Grid.Grid>
   );

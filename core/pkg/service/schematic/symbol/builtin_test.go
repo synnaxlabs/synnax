@@ -15,6 +15,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -50,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(163))
+		Expect(names).To(HaveLen(186))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -114,19 +115,68 @@ var _ = Describe("Builtins", func() {
 	)
 
 	DescribeTable(
-		"Should give each state a built-in enumeration",
+		"Should give each enumeration state a built-in enumeration",
 		func(b symbol.Builtin) {
 			keys := lo.Map(
 				enumeration.Builtins(),
 				func(e enumeration.Enumeration, _ int) enumeration.Key { return e.Key },
 			)
 			for _, st := range b.States {
-				enum := enumerationOf(st)
-				Expect(enum).ToNot(BeNil())
-				Expect(keys).To(ContainElement(*enum))
+				enum, ok := st.Variant.(symbol.EnumerationState)
+				if !ok {
+					continue
+				}
+				Expect(enum.Enumeration).ToNot(BeNil())
+				Expect(keys).To(ContainElement(*enum.Enumeration))
 			}
 		},
 		everyBuiltin,
+	)
+
+	DescribeTable(
+		"Should ship each sensor that measures a value with one number state",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(Equal([]symbol.State{{Variant: symbol.NumberState{
+				BaseState: symbol.BaseState{Key: "value", Name: "Value"},
+				Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+			}}}))
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("field instrument bubble", "instrument_bubble"),
+		Entry("panel instrument bubble", "instrument_bubble_panel"),
+		Entry("DCS instrument bubble", "instrument_bubble_dcs"),
+		Entry("computer instrument bubble", "instrument_bubble_computer"),
+		Entry("safety instrument bubble", "instrument_bubble_sis"),
+		Entry("pressure transmitter", "pressure_transmitter"),
+		Entry("differential pressure", "differential_pressure_transmitter"),
+		Entry("temperature transmitter", "temperature_transmitter"),
+		Entry("level transmitter", "level_transmitter"),
+		Entry("humidity transmitter", "humidity_transmitter"),
+		Entry("gas analyzer", "gas_analyzer"),
+		Entry("gas detector", "gas_detector"),
+		Entry("flame detector", "flame_detector"),
+		Entry("load cell", "load_cell"),
+		Entry("strain gauge", "strain_gauge"),
+		Entry("accelerometer", "accelerometer"),
+		Entry("displacement sensor", "displacement_sensor"),
+		Entry("speed sensor", "speed_sensor"),
+		Entry("torque sensor", "torque_sensor"),
+		Entry("current sensor", "current_sensor"),
+		Entry("voltage sensor", "voltage_sensor"),
+	)
+
+	DescribeTable(
+		"Should ship each switch that reports its contact with no command",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(HaveLen(1))
+			Expect(enumerationOf(b.States[0])).
+				To(HaveValue(Equal(enumeration.SwitchKey)))
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("process switch", "process_switch"),
+		Entry("position switch", "position_switch"),
 	)
 
 	DescribeTable(

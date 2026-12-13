@@ -16,6 +16,7 @@ import (
 
 const (
 	activeState = "active"
+	valueState  = "value"
 	deactivate  = "deactivate"
 	activate    = "activate"
 )
@@ -50,6 +51,25 @@ func command(key, name string, value float64) Command {
 	}
 }
 
+// indicator returns a built-in that shows the entries of enum and takes no command,
+// such as a light or a switch that reports its contact.
+func indicator(name string, enum enumeration.Key) Builtin {
+	return Builtin{Name: name, States: []State{active(enum)}, Commands: []Command{}}
+}
+
+// reading returns a built-in whose number state holds the value that it measures, such
+// as a pressure transmitter.
+func reading(name string) Builtin {
+	return Builtin{
+		Name: name,
+		States: []State{{Variant: NumberState{
+			BaseState: BaseState{Key: valueState, Name: "Value"},
+			Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+		}}},
+		Commands: []Command{},
+	}
+}
+
 // toggle returns a built-in whose two commands write 0 and 1 to its active state.
 func toggle(name string, f family) Builtin {
 	return Builtin{
@@ -74,6 +94,19 @@ var (
 	gridActuators = []string{
 		"solenoid", "pneumatic", "motor", "proportional", "cryogenic", "manual",
 	}
+	// sensors are the sensors and instrument bubbles whose number state holds the value
+	// that they measure.
+	sensors = []string{
+		"instrument_bubble", "instrument_bubble_panel", "instrument_bubble_dcs",
+		"instrument_bubble_computer", "instrument_bubble_sis", "pressure_transmitter",
+		"differential_pressure_transmitter", "temperature_transmitter",
+		"level_transmitter", "humidity_transmitter", "gas_analyzer", "gas_detector",
+		"flame_detector", "load_cell", "strain_gauge", "accelerometer",
+		"displacement_sensor", "speed_sensor", "torque_sensor", "current_sensor",
+		"voltage_sensor",
+	}
+	// contacts are the switches that report their contact and take no command.
+	contacts = []string{"process_switch", "position_switch"}
 	// gridNamed are the body and actuator pairs that kept the name of the valve they
 	// draw for.
 	gridNamed = map[string]string{
@@ -156,9 +189,11 @@ func Builtins() []Builtin {
 			out = append(out, toggle(name, group.family))
 		}
 	}
-	return append(out, Builtin{
-		Name:     "light",
-		States:   []State{active(enumeration.LightKey)},
-		Commands: []Command{},
-	})
+	for _, name := range sensors {
+		out = append(out, reading(name))
+	}
+	for _, name := range contacts {
+		out = append(out, indicator(name, enumeration.SwitchKey))
+	}
+	return append(out, indicator("light", enumeration.LightKey))
 }

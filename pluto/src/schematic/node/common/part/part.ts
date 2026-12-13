@@ -21,8 +21,10 @@ const FACE = 2.5;
 const SEAM = 2.5;
 /** HALF is half the length of a flange pair, from its seam to an outer face. */
 const HALF = FACE + SEAM / 2;
+/** FLANGE is the length of a flange pair along its pipe: two rings and their seam. */
+export const FLANGE = 2 * FACE + SEAM;
 /** OUT is how far a flange ring stands out of the pipe's walls. */
-const OUT = 3;
+export const OUT = 3;
 /** TUBE is the width of the pipe a part draws for when no pipe holds it. */
 const TUBE = 10;
 
@@ -140,7 +142,7 @@ interface Extent {
 }
 
 /** Drawn is a part for one pipe width: its shapes, in pass order, and its extent. */
-interface Drawn extends Extent {
+export interface Drawn extends Extent {
   shapes: string;
 }
 
@@ -497,6 +499,10 @@ function spectacle(a: number, closed: boolean): Drawn {
 
 /** Kind names a line part. */
 export type Kind = keyof typeof PARTS;
+
+/** shapesOf returns the shapes of a part of kind on a pipe of half width a, along x,
+ * with the pipe meeting it at the origin, for a drawing that holds the part. */
+export const shapesOf = (kind: Kind, a: number): Drawn => PARTS[kind](a);
 
 /** Port places a handle of a part on one side of its drawing. */
 export type Port = [key: string, side: "left" | "right" | "top" | "bottom"];

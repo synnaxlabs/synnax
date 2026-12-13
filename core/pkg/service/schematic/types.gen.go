@@ -404,6 +404,9 @@ const (
 	VesselSupportsLugs VesselSupports = versions.VesselSupportsLugs
 )
 
+// Nozzle is a short pipe in the wall of a tank, where a pipe connects.
+type Nozzle = versions.Nozzle
+
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.

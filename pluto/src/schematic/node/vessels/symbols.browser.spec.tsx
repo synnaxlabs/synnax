@@ -10,8 +10,10 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
+import type { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   border,
   type dimensions,
@@ -33,6 +35,7 @@ import {
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { render } from "vitest-browser-react";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
@@ -474,10 +477,13 @@ describe("Vessel symbols", () => {
     /** FILLET is the radius of the curve from a pipe wall to a vessel wall. */
     const FILLET = 5;
 
-    /** Shape is the size and corner radii of a tank, in pixels and percent. */
+    /** Shape is the size and corner radii of a tank, in pixels and percent, and the
+     * nozzles it places. */
     interface Shape {
       dimensions?: dimensions.Dimensions;
       radius?: xy.XY;
+      nozzles?: Record<string, schematic.Nozzle>;
+      ends?: schematic.Ends;
     }
 
     /** OUTLINES holds a tank of each shape and head, by name. */
@@ -511,6 +517,8 @@ describe("Vessel symbols", () => {
           ...(data.radius == null
             ? {}
             : { borderRadius: border.constructRadius(data.radius) }),
+          ...(data.nozzles == null ? {} : { nozzles: data.nozzles }),
+          ...(data.ends == null ? {} : { ends: data.ends }),
         });
         return (
           <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
@@ -543,25 +551,31 @@ describe("Vessel symbols", () => {
       },
     };
 
-    const renderHeld = async (
+    /** heldFlow is a flow that holds one symbol, with a pipe of tube at handle. */
+    const heldFlow = (
       variant: keyof typeof SYMBOLS,
-      handle: string,
+      handle: string | null,
       tube?: Node.Handle.Tube,
       shape: Shape = {},
-    ): Promise<Element> => {
+      zoom: number = 1,
+    ): ReactElement => {
       const nodeTypes: NodeTypes = { held: SYMBOLS[variant] };
       const nodes: RFNode[] = [
         { id: "s", type: "held", position: SYMBOL_POSITION, data: { ...shape } },
       ];
-      const occupied = Node.Handle.occupiedOf([
-        {
-          key: "p",
-          source: { node: "s", param: handle },
-          target: { node: "x", param: "1" },
-          tube,
-        },
-      ]);
-      const { container } = await renderThemed(
+      const occupied = Node.Handle.occupiedOf(
+        handle == null
+          ? []
+          : [
+              {
+                key: "p",
+                source: { node: "s", param: handle },
+                target: { node: "x", param: "1" },
+                tube,
+              },
+            ],
+      );
+      return (
         <SynnaxWrapper>
           <div style={{ width: 800, height: 800 }}>
             <Haul.Provider>
@@ -571,16 +585,30 @@ describe("Vessel symbols", () => {
                     className={CSS.B("schematic")}
                     nodes={nodes}
                     nodeTypes={nodeTypes}
-                    defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                    defaultViewport={{ x: 0, y: 0, zoom }}
                   />
                 </Node.Handle.OccupiedProvider>
               </ReactFlowProvider>
             </Haul.Provider>
           </div>
-        </SynnaxWrapper>,
+        </SynnaxWrapper>
       );
+    };
+
+    const renderHeld = async (
+      variant: keyof typeof SYMBOLS,
+      handle: string | null,
+      tube?: Node.Handle.Tube,
+      shape: Shape = {},
+      port: string | null = handle,
+    ): Promise<Element> => {
+      const { container } = await renderThemed(heldFlow(variant, handle, tube, shape));
       await vi.waitFor(() =>
-        expect(container.querySelector(`.${CSS.BE("handle", handle)}`)).not.toBeNull(),
+        expect(
+          container.querySelector(
+            port == null ? ".react-flow__node" : `.${CSS.BE("handle", port)}`,
+          ),
+        ).not.toBeNull(),
       );
       return container;
     };
@@ -620,9 +648,9 @@ describe("Vessel symbols", () => {
     const rgbOf = (css: string): number[] =>
       [...css.matchAll(/[\d.]+/g)].slice(0, 3).map(([v]) => Number(v));
 
-    /** pixel returns the red, green, and blue on screen at p, in pixels from the top
-     * left of el. */
-    const pixel = async (el: Element, p: xy.XY): Promise<number[]> => {
+    /** pixels returns the red, green, and blue on screen at each point, in pixels from
+     * the top left of el. */
+    const pixels = async (el: Element, points: xy.XY[]): Promise<number[][]> => {
       const shot = await page.screenshot({ element: el, save: false });
       const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
       const image = await createImageBitmap(blob);
@@ -631,14 +659,19 @@ describe("Vessel symbols", () => {
       if (ctx == null) throw new Error("no 2D canvas context");
       ctx.drawImage(image, 0, 0);
       const ratio = image.width / el.getBoundingClientRect().width;
-      const { data } = ctx.getImageData(
-        Math.floor(p.x * ratio),
-        Math.floor(p.y * ratio),
-        1,
-        1,
-      );
-      return [...data].slice(0, 3);
+      return points.map((p) => {
+        const { data } = ctx.getImageData(
+          Math.floor(p.x * ratio),
+          Math.floor(p.y * ratio),
+          1,
+          1,
+        );
+        return [...data].slice(0, 3);
+      });
     };
+
+    const pixel = async (el: Element, p: xy.XY): Promise<number[]> =>
+      (await pixels(el, [p]))[0];
 
     const expectNear = (got: number[], want: number[]): void =>
       got.forEach((c, i) =>
@@ -669,6 +702,54 @@ describe("Vessel symbols", () => {
         // ground.
         expectNear(await pixel(tank, { x: width / 2, y: height - 1.75 }), LEVEL);
         expectNear(await pixel(tank, { x: width / 2, y: height - 0.5 }), ground);
+      },
+    );
+
+    /** offBlend returns how far the color c sits from every blend of a and b. */
+    const offBlend = (c: number[], a: number[], b: number[]): number => {
+      const ab = b.map((v, i) => v - a[i]);
+      const ac = c.map((v, i) => v - a[i]);
+      const dot = (u: number[], v: number[]): number =>
+        u.reduce((sum, x, i) => sum + x * v[i], 0);
+      const t = Math.min(Math.max(dot(ac, ab) / dot(ab, ab), 0), 1);
+      return Math.hypot(...ac.map((v, i) => v - t * ab[i]));
+    };
+
+    it.each([
+      ["light", Theming.SYNNAX_LIGHT],
+      ["dark", Theming.SYNNAX_DARK],
+    ] as const)(
+      "should show no wall across an opening in a curved wall in the %s theme",
+      async (_, theme) => {
+        const { container } = await render(
+          <Theming.Provider theme={theme}>
+            {heldFlow("round", "2", TUBE, {}, 2)}
+          </Theming.Provider>,
+        );
+        const node = await vi.waitFor(() => {
+          const found = container.querySelector(".react-flow__node");
+          if (found == null) throw new Error("no node");
+          expect(getComputedStyle(found).visibility).toBe("visible");
+          return found;
+        });
+        const flow = container.querySelector<HTMLElement>(".react-flow");
+        const tank = node.querySelector(`.${CSS.B("tank")}`);
+        const port = node.querySelector(`.${CSS.BE("handle", "2")}`);
+        if (flow == null || tank == null || port == null) throw new Error("no tank");
+        flow.style.background = `rgb(${LEVEL.join(",")})`;
+        const ground = rgbOf(resolve("var(--pluto-gray-l0)", "fill"));
+        const t = tank.getBoundingClientRect();
+        const h = port.getBoundingClientRect();
+        // The pipe leaves the head upward from its handle, which sits on the outer edge
+        // of the wall. Down the pipe's middle, the opening shows the ground outside the
+        // middle of the wall and the level inside it, and never the wall.
+        const x = h.x + h.width / 2 - t.x;
+        const y = h.y + h.height / 2 - t.y;
+        const down = Array.from({ length: 25 }, (_, i) => ({ x, y: y - 4 + i / 2 }));
+        const seen = await pixels(tank, down);
+        seen.forEach((c, i) =>
+          expect(offBlend(c, ground, LEVEL), `${c.join(",")} at ${i}`).toBeLessThan(24),
+        );
       },
     );
 
@@ -807,6 +888,148 @@ describe("Vessel symbols", () => {
         expect(gap(wall, otherEnd)).toBeLessThan(0.5);
       },
     );
+
+    describe("at stored nozzles", () => {
+      const nozzle = (
+        edge: location.Outer,
+        at: number,
+        rest: Partial<schematic.Nozzle> = {},
+      ): schematic.Nozzle => ({ edge, at, blind: false, ...rest });
+
+      /** PLACES holds a nozzle away from every default point on each side. */
+      const PLACES = {
+        "the top at 37%": nozzle("top", 0.37),
+        "the top at 64%": nozzle("top", 0.64),
+        "the bottom at 41%": nozzle("bottom", 0.41),
+        "the bottom at 68%": nozzle("bottom", 0.68),
+        "the left at 30%": nozzle("left", 0.3),
+        "the right at 71%": nozzle("right", 0.71),
+      };
+
+      const handles = (container: Element): string[] =>
+        [...container.querySelectorAll(".react-flow__handle")]
+          .map((h) => h.getAttribute("data-handleid") ?? "")
+          .sort();
+
+      it("should place the eight default points on a tank with no nozzles", async () => {
+        const container = await renderHeld("tank", null, TUBE, {}, "1");
+        expect(handles(container)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+      });
+
+      it("should place only its nozzles once a tank has them", async () => {
+        const nozzles = { "4": nozzle("bottom", 0.5), n: nozzle("left", 0.3) };
+        const container = await renderHeld("tank", null, TUBE, { nozzles }, "n");
+        expect(handles(container)).toEqual(["4", "n"]);
+      });
+
+      it.each(
+        (Object.keys(OUTLINES) as Outline[]).flatMap((variant) =>
+          Object.entries(PLACES).map(([place, at]) => ({ variant, place, at })),
+        ),
+      )(
+        "should meet the $variant wall around a pipe at a nozzle on $place",
+        async ({ variant, at }) => {
+          const container = await renderHeld(variant, "n", TUBE, {
+            nozzles: { n: at },
+          });
+          const curves = fillets(container);
+          const wall = container.querySelector<SVGPathElement>(WALLS.tank);
+          const port = container.querySelector(`.${CSS.BE("handle", "n")}`);
+          if (curves == null || wall == null || port == null)
+            throw new Error("no opening");
+          const [start, control, end, otherStart, , otherEnd] = onScreen(curves);
+          expect(Math.abs(gap(wall, end) - 1)).toBeLessThan(0.5);
+          expect(Math.abs(gap(wall, otherEnd) - 1)).toBeLessThan(0.5);
+          const rect = port.getBoundingClientRect();
+          const middle = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          const along = { x: control.x - start.x, y: control.y - start.y };
+          const side = (p: DOMPoint): number =>
+            ((middle.x - p.x) * along.y - (middle.y - p.y) * along.x) /
+            Math.hypot(along.x, along.y);
+          expect(Math.abs(side(start) + side(otherStart))).toBeLessThan(1);
+        },
+      );
+
+      const flanges = (container: Element): number =>
+        container.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`).length;
+
+      it("should draw a blind nozzle that no pipe holds as a stub with a blind flange", async () => {
+        const container = await renderHeld(
+          "tank",
+          null,
+          TUBE,
+          {
+            nozzles: { n: nozzle("left", 0.3, { blind: true }) },
+            ends: "flanged",
+          },
+          "n",
+        );
+        expect(fillets(container)).not.toBeNull();
+        expect(flanges(container)).toBe(2);
+      });
+
+      it("should close a blind nozzle that is not flanged with a cap", async () => {
+        const container = await renderHeld(
+          "tank",
+          null,
+          TUBE,
+          {
+            nozzles: { n: nozzle("top", 0.4, { blind: true }) },
+          },
+          "n",
+        );
+        const walls = container.querySelectorAll(`.${CSS.BE("nozzle", "fillets")}`);
+        expect(walls).toHaveLength(2);
+        expect(walls[1].getAttribute("d")).toContain("A");
+        expect(flanges(container)).toBe(0);
+      });
+
+      it("should leave the wall closed at a nozzle that is not blind and holds no pipe", async () => {
+        const container = await renderHeld(
+          "tank",
+          null,
+          TUBE,
+          {
+            nozzles: { n: nozzle("top", 0.4) },
+          },
+          "n",
+        );
+        expect(fillets(container)).toBeNull();
+      });
+
+      it("should draw a blind nozzle that a pipe holds as any other nozzle", async () => {
+        const container = await renderHeld("tank", "n", TUBE, {
+          nozzles: { n: nozzle("top", 0.4, { blind: true }) },
+        });
+        expect(
+          container.querySelectorAll(`.${CSS.BE("nozzle", "fillets")}`),
+        ).toHaveLength(1);
+      });
+
+      it("should flange a nozzle whose own ends are flanged on a plain tank", async () => {
+        const container = await renderHeld("tank", "n", TUBE, {
+          nozzles: { n: nozzle("right", 0.7, { ends: "flanged" }) },
+        });
+        expect(flanges(container)).toBe(2);
+      });
+
+      it("should draw no flange at a welded nozzle of a flanged tank", async () => {
+        const container = await renderHeld("tank", "n", TUBE, {
+          nozzles: { n: nozzle("right", 0.7, { ends: "welded" }) },
+          ends: "flanged",
+        });
+        expect(fillets(container)).not.toBeNull();
+        expect(flanges(container)).toBe(0);
+      });
+
+      it("should take the tank's ends at a nozzle that sets none", async () => {
+        const container = await renderHeld("tank", "n", TUBE, {
+          nozzles: { n: nozzle("right", 0.7) },
+          ends: "flanged",
+        });
+        expect(flanges(container)).toBe(2);
+      });
+    });
 
     it.each(["1", "9", "10"])(
       "should leave the valve of a cylinder closed where a pipe holds handle %s",

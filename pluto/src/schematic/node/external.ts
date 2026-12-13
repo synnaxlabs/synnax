@@ -12,6 +12,7 @@ export {
   BUILTINS,
   changeBuiltin,
   flangeFaced,
+  labelInside,
 } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";
@@ -33,3 +34,4 @@ export * from "@/schematic/node/spec";
 export * from "@/schematic/node/Thumbnail";
 export * from "@/schematic/node/valves";
 export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";
+export { Tank } from "@/schematic/node/vessels/tank";

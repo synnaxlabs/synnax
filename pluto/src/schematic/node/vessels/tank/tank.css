@@ -28,6 +28,7 @@
 /* The schematic fills the tint while the tank is selected. */
 .pluto-tank__tint {
     fill: none;
+    stroke: none;
 }
 
 /* Supports are solid steel in the theme's grays: members in front of the vessel stand
