@@ -291,6 +291,10 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(first.Write(frameOf(firstKeys, 10, 1))).To(BeTrue())
 			Expect(commit(first)).To(Equal(10*telem.SecondTS + 1))
 			second := MustSucceed(open(ctx, db, "second", 2, secondKeys))
+			// second takes the index, so first lacks control until second closes.
+			Expect(first.Write(frameOf(firstKeys, 11, 9))).To(BeFalse())
+			_, authorized := MustSucceed2(first.Commit())
+			Expect(authorized).To(BeFalse())
 			Expect(second.Write(frameOf(secondKeys, 11, 2))).To(BeTrue())
 			Expect(commit(second)).To(Equal(11*telem.SecondTS + 1))
 			Expect(second.Close()).To(Succeed())
