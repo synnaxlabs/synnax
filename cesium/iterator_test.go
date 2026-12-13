@@ -157,6 +157,32 @@ var _ = Describe("Iterator Behavior", func() {
 						).To(MatchSeriesDataV[uint16](11, 12, 13, 15))
 						Expect(i.Close()).To(Succeed())
 					})
+					DescribeTable(
+						"Should keep the data of a Prev through a later call of",
+						func(call func(*cesium.Iterator)) {
+							i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+								Bounds:   telem.TimeRangeMax,
+								Channels: []cesium.ChannelKey{data1Key, data2Key},
+							}))
+							Expect(i.SeekLast()).To(BeTrue())
+							Expect(i.Prev(5 * telem.Second)).To(BeTrue())
+							call(i)
+							f := i.Value()
+							Expect(f.Count()).To(Equal(2))
+							Expect(
+								f.Get(data1Key).Series[0],
+							).To(MatchSeriesDataV[uint16](22, 25))
+							Expect(
+								f.Get(data2Key).Series[0],
+							).To(MatchSeriesDataV[uint16](11, 12, 13, 15))
+						},
+						Entry("Valid", func(i *cesium.Iterator) {
+							Expect(i.Valid()).To(BeTrue())
+						}),
+						Entry("Error", func(i *cesium.Iterator) {
+							Expect(i.Error()).To(Succeed())
+						}),
+					)
 					Specify("SeekLE", func() {
 						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,
