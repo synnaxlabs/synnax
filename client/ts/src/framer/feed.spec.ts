@@ -412,7 +412,8 @@ describe("Feed", () => {
     ];
     const sub = feed.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(120))));
     try {
-      await expect.poll(() => sub.value(calc.key).streaming, POLL).toBe(true);
+      // The first reads land before the writes, so only the stream fills the block.
+      expect(await loaded(sub, calc.key)).toEqual([]);
       await write(
         b,
         [-5000, -4500, -4000, -3500, -3000, -2500, -2000],
