@@ -123,26 +123,6 @@ const stub = (
 /** B paints pieces of the bodies that sensors sit on. */
 const B = (...shapes: Sketch.Shape[]): string => Sketch.paint(BODY, ...shapes);
 
-/**
- * curve draws a polyline through pts that bends at each inner point on a curve of
- * radius r.
- */
-const curve = (pts: Point[], r: number): string => {
-  let d = `M${n(pts[0][0])} ${n(pts[0][1])}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [[px, py], [cx, cy], [nx, ny]] = [pts[i - 1], pts[i], pts[i + 1]];
-    const [l1, l2] = [Math.hypot(cx - px, cy - py), Math.hypot(nx - cx, ny - cy)];
-    const [a, b] = [Math.min(r, l1 / 2), Math.min(r, l2 / 2)];
-    const [ux, uy] = [(cx - px) / l1, (cy - py) / l1];
-    const [vx, vy] = [(nx - cx) / l2, (ny - cy) / l2];
-    d +=
-      `L${n(cx - ux * a)} ${n(cy - uy * a)}` +
-      `Q${n(cx)} ${n(cy)} ${n(cx + vx * b)} ${n(cy + vy * b)}`;
-  }
-  const [lx, ly] = pts[pts.length - 1];
-  return `${d}L${n(lx)} ${n(ly)}`;
-};
-
 // ---- Heads
 
 /** display draws the bars of a display along d, w wide: a quiet track, and the bar
@@ -212,9 +192,9 @@ type LineKind = (a: number) => Sketch.Sketch;
 /** impulse draws two impulse tubes through legs, from the pipe's wall up to a
  * transmitter, in the color of the node. Each bore opens into the pipe's. */
 const impulse = (a: number, legs: Point[][]): string => {
-  const walls = legs.map((pts) => curve(pts, 3)).join("");
+  const walls = legs.map((pts) => Sketch.curve(pts, 3)).join("");
   const bores = legs
-    .map(([[x], ...rest]) => curve([[x, -a + 1.3], ...rest], 3))
+    .map(([[x], ...rest]) => Sketch.curve([[x, -a + 1.3], ...rest], 3))
     .join("");
   return (
     Sketch.stroke(walls, COLOR, 3.4, { cap: "butt", className: TUBE_CLASS }) +
