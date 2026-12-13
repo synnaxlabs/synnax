@@ -67,6 +67,49 @@ describe("Tank style form", () => {
   });
 });
 
+describe("Tank shape and heads form", () => {
+  const wrapper = createSynnaxWrapper({ client: null });
+
+  const renderStyle = (config: Partial<schematic.TankNodeConfig> = {}) =>
+    renderForm(
+      <Tank.spec.Form />,
+      schematic.tankNodeConfigZ.parse({ variant: "tank", ...config }),
+      schematic.tankNodeConfigZ,
+      wrapper,
+    );
+
+  it("should show a tank with no shape or heads standing, with its corner radius", () => {
+    const { getByText, getByLabelText } = renderStyle();
+    expect(getByText("Vertical")).toBeTruthy();
+    expect(getByText("Corner radius")).toBeTruthy();
+    expect(getByLabelText("X border radius")).toBeTruthy();
+  });
+
+  it("should hide the border radius while the tank has heads", () => {
+    const { queryByLabelText, getByText } = renderStyle({ heads: "dished" });
+    expect(getByText("Dished")).toBeTruthy();
+    expect(queryByLabelText("X border radius")).toBeNull();
+    expect(queryByLabelText("Y border radius")).toBeNull();
+  });
+
+  it("should hide the heads and the border radius of a sphere", () => {
+    const { queryByText, queryByLabelText } = renderStyle({ shape: "sphere" });
+    expect(queryByText("Heads")).toBeNull();
+    expect(queryByLabelText("X border radius")).toBeNull();
+  });
+
+  it("should show no shape or heads for a box", () => {
+    const { queryByText } = renderForm(
+      <Box.spec.Form />,
+      schematic.boxNodeConfigZ.parse({ variant: "box" }),
+      schematic.boxNodeConfigZ,
+      wrapper,
+    );
+    expect(queryByText("Shape")).toBeNull();
+    expect(queryByText("Heads")).toBeNull();
+  });
+});
+
 describe("Tank fill form", () => {
   const wrapper = createSynnaxWrapper({ client: null });
 

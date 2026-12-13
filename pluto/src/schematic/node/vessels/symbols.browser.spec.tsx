@@ -294,22 +294,43 @@ describe("Vessel symbols", () => {
       return [tank, ring];
     };
 
-    it("should leave its fill under the selection tint", async () => {
+    it("should tint its outline over its fill while selected", async () => {
       const container = await renderTank(
         { x: 50, y: 10 },
-        { fillColor: { type: "fixed", value: "#ff0000" } },
+        { fillColor: { type: "fixed", value: "#ff0000" }, heads: "cone" },
         true,
       );
       const [tank, ring] = await ringOf(container);
-      // The tint is an inset shadow: it paints over a background, under any content.
-      const style = getComputedStyle(tank);
-      expect(style.backgroundColor).toBe("rgb(255, 0, 0)");
-      expect(style.boxShadow).toContain("inset");
-      const { x, y, width, height } = tank.getBoundingClientRect();
-      expect(document.elementsFromPoint(x + width / 2, y + height / 2)).not.toContain(
-        ring,
+      const body = container.querySelector(`.${CSS.BE("tank", "body")}`);
+      const tint = container.querySelector<SVGPathElement>(
+        `.${CSS.BE("tank", "tint")}`,
       );
-      expect(document.elementsFromPoint(x + width / 2, y + 0.5)).toContain(ring);
+      if (body == null || tint == null) throw new Error("no body or tint");
+      // The tank paints its own tint, so the box shadow that tints other symbols stays
+      // off, and the tint follows the cone.
+      expect(getComputedStyle(tank).boxShadow).toBe("none");
+      expect(getComputedStyle(body).fill).toBe("rgb(255, 0, 0)");
+      const probe = document.createElement("div");
+      probe.style.color = "var(--pluto-primary-z-20)";
+      tank.appendChild(probe);
+      const tinted = getComputedStyle(probe).color;
+      probe.remove();
+      expect(getComputedStyle(tint).fill).toBe(tinted);
+      tint.style.pointerEvents = "visibleFill";
+      const { x, y, width, height } = tank.getBoundingClientRect();
+      const inside = document.elementsFromPoint(x + width / 2, y + height / 2);
+      expect(inside).toContain(tint);
+      expect(inside).not.toContain(ring);
+      // Just above the bottom corner, outside the cone but inside the box.
+      expect(document.elementsFromPoint(x + 2, y + height - 2)).not.toContain(tint);
+    });
+
+    it("should leave its tint empty while not selected", async () => {
+      const container = await renderTank({ x: 50, y: 10 });
+      await ringOf(container);
+      const tint = container.querySelector(`.${CSS.BE("tank", "tint")}`);
+      if (tint == null) throw new Error("no tint");
+      expect(getComputedStyle(tint).fill).toBe("none");
     });
 
     it("should keep the outer corners of a box round under a wide stroke", async () => {
@@ -341,11 +362,42 @@ describe("Vessel symbols", () => {
       expect(nozzle(container, "6")).toEqual({ x: 75, ...bottom });
     });
 
+    it.each([
+      // A dished head on a 40 px wide tank is 10 px deep, so 12.5% of its height.
+      ["on dished heads", { heads: "dished" }, 12.5 * HEAD, 12.5 * HEAD],
+      ["on round heads", { heads: "round" }, 25 * HEAD, 25 * HEAD],
+      // The cone runs 18 px down over the 14 px from the wall to its tip, and the
+      // nozzle sits 10 px in, 4 px from the cone's start.
+      ["on a cone", { heads: "cone" }, 12.5 * HEAD, (18 * (4 / 14) * 100) / 80],
+      ["on a sphere", { shape: "sphere" }, 50 * HEAD, 50 * HEAD],
+    ] as const)(
+      "should sit the corner nozzles %s",
+      async (_, outline, topDepth, bottomDepth) => {
+        const container = await renderTank({ x: 50, y: 10 }, outline);
+        const top = { y: expect.closeTo(topDepth) };
+        const bottom = { y: expect.closeTo(100 - bottomDepth) };
+        expect(nozzle(container, "2")).toEqual({ x: 25, ...top });
+        expect(nozzle(container, "3")).toEqual({ x: 75, ...top });
+        expect(nozzle(container, "5")).toEqual({ x: 25, ...bottom });
+        expect(nozzle(container, "6")).toEqual({ x: 75, ...bottom });
+      },
+    );
+
+    it("should sit the corner nozzles on the shell of a tank that lies down", async () => {
+      const container = await renderTank(
+        { x: 50, y: 10 },
+        { shape: "horizontal", heads: "dished", dimensions: { width: 80, height: 40 } },
+      );
+      const edge = 100 / 40;
+      expect(nozzle(container, "2")).toEqual({ x: 25, y: expect.closeTo(edge) });
+      expect(nozzle(container, "5")).toEqual({ x: 25, y: expect.closeTo(100 - edge) });
+    });
+
     it("should draw its wall in its symbol color over its whole box", async () => {
       const container = await renderTank({ x: 50, y: 10 });
       const tank = container.querySelector<HTMLElement>(`.${CSS.B("tank")}`);
       const wall = container.querySelector(`.${CSS.BE("tank", "wall")}`);
-      const path = wall?.querySelector("path");
+      const path = wall?.querySelector(`.${CSS.BE("tank", "ring")}`);
       if (tank == null || wall == null || path == null) throw new Error("no tank wall");
       const { x, y, width, height } = tank.getBoundingClientRect();
       expect(wall.getBoundingClientRect()).toMatchObject({ x, y, width, height });
@@ -395,9 +447,9 @@ describe("Vessel symbols", () => {
         `.${CSS.BE("symbol", "label")}`,
       );
       const path = container.querySelector<SVGPathElement>(
-        `.${CSS.BE("tank", "wall")} path`,
+        `.${CSS.BE("tank", "body")}`,
       );
-      if (label == null || path == null) throw new Error("no label or wall");
+      if (label == null || path == null) throw new Error("no label or fill");
       // Hit testing follows paint order, so both take the pointer for the probe.
       path.style.pointerEvents = "all";
       label.style.pointerEvents = "auto";
@@ -413,14 +465,43 @@ describe("Vessel symbols", () => {
   describe("openings", () => {
     const TUBE = { width: 10, wall: 1.5 };
 
-    const SYMBOLS = {
-      tank: ({ id }: { id: string }): ReactElement => {
+    /** OUTLINES holds a tank of each shape and head, by name. */
+    const OUTLINES = {
+      tank: {},
+      sphere: { shape: "sphere", dimensions: { width: 120, height: 120 } },
+      flat: { heads: "flat" },
+      dished: { heads: "dished" },
+      round: { heads: "round" },
+      cone: { heads: "cone" },
+      lying: {
+        shape: "horizontal",
+        heads: "dished",
+        dimensions: { width: 200, height: 90 },
+      },
+      "lying round": {
+        shape: "horizontal",
+        heads: "round",
+        dimensions: { width: 200, height: 90 },
+      },
+    } satisfies Record<string, Omit<Node.Input<"tank">, "variant">>;
+
+    const tankOf =
+      (input: Omit<Node.Input<"tank">, "variant">) =>
+      ({ id }: { id: string }): ReactElement => {
         const Symbol = Node.REGISTRY.tank.Node;
-        const config = Node.createConfig({ variant: "tank" });
+        const config = Node.createConfig({ variant: "tank", ...input });
         return (
           <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
         );
-      },
+      };
+
+    type Outline = keyof typeof OUTLINES;
+    const tanks = Object.fromEntries(
+      Object.entries(OUTLINES).map(([name, input]) => [name, tankOf(input)]),
+    ) as Record<Outline, ReturnType<typeof tankOf>>;
+
+    const SYMBOLS = {
+      ...tanks,
       box: ({ id }: { id: string }): ReactElement => {
         const Symbol = Node.REGISTRY.box.Node;
         const config = Node.createConfig({ variant: "box" });
@@ -522,7 +603,7 @@ describe("Vessel symbols", () => {
     });
 
     const WALLS = {
-      tank: `.${CSS.BE("tank", "wall")} > path`,
+      tank: `.${CSS.BE("tank", "ring")}`,
       cylinder: `.${CSS.B("cylinder")} svg > g > path`,
     };
 
@@ -549,10 +630,9 @@ describe("Vessel symbols", () => {
     };
 
     it.each([
-      ...["1", "2", "3", "4", "5", "6", "7", "8"].map((handle) => ({
-        variant: "tank" as const,
-        handle,
-      })),
+      ...(Object.keys(OUTLINES) as Outline[]).flatMap((variant) =>
+        ["1", "2", "3", "4", "5", "6", "7", "8"].map((handle) => ({ variant, handle })),
+      ),
       ...["2", "3", "4", "5", "6", "7", "8"].map((handle) => ({
         variant: "cylinder" as const,
         handle,
@@ -562,14 +642,16 @@ describe("Vessel symbols", () => {
       async ({ variant, handle }) => {
         const container = await renderHeld(variant, handle, TUBE);
         const curves = fillets(container);
-        const wall = container.querySelector<SVGPathElement>(WALLS[variant]);
+        const wall = container.querySelector<SVGPathElement>(
+          variant === "cylinder" ? WALLS.cylinder : WALLS.tank,
+        );
         const port = container.querySelector(`.${CSS.BE("handle", handle)}`);
         if (curves == null || wall == null || port == null)
           throw new Error("no opening");
         // Each curve leaves a pipe wall along the pipe and ends on the middle of the
         // vessel wall. A tank's wall is a ring whose edges sit half a stroke from it.
         const [start, control, end, otherStart, , otherEnd] = onScreen(curves);
-        const middle = variant === "tank" ? 1 : 0;
+        const middle = variant === "cylinder" ? 0 : 1;
         expect(Math.abs(gap(wall, end) - middle)).toBeLessThan(0.5);
         expect(Math.abs(gap(wall, otherEnd) - middle)).toBeLessThan(0.5);
         // The handle sits as far from one pipe wall as from the other.

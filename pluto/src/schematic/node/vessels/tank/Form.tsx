@@ -11,8 +11,9 @@ import type { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { deep, primitive } from "@synnaxlabs/x";
+import { type border, deep, primitive, type xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Border } from "@/schematic/node/common/border";
@@ -38,6 +39,125 @@ const BoxBorderRadiusNumeric = ({
 );
 
 const BoxBorderRadiusInput = Component.renderProp(BoxBorderRadiusNumeric);
+
+/** SHAPES holds the name the Console shows for each shape of a vessel. */
+const SHAPES: Record<schematic.VesselShape, string> = {
+  vertical: "Vertical",
+  horizontal: "Horizontal",
+  sphere: "Sphere",
+};
+
+/** HEADS holds the name the Console shows for each head of a vessel. */
+const HEADS: Record<schematic.VesselHeads, string> = {
+  flat: "Flat",
+  dished: "Dished",
+  round: "Round",
+  cone: "Cone",
+};
+
+/** CORNERS is the key of the heads option that draws corners from the border radius,
+ * which reads as absent heads. */
+const CORNERS = "corners";
+
+type HeadsKey = schematic.VesselHeads | typeof CORNERS;
+
+/** turned returns a radius turned a quarter turn. */
+const turned = (r: border.Radius): border.Radius => {
+  const t = ({ x, y }: xy.XY): xy.XY => ({ x: y, y: x });
+  return {
+    topLeft: t(r.bottomLeft),
+    topRight: t(r.topLeft),
+    bottomRight: t(r.topRight),
+    bottomLeft: t(r.bottomRight),
+  };
+};
+
+/**
+ * ShapeField picks how the tank stands. Laying a tank down or standing it up turns its
+ * box and its corners a quarter turn, and a sphere squares its box. A tank that lies
+ * down draws a cone as dished heads, so it takes dished heads.
+ */
+const ShapeField = (): ReactElement => {
+  const { get, set, batch } = Base.useContext();
+  const shape = Base.useFieldValue(path.shape, { optional: true }) ?? "vertical";
+  const handleChange = (next: schematic.VesselShape): void => {
+    if (next === shape) return;
+    const { width, height } = get(path.dimensions).value;
+    const heads = get(path.heads, { optional: true })?.value;
+    const radius = get(path.borderRadius, { optional: true })?.value;
+    batch(() => {
+      set(path.shape, next);
+      if (next === "horizontal" && heads === "cone") set(path.heads, "dished");
+      if (next === "sphere") {
+        const side = Math.min(width, height);
+        set(path.dimensions, { width: side, height: side });
+        return;
+      }
+      if (shape === "sphere") return;
+      set(path.dimensions, { width: height, height: width });
+      if (heads == null)
+        set(path.borderRadius, turned(radius ?? Border.DEFAULT_RADIUS));
+    });
+  };
+  return (
+    <Input.Item label="Shape" align="start" padHelpText={false}>
+      <Select.Simple<schematic.VesselShape>
+        resourceName="shape"
+        value={shape}
+        onChange={handleChange}
+      >
+        {(Object.keys(SHAPES) as schematic.VesselShape[]).map((key) => (
+          <Select.Item key={key} itemKey={key}>
+            {SHAPES[key]}
+          </Select.Item>
+        ))}
+      </Select.Simple>
+    </Input.Item>
+  );
+};
+
+/**
+ * HeadsField picks how the ends of a standing or lying tank close, or leaves them to
+ * the border radius. A tank that lies down has no cone to offer.
+ */
+const HeadsField = ({ shape }: { shape?: schematic.VesselShape }): ReactElement => {
+  const { set } = Base.useContext();
+  const heads = Base.useFieldValue(path.heads, { optional: true });
+  const offered = (Object.keys(HEADS) as schematic.VesselHeads[]).filter(
+    (key) => key !== "cone" || shape !== "horizontal",
+  );
+  return (
+    <Input.Item label="Heads" align="start" padHelpText={false}>
+      <Select.Simple<HeadsKey>
+        resourceName="heads"
+        value={heads ?? CORNERS}
+        onChange={(key: HeadsKey) => set(path.heads, key === CORNERS ? undefined : key)}
+      >
+        <Select.Item itemKey={CORNERS}>Corner radius</Select.Item>
+        {offered.map((key) => (
+          <Select.Item key={key} itemKey={key}>
+            {HEADS[key]}
+          </Select.Item>
+        ))}
+      </Select.Simple>
+    </Input.Item>
+  );
+};
+
+/** VesselFields edits the outline of a tank: its shape, its heads, and the border
+ * radius that draws its corners while it has no heads. */
+const VesselFields = (): ReactElement => {
+  const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
+  const heads = Base.useFieldValue(path.heads, { optional: true });
+  const sphere = shape === "sphere";
+  return (
+    <>
+      <ShapeField />
+      {!sphere && <HeadsField shape={shape} />}
+      {!sphere && heads == null && <Form.RadiusFields path={path.borderRadius} />}
+    </>
+  );
+};
 
 export interface TankFormProps extends NodeFormProps {
   showBorderRadius?: boolean;
@@ -98,7 +218,7 @@ export const TankForm = ({
             {BoxBorderRadiusInput}
           </Base.Field>
         ) : (
-          <Form.RadiusFields path={path.borderRadius} />
+          <VesselFields />
         )}
         {showStrokeWidth && <Form.StrokeWidthField />}
         {!showBorderRadius && <Form.EndsField />}

@@ -1,0 +1,93 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { schematic } from "@synnaxlabs/client";
+import { border, deep } from "@synnaxlabs/x";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Tank } from "@/schematic/node/vessels/tank";
+import { createSynnaxWrapper, renderForm } from "@/testutil";
+
+const path = deep.path<schematic.TankNodeConfig>();
+
+describe("Tank shape and heads form", () => {
+  const wrapper = createSynnaxWrapper({ client: null });
+
+  const renderStyle = (config: Partial<schematic.TankNodeConfig> = {}) =>
+    renderForm(
+      <Tank.spec.Form />,
+      schematic.tankNodeConfigZ.parse({ variant: "tank", ...config }),
+      schematic.tankNodeConfigZ,
+      wrapper,
+    );
+
+  /** pick opens the select that shows current and picks the option named next. */
+  const pick = async (current: string, next: string): Promise<void> => {
+    fireEvent.click(screen.getByText(current));
+    fireEvent.click(await screen.findByRole("option", { name: next }));
+  };
+
+  it("should store the heads picked, and hide the border radius", async () => {
+    const result = renderStyle();
+    await pick("Corner radius", "Cone");
+    await waitFor(() => expect(result.value(path.heads)).toBe("cone"));
+    expect(result.queryByLabelText("X border radius")).toBeNull();
+  });
+
+  it("should clear the heads when the corner radius is picked", async () => {
+    const result = renderStyle({ heads: "round" });
+    await pick("Round", "Corner radius");
+    await waitFor(() => expect(result.value(path.heads)).toBeUndefined());
+    expect(result.getByLabelText("X border radius")).toBeTruthy();
+  });
+
+  it("should lay a tank down by turning its box and its corners", async () => {
+    const result = renderStyle({ dimensions: { width: 125, height: 200 } });
+    await pick("Vertical", "Horizontal");
+    await waitFor(() => expect(result.value(path.shape)).toBe("horizontal"));
+    expect(result.value(path.dimensions)).toEqual({ width: 200, height: 125 });
+    expect(result.value(path.borderRadius)).toEqual(
+      border.constructRadius({ x: 10, y: 50 }),
+    );
+  });
+
+  it("should turn the box but keep the heads of a tank that stands up", async () => {
+    const result = renderStyle({
+      shape: "horizontal",
+      heads: "round",
+      dimensions: { width: 200, height: 125 },
+    });
+    await pick("Horizontal", "Vertical");
+    await waitFor(() => expect(result.value(path.shape)).toBe("vertical"));
+    expect(result.value(path.dimensions)).toEqual({ width: 125, height: 200 });
+    expect(result.value(path.heads)).toBe("round");
+    expect(result.value(path.borderRadius)).toBeUndefined();
+  });
+
+  it("should give a cone tank dished heads when it lies down", async () => {
+    const result = renderStyle({ heads: "cone" });
+    await pick("Vertical", "Horizontal");
+    await waitFor(() => expect(result.value(path.heads)).toBe("dished"));
+  });
+
+  it("should offer no cone for a tank that lies down", async () => {
+    renderStyle({ shape: "horizontal", heads: "flat" });
+    fireEvent.click(screen.getByText("Flat"));
+    expect(await screen.findByRole("option", { name: "Dished" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Cone" })).toBeNull();
+  });
+
+  it("should square the box of a sphere", async () => {
+    const result = renderStyle({ dimensions: { width: 125, height: 200 } });
+    await pick("Vertical", "Sphere");
+    await waitFor(() => expect(result.value(path.shape)).toBe("sphere"));
+    expect(result.value(path.dimensions)).toEqual({ width: 125, height: 125 });
+  });
+});
