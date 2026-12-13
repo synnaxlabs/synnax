@@ -206,7 +206,8 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		}
 
 		It("Should write at the next position of the domain and warn when the index "+
-			"does not stamp the samples of the other writer yet",
+			"does not stamp the samples of the other writer yet, then drop the samples "+
+			"that the index stamps as other samples with no second report",
 			func(ctx SpecContext) {
 				writeBoth(ctx)
 				Expect(errs).To(Receive(SatisfyAll(
@@ -216,9 +217,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				)))
 				writeIndex(ctx)
 				Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
-				Expect(mustCommit(ctx, b)).To(Equal(15*telem.SecondTS + 1))
+				MustSucceed2(b.Commit(ctx, nil))
 				closeWriters(a, b)
-				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
+				Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{111, 112}))
 				Expect(errs).ToNot(Receive())
 			},
 		)
@@ -491,6 +492,59 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			}))
 			Expect(between(ctx, d, 1, 2)).To(Equal([]int64{101}))
 			Expect(between(ctx, d, 5, 7)).To(Equal([]int64{5, 6}))
+		},
+	)
+
+	DescribeTable(
+		"Should store a write that restarts a shared data domain over a sample that the "+
+			"index does not stamp at its own stamps, and show them only once it commits",
+		func(ctx SpecContext, at telem.TimeStamp) {
+			errs := make(chan error, 4)
+			db = mustOpenDBOnFS(
+				ctx,
+				fs.NewMem(),
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			create(ctx)
+			a := open(ctx, 5*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(101))
+			b := open(ctx, 1, false, idx, d)
+			mustWrite(ctx, b, indexed(d, at))
+			Expect(values(ctx, idx, telem.TimeRangeMax)).To(BeEmpty())
+			Expect(mustCommit(ctx, b)).To(Equal(at*telem.SecondTS + 1))
+			closeWriters(a, b)
+			Expect(values(ctx, idx, telem.TimeRangeMax)).
+				To(Equal([]int64{int64(at * telem.SecondTS)}))
+			Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{int64(at)}))
+			Expect(errs).ToNot(Receive())
+		},
+		Entry("at the epoch", telem.TimeStamp(0)),
+		Entry("before the domain", telem.TimeStamp(1)),
+		Entry("just before the domain", telem.TimeStamp(4)),
+		Entry("after the domain", telem.TimeStamp(6)),
+	)
+
+	It("Should refuse a write that restarts a shared data domain at the stamp of its "+
+		"first sample, which the index does not stamp, and keep the error",
+		func(ctx SpecContext) {
+			errs := make(chan error, 4)
+			db = mustOpenDBOnFS(
+				ctx,
+				fs.NewMem(),
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			create(ctx)
+			a := open(ctx, 5*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(101))
+			b := open(ctx, 1, false, idx, d)
+			Expect(b.Write(ctx, indexed(d, 5), nil)).
+				Error().To(MatchError(index.ErrDiscontinuous))
+			Expect(b.Commit(ctx, nil)).Error().To(MatchError(index.ErrDiscontinuous))
+			Expect(b.Close()).To(MatchError(index.ErrDiscontinuous))
+			Expect(a.Close()).To(Succeed())
+			Expect(values(ctx, idx, telem.TimeRangeMax)).To(BeEmpty())
+			Expect(values(ctx, d, telem.TimeRangeMax)).To(BeEmpty())
+			Expect(errs).ToNot(Receive())
 		},
 	)
 
