@@ -46,7 +46,6 @@ struct PersistConfig;
 struct RetrieveRequest;
 struct RetrieveResponse;
 struct ReadConfig;
-struct WriteConfig;
 
 constexpr const char *ORDER_FIELD_NAME = "name";
 
@@ -420,16 +419,6 @@ struct ReadConfig : public PersistConfig {
     ::x::telem::Rate stream_rate = ::x::telem::Rate(5);
 
     static ReadConfig parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief WriteConfig carries the configuration fields shared by hardware control
-/// tasks.
-struct WriteConfig : public PersistConfig {
-    /// @brief device is the key of the device the task writes to.
-    std::string device = "";
-
-    static WriteConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 

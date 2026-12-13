@@ -317,10 +317,5 @@ export const readConfigZ = persistConfigZ.extend({
 });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
-export const writeConfigZ = persistConfigZ.extend({
-  device: z.string().default(""),
-});
-export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
-
 export const resourceID = resource.createIDFactory<Key>("task");
 export const TYPE_RESOURCE_ID = resourceID("");

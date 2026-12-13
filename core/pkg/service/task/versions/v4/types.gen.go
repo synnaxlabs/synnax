@@ -107,13 +107,6 @@ type PersistConfig = v3.PersistConfig
 // ReadConfig carries the configuration fields shared by hardware acquisition tasks.
 type ReadConfig = v3.ReadConfig
 
-// WriteConfig carries the configuration fields shared by hardware control tasks.
-type WriteConfig struct {
-	PersistConfig
-	// Device is the key of the device the task writes to.
-	Device string `json:"device" msgpack:"device"`
-}
-
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig = v3.ScanConfig
 

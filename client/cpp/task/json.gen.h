@@ -192,21 +192,6 @@ inline x::json::json ReadConfig::to_json() const {
     return j;
 }
 
-inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
-    WriteConfig result;
-    static_cast<PersistConfig &>(result) = PersistConfig::parse(parser);
-    result.device = parser.field<std::string>("device", "");
-    return result;
-}
-
-inline x::json::json WriteConfig::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = PersistConfig::to_json(); parent.is_object())
-        j.update(parent);
-    j["device"] = this->device;
-    return j;
-}
-
 inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
     ScanConfig result;
     static_cast<KeyedConfig &>(result) = KeyedConfig::parse(parser);

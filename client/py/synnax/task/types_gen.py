@@ -347,20 +347,6 @@ class ReadConfig(PersistConfig):
         return hash(self.key)
 
 
-class WriteConfig(PersistConfig):
-    """Carries the configuration fields shared by hardware control tasks.
-
-    Attributes:
-        device: Is the key of the device the task writes to.
-    """
-
-    device: str = ""
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
 Where.model_rebuild()
 
 

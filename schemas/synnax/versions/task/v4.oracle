@@ -131,12 +131,6 @@ PersistConfig = v2.PersistConfig
 
 ReadConfig = v2.ReadConfig
 
-WriteConfig struct extends v2.WriteConfig {
-    device string = "" {
-        @doc value "is the key of the device the task writes to."
-    }
-}
-
 ScanConfig = v2.ScanConfig
 
 Scale = v2.Scale
