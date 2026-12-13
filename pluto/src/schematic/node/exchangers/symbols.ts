@@ -51,8 +51,8 @@ const NEW = {
   heat_exchanger_ambient_vaporizer: ["vaporizer", "still"],
 } as const satisfies Record<string, Exchanger>;
 
-/** FIXED_ENDS holds the exchangers that flange their own ports, as the board draws
- * them, so the pipes on them draw no ends look. */
+/** FIXED_ENDS holds the exchangers that flange their own ports, so the pipes on them
+ * draw no ends look. */
 export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof NEW>([
   "heat_exchanger_plate",
 ]);
