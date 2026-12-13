@@ -162,7 +162,9 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Clock:    idx,
 			Start:    12 * telem.SecondTS,
 		}
-		gainer := MustSucceed(db.OpenWriter(ctx, next))
+		inheriting := next
+		inheriting.Inheriting = true
+		gainer := MustSucceed(db.OpenWriter(ctx, inheriting))
 		Expect(db.Handoff(ctx, w, gainer)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("does not write channel")),
 			beMarked(cesium.ErrHandoffRefused),

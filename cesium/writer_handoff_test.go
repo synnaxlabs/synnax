@@ -98,24 +98,48 @@ var _ = Describe("Handoff", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		return w
 	}
-	// next is the config of keys that starts after the samples of committedFirst.
+	// next is the config of an inheriting writer of keys that starts after the samples
+	// of committedFirst.
 	next := func(keys ...cesium.ChannelKey) cesium.WriterConfig {
 		cfg := config(keys...)
 		cfg.Start = 13*telem.SecondTS + 1
+		cfg.Inheriting = true
 		return cfg
 	}
-	// handoff opens a writer of cfg, moves the keys of from to it, closes from, and
-	// returns the writer.
+	// handoff opens an inheriting writer of cfg, moves the keys of from to it, closes
+	// from, and returns the writer.
 	handoff := func(
 		ctx SpecContext,
 		from *cesium.Writer,
 		cfg cesium.WriterConfig,
 	) *cesium.Writer {
 		GinkgoHelper()
+		cfg.Inheriting = true
 		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		Expect(db.Handoff(ctx, from, w)).To(Succeed())
 		Expect(from.Close()).To(Succeed())
 		return w
+	}
+	// createOther creates a channel of the clock, other than data.
+	createOther := func(ctx SpecContext) cesium.ChannelKey {
+		GinkgoHelper()
+		other := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      other,
+			Index:    clock,
+			DataType: telem.Int64T,
+		})).To(Succeed())
+		return other
+	}
+	// openOther opens a writer of other against the stored stamps of the clock, from
+	// the last stamp of committedFirst.
+	openOther := func(ctx SpecContext, other cesium.ChannelKey) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{other},
+			Clock:    clock,
+			Start:    13 * telem.SecondTS,
+		}))
 	}
 	heldBy := func(holder any) types.GomegaMatcher {
 		return SatisfyAll(
@@ -188,12 +212,7 @@ var _ = Describe("Handoff", func() {
 
 	It("Should refuse a write of a frame with a channel that another writer "+
 		"claims, append nothing, and keep the writer", func(ctx SpecContext) {
-		other := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      other,
-			Index:    clock,
-			DataType: telem.Int64T,
-		})).To(Succeed())
+		other := createOther(ctx)
 		first := committedFirst(ctx, clock, data)
 		cfg := next(clock, data, other)
 		cfg.Holder = "next"
@@ -220,6 +239,58 @@ var _ = Describe("Handoff", func() {
 		Expect(w.Close()).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other).
 			Series[0]).To(MatchSeriesDataV[int64](7))
+	})
+
+	It("Should refuse to open a writer that does not inherit beside a writer that "+
+		"holds its channels", func(ctx SpecContext) {
+		first := committedFirst(ctx, clock, data)
+		cfg := next(clock, data)
+		cfg.Inheriting = false
+		Expect(db.OpenWriter(ctx, cfg)).Error().To(SatisfyAll(
+			heldBy(BeNil()),
+			MatchError(ContainSubstring("reaches the claim of another writer")),
+		))
+		Expect(first.Close()).To(Succeed())
+	})
+
+	It("Should refuse the writes of an inheriting writer on a channel whose holder "+
+		"closed with no handoff", func(ctx SpecContext) {
+		first := committedFirst(ctx, clock)
+		w := MustSucceed(db.OpenWriter(ctx, next(clock)))
+		Expect(first.Close()).To(Succeed())
+		Expect(w.Write(
+			ctx,
+			telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)),
+			nil,
+		)).Error().To(heldBy(BeNil()))
+		Expect(w.Close()).To(Succeed())
+		Expect(stored(ctx, clock)).To(Equal(int64(4)))
+	})
+
+	It("Should skip, and not refuse, a channel that another writer claims when skip "+
+		"skips it", func(ctx SpecContext) {
+		other := createOther(ctx)
+		Expect(committedFirst(ctx, clock, data).Close()).To(Succeed())
+		holder := openOther(ctx, other)
+		w := MustSucceed(db.OpenWriter(ctx, next(clock, data, other)))
+		fr := telem.MultiFrame(
+			[]cesium.ChannelKey{clock, data, other},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(14),
+				telem.NewSeriesV[int64](5),
+				telem.NewSeriesV[int64](5),
+			},
+		)
+		Expect(w.Write(ctx, fr, nil)).Error().To(heldBy(BeNil()))
+		_, skipped := MustSucceed2(w.Write(ctx, fr, func(k cesium.ChannelKey) bool {
+			return k == other
+		}))
+		Expect(skipped).To(BeTrue())
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		Expect(holder.Close()).To(Succeed())
+		Expect(stored(ctx, data)).To(Equal(int64(5)))
+		Expect(stored(ctx, other)).To(BeZero())
 	})
 
 	It("Should refuse the writes of a writer after a handoff moves its keys",
@@ -323,6 +394,7 @@ var _ = Describe("Handoff", func() {
 		first := committedFirst(ctx, clock)
 		cfg := config(clock)
 		cfg.Start = 20 * telem.SecondTS
+		cfg.Inheriting = true
 		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		mustWrite(ctx, first, telem.UnaryFrame(
 			clock,
@@ -370,7 +442,8 @@ var _ = Describe("Handoff", func() {
 		),
 	)
 
-	DescribeTable("Should refuse a move, move nothing, and close neither writer",
+	DescribeTable(
+		"Should refuse a move, move nothing, and close neither writer",
 		func(
 			ctx SpecContext,
 			setup func(SpecContext) (*cesium.Writer, cesium.WriterConfig, int64),
@@ -418,10 +491,23 @@ var _ = Describe("Handoff", func() {
 			},
 			MatchError(ContainSubstring("does not write channel")),
 		),
+		Entry(
+			"to a writer that does not claim a channel that the writer does not write",
+			func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig, int64) {
+				other := createOther(ctx)
+				first := committedFirst(ctx, clock)
+				DeferClose(openOther(ctx, other))
+				return first, next(clock, other), 4
+			},
+			MatchError(
+				ContainSubstring("which the writer of the clock does not write"),
+			),
+		),
 		Entry("to a writer that starts before a segment of the writer ends",
 			func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig, int64) {
 				cfg := config(clock)
 				cfg.Start = 5 * telem.SecondTS
+				cfg.Inheriting = true
 				return committedFirst(ctx, clock), cfg, 4
 			},
 			MatchError(ContainSubstring("does not end before the start")),

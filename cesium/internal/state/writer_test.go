@@ -837,12 +837,13 @@ var _ = Describe("Writer", func() {
 	Describe("Claims", func() {
 		BeforeEach(func() { start(head(5, 3)) })
 
-		It("Should give a second writer that is not bounded no claim on a key, and "+
-			"keep the refusal of its writes", func() {
+		It("Should refuse a second writer that is not bounded on a key", func() {
 			first := clockWriter(100, false, 5)
 			first.Holder = "first"
 			open(first)
-			Expect(open(clockWriter(200, false, 5)).Unclaimed(5)).
+			Expect(
+				s.OpenWriter(context.Background(), clockWriter(200, false, 5)),
+			).Error().
 				To(SatisfyAll(
 					held(
 						5,
@@ -859,10 +860,27 @@ var _ = Describe("Writer", func() {
 				))
 		})
 
-		It("Should keep the refusal of each key of a writer that another writer "+
-			"holds", func() {
+		It("Should name the first key of the writer, in its order, that reaches "+
+			"a claim", func() {
 			open(clockWriter(100, false, 5, 6, 7, 8, 9, 10, 11, 12))
-			w := open(clockWriter(200, false, 12, 11, 10, 9, 8, 7, 6, 5))
+			Expect(s.OpenWriter(
+				context.Background(),
+				clockWriter(200, false, 12, 11, 10, 9, 8, 7, 6, 5),
+			)).Error().To(held(
+				12,
+				telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				false,
+				BeNil(),
+			))
+		})
+
+		It("Should give an inheriting writer no claim on each key that another "+
+			"writer holds", func() {
+			open(clockWriter(100, false, 5, 6, 7, 8, 9, 10, 11, 12))
+			cfg := clockWriter(200, false, 12, 11, 10, 9, 8, 7, 6, 5)
+			cfg.Inheriting = true
+			w := open(cfg)
 			for key := uint32(5); key <= 12; key++ {
 				Expect(w.Unclaimed(key)).To(held(
 					key,
@@ -1353,15 +1371,18 @@ var _ = Describe("Writer", func() {
 			Expect(w.Commit(commit(2, n, 0, 100, 110, slot(id, 16)))).To(Succeed())
 			return w
 		}
-		// next opens a writer of keys from start that the holder "next" holds.
+		// next opens an inheriting writer of keys from start that the holder "next"
+		// holds.
 		next := func(start int64, keys ...uint32) *state.Writer {
 			GinkgoHelper()
 			cfg := clockWriter(start, false, keys...)
 			cfg.Holder = "next"
+			cfg.Inheriting = true
 			return open(cfg)
 		}
 
-		It("Should open a writer with no claim on a key that another writer holds",
+		It("Should open an inheriting writer with no claim on a key that another "+
+			"writer holds",
 			func() {
 				committed(false, 5)
 				w := next(120, 5)
@@ -1393,7 +1414,7 @@ var _ = Describe("Writer", func() {
 			Expect(ok).To(BeTrue())
 			Expect(seg.ID).To(Equal(id))
 			Expect(w.Commit(commit(2, n, 2, 120, 130, slot(id, 32)))).To(Succeed())
-			Expect(open(clockWriter(200, false, 5)).Unclaimed(5)).To(held(
+			Expect(s.OpenWriter(ctx, clockWriter(200, false, 5))).Error().To(held(
 				5,
 				telem.TimeRange{Start: 120, End: telem.TimeStampMax},
 				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
@@ -1537,7 +1558,7 @@ var _ = Describe("Writer", func() {
 			Expect(data.NewSegment(5)).Error().To(MatchError(validate.ErrValidation))
 			Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
 			Expect(data.NewSegment(5)).To(BeNumerically(">", 0))
-			Expect(open(clockWriter(300, false, 5)).Unclaimed(5)).To(held(
+			Expect(s.OpenWriter(ctx, clockWriter(300, false, 5))).Error().To(held(
 				5,
 				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
 				telem.TimeRange{Start: 300, End: telem.TimeStampMax},
@@ -1591,7 +1612,7 @@ var _ = Describe("Writer", func() {
 			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120))
 			Expect(d.Release()).To(Succeed())
 			Expect(data.Unpin()).To(Succeed())
-			Expect(open(clockWriter(300, false, 5)).Unclaimed(5)).To(held(
+			Expect(s.OpenWriter(ctx, clockWriter(300, false, 5))).Error().To(held(
 				5,
 				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
 				telem.TimeRange{Start: 300, End: telem.TimeStampMax},

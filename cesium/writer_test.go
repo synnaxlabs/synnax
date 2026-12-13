@@ -974,14 +974,9 @@ var _ = Describe("Writer Behavior", func() {
 									Start:    10 * telem.SecondTS,
 								}
 								if pointerLog {
-									wBoth := MustSucceed(db.OpenWriter(ctx, both))
-									Expect(wBoth.Write(ctx, telem.MultiFrame(
-										[]cesium.ChannelKey{idx, data},
-										[]telem.Series{
-											telem.NewSeriesSecondsTSV(10),
-											telem.NewSeriesV[int64](1),
-										},
-									), nil)).Error().
+									Expect(
+										db.OpenWriter(ctx, both),
+									).Error().
 										To(SatisfyAll(
 											MatchError(claim.ErrHeld),
 											MatchError(ContainSubstring(
@@ -989,7 +984,6 @@ var _ = Describe("Writer Behavior", func() {
 											)),
 										), "the framer, not Cesium, joins a second writer "+
 											"to the region")
-									Expect(wBoth.Close()).To(Succeed())
 									return
 								}
 								wBoth := MustSucceed(db.OpenWriter(ctx, both))
@@ -1130,21 +1124,15 @@ var _ = Describe("Writer Behavior", func() {
 									Start:    10 * telem.SecondTS,
 								}
 								if pointerLog {
-									wB := MustSucceed(db.OpenWriter(ctx, second))
-									Expect(wB.Write(ctx, telem.MultiFrame(
-										[]cesium.ChannelKey{idx, d1},
-										[]telem.Series{
-											telem.NewSeriesSecondsTSV(10),
-											telem.NewSeriesV[int64](1),
-										},
-									), nil)).Error().
+									Expect(
+										db.OpenWriter(ctx, second),
+									).Error().
 										To(SatisfyAll(
 											MatchError(claim.ErrHeld),
 											MatchError(ContainSubstring(
 												"reaches the claim of another writer",
 											)),
 										), "the framer keeps one Cesium writer per clock")
-									Expect(wB.Close()).To(Succeed())
 									Expect(wA.Close()).To(Succeed())
 									return
 								}
@@ -1442,9 +1430,12 @@ var _ = Describe("Writer Behavior", func() {
 									mustCommit(ctx, wFirst),
 								).To(Equal(12*telem.SecondTS + 1))
 								if pointerLog {
-									wData := open(data, 13)
 									Expect(
-										wData.Write(ctx, dataFrame(6, 7), nil),
+										db.OpenWriter(ctx, cesium.WriterConfig{
+											Channels: []cesium.ChannelKey{data},
+											Clock:    idx,
+											Start:    13 * telem.SecondTS,
+										}),
 									).Error().
 										To(SatisfyAll(
 											MatchError(claim.ErrHeld),
@@ -1453,7 +1444,6 @@ var _ = Describe("Writer Behavior", func() {
 											)),
 										), "the framer, not Cesium, joins a second writer "+
 											"to the region")
-									Expect(wData.Close()).To(Succeed())
 									Expect(wIdx.Close()).To(Succeed())
 									Expect(wFirst.Close()).To(Succeed())
 									return
