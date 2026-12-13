@@ -31,5 +31,4 @@ const TreeItem = Device.createStatusTreeItem({
 
 export const TREE_ITEMS = { serial_port: TreeItem } satisfies Tree.Items;
 
-/** Lists the records that sit in a group. */
 export const GROUP_MEMBER = Group.createMember("serial_port", (c) => c.serial.ports);

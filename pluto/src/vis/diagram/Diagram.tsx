@@ -565,8 +565,30 @@ export const create = ({
       onNodeMouseLeave?.(e, node);
     };
 
+    // shifts holds, by node, how far to shift the position that a resize of the node
+    // gives it, while the node takes another box than the resize gives.
+    const shifts = useRef(new Map<string, xy.XY>());
+    const shiftResize = (key: string, shift: xy.XY | null): void => {
+      if (shift == null) shifts.current.delete(key);
+      else shifts.current.set(key, shift);
+    };
+
     const handleNodesChange = (changeset: NodeChangeset) => {
-      const changes = snapping.apply(changeset);
+      const snapped = snapping.apply(changeset);
+      const resizing = new Set(
+        snapped.flatMap((c) =>
+          c.type === "dimensions" && c.resizing === true ? [c.id] : [],
+        ),
+      );
+      const changes = snapped.map((c) => {
+        const shift =
+          c.type === "position" && resizing.has(c.id)
+            ? shifts.current.get(c.id)
+            : undefined;
+        return shift == null || c.type !== "position" || c.position == null
+          ? c
+          : { ...c, position: xy.translate(c.position, shift) };
+      });
       const { passthrough, sizes, removed } = partitionNodeChanges(changes);
       if (sizes.length > 0 || removed.length > 0)
         setMeasured((prev) => {
@@ -673,6 +695,7 @@ export const create = ({
       zoom: applyZoom,
       snap: snapState,
       onSnapChange,
+      shiftResize,
     };
 
     const defautlViewport = diagram.translateViewportForward(viewport);

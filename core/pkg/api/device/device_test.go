@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apidevice "github.com/synnaxlabs/synnax/pkg/api/device"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -118,6 +119,89 @@ func setLiveStatus(ctx SpecContext, d device.Device) {
 }
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u      user.User
+			key    string
+			devKey string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			devKey = "keyed-" + uuid.New().String()
+			d := newDevice(devKey)
+			grantAll(ctx, u, newDeviceNeeds(d.ResourceID())...)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), d.ResourceID())
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apidevice.CreateResponse, error) {
+			d := newDevice(devKey)
+			d.Name = name
+			return create(
+				KeyedCtx(AuthedCtx(ctx, u), key),
+				apidevice.CreateRequest{Devices: []device.Device{d}},
+			)
+		}
+
+		It("Should return the same device for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Before"))
+			second := MustSucceed(send(ctx, "Before"))
+			Expect(second.Devices).To(HaveLen(1))
+			Expect(second.Devices[0].Key).To(Equal(devKey))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Before"))
+			rec := &Recorder[device.Key, device.Action]{}
+			DeferCleanup(svc.Device.OnAction(rec.Record))
+			MustSucceed(send(ctx, "Before"))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted device", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(send(ctx, "Before"))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Device.NewWriter(tx).Delete(ctx, devKey)
+			})).To(Succeed())
+			Expect(send(ctx, "Before")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should fail a retry whose stored status does not decode", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(send(ctx, "Before"))
+			d := newDevice(devKey)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &status.Status[string]{
+					Owner:   new(d.ResourceID()),
+					Name:    "Before",
+					Variant: status.VariantError,
+					Time:    telem.Now(),
+					Details: "not device details",
+				})
+			})).To(Succeed())
+			Expect(send(ctx, "Before")).Error().
+				To(MatchError(ContainSubstring("msgpack")))
+		})
+
+		It("Should deny a retry without retrieve on the device", func(
+			ctx SpecContext,
+		) {
+			u = CreateUser(ctx, db, svc)
+			d := newDevice(devKey)
+			grantAll(ctx, u, newDeviceNeeds(d.ResourceID())...)
+			MustSucceed(send(ctx, "Before"))
+			Expect(send(ctx, "Before")).Error().
+				To(Denied(u, access.ActionRetrieve, d.ResourceID()))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Before"))
+			Expect(send(ctx, "After")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {

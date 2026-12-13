@@ -18,8 +18,7 @@
 #include <thread>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
+#include "client/cpp/connection/replay.h"
 #include "client/cpp/connection/versions.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
@@ -45,7 +44,7 @@ struct State {
 };
 
 using CheckClient = freighter::
-    UnaryClient<google::protobuf::Empty, grpc::connectivity::CheckResponse>;
+    UnaryClient<grpc::connectivity::CheckRequest, grpc::connectivity::CheckResponse>;
 
 bool versions_compatible(const std::string &v1, const std::string &v2);
 
@@ -56,6 +55,7 @@ class Checker {
     std::string client_version;
     std::string name;
     x::telem::TimeSpan clock_skew_threshold;
+    std::shared_ptr<Replayable> replayable;
 
     mutable std::mutex mu;
     State current_state;
@@ -77,8 +77,12 @@ public:
         x::telem::TimeSpan poll_freq,
         std::shared_ptr<Versions> versions,
         std::string name = "",
-        x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND
+        x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND,
+        std::shared_ptr<Replayable> replayable = std::make_shared<Replayable>()
     );
+
+    /// @brief the routes that the last answered check listed.
+    [[nodiscard]] std::shared_ptr<Replayable> routes() const;
 
     ~Checker();
 

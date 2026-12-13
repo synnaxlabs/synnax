@@ -59,9 +59,13 @@ place a new fact, or review such a design. The principles behind it are in
     - The drawing is the design: shapes, named parts, handles, inputs, looks, and
       clicks. The placed copy is the wiring: the drawing reference, one binding per
       input, label, color, size, and rotation. A copy stores no drawing data.
-    - Every equipment drawing, built-in or custom, uses one `symbol` node variant.
-      Built-in drawings stay Pluto files, not Core records. An image is its own Core
-      document with a size limit, referred to by key.
+    - Every equipment drawing, built-in or custom, uses one `symbol` node variant,
+      except a vessel. A tank keeps its own `tank` variant, because each copy places its
+      own nozzles, and `symbol` holds no geometry for one copy (RFC 0114 decision 9).
+      The tank stores its `shape`, `heads`, and `supports` as optional fields, and a
+      tank with none of them draws as it did before them. Built-in drawings stay Pluto
+      files, not Core records. An image is its own Core document with a size limit,
+      referred to by key.
     - Each state binding stores its match (a band or an exact value) and its number
       format, beside its `bounds` override. The symbol keeps only default bounds.
     - Part selectors are names only. The Core refuses positional selectors at save.

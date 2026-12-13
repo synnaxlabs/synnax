@@ -30,25 +30,27 @@ var _ = Describe("A create that holds no target", func() {
 	It("Should index the new entry as holding none", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refLabel]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
 			DB:   db,
 			Name: "label",
 		}))
-		labels := gorp.NewKeyReference(gorp.KeyReferenceConfig[string, refNote, string]{
-			Name:     "labels",
-			Table:    "label",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Targets:  func(n *refNote) []string { return n.Labels },
-		})
-		notes := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refNote]{
+		labels := gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[string, *refNote, string]{
+				Name:     "labels",
+				Table:    "label",
+				OnDelete: gorp.Restrict,
+				Kind:     gorp.Use,
+				Targets:  func(n **refNote) []string { return (*n).Labels },
+			},
+		)
+		notes := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refNote]{
 			DB:         db,
 			Name:       "note",
-			References: []gorp.Reference[string, refNote]{labels},
+			References: []gorp.Reference[string, *refNote]{labels},
 		}))
-		holdingNone := func() []refNote {
+		holdingNone := func() []*refNote {
 			GinkgoHelper()
-			var res []refNote
+			var res []*refNote
 			Expect(notes.NewRetrieve().
 				Where(labels.FilterHolding(false)).
 				Entries(&res).
@@ -58,7 +60,9 @@ var _ = Describe("A create that holds no target", func() {
 		// The query waits for the index to load, so the create below sees a loaded
 		// index that has never held the key.
 		Expect(holdingNone()).To(BeEmpty())
-		Expect(notes.NewCreate().Entry(&refNote{Key: "n"}).Exec(ctx, db)).To(Succeed())
-		Expect(holdingNone()).To(ConsistOf(refNote{Key: "n"}))
+		Expect(
+			notes.NewCreate().Entry(new(&refNote{Key: "n"})).Exec(ctx, db),
+		).To(Succeed())
+		Expect(holdingNone()).To(ConsistOf(&refNote{Key: "n"}))
 	})
 })

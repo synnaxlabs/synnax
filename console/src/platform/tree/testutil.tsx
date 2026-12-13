@@ -7,14 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  device,
-  group,
-  rack,
-  resource,
-  type Synnax,
-} from "@synnaxlabs/client";
+import { channel, group, rack, resource, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -38,6 +31,7 @@ import {
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
 import { Modals } from "@/platform/modals";
@@ -105,6 +99,14 @@ export const createState = (
     shape: PTree.flatten({ nodes, expanded }),
     getChildren: (key) => children.get(key),
     getParent: (key) => parents.get(key),
+    getAncestors: (key) => {
+      const ancestors: Tree.Resource[] = [];
+      for (let p = parents.get(key); p != null && p !== ""; p = parents.get(p)) {
+        const found = lookup(p);
+        if (found != null) ancestors.push(found);
+      }
+      return ancestors;
+    },
     addDraft: () => () => {},
     getResource,
     subscribeResource: () => () => {},
@@ -699,11 +701,18 @@ export const searchTree = (term: string): void => {
   });
 };
 
-/** Returns the tree row (`.lyra-tree__item`) whose label matches text. */
+/**
+ * Returns the tree row (`.lyra-tree__item`) whose label matches text. Text outside the
+ * tree, such as the name in a drag preview, does not count.
+ * @throws {Error} if no tree row or more than one matches text.
+ */
 export const getTreeRow = (text: string): HTMLElement => {
-  const row = screen.getByText(text).closest<HTMLElement>(".lyra-tree__item");
-  if (row == null) throw new Error(`tree row for ${text} not found`);
-  return row;
+  const rows = screen
+    .getAllByText(text)
+    .map((el) => el.closest<HTMLElement>(".lyra-tree__item"))
+    .filter((row) => row != null);
+  if (rows.length !== 1) throw new Error(`${rows.length} tree rows for ${text}, not 1`);
+  return rows[0];
 };
 
 /**
@@ -797,7 +806,7 @@ export const describeResourceItem = <R extends { key: string; name: string }>(
       await renderTreeContextMenu(ItemMenu, {
         client,
         resources: [createResource(id, created.name)],
-        rootID: device.TYPE_RESOURCE_ID,
+        rootID: Device.SCOPE_RESOURCE_ID,
         parentID: rack.resourceID(rackKey),
         items: cfg.items,
       });

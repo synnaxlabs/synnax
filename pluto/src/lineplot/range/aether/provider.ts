@@ -37,14 +37,16 @@ export const selectedStateZ = ranger.payloadZ.extend({
 
 export type SelectedState = z.infer<typeof selectedStateZ>;
 
+/** The range under a press. */
+export const pickedZ = z.object({ variant: z.literal("range"), range: selectedStateZ });
+export type Picked = z.infer<typeof pickedZ>;
+
 export const providerStateZ = z.object({
   visible: z.boolean().optional().default(true),
   /** The menu of the hovered range is open, so its tooltip hides. */
   menuOpen: z.boolean().default(false),
   hovered: selectedStateZ.or(z.null()),
   count: z.number(),
-  /** The strip's height in pixels, or 0 when no range is in view. */
-  height: z.number().default(0),
 });
 export type ProviderState = z.infer<typeof providerStateZ>;
 
@@ -101,6 +103,29 @@ export interface Hit {
   cursor: xy.XY;
 }
 
+// selected returns the range of bar, with the decimal span of the x axis that a zoom
+// to it shows.
+const selected = ({ props }: Layout, { range: r, running }: Bar): SelectedState => {
+  const { coordinates, timeRange, newest } = props;
+  // A running range zooms to its newest sample, or to the axis end when not live.
+  const end = running
+    ? TimeStamp.min(r.timeRange.end, newest ?? timeRange.end)
+    : r.timeRange.end;
+  return {
+    key: r.key,
+    parent: r.parent,
+    name: r.name,
+    color: r.color,
+    labels: r.labels,
+    timeRange: r.timeRange,
+    hasChildren: r.hasChildren,
+    viewport: {
+      lower: coordinates.home(Number(r.timeRange.start.valueOf())),
+      upper: coordinates.home(Number(end.valueOf())),
+    },
+  };
+};
+
 /** The pass of the range strip and its fills. */
 export const STRIPS: render.Pass = { key: "strips", canvas: "upper2d" };
 /** The pass of the range tooltip, which draws over the bands of the breaks. */
@@ -143,7 +168,7 @@ const MAX_DELAY = 2 ** 31 - 1;
 
 export class Provider
   extends aether.Leaf<typeof providerStateZ, InternalState>
-  implements render.Element<LayoutContext, Layout, Hit>
+  implements render.Element<LayoutContext, Layout, Hit, Picked>
 {
   static readonly TYPE = "range-provider";
   static readonly stateZ = providerStateZ;
@@ -159,7 +184,7 @@ export class Provider
     i.runAsync = status.useErrorHandler(ctx);
     i.retrieve ??= new flux.Retrieve({
       definition: aetherRanger.listDefinition,
-      onChange: () => i.requestRender("tool"),
+      onChange: () => i.requestRender("tool", "low"),
       onError: (error) => i.runAsync(error, "Failed to retrieve ranges"),
     });
     i.named ??= new Map();
@@ -167,7 +192,7 @@ export class Provider
       definition: aetherColor.listDefinition,
       onChange: () => {
         i.named = new Map((i.colors.value ?? []).map((c) => [c.key, c]));
-        i.requestRender("tool");
+        i.requestRender("tool", "low");
       },
       onError: (error) => i.runAsync(error, "Failed to retrieve colors"),
     });
@@ -183,14 +208,16 @@ export class Provider
   }
 
   // Draws the strip again after delay milliseconds, or never when delay is undefined.
-  // Each frame sets it again, so the timer stops when the plot stops drawing.
+  // Each frame sets it again, so the timer stops when the plot stops drawing. Like the
+  // loads above, the timer asks for low priority: no input made the change, so the
+  // strip waits for the budget with the plot's data.
   private redrawIn(delay: number | undefined): void {
     const { internal: i } = this;
     clearTimeout(i.timer);
     i.timer =
       delay == null
         ? undefined
-        : setTimeout(() => i.requestRender("tool"), Math.min(delay, MAX_DELAY));
+        : setTimeout(() => i.requestRender("tool", "low"), Math.min(delay, MAX_DELAY));
   }
 
   layout(props: LayoutContext): Layout {
@@ -262,9 +289,10 @@ export class Provider
     };
   }
 
-  hit({ bars, lanes, props }: Layout, point: xy.XY): Hit | null {
-    const { visible, menuOpen, hovered } = this.state;
-    if (!visible || (menuOpen && hovered != null)) return null;
+  hit({ bars, lanes, props }: Layout, point: xy.XY, pass: render.Pass): Hit | null {
+    // The tooltip shows beside the pointer, so only the bars take a hit. A bar takes
+    // it while the menu holds another, so the press that closes the menu picks its bar.
+    if (pass !== STRIPS || !this.state.visible) return null;
     const bar = hitTest(bars, props.region, lanes, point);
     return bar == null ? null : { bar, cursor: point };
   }
@@ -281,27 +309,20 @@ export class Provider
       return;
     }
     const hovered = this.hovered(layout, hit);
-    const clearScissor = upper2d.scissor(
+    upper2d.scissor(
       box.construct(
         { x: box.left(region) - 2, y: box.top(region) - height },
         { x: box.right(region) + 2, y: box.bottom(region) },
       ),
     );
-    try {
-      drawFills(upper2d, theme, bars, region, hovered);
-      drawBars(upper2d, theme, bars, region, lanes, hovered, now);
-    } finally {
-      clearScissor();
-    }
+    drawFills(upper2d, theme, bars, region, hovered);
+    drawBars(upper2d, theme, bars, region, lanes, hovered, now);
   }
 
   afterDraw(layout: Layout, hit: Hit | null): void {
     const { internal: i } = this;
-    const { props, windows, count, height } = layout;
-    const { coordinates, timeRange, newest } = props;
+    const { windows, count } = layout;
     i.windows = windows;
-    const ranges = i.retrieve.value;
-    const colors = i.colors.value;
     if (i.client != null) {
       i.retrieve.update(i.client, {
         where:
@@ -312,38 +333,18 @@ export class Provider
       });
       i.colors.update(i.client, {});
     }
-    // The cache can answer an update before it returns. The render loop drops a frame
-    // that a frame asks for, so the strip asks for the next one with its timer.
-    const cached = i.retrieve.value !== ranges || i.colors.value !== colors;
-    this.redrawIn(cached ? 0 : layout.delay);
+    this.redrawIn(layout.delay);
     const hovered = this.hovered(layout, hit);
     const { menuOpen, hovered: shown } = this.state;
-    let hoveredState: SelectedState | null = null;
-    if (hovered != null) {
-      const r = hovered.range;
-      // A running range zooms to its newest sample, or to the axis end when not live.
-      const end = hovered.running
-        ? TimeStamp.min(r.timeRange.end, newest ?? timeRange.end)
-        : r.timeRange.end;
-      hoveredState = {
-        key: r.key,
-        parent: r.parent,
-        name: r.name,
-        color: r.color,
-        labels: r.labels,
-        timeRange: r.timeRange,
-        hasChildren: r.hasChildren,
-        viewport: {
-          lower: coordinates.home(Number(r.timeRange.start.valueOf())),
-          upper: coordinates.home(Number(end.valueOf())),
-        },
-      };
-    }
-    if (hoveredState != null) this.setState((s) => ({ ...s, hovered: hoveredState }));
+    if (hovered != null)
+      this.setState((s) => ({ ...s, hovered: selected(layout, hovered) }));
     else if (shown != null && !menuOpen)
       this.setState((s) => ({ ...s, hovered: null }));
-    if (this.state.count !== count || this.state.height !== height)
-      this.setState((s) => ({ ...s, count, height }));
+    if (this.state.count !== count) this.setState((s) => ({ ...s, count }));
+  }
+
+  pick(layout: Layout, { bar }: Hit): Picked {
+    return { variant: "range", range: selected(layout, bar) };
   }
 
   // hovered returns the bar that the strip draws as hovered: the held bar while the

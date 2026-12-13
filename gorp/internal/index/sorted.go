@@ -116,7 +116,6 @@ func (s *Sorted[S, K, V]) setCommitted(key K, value V) {
 	s.put(key, value)
 }
 
-// deleteCommitted removes key from committed state.
 func (s *Sorted[S, K, V]) deleteCommitted(key K) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

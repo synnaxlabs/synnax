@@ -64,7 +64,7 @@ var _ = Describe("Writer AutoIndex", func() {
 	) []telem.TimeStamp {
 		GinkgoHelper()
 		fr := MustSucceed(host.Storage.TS.Read(ctx, tr, uint32(idx.Key())))
-		return fr.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+		return SeriesAt(fr, 0).Unmarshal[telem.TimeStamp]()
 	}
 
 	Describe("Data-only writers", func() {
@@ -413,7 +413,7 @@ var _ = Describe("Writer AutoIndex", func() {
 				fr := MustSucceed(
 					host.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(idx.Key())),
 				)
-				Expect(fr.SeriesAt(0)).To(MatchSeriesData(
+				Expect(SeriesAt(fr, 0)).To(MatchSeriesData(
 					telem.NewSeriesSecondsTSV(1),
 				))
 			},

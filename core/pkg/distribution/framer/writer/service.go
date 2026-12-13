@@ -75,6 +75,16 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys
+	// Clocks are the indexes outside Keys that the requests to the writer may carry. On
+	// the pointer log, the service writer takes a series of the index of a stored
+	// channel in Keys, and with it a join of the control of that index, or an end of
+	// the domain of that index, only when Clocks holds the index. It stops with an
+	// error that denies access otherwise. Clocks does not limit the stamps of
+	// AutoIndex, which are the Core's own writes: the API checks access on those
+	// indexes when it opens the writer. The distribution writer ignores Clocks.
+	//
+	// [OPTIONAL] - Defaults to no indexes.
+	Clocks channel.Keys
 	// Authorities sets the control authority the writer has on each channel for the
 	// write. This should either be a single authority for all channels or a slice of
 	// authorities with the same length as the number of channels where each authority
@@ -112,6 +122,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	AutoIndex *bool
+	// Aligned marks a writer whose caller sets the alignment of each series of a free
+	// channel. The writer keeps those alignments, where it otherwise numbers each
+	// series in a domain of its own.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Aligned *bool
 }
 
 var _ config.Config[Config] = Config{}
@@ -129,6 +145,7 @@ func DefaultConfig() Config {
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
 		AutoIndex:                new(false),
+		Aligned:                  new(false),
 	}
 }
 
@@ -176,6 +193,7 @@ func (c Config) Validate() error {
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
 	v.NotNil("auto_index", c.AutoIndex)
+	v.NotNil("aligned", c.Aligned)
 	v.Ternaryf(
 		"mode",
 		c.Mode < ModePersistStream || c.Mode > ModeStreamOnly,
@@ -205,6 +223,7 @@ func (c Config) Override(other Config) Config {
 		other.ControlSubject.Group,
 	)
 	c.Keys = override.Slice(c.Keys, other.Keys.Unique())
+	c.Clocks = override.Slice(c.Clocks, other.Clocks)
 	c.Start = override.Zero(c.Start, other.Start)
 	c.Authorities = override.Slice(c.Authorities, other.Authorities)
 	c.ErrOnUnauthorized = override.Nil(c.ErrOnUnauthorized, other.ErrOnUnauthorized)
@@ -216,6 +235,7 @@ func (c Config) Override(other Config) Config {
 	)
 	c.Sync = override.Nil(c.Sync, other.Sync)
 	c.AutoIndex = override.Nil(c.AutoIndex, other.AutoIndex)
+	c.Aligned = override.Nil(c.Aligned, other.Aligned)
 	return c
 }
 
@@ -473,10 +493,12 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			}
 			s.controls.notify(transfers)
 		}
+		a := newAligner(keys, freeIndexes, alignments)
+		a.kept = *cfg.Aligned
 		w := s.newFree(
 			cfg.Mode,
 			*cfg.Sync,
-			newAligner(keys, freeIndexes, alignments),
+			a,
 			cfg.ControlSubject.Group,
 			g,
 			lo.Ternary(freeLeased, releaseLeased, nil),

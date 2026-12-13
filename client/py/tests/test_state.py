@@ -129,6 +129,10 @@ class TestLatest:
         """Should return the last sample for a channel name read as an attribute."""
         assert self.latest().pressure == 2.5
 
+    def test_series(self) -> None:
+        """Should return every sample of the latest frame for a channel."""
+        assert self.latest().series("pressure").to_numpy().tolist() == [1.5, 2.5]
+
     def test_missing_attribute(self) -> None:
         """Should raise AttributeError for a name that is not a channel."""
         latest = self.latest()

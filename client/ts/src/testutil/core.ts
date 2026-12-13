@@ -214,6 +214,7 @@ export class SyntheticCore {
         index: this.calculatedIndex.key,
         virtual: true,
         expression: "return data_0 * 2",
+        calculated: true,
       });
       this.virtual = new channel.Channel({
         key: INDEX_KEY + 2 + channels,
@@ -320,8 +321,10 @@ export class SyntheticCore {
         await this.readTimed(tr, keys, reduction),
       retrieveChannels: this.retrieveChannels,
       openStreamer: async (config) => this.openStreamer(config),
-      readLatest: async (keys, count, tr) => this.readLatest(keys, count, tr),
-      readFirst: async (keys) => this.readFirst(keys),
+      readLatest: async (keys, count, tr) =>
+        await this.readLatestTimed(keys, count, tr),
+      readEarliest: async (keys, count, tr) =>
+        await this.readEarliestTimed(keys, count, tr),
       node: () => this.node,
       ...props,
     });
@@ -441,22 +444,43 @@ export class SyntheticCore {
     keys: channel.Key[],
     reduction?: Reduction,
   ): Promise<framer.Frame> {
-    const clocks = keys.map((k) => this.clockOf(k)).filter((c) => c !== 0);
-    const frame = this.read(tr, unique.unique([...keys, ...clocks]), reduction);
-    const adapter = await ReadAdapter.open(this.retrieveChannels, keys);
-    return adapter.adapt(frame);
+    return await this.timed(keys, (all) => this.read(tr, all, reduction));
   }
 
-  /** Reads the first sample of each channel. */
-  readFirst(keys: channel.Key[]): framer.Frame {
+  /** Reads the newest count samples of each channel, timed as {@link readTimed}. */
+  async readLatestTimed(
+    keys: channel.Key[],
+    count: number,
+    tr: TimeRange = TimeRange.MAX,
+  ): Promise<framer.Frame> {
+    return await this.timed(keys, (all) => this.readLatest(all, count, tr));
+  }
+
+  /** Reads the oldest count samples of each channel, timed as {@link readTimed}. */
+  async readEarliestTimed(
+    keys: channel.Key[],
+    count: number,
+    tr: TimeRange = TimeRange.MAX,
+  ): Promise<framer.Frame> {
+    return await this.timed(keys, (all) => this.readEarliest(all, count, tr));
+  }
+
+  /** Reads the oldest count samples of each channel in the time range. */
+  readEarliest(
+    keys: channel.Key[],
+    count: number,
+    tr: TimeRange = TimeRange.MAX,
+  ): framer.Frame {
+    this.reads++;
     this.checkConnected();
+    const start = this.samplesBefore(tr.start);
+    const last = this.samplesBefore(tr.end);
     const frame = new framer.Frame();
-    const last = this.samplesBefore(TimeStamp.MAX);
-    keys.forEach((key) => {
-      const first = this.unpaused(key, 0, last).find(([lo, hi]) => lo < hi)?.[0];
-      if (first != null)
-        this.raw(key, first, first + 1).forEach((s) => frame.push(key, s));
-    });
+    keys.forEach((key) =>
+      this.raw(key, start, this.oldestTo(key, start, last, count)).forEach((s) =>
+        frame.push(key, s),
+      ),
+    );
     return frame;
   }
 
@@ -534,7 +558,8 @@ export class SyntheticCore {
   }
 
   private checkConnected(): void {
-    if (this.disconnected) throw new Unreachable({ message: "synthetic core is down" });
+    if (this.disconnected)
+      throw new Unreachable({ message: "synthetic core is down", delivered: false });
   }
 
   private all(): channel.Channel[] {
@@ -581,6 +606,29 @@ export class SyntheticCore {
             ),
       ),
     );
+  }
+
+  // Reads the channels and the clocks they name with read, and returns the frame a
+  // client gets: the series of the channels, with the time of each clock they name.
+  private async timed(
+    keys: channel.Key[],
+    read: (keys: channel.Key[]) => framer.Frame,
+  ): Promise<framer.Frame> {
+    const clocks = keys.map((k) => this.clockOf(k)).filter((c) => c !== 0);
+    const frame = read(unique.unique([...keys, ...clocks]));
+    const adapter = await ReadAdapter.open(this.retrieveChannels, keys);
+    return adapter.adapt(frame);
+  }
+
+  // Returns the sample after the last one with which [from, to) holds the channel's
+  // oldest count samples.
+  private oldestTo(key: channel.Key, from: number, to: number, count: number): number {
+    let left = count;
+    for (const [lo, hi] of this.unpaused(key, from, to)) {
+      if (hi - lo >= left) return lo + left;
+      left -= hi - lo;
+    }
+    return to;
   }
 
   // Returns the first sample from which [from, to) holds the channel's newest count

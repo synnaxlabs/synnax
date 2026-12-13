@@ -13,9 +13,8 @@ from pydantic import JsonValue
 
 import synnax as sy
 from synnax import tcp
-from tests.bus import new_server
+from tests.bus import create_channels, new_server
 from x import net
-from x.strings import random_name
 
 
 @pytest.mark.tcp
@@ -38,22 +37,7 @@ class TestServerClient:
 
     def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the channels that deploys made, with their keys as they are."""
-        suffix = random_name()
-        index = client.channels.create(
-            name=f"tcp_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        y = client.channels.create(
-            name=f"tcp_y_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-            index=index.key,
-        )
-        cmd = client.channels.create(
-            name=f"tcp_cmd_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-            virtual=True,
-        )
+        index, y, cmd = create_channels(client)
         created = client.tcp.servers.create(new_server(rack))
         reads: dict[str, JsonValue] = {
             "a#m": {"index": index.key, "channels": {"/y": y.key}}

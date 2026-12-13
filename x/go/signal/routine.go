@@ -48,10 +48,8 @@ FailureReason: %s,
 }
 
 type (
-	RoutineState uint8
-	panicPolicy  uint8
-	// contextPolicy is a private enum to keep enabling us to use the CancelOnFail()
-	// option pattern.
+	RoutineState  uint8
+	panicPolicy   uint8
 	contextPolicy uint8
 )
 
@@ -382,6 +380,9 @@ func (r *routine) goRun(f func(context.Context) error) {
 				if !recovered || !r.useBreaker || !r.breaker.Wait(ctx) {
 					break
 				}
+				r.ctx.mu.Lock()
+				r.state.state = RoutineStateRunning
+				r.ctx.mu.Unlock()
 			}
 			// When a breaker-managed routine exits its retry loop and the context is
 			// cancelled, always report the context error. This ensures deterministic

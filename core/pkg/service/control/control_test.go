@@ -24,6 +24,7 @@ import (
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -89,7 +90,7 @@ func receiveUpdates(
 	var res framer.StreamerResponse
 	Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 	var updates []control.Update
-	for sample := range res.Frame.SeriesAt(0).Samples() {
+	for sample := range SeriesAt(res.Frame, 0).Samples() {
 		var u control.Update
 		Expect(json.Unmarshal(sample, &u)).To(Succeed())
 		updates = append(updates, u)
