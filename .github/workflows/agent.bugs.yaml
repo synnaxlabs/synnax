@@ -142,6 +142,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      checks: read
       pull-requests: read
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
@@ -153,12 +154,23 @@ jobs:
         with:
           persist-credentials: false
 
+      # Agent - Requeue runs a stopped agent job again, and this job with it, so only
+      # the last attempt posts. A failed check posts.
+      - name: Check for a later attempt
+        id: last
+        if: env.SLACK_WEBHOOK_URL != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(.github/scripts/last_attempt.sh) || last=true
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+
       # The agents open their own PRs, so the run finds them by the run ID each PR body
       # ends with. Every attempt of the run lists them all. The plan and progress of
       # the run show the units left for the next run, apart from the jobs that failed.
       # When the plan or progress cannot be downloaded, the post says so.
       - name: Post the PRs the run opened
-        if: env.SLACK_WEBHOOK_URL != ''
+        if: env.SLACK_WEBHOOK_URL != '' && steps.last.outputs.last == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL:

@@ -108,6 +108,7 @@ jobs:
           echo "drained=$drained" >> "$GITHUB_OUTPUT"
           # Sedosaur runs only on Claude seats.
           agent=$(grep -oP 'Run \(\K[a-z]+(?=\)$)' <<< "$name" || echo claude)
+          # last_attempt.sh holds the same cap.
           if [ "$ATTEMPT" -ge 3 ]; then
             stop "$name failed in $ATTEMPT attempts."
           fi
