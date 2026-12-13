@@ -62,8 +62,7 @@ func (s Set[T]) Remove(elements ...T) Set[T] {
 	return s
 }
 
-// Contains checks if the specified element exists in the Set. Returns true if the
-// element is present, false otherwise.
+// Contains reports whether element is in the Set.
 func (s Set[T]) Contains(element T) bool {
 	_, ok := s[element]
 	return ok

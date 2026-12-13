@@ -12,7 +12,7 @@ import { vi } from "vitest";
 
 import { text } from "@/text/aether";
 import { draw2d } from "@/vis/draw2d";
-import type { render } from "@/vis/render";
+import { render } from "@/vis/render";
 
 const PADDING = 2;
 const INK_MARGIN = 1;
@@ -158,6 +158,7 @@ export const atlasSurface = (): AtlasSurface => {
       region: box.ZERO,
       dpr: 1,
       loop: { set: () => {}, remove: () => {} },
+      stats: new render.Stats(),
       scissor: () => () => {},
       on2DRestore: () => () => {},
     } as unknown as render.Context,

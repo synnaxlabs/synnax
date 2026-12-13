@@ -353,6 +353,23 @@ TEST(StatesTest, ReleaseBeforeTheFirstSetKeepsTheBusClosed) {
     ASSERT_TRUE(published.empty());
 }
 
+/// @brief it should publish the held frames and open the bus when the read of a hold
+/// fails on a bus that was open before any read landed.
+TEST(StatesTest, ReleaseBeforeTheFirstSetReopensAnOpenBus) {
+    States states;
+    std::vector<double> published;
+    const Publish publish = [&](const x::telem::Frame &fr) {
+        published.push_back(fr.at<double>(1, 0));
+    };
+    states.hold();
+    states.route(sample(1), ARC, publish);
+    ASSERT_TRUE(published.empty());
+    states.release();
+    ASSERT_EQ(published, (std::vector<double>{1}));
+    states.route(sample(2), ARC, publish);
+    ASSERT_EQ(published, (std::vector<double>{1, 2}));
+}
+
 /// @brief it should ignore a read that started before a hold, so the read cannot end
 /// that hold with a mirror from before the drop.
 TEST(StatesTest, SetIgnoresAReadThatAHoldOutdated) {

@@ -34,6 +34,7 @@ var _ = Describe("Written", func() {
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channels,
+			Framer:  node.Framer,
 		}))
 	})
 	virtual := func() channel.Channel {

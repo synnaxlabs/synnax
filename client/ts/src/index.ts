@@ -44,6 +44,7 @@ export {
   ExpiredLicenseError,
   ExpiredTokenError,
   ExpressionChangedError,
+  InProgressError,
   InternalError,
   InvalidCredentialsError,
   InvalidLicenseError,

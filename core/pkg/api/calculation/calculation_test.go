@@ -564,9 +564,8 @@ var _ = Describe("Calculation", func() {
 		})
 	})
 
-	It("Should return a set of the reads that a new expression changes", func(
-		ctx SpecContext,
-	) {
+	It("Should return a set of the reads and the primary that a new expression "+
+		"changes", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
 		input := createVirtual(ctx)
@@ -587,12 +586,16 @@ var _ = Describe("Calculation", func() {
 				),
 			},
 		}))
-		Expect(res.Actions).To(Equal([]calculation.Action{calculation.NewSetAction(
-			calculation.SetPayload{
+		Expect(res.Actions).To(Equal([]calculation.Action{
+			calculation.NewSetAction(calculation.SetPayload{
 				Path:  []string{"reads"},
 				Value: []channel.Key{input.Key()},
-			},
-		)}))
+			}),
+			calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"primary"},
+				Value: input.Key(),
+			}),
+		}))
 	})
 
 	It("Should set the expression of a calculation", func(ctx SpecContext) {
@@ -607,6 +610,42 @@ var _ = Describe("Calculation", func() {
 		})).Error().To(Succeed())
 		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
 		Expect(got.Calculations[0].Expression).To(Equal("return 4"))
+	})
+
+	It("Should set the expression for a subject that can update the calculation but "+
+		"not its output channel", func(ctx SpecContext) {
+		input, output := createVirtual(ctx), createVirtual(ctx)
+		c := calculation.Calculation{
+			Output:     output.Key(),
+			Expression: "return " + input.Name + " * 2",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		u := createUser(ctx)
+		grant(
+			ctx,
+			[]access.Action{access.ActionRetrieve},
+			u.ResourceID(),
+			channel.ResourceID(output.Key()),
+			channel.ResourceID(input.Key()),
+		)
+		grant(
+			ctx,
+			access.AllActions,
+			u.ResourceID(),
+			anyCalculation,
+			resource.ID{Type: resource.TypeFramer},
+		)
+		expression := "return " + input.Name + " * 3"
+		MustSucceed(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
+			Key: c.Key,
+			Actions: []calculation.Action{calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: expression},
+			)},
+		}))
+		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
+		Expect(got.Calculations[0].Expression).To(Equal(expression))
 	})
 
 	It("Should refuse a dispatch whose base differs from the expression, with the "+

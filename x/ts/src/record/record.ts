@@ -9,7 +9,7 @@
 
 import * as z from "zod";
 
-/** Zod schema for validating record keys. Can be either a string or number. */
+/** Zod schema for validating record keys. */
 export const keyZ = z.union([z.string(), z.number()]);
 
 /** Represents valid key types for record objects. Can be either a string or number. */
@@ -104,8 +104,7 @@ export const purgeUndefined = <T extends Record<Key, unknown>>(obj: T): T =>
   Object.fromEntries(entries(obj).filter(([_, value]) => value !== undefined)) as T;
 
 /**
- * Removes specified keys from an object. This creates a shallow copy of the object and
- * removes the keys instead of mutating the original object.
+ * Removes keys from a shallow copy of an object. The original object stays unchanged.
  * @returns A new object with the specified keys removed
  *
  * @example
@@ -132,16 +131,16 @@ export interface NullishToEmpty {
 }
 
 /**
- * For required JSON/record fields: coerces null/undefined to empty object {}.
- * Use when the record must always be present and iterable.
+ * For required JSON/record fields: coerces null/undefined to empty object {}. Use when
+ * the record must always be present and iterable.
  *
  * - null → {}
  * - undefined → {}
  * - {} → {}
  * - {data} → {data}
  *
- * Without arguments the value type is unknown. Pass key and value zod schemas
- * to type the resulting record (e.g. for `map<string, Color>` fields).
+ * Without arguments the value type is unknown. Pass key and value zod schemas to type
+ * the resulting record (e.g. for `map<string, Color>` fields).
  */
 export const nullishToEmpty = ((key?: z.ZodType, value?: z.ZodType) => {
   if (key === undefined || value === undefined)

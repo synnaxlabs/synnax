@@ -96,6 +96,25 @@ const makeEngine = (openStreamer?: framer.StreamOpener, retry?: breaker.Config) 
     onError: vi.fn(),
   });
 
+// Builds a single-doc query whose fetch stores the doc under the name in source.
+const createNamedDocs = (cache: query.Cache) => {
+  const table = cache.createTable<string, Doc>({ name: "docs" });
+  const source = { name: "first" };
+  const fetch = vi.fn(async (key: string) => {
+    table.set(key, { key, name: source.name });
+    return [key];
+  });
+  const space = cache.queries<string, Doc, string, Doc>({
+    name: "docs",
+    table,
+    fetch,
+    compose: (records) => records[0],
+    keyOf: (query) => query,
+    single: true,
+  });
+  return { source, fetch, space };
+};
+
 // Fails on every read with a non-EOF error, forcing a reopen.
 const failingStreamer = (): framer.Streamer => ({
   keys: [],
@@ -180,23 +199,10 @@ describe("Cache", () => {
 
     it("refetches subscribed answers, as nothing keeps them current", async () => {
       const cache = new query.Cache({ openStreamer: null, onError: vi.fn() });
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, fetch, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await expect(space.retrieve("k1")).resolves.toEqual({ key: "k1", name: "first" });
-      name = "second";
+      source.name = "second";
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
         name: "second",
@@ -878,24 +884,11 @@ describe("Cache", () => {
     it("refetches subscribed answers until the stream is allowed", async () => {
       const { state, opener } = deniedOpener();
       const cache = makeEngine(opener);
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, fetch, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await space.retrieve("k1");
       await expect.poll(() => state.opens).toBeGreaterThan(0);
-      name = "second";
+      source.name = "second";
       // denied: the subscribed answer has nothing keeping it current
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
@@ -908,7 +901,7 @@ describe("Cache", () => {
       // measuring what the next read costs
       await expect.poll(() => fetch.mock.calls.length).toBeGreaterThan(2);
       const reconfirmed = fetch.mock.calls.length;
-      name = "third";
+      source.name = "third";
       // live again: maintenance is trustworthy, so the read serves the cache
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
@@ -927,25 +920,12 @@ describe("Cache", () => {
         throw new AccessDeniedError("access revoked");
       };
       const cache = makeEngine(opener);
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await cache.ensureStreaming();
       await space.retrieve("k1");
       await expect.poll(() => state.opens).toBeGreaterThan(1);
-      name = "second";
+      source.name = "second";
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
         name: "second",
@@ -1162,24 +1142,11 @@ describe("Cache", () => {
   describe("dead change stream", () => {
     it("stops maintaining answers once reconnects run out", async () => {
       const cache = makeEngine(async () => failingStreamer(), { maxRetries: 1 });
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await cache.ensureStreaming();
       await space.retrieve("k1");
-      name = "second";
+      source.name = "second";
       // the cached answer stands until the stream gives up reconnecting
       await expect
         .poll(async () => (await space.retrieve("k1")).name)

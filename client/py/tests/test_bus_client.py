@@ -18,7 +18,7 @@ import pytest
 
 import synnax as sy
 from synnax import can, serial, tcp, udp
-from tests.bus import new_bus, new_port, new_server, new_socket
+from tests.bus import create_channels, new_bus, new_port, new_server, new_socket
 
 
 @dataclass(frozen=True)
@@ -190,3 +190,18 @@ class TestBusClient:
         created = c.create(res.new(rack, "A"))
         with pytest.raises(sy.ValidationError):
             c.dispatch(created.key, res.rename(""))
+
+    def test_channels(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the channels that deploys made."""
+        index, data, cmd = create_channels(client)
+        resource = res.new(rack, "A")
+        resource.reads = {
+            "entry#message": res.module.ReadChannels(
+                index=index.key, channels={"/data": data.key}
+            )
+        }
+        resource.writes = {"target#cmd": res.module.WriteChannel(channel=cmd.key)}
+        c = res.client(client)
+        stored = c.retrieve(c.create(resource).key)
+        assert stored.reads == resource.reads
+        assert stored.writes == resource.writes

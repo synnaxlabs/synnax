@@ -7,31 +7,51 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Middleware } from "@synnaxlabs/freighter";
 import { DataType, errors, id } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
 import type { framer } from "@/framer";
-import { createTestClient, waitForCacheCurrent } from "@/testutil";
+import {
+  countRequests,
+  createTestClient,
+  RECONCILE_RETRY,
+  type RequestCount,
+  waitForCacheCurrent,
+} from "@/testutil";
 
-/** Holds each response of a target from hold() until release(). */
+const RETRIEVE = "/channel/retrieve";
+
+/** Returns whether the body of a request names key. */
+const names = (req: unknown, key: channel.Key): boolean =>
+  new RegExp(`\\b${key}\\b`).test(JSON.stringify(req));
+
+/**
+ * Holds each response to a matching request of client from hold() until release(). The
+ * client also fetches channels that other clients change, so a hold matches on the
+ * request body.
+ */
 class ResponseHold {
-  readonly middleware: Middleware;
   held = 0;
   private gate: Promise<void> | null = null;
   private open: () => void = () => {};
 
-  constructor(target: RegExp) {
-    this.middleware = async (ctx, next) => {
-      const out = await next(ctx);
+  constructor(
+    client: ReturnType<typeof createTestClient>,
+    matches: (target: string, req: unknown) => boolean,
+    field: "transport" = "transport",
+  ) {
+    const { unary } = client[field];
+    const send = unary.send.bind(unary);
+    vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+      const out = await send(...args);
       const { gate } = this;
-      if (gate != null && target.test(ctx.target)) {
+      if (gate != null && matches(args[0], args[1])) {
         this.held++;
         await gate;
       }
       return out;
-    };
+    });
   }
 
   hold(): void {
@@ -151,9 +171,12 @@ describe("Check: a refresh read and an older echo", () => {
   let ch: channel.Channel;
 
   beforeEach(async () => {
-    retrieves = new ResponseHold(/\/channel\/retrieve(\?|$)/);
     frames = new FrameHold();
-    client = createTestClient({ middleware: [retrieves.middleware] });
+    client = createTestClient();
+    retrieves = new ResponseHold(
+      client,
+      (target, req) => target === RETRIEVE && names(req, ch.key),
+    );
     const open = client.openStreamer.bind(client);
     client.openStreamer = async (config) => frames.wrap(await open(config));
     other = createTestClient();
@@ -174,18 +197,33 @@ describe("Check: a refresh read and an older echo", () => {
     await client.close();
   });
 
+  // Wraps read to throw CacheReconciledError first when a miss or a drop voided the
+  // count. A miss can drop the older echo, and its reconcile reads the newer name.
+  const counted =
+    <T>(requests: RequestCount, read: () => T) =>
+    (): T => {
+      requests.to(RETRIEVE);
+      return read();
+    };
+
   // Refreshes the channel, and applies the echo that holds the older name while the
   // read is in flight. The Core answers the read after the newer rename.
-  const refreshAround = async (older: string): Promise<void> => {
+  const refreshAround = async (
+    requests: RequestCount,
+    older: string,
+  ): Promise<void> => {
     const { store } = client.channels;
     retrieves.hold();
     const refresh = store.retrieve([ch.key], { refresh: true });
     try {
-      await expect.poll(() => retrieves.held).toBe(1);
+      await expect.poll(counted(requests, () => retrieves.held)).toBe(1);
       const writes = countWrites(store, ch.key);
-      await expect.poll(() => frames.releaseThrough(older)).toBe(true);
-      await expect.poll(() => writes.count()).toBeGreaterThan(0);
+      await expect
+        .poll(counted(requests, () => frames.releaseThrough(older)))
+        .toBe(true);
+      await expect.poll(counted(requests, () => writes.count())).toBeGreaterThan(0);
       writes.release();
+      requests.to(RETRIEVE);
       expect(store.get(ch.key)?.name).toEqual(older);
     } finally {
       retrieves.release();
@@ -193,25 +231,37 @@ describe("Check: a refresh read and an older echo", () => {
     }
   };
 
-  it("Should cache the newer name when an own older echo comes mid-read", async () => {
-    const older = id.create();
-    const newer = id.create();
-    frames.hold();
-    await client.channels.dispatch(ch.key, channel.rename({ name: older }));
-    await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
-    await refreshAround(older);
-    expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
-    expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
-  });
+  it(
+    "Should cache the newer name when an own older echo comes mid-read",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const older = id.create();
+      const newer = id.create();
+      const requests = await countRequests(client);
+      frames.hold();
+      await client.channels.dispatch(ch.key, channel.rename({ name: older }));
+      await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
+      await refreshAround(requests, older);
+      expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
+      requests.to(RETRIEVE);
+      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
+    },
+  );
 
-  it("Should cache the newer name when another older echo comes mid-read", async () => {
-    const older = id.create();
-    const newer = id.create();
-    frames.hold();
-    await other.channels.dispatch(ch.key, channel.rename({ name: older }));
-    await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
-    await refreshAround(older);
-    expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
-    expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
-  });
+  it(
+    "Should cache the newer name when another older echo comes mid-read",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const older = id.create();
+      const newer = id.create();
+      const requests = await countRequests(client);
+      frames.hold();
+      await other.channels.dispatch(ch.key, channel.rename({ name: older }));
+      await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
+      await refreshAround(requests, older);
+      expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
+      requests.to(RETRIEVE);
+      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
+    },
+  );
 });

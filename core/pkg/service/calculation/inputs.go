@@ -54,14 +54,24 @@ type Unsaved struct {
 	Expression string
 	// Operations are the operations of the calculation.
 	Operations []Operation
+	// Reads are the channels that the stored calculation reads. Inputs passes them to
+	// the analysis as the kept channels.
+	Reads channel.Keys
 }
 
-// newAnalyzer returns an analyzer that resolves channels through symbols.
-func (s *Service) newAnalyzer(symbols arc.SymbolResolver) *compiler.Analyzer {
+// newAnalyzer returns an analyzer that resolves channels through symbols, reads folders
+// through snap, and records the reads of the channels that each analysis keeps in
+// lookups. lookups may be nil when no caller checks the reads again.
+func (s *Service) newAnalyzer(
+	snap gorp.Snapshot,
+	symbols arc.SymbolResolver,
+	lookups *resolver.Lookups,
+) *compiler.Analyzer {
 	return compiler.NewAnalyzer(
 		symbols,
+		snap,
 		parser.Config{AllowDashedNames: resolver.AllowDashedNames(s.channels)},
-	)
+	).WithChannels(s.channels, lookups)
 }
 
 // Inputs returns the stored channels that the calculations of outputs and the unsaved
@@ -75,6 +85,18 @@ func (s *Service) Inputs(
 	snap gorp.Snapshot,
 	outputs channel.Keys,
 	unsaved []Unsaved,
+) (channel.Keys, error) {
+	return s.walk(ctx, snap, outputs, unsaved, true)
+}
+
+// walk returns the channels that Inputs returns, without the channels that reset
+// operations and the calculations that only they reach, unless withResets is true.
+func (s *Service) walk(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	outputs channel.Keys,
+	unsaved []Unsaved,
+	withResets bool,
 ) (channel.Keys, error) {
 	var (
 		visited = set.New[channel.Key]()
@@ -98,11 +120,11 @@ func (s *Service) Inputs(
 	if len(level) == 0 {
 		return nil, nil
 	}
-	analyzer := s.newAnalyzer(resolver.New(s.channels, snap))
+	analyzer := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil)
 	for len(level) > 0 {
 		var next channel.Keys
 		for _, u := range level {
-			reads, err := calculationReads(ctx, analyzer, u)
+			reads, err := calculationReads(ctx, analyzer, u, withResets)
 			if err != nil {
 				return nil, err
 			}
@@ -146,27 +168,34 @@ func (s *Service) pendingOf(
 			},
 			Expression: c.Expression,
 			Operations: c.Operations,
+			Reads:      c.Reads,
 		})
 	}
 	return level, nil
 }
 
-// calculationReads returns the channels that u reads, and the channels that reset its
-// operations. When its expression fails analysis, it returns the channels the analysis
-// resolved.
+// calculationReads returns the channels that u reads, and with withResets, the
+// channels that reset its operations. When its expression fails analysis, it returns
+// the channels the analysis resolved.
 func calculationReads(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,
 	u Unsaved,
+	withResets bool,
 ) (channel.Keys, error) {
+	var resetKeys channel.Keys
+	if withResets {
+		resetKeys = resets(u.Operations)
+	}
 	result, err := analyzer.AnalyzeExpression(
 		ctx,
 		u.Output,
 		u.Expression,
 		compiler.HasDerivative(u.Operations),
+		u.Reads...,
 	)
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return nil, err
 	}
-	return append(result.Deps, resets(u.Operations)...), nil
+	return append(result.Deps, resetKeys...), nil
 }

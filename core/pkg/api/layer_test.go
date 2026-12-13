@@ -1040,3 +1040,24 @@ var _ = Describe("BindTo", func() {
 		Expect(values).To(Equal(map[secret.Key][]byte{s.Base().Key: []byte("value")}))
 	})
 })
+
+var _ = Describe("Auth reads", func() {
+	DescribeTable(
+		"Should serve each auth read to the root user over HTTP",
+		func(path string, req any, field string) {
+			var res map[string]any
+			Expect(post(rootToken, path, req, &res)).To(Succeed())
+			Expect(res).To(HaveKey(field))
+		},
+		Entry("sessions", "/api/v1/auth/session/retrieve", struct{}{}, "sessions"),
+		Entry("API keys", "/api/v1/auth/api-key/retrieve", struct{}{}, "keys"),
+		Entry("provider links", "/api/v1/auth/oidc/retrieve", struct{}{}, "links"),
+		Entry("invites", "/api/v1/auth/oidc/invite/retrieve", struct{}{}, "invites"),
+		Entry(
+			"passwords",
+			"/api/v1/auth/password/retrieve",
+			map[string][]string{"usernames": {"root"}},
+			"passwords",
+		),
+	)
+})

@@ -212,6 +212,7 @@ export class Context {
       stats: this.stats,
       handleError,
       clear: (region, canvases) => this.clearRegion(region, canvases),
+      clip: (boxes, canvases) => this.clip(boxes, canvases),
     });
 
     this.region = box.ZERO;
@@ -490,6 +491,18 @@ export class Context {
     if (canvases.includes("lower2d"))
       destructor.push(this.lower2d.scissor(region, overScan));
     if (canvases.includes("gl")) destructor.push(this.scissorGL(region, overScan));
+    return () => destructor.forEach((d) => d());
+  }
+
+  /**
+   * Draws on each of canvases only inside boxes until the returned destructor runs.
+   * WebGL draws inside the box that bounds them.
+   */
+  clip(boxes: readonly box.Box[], canvases: CanvasVariant[]): destructor.Destructor {
+    const destructor: destructor.Destructor[] = [];
+    if (canvases.includes("upper2d")) destructor.push(this.upper2d.clip(boxes));
+    if (canvases.includes("lower2d")) destructor.push(this.lower2d.clip(boxes));
+    if (canvases.includes("gl")) destructor.push(this.scissorGL(box.bound(boxes)));
     return () => destructor.forEach((d) => d());
   }
 

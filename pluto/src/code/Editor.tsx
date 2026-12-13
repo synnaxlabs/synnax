@@ -101,6 +101,12 @@ interface UseProps {
   isBlock?: boolean;
   /** isModule marks the document as an Arc module for the language server. */
   isModule?: boolean;
+  /**
+   * stored marks the document as the live text of a stored record, such as an Arc or a
+   * calculation. The language server gives it no edits of a channel rename, since the
+   * Core edits the stored text.
+   */
+  stored?: boolean;
   scrollBeyondLastLine?: boolean;
   openContextMenu?: Menu.ContextMenuProps["open"];
   extensions?: EditorExtension[];
@@ -252,13 +258,15 @@ const BLOCK_FRAGMENT = binary.encodeBase64(
   { alphabet: "base64url" },
 );
 
-const createBlockURI = (): string => `arc://block/${id.create()}#${BLOCK_FRAGMENT}`;
-
-const createModuleURI = (): string => `arc://module/${id.create()}`;
-
-const createCustomURI = (isBlock: boolean, isModule: boolean): string | undefined => {
-  if (isBlock) return createBlockURI();
-  if (isModule) return createModuleURI();
+const createCustomURI = (
+  isBlock: boolean,
+  isModule: boolean,
+  stored: boolean,
+): string | undefined => {
+  const query = stored ? "?stored" : "";
+  if (isBlock) return `arc://block/${id.create()}${query}#${BLOCK_FRAGMENT}`;
+  if (isModule) return `arc://module/${id.create()}${query}`;
+  if (stored) return `arc://automation/${id.create()}${query}`;
   return undefined;
 };
 
@@ -345,6 +353,7 @@ const use = ({
   language,
   isBlock = false,
   isModule = false,
+  stored = false,
   scrollBeyondLastLine = false,
   openContextMenu,
   extensions,
@@ -368,7 +377,7 @@ const use = ({
   );
   const cursorRenameable = useRenameAvailable(editor, monaco);
 
-  const [customURI] = useState(() => createCustomURI(isBlock, isModule));
+  const [customURI] = useState(() => createCustomURI(isBlock, isModule, stored));
 
   useEffect(() => {
     if (containerRef.current == null) return;
@@ -475,6 +484,7 @@ const EditorInternal = ({
   language,
   isBlock,
   isModule,
+  stored,
   scrollBeyondLastLine,
   extensions,
   placeholder,
@@ -491,6 +501,7 @@ const EditorInternal = ({
     language,
     isBlock,
     isModule,
+    stored,
     scrollBeyondLastLine,
     openContextMenu: menuProps.open,
     extensions,

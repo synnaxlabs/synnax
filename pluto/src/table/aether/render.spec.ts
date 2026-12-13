@@ -77,14 +77,33 @@ describe("table render counts", () => {
     vi.useRealTimers();
   });
 
-  it("should draw every cell in one frame when one cell changes", () => {
+  it("should draw only the changed cell when one cell changes", () => {
     const m = mount();
     m.sources[0].setValue("1");
     m.frame();
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: 1 });
+    expect(requests[KEY].passes).toEqual({
+      upper2d: { renders: 1, cpu: expect.any(Number), text: 1 },
+    });
     // Each value is one glyph, which the text atlas copies onto the canvas.
+    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(1);
+  });
+
+  it("should draw every cell when the table scrolls", () => {
+    const m = mount();
+    m.stack.driver.update([...m.path, "table"], table.Table.TYPE, {
+      region: REGION,
+      scroll: { x: 0, y: 1 },
+    });
+    m.frame();
+    // The scroll moves the last row half out of view, so it still draws.
+    const { requests } = m.stats();
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
+    expect(requests[KEY].passes).toEqual({
+      upper2d: { renders: 1, cpu: expect.any(Number), text: CELLS },
+    });
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
   });
 

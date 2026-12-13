@@ -106,6 +106,9 @@ export class ExpressionChangedError extends SynnaxError.sub(
   }
 }
 
+/** Raised by a keyed create while an earlier create with the same key still runs. */
+export class InProgressError extends SynnaxError.sub("idempotency.in_progress") {}
+
 /** AuthError is raised when an authentication error occurs. */
 export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 
@@ -391,6 +394,7 @@ const decode = (payload: errors.Payload): Error | null => {
   if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
   if (payload.type === ExpressionChangedError.TYPE)
     return ExpressionChangedError.decode(payload);
+  if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
 

@@ -109,7 +109,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		if committed {
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		return xerrors.Join(w.Sync(), w.Close())
+		return xerrors.Join(w.Sync(ctx), w.Close())
 	}
 	// commitUntil commits one stamp of idx at a time until the error handler gets an
 	// error that matches fault. A log switches only at a frame that passes three
@@ -134,7 +134,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			return errs()
 		}).WithTimeout(time.Minute).WithPolling(time.Millisecond).
 			Should(ContainElement(fault))
-		Expect(xerrors.Join(w.Sync(), w.Close())).To(Succeed())
+		Expect(xerrors.Join(w.Sync(ctx), w.Close())).To(Succeed())
 	}
 
 	syncFails := func(ctx context.Context) {
@@ -196,7 +196,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		}), nil))
 		next += telem.SecondTS
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(xerrors.Join(w.Sync(), w.Close())).To(Succeed())
+		Expect(xerrors.Join(w.Sync(ctx), w.Close())).To(Succeed())
 		image := xfs.NewMem()
 		Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
 		Expect(shut()).To(Succeed())
@@ -361,7 +361,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 		}))
 		for _, s := range []telem.TimeStamp{1, 2} {
 			write(clean, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(s)))
-			Expect(clean.Sync()).To(Succeed())
+			Expect(clean.Sync(ctx)).To(Succeed())
 		}
 		// A failed directory sync discards both new segments of faulted. Once the log
 		// covers the discard, which the next commit of clean makes sure of, the
@@ -377,7 +377,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 		}))
 		faults.segmentRemoves.Store(true)
 		faults.dirs.Store(true)
-		Expect(faulted.Sync()).To(MatchError(errSyncFault))
+		Expect(faulted.Sync(ctx)).To(MatchError(errSyncFault))
 		faults.dirs.Store(false)
 		write(clean, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(3)))
 		Expect(clean.Close()).To(Succeed())

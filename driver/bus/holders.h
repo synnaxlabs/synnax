@@ -24,7 +24,6 @@ namespace driver::bus {
 /// @brief Holders gives each key to one holder at a time. It is safe for concurrent
 /// use.
 class Holders {
-    /// @brief Holder is the holder of a key.
     struct Holder {
         /// @brief id is the key of the task or device that holds the key.
         std::string id;

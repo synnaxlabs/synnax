@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
@@ -29,13 +31,18 @@ import (
 type documentMetadata struct {
 	isFunctionBlock bool
 	isModule        bool
+	// stored is true when the document is the live text of a stored record, which the
+	// host edits when it renames a channel. A URI marks it with a stored query.
+	stored bool
 }
 
 func extractMetadataFromURI(docURI uri.URI) *documentMetadata {
 	uriStr := string(docURI)
+	u, err := url.Parse(uriStr)
 	return &documentMetadata{
 		isFunctionBlock: strings.HasPrefix(uriStr, "arc://block/"),
 		isModule:        strings.HasPrefix(uriStr, "arc://module/"),
+		stored:          err == nil && u.Query().Has("stored"),
 	}
 }
 
@@ -81,7 +88,7 @@ func (c *tokenCache) of(content string) contentTokens {
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
 		tokens := tokenizeContent(content, c.cfg)
-		placeholders := placeholderTokens(tokens, c.cfg)
+		placeholders := text.Placeholders(tokens, c.cfg)
 		placeholderPaths := make([]pathToken, 0, len(placeholders))
 		for _, inner := range placeholders {
 			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
@@ -130,6 +137,10 @@ func importsModule(ctx context.Context, scope *symbol.Symbol, name string) bool 
 
 func (d *document) isBlock() bool {
 	return d.metadata != nil && d.metadata.isFunctionBlock
+}
+
+func (d *document) stored() bool {
+	return d.metadata != nil && d.metadata.stored
 }
 
 func (d *document) displayContent() string {
@@ -248,7 +259,7 @@ func (d *document) calleeAt(pos protocol.Position) bool {
 		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
 		if start.Line == pos.Line && start.Character <= pos.Character &&
 			pos.Character <= end.Character {
-			return calleeAt(tokens, i)
+			return text.CalleeAt(tokens, i)
 		}
 	}
 	return false
