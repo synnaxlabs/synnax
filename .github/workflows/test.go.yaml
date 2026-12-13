@@ -693,6 +693,23 @@ jobs:
             -test -deps -export ./... > /dev/null
         working-directory: ${{ inputs.directory }}
 
+      # go test vets the packages that a suite imports, and it caches their vet facts
+      # only under the flags and the import graph of a test build. One go test per
+      # package caches the facts of each package that some test imports. go vet adds
+      # -json to its flags, and a package that go test names keeps full vet results,
+      # so neither caches the same entries. The linker rejects the flag, so no test
+      # binary links. The step before reports compile errors, and Ginkgo reports vet
+      # errors.
+      - name: Vet the packages that the Ginkgo suites import
+        if: inputs.warm
+        shell: bash
+        env:
+          RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
+        run: |
+          go list ./... | xargs -P 4 -n 1 go test ${RACE:+"$RACE"} -c -ldflags=-nolink \
+            > /dev/null 2>&1 || true
+        working-directory: ${{ inputs.directory }}
+
       - name: Report the compile CPU
         if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
         shell: bash
