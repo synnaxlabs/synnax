@@ -94,6 +94,102 @@ describe("Valves.BUILTINS", () => {
   );
 });
 
+describe("Valves.pairOf", () => {
+  it.each<[string, Valves.Pair]>([
+    ["gate_valve", { body: "gate", actuator: "none" }],
+    ["solenoid_valve", { body: "gate", actuator: "solenoid" }],
+    ["manual_valve", { body: "gate", actuator: "manual" }],
+    ["butterfly_valve_one", { body: "butterfly", actuator: "none" }],
+    ["globe_valve_pneumatic", { body: "globe", actuator: "pneumatic" }],
+    ["three_way_ball_valve_cryogenic", { body: "threeBall", actuator: "cryogenic" }],
+  ])("should give %s the pair that it draws", (name, pair) => {
+    expect(Valves.pairOf(name)).toEqual(pair);
+  });
+
+  it.each<[string, Valves.Pair]>([
+    ["valve", { body: "gate", actuator: "none" }],
+    ["butterfly_valve_two", { body: "butterfly", actuator: "none" }],
+  ])("should give the alias %s the pair that it draws", (name, pair) => {
+    expect(Valves.pairOf(name)).toEqual(pair);
+  });
+
+  it.each([
+    "check_valve",
+    "check_valve_with_arrow",
+    "normally_open_solenoid_valve",
+    "relief_valve",
+    "four_way_valve",
+    "regulator",
+    "constructor",
+  ])("should give %s no pair", (name) => {
+    expect(Valves.pairOf(name)).toBeUndefined();
+  });
+});
+
+describe("Valves.pick", () => {
+  it.each<[string, Partial<Valves.Pair>, string]>([
+    ["solenoid_valve", { body: "globe" }, "globe_valve_solenoid"],
+    ["globe_valve_solenoid", { body: "gate" }, "solenoid_valve"],
+    ["gate_valve", { actuator: "manual" }, "manual_valve"],
+    ["ball_valve_motor", { actuator: "none" }, "ball_valve"],
+    ["butterfly_valve_pneumatic", { actuator: "none" }, "butterfly_valve_one"],
+    ["valve", { actuator: "solenoid" }, "solenoid_valve"],
+    ["butterfly_valve_two", { body: "plug" }, "plug_valve"],
+  ])("should change %s with %o to %s", (name, change, next) => {
+    expect(Valves.pick(name, change)).toBe(next);
+  });
+
+  it("should keep the name of an alias when the pick keeps its pair", () => {
+    expect(Valves.pick("valve", { body: "gate" })).toBe("valve");
+  });
+
+  it("should keep the name of a valve outside the grid", () => {
+    expect(Valves.pick("check_valve", { body: "globe" })).toBe("check_valve");
+  });
+});
+
+describe("Valves.ALIASES", () => {
+  it.each(Object.entries(Valves.ALIASES))(
+    "should draw %s as %s draws",
+    (alias, name) => {
+      const drawing = (n: string): string | undefined =>
+        Valves.BUILTINS[n]?.drawing.markup;
+      expect(drawing(alias)).toBeDefined();
+      expect(drawing(alias)).toEqual(drawing(name));
+    },
+  );
+
+  // A change of symbol keeps a pipe on a handle of the same key, so an alias that
+  // stands for a built-in must keep the built-in's handles.
+  it.each(Object.entries(Valves.ALIASES))(
+    "should give %s the handle keys and sides of %s",
+    (alias, name) => {
+      const handles = (n: string) =>
+        Valves.BUILTINS[n]?.handles.map(({ key, orientation, position }) => ({
+          key,
+          orientation,
+          position,
+        }));
+      expect(handles(alias)).toEqual(handles(name));
+    },
+  );
+});
+
+describe("Valves.GROUP", () => {
+  it("should leave each alias out of the symbols toolbar", () => {
+    expect(
+      Valves.GROUP.symbols.filter((name) => Object.hasOwn(Valves.ALIASES, name)),
+    ).toEqual([]);
+  });
+
+  it("should offer each valve that is not an alias", () => {
+    const names = Object.keys(Valves.BUILTINS).filter(
+      (name) => !Object.hasOwn(Valves.ALIASES, name),
+    );
+    expect(Valves.GROUP.symbols).toEqual(names);
+  });
+});
+
 describe("Valves.SIZED", () => {
   const PIPE: Custom.Tubes = new Map([["1", 10]]);
 

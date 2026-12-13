@@ -25,11 +25,12 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
-import { fixedEnds } from "@/schematic/node/builtins";
+import { changeBuiltin, fixedEnds } from "@/schematic/node/builtins";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
+import { Valves } from "@/schematic/node/valves";
 import { Synnax } from "@/synnax";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
@@ -545,11 +546,33 @@ const ControlForm = (): ReactElement => {
   );
 };
 
+interface ValveSectionProps {
+  pair: Valves.Pair;
+}
+
+// A pick writes the swap as one edit, so one undo takes it back.
+const ValveSection = ({ pair }: ValveSectionProps): ReactElement => {
+  const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
+  const handleChange = (change: Partial<Valves.Pair>): void => {
+    const config = ctx.value();
+    if (config.spec.type !== "builtin") return;
+    const next = changeBuiltin(config, Valves.pick(config.spec.name, change));
+    Base.setChanged(ctx, path, config, next);
+  };
+  return (
+    <Base.Section title="Valve">
+      <Valves.Fields pairs={[pair]} onChange={handleChange} />
+    </Base.Section>
+  );
+};
+
 const StyleForm = (): ReactElement => {
   const ref = Base.useFieldValue(path.spec);
   const fixed = ref.type === "builtin" && fixedEnds(ref.name);
+  const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (
     <Base.Sections x>
+      {pair != null && <ValveSection pair={pair} />}
       <Base.Section title="Appearance">
         <NodeForm.ColorField path={path.color} label="Color" />
         <NodeForm.ScaleField path={path.scale} />
