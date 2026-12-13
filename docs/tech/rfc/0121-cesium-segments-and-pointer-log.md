@@ -687,7 +687,9 @@ end limits, so a delete can still be logged on a file system that overwrites in 
    head `g` and both logs.
 3. `C`, when the sealed records pass 8 MiB or a part must be written again: create
    `<p>.part`, write its body, sync, write its header sector, sync. A part that fails a
-   read during its rewrite stays as it is, with its marks in the head.
+   read during its rewrite stays as it is, with its marks in the head. A segment whose
+   tag names a part that the last head does not name goes to a new part, since the state
+   still holds its records, and the error handler gets an error that names it.
 4. `C`: create `<g + 1>.head`, write its body without the records of step 3, sync, and
    `SyncDir` the root. Recovery handles a head with a zero sector (§5.5).
 5. `C`: write the header sector of the head and sync. That sync is the commit point.
@@ -699,7 +701,12 @@ An error of a head or part file in steps 3 to 5, a sync error included, removes 
 of the attempt, syncs the root, and only then removes its parts. A `SyncDir` error of
 the root in any step fails the attempt in the same way. `C` never syncs a file again
 after a sync error. Generation `g + 1` then has no head, the older head and its logs
-stay, and the next switch writes head `g + 2`. Past 16 logs: `ErrDiskFull`.
+stay, and the next switch writes head `g + 2`. No count of logs refuses the next log
+file: only the disk does (§6, fault 8), and `L` asks `C` for the file again until `C`
+can make it, so writes go on by themselves once the disk has room. While the last head
+has failed, the Core shows one status, which says that checkpoints have stopped, that
+the logs grow, and that the next start takes longer. Two heads must pass before the old
+logs go, because `C` keeps the older head and every log from it on.
 
 ### 5.4 Commit and group commit
 
@@ -847,14 +854,14 @@ to a writer, and the Core and its other writers go on.
     times, then a Seal. A lost trailer leaves the earlier samples of its block readable
     unchecked. The error handler (§7) gets an error that lists each cut and each lost
     trailer.
-11. When the sealed records of the head pass the part size (8 MiB), open asks the log
-    for one switch (§5.3) and does not wait for it, so a switch that cannot run does not
-    keep the database closed. A switch waits for an entry in the live log, and a mark
-    holds none. So when no segment is open, open logs a Restart, which then seals
-    nothing, and the switch runs at once. When a segment is open (a clean stop before
-    the switch ran), a Restart would seal a segment that a writer can take over, so open
-    logs nothing, and the first commit starts the switch. This holds for head 1 of a
-    conversion (§9 step 6) and for any other such head.
+11. When the sealed records of the head pass the part size (8 MiB), or the head is older
+    than the live log, open asks the log for one switch (§5.3) and does not wait for it,
+    so a switch that cannot run does not keep the database closed. A switch waits for an
+    entry in the live log, and a mark holds none. So when no segment is open, open logs
+    a Restart, which then seals nothing, and the switch runs at once. When a segment is
+    open (a clean stop before the switch ran), a Restart would seal a segment that a
+    writer can take over, so open logs nothing, and the first commit starts the switch.
+    This holds for head 1 of a conversion (§9 step 6) and for any other such head.
 
 ### 5.6 Seal, deletes, and compaction
 
