@@ -35,6 +35,7 @@
 
 #include "driver/can/can.h"
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
 #include "driver/can/testutil.h"
 #include "driver/task/task.h"
 
@@ -292,6 +293,46 @@ TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
         "message m0 of ICD " + ic.name +
             " has no CAN identifier, so a CAN task cannot match or send its frames"
     );
+}
+
+/// @brief it should refuse a write task whose message can take several frames.
+TEST_F(CANConfigure, RefusesWriteOfMessageOfSeveralFrames) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{
+        .id = 0x18FECA00,
+        .extended = true,
+        .transport = synnax::icd::J1939Transport{},
+    }});
+    ASSERT_EQ(
+        this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " can take several frames, but a CAN write task sends only messages of one "
+            "frame"
+    );
+}
+
+/// @brief it should open the socket of a read task of a J1939 message with the filters
+/// of the message and of the J1939 transport protocol.
+TEST_F(CANConfigure, OpensReadSocketWithFiltersOfJ1939) {
+    const synnax::icd::CANIdentifier can{
+        .id = 0x18FECA00,
+        .extended = true,
+        .transport = synnax::icd::J1939Transport{},
+    };
+    const auto ic = this->create_icd({can});
+    const auto tsk = this->configure(
+        READ_TASK_TYPE,
+        this->read(ic, ic.messages[0]).to_json()
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    tsk->stop(false);
+    const auto filters = this->backend->filters();
+    ASSERT_NE(std::ranges::find(filters, port_filters({selector(can)})), filters.end());
 }
 
 /// @brief it should send the frame of a target with a period, with the identifier of

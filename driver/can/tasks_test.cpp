@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -63,8 +64,8 @@ synnax::can::bus::Bus props() {
     return p;
 }
 
-/// @brief Fixture holds an ICD with a message of CAN identifier 0x123 whose first
-/// byte v writes to float64 channel 2, which channel 1 indexes.
+/// @brief Fixture holds an ICD with a message of identifier whose byte at offset, v,
+/// writes to float64 channel 2, which channel 1 indexes.
 struct Fixture {
     synnax::icd::ICD ic;
     std::vector<synnax::icd::ReadMessage> reads;
@@ -73,15 +74,19 @@ struct Fixture {
         {2, channel(2, x::telem::FLOAT64_T)},
     };
 
-    Fixture() {
+    explicit Fixture(
+        const synnax::icd::CANIdentifier &identifier = {.id = 0x123},
+        const std::uint16_t offset = 0
+    ) {
         synnax::icd::UnsignedBinaryField v;
         v.key = x::uuid::create();
         v.name = "v";
+        v.start_bit = static_cast<std::uint16_t>(offset * 8);
         synnax::icd::Message m;
         m.key = x::uuid::create();
         m.name = "pressure";
         m.payload = synnax::icd::BinaryPayload{
-            .identifier = synnax::icd::CANIdentifier{.id = 0x123},
+            .identifier = identifier,
             .fields = {v},
         };
         this->ic.key = x::uuid::create();
@@ -103,13 +108,13 @@ struct Fixture {
                 {}
             )
         );
-        const auto f = ASSERT_NIL_P(filter(this->ic, this->ic.messages[0]));
+        const auto s = ASSERT_NIL_P(selector(this->ic, this->ic.messages[0]));
         return std::make_unique<Source>(
             [sessions,
-             f]() -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
+             s]() -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
                 auto [session, err] = sessions->acquire(props(), testutil::NO_REPORT);
                 if (err) return {nullptr, err};
-                return {session->subscribe({f}), x::errors::NIL};
+                return {session->subscribe({s}), x::errors::NIL};
             },
             std::move(reader),
             std::vector{this->channels.at(2)},
@@ -126,6 +131,41 @@ std::shared_ptr<Sessions> sessions(const std::shared_ptr<testutil::Backend> &bac
     });
 }
 
+/// @returns the first read of src into fr that gives samples, a warning, or an error,
+/// within 5 s.
+common::ReadResult read(Source &src, x::telem::Frame &fr) {
+    x::breaker::Breaker cancel;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (true) {
+        auto res = src.read(cancel, fr);
+        if (res.error || !res.warning.empty() || !fr.empty() ||
+            std::chrono::steady_clock::now() > deadline)
+            return res;
+    }
+}
+
+/// @brief LOST is the warning about a message of several frames that did not arrive
+/// whole.
+const std::string LOST = "A message of several frames did not arrive whole, because a "
+                         "frame was lost or its transfer stopped early.";
+
+/// @brief FAULTS is the identifier of a J1939 group from every source.
+const synnax::icd::CANIdentifier FAULTS{
+    .id = 0x18FECA00,
+    .extended = true,
+    .mask = 0x03FFFF00,
+    .transport = synnax::icd::J1939Transport{},
+};
+
+/// @brief POSITION is the identifier of an NMEA 2000 fast packet group from every
+/// source.
+const synnax::icd::CANIdentifier POSITION{
+    .id = 0x0DF80500,
+    .extended = true,
+    .mask = 0x03FFFF00,
+    .transport = synnax::icd::FastPacketTransport{},
+};
+
 /// @brief SourceTest reads from a source on a fake bus.
 class SourceTest : public ::testing::Test {
 protected:
@@ -137,16 +177,7 @@ protected:
 
     /// @returns the first read into fr that gives samples, a warning, or an error,
     /// within 5 s.
-    common::ReadResult read(x::telem::Frame &fr) {
-        const auto deadline = std::chrono::steady_clock::now() +
-                              std::chrono::seconds(5);
-        while (true) {
-            auto res = this->src->read(this->cancel, fr);
-            if (res.error || !res.warning.empty() || !fr.empty() ||
-                std::chrono::steady_clock::now() > deadline)
-                return res;
-        }
-    }
+    common::ReadResult read(x::telem::Frame &fr) { return can::read(*this->src, fr); }
 };
 }
 
@@ -261,6 +292,131 @@ TEST_F(SourceTest, KeepsFramesBeforeErrorOfPort) {
     ASSERT_EQ(fr.at<double>(2, 0), 7.0);
     x::telem::Frame next(2);
     ASSERT_OCCURRED_AS(this->read(next).error, transport::UNREACHABLE_ERROR);
+}
+
+/// @brief it should read the last byte of the largest J1939 broadcast and of the
+/// largest fast packet, stamped with the time of the last frame.
+TEST(Source, ReadsLargestMessagesOfSeveralFrames) {
+    const auto long_data = testutil::bytes(1785);
+    const auto packet_data = testutil::bytes(223);
+    const std::vector<
+        std::tuple<Fixture, std::vector<Frame>, std::vector<std::uint8_t>>>
+        cases{
+            {Fixture(FAULTS, 1784),
+             testutil::transfer(0x21, testutil::ALL, 0xFECA, long_data),
+             long_data},
+            {Fixture(POSITION, 222),
+             testutil::fast_packet(0x0DF80521, 2, packet_data),
+             packet_data},
+    };
+    for (auto [fixture, frames, data]: cases) {
+        const auto backend = std::make_shared<testutil::Backend>();
+        const auto src = fixture.source(sessions(backend));
+        x::breaker::Breaker cancel;
+        ASSERT_NIL(src->start("", cancel));
+        for (std::size_t i = 0; i < frames.size(); i++)
+            frames[i].time = RECEIVED +
+                             static_cast<std::int64_t>(i) * x::telem::MILLISECOND;
+        backend->push(frames);
+        x::telem::Frame fr(2);
+        const auto res = read(*src, fr);
+        ASSERT_NIL(res.error);
+        ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+        ASSERT_EQ(fr.length(), 1U);
+        ASSERT_EQ(fr.at<double>(2, 0), static_cast<double>(data.back()));
+        ASSERT_EQ(fr.at<std::int64_t>(1, 0), frames.back().time.nanoseconds());
+    }
+}
+
+/// @brief it should read a J1939 group that a device sends in one frame and in several,
+/// in order.
+TEST(Source, ReadsDirectFrameAndTransferOfOneGroup) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto src = Fixture(FAULTS).source(sessions(backend));
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    auto frames = testutil::transfer(
+        0x21,
+        testutil::ALL,
+        0xFECA,
+        std::vector<std::uint8_t>(20, 9)
+    );
+    frames.insert(
+        frames.begin() + 1,
+        testutil::data_frame(0x18FECA21, {7, 0, 0, 0, 0, 0, 0, 0}, {}, true)
+    );
+    for (std::size_t i = 0; i < frames.size(); i++)
+        frames[i].time = RECEIVED + static_cast<std::int64_t>(i);
+    backend->push(frames);
+    x::telem::Frame fr(2);
+    const auto res = read(*src, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+    ASSERT_EQ(fr.at<double>(2, 1), 9.0);
+    ASSERT_EQ(fr.at<std::int64_t>(1, 0), (RECEIVED + 1).nanoseconds());
+    ASSERT_EQ(fr.at<std::int64_t>(1, 1), (RECEIVED + 4).nanoseconds());
+}
+
+/// @brief it should warn with the same text of one lost message and of several, and
+/// warn no task that does not read them.
+TEST(Source, WarnsOfLostMessages) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto shared = sessions(backend);
+    const auto faults = Fixture(FAULTS).source(shared);
+    const auto position = Fixture(POSITION).source(shared);
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(faults->start("", cancel));
+    ASSERT_NIL(position->start("", cancel));
+    const auto lost = [](const std::uint8_t source) {
+        auto frames = testutil::transfer(
+            source,
+            testutil::ALL,
+            0xFECA,
+            testutil::bytes(20)
+        );
+        frames.erase(frames.begin() + 1);
+        return frames;
+    };
+    for (const std::uint8_t count: {1, 3}) {
+        std::vector<Frame> frames;
+        for (std::uint8_t i = 0; i < count; i++) {
+            const auto more = lost(i);
+            frames.insert(frames.end(), more.begin(), more.end());
+        }
+        const auto packet = testutil::fast_packet(0x0DF80521, 1, testutil::bytes(20));
+        frames.insert(frames.end(), packet.begin(), packet.end());
+        backend->push(frames);
+        x::telem::Frame fr(2);
+        const auto res = read(*faults, fr);
+        ASSERT_NIL(res.error);
+        ASSERT_EQ(res.warning.message, "Lost messages");
+        ASSERT_EQ(res.warning.description, LOST);
+        ASSERT_TRUE(fr.empty());
+        const auto other = read(*position, fr);
+        ASSERT_NIL(other.error);
+        ASSERT_TRUE(other.warning.empty()) << other.warning.description;
+        ASSERT_EQ(fr.at<double>(2, 0), 1.0);
+    }
+}
+
+/// @brief it should name both losses when the host dropped the frame of a message.
+TEST(Source, WarnsOfDroppedFrameAndLostMessage) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto src = Fixture(FAULTS).source(sessions(backend));
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    auto frames = testutil::transfer(0x21, testutil::ALL, 0xFECA, testutil::bytes(20));
+    frames.erase(frames.begin() + 1);
+    backend->push({.frames = frames, .dropped = 1});
+    x::telem::Frame fr(2);
+    const auto res = read(*src, fr);
+    ASSERT_EQ(res.warning.message, "Dropped frames");
+    ASSERT_EQ(
+        res.warning.description,
+        "The host dropped frames that arrived faster than the Driver read the bus. " +
+            LOST
+    );
 }
 
 /// @brief it should start while the interface is unreachable, and return its error on

@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -59,6 +60,87 @@ inline Frame data_frame(
     std::ranges::copy(data, f.data.begin());
     f.time = time;
     return f;
+}
+
+/// @returns n bytes that differ from their neighbors.
+inline std::vector<std::uint8_t> bytes(const std::size_t n) {
+    std::vector<std::uint8_t> out(n);
+    for (std::size_t i = 0; i < n; i++)
+        out[i] = static_cast<std::uint8_t>(i * 7 + 1);
+    return out;
+}
+
+/// @brief ALL is the J1939 address of every node.
+constexpr std::uint8_t ALL = 0xFF;
+
+/// @returns the J1939 connection management frame from source to destination that holds
+/// head and the group pgn.
+inline Frame control(
+    const std::uint8_t source,
+    const std::uint8_t destination,
+    const std::array<std::uint8_t, 5> &head,
+    const std::uint32_t pgn
+) {
+    std::vector<std::uint8_t> data(head.begin(), head.end());
+    for (const auto shift: {0U, 8U, 16U})
+        data.push_back(static_cast<std::uint8_t>(pgn >> shift));
+    const std::uint32_t id = 0x1CEC0000U | std::uint32_t{destination} << 8 | source;
+    return data_frame(id, data, x::telem::Timestamp(0), true);
+}
+
+/// @returns the frames that start a J1939 transfer of data in the group pgn and carry
+/// it, from source to destination: a broadcast when destination is ALL, and else the
+/// sender's half of a connection.
+inline std::vector<Frame> transfer(
+    const std::uint8_t source,
+    const std::uint8_t destination,
+    const std::uint32_t pgn,
+    const std::vector<std::uint8_t> &data
+) {
+    const auto packets = static_cast<std::uint8_t>((data.size() + 6) / 7);
+    const std::uint8_t action = destination == ALL ? 32 : 16;
+    std::vector frames{control(
+        source,
+        destination,
+        {action,
+         static_cast<std::uint8_t>(data.size()),
+         static_cast<std::uint8_t>(data.size() >> 8),
+         packets,
+         0xFF},
+        pgn
+    )};
+    const std::uint32_t id = 0x1CEB0000U | std::uint32_t{destination} << 8 | source;
+    for (std::size_t i = 0; i < packets; i++) {
+        std::vector<std::uint8_t> part(8, 0xFF);
+        part[0] = static_cast<std::uint8_t>(i + 1);
+        const auto n = std::min<std::size_t>(7, data.size() - i * 7);
+        std::copy_n(
+            data.begin() + static_cast<std::ptrdiff_t>(i * 7),
+            n,
+            part.begin() + 1
+        );
+        frames.push_back(data_frame(id, part, x::telem::Timestamp(0), true));
+    }
+    return frames;
+}
+
+/// @returns the frames of the NMEA 2000 fast packet of data with the identifier id and
+/// the sequence number sequence.
+inline std::vector<Frame> fast_packet(
+    const std::uint32_t id,
+    const std::uint8_t sequence,
+    const std::vector<std::uint8_t> &data
+) {
+    std::vector<Frame> frames;
+    std::size_t at = 0;
+    for (std::uint8_t number = 0; number == 0 || at < data.size(); number++) {
+        std::vector part{static_cast<std::uint8_t>(sequence << 5 | number)};
+        if (number == 0) part.push_back(static_cast<std::uint8_t>(data.size()));
+        while (part.size() < 8)
+            part.push_back(at < data.size() ? data[at++] : 0xFF);
+        frames.push_back(data_frame(id, part, x::telem::Timestamp(0), true));
+    }
+    return frames;
 }
 
 /// @brief NO_REPORT drops the statuses of a session.

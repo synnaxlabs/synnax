@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "driver/bus/receiver.h"
@@ -24,20 +25,29 @@
 
 namespace driver::can {
 namespace {
-/// @returns the warning about the frames that drops counts, or an empty warning when
-/// it counts none. It names only the kinds of drop, so its text stays the same from
+/// @returns the warning about the losses that drops counts, or an empty warning when
+/// it counts none. It names only the kinds of loss, so its text stays the same from
 /// read to read.
 common::Warning dropped(const Drops &drops) {
     std::string description;
-    if (drops.queue > 0)
-        description = "The task dropped frames that arrived faster than it read them.";
-    if (drops.host > 0) {
+    const auto add = [&description](const std::string &cause) {
         if (!description.empty()) description += ' ';
-        description += "The host dropped frames that arrived faster than the Driver "
-                       "read the bus.";
-    }
+        description += cause;
+    };
+    if (drops.queue > 0)
+        add("The task dropped frames that arrived faster than it read them.");
+    if (drops.host > 0)
+        add("The host dropped frames that arrived faster than the Driver read the "
+            "bus.");
+    if (drops.parts > 0)
+        add("A message of several frames did not arrive whole, because a frame was "
+            "lost or its transfer stopped early.");
     if (description.empty()) return {};
-    return {.message = "Dropped frames", .description = description};
+    return {
+        .message = drops.queue > 0 || drops.host > 0 ? "Dropped frames"
+                                                     : "Lost messages",
+        .description = description,
+    };
 }
 }
 
@@ -77,21 +87,17 @@ x::errors::Error Source::stop() {
 
 common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
     const auto [drops, err] = this->sub
-                                  ->read(this->frames, bus::READ_TIMEOUT, bus::BATCH);
+                                  ->read(this->messages, bus::READ_TIMEOUT, bus::BATCH);
     if (err) return {.error = err};
     common::ReadResult res{.warning = dropped(drops)};
-    for (const auto &f: this->frames) {
-        this->stamp = std::max(f.time, this->stamp + x::telem::NANOSECOND);
-        auto parse_err = this->reader
-                             .read(
-                                 f.id,
-                                 f.extended,
-                                 f.payload(),
-                                 this->stamp,
-                                 fr,
-                                 bus::BATCH
-                             )
-                             .second;
+    const auto parse = [this, &fr](const auto &m) {
+        this->stamp = std::max(m.time, this->stamp + x::telem::NANOSECOND);
+        return this->reader
+            .read(m.id, m.extended, m.payload(), this->stamp, fr, bus::BATCH)
+            .second;
+    };
+    for (const auto &m: this->messages) {
+        auto parse_err = std::visit(parse, m);
         if (!parse_err && !this->reader.failures().empty())
             parse_err = this->reader.failures().front().error;
         if (parse_err && res.warning.empty())
@@ -122,7 +128,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     auto [resources, retrieve_err] = icd::retrieve(*ctx->client, icds, channels);
     if (retrieve_err) return {common::ConfigureResult{}, retrieve_err};
     std::vector<icd::Reader::Source> sources;
-    std::vector<Filter> selected;
+    std::vector<Selector> selected;
     sources.reserve(entries.size());
     for (const auto &entry: entries) {
         const auto ic = std::ranges::find(
@@ -148,9 +154,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 m != ic->messages.end()) {
                 if (const auto err = check_fd(dev, *ic, *m))
                     return {common::ConfigureResult{}, err};
-                auto [f, err] = filter(*ic, *m);
+                auto [s, err] = selector(*ic, *m);
                 if (err) return {common::ConfigureResult{}, err};
-                selected.push_back(f);
+                selected.push_back(s);
             }
     }
     auto [reader, reader_err] = icd::Reader::create(
