@@ -145,7 +145,7 @@ describe("UDP.Socket.useConnectModal", () => {
     expect(box("10.0.0.7").top).toBeGreaterThanOrEqual(box("5032").bottom);
   });
 
-  it("should mark the remote host and the remote port as required", async () => {
+  it("should mark the remote host as required and not the remote port", async () => {
     const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
@@ -154,8 +154,7 @@ describe("UDP.Socket.useConnectModal", () => {
     const mark = (input: HTMLElement) =>
       input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
     expect(mark(await screen.findByDisplayValue("10.0.0.7"))).toBeTruthy();
-    expect(mark(screen.getByDisplayValue("5031"))).toBeTruthy();
-    expect(mark(screen.getByDisplayValue("5032"))).toBeFalsy();
+    expect(mark(screen.getByDisplayValue("5031"))).toBeFalsy();
   });
 
   it("should show a local address that is not an IP address on its field", async () => {

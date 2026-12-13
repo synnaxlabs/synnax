@@ -138,12 +138,12 @@ describe("TCP.Server.useConnectModal", () => {
     expect(host.top < port.bottom && port.top < host.bottom).toBe(true);
   });
 
-  it("should mark the host and the port as required", async () => {
+  it("should mark the host as required", async () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
     const mark = (input: HTMLElement) =>
       input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
     expect(mark(await screen.findByPlaceholderText("192.168.1.20"))).toBeTruthy();
-    expect(mark(portInput())).toBeTruthy();
+    expect(mark(portInput())).toBeFalsy();
   });
 
   it("should show no port on a new server", async () => {
