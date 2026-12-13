@@ -119,6 +119,9 @@ public:
         }
 
         if (should_reset) this->restart();
+        // A pass with no new sample and no true reset folds nothing.
+        else if (this->state.input_stale(this->input_idx))
+            return x::errors::NIL;
 
         const auto &input_data = this->state.input(this->input_idx);
         if (input_data->empty()) return x::errors::NIL;

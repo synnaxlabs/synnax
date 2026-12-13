@@ -1118,6 +1118,24 @@ var _ = Describe("Avg", func() {
 			},
 		)
 
+		It("Should not fold a sample again on a false reset in an Arc flow",
+			func(ctx SpecContext) {
+				s := openMathWithReset(ctx, "avg", types.F64(), nil)
+				send(s, []float64{10, 20}, 1, 2)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 15.0)
+				resetNode := s.state.Node("reset_signal")
+				*resetNode.Output(0) = telem.NewSeriesV(false)
+				*resetNode.OutputTime(0) = telem.NewSeriesSecondsTSV(3)
+				resetNode.MarkFresh(0)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 15.0)
+				send(s, []float64{60}, 4)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 30.0)
+			},
+		)
+
 		It("Should apply on arrival in an Arc flow", func(ctx SpecContext) {
 			s := openMathWithReset(ctx, "avg", types.F64(), nil)
 			send(s, []float64{10, 30}, 1, 3)
