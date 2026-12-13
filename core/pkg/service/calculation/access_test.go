@@ -369,6 +369,10 @@ var _ = Describe("Access", func() {
 					Path:  []string{"reads"},
 					Value: []channel.Key{open.Key()},
 				}),
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: open.Key(),
+				}),
 			}))
 			check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
 			Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
