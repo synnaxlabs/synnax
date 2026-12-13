@@ -1813,10 +1813,10 @@ TEST_F(ForwarderSpoolTest, ShowsAFailedSpoolSync) {
 }
 
 /// @brief it should count a frame that the spool kept but failed to sync as spooled,
-/// and show the failed sync on the task status, also after an earlier drop.
+/// and show the failed sync on the task status, also after an earlier refusal.
 TEST_F(ForwarderSpoolTest, ShowsASyncThatFailsInAWrite) {
     // Below 0 fails every sync. From 0 on, it counts the syncs and fails from the
-    // third: the start of a segment, the sync of its first frame, then the second.
+    // fourth: the start of a segment, then the syncs of its first three frames.
     auto syncs = std::make_shared<std::atomic<int>>(-1);
     this->spool = nullptr;
     this->spool = ASSERT_NIL_P(
@@ -1824,7 +1824,7 @@ TEST_F(ForwarderSpoolTest, ShowsASyncThatFailsInAWrite) {
             .dir = this->dir,
             .sync_bytes = 1,
             .on_sync = [syncs](const x::errors::Error &err) {
-                if (syncs->load() < 0 || (*syncs)++ >= 2)
+                if (syncs->load() < 0 || (*syncs)++ >= 3)
                     return x::errors::Error("test.disk", "disk failed");
                 return err;
             },
@@ -1839,21 +1839,22 @@ TEST_F(ForwarderSpoolTest, ShowsASyncThatFailsInAWrite) {
          .open_segment = this->open_segment()}
     );
     ASSERT_NIL(forwarder.opened());
-    // The spool cannot start a segment, so the first frame drops.
+    // The spool cannot start a segment, so the first frame stays in the queue.
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_EVENTUALLY_EQ(forwarder.dropped().total(), 1);
+    ASSERT_EVENTUALLY_GE(this->spool->refused(), 1);
     *syncs = 0;
     ASSERT_NIL(forwarder.write(frame(1)));
     ASSERT_NIL(forwarder.write(frame(2)));
-    ASSERT_EVENTUALLY_GE(syncs->load(), 3);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_GE(syncs->load(), 4);
     ASSERT_EVENTUALLY_TRUE([&] {
         const auto shown = warnings->snapshot();
         return !shown.empty() && shown.back().first == "Failed to store spooled frames";
     }());
-    ASSERT_EQ(forwarder.dropped().total(), 1);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
     *syncs = 0;
     static_cast<void>(forwarder.close());
-    ASSERT_EQ(this->spooled(), (std::vector<float>{1, 2}));
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1, 2}));
 }
 
 /// @brief it should clear a failed spool sync from the task status once
