@@ -560,7 +560,8 @@
   marks are wide, share one mark.
 - Marks are computed from the lines on each layout, never stored, so they stay on the
   wall when a line or a container moves. A custom outline marks lines where they cross
-  the edge of its box.
+  the drawn edge of its shapes, which the schematic traces as the outline draws. A shape
+  inside another, such as a window in a hull, marks nothing.
 - The outlines are the built-ins `outline_box`, `outline_can`, and `outline_cabinet`.
   They draw only as walls, so the symbols tab does not list them.
 - A look can paint with a gray of the theme by its role: Ground, Box, Wall, Quiet, Line,

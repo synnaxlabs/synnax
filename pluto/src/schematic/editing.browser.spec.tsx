@@ -1916,6 +1916,42 @@ describe("Schematic editing", () => {
         expect(marksOf()).toEqual([]);
       });
 
+      it("should draw a port on the drawn edge of a custom outline", async () => {
+        // A rounded hull 240 by 160 in the middle of a drawing as big as the box.
+        const markup =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">' +
+          '<ellipse cx="150" cy="100" rx="120" ry="80" fill="none" stroke="#888" ' +
+          'stroke-width="2"/></svg>';
+        const symbol = await client.schematics.symbols.create({
+          name: `hull_${uuid.create()}`,
+          data: schematic.symbol.specZ.parse({ drawing: { type: "svg", markup } }),
+        });
+        const hull: NewNode = {
+          ...CONTAINER,
+          config: {
+            variant: "group_box",
+            wall: {
+              kind: "sealed",
+              outline: { type: "custom", key: symbol.key },
+              dimensions: { width: 300, height: 200 },
+            },
+          },
+        };
+        await renderSchematic([hull, ...LEAVING], [pipe("e", ["v", "2"], ["w", "1"])]);
+        // The box starts 1 inside the node's border, and the hull sits in its middle.
+        const [x0, y0] = [301, 61];
+        await waitFor(() => {
+          const marks = marksOf();
+          expect(marks.map((m) => m.mark)).toEqual(["port"]);
+          const { x, y } = marks[0].at;
+          const onHull = ((x - x0 - 150) / 120) ** 2 + ((y - y0 - 100) / 80) ** 2;
+          expect(onHull).toBeCloseTo(1, 1);
+          expect(Math.min(x - x0, x0 + 300 - x, y - y0, y0 + 200 - y)).toBeGreaterThan(
+            15,
+          );
+        });
+      });
+
       it("should move the mark of a wall with its container", async () => {
         const s = await renderSchematic(
           [CONTAINER, ...LEAVING],
