@@ -90,17 +90,17 @@ const corner = (c: xy.XY, r: number, from: number, out: xy.XY[]): void => {
   }
 };
 
-// roundedRun is the run of points around the rectangle that Sketch.rounded draws, from
-// the start of its top edge, clockwise on the screen.
+// roundedRun is the run of points around the rectangle from (x0, y0) to (x1, y1) with
+// corners of radius r, as Sketch.rounded draws it, from the start of its top edge,
+// clockwise on the screen.
 const roundedRun = (
-  cx: number,
-  cy: number,
-  w: number,
-  h: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
   r: number,
 ): xy.XY[] => {
-  const [x0, x1, y0, y1] = [cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2];
-  const k = Math.max(0, Math.min(r, w / 2, h / 2));
+  const k = Math.max(0, Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2));
   const points: xy.XY[] = [
     { x: x0 + k, y: y0 },
     { x: x1 - k, y: y0 },
@@ -117,7 +117,7 @@ const roundedRun = (
 
 // plateRun is the run of points around the shape that Sketch.plate draws.
 const plateRun = (x: number, y: number, w: number, h: number, r: number) =>
-  roundedRun(x + w / 2, y + h / 2, w, h, Math.min(r, h / 2, w / 2));
+  roundedRun(x, y, x + w, y + h, r);
 
 // paintOf paints shapes in look, or only their edges and lit lines when the canvas
 // fills them.
@@ -283,11 +283,24 @@ export const faceOf = (
       { fill: Sketch.STEEL.fill, runs: [plateRun(0.5, 0.5, dims.width - 1, PLATE, 2)] },
     ];
   if (outline === "outline_box") return [];
-  const { width, height } = dims;
   const { half, w, h, mount, hinges } = cabinetParts(dims);
   const face: FaceShape[] = [
-    { fill: GROUND, runs: [roundedRun(width / 2, height / 2, w, h, CABINET_RADIUS)] },
-    { fill: BACK.fill, runs: [roundedRun(width / 2, height / 2, mount.w, mount.h, 2)] },
+    {
+      fill: GROUND,
+      runs: [roundedRun(half, half, half + w, half + h, CABINET_RADIUS)],
+    },
+    {
+      fill: BACK.fill,
+      runs: [
+        roundedRun(
+          half + MOUNT,
+          half + MOUNT,
+          half + MOUNT + mount.w,
+          half + MOUNT + mount.h,
+          2,
+        ),
+      ],
+    },
   ];
   if (hinges.length > 0)
     face.push({
