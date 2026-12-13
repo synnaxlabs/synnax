@@ -483,17 +483,17 @@ describe("table queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      for (const value of ["A1", "A2", "A3"])
-        await act(async () => {
-          await result.current.dispatch.dispatchAsync({
-            key: created.key,
-            actions: [
-              table.setCell({
-                cell: { key: "a", config: mkText(value) },
-              }),
-            ],
-          });
-        });
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
+      await act(async () => {
+        await Promise.all(
+          ["A1", "A2", "A3"].map((value) =>
+            result.current.dispatch.dispatchAsync({
+              key: created.key,
+              actions: [table.setCell({ cell: { key: "a", config: mkText(value) } })],
+            }),
+          ),
+        );
+      });
       await waitFor(() =>
         expect(configOf(result.current.retrieve, "a")).toMatchObject({ value: "A3" }),
       );
@@ -556,13 +556,17 @@ describe("table queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      for (const size of [40, 50, 60])
-        await act(async () => {
-          await result.current.dispatch.dispatchAsync({
-            key: created.key,
-            actions: [table.resizeRow({ key: "r0", size })],
-          });
-        });
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
+      await act(async () => {
+        await Promise.all(
+          [40, 50, 60].map((size) =>
+            result.current.dispatch.dispatchAsync({
+              key: created.key,
+              actions: [table.resizeRow({ key: "r0", size })],
+            }),
+          ),
+        );
+      });
       await waitFor(() => expect(result.current.retrieve?.rows[0].size).toEqual(60));
       await act(async () => result.current.undo.undo());
       await waitFor(() => expect(result.current.retrieve?.rows[0].size).toEqual(36));

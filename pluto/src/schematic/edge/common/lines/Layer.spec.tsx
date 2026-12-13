@@ -172,6 +172,12 @@ describe("Drawing", () => {
       expect(svg.querySelector("[transform]")).toBeNull();
     });
 
+    it("should flare an olet in the walls of the line, where it starts", () => {
+      const svg = draw([fitted([{ look: "olet", at: 6 }, undefined])]);
+      const olet = passes(svg)[2].querySelector("path:not([stroke-width])");
+      expect(span(olet?.getAttribute("d") ?? null)).toEqual([14.5, 20, 42, 58]);
+    });
+
     it("should draw a look at the half width it is given", () => {
       const svg = draw([fitted([{ look: "block", at: 0, half: 8 }, undefined])]);
       const block = passes(svg).at(-1)!.querySelector("path");
