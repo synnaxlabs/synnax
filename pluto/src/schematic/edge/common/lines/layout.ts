@@ -364,8 +364,8 @@ const directionOf = (points: xy.XY[], first: boolean): xy.XY | null => {
 
 /** room returns how far a line runs straight from its first or last point before its
  * first corner starts to curve. A line that runs straight to its other end has room up
- * to the fitting there. */
-const room = (line: Line, first: boolean): number => {
+ * to the fitting there, or to the fillets of the tee there when tee is true. */
+const room = (line: Line, first: boolean, tee: boolean): number => {
   const { points } = line;
   const start = first ? points[0] : points[points.length - 1];
   const step = first ? 1 : -1;
@@ -375,7 +375,8 @@ const room = (line: Line, first: boolean): number => {
     const through = first ? i === points.length - 1 : i === 0;
     if (!through) return len - cornerRadius(line.width);
     const far = line.fittings?.[first ? 1 : 0];
-    return len - (far == null ? 0 : fittings.extent(far, line.width / 2));
+    const a = line.width / 2;
+    return len - Math.max(tee ? a + 2.5 : 0, far == null ? 0 : fittings.extent(far, a));
   }
   return 0;
 };
@@ -400,7 +401,12 @@ const teeFittings = (
   lines: Line[],
 ): void => {
   const byKey = new Map(lines.map((ln) => [ln.key, ln]));
-  for (const j of junctions) {
+  const tees = [...junctions];
+  // centered holds each line end that meets a tee, by its line's key and end.
+  const centered = new Set(
+    tees.flatMap(({ ends }) => ends.map(({ line, first }) => `${line} ${first}`)),
+  );
+  for (const j of tees) {
     const look = bodies.get(j.key)?.fitting;
     if (look == null || look === "plain") continue;
     const arms = j.ends.flatMap(({ line: key, first }): TeeArm[] => {
@@ -423,7 +429,9 @@ const teeFittings = (
     // Two lines meet as a bend or a straight run, where no look draws.
     if (arms.length < 3) continue;
     const place = (arm: TeeArm, fitting: fittings.Fitting): void => {
-      if (fittings.extent(fitting, arm.line.width / 2) <= room(arm.line, arm.first))
+      const { line, first } = arm;
+      const tee = centered.has(`${line.key} ${!first}`);
+      if (fittings.extent(fitting, line.width / 2) <= room(line, first, tee))
         set(arm, fitting);
     };
     // opposite returns the arm that runs straight on from arm, if any.

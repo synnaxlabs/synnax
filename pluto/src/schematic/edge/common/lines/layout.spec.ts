@@ -648,6 +648,39 @@ describe("Lines.layout", () => {
       expect(jc.fittings?.[0]).toBeUndefined();
     });
 
+    it("should draw one look on a run too short for the looks of two tees", () => {
+      // Two tees 30 px apart on one run, each with a branch down to its own symbol.
+      const tee = (key: string, x: number) => ({
+        ...body(key, { x: x - 5, y: 15 }, "center", { width: 10, height: 10 }),
+        fitting: "grooved" as const,
+      });
+      const lines = layout(
+        [
+          A,
+          B,
+          tee("j", 220),
+          tee("k", 250),
+          body("c", { x: 160, y: 200 }),
+          body("d", { x: 260, y: 200 }),
+        ],
+        [
+          pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+          pipe("jk", end("j", 225, 20, "right"), end("k", 245, 20, "left")),
+          pipe("kb", end("k", 255, 20, "right"), end("b", 400, 20, "left")),
+          pipe("jc", end("j", 220, 25, "bottom"), end("c", 180, 200, "top")),
+          pipe("kd", end("k", 250, 25, "bottom"), end("d", 280, 200, "top")),
+        ],
+      );
+      const jk = lines.get("jk")!;
+      expect(jk.points).toEqual([
+        { x: 220, y: 20 },
+        { x: 250, y: 20 },
+      ]);
+      expect(jk.fittings).toEqual([{ look: "grooved", at: 11 }, undefined]);
+      expect(lines.get("aj")!.fittings?.[1]?.look).toBe("grooved");
+      expect(lines.get("kb")!.fittings?.[0]?.look).toBe("grooved");
+    });
+
     it("should draw nothing at a plain tee", () => {
       const lines = tee("plain");
       expect(lines.get("jc")!.fittings).toEqual([undefined, undefined]);
