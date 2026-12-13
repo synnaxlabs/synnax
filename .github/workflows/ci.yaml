@@ -965,8 +965,8 @@ jobs:
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
-        //driver/can:sender_test //driver/can:session_test //driver/can:tasks_test
-        //driver/ethercat/...
+        //driver/can:sender_test //driver/can:session_test //driver/can:socketcan_test
+        //driver/can:tasks_test //driver/ethercat/...
       test_flags: --config=tsan-no-aslr
       test_tags: -hardware
     secrets:

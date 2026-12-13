@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { can, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -37,6 +38,28 @@ describe("CAN.Bus.Select", async () => {
     await pickOption(bus.name, "Search devices...");
     const trigger = await findDialogTrigger();
     await waitFor(() => expect(trigger.textContent).toContain(bus.name));
+  });
+
+  it("should badge the selected bus with its status", async () => {
+    const bus = await createBus(client, rack.key);
+    await renderWithDeviceForm(<CAN.Bus.Select />, { deviceKey: bus.key, client });
+    const trigger = await findDialogTrigger();
+    await waitFor(() => expect(trigger.textContent).toContain("Disconnected"));
+    await client.statuses.set(
+      status.create<typeof can.bus.statusDetailsZ>({
+        owner: can.bus.resourceID(bus.key),
+        variant: "warning",
+        message: "Error passive",
+        details: can.bus.statusDetailsZ.parse({
+          rack: rack.key,
+          bus: bus.key,
+          connected: true,
+          state: "error_passive",
+        }),
+      }),
+    );
+    await waitFor(() => expect(trigger.textContent).toContain("Connected"));
+    expect(trigger.textContent).not.toContain("Disconnected");
   });
 
   it("should open the connect modal from the footer", async () => {

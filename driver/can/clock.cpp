@@ -18,6 +18,16 @@
 #include "driver/can/clock.h"
 
 namespace driver::can {
+namespace {
+/// @brief HISTORY is the number of windows that the line of an AdapterClock fits.
+constexpr std::size_t HISTORY = 32;
+/// @brief MAX_DRIFT is the fastest drift between an adapter and the host that an
+/// AdapterClock follows. CAN adapters drift by less than a tenth of it.
+constexpr double MAX_DRIFT = 1e-3;
+/// @brief MAX_SLEW is the largest error that an AdapterClock removes in one window.
+const x::telem::TimeSpan MAX_SLEW = 10 * x::telem::MILLISECOND;
+}
+
 std::int64_t AdapterClock::offset(const std::int64_t adapter) const {
     const auto since = static_cast<double>(adapter - this->anchor.adapter);
     const auto window = static_cast<double>(CLOCK_WINDOW.nanoseconds());
@@ -39,7 +49,7 @@ void AdapterClock::restart(const Pair &p) {
 
 void AdapterClock::fit(const Pair &low, const std::int64_t now) {
     this->lows.push_back(low);
-    if (this->lows.size() > CLOCK_HISTORY) this->lows.pop_front();
+    if (this->lows.size() > HISTORY) this->lows.pop_front();
     const Pair from{.adapter = now, .offset = this->offset(now)};
     // Offsets near 2^60 lose precision as doubles, so the math is relative to from.
     const auto x = [&from](const Pair &p) {
@@ -67,11 +77,11 @@ void AdapterClock::fit(const Pair &low, const std::int64_t now) {
         this->drift = slope(hull[i - 1], hull[i]);
         if (x(hull[i]) >= mean) break;
     }
-    this->drift = std::clamp(this->drift, -CLOCK_MAX_DRIFT, CLOCK_MAX_DRIFT);
+    this->drift = std::clamp(this->drift, -MAX_DRIFT, MAX_DRIFT);
     double error = y(hull.front()) - this->drift * x(hull.front());
     for (const auto &p: hull)
         error = std::min(error, y(p) - this->drift * x(p));
-    const auto limit = static_cast<double>(CLOCK_MAX_SLEW.nanoseconds());
+    const auto limit = static_cast<double>(MAX_SLEW.nanoseconds());
     this->slew = std::clamp(error, -limit, limit);
     this->anchor = from;
     this->opened = now;
@@ -80,8 +90,20 @@ void AdapterClock::fit(const Pair &low, const std::int64_t now) {
 
 void AdapterClock::observe(const Pair &p) {
     const auto jump = CLOCK_JUMP.nanoseconds();
+    const auto window = CLOCK_WINDOW.nanoseconds();
     if (!this->opened.has_value() || p.adapter < this->latest - jump ||
         this->delay(p) < -jump) {
+        this->restart(p);
+        return;
+    }
+    // Late frames that the host receives at once are a slow host. Late frames for a
+    // whole window of host time are a clock that jumped or stopped.
+    const auto host = p.adapter + p.offset;
+    if (this->delay(p) <= jump)
+        this->late.reset();
+    else if (!this->late.has_value())
+        this->late = host;
+    else if (host - *this->late >= window) {
         this->restart(p);
         return;
     }
@@ -91,11 +113,8 @@ void AdapterClock::observe(const Pair &p) {
     auto low = this->low.value_or(p);
     if (this->delay(p) < this->delay(low)) low = p;
     this->low = low;
-    if (p.adapter - *this->opened < CLOCK_WINDOW.nanoseconds()) return;
-    // One late frame is a slow host. A window with only late frames is a jump.
-    if (this->delay(low) > jump)
-        this->restart(p);
-    else
+    // A window with only late frames stays open until a frame is on time.
+    if (p.adapter - *this->opened >= window && this->delay(low) <= jump)
         this->fit(low, p.adapter);
 }
 
@@ -114,6 +133,7 @@ void AdapterClock::reset() {
     this->lows.clear();
     this->low.reset();
     this->opened.reset();
+    this->late.reset();
     this->drift = 0;
     this->slew = 0;
 }

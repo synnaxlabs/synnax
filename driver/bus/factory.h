@@ -89,8 +89,9 @@ struct FactoryConfig {
     /// @brief datagram is true when each read and write on a connection is one
     /// datagram.
     bool datagram = false;
-    /// @brief connectionless is true when an open transport says nothing about whether
-    /// the device answers, as for UDP. The tasks then set no device status.
+    /// @brief connectionless is true when the connection does not set the status of the
+    /// device: an open transport says nothing about whether the device answers, as for
+    /// UDP, or another part sets the status, as the session of a CAN bus does.
     bool connectionless = false;
     /// @brief check_send returns the error that keeps a task from sending to a device.
     /// A write task sends, and a read task sends when an entry polls or has a start

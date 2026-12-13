@@ -195,6 +195,32 @@ TEST(AdapterClock, StartsAgainWhenHostJumps) {
     ASSERT_EQ(time, adapter.due());
 }
 
+/// @brief it should keep its times near the host when the clock of the adapter stops,
+/// or runs far too slow or too fast.
+TEST(AdapterClock, StaysNearHostWithBrokenAdapterClock) {
+    for (const double drift: {-1.0, -0.999, -0.5, 0.5, 999.0}) {
+        Adapter adapter(drift);
+        for (int i = 0; i < 10; i++)
+            ASSERT_LT(
+                adapter.run(10 * x::telem::SECOND),
+                CLOCK_WINDOW + CLOCK_JUMP + 10 * x::telem::MILLISECOND
+            ) << drift;
+    }
+}
+
+/// @brief it should keep its estimate when the host stalls for longer than a window,
+/// and then receives every frame of the stall at once.
+TEST(AdapterClock, KeepsEstimateAfterHostStalls) {
+    Adapter adapter(50e-6);
+    adapter.run(30 * x::telem::SECOND);
+    const auto stall = 5 * x::telem::SECOND;
+    for (auto at = x::telem::MILLISECOND; at <= stall; at += x::telem::MILLISECOND) {
+        const auto time = adapter.frame(x::telem::MILLISECOND, stall - at);
+        ASSERT_LT((time - adapter.due()).abs(), 20 * x::telem::MICROSECOND);
+    }
+    ASSERT_LT(adapter.run(3 * x::telem::SECOND), 20 * x::telem::MICROSECOND);
+}
+
 /// @brief it should start again at the next frame after a reset, as when the adapter
 /// opens again, and give no time before the last one.
 TEST(AdapterClock, StartsAgainAfterReset) {

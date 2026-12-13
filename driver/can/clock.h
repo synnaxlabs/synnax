@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -20,14 +19,6 @@ namespace driver::can {
 /// @brief CLOCK_WINDOW is how often an AdapterClock fits its estimate again, and how
 /// long it takes to move onto the new one.
 const x::telem::TimeSpan CLOCK_WINDOW = x::telem::SECOND;
-/// @brief CLOCK_HISTORY is the number of windows that an AdapterClock fits.
-constexpr std::size_t CLOCK_HISTORY = 32;
-/// @brief CLOCK_MAX_DRIFT is the fastest drift between an adapter and the host that an
-/// AdapterClock follows. CAN adapters drift by less than a tenth of it.
-constexpr double CLOCK_MAX_DRIFT = 1e-3;
-/// @brief CLOCK_MAX_SLEW is the largest error that an AdapterClock removes in one
-/// window.
-const x::telem::TimeSpan CLOCK_MAX_SLEW = 10 * x::telem::MILLISECOND;
 /// @brief CLOCK_JUMP is the error past which the clock of an adapter jumped.
 const x::telem::TimeSpan CLOCK_JUMP = 100 * x::telem::MILLISECOND;
 
@@ -35,7 +26,9 @@ const x::telem::TimeSpan CLOCK_JUMP = 100 * x::telem::MILLISECOND;
 /// estimates the offset and the drift between the two clocks from the frames that
 /// arrive: the host receives each frame some time after the adapter does, and the
 /// frames with the least delay lie on a line. The estimate moves onto a new line over
-/// CLOCK_WINDOW and never steps. It starts again when the clock of the adapter jumps.
+/// CLOCK_WINDOW and never steps. It starts again when one of the clocks jumps, and when
+/// frames stay late by more than CLOCK_JUMP for a CLOCK_WINDOW of host time, as when
+/// the clock of the adapter stops.
 class AdapterClock {
     /// @brief Pair is the adapter time of a frame, and the host time of the frame minus
     /// that time.
@@ -54,6 +47,9 @@ class AdapterClock {
     std::optional<std::int64_t> opened;
     /// @brief latest is the latest adapter time.
     std::int64_t latest = 0;
+    /// @brief late is the host time of the first frame since the last one that the host
+    /// received within CLOCK_JUMP of the estimate, or nothing after such a frame.
+    std::optional<std::int64_t> late;
 
     /// @brief anchor is the pair at which the current line starts. From it, the offset
     /// changes by drift, and by slew over the first CLOCK_WINDOW.
