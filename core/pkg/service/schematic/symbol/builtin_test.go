@@ -50,9 +50,31 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(100))
+		Expect(names).To(HaveLen(163))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
+
+	DescribeTable("Should ship each valve of a body and an actuator as a valve",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(HaveLen(1))
+			Expect(commandNames(b)).To(Equal([]string{"Close", "Open"}))
+		},
+		Entry("a body alone", "globe_valve"),
+		Entry("a solenoid on a gate kept its name", "solenoid_valve"),
+		Entry("a pneumatic globe", "globe_valve_pneumatic"),
+		Entry("a cryogenic three way ball", "three_way_ball_valve_cryogenic"),
+		Entry("a hand wheel on an angle", "angled_valve_manual"),
+	)
+
+	DescribeTable("Should ship the controllers as static symbols", func(name string) {
+		b := builtin(name)
+		Expect(b.States).To(BeEmpty())
+		Expect(b.Commands).To(BeEmpty())
+	},
+		Entry("back pressure regulator", "back_pressure_regulator"),
+		Entry("mass flow controller", "mass_flow_controller"),
+	)
 
 	DescribeTable("Should ship the line parts as static symbols", func(name string) {
 		b := builtin(name)

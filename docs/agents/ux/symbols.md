@@ -80,6 +80,23 @@
   tapered shoulders, as a DN 100 arrestor is.
 - The vent is a gooseneck that ends open, so it does not read as a cap.
 
+## Valves
+
+- A valve is a body, a mark at its center that names its type, and an actuator on a stem
+  above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
+  needle, angle, three way, and three way ball) takes each of the six actuators, and
+  each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
+  and four way bodies take no actuator, and the mass flow controller takes only its own
+  head.
+- Every actuator sits on the same stem. The solenoid is wider than tall. The
+  proportional mark is one arrow across the coil, with its head out past the top corner.
+- A dome-loaded regulator is a regulator with a pilot line on its dome, not its own
+  kind. A regulator's sense line leaves the side of its dome and meets the pipe past the
+  body.
+- Each type has one drawing. The old names of one type, such as the two check valves and
+  the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
+  stays in the ISO set.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,

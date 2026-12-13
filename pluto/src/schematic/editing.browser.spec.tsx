@@ -1041,7 +1041,7 @@ describe("Schematic editing", () => {
 
     it("should pull an end through the corners its line shows, not the stored ones", async () => {
       // b moved alone 30 down from where the corners were drawn, so its line slides the
-      // 45° part: it shows corners at (270, 118) and (400, 248).
+      // 45° part: it shows one 130 long and 130 down, where the stored one is 100.
       const s = await renderSchematic(
         [
           valve("a", { x: 100, y: 100 }),
@@ -1062,9 +1062,12 @@ describe("Schematic editing", () => {
         const { edges } = await s.stored();
         expect(ends(edges)).toEqual(["c:2>b:1"]);
         const { bends } = edges[0].config;
-        expect(bends.some((b) => near(b, { x: 270, y: 118 }))).toBe(true);
-        expect(bends.some((b) => near(b, { x: 400, y: 248 }))).toBe(true);
-        expect(bends.some((b) => near(b, { x: 300, y: 118 }))).toBe(false);
+        const slid = bends.findIndex(
+          (b, i) =>
+            i + 1 < bends.length && near(xy.sub(bends[i + 1], b), { x: 130, y: 130 }),
+        );
+        expect(slid).toBeGreaterThanOrEqual(0);
+        expect(bends.some((b) => near(b, { x: 300, y: bends[slid].y }))).toBe(false);
       });
     });
 

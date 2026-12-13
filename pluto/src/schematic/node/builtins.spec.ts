@@ -154,6 +154,8 @@ describe("Schematic.Node.BUILTINS", () => {
     });
 
     const SOLID = ".pluto--solid";
+    const VALVE_BODY = ".pluto-valve__body";
+    const VALVE_ACTUATOR = ".pluto-valve__actuator";
 
     const expectPaints = async (
       name: string,
@@ -176,18 +178,28 @@ describe("Schematic.Node.BUILTINS", () => {
 
     it.each<[string, number, Custom.Paint[]]>([
       ["valve", 0, [{ stroke: RED }]],
-      ["valve", 1, [{ stroke: BANDED_GREEN }, { fill: BANDED_GREEN }]],
+      [
+        "valve",
+        1,
+        [{ stroke: BANDED_GREEN }, { selectors: [VALVE_BODY], fill: BANDED_GREEN }],
+      ],
       [
         "normally_open_solenoid_valve",
         0,
-        [{ stroke: RED }, { selectors: [".pluto-body"], fill: RED }],
+        [{ stroke: RED }, { selectors: [VALVE_BODY], fill: RED }],
       ],
       [
         "normally_open_solenoid_valve",
         1,
+        [{ stroke: BANDED_GREEN }, { selectors: [VALVE_ACTUATOR], fill: BANDED_GREEN }],
+      ],
+      [
+        "solenoid_valve",
+        1,
         [
           { stroke: BANDED_GREEN },
-          { selectors: [".pluto-solenoid-valve__coil"], fill: BANDED_GREEN },
+          { selectors: [VALVE_BODY], fill: BANDED_GREEN },
+          { selectors: [VALVE_ACTUATOR], fill: BANDED_GREEN },
         ],
       ],
       [
@@ -200,11 +212,11 @@ describe("Schematic.Node.BUILTINS", () => {
         ],
       ],
       [
-        "butterfly_valve_one",
+        "globe_valve",
         1,
         [
           { stroke: BANDED_GREEN },
-          { fill: BANDED_GREEN },
+          { selectors: [VALVE_BODY], fill: BANDED_GREEN },
           { selectors: [SOLID], fill: BANDED_GREEN },
         ],
       ],
@@ -255,20 +267,11 @@ describe("Schematic.Node.BUILTINS", () => {
       "flowmeter_variable_area",
       "flowmeter_venturi",
       "burst_disc",
-      "check_valve_with_arrow",
       "iso_check_valve",
       "cross_junction",
       "t_junction",
     ];
-    const ACTIVE_SOLID = [
-      "angled_spring_loaded_relief_valve",
-      "breather_valve",
-      "butterfly_valve_one",
-      "butterfly_valve_two",
-      "four_way_valve",
-      "needle_valve",
-      "spring_loaded_relief_valve",
-    ];
+    const ACTIVE_SOLID = ["breather_valve", "globe_valve", "needle_valve"];
 
     it.each(STATIC_SOLID)(
       "should stroke %s and fill its solid shapes with the node color",

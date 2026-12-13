@@ -33,6 +33,8 @@ import { symbolNode } from "@/vis/symbolNode/aether";
 
 const SCALES = [1, 2];
 const TOLERANCE = 0.1;
+/** EDGE is how far past a handle's center an edge leaves it: half a handle's width. */
+const EDGE = 3;
 const NOOP = (): void => {};
 const SynnaxWrapper = createSynnaxWrapper({
   client: null,
@@ -114,120 +116,92 @@ const renderSymbol = async ({ name, handle, orientation, scale }: RenderProps) =
   return { container, end: end!, origin: flow.getBoundingClientRect() };
 };
 
-const STEM_X = 44.5;
+/** HALF is a valve body's half length, from its center to a line port. */
+const HALF = 41.5;
 
-const renderRegulator = async (orientation: location.Outer, scale: number) => {
-  const { container, end, origin } = await renderSymbol({
-    name: "regulator",
-    handle: "3",
-    orientation,
-    scale,
-  });
-  const path = container.querySelector(".react-flow__node-symbol svg path");
-  if (!(path instanceof SVGPathElement)) throw new Error("regulator not rendered");
-  const matrix = path.getScreenCTM();
-  if (matrix == null) throw new Error("regulator has no screen matrix");
-  const stem = new DOMPoint(STEM_X, 0).matrixTransform(matrix);
-  return { handleX: end.x, stemX: stem.x - origin.left };
-};
-
-// Stored edges use handle "2", so it stays at the left of the motor.
-const MOTOR_LEFT_HANDLE = "2";
-const MOTOR_LEFT: xy.XY = { x: 31, y: 14 };
-
-const renderMotorizedRegulator = async (orientation: location.Outer, scale: number) => {
-  const { container, end, origin } = await renderSymbol({
-    name: "electric_regulator_motorized",
-    handle: MOTOR_LEFT_HANDLE,
-    orientation,
-    scale,
-  });
-  const motor = container.querySelector(".react-flow__node-symbol svg circle");
-  const handle = container.querySelector(
-    ".react-flow__node-symbol .react-flow__handle",
+/** bodyCenter returns where the center of the valve's body sits on the screen, and how
+ * many screen pixels one unit of its drawing takes. */
+const bodyCenter = (container: Element, origin: DOMRect) => {
+  const g = container.querySelector(
+    '.react-flow__node-symbol svg g[transform^="translate"]',
   );
-  if (!(motor instanceof SVGCircleElement) || handle == null)
-    throw new Error("regulator not rendered");
-  const matrix = motor.getScreenCTM();
-  if (matrix == null) throw new Error("regulator has no screen matrix");
-  const point = new DOMPoint(MOTOR_LEFT.x, MOTOR_LEFT.y).matrixTransform(matrix);
+  if (!(g instanceof SVGGElement)) throw new Error("valve not rendered");
+  const matrix = g.getScreenCTM();
+  if (matrix == null) throw new Error("valve has no screen matrix");
+  const p = new DOMPoint(0, 0).matrixTransform(matrix);
   return {
-    end,
-    motorLeft: { x: point.x - origin.left, y: point.y - origin.top },
-    handle: handle.getBoundingClientRect(),
+    x: p.x - origin.left,
+    y: p.y - origin.top,
+    unit: Math.hypot(matrix.a, matrix.b),
   };
 };
 
-// The pipe enters both ends of the valve body on this line.
-const RELIEF_PIPE_Y = 55;
+/** LINE_PORTS are valves and the keys of their ports on the line through the body. */
+const LINE_PORTS: Array<[name: string, handle: string]> = [
+  ["solenoid_valve", "1"],
+  ["solenoid_valve", "2"],
+  ["globe_valve_pneumatic", "2"],
+  ["spring_loaded_relief_valve", "1"],
+  ["electric_regulator_motorized", "6"],
+  ["electric_regulator_motorized", "7"],
+  ["regulator_manual", "2"],
+  ["check_valve", "1"],
+];
 
-const renderSpringLoadedRelief = async (
-  handle: string,
-  orientation: location.Outer,
-  scale: number,
-) => {
-  const { container, end, origin } = await renderSymbol({
-    name: "spring_loaded_relief_valve",
-    handle,
-    orientation,
-    scale,
-  });
-  const path = container.querySelector(".react-flow__node-symbol svg path");
-  if (!(path instanceof SVGPathElement)) throw new Error("valve not rendered");
-  const matrix = path.getScreenCTM();
-  if (matrix == null) throw new Error("valve has no screen matrix");
-  const pipe = new DOMPoint(0, RELIEF_PIPE_Y).matrixTransform(matrix);
-  return { handleY: end.y, pipeY: pipe.y - origin.top };
-};
+/** STEM_PORTS are valves and the keys of their ports on top of the stem. */
+const STEM_PORTS: Array<[name: string, handle: string]> = [
+  ["regulator", "3"],
+  ["regulator_manual", "1"],
+  ["solenoid_valve", "4"],
+  ["butterfly_valve_motor", "4"],
+];
 
 describe("Valve symbols", () => {
-  describe("regulator", () => {
-    describe.each(["left", "right"] as const)("%s", (orientation) => {
+  describe.each(["left", "right"] as const)("%s", (orientation) => {
+    describe.each(LINE_PORTS)("%s handle %s", (name, handle) => {
       it.each(SCALES)(
-        "should center its top connection point on its stem at scale %d",
+        "should sit on the line through the body at scale %d",
         async (scale) => {
-          const { handleX, stemX } = await renderRegulator(orientation, scale);
-          expect(Math.abs(handleX - stemX)).toBeLessThan(TOLERANCE);
-        },
-      );
-    });
-  });
-
-  describe("electric regulator motorized", () => {
-    describe.each(["left", "right", "top", "bottom"] as const)("%s", (orientation) => {
-      it.each(SCALES)(
-        "should attach an edge on handle 2 at the left of its motor at scale %d",
-        async (scale) => {
-          const { end, motorLeft, handle } = await renderMotorizedRegulator(
+          const { container, end, origin } = await renderSymbol({
+            name,
+            handle,
             orientation,
             scale,
-          );
-          expect(Math.abs(end.x - motorLeft.x)).toBeLessThanOrEqual(
-            handle.width / 2 + TOLERANCE,
-          );
-          expect(Math.abs(end.y - motorLeft.y)).toBeLessThanOrEqual(
-            handle.height / 2 + TOLERANCE,
-          );
+          });
+          const center = bodyCenter(container, origin);
+          expect(Math.abs(end.y - center.y)).toBeLessThan(TOLERANCE);
+          expect(
+            Math.abs(Math.abs(end.x - center.x) - HALF * center.unit),
+          ).toBeLessThan(EDGE);
         },
       );
     });
-  });
 
-  describe("spring loaded relief valve", () => {
-    describe.each(["left", "right"] as const)("%s", (orientation) => {
-      describe.each(["1", "2"])("handle %s", (handle) => {
-        it.each(SCALES)(
-          "should sit on the line of the pipe at scale %d",
-          async (scale) => {
-            const { handleY, pipeY } = await renderSpringLoadedRelief(
-              handle,
-              orientation,
-              scale,
-            );
-            expect(Math.abs(handleY - pipeY)).toBeLessThan(TOLERANCE);
-          },
-        );
+    describe.each(STEM_PORTS)("%s handle %s", (name, handle) => {
+      it.each(SCALES)("should sit on the stem at scale %d", async (scale) => {
+        const { container, end, origin } = await renderSymbol({
+          name,
+          handle,
+          orientation,
+          scale,
+        });
+        const center = bodyCenter(container, origin);
+        expect(Math.abs(end.x - center.x)).toBeLessThan(TOLERANCE);
+        // The right orientation turns the valve upside down.
+        expect(Math.sign(center.y - end.y)).toBe(orientation === "left" ? 1 : -1);
       });
     });
+  });
+
+  it("should put a check valve's outlet at its seat", async () => {
+    const { container, end, origin } = await renderSymbol({
+      name: "check_valve",
+      handle: "2",
+      orientation: "left",
+      scale: 1,
+    });
+    const center = bodyCenter(container, origin);
+    expect(Math.abs(end.x - center.x)).toBeLessThan(EDGE);
+    expect(Math.abs(end.y - center.y)).toBeLessThan(TOLERANCE);
   });
 });
