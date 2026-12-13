@@ -49,6 +49,14 @@ describe("edge registry", () => {
       expect(Edge.tubular(Edge.REGISTRY[variant].draw)).toBe(true);
     },
   );
+
+  it.each(Object.keys(Edge.REGISTRY) as Edge.Variant[])(
+    "should carry a %s on a conductor only for an electric signal or a data link",
+    (variant) => {
+      const wire = variant === "electric" || variant === "data";
+      expect(Edge.REGISTRY[variant].wire === true).toBe(wire);
+    },
+  );
 });
 
 describe("renderedWidth", () => {

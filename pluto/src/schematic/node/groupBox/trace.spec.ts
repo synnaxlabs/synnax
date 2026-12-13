@@ -42,6 +42,21 @@ describe("GroupBox.createTraceStore", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
+  it("should notify when a point or a wall of a ring changes", () => {
+    const store = GroupBox.createTraceStore();
+    const onChange = vi.fn();
+    store.report("c", TRACE);
+    store.subscribe(onChange);
+    const moved = structuredClone(TRACE);
+    moved.rings[0].points[1] = { x: 50, y: 1 };
+    store.report("c", moved);
+    const thicker = structuredClone(moved);
+    thicker.rings[0].halves[2] = 2;
+    store.report("c", thicker);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(store.get().get("c")).toEqual(thicker);
+  });
+
   it("should notify when a trace changes, and when it leaves", () => {
     const store = GroupBox.createTraceStore();
     const onChange = vi.fn();

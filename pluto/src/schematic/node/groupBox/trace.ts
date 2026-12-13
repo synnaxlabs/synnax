@@ -7,10 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { xy } from "@synnaxlabs/x";
+import { dimensions, xy } from "@synnaxlabs/x";
 import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
 import type { Ring, Trace } from "@/schematic/node/groupBox/outline";
+
+const sameRing = (a: Ring, b: Ring): boolean =>
+  a.points.length === b.points.length &&
+  a.halves.length === b.halves.length &&
+  a.points.every((p, i) => xy.equals(p, b.points[i])) &&
+  a.halves.every((h, i) => h === b.halves[i]);
+
+/** same returns whether two traces hold the same rings at the same size. */
+const same = (a: Trace, b: Trace): boolean =>
+  dimensions.equals(a.size, b.size) &&
+  a.rings.length === b.rings.length &&
+  a.rings.every((r, i) => sameRing(r, b.rings[i]));
 
 /**
  * TraceStore holds the trace of each container whose custom outline is drawn, by the
@@ -27,7 +39,6 @@ export interface TraceStore {
 /** createTraceStore creates an empty store. */
 export const createTraceStore = (): TraceStore => {
   let current = new Map<string, Trace>();
-  const signatures = new Map<string, string>();
   const listeners = new Set<() => void>();
   const publish = (next: Map<string, Trace>): void => {
     current = next;
@@ -40,13 +51,11 @@ export const createTraceStore = (): TraceStore => {
     },
     get: () => current,
     report: (node, trace) => {
-      const signature = JSON.stringify(trace);
-      if (signatures.get(node) === signature) return;
-      signatures.set(node, signature);
+      const prev = current.get(node);
+      if (prev != null && same(prev, trace)) return;
       publish(new Map(current).set(node, trace));
     },
     delete: (node) => {
-      signatures.delete(node);
       if (!current.has(node)) return;
       const next = new Map(current);
       next.delete(node);
