@@ -1039,6 +1039,80 @@ describe("Schematic editing", () => {
       });
     });
 
+    describe("where two handles of a symbol meet", () => {
+      // b draws a valve with a third handle at the point of handle 1, and the pipe e
+      // leaves b from handle 1. Handle 3 draws over handle 1, so a pointer there hits
+      // handle 3.
+      const renderTwin = async (): Promise<Rendered> => {
+        const data = Schematic.Node.BUILTINS.get("valve");
+        const inlet = data?.handles.find((h) => h.key === "1");
+        if (data == null || inlet == null) throw new Error("no built-in valve");
+        const symbol = await client.schematics.symbols.create({
+          name: `twin_${uuid.create()}`,
+          data: { ...data, handles: [...data.handles, { ...inlet, key: "3" }] },
+        });
+        const twin: NewNode = {
+          key: "b",
+          position: { x: 500, y: 100 },
+          config: {
+            variant: "symbol",
+            spec: { type: "custom", key: symbol.key },
+            orientation: "left",
+          },
+        };
+        return await renderSchematic(
+          [valve("a", { x: 100, y: 100 }), twin, valve("c", { x: 500, y: 300 })],
+          [pipe("e", ["b", "1"], ["a", "2"])],
+        );
+      };
+
+      /** dot returns the fill of a port's dot, which lights for a free target. */
+      const dot = (node: string, param: string): string =>
+        getComputedStyle(
+          query(`.react-flow__handle[data-nodeid="${node}"][data-handleid="${param}"]`),
+          "::after",
+        ).backgroundColor;
+
+      it("should join a pipe dropped there through a new tee 24 out, and not light the point", async () => {
+        const s = await renderTwin();
+        const from = port("c", "1");
+        const to = port("b", "3");
+        await step("pointerdown", from, 1);
+        await glide(from, to, 1);
+        expect(dot("a", "1")).not.toEqual(dot("b", "1"));
+        expect(dot("b", "3")).toEqual(dot("b", "1"));
+        expect(document.querySelector(`.${CSS.BM("tee", "forming")}`)).not.toBeNull();
+        await step("pointerup", to, 0);
+        await waitFor(async () => {
+          const { nodes, edges } = await s.stored();
+          expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+          const center = xy.translate(junctionOf(nodes).position, { x: 16, y: 16 });
+          expect(Math.abs(xy.distance(center, toFlow(to)) - 24)).toBeLessThan(2);
+        });
+      });
+
+      it("should finish a drawn pipe there in a tee", async () => {
+        const s = await renderTwin();
+        const from = port("c", "1");
+        const bend = xy.translate(from, { x: -150, y: 0 });
+        await drag(from, bend);
+        await glide(bend, port("b", "3"), 0);
+        await click(port("b", "3"));
+        await waitFor(async () => {
+          const { nodes, edges } = await s.stored();
+          expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+        });
+      });
+
+      it("should move the end of the pipe that holds the point", async () => {
+        const s = await renderTwin();
+        await drag(port("b", "3"), port("c", "1"));
+        await waitFor(async () =>
+          expect(ends((await s.stored()).edges)).toEqual(["c:1>a:2"]),
+        );
+      });
+    });
+
     it("should pull an end through the corners its line shows, not the stored ones", async () => {
       // b moved alone 30 down from where the corners were drawn, so its line slides the
       // 45° part: it shows one 130 long and 130 down, where the stored one is 100.
