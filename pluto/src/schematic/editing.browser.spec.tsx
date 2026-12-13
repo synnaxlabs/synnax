@@ -2832,6 +2832,24 @@ describe("Schematic editing", () => {
       expect(selectedKeys()).toEqual(["a"]);
     });
 
+    it("should take no press beside a valve's drawing, in the box it keeps", async () => {
+      await renderSchematic(NODES);
+      const node = query(`.react-flow__node[data-id="a"]`).getBoundingClientRect();
+      const drawn = query(
+        `.react-flow__node[data-id="a"] .pluto-custom-drawing__frame > svg`,
+      ).getBoundingClientRect();
+      // The valve on the default pipe draws inside its box, which keeps its old size.
+      expect(drawn.left - node.left).toBeGreaterThan(6);
+      expect(drawn.top - node.top).toBeGreaterThan(6);
+      const beside = { x: node.left + 3, y: node.top + 3 };
+      const hit = document.elementFromPoint(beside.x, beside.y);
+      expect(hit?.closest(".react-flow__node")).toBeNull();
+      await tap(beside);
+      expect(selectedKeys()).toEqual([]);
+      await tap({ x: drawn.left + drawn.width / 2, y: drawn.top + drawn.height / 2 });
+      expect(selectedKeys()).toEqual(["a"]);
+    });
+
     it("should clear the selection on a click of empty space in the box", async () => {
       await renderSchematic(NODES);
       await boxSelect("a", "b");
