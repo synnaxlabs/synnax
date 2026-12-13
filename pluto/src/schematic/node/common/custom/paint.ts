@@ -189,11 +189,29 @@ export const applies = (
   return state != null && look.when.values.includes(drawn(state, value));
 };
 
+/** StatelessParams is what a drawing knows about one of its states. */
+export interface StatelessParams {
+  /** builtin marks a drawing that ships with Pluto. */
+  builtin: boolean;
+  /** sourced is whether the state has a source. */
+  sourced: boolean;
+  /** defaulted is whether the node sets the default of the state. */
+  defaulted: boolean;
+}
+
+/**
+ * @returns whether a drawing shows no state for state: the state of a built-in valve
+ * with no source and no default that its node sets. Such a valve draws hollow in its
+ * color, whatever color its default entry has.
+ */
+export const isStateless = (
+  state: schematic.symbol.State,
+  { builtin, sourced, defaulted }: StatelessParams,
+): boolean => builtin && !sourced && !defaulted && isValve(state);
+
 const NONE: ReadonlySet<string> = new Set();
 
-// statelessOf returns the keys of the states that a drawing shows no state for. In a
-// built-in, a valve with no source and no default that its node sets shows none, so it
-// draws hollow in its color, whatever color its default entry has.
+// statelessOf returns the keys of the states that a drawing shows no state for.
 const statelessOf = (
   states: schematic.symbol.State[],
   ctx: PaintContext,
@@ -202,7 +220,11 @@ const statelessOf = (
   if (!builtin) return NONE;
   return new Set(
     states.flatMap((s) =>
-      isValve(s) && !sourced(s, ctx.value) && ctx.defaulted?.has(s.key) !== true
+      isStateless(s, {
+        builtin,
+        sourced: sourced(s, ctx.value),
+        defaulted: ctx.defaulted?.has(s.key) === true,
+      })
         ? [s.key]
         : [],
     ),

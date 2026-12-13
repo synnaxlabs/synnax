@@ -128,8 +128,8 @@
   unless its shut state has a color of its own. A valve whose channel has no data draws
   as shut, in its color and its looks, a custom symbol's too. A built-in valve whose
   state has no source draws hollow in its color, a normally open valve too, so it reads
-  as neither open nor shut. A default that a person sets on the node draws instead, as
-  the default of a custom symbol does.
+  as neither open nor shut. Its Default field shows no entry, and an entry that a person
+  picks there draws instead, as the default of a custom symbol does.
 
 ## Pumps
 

@@ -49,6 +49,10 @@ export const defaulted = (
 
 type Sourced = Pick<schematic.StateBinding, "key" | "source">;
 
+/** @returns whether a binding gives its state a value: a local value, or a channel. */
+export const sourced = ({ source }: Pick<schematic.StateBinding, "source">): boolean =>
+  source?.type === "local" || (source?.type === "channel" && source.key != null);
+
 /** @returns each channel that a bound state reads or commands, once. */
 export const channels = (bindings: Sourced[]): channel.Key[] =>
   unique.unique(

@@ -44,10 +44,14 @@ describe("Symbol form", () => {
     prompt.mockReset().mockResolvedValue(null);
   });
 
-  const render = async (tab: "telemetry" | "style" = "telemetry") =>
+  const render = async (
+    tab: "telemetry" | "style" = "telemetry",
+    spec: schematic.symbol.Ref = VALVE,
+    states: Partial<schematic.StateBinding>[] = [],
+  ) =>
     await renderFormSuspended(
       <Form tab={tab} onTabChange={vi.fn()} />,
-      schematic.symbolNodeConfigZ.parse({ variant: "symbol", spec: VALVE }),
+      schematic.symbolNodeConfigZ.parse({ variant: "symbol", spec, states }),
       schematic.symbolNodeConfigZ,
       wrapper,
     );
@@ -83,12 +87,30 @@ describe("Symbol form", () => {
   });
 
   it("should pick the default from the entries of the enumeration", async () => {
-    const { findByText, value } = await render();
-    fireEvent.click(await findByText("Closed"));
+    const { findByRole, value } = await render();
+    fireEvent.click(await findByRole("button", { name: "Default" }));
     fireEvent.click(await screen.findByRole("option", { name: "Open" }));
     await waitFor(() =>
       expect(value(path.states)).toEqual([
         schematic.stateBindingZ.parse({ key: "active", default: 1 }),
+      ]),
+    );
+  });
+
+  it("should store the default picked for a valve that draws hollow", async () => {
+    const { findByRole, value } = await render("telemetry", {
+      type: "builtin",
+      name: "normally_open_solenoid_valve",
+    });
+    const trigger = await findByRole("button", { name: "Default" });
+    fireEvent.click(trigger);
+    const open = await screen.findByRole("option", { name: "Open" });
+    // The valve draws no state, so the select shows no entry and Open is a new pick.
+    expect(trigger.textContent).not.toContain("Open");
+    fireEvent.click(open);
+    await waitFor(() =>
+      expect(value(path.states)).toEqual([
+        schematic.stateBindingZ.parse({ key: "active", default: 0 }),
       ]),
     );
   });
@@ -116,8 +138,10 @@ describe("Symbol form", () => {
   });
 
   it("should start a new enumeration with the entries that the state draws", async () => {
-    const { findByRole, findByText } = await render();
-    // The default menu loads the entries of the symbol's enumeration.
+    // A default of the node's own shows its entry once the entries load.
+    const { findByRole, findByText } = await render("telemetry", VALVE, [
+      { key: "active", default: 0 },
+    ]);
     await findByText("Closed");
     fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
     fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
