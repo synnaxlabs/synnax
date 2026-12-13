@@ -1303,7 +1303,7 @@ var _ = Describe("Writer", func() {
 						MatchError(ContainSubstring("durable after its transfer")),
 					))
 					Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
-					Expect(holder.Close()).To(Succeed())
+					Expect(holder.Close()).To(MatchError(errSegmentSyncFault))
 					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0}))
 				},
 			)

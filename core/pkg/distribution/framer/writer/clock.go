@@ -218,8 +218,8 @@ func (e *clockEntry) syncOwn(ctx context.Context) error {
 // error as the loss of each marked member. A handoff that fails drops the samples of an
 // owner that left with uncommitted samples, and logs a warning for them or for a
 // failure that it did not refuse. When the handoff refused the move, leader then opens
-// a writer of its own. Otherwise, leader keeps the error of the handoff. The caller
-// holds e.mu.
+// a writer of its own. Otherwise, leader keeps the errors of the handoff and the close.
+// The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -242,6 +242,7 @@ func (e *clockEntry) handTo(
 	}
 	if closeErr != nil {
 		e.loseMarked(nil, closeErr)
+		err = errors.Join(err, closeErr)
 	}
 	e.syncs.Add(1)
 	refused, dropped := errors.Is(err, cesium.ErrHandoffRefused), owner.pending
