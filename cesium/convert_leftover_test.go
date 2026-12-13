@@ -213,8 +213,8 @@ var _ = Describe("Leftovers of the old layout", func() {
 		})
 
 	It("Should remove the file of an old compaction that holds the only copy of an "+
-		"old data file once a delete frees its last segment, and remove only the data "+
-		"file where the file of a compaction is beside it", func(ctx SpecContext) {
+		"old data file once a delete frees its last segment, and one beside its data "+
+		"file, and keep the copy of a compaction", func(ctx SpecContext) {
 		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
 		db, closeDB := openConverted(ctx, disk)
 		id := db.Identity().DB
@@ -235,7 +235,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 			}
 			return left
 			// v0.62 made 3/5.domain with no samples, and no segment names it.
-		}).Should(ConsistOf("2/2.domain_gc", "3/1.domain_temp", "3/5.domain"))
+		}).Should(ConsistOf("2/2.domain_gc", "3/5.domain"))
 		closeDB()
 		want[2], want[3] = []byte{}, []byte{}
 		reopen(ctx, id)

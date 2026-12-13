@@ -59,20 +59,13 @@ func (f OldFS) Stat(name string) (xfs.FileInfo, error) {
 	return f.FS.Stat(name)
 }
 
-// Remove removes the file that Open opens for name. It keeps N.domain_temp while
-// N.domain exists, because Open then reads N.domain, and N.domain_temp can hold the
-// right bytes of N where the old index matches them. A retry of the removal finds no
-// N.domain and removes N.domain_temp too. A removal runs only once a delete has freed
-// every segment of N, so that file then holds only samples that a delete removed.
+// Remove removes old data file N under both names, N.domain_temp first, so a move into
+// place that lands before or after it leaves no file. The caller removes N only once a
+// delete has freed every segment of N, and each byte of N.domain_temp then belongs to a
+// sample that a delete removed. Remove keeps N.domain_gc, which no read of N opens.
 func (f OldFS) Remove(name string) error {
-	ok, err := f.Exists(name)
-	if err != nil {
+	if err := f.FS.Remove(name + TempSuffix); err != nil {
 		return err
-	}
-	if !ok {
-		if err = f.FS.Remove(name + TempSuffix); err != nil {
-			return err
-		}
 	}
 	return f.FS.Remove(name)
 }
