@@ -28,9 +28,10 @@ import { Border } from "@/schematic/node/common/border";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
-const state = z.object({ cornerRadii: z.unknown() }).loose();
+const state = z.object({ cornerRadii: z.unknown(), showSurface: z.unknown() }).loose();
 
 const updated = vi.fn();
+const surfaced = vi.fn();
 
 interface RenderResult extends Omit<RTLRenderResult, "rerender"> {
   rerender: (channel: channel.Key) => void;
@@ -43,6 +44,7 @@ class StubScale extends aether.Leaf<typeof state> {
 
   override afterUpdate(): void {
     updated(this.state.cornerRadii);
+    surfaced(this.state.showSurface);
   }
 }
 
@@ -82,6 +84,7 @@ const renderTank = async (
 describe("Tank.Symbol", () => {
   beforeEach(() => {
     updated.mockClear();
+    surfaced.mockClear();
   });
 
   it("should draw no fill when the tank reads no channel", async () => {
@@ -92,6 +95,11 @@ describe("Tank.Symbol", () => {
   it("should draw the fill when the tank reads a channel", async () => {
     await renderTank(7);
     await waitFor(() => expect(updated).toHaveBeenCalled());
+  });
+
+  it("should draw the surface of the level", async () => {
+    await renderTank(7);
+    await waitFor(() => expect(surfaced).toHaveBeenLastCalledWith(true));
   });
 
   it("should draw the fill once a channel is set", async () => {
