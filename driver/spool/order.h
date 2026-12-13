@@ -32,7 +32,10 @@ namespace driver::spool {
 /// frame or a change for a channel only once no other owner has a mark on the channel
 /// with an earlier time, so the Core gets each channel in time order. Since each owner
 /// sends in time order and advances its marks as it sends, the owner with the earliest
-/// mark can always send. Safe for concurrent use.
+/// mark can always send. Between the drainer and a forwarder, each party has one key:
+/// the time of its next frame and its owner id. Each waits only for a party with a
+/// strictly earlier key, so the party with the earliest key never waits. Safe for
+/// concurrent use.
 class Order {
 public:
     /// @brief an owner of marks. The drainer owns the marks of shared segments.
@@ -63,6 +66,8 @@ private:
     std::unordered_map<Owner, std::vector<std::uint32_t>> open;
     /// @brief the time of the op that each waiting owner waits to send.
     std::unordered_map<Owner, x::telem::Timestamp> waiting;
+    /// @brief the channels of each owner that waits to open a writer.
+    std::unordered_map<Owner, std::vector<std::uint32_t>> waiting_channels;
     /// @brief the channels of each segment with marks, which a writer of the segment
     /// opens together.
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> segment_channels;
@@ -213,17 +218,23 @@ public:
         this->changed();
     }
 
-    /// @brief records that owner waits for its turn to open a writer, before its
-    /// earliest mark.
-    void set_waiting_open(const Owner owner, const x::telem::Timestamp now) {
+    /// @brief records that owner waits for its turn to open a writer on channels,
+    /// before its earliest mark.
+    void set_waiting_open(
+        const Owner owner,
+        const x::telem::Timestamp now,
+        std::vector<std::uint32_t> channels = {}
+    ) {
         std::lock_guard lock(this->mu);
         this->waiting[owner] = this->position(owner, now);
+        this->waiting_channels[owner] = std::move(channels);
         this->changed();
     }
 
     /// @brief records that owner no longer waits for its turn.
     void set_done(const Owner owner) {
         std::lock_guard lock(this->mu);
+        this->waiting_channels.erase(owner);
         if (this->waiting.erase(owner) > 0) this->changed();
     }
 
@@ -376,13 +387,48 @@ public:
         });
     }
 
+    /// @returns the earliest mark, on any channel, of the forwarders that have a mark
+    /// on one of channels or wait to open a writer on one of them. The drainer waits
+    /// for such a forwarder while its next frame is later, since the forwarder sends
+    /// nothing before its earliest mark.
+    [[nodiscard]] std::optional<x::telem::Timestamp>
+    first_forwarder(const std::vector<std::uint32_t> &channels) const {
+        if (this->empty()) return std::nullopt;
+        std::lock_guard lock(this->mu);
+        const auto shares = [&](const std::vector<std::uint32_t> &other) {
+            return std::ranges::any_of(channels, [&](const std::uint32_t ch) {
+                return std::ranges::find(other, ch) != other.end();
+            });
+        };
+        std::unordered_set<Owner> owners;
+        for (const auto ch: channels) {
+            const auto it = this->marks.find(ch);
+            if (it == this->marks.end()) continue;
+            for (const auto &m: it->second)
+                if (m.owner != DRAINER) owners.insert(m.owner);
+        }
+        for (const auto &[owner, other]: this->waiting_channels)
+            if (shares(other)) owners.insert(owner);
+        std::optional<x::telem::Timestamp> first;
+        for (const auto owner: owners) {
+            auto at = this->position(owner, x::telem::Timestamp::max());
+            if (const auto it = this->waiting.find(owner);
+                it != this->waiting.end() && it->second < at)
+                at = it->second;
+            if (!first || at < *first) first = at;
+        }
+        return first;
+    }
+
     /// @returns true when another owner has a mark on one of channels before the first
     /// mark of owner on that channel. On a channel without a mark of owner, a mark of
     /// another forwarder compares with the earliest mark of owner, since owner sends
-    /// nothing before it, and a mark of the drainer compares with now. When only marks
-    /// of forwarders block owner, and each of those forwarders waits for its turn at an
-    /// op later than the earliest mark of owner, owner is not blocked, so crossed marks
-    /// on shared channels cannot stop all of them.
+    /// nothing before it. A mark of the drainer compares with the earliest mark of
+    /// owner, or now, and goes first at the same time, so the drainer and owner never
+    /// wait for each other. When only marks of forwarders block owner, and each of
+    /// those forwarders waits for its turn at an op later than the earliest mark of
+    /// owner, owner is not blocked, so crossed marks on shared channels cannot stop all
+    /// of them.
     [[nodiscard]] bool blocked_open(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
@@ -395,7 +441,7 @@ public:
         for (const auto ch: channels) {
             const auto own = this->first(owner, ch);
             const bool drainer = this->any_mark(ch, [&](const Mark &m) {
-                return m.owner == DRAINER && m.time < (own ? *own : now) &&
+                return m.owner == DRAINER && !(position < m.time) &&
                        this->drains(owner, m);
             });
             if (drainer) return true;

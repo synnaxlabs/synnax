@@ -143,7 +143,29 @@ TEST(OrderTest, OpensBeforeLaterMarksOnChannelsItHasNotWritten) {
     ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
     order.set_channels(3, {2});
     order.mark_segment(3, Order::DRAINER, 2, at(50));
-    ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
+    // b sends nothing before its mark at 20, so the drainer waits for b instead.
+    ASSERT_FALSE(order.blocked_open(b, {1, 2}, at(100)));
+    order.set_waiting_open(b, at(100), {1, 2});
+    ASSERT_EQ(order.first_forwarder({2}), at(20));
+}
+
+/// @brief it should give the drainer and a forwarder with crossed marks one order, so
+/// the one with the earlier key goes first and the other waits for it.
+TEST(OrderTest, OrdersTheDrainerAndAForwarderWithCrossedMarks) {
+    Order order;
+    const auto a = order.owner();
+    order.mark_change(a, {1}, at(10));
+    order.mark_change(a, {2}, at(40));
+    order.set_channels(7, {1, 2});
+    order.mark_segment(7, Order::DRAINER, 1, at(20));
+    order.mark_segment(7, Order::DRAINER, 2, at(20));
+    ASSERT_FALSE(order.blocked_open(a, {1, 2}, at(100)));
+    ASSERT_EQ(order.first_forwarder({1, 2}), at(10));
+    order.remove_changes(a);
+    order.mark_change(a, {1}, at(20));
+    // At the same time, the drainer goes first.
+    ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
+    ASSERT_EQ(order.first_forwarder({1, 2}), at(20));
 }
 
 /// @brief it should not count a drainer mark while another owner holds any channel of

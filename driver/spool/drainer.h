@@ -79,10 +79,11 @@ struct DrainerConfig {
 /// @brief sends the closed segments of a spool to the Core on its own thread, oldest
 /// first, whenever the Core is reachable. When segments share a channel, it sends
 /// their frames in time order, and switches between their writers where their times
-/// cross. It writes each segment through a PersistOnly
-/// writer that starts at the first timestamp of the segment, with auto commit off, and
-/// moves the read offset of the segment only after a commit succeeds. It removes each
-/// segment once the Core has all of it.
+/// cross. It also stops before the frames that are later than the earliest mark of a
+/// forwarder on the channels of a segment, until that forwarder sends. It writes each
+/// segment through a PersistOnly writer that starts at the first timestamp of the
+/// segment, with auto commit off, and moves the read offset of the segment only after
+/// a commit succeeds. It removes each segment once the Core has all of it.
 ///
 /// It retries a transient or interrupted Core error, and a refusal for control that an
 /// old live writer holds, with no limit. When the Core refuses a commit for any other
