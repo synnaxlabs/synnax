@@ -209,12 +209,17 @@ func (e *clockEntry) syncOwn(ctx context.Context) error {
 	return err
 }
 
-// handTo hands the writer of e to leader through a writer of cfg. A handoff that closes
-// the writer syncs it, so it clears the marks of every member as sync does, and a close
-// that fails records its error as the loss of each marked member. A handoff that fails
-// drops the samples of an owner that left with uncommitted samples, and logs a warning.
-// When the handoff refused the writer, leader then opens a writer of its own.
-// Otherwise, leader keeps the error of the handoff. The caller holds e.mu.
+// handTo hands the writer of e to leader through a writer of cfg, which a handoff gives
+// every key of the old writer, with its open segments and the records that the old
+// writer did not log. The old writer then closes with nothing to sync, and the marks of
+// the members stay until the next sync of the new writer. When the handoff fails, the
+// new writer and then the old writer close. The close of the old writer syncs it, so it
+// clears the marks of every member as sync does, and a close that fails records its
+// error as the loss of each marked member. A handoff that fails drops the samples of an
+// owner that left with uncommitted samples, and logs a warning for them or for a
+// failure that it did not refuse. When the handoff refused the move, leader then opens
+// a writer of its own. Otherwise, leader keeps the error of the handoff. The caller
+// holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -222,26 +227,46 @@ func (e *clockEntry) handTo(
 	cfg cesium.WriterConfig,
 ) {
 	owner, old := e.owner, e.w
-	w, err := ts.Handoff(ctx, e.w, cfg)
-	if w != old {
-		// The handoff closed the old writer, and a second Close returns the error of
-		// that close, which the error of the handoff does not tell apart.
-		if closeErr := old.Close(); closeErr != nil {
-			e.loseMarked(nil, closeErr)
+	w, err := ts.OpenWriter(ctx, cfg)
+	if err == nil {
+		if err = ts.Handoff(ctx, old, w); err != nil {
+			err = errors.Join(err, w.Close())
+			w = nil
 		}
-		e.syncs.Add(1)
 	}
+	closeErr := old.Close()
 	e.w, e.owner = w, leader
 	if err == nil {
+		e.warn(closeErr, "failed to close the writer of a clock after its handoff")
 		return
 	}
-	msg := "failed to hand the writer of a clock to its next holder"
-	if owner.pending {
-		msg = "dropped the uncommitted samples of a session that left a clock"
+	if closeErr != nil {
+		e.loseMarked(nil, closeErr)
 	}
+	e.syncs.Add(1)
+	refused, dropped := errors.Is(err, cesium.ErrHandoffRefused), owner.pending
 	owner.pending = false
-	e.ins.L.Warn(msg, zap.Uint32("clock", e.clock), zap.Error(err))
-	if !errors.Is(err, cesium.ErrHandoffRefused) {
+	switch {
+	case dropped:
+		e.ins.L.Warn(
+			"dropped the uncommitted samples of a session that left a clock",
+			zap.Uint32("clock", e.clock),
+			zap.Error(err),
+		)
+	case refused:
+		e.ins.L.Debug(
+			"opened a writer for the next holder of a clock",
+			zap.Uint32("clock", e.clock),
+			zap.Error(err),
+		)
+	default:
+		e.ins.L.Warn(
+			"failed to hand the writer of a clock to its next holder",
+			zap.Uint32("clock", e.clock),
+			zap.Error(err),
+		)
+	}
+	if !refused {
 		leader.err = err
 		return
 	}

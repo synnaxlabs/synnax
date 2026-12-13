@@ -125,7 +125,9 @@ func (c WriterConfig) unaryConfig() unary.WriterConfig {
 }
 
 // OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
-// ErrDBClosed if db is closed.
+// ErrDBClosed if db is closed. On the pointer log layout, a writer that is not Bounded
+// takes no claim on a channel that another writer that is not Bounded claims, and its
+// writes of that channel fail until a Handoff moves the channel to it.
 func (db *DB) OpenWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,

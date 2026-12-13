@@ -44,6 +44,8 @@ type logWriter struct {
 	byKey map[ChannelKey]*logKey
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
+	// unclaimed counts the keys of w that another writer claims.
+	unclaimed int
 	// stamps places the samples of a writer that does not write its clock, and is nil
 	// for a writer that does. failed is the error of the first Commit after the placer
 	// stopped with an error, which every later Commit and Close return.
@@ -127,6 +129,8 @@ type logKey struct {
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
+	// unclaimed is the refusal of a write of the key while another writer claims it.
+	unclaimed error
 	// committed is the committed stream length, and dirty is true when bytes since the
 	// last sync are unsynced.
 	committed int64
@@ -273,6 +277,7 @@ func (w *logWriter) openState(
 	if w.stamps != nil {
 		w.stamps.st = st
 	}
+	w.readUnclaimed()
 	if err = w.takeOver(stateCfg.Start); err != nil {
 		for _, lk := range w.keys {
 			if lk.h != nil {
@@ -1169,22 +1174,96 @@ func (w *logWriter) writes(keys []ChannelKey) bool {
 	return true
 }
 
-// handOn moves w, whose stretch ended, to holder, the next holder of its clock, which
-// writes from start, as state.Writer.HandOn does. w then goes on as a writer that
-// opened at start. An unstored writer holds no claim, so it always moves.
-func (w *logWriter) handOn(
-	ctx context.Context,
-	start telem.TimeStamp,
-	holder any,
-) (bool, error) {
+// checkHandoff returns the refusal of a handoff of w to to: when w has uncommitted
+// samples, or when to does not write a key of w.
+func (w *logWriter) checkHandoff(to *logWriter) error {
+	if w.samples > 0 {
+		return errors.Wrapf(
+			errors.ErrUnsupported,
+			"the pointer log layout does not move uncommitted samples, and the writer "+
+				"of clock %d holds them in %s",
+			w.clock,
+			telem.TimeRange{Start: w.first, End: w.end + 1},
+		)
+	}
+	for _, lk := range w.keys {
+		if len(lk.ranges) > 0 {
+			return errors.Wrapf(
+				errors.ErrUnsupported,
+				"the pointer log layout does not move uncommitted samples, and the writer "+
+					"of clock %d holds them for channel %d",
+				w.clock,
+				lk.ch.Key,
+			)
+		}
+		if _, ok := to.byKey[lk.ch.Key]; !ok {
+			return errors.Wrapf(
+				errors.ErrUnsupported,
+				"the next writer of clock %d does not write channel %d",
+				w.clock,
+				lk.ch.Key,
+			)
+		}
+	}
+	return nil
+}
+
+// handTo starts a new stretch in w and to, then moves every key of w to to, with its
+// open segment and the records that w has not logged, after the state moves them. It
+// returns false, and moves nothing, where state.Writer.HandTo does.
+func (w *logWriter) handTo(ctx context.Context, to *logWriter) (bool, error) {
+	if err := errors.Join(w.breakStretch(), to.breakStretch()); err != nil {
+		return false, err
+	}
 	if !w.unstored {
-		if moved, err := w.st.HandOn(ctx, start, holder); err != nil || !moved {
+		if moved, err := w.st.HandTo(ctx, to.st); err != nil || !moved {
 			return moved, err
 		}
 	}
-	w.lastCommit = start
-	w.last, w.step, w.known = 0, 0, false
+	for _, lk := range w.keys {
+		dst := to.byKey[lk.ch.Key]
+		dst.h, dst.w, dst.id, dst.committed, dst.dirty =
+			lk.h, lk.w, lk.id, lk.committed, lk.dirty
+		lk.h, lk.w, lk.id, lk.committed, lk.dirty = nil, nil, 0, 0, false
+	}
+	w.readUnclaimed()
+	to.readUnclaimed()
+	to.sealed = append(to.sealed, w.sealed...)
+	w.sealed = w.sealed[:0]
+	to.entry.Prepend(&w.entry)
+	to.pendingSeals = slices.Concat(w.pendingSeals, to.pendingSeals)
+	w.pendingSeals = w.pendingSeals[:0]
+	to.logged = append(to.logged, w.logged...)
+	clear(w.logged)
+	w.logged = w.logged[:0]
 	return true, nil
+}
+
+// readUnclaimed reads the refusal of a write of each key of w that another writer
+// claims from the state.
+func (w *logWriter) readUnclaimed() {
+	w.unclaimed = 0
+	if w.unstored {
+		return
+	}
+	for _, lk := range w.keys {
+		if lk.unclaimed = w.st.Unclaimed(lk.ch.Key); lk.unclaimed != nil {
+			w.unclaimed++
+		}
+	}
+}
+
+// checkClaimed returns the refusal of the first key of fr that another writer claims.
+func (w *logWriter) checkClaimed(fr Frame) error {
+	if w.unclaimed == 0 {
+		return nil
+	}
+	for i, k := range fr.RawKeys() {
+		if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil && !fr.ShouldExcludeRaw(i) {
+			return lk.unclaimed
+		}
+	}
+	return nil
 }
 
 // dropKept takes the stretch that the clock kept when w has not written, so no write
