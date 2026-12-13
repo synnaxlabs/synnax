@@ -200,7 +200,7 @@
   fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
 - The thruster keeps the box it had before, with its injector end and its axis where
   they were, so a stored position keeps its meaning. The longer engine reaches past the
-  box downstream.
+  box downstream. It keeps a fuel port on each side of its manifold, as it had.
 - The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
   enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
   plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
@@ -252,14 +252,18 @@
 
 - A flowmeter's body is its pipe. The pipe walls swell into a short spool around the
   part that measures, through 3 px fillets, and meet the walls of its pipe at any width
-  and scale. Each kind reads by its inside: coils, a rotor, a bluff bar, a sound path, a
-  heated tube, oval gears, a ring piston, a float, a cone, or a restriction.
+  and scale while the spool holds them. On a node scaled below that, about 70% on a
+  default pipe, the walls narrow to what the spool holds. Each kind reads by its inside:
+  coils, a rotor, a bluff bar, a sound path, a heated tube, oval gears, a ring piston, a
+  float, a cone, or a restriction.
 - Every meter but the rotameter carries the sensors' round steel head. Its display bar
   fills from the left with the flow, a number state, over a quiet track. The orifice,
   the flow nozzle, and the venturi run two impulse tubes from taps up to a capsule block
   under the head.
-- A Coriolis meter's line climbs through a bent tube as wide as its pipe. A venturi is
-  the pipe itself, narrowing to a throat.
+- A Coriolis meter's line climbs through a bent tube as wide as its pipe while its bends
+  hold it. On a node scaled below that, about 83% on a default pipe, the tube narrows to
+  its bends, so it never folds over one or leaves its housing. A venturi is the pipe
+  itself, narrowing to a throat.
 - A rotameter always stands upright. Its pipe runs in at the bottom, at handles 1 and 4,
   and out at the top, at handles 2 and 3. Its float rises 22 px from its seat over the
   range of the flow. A variable area meter's cone moves 7 px downstream over that range.

@@ -226,7 +226,7 @@ describe("Flowmeters", () => {
   describe.each(
     NAMES.filter((name) => name !== "flowmeter_coriolis").flatMap((name) =>
       [6, 10, 14, 20].flatMap((tube) =>
-        [1, 2].map((scale): [string, number, number] => [name, tube, scale]),
+        [0.8, 1, 2].map((scale): [string, number, number] => [name, tube, scale]),
       ),
     ),
   )("%s on a pipe %d wide at scale %d", (name, tube, scale) => {
@@ -320,6 +320,23 @@ describe("Flowmeters", () => {
             `class="pluto-meter__wall" d="M-2[^"]*"[^>]*stroke-width="${tube}"`,
           ),
         );
+    });
+
+    it("should narrow its measuring tube to its bends on a node scaled down", () => {
+      const widthOf = (tube: number, scale: number): number => {
+        const { markup } = sizedOf("flowmeter_coriolis").draw(on(tube), scale).drawing;
+        const width =
+          /class="pluto-meter__wall" d="M-2[^"]*"[^>]*stroke-width="([\d.]+)"/.exec(
+            markup,
+          )?.[1];
+        if (width == null) throw new Error("expected the measuring tube");
+        return Number(width);
+      };
+      // Its bends have a radius of 6 units, so they hold a tube 12 units wide.
+      expect(widthOf(10, 1)).toBe(10);
+      expect(widthOf(10, 0.8)).toBeCloseTo(9.6, 2);
+      expect(widthOf(10, 0.5)).toBeCloseTo(6, 2);
+      expect(widthOf(20, 0.5)).toBeCloseTo(12, 2);
     });
   });
 
