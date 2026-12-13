@@ -15,8 +15,9 @@ export const integrations = INTEGRATIONS;
 
 /**
  * Docs `reference/hardware/can/connect-bus` (Connect a CAN bus): connect the engine bus
- * on `can0` at the default 500000 bit/s through the "Connect CAN bus" command. On Linux,
- * CAN bus is the last entry of the connect dialog, below the frame. The Console saves
- * the bus without opening the interface. Records on Linux only: see `INTEGRATIONS`.
+ * on `can0` at the default 500000 bit/s through the "Connect CAN bus" command. On
+ * Linux, CAN bus is the last entry of the connect dialog, below the frame. The Console
+ * saves the bus without opening the interface. Records on Linux only: see
+ * `INTEGRATIONS`.
  */
 export default connectScript(ENGINE, { palette: true });
