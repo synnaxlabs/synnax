@@ -50,7 +50,8 @@ in 24 phases over five levels. Phase 1 changes the stored bus shape and must lan
   type no integration runs (`driver/rack/factories.h:75-77`).
 - **A Linux-shaped record**: `can_bus.interface` is "the name of the network interface
   ... such as can0", and `Backend` has one value, `socketcan`
-  (`schemas/synnax/can_bus.oracle:26-32`, `125-132`).
+  (`schemas/synnax/can_bus.oracle:26-32`, `125-132` at `11c7a1ef638`). Phase 1 moves
+  `interface` into the `adapter` union (§4.0).
 - **No bus health**: the CAN factory sets `connectionless = true`, so the Driver writes
   no bus status (`driver/can/factory.cpp:81`, `driver/bus/factory.h:125-133`). Bus-off
   and a missing interface show only as a task warning that retries.
@@ -61,7 +62,8 @@ in 24 phases over five levels. Phase 1 changes the stored bus shape and must lan
   as CAN FD (`core/pkg/service/icd/dbc.go:612`). A multi-frame J1939 message cannot be
   read.
 - **Wrong advice**: on a Windows Driver the Console says "Enable CAN in the Driver
-  config", which cannot work (`console/src/platform/rack/racks.ts:79-85`).
+  config", which cannot work (`console/src/platform/rack/racks.ts:79-85` at
+  `11c7a1ef638`). Phase 1 replaces it with the platform each integration runs on.
 
 ### 1.1 What users ask for
 
