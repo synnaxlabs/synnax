@@ -36,7 +36,6 @@ import (
 
 // layout is the channels that a spec writes, and how the Core stores them.
 type layout struct {
-	// pointerLog is true for a DB on the pointer log.
 	pointerLog bool
 	// virtual is true for a leased virtual channel, and false for a stored channel and
 	// its index.
