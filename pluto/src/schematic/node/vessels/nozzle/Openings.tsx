@@ -40,8 +40,8 @@ export interface OpeningsProps {
 
 /**
  * Openings draws where pipes enter a vessel: its wall cut open across each pipe, then
- * the covers in the ground and the vessel's fill, then the fillets in the vessel's
- * color. A blind nozzle's stub fills and strokes the same way, under its flange.
+ * the covers in the ground and the vessel's fill, then the fillets and the necks in the
+ * vessel's color, then the flanges.
  */
 export const Openings = ({
   openings,
@@ -54,7 +54,7 @@ export const Openings = ({
   const covers = Part.join(
     openings.flatMap(({ covers }) => covers.map((c) => ({ paint: "cover", ...c }))),
   );
-  const stubs = openings.flatMap(({ stub }) => (stub == null ? [] : [stub.bore]));
+  const necks = openings.map(({ necks }) => necks).join("");
   if (covers.length === 0) return <>{children}</>;
   const paths = covers.map(({ d }, i) => <path key={i} d={d} />);
   const flanges = Part.join(
@@ -109,23 +109,13 @@ export const Openings = ({
           strokeWidth={strokeWidth}
           vectorEffect="non-scaling-stroke"
         />
-        {stubs.length > 0 && (
-          <>
-            <path className={CSS.BE("nozzle", "ground")} d={stubs.join("")} />
-            {fill != null && (
-              <path
-                className={CSS.BE("nozzle", "tint")}
-                d={stubs.join("")}
-                fill={fill}
-              />
-            )}
-            <path
-              className={CSS.BE("nozzle", "fillets")}
-              d={openings.map(({ stub }) => stub?.walls ?? "").join("")}
-              strokeWidth={strokeWidth}
-              vectorEffect="non-scaling-stroke"
-            />
-          </>
+        {necks !== "" && (
+          <path
+            className={CSS.BE("nozzle", "neck")}
+            d={necks}
+            strokeWidth={strokeWidth}
+            vectorEffect="non-scaling-stroke"
+          />
         )}
         {flanges.map(({ paint, d }, i) => (
           <path key={i} className={PAINTS[paint]} d={d} />

@@ -52,7 +52,7 @@ const LINE = {
  * given outer width. */
 export const PARTS = Part.sized(LINE);
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in fitting symbol to its spec. */
 export const BUILTINS = {
   ...Part.specs(LINE),
   iso_cap: ISO_CAP,
@@ -60,7 +60,7 @@ export const BUILTINS = {
   nozzle: NOZZLE,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in fitting symbol to its names. */
 export const NAMES = {
   bell_nozzle: { name: "Bell", label: "Bell nozzle" },
   bellows: { name: "Bellows", label: "Bellows" },
