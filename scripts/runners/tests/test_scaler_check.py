@@ -11,28 +11,37 @@ import pytest
 import synnax as sy
 
 import scaler_check
+from controller import HEARTBEAT
 from scaler import BEAT_WINDOW, SCALER_ENABLED, SCALER_ENABLED_INDEX
-from scaler_check import LIMIT, LOOKBACK, check
+from scaler_check import HEARTBEAT_INDEX, LIMIT, LOOKBACK, STALL_LIMIT, check
 
 NOW = sy.TimeStamp(1_800_000_000 * sy.TimeSpan.SECOND)
 BEAT = 5 * sy.TimeSpan.SECOND
 
 
 class Core:
-    """Stands in for the Core: holds the scaler beats and reads those in a range."""
+    """Stands in for the Core: holds the scaler and controller health beats and reads
+    those in a range."""
 
-    def __init__(self, beats: list[tuple[sy.TimeStamp, bool]]) -> None:
-        self.beats = beats
+    def __init__(
+        self,
+        beats: list[tuple[sy.TimeStamp, bool]],
+        health: list[tuple[sy.TimeStamp, bool]] | None = None,
+    ) -> None:
+        self.stored = {
+            (SCALER_ENABLED_INDEX, SCALER_ENABLED): beats,
+            (HEARTBEAT_INDEX, HEARTBEAT): health or [],
+        }
         self.closed = False
 
     def read(
         self, tr: sy.TimeRange, channels: list[str]
     ) -> dict[str | int, list[object]]:
-        found = [(t, on) for t, on in self.beats if tr.start <= t <= tr.end]
-        return {
-            SCALER_ENABLED_INDEX: [t for t, _ in found],
-            SCALER_ENABLED: [on for _, on in found],
-        }
+        index, channel = channels
+        found = [
+            (t, v) for t, v in self.stored[(index, channel)] if tr.start <= t <= tr.end
+        ]
+        return {index: [t for t, _ in found], channel: [v for _, v in found]}
 
     def close(self) -> None:
         self.closed = True
@@ -105,6 +114,39 @@ class TestCheck:
         passed, line = check(Core(stored), now=NOW)
         assert not passed
         assert line == f"scaler state: none in the last {BEAT_WINDOW}"
+
+    def test_should_fail_when_the_controller_polls_fail_past_the_limit(self) -> None:
+        failing = STALL_LIMIT + 2 * sy.TimeSpan.MINUTE
+        core = Core(
+            beats((2 * sy.TimeSpan.HOUR, True)),
+            health=beats((sy.TimeSpan.HOUR, True), (failing, False)),
+        )
+        passed, line = check(core, now=NOW)
+        assert not passed
+        assert line.startswith("scaler stalled: controller polls failing for 12m, ")
+
+    def test_should_pass_polls_that_fail_for_less_than_the_limit(self) -> None:
+        core = Core(
+            beats((2 * sy.TimeSpan.HOUR, True)),
+            health=beats((sy.TimeSpan.HOUR, True), (2 * sy.TimeSpan.MINUTE, False)),
+        )
+        assert check(core, now=NOW) == (True, "scaler on")
+
+    def test_should_pass_polls_that_recovered(self) -> None:
+        core = Core(
+            beats((2 * sy.TimeSpan.HOUR, True)),
+            health=beats((sy.TimeSpan.HOUR, False), (sy.TimeSpan.MINUTE, True)),
+        )
+        assert check(core, now=NOW) == (True, "scaler on")
+
+    def test_should_report_a_stall_before_the_scaler_state(self) -> None:
+        core = Core(
+            beats((sy.TimeSpan.HOUR, True), (sy.TimeSpan.HOUR, False)),
+            health=beats((sy.TimeSpan.HOUR, True), (sy.TimeSpan.HOUR, False)),
+        )
+        passed, line = check(core, now=NOW)
+        assert not passed
+        assert line.startswith("scaler stalled: ")
 
 
 class TestMain:

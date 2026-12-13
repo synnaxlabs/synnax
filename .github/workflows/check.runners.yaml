@@ -11,7 +11,7 @@
 # the scaler misses queued jobs and they get cancelled. Also fails when an agent seat's
 # CLI is signed out, so its jobs fail, when a shared Claude login needs a new token,
 # when every shared Claude login is at a usage limit, when most control runners are
-# offline, and when the scaler stays switched off.
+# offline, and when the scaler stays switched off or its polls keep failing.
 
 name: Check - Runners
 
@@ -220,7 +220,8 @@ jobs:
           aws-region: us-east-1
 
       # The box runs scaler_check.py, which fails when the scaler is off for over 30
-      # minutes. While it is off, no runner or seat starts or stops.
+      # minutes, or when the controller's polls fail for over 10. While either lasts, no
+      # runner or seat starts or stops.
       - name: Check the scaler
         if: steps.deploy.outputs.skip != 'true'
         shell: bash
@@ -249,7 +250,7 @@ jobs:
         run: |
           summary=$(cat "$RUNNER_TEMP/scaler.txt" 2> /dev/null || true)
           text="Runner scaler check failed: $summary. No runner or seat starts or"
-          text+=" stops while the scaler is off. $RUN_URL"
+          text+=" stops while the scaler is off or stalled. $RUN_URL"
           # The check prints a line only when it could read the scaler state.
           if [ -z "$summary" ]; then
             text="Runner scaler check could not run. $RUN_URL"
