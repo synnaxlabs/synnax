@@ -17,6 +17,7 @@ import {
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
+import { pressInPage } from "@synnaxlabs/lyra/testutil";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -906,8 +907,7 @@ describe("ICD editor", () => {
       await renderCAN();
       const id = await typeText(/^ID/, "0x18FF5G");
       await waitFor(() => expect(id.getAttribute("aria-invalid")).toBe("true"));
-      await userEvent.click(id);
-      await userEvent.keyboard("{Escape}");
+      await pressInPage(id, "Escape");
       await waitFor(() => expect(id.value).toBe("0x100"));
       expect(id.getAttribute("aria-invalid")).toBeNull();
     });

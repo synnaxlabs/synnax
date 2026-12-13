@@ -13,10 +13,11 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import type { z } from "zod";
 
@@ -173,7 +174,7 @@ const renderAsk = async (client: Synnax, symbol: schematic.symbol.Symbol) => {
     onConfigChange,
   );
   const button = await vi.waitUntil(() => queryButton(container));
-  await page.elementLocator(button).click();
+  await clickInPage(button);
   return { onConfigChange, button };
 };
 
@@ -279,10 +280,10 @@ describe("Symbol node", () => {
     const { sinks, factory } = createChannelTelem();
     const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
     await expect.element(page.getByRole("img", { name: "Unknown" })).toBeVisible();
-    await page.elementLocator(button).click();
+    await clickInPage(button);
     const open = page.getByRole("menuitem", { name: "Open" });
     await expect.element(page.getByRole("menuitem", { name: "Close" })).toBeVisible();
-    await open.click();
+    await clickInPage(open);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     await expect.element(open).not.toBeInTheDocument();
   });
@@ -291,7 +292,7 @@ describe("Symbol node", () => {
     const { sinks, factory } = createChannelTelem();
     const button = await renderValve(factory, { type: "channel", command: 7 });
     await vi.waitUntil(() => sinks.has(7));
-    await page.elementLocator(button).click();
+    await clickInPage(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     expect(page.getByRole("menuitem").elements()).toHaveLength(0);
   });
@@ -302,8 +303,8 @@ describe("Symbol node", () => {
     await expect
       .element(page.getByRole("img", { name: "Unknown" }))
       .not.toBeInTheDocument();
-    await page.elementLocator(button).click();
-    await page.getByRole("menuitem", { name: "Close" }).click();
+    await clickInPage(button);
+    await clickInPage(page.getByRole("menuitem", { name: "Close" }));
     await expect.poll(() => sinks.get(7)?.values).toEqual([0]);
   });
 
@@ -328,9 +329,9 @@ describe("Symbol node", () => {
       onConfigChange,
     );
     const button = await vi.waitUntil(() => queryButton(container));
-    await page.elementLocator(button).click();
+    await clickInPage(button);
     expect(onConfigChange).not.toHaveBeenCalled();
-    await page.getByRole("menuitem", { name: "Open" }).click();
+    await clickInPage(page.getByRole("menuitem", { name: "Open" }));
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -382,9 +383,9 @@ describe("Symbol node", () => {
       onConfigChange,
     );
     const lamp = await vi.waitUntil(() => container.querySelector(".lamp"));
-    await page.elementLocator(lamp).click();
+    await clickInPage(lamp);
     expect(onConfigChange).not.toHaveBeenCalled();
-    await page.getByRole("menuitem", { name: "On" }).click();
+    await clickInPage(page.getByRole("menuitem", { name: "On" }));
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -413,7 +414,7 @@ describe("Symbol node", () => {
       default: 0,
     });
     const { onConfigChange } = await renderAsk(client, symbol);
-    await page.getByRole("menuitem", { name: "Manual" }).click();
+    await clickInPage(page.getByRole("menuitem", { name: "Manual" }));
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -436,11 +437,10 @@ describe("Symbol node", () => {
     const set = page.getByRole("button", { name: "Set" });
     const field = page.getByRole("textbox");
     await expect.element(set).toHaveAttribute("aria-disabled", "true");
-    await field.click();
-    await userEvent.keyboard("{Enter}");
+    await pressInPage(field, "Enter");
     expect(onConfigChange).not.toHaveBeenCalled();
-    await field.fill("42");
-    await set.click();
+    await fillInPage(field, "42");
+    await clickInPage(set);
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -449,7 +449,7 @@ describe("Symbol node", () => {
         }),
       ],
     });
-    await page.elementLocator(button).click();
+    await clickInPage(button);
     await expect.element(field).toHaveValue(null);
     await expect.element(set).toHaveAttribute("aria-disabled", "true");
   });
@@ -464,8 +464,8 @@ describe("Symbol node", () => {
       default: 0,
     });
     const { onConfigChange } = await renderAsk(client, symbol);
-    await page.getByRole("textbox").fill("3");
-    await userEvent.keyboard("{Enter}");
+    await fillInPage(page.getByRole("textbox"), "3");
+    await pressInPage(page.getByRole("textbox"), "Enter");
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
