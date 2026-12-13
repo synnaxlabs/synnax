@@ -192,26 +192,8 @@ func readKey(fs xfs.FS) (Key, error) {
 			ch.Key, len(b))
 	}
 	k.Counter = binary.LittleEndian.Uint32(b)
-	if b, err = xfs.ReadFile(fs, indexFile); err != nil {
+	if k.Pointers, err = readPointers(fs, ch.Key); err != nil {
 		return Key{}, err
-	}
-	if len(b)%pointerSize != 0 {
-		return Key{}, errors.Newf(
-			"%s of key %d holds %d bytes, not whole pointers of %d",
-			indexFile,
-			ch.Key,
-			len(b),
-			pointerSize,
-		)
-	}
-	for i := 0; i < len(b); i += pointerSize {
-		k.Pointers = append(k.Pointers, Pointer{
-			Start:  telem.TimeStamp(binary.LittleEndian.Uint64(b[i:])),
-			End:    telem.TimeStamp(binary.LittleEndian.Uint64(b[i+8:])),
-			File:   binary.LittleEndian.Uint16(b[i+16:]),
-			Offset: binary.LittleEndian.Uint32(b[i+18:]),
-			Size:   binary.LittleEndian.Uint32(b[i+22:]),
-		})
 	}
 	infos, err := fs.List("")
 	if err != nil {
@@ -234,6 +216,34 @@ func readKey(fs xfs.FS) (Key, error) {
 		}
 	}
 	return k, nil
+}
+
+// readPointers reads the pointers of index.domain in fs, the directory of key.
+func readPointers(fs xfs.FS, key channel.Key) ([]Pointer, error) {
+	b, err := xfs.ReadFile(fs, indexFile)
+	if err != nil {
+		return nil, err
+	}
+	if len(b)%pointerSize != 0 {
+		return nil, errors.Newf(
+			"%s of key %d holds %d bytes, not whole pointers of %d",
+			indexFile,
+			key,
+			len(b),
+			pointerSize,
+		)
+	}
+	var pointers []Pointer
+	for i := 0; i < len(b); i += pointerSize {
+		pointers = append(pointers, Pointer{
+			Start:  telem.TimeStamp(binary.LittleEndian.Uint64(b[i:])),
+			End:    telem.TimeStamp(binary.LittleEndian.Uint64(b[i+8:])),
+			File:   binary.LittleEndian.Uint16(b[i+16:]),
+			Offset: binary.LittleEndian.Uint32(b[i+18:]),
+			Size:   binary.LittleEndian.Uint32(b[i+22:]),
+		})
+	}
+	return pointers, nil
 }
 
 // writeMeta writes meta.json of ch to fs when fs lacks one. As v0.62 does, it writes
