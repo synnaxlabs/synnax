@@ -173,6 +173,30 @@ class TestRead:
         assert "##[" not in tail
         assert "2026-12-09T" not in tail
 
+    def test_should_end_the_tail_at_the_step_that_failed(self) -> None:
+        tail = read(fixture("integration_steps")).tail
+        assert tail.endswith("run-20261213T101359Z-tc_unix")
+        assert "Uploaded bytes" not in tail
+        assert "Failed: 2 (includes 2 failed, 0 killed, 0 timeout)" in tail
+
+    def test_should_keep_the_first_error_of_each_test(self) -> None:
+        errors = read(fixture("integration_steps")).errors
+        assert list(errors) == [
+            "integration schematic/multi_edit",
+            "integration schematic/change_symbol",
+        ]
+        multi_edit = errors["integration schematic/multi_edit"]
+        assert (
+            "multi_edit > EXCEPTION: Locator expected to have attribute" in multi_edit
+        )
+        assert "in test_color_applies_to_selection" in multi_edit
+        assert "Uploaded bytes" not in multi_edit
+        change_symbol = errors["integration schematic/change_symbol"]
+        assert "AssertionError: Expected one edge between the valves" in change_symbol
+
+    def test_should_keep_no_error_for_a_test_the_log_does_not_name(self) -> None:
+        assert read(fixture("ginkgo")).errors == {}
+
 
 class TestReadInfra:
     def test_should_find_a_lost_runner_in_the_annotations(self) -> None:

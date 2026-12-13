@@ -498,14 +498,16 @@ class Sweep:
         assert failure.test
         key = failure.test.key()
         url = failure.job["html_url"]
-        tail = failure.verdict.tail[-MAX_TAIL:]
+        error = failure.verdict.errors.get(key)
+        tail = (error or failure.verdict.tail)[-MAX_TAIL:]
         where = (
             f"- Job: [{failure.job['name']}]({url})\n"
             f"- Run: [{failure.run['name']}: {failure.run['display_title']}]"
             f"({failure.run['html_url']}), `{failure.run['event']}` on "
             f"`{failure.run['head_branch']}`\n"
         )
-        log = f"<details><summary>Log tail</summary>\n\n````text\n{tail}\n````\n\n"
+        title = "Error" if error else "Log tail"
+        log = f"<details><summary>{title}</summary>\n\n````text\n{tail}\n````\n\n"
         log += "</details>\n"
         if key in self.issues():
             number = self.issues()[key]

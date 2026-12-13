@@ -39,7 +39,7 @@ on it.
 import json
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -111,6 +111,16 @@ _CONDUCTOR = re.compile(r"^(?:❌|⏰|💀) (\S+)")
 _RULE = "=" * 60
 _SUMMARY = "TEST EXECUTION SUMMARY"
 _TAIL_LINES = 60
+# The line that ends the step that failed.
+_STEP_FAILED = "##[error]Process completed with exit code"
+# The end of a test's own name in its full name, such as `suite > test`.
+_NAME_END = re.compile(r"/|::| > ")
+_ERROR_WORD = re.compile(
+    r"(?i)\b(exception|error|fail(ed|ure)?|panic|assert\w*|timed? ?out)\b"
+)
+# The lines kept before and after the first error of a test.
+_BEFORE = 10
+_AFTER = 50
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -133,7 +143,11 @@ class Verdict:
     kind: Kind
     reason: str
     tests: tuple[FailedTest, ...]
+    # The last lines of the step that failed.
     tail: str
+    # The lines around the first error of each test, by its key, where the log names
+    # the test next to the error.
+    errors: dict[str, str] = field(default_factory=dict)
 
 
 def clean(log: str) -> list[str]:
@@ -238,13 +252,44 @@ def failed_tests(lines: list[str]) -> list[FailedTest]:
     return list(dict.fromkeys(found))
 
 
-def _tail(lines: list[str]) -> str:
+def _step(lines: list[str]) -> list[str]:
+    """Returns the lines up to the end of the first step that failed. The steps that
+    run after a failure, such as an upload of the results, are left out."""
     end = next(
-        (i for i, line in enumerate(lines) if line.startswith("Post job cleanup")),
+        (
+            i
+            for i, line in enumerate(lines)
+            if line.startswith((_STEP_FAILED, "Post job cleanup"))
+        ),
         len(lines),
     )
-    kept = [line for line in lines[:end] if not line.startswith("##[")]
-    return "\n".join(kept[-_TAIL_LINES:]).strip()
+    return [line for line in lines[:end] if not line.startswith("##[")]
+
+
+def _tail(lines: list[str]) -> str:
+    return "\n".join(_step(lines)[-_TAIL_LINES:]).strip()
+
+
+def _errors(lines: list[str], tests: tuple[FailedTest, ...]) -> dict[str, str]:
+    """Returns the lines around the first line that names each test and an error."""
+    step = _step(lines)
+    found = {}
+    for test in tests:
+        needle = _NAME_END.split(test.name.removeprefix("integration "))[-1]
+        if len(needle) < 4:
+            continue
+        at = next(
+            (
+                i
+                for i, line in enumerate(step)
+                if needle in line and _ERROR_WORD.search(line)
+            ),
+            None,
+        )
+        if at is not None:
+            lines_around = step[max(0, at - _BEFORE) : at + _AFTER]
+            found[test.key()] = "\n".join(lines_around).strip()
+    return found
 
 
 def _cause(causes: tuple[tuple[str, str], ...], text: str) -> str | None:
@@ -265,7 +310,13 @@ def read(log: str, annotations: str = "") -> Verdict:
         return Verdict(kind="infra", reason=hard, tests=(), tail=tail)
     tests = tuple(failed_tests(lines))
     if tests:
-        return Verdict(kind="tests", reason="tests failed", tests=tests, tail=tail)
+        return Verdict(
+            kind="tests",
+            reason="tests failed",
+            tests=tests,
+            tail=tail,
+            errors=_errors(lines, tests),
+        )
     soft = _cause(_SOFT, text)
     if soft:
         return Verdict(kind="infra", reason=soft, tests=(), tail=tail)
