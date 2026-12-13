@@ -34,6 +34,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
@@ -54,6 +55,7 @@ const GROUP_MEMBERS: Group.Member[] = [
   TCP.GROUP_MEMBER,
   Serial.GROUP_MEMBER,
   UDP.GROUP_MEMBER,
+  WebSocket.GROUP_MEMBER,
   Project.GROUP_MEMBER,
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,
@@ -79,6 +81,7 @@ const TREE_ITEMS: Tree.Items = {
   ...TCP.TREE_ITEMS,
   ...Serial.TREE_ITEMS,
   ...UDP.TREE_ITEMS,
+  ...WebSocket.TREE_ITEMS,
   ...CAN.TREE_ITEMS,
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
