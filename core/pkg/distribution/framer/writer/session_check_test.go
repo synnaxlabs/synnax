@@ -47,26 +47,10 @@ var _ = Describe("Session sync and errors", func() {
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
-				Key:      uint32(idxA),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      uint32(dataA),
-				Index:    uint32(idxA),
-				DataType: telem.Int64T,
-			},
-			cesium.Channel{
-				Key:      uint32(idxB),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      uint32(dataB),
-				Index:    uint32(idxB),
-				DataType: telem.Int64T,
-			},
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
 		)).To(Succeed())
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { Cell } from "@/table/cells";
@@ -17,7 +18,7 @@ describe("ChangeVariant", () => {
     const c = await renderThemed(
       <Cell.ChangeVariant value="text" onChange={vi.fn()} />,
     );
-    await c.getByLabelText("Change cell type").click();
+    await clickInPage(c.getByLabelText("Change cell type"));
     await expect.element(c.getByRole("option", { name: "Text" })).toBeInTheDocument();
     await expect.element(c.getByRole("option", { name: "Value" })).toBeInTheDocument();
   });
@@ -27,8 +28,8 @@ describe("ChangeVariant", () => {
     const c = await renderThemed(
       <Cell.ChangeVariant value="text" onChange={onChange} />,
     );
-    await c.getByLabelText("Change cell type").click();
-    await c.getByText("Value").click();
+    await clickInPage(c.getByLabelText("Change cell type"));
+    await clickInPage(c.getByText("Value"));
     expect(onChange).toHaveBeenCalledWith("value", expect.anything());
   });
 });

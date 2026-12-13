@@ -99,15 +99,7 @@ var _ = Describe("Service", func() {
 			DB:        db,
 			NameRules: NameRules(),
 		}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		channels = OpenService(ctx, node, statuses, groups)
 		enumerations = MustOpen(enumeration.OpenService(
 			ctx,
 			enumeration.ServiceConfig{DB: db},

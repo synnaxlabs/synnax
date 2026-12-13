@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import warnings
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -35,8 +36,8 @@ class ReadFrameAdapter:
     _timestamps_included: bool
     _by_name: bool
     _names: dict[channel.Key, str]
-    # _columns holds the lookup that names each requested channel, the last one when two
-    # name it.
+    # _columns holds the frame column of each channel: the lookup that names a requested
+    # channel, the last one when two name it, and the name or key of an added index.
     _columns: dict[channel.Key, channel.Lookup]
     # _paired holds the channels whose samples pair with the time of their clock.
     _paired: set[channel.Key]
@@ -94,6 +95,15 @@ class ReadFrameAdapter:
         }
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
+        # An added index is keyed by key when its name is the text of another column.
+        added = [ch for ch in fetched if ch.key not in self._columns]
+        texts = Counter(
+            [col for col in self._columns.values() if isinstance(col, str)]
+            + [ch.name for ch in added]
+        )
+        self._columns.update(
+            {ch.key: ch.name if texts[ch.name] == 1 else ch.key for ch in added}
+        )
         self.keys = [ch.key for ch in fetched]
         self._rank = {}
         for i, key in enumerate(self.keys):
@@ -101,7 +111,7 @@ class ReadFrameAdapter:
             self._rank.setdefault(self._column(key), i)
 
     def _column(self, key: channel.Key) -> channel.Key | str:
-        return self._columns.get(key, self._names[key])
+        return self._columns[key]
 
     def _time_indexed(self, ch: channel.Payload) -> bool:
         # A limit reduces the index but keeps every sample of a non-numeric channel.
@@ -125,7 +135,8 @@ class ReadFrameAdapter:
         records the channel names in the frame, the index of each channel (the clock of
         its last series), and the time series of each clock that a kept series names.
         When any channel was requested by path, the frame is keyed by the lookup that
-        names each requested channel, and by name for each index that the adapter adds.
+        names each requested channel, and by name for each index that the adapter adds,
+        or by key when another column has that name.
         A channel named by the text of its key is keyed by its key.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
@@ -145,6 +156,10 @@ class ReadFrameAdapter:
         ]
         fr.series = [s for _, s in items]
         fr.names.update(self._names)
+        if self._by_name:
+            fr._paths.update(
+                {k: col for k, col in self._columns.items() if isinstance(col, str)}
+            )
         fr.indexes.update(
             {
                 k: s.clock

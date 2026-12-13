@@ -29,19 +29,12 @@ const clerk = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@clerk/astro/client", () => {
-  const store = <T,>(value: () => T) => ({
-    subscribe: (listener: (value: T) => void) => {
-      listener(value());
-      return () => {};
-    },
-  });
-  return {
-    $isLoadedStore: store(() => true),
-    $clerkStore: store(() => clerk),
-    $userStore: store(() => null),
-  };
-});
+vi.mock("@clerk/astro/client", async () =>
+  (await import("@/ui/testutil")).createClerkStores(
+    () => true,
+    () => clerk,
+  ),
+);
 
 vi.mock("@/ui/api", () => ({ navigate: vi.fn(), reload: vi.fn() }));
 

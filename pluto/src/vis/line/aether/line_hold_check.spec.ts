@@ -7,50 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type bounds,
-  box,
-  color,
-  DataType,
-  MultiSeries,
-  scale,
-  Series,
-  TimeRange,
-  TimeStamp,
-} from "@synnaxlabs/x";
+import { MultiSeries, Series } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { renderAether } from "@/testutil/internal";
-import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
-const RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(100));
-
-const PROPS: line.LineProps = {
-  region: box.construct(0, 0, 800, 600),
-  dataToDecimalScale: scale.XY.IDENTITY,
-};
-
-type Data = [bounds.Bounds, MultiSeries];
-
-const values = (data: number[], clock: number): Series =>
-  new Series({
-    data: new Float32Array(data),
-    dataType: DataType.FLOAT32,
-    timeRange: RANGE,
-    clock,
-  });
-
-const stamps = (seconds: number[], clock: number): Series =>
-  new Series({
-    data: new BigInt64Array(seconds.map((s) => TimeStamp.seconds(s).valueOf())),
-    dataType: DataType.TIMESTAMP,
-    timeRange: RANGE,
-    clock,
-  });
+const { PROPS, values, stamps } = lineTest;
+type Data = lineTest.Data;
 
 // A read of a channel: its data and the time of its samples, each a new series.
 interface Read {
@@ -66,13 +31,6 @@ const read = (data: number[], seconds: number[], clock: number): Read => {
   };
 };
 
-const sourceSpec = (source: telemTest.TestSource<Data>): telem.SeriesSourceSpec => ({
-  type: telemTest.TestSource.TYPE,
-  props: { testId: source.id },
-  variant: "source",
-  valueType: "series",
-});
-
 // Mounts a line whose x is on clock 1 and whose y is on clock 2. Each source serves
 // one draw to every read, as ChannelData serves an XY line.
 const mount = (y: Read) => {
@@ -82,25 +40,7 @@ const mount = (y: Read) => {
   xSource.time = x.time;
   const ySource = telemTest.source<Data>(y.data);
   ySource.time = y.time;
-  const recorder = canvasTest.record();
-  (recorder as { gl: unknown }).gl = gl;
-  recorder.resize(PROPS.region, 1);
-  const h = renderAether(lineTest.Host, {
-    state: {},
-    render: recorder,
-    registry: { [line.Line.TYPE]: line.Line },
-    children: {
-      line: {
-        type: line.Line.TYPE,
-        state: {
-          x: sourceSpec(xSource),
-          y: sourceSpec(ySource),
-          color: color.construct("#ff0000"),
-        },
-      },
-    },
-  });
-  return { line: h.child<line.Line>("line"), calls };
+  return { line: lineTest.mount(xSource, ySource, gl).line, calls };
 };
 
 const BUFFER_OPS = new Set(["createBuffer", "bufferData", "deleteBuffer"]);
@@ -114,12 +54,12 @@ describe("Line on two clocks", () => {
       "samples after a read of y bounds and a find",
     () => {
       const m = mount(read(Y, Y_SECONDS, 2));
-      m.line.render(PROPS);
+      lineTest.frame(m.line, PROPS);
       const from = m.calls.length;
       const alloc = vi.spyOn(Series, "alloc");
       m.line.yBounds({ lower: 0, upper: 100 });
       m.line.findByXValue(PROPS, 20);
-      m.line.render(PROPS);
+      lineTest.frame(m.line, PROPS);
       expect(alloc).not.toHaveBeenCalled();
       alloc.mockRestore();
       expect(

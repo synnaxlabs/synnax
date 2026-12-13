@@ -170,7 +170,6 @@ public:
     }
 
 private:
-    /// @brief Key of rack that this client belongs to.
     rack::Key rack{};
     std::shared_ptr<CreateClient> task_create_client;
     std::shared_ptr<RetrieveClient> task_retrieve_client;

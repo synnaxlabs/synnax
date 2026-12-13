@@ -21,9 +21,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// checkImportOrder reports any import statement that appears after a
-// non-import top-level declaration. Imports must form a contiguous prefix
-// of the program.
+// checkImportOrder reports any import statement that appears after a non-import
+// top-level declaration. Imports must form a contiguous prefix of the program.
 func checkImportOrder(ctx acontext.Context[parser.IProgramContext]) {
 	sawNonImport := false
 	for _, item := range ctx.AST.AllTopLevelItem() {
@@ -41,11 +40,10 @@ func checkImportOrder(ctx acontext.Context[parser.IProgramContext]) {
 	}
 }
 
-// collectImports installs a KindModuleAlias child on the program root for
-// each `import` statement. The alias's Target points at the underlying
-// module symbol (looked up in the ambient prelude, then the root's module
-// resolver). Subsequent dotted lookups (`t.now`) resolve through the alias by
-// ordinary scope walk and member descent — no separate import gate is needed.
+// collectImports installs a KindModuleAlias child on the program root for each `import`
+// statement. The alias's Target points at the underlying module symbol (looked up in
+// the ambient prelude, then the root's module resolver). Dotted lookups (`t.now`)
+// resolve through the alias by ordinary scope walk and member descent.
 //
 // Diagnoses duplicate aliases and unknown module paths. A failed import still binds
 // its alias, with no Target, so its uses report nothing more.
@@ -83,8 +81,8 @@ func collectImports(ctx acontext.Context[parser.IProgramContext]) {
 	}
 }
 
-// reportUnusedImports flags every alias child of the program root that was
-// never consulted by resolution.
+// reportUnusedImports flags every alias child of the program root that was never
+// consulted by resolution.
 func reportUnusedImports(ctx acontext.Context[parser.IProgramContext]) {
 	root := ctx.Scope.Root()
 	for _, child := range root.Children() {
@@ -102,8 +100,8 @@ func reportUnusedImports(ctx acontext.Context[parser.IProgramContext]) {
 	}
 }
 
-// ambientOf returns the KindAmbient parent of the program root if any,
-// otherwise nil. The ambient holds the STL modules available for import.
+// ambientOf returns the KindAmbient parent of the program root if any, otherwise nil.
+// The ambient holds the STL modules available for import.
 func ambientOf(root *symbol.Symbol) *symbol.Symbol {
 	if root.Parent != nil && root.Parent.Kind == symbol.KindAmbient {
 		return root.Parent

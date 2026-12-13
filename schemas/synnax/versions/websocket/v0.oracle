@@ -1,0 +1,48 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/bus/v0"
+import "schemas/synnax/versions/task/v2"
+import "schemas/synnax/versions/websocket_server/v0"
+
+ReadConfig struct extends task.PersistConfig {
+    device  websocket_server.Key? {
+        @doc value "is the key of the WebSocket server to read from, if any."
+    }
+    entries bus.ReadEntry[]       {
+        @doc value "contains the devices on the connection and the messages they send."
+    }
+
+    @doc value  """
+        configures a WebSocket read task, which reads the messages of a WebSocket
+        connection as ICD messages and writes their fields to channels.
+    """
+    @go entry   "websocket_read_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}
+
+WriteConfig struct extends task.StartConfig {
+    device  websocket_server.Key? {
+        @doc value "is the key of the WebSocket server to write to, if any."
+    }
+    targets bus.WriteTarget[]     {
+        @doc value "contains the messages the task sends on the connection."
+    }
+
+    @doc value  """
+        configures a WebSocket write task, which sends ICD messages on a WebSocket
+        connection from the commands of channels.
+    """
+    @go entry   "websocket_write_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}

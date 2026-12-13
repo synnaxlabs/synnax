@@ -421,7 +421,7 @@ var _ = Describe("Open", func() {
 
 						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
 						Expect(
-							f.SeriesAt(0),
+							SeriesAt(f, 0),
 						).To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
 						Expect(db.Close()).To(Succeed())
 					},
@@ -482,17 +482,17 @@ var _ = Describe("Open", func() {
 
 						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
 						Expect(
-							f.SeriesAt(0).TimeRange,
+							SeriesAt(f, 0).TimeRange,
 						).To(Equal((1 * telem.SecondTS).Range(5*telem.SecondTS + 1)))
 						Expect(
-							f.SeriesAt(0).Data,
+							SeriesAt(f, 0).Data,
 						).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
 
 						Expect(
-							f.SeriesAt(1).TimeRange,
+							SeriesAt(f, 1).TimeRange,
 						).To(Equal((11 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 						Expect(
-							f.SeriesAt(1).Data,
+							SeriesAt(f, 1).Data,
 						).To(Equal(telem.NewSeriesV[int64](11, 12, 13, 14, 15).Data))
 
 						Expect(db.Close()).To(Succeed())
@@ -595,10 +595,10 @@ var _ = Describe("Open after a crash", func() {
 						data,
 					))
 					Expect(f.Count()).To(Equal(1))
-					Expect(f.SeriesAt(0).TimeRange).To(Equal(
+					Expect(SeriesAt(f, 0).TimeRange).To(Equal(
 						(10 * telem.SecondTS).Range(12*telem.SecondTS + 1),
 					))
-					Expect(f.SeriesAt(0)).To(
+					Expect(SeriesAt(f, 0)).To(
 						MatchSeriesData(telem.NewSeriesV[int64](10, 11, 12)),
 					)
 				},
@@ -617,7 +617,7 @@ var _ = Describe("Open after a crash", func() {
 						(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
 						data,
 					))
-					Expect(f.SeriesAt(0)).To(
+					Expect(SeriesAt(f, 0)).To(
 						MatchSeriesData(newStringSeries(10, 11, 12)),
 					)
 					Expect(crashed.Read(
@@ -644,7 +644,7 @@ var _ = Describe("Open after a crash", func() {
 						data,
 					))
 					Expect(f.Count()).To(Equal(1))
-					Expect(f.SeriesAt(0)).To(
+					Expect(SeriesAt(f, 0)).To(
 						MatchSeriesData(telem.NewSeriesV[int64](10, 11, 12)),
 					)
 				},
@@ -719,7 +719,7 @@ var _ = Describe("Open with a skipped channel that names a deleted index", func(
 			setMeta(disk, data, map[string]any{"data_type": "int64"})
 			db = openDBOnFS(ctx, disk)
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-			Expect(fr.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2)))
+			Expect(SeriesAt(fr, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2)))
 			Expect(db.Close()).To(Succeed())
 		},
 	)
@@ -765,7 +765,7 @@ var _ = Describe("Open after a torn index", func() {
 			)))
 			Expect(errs).ToNot(Receive())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-			Expect(fr.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2)))
+			Expect(SeriesAt(fr, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2)))
 			Expect(db.Close()).To(Succeed())
 		})
 })

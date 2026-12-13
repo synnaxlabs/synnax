@@ -7,7 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import bus, device, task
+from synnax import bus, task
+from synnax.can.bus.types_gen import Key as BusKey
 from synnax.can.types_gen import ReadConfig, WriteConfig
 
 
@@ -17,7 +18,7 @@ class ReadTask(
     """A read task that reads the frames of a CAN bus as ICD messages and writes their
     fields to Synnax channels.
 
-    :param device: The key of the CAN device to read from.
+    :param device: The key of the CAN bus to read from.
     :param name: A human-readable name for the task.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
@@ -32,7 +33,7 @@ class ReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: BusKey | None = None,
         name: str = "",
         data_saving_disabled: bool = False,
         auto_start: bool = False,
@@ -57,7 +58,7 @@ class WriteTask(
     """A write task that sends ICD messages as frames on a CAN bus from the values
     written to the command channels of its targets.
 
-    :param device: The key of the CAN device to write to.
+    :param device: The key of the CAN bus to write to.
     :param name: A human-readable name for the task.
     :param auto_start: Whether to start the task automatically.
     :param targets: The messages to send on the bus.
@@ -70,7 +71,7 @@ class WriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: BusKey | None = None,
         name: str = "",
         auto_start: bool = False,
         targets: list[bus.WriteTarget] | None = None,

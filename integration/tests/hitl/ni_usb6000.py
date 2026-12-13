@@ -15,6 +15,7 @@ P0.0 connects to P0.1, and P0.2 connects to AI0.
 from collections.abc import Callable
 
 import synnax as sy
+from framework.utils import create_indexed_pair
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NIDigitalReadTaskCase,
@@ -151,18 +152,12 @@ def _create_output(
 ) -> sy.ni.DOChannel:
     return sy.ni.DOChannel(
         device=device.key,
-        cmd_channel=create_channel(
-            client,
-            name=f"hitl_usb6000_do_cmd_{line}",
-            data_type=sy.DataType.UINT8,
-            index=create_index(client, f"hitl_usb6000_do_cmd_{line}_time").key,
-        ),
-        state_channel=create_channel(
-            client,
-            name=f"hitl_usb6000_do_state_{line}",
-            data_type=sy.DataType.UINT8,
-            index=create_index(client, f"hitl_usb6000_do_state_{line}_time").key,
-        ),
+        cmd_channel=create_indexed_pair(
+            client, f"hitl_usb6000_do_cmd_{line}", data_type=sy.DataType.UINT8
+        ).key,
+        state_channel=create_indexed_pair(
+            client, f"hitl_usb6000_do_state_{line}", data_type=sy.DataType.UINT8
+        ).key,
         port=0,
         line=line,
     )

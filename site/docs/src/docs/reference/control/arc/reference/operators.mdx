@@ -59,9 +59,10 @@ runtime error, and the compiler does not check for it. See
 A comparison gives a `bool`. `<`, `>`, `<=`, and `>=` take numbers only. `==` and `!=`
 also take `str` and `bool`.
 
-Comparisons do not chain. Arc uses only the first two operands of a chain of `<`, `>`,
-`<=`, and `>=`, or of `==` and `!=`. `1.0 < x < 3.0` compiles, but it tests only
-`1.0 < x`. With `a` equal to `1`, `a == 1 == 5` is `true`. Write `x > 1.0 and x < 3.0`.
+Comparisons do not chain. The compiler rejects `1.0 < x < 3.0` and `a == 1 == 5` with
+error E2004:
+`invalid operand: comparisons cannot be chained, join each comparison with 'and'`. Write
+`1.0 < x and x < 3.0`.
 
 ### NaN and infinity
 
