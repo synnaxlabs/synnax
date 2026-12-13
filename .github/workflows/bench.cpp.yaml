@@ -220,9 +220,9 @@ jobs:
           exit 1
 
       # The labels come from the API, not the event, so a rerun sees a label added
-      # after the push. Each benchmark process preloads heap_pad, which moves its heap
-      # by a random amount, so a build whose startup moves the heap is not slower or
-      # faster in every round.
+      # after the push. Each benchmark process preloads heap_pad, which moves its main
+      # malloc arena by a random amount, so a build whose startup moves that arena is
+      # not slower or faster in every round. Worker thread arenas do not move.
       - name: Compare
         env:
           ADVISORY: ${{ inputs.advisory }}
