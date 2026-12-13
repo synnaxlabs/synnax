@@ -87,7 +87,11 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 				Channel: svc,
 				Calculation: MustOpen(calculation.OpenService(
 					ctx,
-					calculation.ServiceConfig{DB: db, Channel: svc},
+					calculation.ServiceConfig{
+						DB:      db,
+						Channel: svc,
+						Framer:  node.Framer,
+					},
 				)),
 			}
 			MustOpen(graph.Open(ctx, graph.Config{
