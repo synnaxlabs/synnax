@@ -20,7 +20,6 @@ import {
 } from "@/schematic/symbol/actions.gen";
 import { specZ, type Symbol } from "@/schematic/symbol/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   name: z.string(),
   data: specZ,

@@ -21,7 +21,6 @@ interface Picked {
   data: Uint8Array;
 }
 
-/** The file extension of each import format. */
 const EXTENSIONS: Record<icd.ImportFormat, string> = {
   dbc: "dbc",
   csv: "csv",

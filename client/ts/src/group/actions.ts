@@ -20,7 +20,6 @@ import {
 } from "@/group/actions.gen";
 import type { Group } from "@/group/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({ name: z.string() });
 
 const applyPath = (state: Draft<Group>, action: patch.Action): HandlerResult =>

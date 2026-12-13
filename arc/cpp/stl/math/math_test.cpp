@@ -51,12 +51,7 @@ struct TestSetup {
             output_kind == types::Kind::Invalid ? kind : output_kind,
             extra_nodes
         )),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_target_node() {
         return ASSERT_NIL_P(this->state->node("target"));
@@ -558,6 +553,29 @@ TEST(MathAvgTest, AppliesAResetOnArrival) {
 
     auto checker = setup.make_target_node();
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 20.0);
+}
+
+/// @brief it should not fold the last sample again on a pass that brings only a false
+/// reset.
+TEST(MathAvgTest, DoesNotFoldASampleAgainOnAFalseReset) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0}, {sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+
+    auto reset = setup.make_reset_node();
+    write_reset(reset, {0}, {3 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+
+    write_source_f64(source, {60.0}, {4 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 30.0);
 }
 
 TEST(MathAvgTest, StampsFromTheDataInputWhenTheResetBatchIsLonger) {
@@ -1174,6 +1192,49 @@ TEST(MathAvgTest, ClearsTheRunningSumAfterANodeReset) {
     EXPECT_EQ(checker.output(0)->at<int32_t>(0), 2);
 }
 
+/// @brief it should average 64-bit integers exactly, as the Core does.
+TEST(MathAvgTest, AveragesLargeIntegersExactly) {
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto ctx = make_context();
+    constexpr int64_t odd = (int64_t{1} << 53) + 1;
+    constexpr auto i64_max = std::numeric_limits<int64_t>::max();
+    constexpr auto i64_min = std::numeric_limits<int64_t>::min();
+    constexpr auto u64_max = std::numeric_limits<uint64_t>::max();
+
+    const auto avg_i64 = [&](const std::vector<int64_t> &values) {
+        TestSetup setup(types::Kind::I64, "avg");
+        auto node = setup.create_node();
+        auto source = setup.make_source_node();
+        source.output(0) = x::mem::make_local_shared<x::telem::Series>(values);
+        source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<int64_t>(values.size(), sec)
+        );
+        source.mark_fresh(0);
+        EXPECT_NIL(node->next(ctx));
+        return setup.make_target_node().output(0)->at<int64_t>(0);
+    };
+    EXPECT_EQ(avg_i64({odd}), odd);
+    EXPECT_EQ(avg_i64({i64_max, i64_max}), i64_max);
+    EXPECT_EQ(avg_i64({i64_min, i64_min}), i64_min);
+    EXPECT_EQ(avg_i64({i64_min, i64_min + 1}), i64_min + 1);
+    EXPECT_EQ(avg_i64({-odd, -1}), -(int64_t{1} << 52) - 1);
+
+    TestSetup setup(types::Kind::U64, "avg");
+    auto node = setup.create_node();
+    for (int64_t i = 1; i <= 3; i++) {
+        auto source = setup.make_source_node();
+        source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<uint64_t>{u64_max}
+        );
+        source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<int64_t>{i * sec}
+        );
+        source.mark_fresh(0);
+        ASSERT_NIL(node->next(ctx));
+    }
+    EXPECT_EQ(setup.make_target_node().output(0)->at<uint64_t>(0), u64_max);
+}
+
 /// @brief it should drop the old minimum when the node resets.
 TEST(MathMinTest, DropsTheOldMinimumAfterANodeReset) {
     TestSetup setup(types::Kind::I32, "min");
@@ -1247,13 +1308,7 @@ struct BinaryTestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     BinaryTestSetup(types::Kind kind, const std::string &node_type):
-        ir(build_ir(kind, node_type)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(kind, node_type)), state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_target_node() {
         return ASSERT_NIL_P(this->state->node("target"));
@@ -1703,12 +1758,7 @@ ir::IR build_literal_ir(const bool literal_lhs) {
 
 TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
     const auto prog = build_literal_ir(false);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1727,12 +1777,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
 
 TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
     const auto prog = build_literal_ir(true);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1774,12 +1819,7 @@ class MathLiteralInputTest : public testing::TestWithParam<std::string> {};
 
 TEST_P(MathLiteralInputTest, StampsTheCycleWhenTheInputIsALiteral) {
     const auto prog = build_literal_input_ir(GetParam());
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1988,32 +2028,16 @@ TEST(MathModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
 TEST(MathConstructionTest, ErrorsWhenInputMissing) {
     for (const auto *node_type: {"avg", "min", "max", "derivative", "neg", "add"}) {
         SCOPED_TRACE(node_type);
-        types::Param out;
-        out.name = ir::default_output_param;
-        out.type = types::Type{.kind = types::Kind::F32};
-        ir::Node n;
-        n.key = "math";
-        n.type = node_type;
-        n.outputs.push_back(out);
-        ir::IR ir;
-        ir.nodes.push_back(n);
-        const auto state = ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
+        const auto f = testutil::fixture_of(
+            testutil::make_node(
+                "math",
+                node_type,
+                {},
+                {testutil::param(ir::default_output_param, types::Kind::F32)}
             )
         );
         Module module;
-        ASSERT_OCCURRED_AS_P(
-            module.create(
-                runtime::node::Config(
-                    ir,
-                    ir.nodes[0],
-                    ASSERT_NIL_P(state->node("math"))
-                )
-            ),
-            x::errors::NOT_FOUND
-        );
+        ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
     }
 }
 

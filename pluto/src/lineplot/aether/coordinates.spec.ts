@@ -432,6 +432,26 @@ describe("lineplot.Coordinates.gapAt", () => {
     expect(l.pos(155)).toBeCloseTo(l.mark(open));
   });
 
+  it("should find no gap whose mark is at or past an edge of the viewport", () => {
+    const { segments: s, gaps } = lineplot.join(PIECES, []);
+    const edge = new lineplot.Coordinates(
+      s,
+      box.construct({ x: 1 / 3, y: 0 }, { width: 0.5, height: 1 }),
+      new Map(),
+      gaps,
+    );
+    expect(edge.mark(edge.gaps[0])).toBeCloseTo(0);
+    expect(edge.gapAt(0.01, 0.02)).toBeNull();
+    const past = new lineplot.Coordinates(
+      s,
+      box.construct({ x: 1 / 3 + 0.005, y: 0 }, { width: 0.5, height: 1 }),
+      new Map(),
+      gaps,
+    );
+    expect(past.mark(past.gaps[0])).toBeLessThan(0);
+    expect(past.gapAt(0.005, 0.02)).toBeNull();
+  });
+
   it("should skip an open gap when it finds only closed gaps", () => {
     const l = layout([110]);
     expect(l.gapAt(l.mark(l.gaps[1]), 0.01, true)).toBeNull();

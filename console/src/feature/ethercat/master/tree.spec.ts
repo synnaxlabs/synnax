@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, ethercat } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -103,7 +104,7 @@ describe("EtherCAT master tree item", async () => {
     await renderTreeContextMenu(ContextMenu, {
       client,
       resources: [createResource(ethercat.master.resourceID(master.key), master.name)],
-      rootID: device.TYPE_RESOURCE_ID,
+      rootID: Device.SCOPE_RESOURCE_ID,
       parentID: { type: "rack", key: String(rack.key) },
     });
     expect(await screen.findByText("Group selection")).toBeTruthy();

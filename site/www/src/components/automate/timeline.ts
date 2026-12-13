@@ -158,12 +158,12 @@ func check_pressure() {p f64} bool {
 press_pt -> check_pressure()
     -> stable.for(duration=500ms)
     -> select() -> {
-        true: true -> status.set(
+        true: status.set(
             key_or_name="press_alarm",
             variant="warning",
             message="Pressure exceeds 750 PSI"
         ),
-        false: true -> status.set(
+        false: status.set(
             key_or_name="press_alarm",
             variant="success",
             message="Pressure nominal"

@@ -78,7 +78,7 @@ std::string percent_encode(const std::string &str) {
     return out;
 }
 
-/// @brief Helper function to convert a GUID to a string
+/// @brief converts a GUID to a string.
 std::string guid_to_string(const UA_Guid &guid) {
     std::ostringstream stream;
     stream << std::hex << std::setfill('0') << std::setw(8) << guid.data1 << "-"

@@ -193,6 +193,9 @@ export const useNodes = Scope.bindHook(
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+/** useEnds returns how pipes join a symbol or tank that sets no ends of its own. */
+export const useEnds = Scope.bindHook(createSelector(({ ends }) => ends));
+
 export type DeleteParams = schematic.Key | schematic.Key[];
 
 export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({

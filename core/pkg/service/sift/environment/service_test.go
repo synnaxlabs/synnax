@@ -153,6 +153,17 @@ var _ = Describe("Service", func() {
 		return s, err
 	}
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[environment.Key]{
+				Keys: []environment.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(

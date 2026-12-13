@@ -32,6 +32,30 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   }),
 );
 
+/**
+ * PARTS maps the name of each line part to the function that draws it for a pipe of a
+ * given outer width. A line part sits on a pipe, sizes itself to it, and takes the pipe
+ * to its center. BUILTINS holds each part at the default width.
+ */
+export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
+  new Map(Object.entries({ ...Fittings.PARTS, ...Process.PARTS, ...Safety.PARTS }));
+
+/**
+ * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
+ * its ends: a line part draws its own, and an olet or block tee draws a body in their
+ * place.
+ */
+export const fixedEnds = (name: string): boolean =>
+  PARTS.has(name) || Vessels.TEE_BODIES.has(name);
+
+/**
+ * flangeFaced returns whether the ends of the built-in symbol with the given name are
+ * flange faces, as the flat ends of each valve's body are. A flanged pipe adds only its
+ * own ring there.
+ */
+export const flangeFaced = (name: string): boolean =>
+  Object.hasOwn(Valves.BUILTINS, name);
+
 /** Names holds the name that the symbols toolbar shows and the label of a new node. */
 export interface Names {
   name: string;

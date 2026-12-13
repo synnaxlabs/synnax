@@ -63,7 +63,6 @@ os(const x::errors::Error &type, const std::string &context, const int code = er
     );
 }
 
-/// @returns ts as the time that it holds.
 x::telem::Timestamp time_of(const timespec &ts) {
     return x::telem::Timestamp(
         static_cast<std::int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec
@@ -216,6 +215,7 @@ public:
 
     x::errors::Error write(
         const std::span<const std::uint8_t> data,
+        transport::FrameKind /*kind*/,
         const x::telem::TimeSpan timeout
     ) override {
         const auto deadline = std::chrono::steady_clock::now() + timeout.chrono();

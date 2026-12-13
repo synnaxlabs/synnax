@@ -10,6 +10,7 @@
 import { color as clientColor, schematic } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -19,7 +20,7 @@ import { color, location, sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   client,
@@ -448,15 +449,17 @@ describe("Schematic toolbar Properties", () => {
     });
 
     it("sends only the field that the edit changes", async () => {
-      await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBoxConfig,
+      });
       await openTab("Style");
       await screen.findByText("Colors");
       const send = spyOnSend(client);
+      onTestFinished(() => send.mockRestore());
       setRoleColor("Color", RED);
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, "/schematic/dispatch", key)[0]).toMatchObject({
           actions: ["n1", "n2"].map((key) => ({
             type: "set",
             set: { path: ["nodes", key, "config", "stroke_color"] },
@@ -831,6 +834,105 @@ describe("Schematic toolbar Properties", () => {
     });
   });
 
+  describe("pipe ends", () => {
+    const createSymbolConfig =
+      (name: string, ends?: schematic.Ends) => (): Record<string, unknown> =>
+        schematic.symbolNodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+          ends,
+        });
+
+    // sectionOf returns the section of the properties that a heading names.
+    const sectionOf = (title: string): HTMLElement => {
+      const section = screen
+        .getByText(title)
+        .closest<HTMLElement>(".lyra-form-section");
+      assertDefined(section);
+      return section;
+    };
+
+    it("sets the schematic's pipe ends while nothing is selected", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1"],
+        sessionState: { selected: [] },
+      });
+      fireEvent.click(await screen.findByText("Plain"));
+      fireEvent.click(await screen.findByText("Flanged"));
+      await expect
+        .poll(async () => (await client.schematics.retrieve(key)).ends)
+        .toBe("flanged");
+    });
+
+    it("shows Mixed and marks no option when the selected pipe ends differ", async () => {
+      await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (key) =>
+          createSymbolConfig("valve", key === "n1" ? "welded" : "flanged")(),
+      });
+      await openTab("Style");
+      await screen.findByText("Pipe ends");
+      const section = sectionOf("Pipe ends");
+      expect(within(section).getByText("Mixed")).toBeTruthy();
+      expect(within(section).queryByText("Schematic default")).toBeNull();
+    });
+
+    it("sets the pipe ends of every selected symbol but no line part", async () => {
+      const names: Record<string, string> = {
+        n1: "valve",
+        n2: "solenoid_valve",
+        n3: "flange",
+      };
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3"],
+        createConfig: (k) => createSymbolConfig(names[k])(),
+      });
+      await openTab("Style");
+      await screen.findByText("Pipe ends");
+      const section = sectionOf("Pipe ends");
+      expect(within(section).getByText("2 of 3")).toBeTruthy();
+      fireEvent.click(within(section).getByText("Schematic default"));
+      fireEvent.click(await screen.findByText("Welded"));
+      await expect
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2", "n3"].map(async (k) => (await retrieveConfig(key, k)).ends),
+            ),
+        )
+        .toEqual(["welded", "welded", undefined]);
+    });
+
+    it("sets the pipe ends of T and cross tees but no olet or block tee", async () => {
+      const names: Record<string, string> = {
+        n1: "t_junction",
+        n2: "cross_junction",
+        n3: "olet_tee",
+        n4: "block_tee",
+      };
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3", "n4"],
+        createConfig: (k) => createSymbolConfig(names[k])(),
+      });
+      await openTab("Style");
+      await screen.findByText("Pipe ends");
+      const section = sectionOf("Pipe ends");
+      expect(within(section).getByText("2 of 4")).toBeTruthy();
+      fireEvent.click(within(section).getByText("Schematic default"));
+      fireEvent.click(await screen.findByText("Welded"));
+      await expect
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2", "n3", "n4"].map(
+                async (k) => (await retrieveConfig(key, k)).ends,
+              ),
+            ),
+        )
+        .toEqual(["welded", "welded", undefined, undefined]);
+    });
+  });
+
   describe("edges", () => {
     const renderWithEdge = async () => {
       const Harness = (): ReactElement => <TabToolbar />;
@@ -866,12 +968,11 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderWithEdge();
       const width = await screen.findByLabelText("Width");
       const send = spyOnSend(client);
+      onTestFinished(() => send.mockRestore());
       fireEvent.change(width, { target: { value: "6" } });
       fireEvent.blur(width);
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, "/schematic/dispatch", key)[0]).toMatchObject({
           actions: [
             {
               type: "set",
@@ -1039,13 +1140,12 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderLines({ selected: ["e1", "e2"], e1: { segments } });
       expect(await screen.findByText("Mixed")).toBeTruthy();
       const send = spyOnSend(client);
+      onTestFinished(() => send.mockRestore());
       fireEvent.click(screen.getByText("Reset"));
       await expect.poll(async () => await linesOf(key, "segments")).toEqual([[], []]);
-      const paths = send.mock.calls
-        .filter(([target]) => target === "/schematic/dispatch")
+      const paths = dispatchesTo(send, "/schematic/dispatch", key)
         .flatMap(
-          ([, req]) =>
-            (req as { actions: Array<{ set?: { path: string[] } }> }).actions,
+          (req) => (req as { actions: Array<{ set?: { path: string[] } }> }).actions,
         )
         .map((a) => a.set?.path[1]);
       expect(paths).not.toContain("e2");

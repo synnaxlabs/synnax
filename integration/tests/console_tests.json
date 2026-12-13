@@ -23,7 +23,6 @@
         { "case": "console/enumeration/enumeration_lifecycle" },
         { "case": "console/secret/secret_lifecycle" },
         { "case": "console/rack/rack_lifecycle" },
-        { "case": "console/device/devices_toolbar" },
         { "case": "console/device/connect_hardware" },
         { "case": "console/range/range_lifecycle" },
         { "case": "console/status/status_lifecycle" },
@@ -81,6 +80,7 @@
         { "case": "console/channel/channel_context_menu" },
         { "case": "console/channel/calculated_channels" },
         { "case": "console/channel/rename_synchronization" },
+        { "case": "console/channel/rename_change_dialog" },
         { "case": "console/channel/calc_type_cascade" }
       ]
     },

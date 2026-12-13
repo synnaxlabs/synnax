@@ -33,6 +33,70 @@
 - A value shows its enumeration color as a dot before its name, in the strip, the badge,
   and the "Changes in" buttons. A value with no color shows no dot.
 
+## Schematic lines
+
+- Pipes join as fittings do, with no disc where they meet.
+- The main of a tee is the two arms that line up. At a cross, it is the wider pair, then
+  the more level one.
+- Each inside corner of a tee or cross rounds with a 3 px fillet in the branch's color.
+  The branch's tint stops at the main's bore.
+- Where two sizes meet, the thin line tapers from the wide size over 6 px.
+- Two lines that meet at a corner with nothing else draw as one bend.
+- Line widths 1 to 4 draw pipes 6, 10, 14, and 20 px wide.
+- Where a pipe meets a tank or a cylinder, the wall opens between the pipe walls, and
+  each pipe wall turns into the vessel wall through a 5 px fillet in the vessel's color.
+  A box, a wire, and the valve of a cylinder never open a wall. A jacketed pipe opens
+  the wall across its inner tube only, so the inner tube runs into the vessel.
+- How pipes join a part is its ends look: plain, welded, flanged, socket weld, tri
+  clamp, grooved, or compression. A symbol or tank sets it, or takes the schematic's. A
+  pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
+  flange itself, in its own color, clear of the fillets.
+- A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
+  its branch out of the run's wall, and a block tee draws a block over the joint. A thin
+  run's look starts past its taper, at its own size. A look draws only on an arm that
+  runs straight far enough to hold it, clear of a corner and of the look at its other
+  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. A
+  block tee stays while any pipe meets it and goes with its last one. An olet tee closes
+  up as a T or a cross does, since with no branch it is only a run.
+- At a tank nozzle, a pipe draws every look but flanged in its own color, from where the
+  tank's flange would stand.
+- A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
+  ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
+  draws the whole flange.
+- A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
+  the level, or darker where the level is already light.
+
+## Line parts
+
+- A line part sits on its pipe and takes the width of the widest pipe at its ports. It
+  draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
+  handle to its center, with no seam.
+- A part draws in the symbol's color. A closed body, such as a filter, fills its inside
+  with the ground, so no flow shows in it.
+- A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
+  them, that stand 3 px out of the pipe walls. Every flange takes this drawing: on a
+  part, at the end of a pipe, on a tee's arm, and on a tank's nozzle.
+- A flame arrestor is a drum three times the pipe across and four times along, with
+  tapered shoulders, as a DN 100 arrestor is.
+- The vent is a gooseneck that ends open, so it does not read as a cap.
+
+## Valves
+
+- A valve is a body, a mark at its center that names its type, and an actuator on a stem
+  above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
+  needle, angle, three way, and three way ball) takes each of the six actuators, and
+  each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
+  and four way bodies take no actuator, and the mass flow controller takes only its own
+  head.
+- Every actuator sits on the same stem. The solenoid is wider than tall. The
+  proportional mark is one arrow across the coil, with its head out past the top corner.
+- A dome-loaded regulator is a regulator with a pilot line on its dome, not its own
+  kind. A regulator's sense line leaves the side of its dome and meets the pipe past the
+  body.
+- Each type has one drawing. The old names of one type, such as the two check valves and
+  the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
+  stays in the ISO set.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,
@@ -148,8 +212,9 @@
   it. A drag on the end grip pulls the end off the tee.
 - A pulled end starts from the corners the line shows. A pulled end let go on empty
   canvas goes back. A new line let go there places a corner, and the pen goes on.
-- A connection point holds one line. A line dropped on a connection point in use joins
-  that point's line through a new tee 24 px out, one major grid step.
+- A connection point holds one line. Handles of one symbol at one point are one
+  connection point. A line dropped on a connection point in use joins that point's line
+  through a new tee 24 px out, one major grid step.
 - An old schematic's shared connection points become tees 24 px out when an editor first
   turns on edit mode, in one change that undo does not take back. A viewer never
   converts.

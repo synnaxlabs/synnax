@@ -17,6 +17,7 @@ cc_library(
     hdrs = ["processor.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//driver/curl",
         "//driver/http/errors",
         "//driver/http/types",
         "//x/cpp/errors",

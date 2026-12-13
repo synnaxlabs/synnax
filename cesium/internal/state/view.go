@@ -208,6 +208,14 @@ func (c *keyEntry) cut(s *segEntry, from int) {
 	}
 }
 
+// toDurable takes the visible view of s, a segment of c, back to its durable view.
+func (c *keyEntry) toDurable(s *segEntry) {
+	c.cut(s, s.dur.pointers.Len())
+	s.vis.Pointers, s.visSpan = s.dur.pointers.clip(), s.dur.span
+	s.vis.Length, s.vis.TailCRC = s.dur.length, s.dur.tailCRC
+	c.respan()
+}
+
 // remove takes s out of c. A sealed s leaves the sealed views in a new array, as
 // published Channels share the old one.
 func (c *keyEntry) remove(s *segEntry) {
@@ -352,7 +360,7 @@ func shareRoom(a, b []Pointer) bool {
 	return ca > len(a) && cb > len(b) && &a[:ca][ca-1] == &b[:cb][cb-1]
 }
 
-// samples returns the samples of ptrs.
+// samples returns the number of samples that ptrs hold.
 func samples(ptrs Pointers) uint64 {
 	var n uint64
 	for _, p := range ptrs.All() {
