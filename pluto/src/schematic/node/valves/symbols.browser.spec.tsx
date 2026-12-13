@@ -258,6 +258,50 @@ describe("Valve symbols", () => {
     );
   });
 
+  describe("with no source", () => {
+    /** parts renders a valve with no source in a color, and returns its body and its
+     * actuator once the color draws. */
+    const parts = async (name: string) => {
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+        color: { type: "fixed", value: "#ff0000" },
+      });
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <ReactFlowProvider>
+            <Node.REGISTRY.symbol.Node
+              nodeKey="v"
+              selected={false}
+              config={config}
+              onConfigChange={NOOP}
+            />
+          </ReactFlowProvider>
+        </SynnaxWrapper>,
+      );
+      const body = await vi.waitUntil(() =>
+        container.querySelector<SVGElement>(`.${CSS.BE("valve", "body")}`),
+      );
+      await vi.waitFor(() => expect(body.style.stroke).not.toBe(""));
+      const actuator = container.querySelector<SVGElement>(
+        `.${CSS.BE("valve", "actuator")}`,
+      );
+      assert(actuator != null);
+      return { body, actuator };
+    };
+
+    it.each(["solenoid_valve", "normally_open_solenoid_valve"])(
+      "should draw %s hollow in its color",
+      async (name) => {
+        const { body, actuator } = await parts(name);
+        for (const part of [body, actuator]) {
+          expect(getComputedStyle(part).fill).toBe("none");
+          expect(getComputedStyle(part).stroke).toBe("rgb(255, 0, 0)");
+        }
+      },
+    );
+  });
+
   describe("with a label", () => {
     /** drawn renders a built-in symbol with a label on side, and returns the boxes of
      * its node, its drawing, and its label on the screen. */
