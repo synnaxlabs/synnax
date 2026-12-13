@@ -55,9 +55,9 @@
   its branch out of the run's wall, and a block tee draws a block over the joint. A thin
   run's look starts past its taper, at its own size. A look draws only on an arm that
   runs straight far enough to hold it, clear of a corner and of the look at its other
-  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. An
-  olet or block tee is a fitting, so it stays when its pipes go, where a T or a cross
-  closes up.
+  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. A
+  block tee stays while any pipe meets it and goes with its last one. An olet tee closes
+  up as a T or a cross does, since with no branch it is only a run.
 - At a tank nozzle, a pipe draws every look but flanged in its own color, from where the
   tank's flange would stand.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
@@ -104,10 +104,13 @@
   selects and moves the valve, and no press sends it a command.
 - A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
-- An open valve fills its body and its actuator at 40% of its color. A shut valve draws
-  in the theme's line gray with an empty body, unless its shut state has a color of its
-  own. A valve whose channel has no data draws as shut, a normally open one too. A valve
-  whose state has no source shows no state, so it draws in its color.
+- The body of an open valve fills at 40% of its color, and its actuator fills while it
+  is driven, so a normally open valve fills only its body while open and only its
+  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
+  unless its shut state has a color of its own. A valve whose channel has no data draws
+  as shut, in its color and its looks, a custom symbol's too. A valve whose state has no
+  source draws its rest state in its color: a valve hollow, a normally open valve with
+  its body filled.
 
 ## Pumps
 
