@@ -2180,11 +2180,9 @@ TEST_F(ForwarderSpoolTest, ShowsASpoolThatRefusesFrames) {
         {.channels = {1}},
         {.warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = [] {
-             return std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>{
-                 nullptr,
-                 spool::FULL,
-             };
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
          }}
     );
     ASSERT_NIL(forwarder.opened());
