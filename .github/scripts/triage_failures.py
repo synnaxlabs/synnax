@@ -499,7 +499,8 @@ class Sweep:
         key = failure.test.key()
         url = failure.job["html_url"]
         error = failure.verdict.errors.get(key)
-        tail = (error or failure.verdict.tail)[-MAX_TAIL:]
+        # The error is at the start of its block and the tail's is at the end.
+        tail = error[:MAX_TAIL] if error else failure.verdict.tail[-MAX_TAIL:]
         where = (
             f"- Job: [{failure.job['name']}]({url})\n"
             f"- Run: [{failure.run['name']}: {failure.run['display_title']}]"

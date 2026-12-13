@@ -39,6 +39,7 @@ on it.
 import json
 import re
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -253,15 +254,16 @@ def failed_tests(lines: list[str]) -> list[FailedTest]:
 
 
 def _step(lines: list[str]) -> list[str]:
-    """Returns the lines up to the end of the first step that failed. The steps that
-    run after a failure, such as an upload of the results, are left out."""
+    """Returns the lines up to the end of the last step that failed. The steps that
+    run after it, such as an upload of the results, are left out. A job can run its
+    tests after an earlier step fails, so the last failed step is the one kept."""
     end = next(
-        (
-            i
-            for i, line in enumerate(lines)
-            if line.startswith((_STEP_FAILED, "Post job cleanup"))
-        ),
+        (i for i, line in enumerate(lines) if line.startswith("Post job cleanup")),
         len(lines),
+    )
+    end = next(
+        (i for i in range(end - 1, -1, -1) if lines[i].startswith(_STEP_FAILED)),
+        end,
     )
     return [line for line in lines[:end] if not line.startswith("##[")]
 
@@ -271,18 +273,26 @@ def _tail(lines: list[str]) -> str:
 
 
 def _errors(lines: list[str], tests: tuple[FailedTest, ...]) -> dict[str, str]:
-    """Returns the lines around the first line that names each test and an error."""
+    """Returns the lines around the first line that names each test and an error. A
+    test whose short name is the same as that of another failed test gets none, since
+    the log does not tell which of them printed the error."""
     step = _step(lines)
+    needles = {
+        test: _NAME_END.split(test.name.removeprefix("integration "))[-1]
+        for test in tests
+    }
+    counts = Counter(needles.values())
     found = {}
-    for test in tests:
-        needle = _NAME_END.split(test.name.removeprefix("integration "))[-1]
-        if len(needle) < 4:
+    for test, needle in needles.items():
+        if len(needle) < 4 or counts[needle] > 1:
             continue
+        name = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+        # The error word must be outside the name, which can hold one itself.
         at = next(
             (
                 i
                 for i, line in enumerate(step)
-                if needle in line and _ERROR_WORD.search(line)
+                if name.search(line) and _ERROR_WORD.search(name.sub(" ", line))
             ),
             None,
         )
