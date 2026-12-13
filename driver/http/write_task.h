@@ -85,11 +85,18 @@ class WriteTaskSink final : public common::Sink {
     std::condition_variable cv;
     /// @brief the retry of each enabled endpoint, parallel to writers.
     std::vector<Retry> retries;
+    /// @brief the error of a retry that failed for a reason that is not temporary,
+    /// until write() or flush() returns it.
+    x::errors::Error held_err;
     bool stopping = false;
     std::thread retry_thread;
 
     /// @brief sends each retry when it is due, until the sink is destroyed.
     void run_retries();
+
+    /// @brief drops the commands that wait for a retry, and waits for a retry that is
+    /// on the wire. lock holds mu.
+    void drop_retries(std::unique_lock<std::mutex> &lock);
 
 public:
     /// @param cmd_keys the command channels of the enabled endpoints.
@@ -118,8 +125,16 @@ public:
     /// command, or the retry window ends.
     /// @param frame the frame containing command channel values.
     /// @returns nil when each failure is temporary, or an error that joins each
-    /// failure. Its type is that of the first failure that is not temporary.
+    /// failure. Its type is that of the first failure that is not temporary. When a
+    /// retry failed for a reason that is not temporary, write sends nothing and returns
+    /// the error of that retry.
     x::errors::Error write(x::telem::Frame &frame) override;
+
+    /// @brief implements common::Sink to drop the commands that wait for a retry, and
+    /// to wait for a retry that is on the wire.
+    /// @returns the error of a retry that failed for a reason that is not temporary,
+    /// if no write() returned it.
+    x::errors::Error flush() override;
 
     /// @brief implements common::Sink to show the commands that wait for a retry, and
     /// the commands that the sink dropped after the retry window.
