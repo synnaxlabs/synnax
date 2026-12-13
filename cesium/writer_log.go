@@ -814,18 +814,7 @@ func (w *logWriter) commitWith(
 	if len(w.batch) == 0 {
 		return w.lastCommit, held, nil
 	}
-	var (
-		ended bool
-		err   error
-	)
-	if w.stamps != nil {
-		// The end comes first: a stretch gets no stamp after it, so no later commit can
-		// store what stampBatch then finds no stamp for.
-		ended, err = w.stamps.ended()
-	}
-	if err == nil {
-		err = w.stampBatch()
-	}
+	final, err := w.stampBatch()
 	if err == nil && !w.unstored {
 		var stores bool
 		if stores, err = w.prefix(); err == nil && stores {
@@ -840,7 +829,7 @@ func (w *logWriter) commitWith(
 	for _, lk := range w.batch {
 		left = max(left, w.keep(lk))
 	}
-	if left > 0 && w.stamps != nil && (ended || w.stamps.misplaced) {
+	if left > 0 && final {
 		w.dropFinal()
 		left = 0
 	}
@@ -855,9 +844,7 @@ func (w *logWriter) commitWith(
 		}
 		w.samples, w.lastCommit, w.since = left, end, end
 	}
-	if err == nil {
-		err = w.sealFull(ctx, wait)
-	}
+	err = w.sealFull(ctx, wait)
 	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
 		err = w.syncIn(ctx, wait)
 	}

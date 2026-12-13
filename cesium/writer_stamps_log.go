@@ -423,16 +423,22 @@ func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 // count of the stamped samples of the next range. It holds every sample until the clock
 // stamps start at the anchor of the first sample, and for good when the clock stamps
 // another time there. An unstored writer skips a range that the clock does not stamp
-// whole, as it stores nothing that needs its stamps.
-func (w *logWriter) stampBatch() error {
+// whole, as it stores nothing that needs its stamps. stampBatch returns true when no
+// later commit can store the samples that it finds no stamp for.
+func (w *logWriter) stampBatch() (final bool, err error) {
 	if w.stamps == nil {
-		return nil
+		return false, nil
 	}
-	hold := false
+	ended, hold := false, false
 	if !w.unstored {
+		// The end comes before every read of a stamp: a stretch gets no stamp after it,
+		// so a sample with no stamp in those reads never gets one.
+		if ended, err = w.stamps.ended(); err != nil {
+			return false, err
+		}
 		anchored, err := w.stamps.anchored()
 		if err != nil {
-			return err
+			return false, err
 		}
 		hold = !anchored
 	}
@@ -446,13 +452,10 @@ func (w *logWriter) stampBatch() error {
 		}
 		for i := range lk.ranges {
 			r := &lk.ranges[i]
-			var (
-				o   keyRange
-				err error
-			)
+			var o keyRange
 			if read, o, err = w.readStamps(read, r); err != nil {
 				w.read = read
-				return err
+				return false, err
 			}
 			if w.unstored {
 				if o.stamped == r.samples {
@@ -474,7 +477,7 @@ func (w *logWriter) stampBatch() error {
 		}
 	}
 	w.read = read
-	return nil
+	return ended || w.stamps.misplaced, nil
 }
 
 // readStamps returns the stamps of r from read, which holds the ranges whose stamps
