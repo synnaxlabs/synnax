@@ -41,6 +41,12 @@ export const spec = (
   };
 };
 
+/** @returns the key of each state whose binding sets its default. */
+export const defaulted = (
+  bindings: Pick<schematic.StateBinding, "key" | "default">[],
+): Set<string> =>
+  new Set(bindings.flatMap(({ key, default: d }) => (d == null ? [] : [key])));
+
 type Sourced = Pick<schematic.StateBinding, "key" | "source">;
 
 /** @returns each channel that a bound state reads or commands, once. */

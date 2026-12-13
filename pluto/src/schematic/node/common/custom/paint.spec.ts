@@ -102,6 +102,12 @@ describe("Custom.applies", () => {
       expect(Custom.applies(on(1), states, new Map())).toBe(false);
     });
   });
+
+  it("should apply no look on a state that shows no state", () => {
+    const stateless = new Set([fault.key]);
+    expect(Custom.applies(onFault(2), states, new Map(), stateless)).toBe(false);
+    expect(Custom.applies({ key: "look" }, states, new Map(), stateless)).toBe(true);
+  });
 });
 
 describe("Custom.usePaints state values", () => {

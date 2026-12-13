@@ -126,9 +126,10 @@
   is driven, so a normally open valve fills only its body while open and only its
   actuator while shut. A shut valve draws in the theme's line gray with an empty body,
   unless its shut state has a color of its own. A valve whose channel has no data draws
-  as shut, in its color and its looks, a custom symbol's too. A valve whose state has no
-  source draws its rest state in its color: a valve hollow, a normally open valve with
-  its body filled.
+  as shut, in its color and its looks, a custom symbol's too. A built-in valve whose
+  state has no source draws hollow in its color, a normally open valve too, so it reads
+  as neither open nor shut. A default that a person sets on the node draws instead, as
+  the default of a custom symbol does.
 
 ## Pumps
 
