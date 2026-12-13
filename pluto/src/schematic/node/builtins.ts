@@ -92,11 +92,11 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
 
 /**
  * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
- * its ends: a line part draws its own, and an olet or block tee draws a body in their
- * place.
+ * its ends: a line part draws its own, an olet or block tee draws a body in their
+ * place, and a plate exchanger flanges its own ports.
  */
 export const fixedEnds = (name: string): boolean =>
-  PARTS.has(name) || Vessels.TEE_BODIES.has(name);
+  PARTS.has(name) || Vessels.TEE_BODIES.has(name) || Exchangers.FIXED_ENDS.has(name);
 
 /**
  * flangeFaced returns whether the ends of the built-in symbol with the given name are

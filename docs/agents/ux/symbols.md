@@ -298,6 +298,8 @@
   spiral's winding) tints its bore at 28%, as a pipe does.
 - Both media take the node's color, as a part with two media does elsewhere. The pipes
   on the nozzles show which medium is on which side.
+- A plate and frame exchanger flanges its four ports itself, as the board draws them.
+  Its pipes draw no ends look there, and its node takes no ends.
 - A kettle's weir holds its liquid over the tubes, and the liquid past the weir stands
   lower. Condensate fills the lower half of its steam head. Bubbles stay out until a
   state shows it boiling.
