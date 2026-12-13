@@ -9,9 +9,12 @@
 
 #pragma once
 
+#include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <utility>
@@ -439,7 +442,7 @@ struct CommitResult {
 /// @note The writer uses a streaming protocol heavily optimized for performance.
 /// This comes at the cost of higher complexity.
 ///
-/// @note The writer is not safe for concurrent use.
+/// @note The writer is not safe for concurrent use, except for wait.
 class Writer {
 public:
     Writer() = default;
@@ -516,8 +519,34 @@ public:
     /// call. Call close() after it.
     void cancel() const;
 
+    /// @brief blocks until the stream ends or the Core sends an error. It only reads,
+    /// so close still finishes the stream and returns why it ended. It may run on a
+    /// second thread while one other thread calls the other methods. A commit or a
+    /// set_authority with ack then gets its response through it.
+    void wait();
+
 private:
     [[nodiscard]] x::errors::Error close(const x::errors::Error &err);
+
+    /// @brief guards the reads of the stream and end_err.
+    std::unique_ptr<std::mutex> recv_mu = std::make_unique<std::mutex>();
+
+    /// @brief hands the response of an acked command from wait() to exec.
+    struct Ack {
+        std::mutex mu;
+        std::condition_variable cv;
+        /// @brief the command whose response exec waits for.
+        std::optional<std::int32_t> command;
+        std::optional<grpc::framer::WriterResponse> res;
+        /// @brief true once wait() stops reading.
+        bool done = false;
+        /// @brief true once wait() reads an error response. The Core then refuses
+        /// every later write without a response, so write returns the error.
+        std::atomic<bool> failed = false;
+    };
+    std::unique_ptr<Ack> pending = std::make_unique<Ack>();
+    /// @brief the error that ended the stream, once read.
+    x::errors::Error end_err = x::errors::NIL;
 
     /// @brief the error accumulated if the writer has closed with an error.
     x::errors::Error close_err = x::errors::NIL;
