@@ -10,9 +10,16 @@
 import "@/schematic/node/vessels/tank/tank.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, color, xy } from "@synnaxlabs/x";
+import { border, box, color, xy } from "@synnaxlabs/x";
 import { useNodeId } from "@xyflow/react";
-import { type CSSProperties, type ReactElement, useId, useRef } from "react";
+import {
+  type CSSProperties,
+  type ReactElement,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
@@ -55,6 +62,9 @@ interface RenderProps extends Partial<
   className?: string;
   boxBorderRadius?: number;
   strokeWidth?: number;
+  /** preview draws the tank alone, with no handles, in a box that holds all of its
+   * drawing, so a host can scale it to fit. */
+  preview?: boolean;
 }
 
 /** FAR reaches past any support, so a mask from it holds the whole stand. */
@@ -122,6 +132,9 @@ interface Port {
 /** INSET is how far inside its box a handle on the edge of the box sits, in pixels. */
 const INSET = 1;
 
+/** MARGIN is the room a preview keeps around its drawing for strokes, in pixels. */
+const MARGIN = 1;
+
 /** BOX holds the points of a box, which has no heads to hold the others. */
 const BOX = Object.fromEntries(
   Object.entries(DEFAULTS).filter(([key]) => !ON_HEADS.has(key)),
@@ -140,6 +153,7 @@ export const Tank = ({
   heads,
   supports,
   nozzles,
+  preview = false,
 }: RenderProps): ReactElement => {
   const node = useNodeId();
   const held = Handle.useHeld(node);
@@ -219,6 +233,57 @@ export const Tank = ({
     ref,
     supported.map((support) => support.map(({ d }) => d).join()).join(),
   );
+  // A preview fits its box to all of its drawing, as supports and blind nozzles reach
+  // past the tank's box. Until it measures, it shows the box and what stands below it.
+  const drawingRef = useRef<SVGGElement>(null);
+  const [measured, setMeasured] = useState<box.Box | null>(null);
+  useLayoutEffect(() => {
+    const g = drawingRef.current;
+    if (!preview || g == null || typeof g.getBBox !== "function") return;
+    const { x, y, width: w, height: h } = g.getBBox();
+    const next = box.construct(x - MARGIN, y - MARGIN, w + 2 * MARGIN, h + 2 * MARGIN);
+    setMeasured((prev) => (prev != null && box.equals(prev, next) ? prev : next));
+  });
+  const drawing = (
+    <>
+      <Stand supports={supported} outline={outline} pipes={cuts(pipes)} />
+      {fillCSS != null && (
+        <path className={CSS.BE("tank", "body")} d={outline} fill={fillCSS} />
+      )}
+      <path className={CSS.BE("tank", "tint")} d={outline} />
+      <Nozzle.Openings
+        openings={openings}
+        fill={fillCSS}
+        strokeWidth={strokeWidth}
+        contents={contents(outer, dimensions, strokeWidth)}
+      >
+        <path
+          className={CSS.BE("tank", "ring")}
+          d={ring(outer, dimensions, strokeWidth)}
+          fillRule="evenodd"
+        />
+      </Nozzle.Openings>
+    </>
+  );
+  const symbolColor = color.rgbaString(strokeColor);
+  if (preview) {
+    const f = measured ?? box.construct(0, 0, width, height + below);
+    return (
+      <Primitive.Div
+        className={CSS.cls(className, CSS.B("tank"), CSS.symbolColored)}
+        style={{ [Primitive.SYMBOL_COLOR]: symbolColor }}
+      >
+        <svg
+          className={CSS.BE("tank", "drawing")}
+          viewBox={`${box.left(f)} ${box.top(f)} ${box.width(f)} ${box.height(f)}`}
+          width={box.width(f)}
+          height={box.height(f)}
+        >
+          <g ref={drawingRef}>{drawing}</g>
+        </svg>
+      </Primitive.Div>
+    );
+  }
   const refreshDeps = `${width} ${height} ${radiusCSS} ${below} ${ports
     .map(({ id, at }) => `${id}:${at.x},${at.y}`)
     .join(" ")}`;
@@ -229,7 +294,7 @@ export const Tank = ({
     borderRadius: radiusCSS,
     // The node's box grows down to hold the tank's supports, and keeps its top left.
     marginBottom: below > 0 ? below : undefined,
-    [Primitive.SYMBOL_COLOR]: color.rgbaString(strokeColor),
+    [Primitive.SYMBOL_COLOR]: symbolColor,
   };
   return (
     <Primitive.Div
@@ -242,23 +307,7 @@ export const Tank = ({
         className={CSS.BE("tank", "wall")}
         viewBox={`0 0 ${width} ${height}`}
       >
-        <Stand supports={supported} outline={outline} pipes={cuts(pipes)} />
-        {fillCSS != null && (
-          <path className={CSS.BE("tank", "body")} d={outline} fill={fillCSS} />
-        )}
-        <path className={CSS.BE("tank", "tint")} d={outline} />
-        <Nozzle.Openings
-          openings={openings}
-          fill={fillCSS}
-          strokeWidth={strokeWidth}
-          contents={contents(outer, dimensions, strokeWidth)}
-        >
-          <path
-            className={CSS.BE("tank", "ring")}
-            d={ring(outer, dimensions, strokeWidth)}
-            fillRule="evenodd"
-          />
-        </Nozzle.Openings>
+        {drawing}
       </svg>
       <Handle.Boundary refreshDeps={refreshDeps} orientation="left">
         {ports.map(({ id, nozzle, at }) => (
