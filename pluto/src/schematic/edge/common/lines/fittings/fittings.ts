@@ -33,6 +33,13 @@ const dot = (x: number, y: number, r: number): string =>
   `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
   `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
 
+/** STANDOFF is half the width of a symbol's outline, so a fitting starts outside it. */
+const STANDOFF = 1;
+
+/** Look is what a pipe draws where it meets a part: the part's ends look, or a mate,
+ * the pipe's own ring of a flange whose face the part draws. */
+export type Look = schematic.Ends | "mate";
+
 /**
  * Shapes are what a pipe draws for a fitting at its end, in a frame where x runs from
  * the part's handle into the pipe and y runs across it. walls draw with the pipe's
@@ -47,12 +54,18 @@ export interface Shapes {
 
 const NONE: Shapes = { walls: "", over: "", ground: "" };
 
-/** shapes returns what a pipe of half width a draws where it meets a part that joins
- * pipes with the fitting. */
-export const shapes = (fitting: schematic.Ends, a: number): Shapes => {
-  switch (fitting) {
+/** shapes returns what a pipe of half width a draws for the look where it meets a
+ * part. */
+export const shapes = (look: Look, a: number): Shapes => {
+  switch (look) {
     case "plain":
       return NONE;
+    case "mate": {
+      // The pipe ends under the part's outline, short of the face, so a seam from the
+      // pipe's end shows from the face out, with no pipe between them.
+      const { ring, seam } = Part.mate(-STANDOFF, a);
+      return { ...NONE, over: ring, ground: seam };
+    }
     case "welded":
       return { ...NONE, over: box(0, 1.5, -a - 0.75, a + 0.75, 0.75) };
     case "flanged": {
@@ -99,9 +112,6 @@ export const shapes = (fitting: schematic.Ends, a: number): Shapes => {
     }
   }
 };
-
-/** STANDOFF is half the width of a symbol's outline, so a fitting starts outside it. */
-const STANDOFF = 1;
 
 /** frame returns the SVG transform that draws shapes at the end of points, where first
  * is true for the end at points[0], from just outside the part's outline. It returns

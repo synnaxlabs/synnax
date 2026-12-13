@@ -11,6 +11,7 @@ import type { color, schematic } from "@synnaxlabs/client";
 import { box, type location, xy } from "@synnaxlabs/x";
 
 import { Crossings } from "@/schematic/edge/common/lines/crossings";
+import type { fittings } from "@/schematic/edge/common/lines/fittings";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import { Labels } from "@/schematic/edge/common/lines/labels";
 import { Pen } from "@/schematic/edge/common/pen";
@@ -57,8 +58,8 @@ export interface Body {
 export interface End {
   node: string;
   handle: diagram.EdgeEndpoint;
-  /** fitting is how the part at the end joins pipes, which the pipe draws there. */
-  fitting?: schematic.Ends;
+  /** fitting is what the pipe draws where it meets the part at the end. */
+  fitting?: fittings.Look;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -118,9 +119,9 @@ export interface Line {
   /** joint is what the line draws where it meets other tubular lines. Absent for a line
    * that meets none. */
   joint?: joints.Joint;
-  /** fittings are how the parts at the line's first and last points join pipes, which
-   * the line draws there. */
-  fittings?: [schematic.Ends | undefined, schematic.Ends | undefined];
+  /** fittings are what the line draws where it meets the parts at its first and last
+   * points. */
+  fittings?: [fittings.Look | undefined, fittings.Look | undefined];
   /** drawn is the path the line draws, where it differs from points: it runs on past a
    * handle to the center of a line part, under the part. It is for drawing alone. */
   drawn?: xy.XY[];

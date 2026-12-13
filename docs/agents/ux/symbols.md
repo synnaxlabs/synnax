@@ -51,6 +51,9 @@
   clamp, grooved, or compression. A symbol or tank sets it, or takes the schematic's. A
   pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
   flange itself, in its own color, clear of the fillets.
+- A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
+  ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
+  draws the whole flange.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
   the level, or darker where the level is already light.
 
@@ -61,9 +64,9 @@
   handle to its center, with no seam.
 - A part draws in the symbol's color. A closed body, such as a filter, fills its inside
   with the ground, so no flow shows in it.
-- A flange is two solid rings 2.5 px thick, with a 1.5 px seam in the ground between
-  them, that stand 3 px out of the pipe walls. Every flange of a part takes this
-  drawing.
+- A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
+  them, that stand 3 px out of the pipe walls. Every flange takes this drawing: on a
+  part, at the end of a pipe, and on a tank's nozzle.
 - A flame arrestor is a drum three times the pipe across and four times along, with
   tapered shoulders, as a DN 100 arrestor is.
 - The vent is a gooseneck that ends open, so it does not read as a cap.

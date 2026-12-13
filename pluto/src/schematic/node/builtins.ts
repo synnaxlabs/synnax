@@ -40,6 +40,14 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
 export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
   new Map(Object.entries({ ...Fittings.PARTS, ...Process.PARTS, ...Safety.PARTS }));
 
+/**
+ * flangeFaced returns whether the ends of the built-in symbol with the given name are
+ * flange faces, as the flat ends of each valve's body are. A flanged pipe adds only its
+ * own ring there.
+ */
+export const flangeFaced = (name: string): boolean =>
+  Object.hasOwn(Valves.BUILTINS, name);
+
 /** Names holds the name that the symbols toolbar shows and the label of a new node. */
 export interface Names {
   name: string;
