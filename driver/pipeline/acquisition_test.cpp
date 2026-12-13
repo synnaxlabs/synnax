@@ -16,6 +16,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -715,6 +717,93 @@ TEST(AcquisitionPipeline, StopSkipsInterruptAfterPipelineStopsItself) {
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     ASSERT_FALSE(pipeline.stop());
     EXPECT_EQ(source->interrupts.load(), 0);
+}
+
+/// @brief a source whose first read throws.
+class ThrowingSource final : public Source {
+public:
+    std::atomic<int> reads{0};
+
+    x::errors::Error
+    read(x::breaker::Breaker &breaker, x::telem::Frame &, Authorities &) override {
+        if (this->reads++ == 0) throw std::runtime_error("read failed");
+        breaker.wait();
+        return x::errors::Error(errors::NOMINAL_SHUTDOWN_ERROR);
+    }
+
+    void stopped_with_err(const x::errors::Error &) override {}
+};
+
+/// @brief opens a writer that records an interrupt after its destruction, then
+/// opens that wait until a stop cancels them.
+class DanglingFactory final : public WriterFactory {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::set<const void *> live;
+
+    class Writer final : public pipeline::Writer {
+        DanglingFactory &factory;
+
+    public:
+        explicit Writer(DanglingFactory &factory): factory(factory) {
+            std::lock_guard lock(this->factory.mu);
+            this->factory.live.insert(this);
+        }
+
+        ~Writer() override {
+            std::lock_guard lock(this->factory.mu);
+            this->factory.live.erase(this);
+        }
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            return x::errors::NIL;
+        }
+
+        void interrupt() override {
+            std::lock_guard lock(this->factory.mu);
+            if (!this->factory.live.contains(this)) this->factory.dangling++;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::atomic<int> opens{0};
+    /// @brief the interrupts of a writer after its destruction.
+    std::atomic<int> dangling{0};
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        if (this->opens++ == 0)
+            return {std::make_unique<Writer>(*this), x::errors::NIL};
+        auto ended = std::make_shared<std::atomic<bool>>(false);
+        const auto hold = canceler->hold([this, ended] {
+            *ended = true;
+            { std::lock_guard lock(this->mu); }
+            this->cv.notify_all();
+        });
+        if (!hold) return {nullptr, x::errors::CANCELLED};
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [&ended] { return ended->load(); });
+        return {nullptr, x::errors::CANCELLED};
+    }
+};
+
+/// @brief it should not reach a writer that an exception freed, when a stop comes
+/// during the next open.
+TEST(AcquisitionPipeline, ForgetsAWriterThatAnExceptionFreed) {
+    const auto factory = std::make_shared<DanglingFactory>();
+    const auto source = std::make_shared<ThrowingSource>();
+    auto pipeline = create_acquisition(factory, source);
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_EQ(factory->opens.load(), 2);
+    ASSERT_TRUE(pipeline.stop());
+    EXPECT_EQ(factory->dangling.load(), 0);
 }
 
 class AuthoritySource final : public Source {
