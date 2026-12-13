@@ -410,6 +410,50 @@ class TestSweep:
         assert text.startswith("*CI failures since 15:00 UTC*\n*New*\n")
         assert f"<{URL}/issues/77|#77>" in text
 
+    def test_should_put_the_error_of_the_test_in_its_issue(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "Integration / Test (ubuntu) / console-4")],
+            fixture("integration_steps"),
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+            },
+        )
+        run_sweep(fake)
+        bodies = [
+            next(a for a in c if a.startswith("body=")) for c in fake.posted(r"issues$")
+        ]
+        assert len(bodies) == 2
+        assert "multi_edit > EXCEPTION: Locator expected" in bodies[0]
+        assert "AssertionError: Expected one edge" in bodies[1]
+        assert all("Uploaded bytes" not in b for b in bodies)
+
+    def test_should_keep_the_start_of_a_long_error(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        log = "\n".join(
+            [
+                "test_read: AssertionError: wrong value",
+                *[f"call log {i}: " + "x" * 200 for i in range(50)],
+                "FAILED tests/test_a.py::test_read - AssertionError: wrong value",
+            ]
+        )
+        fake = api(
+            [],
+            [job(5, "Python / Test (ubuntu)")],
+            log,
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+            },
+        )
+        run_sweep(fake)
+        (call,) = fake.posted(r"issues$")
+        body = next(a for a in call if a.startswith("body="))
+        assert "test_read: AssertionError: wrong value" in body
+        assert "call log 40" not in body
+
     def test_should_comment_on_the_open_issue_of_a_known_flake(self) -> None:
         key = "integration task/ni_counter_read_forms"
         issue = {"number": 12, "body": f"<!-- flake-key: {key} -->\nOld."}
