@@ -15,9 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/onsi/gomega"
 	fmock "github.com/synnaxlabs/freighter/testutil"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 )
 
 func retrieveNone(context.Context, bind.Snapshot, labelQuery) ([]label.Label, error) {
@@ -46,8 +50,39 @@ func benchBind(
 	b.ReportMetric(at(1), "p100-ns")
 }
 
+// openBenchBinder opens a bind service on a test node.
+func openBenchBinder(b *testing.B) *bind.Service {
+	b.Helper()
+	gomega.RegisterTestingT(b)
+	node := disttestutil.OpenNode(b.Context())
+	layer, err := svclayer.Open(b.Context(), node)
+	if err != nil {
+		b.Fatalf("failed to open the layer: %v", err)
+	}
+	b.Cleanup(func() {
+		// b's context ends before its cleanups.
+		if err := layer.Close(context.Background()); err != nil {
+			b.Errorf("failed to close the layer: %v", err)
+		}
+		if err := node.Close(); err != nil {
+			b.Errorf("failed to close the node: %v", err)
+		}
+	})
+	s, err := bind.NewService(bind.ServiceConfig{
+		DB:                node.DB,
+		RBAC:              layer.RBAC,
+		Held:              apiauth.HeldTables(),
+		Holders:           layer.TaskHolders,
+		IdempotencySecret: []byte("secret"),
+	})
+	if err != nil {
+		b.Fatalf("failed to open the binder: %v", err)
+	}
+	return s
+}
+
 func BenchmarkBindRetrieve(b *testing.B) {
-	s := &bind.Service{}
+	s := openBenchBinder(b)
 	b.Run("read", func(b *testing.B) {
 		benchBind(b, func(server *fmock.UnaryServer[labelQuery, []label.Label]) {
 			server.BindHandler(bind.Read(s, retrieveNone))

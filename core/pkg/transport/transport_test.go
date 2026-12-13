@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	fhttp "github.com/synnaxlabs/freighter/http"
@@ -58,17 +57,13 @@ var _ = Describe("Transport", func() {
 
 			Expect(tl.GRPC).ToNot(BeEmpty())
 
-			app := fiber.New()
-			defer func() { Expect(app.Shutdown()).To(Succeed()) }()
-			router.BindTo(app)
-			res := MustSucceed(app.Test(
-				httptest.NewRequest(
-					http.MethodPost,
-					"/api/v1/auth/session/create",
-					nil,
-				),
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(
+				http.MethodPost,
+				"/api/v1/auth/session/create",
+				nil,
 			))
-			Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
+			Expect(rec.Code).ToNot(Equal(http.StatusNotFound))
 		})
 	})
 })

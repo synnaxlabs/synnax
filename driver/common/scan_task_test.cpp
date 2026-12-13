@@ -221,7 +221,6 @@ public:
     std::mutex mu;
     std::vector<synnax::task::Command> commands;
     std::vector<std::pair<std::string, std::vector<std::string>>> received;
-    /// @brief whether scan throws.
     std::atomic<bool> throws = false;
 
     explicit RecordingScanner(std::vector<std::string> signals = {}):

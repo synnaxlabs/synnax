@@ -97,4 +97,22 @@ TEST(ListenDeathTest, SignalWhileListeningToStdinReturns) {
         ""
     );
 }
+
+/// @brief it should return from listen when the writer of a stdin pipe closes, as when
+/// the parent process dies.
+TEST(ListenDeathTest, StdinPipeHangupReturns) {
+    EXPECT_EXIT(
+        {
+            alarm(5);
+            int fds[2];
+            if (pipe(fds) != 0) std::exit(2);
+            if (dup2(fds[0], STDIN_FILENO) < 0) std::exit(3);
+            close(fds[1]);
+            listen(false, true);
+            std::exit(0);
+        },
+        ::testing::ExitedWithCode(0),
+        ""
+    );
+}
 }

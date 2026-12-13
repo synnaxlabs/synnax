@@ -9,12 +9,10 @@
 
 #pragma once
 
-// IT IS ABSOLUTELY MISSION CRITICAL THAT THIS BLOCK IS THE FIRST INCLUDE IN THIS FILE.
-// Otherwise, you will see a bunch of linker errors.
+// winsock2.h must be the first include in this file, or the link fails.
 #ifdef _WIN32
 #include <winsock2.h>
 #endif
-// END OF MISSION CRITICAL CODE BLOCK.
 
 namespace driver::cmd {
 /// @brief exec runs the CLI command.

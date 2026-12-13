@@ -164,9 +164,9 @@ var _ = Describe("Reads", func() {
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
 			Expect(i.Value().Count()).To(Equal(1))
-			Expect(i.Value().SeriesAt(0)).To(MatchSeriesDataV[int64](1, 2))
+			Expect(SeriesAt(i.Value(), 0)).To(MatchSeriesDataV[int64](1, 2))
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
-			Expect(i.Value().SeriesAt(0)).To(MatchSeriesDataV[int64](3))
+			Expect(SeriesAt(i.Value(), 0)).To(MatchSeriesDataV[int64](3))
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeFalse())
 			Expect(i.Close()).To(Succeed())
 			Expect(dataDB.Holds()).To(BeZero())
@@ -360,7 +360,7 @@ var _ = Describe("Reads", func() {
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
 			Expect(i.Value().Count()).To(Equal(1))
-			series := i.Value().SeriesAt(0)
+			series := SeriesAt(i.Value(), 0)
 			Expect(i.Close()).To(Succeed())
 			return series
 		}

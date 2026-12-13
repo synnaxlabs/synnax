@@ -10,7 +10,6 @@
 package iterator_test
 
 import (
-	"fmt"
 	"path"
 	"sync"
 	"sync/atomic"
@@ -234,7 +233,7 @@ var _ = Describe("Reduced time", func() {
 			values := fr.Get(data[0].Key()).Series
 			Expect(values).To(HaveLen(1))
 			Expect(values[0].Multiple()).To(BeNumerically(">", 1))
-			expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+			expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
 			stamps := timeOf(fr, index, values[0])
 			Expect(stamps).To(MatchSeriesData(expected))
 			Expect(stamps.AlignmentBounds()).To(Equal(expected.AlignmentBounds()))
@@ -258,7 +257,7 @@ var _ = Describe("Reduced time", func() {
 		Expect(rawStamps.ValueAt[telem.TimeStamp](-1)).To(Equal(100 * telem.SecondTS))
 		reduced := fr.Get(number.Key()).Series[0]
 		Expect(reduced.Multiple()).To(BeNumerically(">", 1))
-		expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+		expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
 		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
 	})
 
@@ -273,7 +272,7 @@ var _ = Describe("Reduced time", func() {
 		Expect(fr.Get(text.Key()).Series[0].Len()).To(Equal(int64(100)))
 		stamps := fr.Get(index.Key()).Series
 		Expect(stamps).To(HaveLen(1))
-		expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+		expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
 		Expect(stamps[0]).To(MatchSeriesData(expected))
 		Expect(stamps[0].AlignmentBounds()).To(Equal(expected.AlignmentBounds()))
 		Expect(stamps[0].Multiple()).To(Equal(expected.Multiple()))
@@ -352,7 +351,7 @@ var _ = Describe("Reduced time", func() {
 		}))
 		Expect(indexIter.SeekFirst()).To(BeTrue())
 		Expect(indexIter.Next(telem.TimeSpanMax)).To(BeTrue())
-		expected := indexIter.Value().SeriesAt(0)
+		expected := SeriesAt(indexIter.Value(), 0)
 		Expect(indexIter.Close()).To(Succeed())
 		reduced := fr.Get(number.Key()).Series[0]
 		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
@@ -517,12 +516,13 @@ var _ = Describe("Time of clocks at different rates", func() {
 		failing.Store(&dir)
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
-		dataErr := MustBeOk(errors.AsType[channel.Error](iter.Error()))
-		Expect(dataErr.Key).To(Equal(data.Key()))
+		err := iter.Error()
+		dataErr := MustBeOk(errors.AsType[cesium.ChannelError](err))
+		Expect(dataErr.Key).To(Equal(uint32(data.Key())))
 		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
 		Expect(clockErr.Key).To(Equal(uint32(index.Key())))
 		Expect(clockErr.Err).To(MatchError(ErrFault))
-		Expect(iter.Close()).To(MatchError(dataErr))
+		Expect(iter.Close()).To(MatchError(err))
 	})
 
 	It("Should keep the error of a failed time read until a seek or SetBounds", func(
@@ -679,8 +679,8 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 	})
 
-	It("Should fail the read of a series whose stamps a delete removes during the "+
-		"read with an error of the data channel that holds an error of its clock",
+	It("Should give the stamps of the samples that a read loaded before a delete "+
+		"removed them during the read",
 		func(ctx SpecContext) {
 			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
 				Keys:   channel.Keys{data.Key()},
@@ -698,17 +698,17 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 				telem.TimeRangeMax,
 			)).To(Succeed())
 			resume()
-			Eventually(next).Should(Receive(BeFalse()))
-			Expect(iter.Error()).To(MatchError(fmt.Sprintf(
-				"channel <%d>: channel <%d>: has no stamps for the samples in %s",
-				data.Key(),
-				index.Key(),
-				(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
-			)))
-			dataErr := MustBeOk(errors.AsType[channel.Error](iter.Error()))
-			Expect(dataErr.Key).To(Equal(data.Key()))
-			clockErr := MustBeOk(errors.AsType[channel.Error](dataErr.Err))
-			Expect(clockErr.Key).To(Equal(index.Key()))
-			Expect(iter.Close()).To(MatchError(dataErr))
+			var ok bool
+			Eventually(next).Should(Receive(&ok))
+			Expect(iter.Error()).To(Succeed())
+			Expect(ok).To(BeTrue())
+			fr := iter.Value()
+			Expect(iter.Close()).To(Succeed())
+			Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
+			Expect(fr.Get(data.Key()).Series[0]).
+				To(MatchSeriesData(telem.NewSeriesV[float32](1, 2, 3)))
+			Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
+			Expect(fr.Get(index.Key()).Series[0]).
+				To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 		})
 })

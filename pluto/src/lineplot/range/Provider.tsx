@@ -48,8 +48,7 @@ export const Provider = ({
   ...rest
 }: ProviderProps): ReactElement => {
   const cKey = useUniqueKey(aetherKey);
-  const { toggleZoom, hoveredBreak, openBreak, zoomedKey } =
-    useContext("Range.Provider");
+  const { toggleZoom, whenPicked, openBreak, zoomedKey } = useContext("Range.Provider");
   const reported = useRef(false);
   const onHasAnnotationsChangeRef = useSyncedRef(onHasAnnotationsChange);
   const [{ path }, { hovered }, setState] = Aether.use({
@@ -115,11 +114,15 @@ export const Provider = ({
           hovered != null && CSS.M("hovered"),
           menuProps.className,
         )}
-        onClick={() => {
-          // A break band runs through the strip, so a click on it opens the break.
-          if (hovered != null) toggleZoom(hovered.key, hovered.viewport);
-          else if (!breaksDisabled && hoveredBreak != null) openBreak(hoveredBreak);
-        }}
+        onClick={() =>
+          whenPicked((picked) => {
+            if (picked?.variant === "range")
+              toggleZoom(picked.range.key, picked.range.viewport);
+            // A break band runs through the strip, so a click on it opens the break.
+            else if (!breaksDisabled && picked?.variant === "break")
+              openBreak(picked.lower);
+          })
+        }
       />
     </Menu.ContextMenu>
   );

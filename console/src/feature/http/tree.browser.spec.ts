@@ -31,6 +31,19 @@ import { createTestStore, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
+// Renders the tree of the host with the servers that the query matches.
+const renderHostTree = async (query: http.server.RetrieveRequest) =>
+  await renderLiveTree({
+    client,
+    root: HOST_ID,
+    items: {
+      ...createHostItems((c) => [
+        Tree.createSource(c.http.servers, query, Tree.toResource("http_server")),
+      ]),
+      ...HTTP.TREE_ITEMS,
+    },
+  });
+
 describe("HTTP server tree context menu", async () => {
   const rack = await client.racks.create({ name: uniqueName("http_rack") });
   const createServer = async (): Promise<http.server.Server> =>
@@ -42,20 +55,7 @@ describe("HTTP server tree context menu", async () => {
 
   it("should open the connect form from Edit connection", async () => {
     const server = await createServer();
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.http.servers,
-            { where: { key: { eq: server.key } } },
-            Tree.toResource("http_server"),
-          ),
-        ]),
-        ...HTTP.TREE_ITEMS,
-      },
-    });
+    await renderHostTree({ where: { key: { eq: server.key } } });
     await openTreeRowContextMenu(server.name);
     const edit = await screen.findByText("Edit connection");
     await act(async () => {
@@ -134,20 +134,7 @@ describe("HTTP server tree context menu", async () => {
         name: uniqueName("http_server"),
         address: { host: "api.example.com" },
       });
-      await renderLiveTree({
-        client,
-        root: HOST_ID,
-        items: {
-          ...createHostItems((c) => [
-            Tree.createSource(
-              c.http.servers,
-              { where: { rack: { eq: rack.key } } },
-              Tree.toResource("http_server"),
-            ),
-          ]),
-          ...HTTP.TREE_ITEMS,
-        },
-      });
+      await renderHostTree({ where: { rack: { eq: rack.key } } });
       return server;
     };
 
@@ -215,20 +202,7 @@ describe("HTTP server tree row", () => {
       address: { host: "plc.local", port: 8080 },
       basePath: "/api",
     });
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.http.servers,
-            { where: { key: { eq: server.key } } },
-            Tree.toResource("http_server"),
-          ),
-        ]),
-        ...HTTP.TREE_ITEMS,
-      },
-    });
+    await renderHostTree({ where: { key: { eq: server.key } } });
     const row = await findTreeRow(server.name);
     await waitFor(() => expect(row.textContent).toContain("plc.local:8080/api"));
   });

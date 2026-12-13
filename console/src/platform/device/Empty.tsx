@@ -91,8 +91,8 @@ const Body = ({
 
 /**
  * The body of a task form that has no device. With no device, it offers to connect one
- * and selects it. Otherwise, it opens the device select at
- * `config.device`. A read-only form offers neither.
+ * and selects it. Otherwise, it opens the device select at `config.device`. A read-only
+ * form offers neither.
  */
 export const NoneSelected = ({ source, ...rest }: NoneSelectedProps): ReactElement => (
   <source.Any>

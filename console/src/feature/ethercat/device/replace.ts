@@ -45,7 +45,6 @@ export const canReplace = (old: Slave, slave: Slave): boolean =>
   !isConnected(old) &&
   sameModel(old, slave);
 
-/** Orders slaves by name. */
 export const byName = compare.by<Slave, string>((s) => s.name, compare.natural);
 
 /**

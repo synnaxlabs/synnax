@@ -14,7 +14,7 @@ import { render } from "@/vis/render";
 
 const requesterStateZ = z.object({
   reason: render.renderReasonZ.optional(),
-  priority: z.enum(["high", "low"]).optional(),
+  priority: render.priorityZ.optional(),
   /** Whether the leaf asks with its own key, as an element of a view does. */
   keyed: z.boolean().optional(),
 });

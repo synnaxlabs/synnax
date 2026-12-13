@@ -740,15 +740,17 @@ export const selectFromDropdown = async (
   optionText: string,
   search?: string,
 ): Promise<void> => {
-  fireEvent.click(await findDialogTriggerByText(triggerText));
+  const trigger = await findDialogTriggerByText(triggerText);
+  // Opening the list and searching it render parts that can suspend on a query.
+  await act(async () => fireEvent.click(trigger));
   const dialog = await waitFor(() => {
     const dialogs = screen.getAllByRole("dialog");
     return dialogs[dialogs.length - 1];
   });
-  if (search != null)
-    fireEvent.change(within(dialog).getByPlaceholderText(search), {
-      target: { value: optionText },
-    });
+  if (search != null) {
+    const input = within(dialog).getByPlaceholderText(search);
+    await act(async () => fireEvent.change(input, { target: { value: optionText } }));
+  }
   const option = await waitFor(() => {
     if (search == null) return within(dialog).getByText(optionText);
     const [first, ...rest] = within(within(dialog).getByRole("listbox")).queryAllByRole(

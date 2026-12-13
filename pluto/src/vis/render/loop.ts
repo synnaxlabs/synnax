@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, type destructor, xy } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import type { status } from "@/status/aether";
 import { draw2d } from "@/vis/draw2d";
@@ -75,7 +76,8 @@ type DrawnByCanvas = Map<CanvasVariant, Drawn>;
 const drawnBox = (req: Request): box.Box =>
   draw2d.applyOverScan(req.region, req.overscan ?? xy.ZERO);
 
-export type Priority = "high" | "low";
+export const priorityZ = z.enum(["high", "low"]);
+export type Priority = z.infer<typeof priorityZ>;
 
 /**
  * @returns the priority of a request that draws for reason. New data can wait for a
@@ -127,9 +129,7 @@ const CANVAS_BITS: Record<CanvasVariant, number> = { gl: 1, lower2d: 2, upper2d:
 const canvasSet = (canvases: CanvasVariant[]): number =>
   canvases.reduce((set, c) => set | CANVAS_BITS[c], 0);
 
-// add keeps one request per key: the one with more canvases, as it draws more, at the
-// higher of the two priorities. A replaced key keeps its place in the map, so it keeps
-// its age.
+// A replaced key keeps its place in the map, so it keeps its age.
 const add = (requests: Map<string, Request>, req: Request): void => {
   const existing = requests.get(req.key);
   if (existing == null) {

@@ -219,9 +219,7 @@ class SimulatorCase(HardwareCase):
         server = sim_cls.create_server(self.client, rack)
         try:
             existing = self.client.modbus.servers.retrieve(name=server.name)
-            # A sim server only exists for its sim, so one found here is a leftover
-            # from a killed teardown; adopt it so this run's teardown reclaims it. Its
-            # bindings keep the channels that _reclaim_channels deletes.
+            # Its bindings keep the channels that _reclaim_channels deletes.
             self.client.modbus.servers.dispatch(
                 existing.key,
                 [
@@ -252,8 +250,6 @@ class SimulatorCase(HardwareCase):
         bus = sim_cls.create_bus(self.client, rack)
         try:
             existing = self.client.can.buses.retrieve(name=bus.name)
-            # A sim bus only exists for its sim, so one found here is a leftover from a
-            # killed teardown; adopt it so this run's teardown reclaims it.
             self.client.can.buses.dispatch(
                 existing.key,
                 [
@@ -275,8 +271,6 @@ class SimulatorCase(HardwareCase):
         server = sim_cls.create_server(rack)
         try:
             existing = self.client.http.servers.retrieve(name=server.name)
-            # A sim server only exists for its sim, so one found here is a leftover
-            # from a killed teardown; adopt it so this run's teardown reclaims it.
             self.client.http.servers.dispatch(
                 existing.key,
                 sy.http.server.set(
@@ -294,8 +288,6 @@ class SimulatorCase(HardwareCase):
         port = sim_cls.create_port(self.client, rack)
         try:
             existing = self.client.serial.ports.retrieve(name=port.name)
-            # A sim port only exists for its sim, so one found here is a leftover from a
-            # killed teardown; adopt it so this run's teardown reclaims it.
             self.client.serial.ports.dispatch(
                 existing.key,
                 [
@@ -317,8 +309,6 @@ class SimulatorCase(HardwareCase):
         server = sim_cls.create_server(self.client, rack)
         try:
             existing = self.client.tcp.servers.retrieve(name=server.name)
-            # A sim server only exists for its sim, so one found here is a leftover
-            # from a killed teardown; adopt it so this run's teardown reclaims it.
             self.client.tcp.servers.dispatch(
                 existing.key,
                 [
@@ -343,8 +333,6 @@ class SimulatorCase(HardwareCase):
         socket = UDPSim.create_socket(rack)
         try:
             existing = self.client.udp.sockets.retrieve(name=socket.name)
-            # A sim socket only exists for its sim, so one found here is a leftover
-            # from a killed teardown; adopt it so this run's teardown reclaims it.
             self.client.udp.sockets.dispatch(
                 existing.key,
                 sy.udp.socket.set(sy.udp.socket.SetPayload(path=["rack"], value=rack)),

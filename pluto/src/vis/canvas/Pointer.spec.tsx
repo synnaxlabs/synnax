@@ -14,7 +14,7 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { render } from "@/testutil";
 import { Canvas } from "@/vis/canvas";
-import type { canvas } from "@/vis/canvas/aether";
+import type { render as visRender } from "@/vis/render";
 
 const A = ["a"];
 const B = ["b"];
@@ -44,7 +44,7 @@ const mount = () => {
   );
   const { pointer } = result.providers.render ?? {};
   assert(pointer != null);
-  const sent: canvas.PointerState[] = [];
+  const sent: visRender.PointerState[] = [];
   pointer.onChange((s) => sent.push(s));
   return {
     a: result.getByTestId("a"),
