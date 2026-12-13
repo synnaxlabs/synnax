@@ -23,9 +23,9 @@ import (
 )
 
 // analogReadConfigReferences returns the references of AnalogReadConfig.
-func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] {
-	return []gorp.Reference[uuid.UUID, AnalogReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogReadConfig, channel.Key]{
+func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig] {
+	return []gorp.Reference[uuid.UUID, *AnalogReadConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogReadConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -822,7 +822,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogReadConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogReadConfig, device.Key]{
 			Name:     "channels.device",
 			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
@@ -1682,9 +1682,9 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 }
 
 // counterReadConfigReferences returns the references of CounterReadConfig.
-func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig] {
-	return []gorp.Reference[uuid.UUID, CounterReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, CounterReadConfig, channel.Key]{
+func counterReadConfigReferences() []gorp.Reference[uuid.UUID, *CounterReadConfig] {
+	return []gorp.Reference[uuid.UUID, *CounterReadConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *CounterReadConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -2006,7 +2006,7 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, CounterReadConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *CounterReadConfig, device.Key]{
 			Name:     "channels.device",
 			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
@@ -2353,9 +2353,9 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 }
 
 // analogWriteConfigReferences returns the references of AnalogWriteConfig.
-func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig] {
-	return []gorp.Reference[uuid.UUID, AnalogWriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, device.Key]{
+func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, *AnalogWriteConfig] {
+	return []gorp.Reference[uuid.UUID, *AnalogWriteConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogWriteConfig, device.Key]{
 			Name:     "channels.device",
 			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
@@ -2482,7 +2482,7 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogWriteConfig, channel.Key]{
 			Name:     "channels.cmd_channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -2579,7 +2579,7 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogWriteConfig, channel.Key]{
 			Name:     "channels.state_channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -2680,9 +2680,9 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 }
 
 // digitalReadConfigReferences returns the references of DigitalReadConfig.
-func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig] {
-	return []gorp.Reference[uuid.UUID, DigitalReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalReadConfig, channel.Key]{
+func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, *DigitalReadConfig] {
+	return []gorp.Reference[uuid.UUID, *DigitalReadConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *DigitalReadConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -2737,7 +2737,7 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalReadConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *DigitalReadConfig, device.Key]{
 			Name:     "channels.device",
 			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
@@ -2797,9 +2797,9 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 }
 
 // digitalWriteConfigReferences returns the references of DigitalWriteConfig.
-func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConfig] {
-	return []gorp.Reference[uuid.UUID, DigitalWriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, channel.Key]{
+func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, *DigitalWriteConfig] {
+	return []gorp.Reference[uuid.UUID, *DigitalWriteConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *DigitalWriteConfig, channel.Key]{
 			Name:     "channels.cmd_channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -2854,7 +2854,7 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *DigitalWriteConfig, channel.Key]{
 			Name:     "channels.state_channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -2909,7 +2909,7 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *DigitalWriteConfig, device.Key]{
 			Name:     "channels.device",
 			Table:    "ni_device",
 			OnDelete: gorp.Restrict,

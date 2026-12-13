@@ -21,9 +21,9 @@ import (
 )
 
 // taskConfigReferences returns the references of TaskConfig.
-func taskConfigReferences() []gorp.Reference[uuid.UUID, TaskConfig] {
-	return []gorp.Reference[uuid.UUID, TaskConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, TaskConfig, status.Key]{
+func taskConfigReferences() []gorp.Reference[uuid.UUID, *TaskConfig] {
+	return []gorp.Reference[uuid.UUID, *TaskConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *TaskConfig, status.Key]{
 			Name:     "alerts.status",
 			Table:    "status",
 			OnDelete: gorp.Detach,

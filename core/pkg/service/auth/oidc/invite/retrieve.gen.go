@@ -21,7 +21,7 @@ import (
 // Retrieve is used to retrieve Invite records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Invite]
+	gorp    gorp.Retrieve[Key, *Invite]
 	indexes indexes
 }
 
@@ -30,7 +30,7 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	user *gorp.KeyReference[Key, Invite, user.Key]
+	user *gorp.KeyReference[Key, *Invite, user.Key]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -38,7 +38,7 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		user: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Invite, user.Key]{
+		user: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Invite, user.Key]{
 			Name:     "user",
 			Table:    "user",
 			OnDelete: gorp.Cascade,
@@ -63,14 +63,14 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Invite] {
-	return []gorp.Index[Key, Invite]{}
+func (i indexes) all() []gorp.Index[Key, *Invite] {
+	return []gorp.Index[Key, *Invite]{}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Invite] {
-	return []gorp.Reference[Key, Invite]{
+func (i indexes) references() []gorp.Reference[Key, *Invite] {
+	return []gorp.Reference[Key, *Invite]{
 		i.user,
 	}
 }
@@ -84,27 +84,27 @@ func (i indexes) references() []gorp.Reference[Key, Invite] {
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Invite]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Invite]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Invite) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Invite](f)
+	return gorp.MatchBound[Retrieve, Key, *Invite](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Invite](fs...)
+	return gorp.AndBound[Retrieve, Key, *Invite](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Invite](fs...)
+	return gorp.OrBound[Retrieve, Key, *Invite](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Invite](f)
+	return gorp.NotBound[Retrieve, Key, *Invite](f)
 }
 
 // MatchKeys returns a filter that restricts results to
@@ -113,8 +113,8 @@ func Not(f Filter) Filter {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Invite] {
-		return gorp.MatchKeys[Key, Invite](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Invite] {
+		return gorp.MatchKeys[Key, *Invite](keys...)
 	}
 }
 
@@ -122,7 +122,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose User matches any of the provided
 // values.
 func MatchUsers(vals ...user.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Invite] {
+	return func(r Retrieve) gorp.Filter[Key, *Invite] {
 		return r.indexes.user.Filter(vals...)
 	}
 }
@@ -140,14 +140,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple invites match, the first one is
 // used.
 func (r Retrieve) Entry(e *Invite) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of invites as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Invite) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

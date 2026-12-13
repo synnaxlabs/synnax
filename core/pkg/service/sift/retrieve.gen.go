@@ -24,9 +24,9 @@ import (
 )
 
 // streamConfigReferences returns the references of StreamConfig.
-func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
-	return []gorp.Reference[uuid.UUID, StreamConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, environment.Key]{
+func streamConfigReferences() []gorp.Reference[uuid.UUID, *StreamConfig] {
+	return []gorp.Reference[uuid.UUID, *StreamConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *StreamConfig, environment.Key]{
 			Name:     "device",
 			Table:    "sift_environment",
 			OnDelete: gorp.Restrict,
@@ -57,7 +57,7 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *StreamConfig, channel.Key]{
 			Name:     "channels",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -107,7 +107,7 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, label.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *StreamConfig, label.Key]{
 			Name:     "labels",
 			Table:    "label",
 			OnDelete: gorp.Detach,

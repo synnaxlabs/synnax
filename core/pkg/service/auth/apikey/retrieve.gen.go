@@ -21,7 +21,7 @@ import (
 // Retrieve is used to retrieve APIKey records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, APIKey]
+	gorp    gorp.Retrieve[Key, *APIKey]
 	indexes indexes
 }
 
@@ -30,7 +30,7 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	subject *gorp.TargetReference[Key, APIKey]
+	subject *gorp.TargetReference[Key, *APIKey]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -38,7 +38,7 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		subject: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, APIKey]{
+		subject: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, *APIKey]{
 			Name:     "subject",
 			Tables:   []string{"user", "rack"},
 			OnDelete: gorp.Cascade,
@@ -63,14 +63,14 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, APIKey] {
-	return []gorp.Index[Key, APIKey]{}
+func (i indexes) all() []gorp.Index[Key, *APIKey] {
+	return []gorp.Index[Key, *APIKey]{}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, APIKey] {
-	return []gorp.Reference[Key, APIKey]{
+func (i indexes) references() []gorp.Reference[Key, *APIKey] {
+	return []gorp.Reference[Key, *APIKey]{
 		i.subject,
 	}
 }
@@ -89,27 +89,27 @@ func resourceTarget(id resource.ID) gorp.Target {
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, APIKey]
+type Filter = gorp.BoundFilter[Retrieve, Key, *APIKey]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *APIKey) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, APIKey](f)
+	return gorp.MatchBound[Retrieve, Key, *APIKey](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, APIKey](fs...)
+	return gorp.AndBound[Retrieve, Key, *APIKey](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, APIKey](fs...)
+	return gorp.OrBound[Retrieve, Key, *APIKey](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, APIKey](f)
+	return gorp.NotBound[Retrieve, Key, *APIKey](f)
 }
 
 // MatchKeys returns a filter that restricts results to
@@ -118,8 +118,8 @@ func Not(f Filter) Filter {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, APIKey] {
-		return gorp.MatchKeys[Key, APIKey](keys...)
+	return func(Retrieve) gorp.Filter[Key, *APIKey] {
+		return gorp.MatchKeys[Key, *APIKey](keys...)
 	}
 }
 
@@ -127,7 +127,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Subject matches any of the provided
 // values.
 func MatchSubjects(vals ...resource.ID) Filter {
-	return func(r Retrieve) gorp.Filter[Key, APIKey] {
+	return func(r Retrieve) gorp.Filter[Key, *APIKey] {
 		targets := make([]gorp.Target, len(vals))
 		for i, v := range vals {
 			targets[i] = resourceTarget(v)
@@ -149,14 +149,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple apikeys match, the first one is
 // used.
 func (r Retrieve) Entry(e *APIKey) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of apikeys as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]APIKey) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

@@ -28,7 +28,7 @@ const tableName = "device"
 // Retrieve is used to retrieve Device records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Device]
+	gorp    gorp.Retrieve[Key, *Device]
 	indexes indexes
 }
 
@@ -37,11 +37,11 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Device, string]
-	rack   *gorp.KeyReference[Key, Device, rack.Key]
-	group  *gorp.KeyReference[Key, Device, group.Key]
-	parent *gorp.KeyReference[Key, Device, Key]
-	search *gorp.SearchIndex[Key, Device]
+	name   *gorp.SortedIndex[Key, *Device, string]
+	rack   *gorp.KeyReference[Key, *Device, rack.Key]
+	group  *gorp.KeyReference[Key, *Device, group.Key]
+	parent *gorp.KeyReference[Key, *Device, Key]
+	search *gorp.SearchIndex[Key, *Device]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -49,11 +49,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Device, string](
+		name: gorp.NewSortedIndex[Key, *Device, string](
 			"name",
 			func(e *Device) string { return compare.TextKey(string(e.Name)) },
 		),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
@@ -73,7 +73,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -99,7 +99,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, Key]{
+		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, Key]{
 			Name:     "parent",
 			Table:    "device",
 			OnDelete: gorp.Cascade,
@@ -125,7 +125,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Device](
+		search: gorp.NewSearchIndex[Key, *Device](
 			"search",
 			func(e *Device) []string {
 				return []string{e.Location, e.Make, e.Model, e.Name}
@@ -136,8 +136,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Device] {
-	return []gorp.Index[Key, Device]{
+func (i indexes) all() []gorp.Index[Key, *Device] {
+	return []gorp.Index[Key, *Device]{
 		i.name,
 		i.search,
 	}
@@ -145,8 +145,8 @@ func (i indexes) all() []gorp.Index[Key, Device] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Device] {
-	return []gorp.Reference[Key, Device]{
+func (i indexes) references() []gorp.Reference[Key, *Device] {
+	return []gorp.Reference[Key, *Device]{
 		i.rack,
 		i.group,
 		i.parent,
@@ -156,13 +156,13 @@ func (i indexes) references() []gorp.Reference[Key, Device] {
 // MatchSearch matches the devices whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Device]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Device]
 
 // OrderBy walks the devices in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -172,7 +172,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Device] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Device] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -184,7 +184,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Device] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Device] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -201,27 +201,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Device]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Device]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Device) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Device](f)
+	return gorp.MatchBound[Retrieve, Key, *Device](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Device](fs...)
+	return gorp.AndBound[Retrieve, Key, *Device](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Device](fs...)
+	return gorp.OrBound[Retrieve, Key, *Device](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Device](f)
+	return gorp.NotBound[Retrieve, Key, *Device](f)
 }
 
 // Search filters the devices to those whose text matches
@@ -239,8 +239,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Device] {
-		return gorp.MatchKeys[Key, Device](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Device] {
+		return gorp.MatchKeys[Key, *Device](keys...)
 	}
 }
 
@@ -248,7 +248,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.rack.Filter(vals...)
 	}
 }
@@ -257,7 +257,7 @@ func MatchRacks(vals ...rack.Key) Filter {
 // devices whose Location matches any of the
 // provided values.
 func MatchLocations(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Device] {
+	return func(Retrieve) gorp.Filter[Key, *Device] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
 			return want.Contains(e.Location), nil
@@ -269,7 +269,7 @@ func MatchLocations(vals ...string) Filter {
 // devices whose Make matches any of the
 // provided values.
 func MatchMakes(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Device] {
+	return func(Retrieve) gorp.Filter[Key, *Device] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
 			return want.Contains(e.Make), nil
@@ -281,7 +281,7 @@ func MatchMakes(vals ...string) Filter {
 // devices whose Model matches any of the
 // provided values.
 func MatchModels(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Device] {
+	return func(Retrieve) gorp.Filter[Key, *Device] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
 			return want.Contains(e.Model), nil
@@ -293,7 +293,7 @@ func MatchModels(vals ...string) Filter {
 // devices whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -312,7 +312,7 @@ func MatchNames(vals ...string) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -320,7 +320,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for devices whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -328,13 +328,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // devices with keys to v.
 func setGroup(
-	table *gorp.Table[Key, Device],
+	table *gorp.Table[Key, *Device],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, Device] {
+) gorp.Update[Key, *Device] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Device](keys...)).
-		Change(func(_ gorp.Context, e Device) Device {
+		Where(gorp.MatchKeys[Key, *Device](keys...)).
+		Change(func(_ gorp.Context, e *Device) *Device {
 			e.Group = v
 			return e
 		})
@@ -344,7 +344,7 @@ func setGroup(
 // whose Parent matches any of the provided
 // values.
 func MatchParents(vals ...Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.parent.Filter(vals...)
 	}
 }
@@ -352,7 +352,7 @@ func MatchParents(vals ...Key) Filter {
 // MatchHasParent returns a filter for devices whose
 // Parent holds a target when has is true, and holds none when has is false.
 func MatchHasParent(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.parent.FilterHolding(has)
 	}
 }
@@ -370,14 +370,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple devices match, the first one is
 // used.
 func (r Retrieve) Entry(e *Device) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of devices as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Device) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

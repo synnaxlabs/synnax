@@ -29,9 +29,9 @@ const tableName = "policy"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Policy, string]
-	role   *gorp.KeyReference[Key, Policy, role.Key]
-	search *gorp.SearchIndex[Key, Policy]
+	name   *gorp.SortedIndex[Key, *Policy, string]
+	role   *gorp.KeyReference[Key, *Policy, role.Key]
+	search *gorp.SearchIndex[Key, *Policy]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -39,11 +39,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Policy, string](
+		name: gorp.NewSortedIndex[Key, *Policy, string](
 			"name",
 			func(e *Policy) string { return compare.TextKey(string(e.Name)) },
 		),
-		role: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Policy, role.Key]{
+		role: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Policy, role.Key]{
 			Name:     "role",
 			Table:    "role",
 			OnDelete: gorp.Cascade,
@@ -63,7 +63,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Policy](
+		search: gorp.NewSearchIndex[Key, *Policy](
 			"search",
 			func(e *Policy) []string {
 				return []string{e.Name}
@@ -74,8 +74,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Policy] {
-	return []gorp.Index[Key, Policy]{
+func (i indexes) all() []gorp.Index[Key, *Policy] {
+	return []gorp.Index[Key, *Policy]{
 		i.name,
 		i.search,
 	}
@@ -83,8 +83,8 @@ func (i indexes) all() []gorp.Index[Key, Policy] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Policy] {
-	return []gorp.Reference[Key, Policy]{
+func (i indexes) references() []gorp.Reference[Key, *Policy] {
+	return []gorp.Reference[Key, *Policy]{
 		i.role,
 	}
 }
@@ -92,13 +92,13 @@ func (i indexes) references() []gorp.Reference[Key, Policy] {
 // MatchSearch matches the policies whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Policy] {
+	return func(r Retrieve) gorp.Filter[Key, *Policy] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Policy]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Policy]
 
 // OrderBy walks the policies in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -108,7 +108,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Policy] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Policy] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -120,7 +120,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Policy] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Policy] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -137,27 +137,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Policy]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Policy]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Policy) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Policy](f)
+	return gorp.MatchBound[Retrieve, Key, *Policy](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Policy](fs...)
+	return gorp.AndBound[Retrieve, Key, *Policy](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Policy](fs...)
+	return gorp.OrBound[Retrieve, Key, *Policy](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Policy](f)
+	return gorp.NotBound[Retrieve, Key, *Policy](f)
 }
 
 // Search filters the policies to those whose text matches
@@ -175,8 +175,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Policy] {
-		return gorp.MatchKeys[Key, Policy](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Policy] {
+		return gorp.MatchKeys[Key, *Policy](keys...)
 	}
 }
 
@@ -184,7 +184,7 @@ func MatchKeys(keys ...Key) Filter {
 // policies whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Policy] {
+	return func(r Retrieve) gorp.Filter[Key, *Policy] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -202,7 +202,7 @@ func MatchNames(vals ...string) Filter {
 // MatchInternal returns a filter for policies by their
 // Internal field.
 func MatchInternal(v bool) Filter {
-	return func(Retrieve) gorp.Filter[Key, Policy] {
+	return func(Retrieve) gorp.Filter[Key, *Policy] {
 		return gorp.Match(func(_ gorp.Context, e *Policy) (bool, error) {
 			return e.Internal == v, nil
 		})
@@ -213,7 +213,7 @@ func MatchInternal(v bool) Filter {
 // whose Role matches any of the provided
 // values.
 func MatchRoles(vals ...role.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Policy] {
+	return func(r Retrieve) gorp.Filter[Key, *Policy] {
 		return r.indexes.role.Filter(vals...)
 	}
 }
@@ -231,14 +231,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple policies match, the first one is
 // used.
 func (r Retrieve) Entry(e *Policy) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of policies as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Policy) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

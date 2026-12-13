@@ -31,7 +31,7 @@ const tableName = "ethercat_slave"
 // Retrieve is used to retrieve Slave records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Slave]
+	gorp    gorp.Retrieve[Key, *Slave]
 	indexes indexes
 }
 
@@ -40,16 +40,16 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                 *gorp.SortedIndex[Key, Slave, string]
-	serial               *gorp.LookupIndex[Key, Slave, uint64]
-	rack                 *gorp.KeyReference[Key, Slave, rack.Key]
-	master               *gorp.KeyReference[Key, Slave, master.Key]
-	readIndex            *gorp.KeyReference[Key, Slave, channel.Key]
-	writeStateIndex      *gorp.KeyReference[Key, Slave, channel.Key]
-	readBindingsChannel  *gorp.KeyReference[Key, Slave, channel.Key]
-	writeBindingsCommand *gorp.KeyReference[Key, Slave, channel.Key]
-	writeBindingsState   *gorp.KeyReference[Key, Slave, channel.Key]
-	search               *gorp.SearchIndex[Key, Slave]
+	name                 *gorp.SortedIndex[Key, *Slave, string]
+	serial               *gorp.LookupIndex[Key, *Slave, uint64]
+	rack                 *gorp.KeyReference[Key, *Slave, rack.Key]
+	master               *gorp.KeyReference[Key, *Slave, master.Key]
+	readIndex            *gorp.KeyReference[Key, *Slave, channel.Key]
+	writeStateIndex      *gorp.KeyReference[Key, *Slave, channel.Key]
+	readBindingsChannel  *gorp.KeyReference[Key, *Slave, channel.Key]
+	writeBindingsCommand *gorp.KeyReference[Key, *Slave, channel.Key]
+	writeBindingsState   *gorp.KeyReference[Key, *Slave, channel.Key]
+	search               *gorp.SearchIndex[Key, *Slave]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -57,15 +57,15 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Slave, string](
+		name: gorp.NewSortedIndex[Key, *Slave, string](
 			"name",
 			func(e *Slave) string { return compare.TextKey(string(e.Name)) },
 		),
-		serial: gorp.NewLookupIndex[Key, Slave, uint64](
+		serial: gorp.NewLookupIndex[Key, *Slave, uint64](
 			"serial",
 			func(e *Slave) uint64 { return e.Serial },
 		),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
@@ -85,7 +85,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		master: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, master.Key]{
+		master: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, master.Key]{
 			Name:     "master",
 			Table:    "ethercat_master",
 			OnDelete: gorp.Cascade,
@@ -105,7 +105,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
+		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
 			Name:     "read_index",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -131,7 +131,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
+		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
 			Name:     "write_state_index",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -157,7 +157,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readBindingsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
+		readBindingsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
 			Name:     "read_bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -211,7 +211,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		writeBindingsCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
+		writeBindingsCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
 			Name:     "write_bindings.command",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -265,7 +265,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		writeBindingsState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
+		writeBindingsState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
 			Name:     "write_bindings.state",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -322,7 +322,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Slave](
+		search: gorp.NewSearchIndex[Key, *Slave](
 			"search",
 			func(e *Slave) []string {
 				return []string{e.Name}
@@ -333,8 +333,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Slave] {
-	return []gorp.Index[Key, Slave]{
+func (i indexes) all() []gorp.Index[Key, *Slave] {
+	return []gorp.Index[Key, *Slave]{
 		i.name,
 		i.serial,
 		i.search,
@@ -343,8 +343,8 @@ func (i indexes) all() []gorp.Index[Key, Slave] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Slave] {
-	return []gorp.Reference[Key, Slave]{
+func (i indexes) references() []gorp.Reference[Key, *Slave] {
+	return []gorp.Reference[Key, *Slave]{
 		i.rack,
 		i.master,
 		i.readIndex,
@@ -358,13 +358,13 @@ func (i indexes) references() []gorp.Reference[Key, Slave] {
 // MatchSearch matches the slaves whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Slave]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Slave]
 
 // OrderBy walks the slaves in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -374,7 +374,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Slave] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Slave] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -386,7 +386,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Slave] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Slave] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -403,27 +403,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Slave]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Slave]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Slave) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Slave](f)
+	return gorp.MatchBound[Retrieve, Key, *Slave](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Slave](fs...)
+	return gorp.AndBound[Retrieve, Key, *Slave](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Slave](fs...)
+	return gorp.OrBound[Retrieve, Key, *Slave](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Slave](f)
+	return gorp.NotBound[Retrieve, Key, *Slave](f)
 }
 
 // Search filters the slaves to those whose text matches
@@ -441,8 +441,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Slave] {
-		return gorp.MatchKeys[Key, Slave](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Slave] {
+		return gorp.MatchKeys[Key, *Slave](keys...)
 	}
 }
 
@@ -450,7 +450,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.rack.Filter(vals...)
 	}
 }
@@ -459,7 +459,7 @@ func MatchRacks(vals ...rack.Key) Filter {
 // slaves whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -478,7 +478,7 @@ func MatchNames(vals ...string) Filter {
 // slaves whose Serial matches any of the
 // provided values.
 func MatchSerials(vals ...uint64) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.serial.Filter(vals...)
 	}
 }
@@ -487,7 +487,7 @@ func MatchSerials(vals ...uint64) Filter {
 // slaves whose VendorID matches any of the
 // provided values.
 func MatchVendorIDs(vals ...uint32) Filter {
-	return func(Retrieve) gorp.Filter[Key, Slave] {
+	return func(Retrieve) gorp.Filter[Key, *Slave] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Slave) (bool, error) {
 			return want.Contains(e.VendorID), nil
@@ -499,7 +499,7 @@ func MatchVendorIDs(vals ...uint32) Filter {
 // slaves whose ProductCode matches any of the
 // provided values.
 func MatchProductCodes(vals ...uint32) Filter {
-	return func(Retrieve) gorp.Filter[Key, Slave] {
+	return func(Retrieve) gorp.Filter[Key, *Slave] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Slave) (bool, error) {
 			return want.Contains(e.ProductCode), nil
@@ -511,7 +511,7 @@ func MatchProductCodes(vals ...uint32) Filter {
 // whose Master matches any of the provided
 // values.
 func MatchMasters(vals ...master.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.master.Filter(vals...)
 	}
 }
@@ -520,7 +520,7 @@ func MatchMasters(vals ...master.Key) Filter {
 // whose ReadIndex matches any of the provided
 // values.
 func MatchReadIndexes(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.readIndex.Filter(vals...)
 	}
 }
@@ -528,7 +528,7 @@ func MatchReadIndexes(vals ...channel.Key) Filter {
 // MatchHasReadIndex returns a filter for slaves whose
 // ReadIndex holds a target when has is true, and holds none when has is false.
 func MatchHasReadIndex(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.readIndex.FilterHolding(has)
 	}
 }
@@ -537,7 +537,7 @@ func MatchHasReadIndex(has bool) Filter {
 // whose WriteStateIndex matches any of the provided
 // values.
 func MatchWriteStateIndexes(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.writeStateIndex.Filter(vals...)
 	}
 }
@@ -545,7 +545,7 @@ func MatchWriteStateIndexes(vals ...channel.Key) Filter {
 // MatchHasWriteStateIndex returns a filter for slaves whose
 // WriteStateIndex holds a target when has is true, and holds none when has is false.
 func MatchHasWriteStateIndex(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.writeStateIndex.FilterHolding(has)
 	}
 }
@@ -563,14 +563,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple slaves match, the first one is
 // used.
 func (r Retrieve) Entry(e *Slave) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of slaves as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Slave) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 
