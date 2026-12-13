@@ -378,17 +378,23 @@ describe("Schematic.Node.BUILTINS", () => {
 
     describe("brightness", () => {
       const VALVE = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
+      const NORMALLY_OPEN = "18dd0627-e014-4c38-9fc8-cd077bdf3888";
 
       const paintsOf = async (
         name: string,
         value: Custom.StateValues,
         nodeColor?: color.Color,
+        defaulted?: ReadonlySet<string>,
       ) => {
         const spec = Node.BUILTINS.get(name);
         if (spec == null) throw new Error(`expected a spec for ${name}`);
         const { result } = renderHook(
           () => ({
-            paints: Custom.usePaints(spec, value, { builtin: true, nodeColor }),
+            paints: Custom.usePaints(spec, value, {
+              builtin: true,
+              nodeColor,
+              defaulted,
+            }),
             gray: Theming.use().colors.gray.l8,
           }),
           { wrapper },
@@ -433,15 +439,59 @@ describe("Schematic.Node.BUILTINS", () => {
         expect(paints).toEqual([{ stroke: RED }]);
       });
 
-      it("should draw a normally open valve with no source at its default", async () => {
+      it("should draw an unbound normally open valve hollow in its color", async () => {
         const { paints } = await paintsOf(
           "normally_open_solenoid_valve",
           new Map(),
           RED,
         );
+        expect(paints).toEqual([{ stroke: RED }]);
+      });
+
+      // Every valve reads the valve or the normally open valve enumeration.
+      const VALVES = [...Node.BUILTINS].flatMap(([name, spec]) => {
+        const [state] = spec.states;
+        return state?.type === "enumeration" &&
+          (state.enumeration === VALVE || state.enumeration === NORMALLY_OPEN)
+          ? [name]
+          : [];
+      });
+
+      it("should find both kinds of built-in valve", () => {
+        expect(VALVES).toEqual(
+          expect.arrayContaining(["solenoid_valve", "normally_open_solenoid_valve"]),
+        );
+      });
+
+      it.each(VALVES)(
+        "should draw %s with no source hollow in its color",
+        async (name) => {
+          const { paints } = await paintsOf(name, new Map(), RED);
+          expect(paints[0]).toEqual({ stroke: RED });
+          // The mark of a globe or needle valve fills at every state.
+          const filled = paints.filter((p) => p.fill != null).map((p) => p.selectors);
+          expect(filled.filter((s) => s?.[0] !== SOLID)).toEqual([]);
+        },
+      );
+
+      it("should draw an unbound normally open valve at its node default", async () => {
+        const { paints } = await paintsOf(
+          "normally_open_solenoid_valve",
+          new Map(),
+          RED,
+          new Set(["active"]),
+        );
         expect(paints).toEqual([
           { stroke: RED },
           { selectors: [VALVE_BODY], fill: RED },
+        ]);
+      });
+
+      it("should draw an unbound pump at its default, its jet hidden", async () => {
+        const { paints } = await paintsOf("ejection_pump", new Map(), RED);
+        expect(paints).toEqual([
+          { stroke: RED },
+          { selectors: [PUMP_ROTOR], hidden: true },
         ]);
       });
 
