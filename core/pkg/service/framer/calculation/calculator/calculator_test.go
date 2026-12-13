@@ -13,10 +13,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -429,6 +431,193 @@ var _ = Describe("Calculator", Ordered, func() {
 			Entry("within the limit", telem.TimeStamp(5), []float32{205}),
 			Entry("past the limit", telem.TimeStamp(6), []float32{}),
 		)
+	})
+
+	Describe("Strings", func() {
+		var indexes, bases []channel.Channel
+		// openStrings opens a calculator of expr over a number channel and a string
+		// channel on two clocks. expr names the number with %[1]s and the string with
+		// %[2]s. Its first read is the primary.
+		openStrings := func(
+			ctx context.Context,
+			dataType telem.DataType,
+			expr string,
+			history bool,
+		) (*calculator.Calculator, channel.Channel) {
+			GinkgoHelper()
+			indexes = []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
+			}
+			bases = []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Float32T},
+				{Name: UniqueChannelName(), DataType: telem.StringT},
+			}
+			cfg := calculator.Config{
+				Now: func() telem.TimeStamp { return 5 * telem.SecondTS },
+			}
+			if history {
+				cfg = calculator.Config{
+					Until: func() telem.TimeStamp { return telem.TimeStampMax },
+				}
+			}
+			return open(ctx, &indexes, &bases, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   dataType,
+				Expression: fmt.Sprintf(expr, bases[0].Name, bases[1].Name),
+			}, cfg)
+		}
+		// frameOf returns a frame of the number channel at numberTime, holding 1, 2, 3,
+		// and so on, and of the string channel at stringTime, holding values.
+		frameOf := func(numberTime, stringTime telem.Series, values []string) frame.Frame {
+			numberTime.Alignment = telem.NewAlignment(1, 0)
+			numbers := make([]float32, numberTime.Len())
+			for i := range numbers {
+				numbers[i] = float32(i + 1)
+			}
+			numberData := telem.NewSeries(numbers)
+			numberData.Alignment = numberTime.Alignment
+			stringTime.Alignment = telem.NewAlignment(2, 0)
+			stringData := telem.NewSeriesV(values...)
+			stringData.Alignment = stringTime.Alignment
+			return frame.NewMulti(
+				[]channel.Key{
+					indexes[0].Key(), bases[0].Key(), indexes[1].Key(), bases[1].Key(),
+				},
+				[]telem.Series{numberTime, numberData, stringTime, stringData},
+			)
+		}
+
+		DescribeTable("Should join a string input at the stamps of the primary", func(
+			ctx SpecContext,
+			history bool,
+			dataType telem.DataType,
+			expr string,
+			alignment telem.Alignment,
+			stamps telem.Series,
+			expected telem.Series,
+		) {
+			c, calc := openStrings(ctx, dataType, expr, history)
+			of, changed := MustSucceed2(c.Next(ctx, frameOf(
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+				telem.NewSeriesSecondsTSV(1, 3, 5),
+				[]string{"a", "bbb", "ccccc"},
+			), frame.Frame{}))
+			Expect(changed).To(BeTrue())
+			out := of.Get(calc.Key()).Series
+			Expect(out).To(HaveLen(1))
+			Expect(out[0]).To(MatchSeriesData(expected))
+			Expect(out[0].Alignment).To(Equal(alignment))
+			Expect(of.Get(calc.Index()).Series).To(HaveExactElements(
+				MatchSeriesData(stamps),
+			))
+		},
+			Entry("live, with a number output",
+				false, telem.Float32T, "return %[1]s + f32(len(%[2]s))",
+				telem.NewAlignment(1, 0),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+				telem.NewSeriesV[float32](2, 3, 6, 7, 10),
+			),
+			Entry("history, with a number output",
+				true, telem.Float32T, "return %[1]s + f32(len(%[2]s))",
+				telem.NewAlignment(1, 0),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+				telem.NewSeriesV[float32](2, 3, 6, 7, 10),
+			),
+			Entry("live, with a string output",
+				false, telem.StringT, "return str(%[1]s) + %[2]s",
+				telem.NewAlignment(1, 0),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+				telem.NewSeriesV("1a", "2a", "3bbb", "4bbb", "5ccccc"),
+			),
+			Entry("history, with a string output",
+				true, telem.StringT, "return str(%[1]s) + %[2]s",
+				telem.NewAlignment(1, 0),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+				telem.NewSeriesV("1a", "2a", "3bbb", "4bbb", "5ccccc"),
+			),
+			Entry("live, with the string input as the primary",
+				false, telem.StringT, "return %[2]s + str(%[1]s)",
+				telem.NewAlignment(2, 0),
+				telem.NewSeriesSecondsTSV(1, 3, 5),
+				telem.NewSeriesV("a1", "bbb3", "ccccc5"),
+			),
+			Entry("history, with the string input as the primary",
+				true, telem.StringT, "return %[2]s + str(%[1]s)",
+				telem.NewAlignment(2, 0),
+				telem.NewSeriesSecondsTSV(1, 3, 5),
+				telem.NewSeriesV("a1", "bbb3", "ccccc5"),
+			),
+		)
+
+		It("Should calculate a history step of long strings past the strings limit "+
+			"of one sample", func(ctx SpecContext) {
+			c, calc := openStrings(
+				ctx,
+				telem.Float32T,
+				"return %[1]s + f32(len(%[2]s))",
+				true,
+			)
+			const n = 32768
+			stamps := make([]telem.TimeStamp, n)
+			values := make([]string, n)
+			expected := make([]float32, n)
+			for i := range n {
+				stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
+				values[i] = strings.Repeat("a", 512)
+				expected[i] = float32(i + 1 + 512)
+			}
+			of, _ := MustSucceed2(c.Next(ctx, frameOf(
+				telem.NewSeries(stamps),
+				telem.NewSeries(slices.Clone(stamps)),
+				values,
+			), frame.Frame{}))
+			Expect(of.Get(calc.Key()).Series).To(HaveExactElements(
+				MatchSeriesDataV(expected...),
+			))
+		})
+
+		// literalStep opens a calculator that returns a literal of size bytes on each
+		// sample, which earns no credit from a string input. It returns the frame of a
+		// history step of 32,768 samples.
+		literalStep := func(
+			ctx SpecContext,
+			literal string,
+		) (*calculator.Calculator, channel.Channel, frame.Frame) {
+			GinkgoHelper()
+			c, calc := openStrings(ctx, telem.StringT, "if %[1]s >= 0.0 {\n"+
+				"return \""+literal+"\"\n}\nreturn \"\"", true)
+			stamps := make([]telem.TimeStamp, 32768)
+			for i := range stamps {
+				stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
+			}
+			return c, calc, frameOf(
+				telem.NewSeries(stamps),
+				telem.NewSeries(slices.Clone(stamps)),
+				make([]string, len(stamps)),
+			)
+		}
+
+		It("Should calculate a history step whose literal outputs stay within the "+
+			"strings limit", func(ctx SpecContext) {
+			literal := strings.Repeat("a", 400)
+			c, calc, fr := literalStep(ctx, literal)
+			of, _ := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			expected := make([]string, 32768)
+			for i := range expected {
+				expected[i] = literal
+			}
+			Expect(of.Get(calc.Key()).Series).To(HaveExactElements(
+				MatchSeriesDataV(expected...),
+			))
+		})
+
+		It("Should fail a history step whose literal outputs pass the strings limit",
+			func(ctx SpecContext) {
+				c, _, fr := literalStep(ctx, strings.Repeat("a", 600))
+				Expect(c.Next(ctx, fr, frame.Frame{})).Error().
+					To(MatchError(stlstrings.ErrLimit))
+			})
 	})
 
 	Describe("Loop budget", func() {

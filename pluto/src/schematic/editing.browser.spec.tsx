@@ -12,8 +12,10 @@ import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/test
 import type { Middleware } from "@synnaxlabs/freighter";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   box,
+  type color,
   type direction,
   type location,
   sleep,
@@ -421,13 +423,16 @@ interface RenderOptions {
   editable?: boolean;
   /** The client that the schematic renders with. Defaults to the spec's client. */
   viewer?: Synnax;
+  /** The theme whose colors the schematic draws in. Without one, the drawing has no
+   * theme colors. */
+  theme?: Theming.ThemeSpec;
 }
 
 const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
   selected: string[] = [],
-  { snap, editable = true, viewer = client }: RenderOptions = {},
+  { snap, editable = true, viewer = client, theme }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
   const { key } = await client.schematics.create({
@@ -573,10 +578,17 @@ const renderSchematic = async (
     "position: fixed; left: 0; top: 0; width: 1000px; height: 600px";
   document.body.appendChild(container);
   await act(async () => {
+    const view = <View />;
     render(
       <Haul.Provider>
         <Source />
-        <View />
+        {theme == null ? (
+          view
+        ) : (
+          <Theming.Provider theme={theme} el={container}>
+            {view}
+          </Theming.Provider>
+        )}
       </Haul.Provider>,
       { wrapper, container },
     );
@@ -4041,6 +4053,215 @@ describe("Schematic editing", () => {
       expect(valve.from).toBeLessThan(face + 0.5);
       expect(valve.ring - face).toBeCloseTo(2.5, 0);
       expect(flangeAt("p", "1")).toMatchObject({ rings: 2, seam: 2.5 });
+    });
+
+    describe("at a tank's nozzle", () => {
+      /** RED is the pipe's color, which no gray of the theme takes, so a sample tells
+       * the pipe from the tank and the ground. */
+      const RED = { type: "fixed" as const, value: [255, 0, 0, 1] as color.RGBA };
+      const ZOOM = 3;
+
+      /** pixels returns the red, green, and blue on screen at each point, in screen
+       * pixels. */
+      const pixels = async (points: xy.XY[]): Promise<number[][]> => {
+        const el = query(".react-flow");
+        const r = el.getBoundingClientRect();
+        const shot = await page.screenshot({ element: el, save: false });
+        const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
+        const image = await createImageBitmap(blob);
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const ctx = canvas.getContext("2d");
+        if (ctx == null) throw new Error("no 2D canvas context");
+        ctx.drawImage(image, 0, 0);
+        const ratio = image.width / r.width;
+        return points.map((p) => {
+          const x = Math.floor((p.x - r.x) * ratio);
+          const y = Math.floor((p.y - r.y) * ratio);
+          if (x < 0 || y < 0 || x >= image.width || y >= image.height)
+            throw new Error(`${x},${y} is off the schematic`);
+          return [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
+        });
+      };
+
+      /** wallColor returns the color on screen of tank a's wall at a zoom, in the
+       * middle of its left side, away from the nozzle. */
+      const wallColor = async (zoom: number): Promise<number[]> => {
+        const r = query(`.react-flow__node[data-id="a"] .${CSS.B("tank")}`);
+        const { left, top, height } = r.getBoundingClientRect();
+        const [color] = await pixels([{ x: left + zoom, y: top + height / 2 }]);
+        return color;
+      };
+
+      /** Wall is where one pipe wall of a nozzle leaves its fillet, on the screen, and
+       * the direction out of the tank along it. */
+      interface Wall {
+        from: xy.XY;
+        out: xy.XY;
+      }
+
+      /** wallsOf returns where each pipe wall of tank a's one opening leaves its
+       * fillet. Each fillet runs from that point into the tank, so it gives the way
+       * out. */
+      const wallsOf = (): Wall[] => {
+        const curves = query(
+          `.react-flow__node[data-id="a"] .${CSS.BE("nozzle", "fillets")}`,
+        ) as SVGPathElement;
+        const ctm = curves.getScreenCTM();
+        if (ctm == null) throw new Error("no screen transform");
+        const points = [
+          ...(curves.getAttribute("d") ?? "").matchAll(/(-?[\d.]+),(-?[\d.]+)/g),
+        ].map(([, x, y]) => new DOMPoint(Number(x), Number(y)).matrixTransform(ctm));
+        const [a, ca, , b, cb] = points;
+        return [
+          [a, ca],
+          [b, cb],
+        ].map(([from, control]) => ({
+          from: { x: from.x, y: from.y },
+          out: xy.normalize({ x: from.x - control.x, y: from.y - control.y }),
+        }));
+      };
+
+      /** faceAt returns how far out along a wall the box of the shape that el selects
+       * starts: the flange of a flanged nozzle, or a pipe's look. */
+      const faceAt = ({ from, out }: Wall, el: Element): number => {
+        const r = el.getBoundingClientRect();
+        const near = {
+          x: out.x > 0 ? r.left : out.x < 0 ? r.right : from.x,
+          y: out.y > 0 ? r.top : out.y < 0 ? r.bottom : from.y,
+        };
+        return xy.dot(xy.sub(near, from), out);
+      };
+
+      /** zoomIn zooms the view in about the nozzle, as a pinch does, until one unit of
+       * the schematic spans at least ZOOM pixels. It returns the zoom it reached. */
+      const zoomIn = async (): Promise<number> => {
+        const at = port("a", "q");
+        const scale = (): number => new DOMMatrix(viewOf()).a;
+        for (let i = 0; i < 20 && scale() < ZOOM; i++) {
+          const before = viewOf();
+          await act(async () => {
+            (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
+              new WheelEvent("wheel", {
+                bubbles: true,
+                cancelable: true,
+                clientX: at.x,
+                clientY: at.y,
+                deltaY: -100,
+                ctrlKey: true,
+              }),
+            );
+          });
+          await waitFor(() => expect(viewOf()).not.toEqual(before));
+        }
+        // Lines lay out a frame after the view moves.
+        await act(async () => {
+          await frame();
+          await frame();
+        });
+        return scale();
+      };
+
+      /** chroma returns how far a color sits from a gray. */
+      const chroma = (c: number[]): number => Math.max(...c) - Math.min(...c);
+
+      const SIDE = { edge: "right", at: 0.5, blind: false } as const;
+      // A sphere's wall slopes steeply here, so one fillet ends well out of the other.
+      const SLOPE = { edge: "left", at: 0.2, blind: false } as const;
+
+      it.each([
+        { name: "a flanged nozzle on a flat side", nozzle: SIDE, sphere: false },
+        { name: "a flanged nozzle where a sphere slopes", nozzle: SLOPE, sphere: true },
+      ])(
+        "should draw the neck of $name in the tank's color, with no pipe between the flange and the wall",
+        async ({ nozzle, sphere }) => {
+          await renderSchematic(
+            [
+              tank(
+                "a",
+                { x: 150, y: 20 },
+                {
+                  ends: "flanged",
+                  ...(sphere
+                    ? { shape: "sphere", dimensions: { width: 120, height: 120 } }
+                    : {}),
+                  nozzles: { q: nozzle },
+                },
+              ),
+              valve("b", { x: sphere ? 0 : 400, y: 0 }),
+            ],
+            [pipe("p", ["a", "q"], ["b", sphere ? "2" : "1"], { strokeColor: RED })],
+            [],
+            { theme: Theming.SYNNAX_LIGHT },
+          );
+          const color = await wallColor(1);
+          const zoom = await zoomIn();
+          const ring = await waitFor(() =>
+            query(`.react-flow__node[data-id="a"] .${CSS.BE("nozzle", "ring")}`),
+          );
+          const walls = wallsOf();
+          // Each wall runs from its fillet to the flange in the tank's color.
+          for (const [i, wall] of walls.entries()) {
+            const face = faceAt(wall, ring);
+            const steps = Math.floor(face / 0.5);
+            const on = Array.from({ length: steps }, (_, k) =>
+              xy.translate(wall.from, xy.scale(wall.out, k * 0.5)),
+            );
+            (await pixels(on)).forEach((c, k) =>
+              expect(
+                Math.hypot(...c.map((v, j) => v - color[j])),
+                `wall ${i} at ${k}: ${c.join(",")}`,
+              ).toBeLessThan(48),
+            );
+          }
+          // No pipe shows between the flange and the inside of the wall, across the
+          // whole pipe.
+          const [a, b] = walls;
+          const { out } = a;
+          const across = xy.normalize(xy.sub(b.from, a.from));
+          const middle = xy.scale(xy.translate(a.from, b.from), 0.5);
+          const handle = port("a", "q");
+          const back = xy.dot(xy.sub(handle, middle), out) - 2 * zoom;
+          const face = Math.min(...walls.map((w) => faceAt(w, ring)));
+          const half = xy.distance(a.from, b.from) / 2 + 2 * zoom;
+          const grid: xy.XY[] = [];
+          for (let v = back; v < face - 0.5; v += 1)
+            for (let s = -half; s <= half; s += 1)
+              grid.push(xy.translate(middle, xy.scale(out, v), xy.scale(across, s)));
+          (await pixels(grid)).forEach((c, k) =>
+            expect(chroma(c), `${c.join(",")} at ${k}`).toBeLessThan(32),
+          );
+        },
+      );
+
+      it("should draw the neck of a welded nozzle in the tank's color up to the pipe's weld", async () => {
+        await renderSchematic(
+          [
+            tank("a", { x: 150, y: 20 }, { ends: "welded", nozzles: { q: SIDE } }),
+            valve("b", { x: 400, y: 0 }),
+          ],
+          [pipe("p", ["a", "q"], ["b", "1"], { strokeColor: RED })],
+          [],
+          { theme: Theming.SYNNAX_LIGHT },
+        );
+        const color = await wallColor(1);
+        const zoom = await zoomIn();
+        const weld = await waitFor(() => query(`.${CSS.B("lines")} g[transform]`));
+        const walls = wallsOf();
+        for (const [i, wall] of walls.entries()) {
+          const face = faceAt(wall, weld);
+          // The weld starts 2.5 px past the fillets, where the neck ends.
+          expect(face / zoom).toBeCloseTo(2.5, 0);
+          const on = Array.from({ length: Math.floor(face / 0.5) }, (_, k) =>
+            xy.translate(wall.from, xy.scale(wall.out, k * 0.5)),
+          );
+          (await pixels(on)).forEach((c, k) =>
+            expect(
+              Math.hypot(...c.map((v, j) => v - color[j])),
+              `wall ${i} at ${k}: ${c.join(",")}`,
+            ).toBeLessThan(48),
+          );
+        }
+      });
     });
 
     it("should leave the ends at a junction to the junction, and at a tank to the tank", async () => {

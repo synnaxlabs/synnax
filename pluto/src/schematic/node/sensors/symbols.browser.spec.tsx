@@ -15,6 +15,7 @@ import { color } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
@@ -239,6 +240,86 @@ describe("Sensors", () => {
         // The fitting rises from the pipe's wall, so it starts further from the axis on
         // the wider pipe, by the change in half its width.
         expect(heights[1] - heights[0]).toBeCloseTo(7, 0);
+      },
+    );
+  });
+
+  describe("instrument bubble", () => {
+    /** rgbOf returns the red, green, and blue of a color the browser computed. */
+    const rgbOf = (css: string): number[] =>
+      [...css.matchAll(/[\d.]+/g)].slice(0, 3).map(([v]) => Number(v));
+
+    /**
+     * nearest returns how close the screen comes to want in the box of el: the least,
+     * over its pixels, of the largest gap in one channel.
+     */
+    const nearest = async (el: Element, want: number[]): Promise<number> => {
+      const shot = await page.screenshot({ element: el, save: false });
+      const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
+      const image = await createImageBitmap(blob);
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const ctx = canvas.getContext("2d");
+      if (ctx == null) throw new Error("no 2D canvas context");
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      let least = Infinity;
+      for (let i = 0; i < data.length; i += 4) {
+        const gaps = want.map((c, j) => Math.abs(data[i + j] - c));
+        least = Math.min(least, Math.max(...gaps));
+      }
+      return least;
+    };
+
+    /** Renders a field bubble with its tag inside, as a new bubble starts. */
+    const renderBubble = async (editable: boolean): Promise<Element> => {
+      const SymbolNode = Node.REGISTRY.symbol.Node;
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "instrument_bubble" },
+        label: { label: "PT 101", orientation: "center" },
+      });
+      const nodeTypes: NodeTypes = {
+        symbol: ({ id }) => (
+          <SymbolNode
+            nodeKey={id}
+            selected={false}
+            config={config}
+            onConfigChange={NOOP}
+          />
+        ),
+      };
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 400, height: 400 }}>
+            <ReactFlowProvider>
+              <ReactFlow
+                className={CSS.cls(CSS.B("schematic"), CSS.editable(editable))}
+                nodes={[
+                  { id: "s", type: "symbol", position: { x: 100, y: 100 }, data: {} },
+                ]}
+                nodeTypes={nodeTypes}
+                defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+              />
+            </ReactFlowProvider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      await find(container, ".pluto-symbol__drawing path");
+      return await vi.waitUntil(() => container.querySelector(".pluto-symbol__label"));
+    };
+
+    it.each([
+      ["viewed", false],
+      ["edited", true],
+    ])(
+      "should paint the tag over the face while the schematic is %s",
+      async (_, on) => {
+        const label = await renderBubble(on);
+        const ink = rgbOf(getComputedStyle(label).color);
+        // The face fills with the ground, so a covered tag leaves no ink in its box.
+        await vi.waitFor(async () =>
+          expect(await nearest(label, ink)).toBeLessThan(48),
+        );
       },
     );
   });
