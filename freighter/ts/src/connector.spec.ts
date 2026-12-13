@@ -376,24 +376,51 @@ describe("trustCA", () => {
     },
   );
 
-  describe("with groups in tls.DEFAULT_ECDH_CURVE", () => {
+  describe("key exchange groups in Node", () => {
     afterEach(() => {
       vi.restoreAllMocks();
+      vi.unstubAllGlobals();
     });
 
-    it("should keep them", async () => {
+    // Returns the ecdhCurve that the connector gives to createSecureContext.
+    const ecdhCurveOf = async (
+      openssl: string,
+      defaultCurve = "auto",
+    ): Promise<unknown> => {
       const nodeTLS = process.getBuiltinModule("node:tls");
       const createSecureContext = vi.fn(nodeTLS.createSecureContext);
       const getBuiltinModule = process.getBuiltinModule.bind(process);
+      const tls = { ...nodeTLS, DEFAULT_ECDH_CURVE: defaultCurve, createSecureContext };
       vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
-        id === "node:tls"
-          ? { ...nodeTLS, DEFAULT_ECDH_CURVE: "X25519", createSecureContext }
-          : getBuiltinModule(id),
+        id === "node:tls" ? tls : getBuiltinModule(id),
+      );
+      const versions = { ...process.versions, openssl };
+      vi.stubGlobal(
+        "process",
+        Object.create(process, { versions: { value: versions } }),
       );
       await trustCA(ca).ready?.();
-      expect(createSecureContext).toHaveBeenCalledWith(
-        expect.objectContaining({ ecdhCurve: undefined }),
-      );
+      return createSecureContext.mock.calls[0][0]?.ecdhCurve;
+    };
+
+    it.each(["3.5.0", "3.5.0+quic", "4.0.0"])(
+      "should add the CNSA 2.0 groups with OpenSSL %s",
+      async (openssl) => {
+        expect(await ecdhCurveOf(openssl)).toBe(
+          "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024",
+        );
+      },
+    );
+
+    it.each(["3.0.13", "3.4.1+quic"])(
+      "should keep the defaults with OpenSSL %s",
+      async (openssl) => {
+        expect(await ecdhCurveOf(openssl)).toBeUndefined();
+      },
+    );
+
+    it("should keep the groups in tls.DEFAULT_ECDH_CURVE", async () => {
+      expect(await ecdhCurveOf("3.5.0", "X25519")).toBeUndefined();
     });
   });
 
@@ -416,6 +443,27 @@ describe("trustCA", () => {
   describe("in Bun", () => {
     afterEach(() => {
       vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("should keep the defaults when the runtime lacks a group", async () => {
+      vi.stubGlobal("Bun", {});
+      const nodeTLS = process.getBuiltinModule("node:tls");
+      const createSecureContext = () => {
+        throw new Error("Failed to set ECDH curve");
+      };
+      const getBuiltinModule = process.getBuiltinModule.bind(process);
+      vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
+        id === "node:tls" ? { ...nodeTLS, createSecureContext } : getBuiltinModule(id),
+      );
+      const fetch = vi.fn(async () => new Response("ok"));
+      vi.stubGlobal("fetch", fetch);
+      const init = { method: "POST", body: new Uint8Array(), headers: {} };
+      await trustCA(ca).fetch("https://127.0.0.1", init);
+      expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", {
+        ...init,
+        tls: { ca: [ca] },
+      });
     });
 
     it("should give the CA and the key exchange groups to fetch", async () => {

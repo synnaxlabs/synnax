@@ -218,8 +218,19 @@ const nodeConnector = (ca?: string): Connector => {
 // MLKEM1024, which a Core in cnsa2 mode also accepts.
 const BUN_GROUPS = "X25519MLKEM768:X25519:P-256:P-384:MLKEM1024";
 
+// A Bun whose BoringSSL lacks a group rejects the whole list, so it keeps its defaults.
+const bunGroups = (): { ecdhCurve?: string } => {
+  const { createSecureContext } = process.getBuiltinModule("node:tls");
+  try {
+    createSecureContext({ ecdhCurve: BUN_GROUPS });
+    return { ecdhCurve: BUN_GROUPS };
+  } catch {
+    return {};
+  }
+};
+
 const bunConnector = (ca?: string): Connector => {
-  const tls = { ecdhCurve: BUN_GROUPS, ...(ca == null ? {} : { ca: [ca] }) };
+  const tls = { ...bunGroups(), ...(ca == null ? {} : { ca: [ca] }) };
   return {
     fetch: async (target, init) => {
       const req: RequestInit & { tls: object } = { ...init, tls };
