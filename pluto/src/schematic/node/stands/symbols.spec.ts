@@ -268,6 +268,7 @@ describe("Test stands", () => {
       expect(at("1")?.y).toBeCloseTo(0.5, 6);
       expect(at("2")?.y).toBeCloseTo(0.5, 6);
       expect(at("3")?.x).toBeCloseTo(at("4")?.x ?? 0, 6);
+      expect(at("3")?.y).toBeCloseTo(1 - (at("4")?.y ?? 0), 6);
     });
 
     it("should keep the box it had before it drew from code", () => {

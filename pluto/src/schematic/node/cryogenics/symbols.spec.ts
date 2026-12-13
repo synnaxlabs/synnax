@@ -209,6 +209,18 @@ describe("Vacuum and cryogenics", () => {
     ).toEqual([...Cryogenics.GROUP.symbols].sort());
   });
 
+  it("should name each part apart from the parts of the other groups", () => {
+    const own = new Set(Cryogenics.GROUP.symbols);
+    const others = new Set(
+      Node.GROUPS.flatMap(({ symbols }) => symbols)
+        .filter((s) => !own.has(s))
+        .map((s) => Node.builtinName(s)),
+    );
+    expect(
+      Cryogenics.GROUP.symbols.filter((s) => others.has(Node.builtinName(s))),
+    ).toEqual([]);
+  });
+
   it("should list its group after the test stands", () => {
     const keys = Node.GROUPS.map((g) => g.key);
     expect(keys.indexOf("cryogenics")).toBe(keys.indexOf("stands") + 1);
