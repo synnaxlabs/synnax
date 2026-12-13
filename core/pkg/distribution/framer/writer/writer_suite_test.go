@@ -10,6 +10,7 @@
 package writer_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -31,3 +32,11 @@ func TestWriter(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// receive waits until ch has a value and returns it, so that the caller can assert on
+// the value and see it in the failure.
+func receive[T any](ctx context.Context, ch <-chan T) T {
+	var v T
+	EventuallyWithOffset(1, ctx, ch).Should(Receive(&v))
+	return v
+}
