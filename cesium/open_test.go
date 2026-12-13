@@ -166,8 +166,7 @@ var _ = Describe("Open", func() {
 						}
 						db, errs := openReporting(ctx, s)
 						MustSucceed(db.RetrieveChannel(ctx, key))
-						Expect(db.RetrieveChannel(ctx, 999999)).Error().
-							To(beSkipped())
+						expectSkipped(ctx, db, 999999)
 						Expect(db.RetrieveChannels(ctx, key, 999999)).Error().
 							To(beSkipped())
 						Expect(errs).To(Receive(SatisfyAll(
@@ -239,7 +238,9 @@ var _ = Describe("Open", func() {
 						db, errs := openReporting(ctx, s, cesium.WithPointerLog())
 						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
 						Expect(errs).ToNot(Receive())
-						Expect(db.RetrieveChannel(ctx, key)).Error().To(beSkipped())
+						stop = GoRun(ctx, db.Run)
+						expectSkipped(ctx, db, key)
+						Expect(stop()).To(Succeed())
 						Expect(db.Close()).To(Succeed())
 						Expect(s.Exists(name)).To(BeTrue())
 					},
@@ -877,8 +878,8 @@ func setMeta(s fs.FS, key cesium.ChannelKey, fields map[string]any) {
 	Expect(w.Close()).To(Succeed())
 }
 
-// openReporting opens a DB on s with opts and an error handler that sends each error
-// to the returned channel.
+// openReporting opens a DB on s with opts and an error handler that sends each error to
+// the returned channel.
 func openReporting(
 	ctx SpecContext,
 	s fs.FS,
@@ -890,12 +891,31 @@ func openReporting(
 	return openDBOnFS(ctx, s, opts...), errs
 }
 
-// beSkipped matches the error of a retrieve of a key whose directory Open skipped.
+// beSkipped matches the error of a call that names a key whose directory Open skipped.
 func beSkipped() types.GomegaMatcher {
 	return SatisfyAll(
 		MatchError(cesium.ErrMetaInvalid),
 		Not(MatchError(cesium.ErrChannelNotFound)),
 	)
+}
+
+// expectSkipped expects each retrieve, read, write, and delete of key, whose directory
+// Open skipped, to fail with ErrMetaInvalid.
+func expectSkipped(ctx SpecContext, db *cesium.DB, key cesium.ChannelKey) {
+	GinkgoHelper()
+	keys := []cesium.ChannelKey{key}
+	Expect(db.RetrieveChannel(ctx, key)).Error().To(beSkipped())
+	Expect(db.Read(ctx, telem.TimeRangeMax, key)).Error().To(beSkipped())
+	Expect(db.OpenIterator(cesium.IteratorConfig{
+		Bounds:   telem.TimeRangeMax,
+		Channels: keys,
+	})).Error().To(beSkipped())
+	Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+		Start:    10 * telem.SecondTS,
+		Clock:    key,
+		Channels: keys,
+	})).Error().To(beSkipped())
+	Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(beSkipped())
 }
 
 // failExists is an FS whose Exists fails on one path.

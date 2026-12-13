@@ -193,7 +193,7 @@ func (db *DB) readLogChannels(
 	}
 	clock, ok := db.channelOf(cfg.Clock)
 	if !ok {
-		return state.WriterConfig{}, channel.Wrap(cfg.Clock, channel.ErrNotFound)
+		return state.WriterConfig{}, db.missingChannel(cfg.Clock)
 	}
 	if !clock.IsIndex {
 		return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
@@ -205,7 +205,7 @@ func (db *DB) readLogChannels(
 	for _, key := range cfg.Channels {
 		ch, ok := db.channelOf(key)
 		if !ok {
-			return state.WriterConfig{}, channel.Wrap(key, channel.ErrNotFound)
+			return state.WriterConfig{}, db.missingChannel(key)
 		}
 		if ch.Clock() != cfg.Clock {
 			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(

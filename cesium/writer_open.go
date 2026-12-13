@@ -209,16 +209,13 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 	dbs := channelDBs{unary: make(map[ChannelKey]unary.DB, len(cfg.Channels)+1)}
 	clock, ok := db.mu.dbs.unary[cfg.Clock]
 	if !ok {
-		return WriterConfig{}, channelDBs{}, channel.Wrap(
-			cfg.Clock,
-			channel.ErrNotFound,
-		)
+		return WriterConfig{}, channelDBs{}, db.missingChannel(cfg.Clock)
 	}
 	dbs.unary[cfg.Clock] = clock
 	for _, key := range cfg.Channels {
 		u, ok := db.mu.dbs.unary[key]
 		if !ok {
-			return WriterConfig{}, channelDBs{}, channel.Wrap(key, channel.ErrNotFound)
+			return WriterConfig{}, channelDBs{}, db.missingChannel(key)
 		}
 		dbs.unary[key] = u
 	}

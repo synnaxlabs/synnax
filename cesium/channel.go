@@ -164,13 +164,20 @@ func (db *DB) retrieveChannel(key ChannelKey) (Channel, error) {
 	if ch, ok := db.channelOf(key); ok {
 		return ch, nil
 	}
+	return Channel{}, db.missingChannel(key)
+}
+
+// missingChannel returns the error of a call on key when db holds no channel with key.
+// The error wraps ErrMetaInvalid when Open skipped the directory of key, and
+// ErrChannelNotFound otherwise. The caller holds db.mu.
+func (db *DB) missingChannel(key ChannelKey) error {
 	if db.mu.skippedDirs.Contains(key) {
-		return Channel{}, channel.Wrap(key, errors.Wrap(
+		return channel.Wrap(key, errors.Wrap(
 			ErrMetaInvalid,
 			"Open skipped the directory of the channel",
 		))
 	}
-	return Channel{}, channel.Wrap(key, channel.ErrNotFound)
+	return channel.Wrap(key, channel.ErrNotFound)
 }
 
 // validateNewChannels returns the channels of ch before the first that cannot be

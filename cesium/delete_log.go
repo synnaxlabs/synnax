@@ -310,7 +310,7 @@ func (db *DB) readRangeDelete(
 	for _, k := range lo.Uniq(keys) {
 		ch, ok := db.mu.channels[k]
 		if !ok || ch.Virtual {
-			return nil, 0, nil, channel.Wrap(k, channel.ErrNotFound)
+			return nil, 0, nil, db.missingChannel(k)
 		}
 		if ch.IsIndex {
 			indexes = append(indexes, ch.Channel)
