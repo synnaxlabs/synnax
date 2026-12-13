@@ -20,6 +20,10 @@ export default defineConfig({
     lib({ name: "x", transpiled: true, namespaces: true, directories: DIRECTORIES }),
   ],
   test: {
+    // The module runner wraps each export in a getter, which adds a cost to each call
+    // across modules that a production bundle does not pay. Benches compare cases
+    // under the same cost, so the warning is off.
+    benchmark: { suppressExportGetterWarnings: true },
     setupFiles: ["src/testutil/setup.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],
     coverage: {
