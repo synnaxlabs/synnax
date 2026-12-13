@@ -24,22 +24,17 @@
 
 namespace driver::can {
 namespace {
-/// @returns n frames, in words.
-std::string frames(const std::size_t n) {
-    return std::to_string(n) + (n == 1 ? " frame" : " frames");
-}
-
-/// @returns the warning of the frames that drops counts, or an empty warning when it
-/// counts none.
+/// @returns the warning about the frames that drops counts, or an empty warning when
+/// it counts none. It names only the kinds of drop, so its text stays the same from
+/// read to read.
 common::Warning dropped(const Drops &drops) {
     std::string description;
     if (drops.queue > 0)
-        description = "The task dropped " + frames(drops.queue) +
-                      " that arrived faster than it read them.";
+        description = "The task dropped frames that arrived faster than it read them.";
     if (drops.host > 0) {
         if (!description.empty()) description += ' ';
-        description += "The host dropped " + frames(drops.host) +
-                       " that arrived faster than the Driver read the bus.";
+        description += "The host dropped frames that arrived faster than the Driver "
+                       "read the bus.";
     }
     if (description.empty()) return {};
     return {.message = "Dropped frames", .description = description};

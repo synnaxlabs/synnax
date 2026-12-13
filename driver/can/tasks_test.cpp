@@ -206,7 +206,7 @@ TEST_F(SourceTest, ReadsOnlyFramesOfMessage) {
     ASSERT_EQ(fr.at<double>(2, 0), 7.0);
 }
 
-/// @brief it should warn with the number of frames that the host dropped.
+/// @brief it should warn that the host dropped frames.
 TEST_F(SourceTest, WarnsOfFramesThatHostDropped) {
     this->backend->push(
         {.frames = {testutil::data_frame(0x123, {7}, RECEIVED)}, .dropped = 3}
@@ -216,12 +216,12 @@ TEST_F(SourceTest, WarnsOfFramesThatHostDropped) {
     ASSERT_EQ(res.warning.message, "Dropped frames");
     ASSERT_EQ(
         res.warning.description,
-        "The host dropped 3 frames that arrived faster than the Driver read the bus."
+        "The host dropped frames that arrived faster than the Driver read the bus."
     );
     ASSERT_EQ(fr.at<double>(2, 0), 7.0);
 }
 
-/// @brief it should warn with the number of frames that its full queue dropped.
+/// @brief it should warn that its full queue dropped frames.
 TEST_F(SourceTest, WarnsOfFramesThatFullQueueDropped) {
     std::vector<Frame> frames(QUEUE_SIZE + 1, testutil::data_frame(0x123, {7}));
     this->backend->push(frames);
@@ -231,7 +231,7 @@ TEST_F(SourceTest, WarnsOfFramesThatFullQueueDropped) {
     ASSERT_EQ(res.warning.message, "Dropped frames");
     ASSERT_EQ(
         res.warning.description,
-        "The task dropped 1 frame that arrived faster than it read them."
+        "The task dropped frames that arrived faster than it read them."
     );
 }
 

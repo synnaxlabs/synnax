@@ -195,10 +195,10 @@ write task C ─┘      │  one open           └─ sends from C, in order
 The Driver keeps one session per bus key, in `driver/can`, as `driver/ethercat/engine`
 keeps one engine per network. The first task opens it and the last closes it. One
 receive loop reads each batch and gives each frame to every task whose filters match.
-Each task reads from a bounded queue of its own: a slow task loses only its own frames,
-and its task status counts them, so the receive loop never waits on a task. Sends go
-through one queue in order. The session owns the bus state, the counters, recovery, and
-the clock alignment, so it is the one writer of the bus status.
+Each task reads from a bounded queue of its own, so the receive loop never waits on a
+task. A slow task loses only its own frames, and its task status warns of the loss.
+Sends go through one queue in order. The session owns the bus state, the counters,
+recovery, and the clock alignment, so it is the one writer of the bus status.
 
 Each session claims its adapter interface while it is open, as `serial::Ports` claims a
 port for one device (`driver/serial/ports.h:28-39`). A task on a second bus that names
