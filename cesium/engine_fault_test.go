@@ -284,11 +284,21 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		faults.logHold.Store(nil)
 		open(ctx)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
-		var stamps []telem.TimeStamp
+		stamps := make([]telem.TimeStamp, 0, fr.Get(idx).Len())
 		for _, s := range fr.Get(idx).Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}
 		Expect(stamps).To(Equal([]telem.TimeStamp{telem.SecondTS, 3 * telem.SecondTS}))
+	})
+
+	It("Should return ErrDBClosed from a Delete after the stop of Run closes the log, "+
+		"and delete nothing", func(ctx SpecContext) {
+		cancel()
+		Eventually(ran).Should(Receive(Succeed()))
+		Expect(db.Delete([]cesium.ChannelKey{idx})).To(MatchError(cesium.ErrDBClosed))
+		Expect(db.Close()).To(Succeed())
+		open(ctx)
+		Expect(MustSucceed(db.RetrieveChannel(ctx, idx)).Key).To(Equal(idx))
 	})
 
 	DescribeTable("Should hand each storage fault that it survives to the error "+

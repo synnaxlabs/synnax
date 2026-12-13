@@ -33,7 +33,8 @@ import (
 // deleteLog deletes keys as Delete does on the pointer log layout. It logs a delete
 // intent for each key in one entry, and returns once the entry is durable. Run then
 // removes their files. A key that already has a live intent gets no new intent, and Run
-// tries its removal again. The caller holds db.mu.
+// tries its removal again. It returns ErrDBClosed when the stop of Run closed the log
+// first. The caller holds db.mu.
 func (db *DB) deleteLog(keys []ChannelKey) error {
 	asked := lo.Uniq(keys)
 	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
@@ -51,6 +52,9 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 		entry.Add(&log.Intent{Key: key})
 	}
 	if _, err := db.engine.log.Append(&entry).Wait(); err != nil {
+		if errors.Is(err, log.ErrClosed) {
+			err = errors.Join(err, ErrDBClosed)
+		}
 		return err
 	}
 	for _, key := range keys {
