@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(266))
+		Expect(names).To(HaveLen(287))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -369,6 +369,21 @@ var _ = Describe("Builtins", func() {
 			"dilution_unit",
 			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
 		),
+		Entry(
+			"contactor, whose coil closes it",
+			"contactor",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"circuit breaker",
+			"circuit_breaker",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"drawout circuit breaker",
+			"circuit_breaker_drawout",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
 	)
 
 	It("Should give a static picture no state or command", func() {
@@ -401,6 +416,54 @@ var _ = Describe("Builtins", func() {
 		Entry("safety controller, on while it trips", "safety_controller"),
 		Entry("guard switch, on while its door is open", "guard_switch"),
 		Entry("horn, on while it sounds", "horn"),
+	)
+
+	DescribeTable(
+		"Should ship each power device that reports with a switch state and no command",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(HaveLen(1))
+			Expect(
+				b.States[0].Variant.(symbol.EnumerationState).Key,
+			).To(Equal("active"))
+			Expect(enumerationOf(b.States[0])).
+				To(HaveValue(Equal(enumeration.SwitchKey)))
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("BMS, on while energized", "bms"),
+		Entry("battery cycler channel", "battery_cycler_channel"),
+		Entry("DC power supply", "dc_power_supply"),
+		Entry("electronic load", "electronic_load"),
+		Entry("inverter", "inverter"),
+		Entry("DC-DC converter", "dc_dc_converter"),
+		Entry("load bank", "load_bank"),
+		Entry("disconnect switch, on while closed", "disconnect_switch"),
+		Entry("fuse, on while blown", "fuse"),
+		Entry("UPS", "ups"),
+		Entry("drive", "drive"),
+		Entry("power meter", "power_meter"),
+		Entry("insulation monitor", "insulation_monitor"),
+	)
+
+	It("Should give a battery one number state that holds its charge", func() {
+		b := builtin("battery")
+		Expect(b.States).To(Equal([]symbol.State{{Variant: symbol.NumberState{
+			BaseState: symbol.BaseState{Key: "value", Name: "Value"},
+			Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+		}}}))
+		Expect(b.Commands).To(BeEmpty())
+	})
+
+	DescribeTable("Should ship the power equipment that shows no state as static",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("utility source", "utility_source"),
+		Entry("transformer", "transformer"),
+		Entry("bus", "bus"),
+		Entry("ground", "ground"),
 	)
 
 	It("Should give the beacon a light state and no command", func() {
