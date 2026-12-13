@@ -46,12 +46,9 @@ var _ = Describe("Where", Ordered, func() {
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			c slave.Slave,
-		) rack.Key {
+		env.CreateRacks(ctx, vectors.Distinct(v, func(c slave.Slave) rack.Key {
 			return c.Rack
-		}))...)
+		})...)
 		masters := lo.UniqBy(lo.MapToSlice(v.Records, func(
 			_ string,
 			c slave.Slave,
@@ -69,12 +66,7 @@ var _ = Describe("Where", Ordered, func() {
 					Exec(ctx, tx)
 			})).To(Succeed())
 		}
-		for _, c := range v.Records {
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[slave.Key, slave.Slave]().Entry(&c).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		}
+		vectors.Create(ctx, whereDB, v)
 	})
 
 	vectors.DescribeCases(
