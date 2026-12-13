@@ -55,8 +55,26 @@ const ON_LINE: Array<[name: string, sides: Array<[key: string, side: string]>]> 
   ["level_transmitter", [["1", "bottom"]]],
 ];
 
+/** BUBBLE_SIDES are the handles of an instrument bubble, on its sides. */
+const BUBBLE_SIDES: Array<[key: string, side: string]> = [
+  ["1", "bottom"],
+  ["2", "top"],
+  ["3", "left"],
+  ["4", "right"],
+];
+
+/** BUBBLES are the instrument bubbles and the tag that a new one holds. */
+const BUBBLES: Array<[name: string, tag: string]> = [
+  ["instrument_bubble", "PT 101"],
+  ["instrument_bubble_panel", "PI 101"],
+  ["instrument_bubble_dcs", "PIC 101"],
+  ["instrument_bubble_computer", "PY 101"],
+  ["instrument_bubble_sis", "PZT 102"],
+];
+
 /** FIXED are the other sensors, and the sides of their handles. */
 const FIXED: Array<[name: string, sides: Array<[key: string, side: string]>]> = [
+  ...BUBBLES.map(([name]): [string, Array<[string, string]>] => [name, BUBBLE_SIDES]),
   [
     "gas_analyzer",
     [
@@ -316,6 +334,26 @@ describe("Sensors", () => {
         fill: { type: "node" },
       });
     });
+  });
+
+  describe.each(BUBBLES)("%s", (name, tag) => {
+    it("should hold its tag inside it, from the start", () => {
+      expect(Sensors.LABELED_INSIDE.has(name)).toBe(true);
+      expect(Node.builtinLabel(name)).toBe(tag);
+    });
+
+    it("should center its box on its face, where its tag sits", () => {
+      const { handles } = specOf(name);
+      const at = (key: string) => handles.find((h) => h.key === key)?.position;
+      expect(at("1")).toEqual({ x: 0.5, y: expect.closeTo(1, 1) });
+      expect(at("2")?.y).toBeCloseTo(1 - (at("1")?.y ?? 0), 6);
+      expect(at("3")?.x).toBeCloseTo(1 - (at("4")?.x ?? 0), 6);
+      expect(at("3")?.y).toBe(0.5);
+    });
+  });
+
+  it("should hold the label of no other sensor inside it", () => {
+    expect([...Sensors.LABELED_INSIDE].sort()).toEqual(BUBBLES.map(([n]) => n).sort());
   });
 
   it("should stroke no whole drawing, so its steel keeps its grays", () => {

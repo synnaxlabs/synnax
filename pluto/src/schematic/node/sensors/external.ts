@@ -8,4 +8,9 @@
 // included in the file licenses/APL.txt.
 
 export { GROUP } from "@/schematic/node/sensors/group";
-export { BUILTINS, NAMES, PARTS } from "@/schematic/node/sensors/symbols";
+export {
+  BUILTINS,
+  LABELED_INSIDE,
+  NAMES,
+  PARTS,
+} from "@/schematic/node/sensors/symbols";

@@ -40,6 +40,25 @@ describe("Schematic.Node.flangeFaced", () => {
   });
 });
 
+describe("Schematic.Node.labelInside", () => {
+  const BUBBLES = [
+    "instrument_bubble",
+    "instrument_bubble_panel",
+    "instrument_bubble_dcs",
+    "instrument_bubble_computer",
+    "instrument_bubble_sis",
+  ];
+
+  it("should hold the label of each instrument bubble inside it", () => {
+    expect(BUBBLES.filter((name) => !Node.labelInside(name))).toEqual([]);
+  });
+
+  it("should hold the label of every other built-in outside it", () => {
+    const others = [...Node.BUILTINS.keys()].filter((name) => !BUBBLES.includes(name));
+    expect(others.filter((name) => Node.labelInside(name))).toEqual([]);
+  });
+});
+
 describe("Schematic.Node.BUILTINS", () => {
   it("should hold a spec for each symbol that the Core lists", async () => {
     const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
@@ -487,6 +506,34 @@ describe("Schematic.Node.changeBuiltin", () => {
   it("should give a label that reads the old label the label of the new symbol", () => {
     const next = Node.changeBuiltin(createConfig("gate_valve"), "solenoid_valve");
     expect(next.label.label).toBe("Solenoid");
+  });
+
+  it("should move a label that reads the old label inside a bubble", () => {
+    const next = Node.changeBuiltin(
+      createConfig("pressure_transmitter"),
+      "instrument_bubble",
+    );
+    expect(next.label).toMatchObject({ label: "PT 101", orientation: "center" });
+  });
+
+  it("should move a label above a symbol that cannot hold it inside", () => {
+    const config = createConfig("instrument_bubble", {
+      label: schematic.labelConfigZ.parse({ label: "OX-PT-01", orientation: "center" }),
+    });
+    expect(Node.changeBuiltin(config, "gate_valve").label).toMatchObject({
+      label: "OX-PT-01",
+      orientation: "top",
+    });
+  });
+
+  it("should keep a label that a person wrote inside one bubble in the next", () => {
+    const config = createConfig("instrument_bubble", {
+      label: schematic.labelConfigZ.parse({ label: "OX-PT-01", orientation: "center" }),
+    });
+    expect(Node.changeBuiltin(config, "instrument_bubble_dcs").label).toMatchObject({
+      label: "OX-PT-01",
+      orientation: "center",
+    });
   });
 
   it("should keep a label that a person wrote", () => {

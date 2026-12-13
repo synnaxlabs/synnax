@@ -63,7 +63,14 @@ const createSymbolParams = (
   label: string,
 ): Schematic.AddNodeProps<"symbol"> => ({
   key: id.create(),
-  config: { variant: "symbol", spec: ref, label: { label } },
+  config: {
+    variant: "symbol",
+    spec: ref,
+    label:
+      ref.type === "builtin" && Schematic.Node.labelInside(ref.name)
+        ? { label, orientation: "center" }
+        : { label },
+  },
 });
 
 /** A symbol of the toolbar that the Console holds: a built-in or another element. */

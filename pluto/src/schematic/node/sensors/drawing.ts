@@ -784,7 +784,110 @@ const voltage = (): Sketch => {
   };
 };
 
+// ---- The bubble
+
+/**
+ * TAG is the radius of the face of a round bubble, where the node's label sits: room
+ * for a tag such as "PT 101" at the default label size.
+ */
+const TAG = 27;
+
+/** Host is the shape of a bubble's housing and face, by where its function lives. */
+interface Host {
+  housing: Shape;
+  face: string;
+  /** half is half the width and half the height of the housing. */
+  half: [w: number, h: number];
+  /** line is a line across the face, for a function on the main panel. */
+  line?: string;
+}
+
+const hexagon = (w: number, h: number): string =>
+  `M${n(-w)} 0L${n(-w / 2)} ${n(-h)}H${n(w / 2)}L${n(w)} 0L${n(w / 2)} ${n(h)}` +
+  `H${n(-w / 2)}Z`;
+
+/** lens is the lit upper arc of a round housing of radius r. */
+const lens = (r: number): string =>
+  `M${n(-0.69 * r)} ${n(-0.72 * r)}A${n(r)} ${n(r)} 0 0 1 ${n(0.69 * r)} ` +
+  `${n(-0.72 * r)}`;
+
+/**
+ * HOSTS are the shapes of a bubble as ISA 5.1 draws them: a circle in the field, a line
+ * across it on the main panel, a circle in a square in a shared control system (DCS or
+ * PLC), a hexagon in a computer, and a diamond in a square in a safety system. Each is
+ * the transmitter head's housing, grown to hold the tag.
+ */
+const HOSTS = {
+  field: {
+    housing: { d: ring(0, 0, TAG + 3), lit: lens(TAG + 2.4) },
+    face: ring(0, 0, TAG),
+    half: [TAG + 3, TAG + 3],
+  },
+  panel: {
+    housing: { d: ring(0, 0, TAG + 3), lit: lens(TAG + 2.4) },
+    face: ring(0, 0, TAG),
+    half: [TAG + 3, TAG + 3],
+    // The line runs under the tag, which the label holds on one line.
+    line: `M${-TAG + 5} 13H${TAG - 5}`,
+  },
+  dcs: {
+    housing: {
+      d: rounded(0, 0, 2 * TAG + 8, 2 * TAG + 8, 3),
+      lit: `M${-TAG} ${-TAG - 3.4}H${TAG}`,
+    },
+    face: ring(0, 0, TAG + 0.5),
+    half: [TAG + 4, TAG + 4],
+  },
+  computer: {
+    housing: {
+      d: hexagon(TAG + 6, TAG + 3),
+      lit: `M${n(-(TAG + 6) / 2 + 0.9)} ${-TAG - 2.4}H${n((TAG + 6) / 2 - 0.9)}`,
+    },
+    face: hexagon(TAG + 3, TAG + 0.2),
+    half: [TAG + 6, TAG + 3],
+  },
+  // A diamond holds less than a circle of its size, so the safety bubble is larger.
+  sis: {
+    housing: {
+      d: rounded(0, 0, 2 * TAG + 27, 2 * TAG + 27, 3),
+      lit: `M${-TAG - 9.5} ${-TAG - 12.9}H${TAG + 9.5}`,
+    },
+    face: `M0 ${-TAG - 12}L${TAG + 12} 0L0 ${TAG + 12}L${-TAG - 12} 0Z`,
+    half: [TAG + 13.5, TAG + 13.5],
+  },
+} as const satisfies Record<string, Host>;
+
+/**
+ * bubble draws the tag form of an instrument, shaped by where its function lives. The
+ * node's label sits on its face. A line from a tap meets a field bubble at handle 1.
+ */
+const bubble = (host: keyof typeof HOSTS) => (): Sketch => {
+  const h: Host = HOSTS[host];
+  const [w, v] = h.half;
+  return {
+    shapes:
+      F(h.housing) +
+      fill(h.face, GROUND) +
+      (h.line == null ? "" : stroke(h.line, REST, 1, { cap: "butt" })),
+    x0: -w - 0.5,
+    x1: w + 0.5,
+    y0: -v - 0.5,
+    y1: v + 0.5,
+    handles: [
+      ["1", "bottom", [0, v]],
+      ["2", "top", [0, -v]],
+      ["3", "left", [-w, 0]],
+      ["4", "right", [w, 0]],
+    ],
+  };
+};
+
 const FIXED = {
+  fieldBubble: bubble("field"),
+  panelBubble: bubble("panel"),
+  dcsBubble: bubble("dcs"),
+  computerBubble: bubble("computer"),
+  sisBubble: bubble("sis"),
   analyzer,
   proximity,
   gas,

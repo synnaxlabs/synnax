@@ -41,6 +41,11 @@ const ON_LINE = {
 
 /** FIXED maps the name of each other sensor to the kind it draws and what it shows. */
 const FIXED = {
+  instrument_bubble: ["fieldBubble", "reading"],
+  instrument_bubble_panel: ["panelBubble", "reading"],
+  instrument_bubble_dcs: ["dcsBubble", "reading"],
+  instrument_bubble_computer: ["computerBubble", "reading"],
+  instrument_bubble_sis: ["sisBubble", "reading"],
   gas_analyzer: ["analyzer", "reading"],
   position_switch: ["proximity", "contact"],
   gas_detector: ["gas", "reading"],
@@ -79,8 +84,23 @@ export const BUILTINS: Record<
   ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
 };
 
-/** NAMES maps the name of each built-in sensor to its names. */
+/** LABELED_INSIDE holds the name of each sensor whose node's label sits on its face. */
+export const LABELED_INSIDE: ReadonlySet<string> = new Set([
+  "instrument_bubble",
+  "instrument_bubble_panel",
+  "instrument_bubble_dcs",
+  "instrument_bubble_computer",
+  "instrument_bubble_sis",
+]);
+
+/** NAMES maps the name of each built-in sensor to its names. A bubble's label is a tag
+ * as ISA 5.1 writes one for its host. */
 export const NAMES = {
+  instrument_bubble: { name: "Field bubble", label: "PT 101" },
+  instrument_bubble_panel: { name: "Panel bubble", label: "PI 101" },
+  instrument_bubble_dcs: { name: "DCS bubble", label: "PIC 101" },
+  instrument_bubble_computer: { name: "Computer bubble", label: "PY 101" },
+  instrument_bubble_sis: { name: "Safety bubble", label: "PZT 102" },
   pressure_transmitter: { name: "Pressure", label: "Pressure transmitter" },
   differential_pressure_transmitter: {
     name: "Differential pressure",

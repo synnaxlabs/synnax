@@ -12,6 +12,7 @@ export {
   BUILTINS,
   changeBuiltin,
   flangeFaced,
+  labelInside,
 } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";

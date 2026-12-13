@@ -17,6 +17,11 @@ export const GROUP: Group = {
   name: "Sensors",
   Icon: Icon.Waveform,
   symbols: [
+    "instrument_bubble",
+    "instrument_bubble_panel",
+    "instrument_bubble_dcs",
+    "instrument_bubble_computer",
+    "instrument_bubble_sis",
     "pressure_transmitter",
     "differential_pressure_transmitter",
     "temperature_transmitter",
