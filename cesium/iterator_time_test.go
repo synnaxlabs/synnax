@@ -123,6 +123,7 @@ var _ = Describe("Timed read", func() {
 	} {
 		Context("On the "+name, func() {
 			var db *cesium.DB
+			BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 			BeforeEach(func(ctx SpecContext) {
 				db = mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 				createTimed(ctx, db, 10, 10, 30)
@@ -508,6 +509,7 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 	} {
 		Context("On the "+name, func() {
 			var db *cesium.DB
+			BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 			BeforeEach(func(ctx SpecContext) {
 				db = mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 				createTimed(ctx, db, 12, 10)

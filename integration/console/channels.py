@@ -474,35 +474,42 @@ class ChannelClient(ResourceClient):
         *,
         names: str | list[str] | tuple[str],
         new_names: str | list[str] | tuple[str],
-    ) -> bool:
-        """Renames one or more channels via console UI.
+    ) -> None:
+        """Renames one or more channels via console UI, and presses Rename in each
+        change dialog that opens.
 
         :param names: The name(s) of the channel(s) to rename.
-        :param new_names: The new name(s) for the channel(s).
-        :returns: True if successful, False otherwise.
+        :param new_names: The new name(s) for the channel(s), one for each name.
+        :raises ValueError: If names and new_names differ in length, or a channel is
+            not found.
+        :raises PlaywrightTimeoutError: If a rename does not land.
         """
-        try:
-            old_list = [names] if isinstance(names, str) else list(names)
-            new_list = [new_names] if isinstance(new_names, str) else list(new_names)
-            if len(old_list) != len(new_list):
-                return False
-            for old_name, new_name in zip(old_list, new_list, strict=True):
-                self._rename_single_channel(
-                    old_name=str(old_name), new_name=str(new_name)
-                )
-            return True
-        except Exception:
-            return False
+        old_list = [names] if isinstance(names, str) else list(names)
+        new_list = [new_names] if isinstance(new_names, str) else list(new_names)
+        if len(old_list) != len(new_list):
+            raise ValueError(f"Got {len(old_list)} names and {len(new_list)} new names")
+        for old_name, new_name in zip(old_list, new_list, strict=True):
+            key = self.start_rename(str(old_name), str(new_name))
+            self.confirm_rename(key, str(new_name))
+            self.hide_channels()
 
-    def _rename_single_channel(self, *, old_name: str, new_name: str) -> None:
+    def start_rename(self, old_name: str, new_name: str) -> int:
+        """Types a new name for a channel in the tree and commits it. The rename lands
+        at once, or a change dialog opens when the rename touches other records.
+        Finish it with confirm_rename.
+
+        :param old_name: The name of the channel.
+        :param new_name: The new name of the channel.
+        :returns: The key of the channel.
+        :raises ValueError: If no channel has old_name.
+        """
         item = self._ctx_menu_action(old_name, "Rename")
         key = int(self.tree.key_of(item))
         channel_name_element = item.locator("p.lyra-text--editable")
         channel_name_element.click()
         channel_name_element.fill(new_name)
         self.layout.press_enter()
-        self.confirm_rename(key, new_name)
-        self.hide_channels()
+        return key
 
     def confirm_rename(self, key: int, name: str) -> None:
         """Wait for a rename of a channel to land, and press Rename when the change

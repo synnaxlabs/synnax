@@ -226,6 +226,22 @@ describe("Canvas", () => {
           canvas[prop] = first;
           expect(canvas[prop]).toEqual(first);
         });
+
+        it("should keep the value across a save and its restore", () => {
+          const [canvas, fake] = create();
+          // @ts-expect-error - indexing the union of cached props
+          canvas[prop] = first;
+          canvas.save();
+          // @ts-expect-error - indexing the union of cached props
+          canvas[prop] = first;
+          // @ts-expect-error - indexing the union of cached props
+          canvas[prop] = second;
+          canvas.restore();
+          // @ts-expect-error - indexing the union of cached props
+          canvas[prop] = first;
+          expect(fake.writesTo(prop)).toEqual([first, second]);
+          expect(fake[prop as keyof FakeContext]).toEqual(first);
+        });
       });
     });
 
@@ -233,15 +249,76 @@ describe("Canvas", () => {
       const [canvas] = create();
       expect(canvas.fillStyle).toEqual("#000000");
     });
+  });
 
-    // A restore can bring back any value, so the cache cannot trust what it holds.
-    it("should write a value again after a restore", () => {
+  describe("save and restore", () => {
+    it("should write a value set inside a save again after the restore", () => {
+      const [canvas, fake] = create();
+      canvas.fillStyle = "#ff0000";
+      canvas.save();
+      canvas.fillStyle = "#0000ff";
+      canvas.restore();
+      canvas.fillStyle = "#0000ff";
+      expect(fake.writesTo("fillStyle")).toEqual(["#ff0000", "#0000ff", "#0000ff"]);
+      expect(fake.fillStyle).toEqual("#0000ff");
+    });
+
+    it("should write a value first set inside a save again after the restore", () => {
       const [canvas, fake] = create();
       canvas.save();
       canvas.fillStyle = "#ff0000";
       canvas.restore();
       canvas.fillStyle = "#ff0000";
       expect(fake.writesTo("fillStyle")).toEqual(["#ff0000", "#ff0000"]);
+    });
+
+    it("should return to the value of each depth of nested saves", () => {
+      const [canvas, fake] = create();
+      canvas.font = "10px a";
+      canvas.save();
+      canvas.font = "11px b";
+      canvas.save();
+      canvas.font = "12px c";
+      canvas.restore();
+      canvas.font = "11px b";
+      canvas.restore();
+      canvas.font = "10px a";
+      expect(fake.writesTo("font")).toEqual(["10px a", "11px b", "12px c"]);
+      canvas.font = "12px c";
+      expect(fake.writesTo("font")).toEqual(["10px a", "11px b", "12px c", "12px c"]);
+      expect(fake.font).toEqual("12px c");
+    });
+
+    it("should write a value again after a restore that matches no save", () => {
+      const [canvas, fake] = create();
+      canvas.fillStyle = "#ff0000";
+      canvas.restore();
+      canvas.fillStyle = "#ff0000";
+      expect(fake.writesTo("fillStyle")).toEqual(["#ff0000", "#ff0000"]);
+    });
+
+    it("should drop back to no saves on a reset inside nested saves", () => {
+      const [canvas, fake] = create();
+      canvas.font = "10px a";
+      canvas.save();
+      canvas.font = "11px b";
+      canvas.save();
+      canvas.font = "12px c";
+      canvas.reset(1);
+      expect(canvas.saves).toBe(0);
+      canvas.font = "12px c";
+      expect(fake.writesTo("font")).toEqual(["10px a", "11px b", "12px c", "12px c"]);
+      expect(fake.font).toEqual("12px c");
+    });
+
+    it("should start a save after a reset from the reset state", () => {
+      const [canvas, fake] = create();
+      canvas.save();
+      canvas.font = "12px serif";
+      canvas.reset(1);
+      canvas.save();
+      canvas.font = "12px serif";
+      expect(fake.writesTo("font")).toEqual(["12px serif", "12px serif"]);
     });
   });
 
@@ -406,6 +483,13 @@ describe("Canvas", () => {
         expect(() => canvas.fillText("hello", 1, 2, { fade })).toThrow(
           "Text can fade only from a solid fill color",
         );
+      });
+
+      it("should leave no save open when a fade throws", () => {
+        const [canvas, fake] = create();
+        canvas.fillStyle = {} as CanvasGradient;
+        expect(() => canvas.fillText("hello", 1, 2, { fade })).toThrow();
+        expect(fake.save.mock.calls).toHaveLength(fake.restore.mock.calls.length);
       });
     });
 
