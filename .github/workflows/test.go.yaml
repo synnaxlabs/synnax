@@ -679,30 +679,39 @@ jobs:
       # Ginkgo adds cover counters only to the package of each suite, so it reuses
       # these builds of the packages that the suites import, test helpers included.
       # go list -export compiles each package and test variant with the action IDs of
-      # go test, but links nothing. go test keeps each linked test binary until the
-      # binaries of the packages before it have run, and those of the Core filled the
-      # disk.
+      # go test, but links nothing. A go command keeps a copy of each package it
+      # compiles in its work directory until it exits, so the packages build in groups
+      # of one go command each. With one command, the restored cache, the new cache
+      # entries, and their copies overflowed the disk when a change to Cesium rebuilt
+      # the Core.
       - name: Build the packages that the Ginkgo suites import
         if: inputs.warm
         shell: bash
         env:
-          GRAPH:
-            ${{ inputs.actiongraph && format('-debug-actiongraph={0}/actiongraph.json',
-            runner.temp) || '' }}
+          GRAPH: ${{ inputs.actiongraph && runner.temp || '' }}
+          GROUPS: 8
+          RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
         run: |
-          read -ra graph <<< "$GRAPH"
-          go list ${{ runner.os != 'macOS' && '-race' || '' }} "${graph[@]}" \
-            -export -test -deps -f '{{.ImportPath}}' ./... > /dev/null
-          df -h /
+          mapfile -t packages < <(go list ./...)
+          size=$(( (${#packages[@]} + GROUPS - 1) / GROUPS ))
+          for ((i = 0; i * size < ${#packages[@]}; i++)); do
+            read -ra flags <<< "$RACE"
+            if [[ -n $GRAPH ]]; then
+              flags+=("-debug-actiongraph=$GRAPH/actiongraph-$i.json")
+            fi
+            go list "${flags[@]}" -export -test -deps -f '{{.ImportPath}}' \
+              "${packages[@]:i*size:size}" > /dev/null
+            df -h / | tail -1
+          done
         working-directory: ${{ inputs.directory }}
 
       - name: Report the compile CPU
         if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
         shell: bash
         env:
-          GRAPH: ${{ runner.temp }}/actiongraph.json
+          GRAPH: ${{ runner.temp }}
         run: |
-          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH" \
+          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH"/actiongraph-*.json \
             >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the action graph
@@ -710,7 +719,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: actiongraph-${{ runner.os }}
-          path: ${{ runner.temp }}/actiongraph.json
+          path: ${{ runner.temp }}/actiongraph-*.json
 
       # A run that restores the warm cache takes a run of suites in path order, split by
       # build weight, so suites that import the same changed packages share one build of
