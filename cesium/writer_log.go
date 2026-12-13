@@ -777,11 +777,16 @@ func (w *logWriter) putBack() {
 // Otherwise it commits the samples of each key that skip does not hold, and keeps the
 // samples of a held key for a later commit. It returns true when skip holds a key with
 // samples. It reports to history each key whose committed samples lie before data that
-// readers see.
+// readers see. Once the engine starts to close, commit commits nothing and returns
+// ErrDBClosed, and the close waits for a commit in progress, its syncs included.
 func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
+	if !w.e.appends.enter() {
+		return 0, false, ErrDBClosed
+	}
+	defer w.e.appends.exit()
 	return w.commitWith(ctx, skip, true)
 }
 
@@ -830,7 +835,9 @@ func (w *logWriter) commitWith(
 		left = max(left, w.keep(lk))
 	}
 	if left > 0 {
-		left, err = w.dropFinal(left)
+		if left, err = w.dropFinal(left); err != nil {
+			return 0, false, err
+		}
 	}
 	// A commit leaves out of samples the keys that skip held, so a later commit of such
 	// a key can raise the end of a writer of data with no write since.
@@ -1455,14 +1462,18 @@ func (w *logWriter) commitAsked() error {
 // not write its clock, once none of them can store, as its Close would, so they take no
 // room until then. It counts them for the report at Close. A key that skip held keeps
 // its samples for its next commit, since some of them can lie on stamps. It returns
-// left, the most samples that a key of batch holds, or zero when it drops them.
+// left, the most samples that a key of batch holds, or zero when it drops them or
+// fails.
 func (w *logWriter) dropFinal(left uint32) (uint32, error) {
 	if w.stamps == nil || w.unstored {
 		return left, nil
 	}
 	final, err := w.stamps.final()
-	if err != nil || !final {
-		return left, err
+	if err != nil {
+		return 0, err
+	}
+	if !final {
+		return left, nil
 	}
 	for _, lk := range w.batch {
 		if lk.w != nil {

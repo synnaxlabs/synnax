@@ -544,12 +544,12 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once. It waits for the writer syncs, writer closes, and range
-// deletes in progress, then closes the state, so no Seal reaches the log after its
-// Close starts, then the log, so that its queued entries and its mark reach the file,
-// then the checkpointer. It then stops cover from removing files, and waits for the
-// unlinks in flight, so no file goes after it returns. The next Open removes the files
-// that a read still held.
+// close closes the owners once. It waits for the writer commits, syncs, and closes, and
+// the range deletes in progress, then closes the state, so no Seal reaches the log
+// after its Close starts, then the log, so that its queued entries and its mark reach
+// the file, then the checkpointer. It then stops cover from removing files, and waits
+// for the unlinks in flight, so no file goes after it returns. The next Open removes
+// the files that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
 		e.appends.close()

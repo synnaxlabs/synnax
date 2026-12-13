@@ -53,18 +53,16 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		logs      *observer.ObservedLogs
 	)
 	BeforeEach(func() { DeferCleanup(func() { mem, db = nil, nil }) })
-	open := func(ctx context.Context) {
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		ins, observed := alamostestutil.ObservedInstrumentation(zapcore.ErrorLevel)
 		logs = observed
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
+		db = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(syncFaultFS{FS: mem, faults: &faults}),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
-		))
+		}, opts...)...))
 		var runCtx context.Context
 		runCtx, cancel = context.WithCancel(context.Background())
 		ran = make(chan error, 1)
@@ -200,6 +198,41 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			return w.Close()
 		}),
 	)
+
+	It("Should finish a commit that fills a segment before Run closes the log, so the "+
+		"Seals of the commit never reach a closed log", func(ctx SpecContext) {
+		Expect(shut()).To(Succeed())
+		open(ctx, cesium.WithFileSizeCap(32*telem.Byte))
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+			telem.NewSeriesV[int64](10, 11, 12, 13),
+		}), nil))
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		DeferCleanup(release)
+		hold.armed.Store(true)
+		faults.segmentHold.Store(hold)
+		committed := make(chan error, 1)
+		go func() {
+			_, _, err := w.Commit(ctx, nil)
+			committed <- err
+		}()
+		Eventually(hold.held).Should(BeClosed())
+		cancel()
+		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(committed).Should(Receive(BeNil()))
+		Expect(shut()).To(Succeed())
+		Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+		faults.segmentHold.Store(nil)
+		open(ctx)
+		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 13}))
+	})
 
 	It("Should refuse a writer on a handoff when its close fails, and let the next "+
 		"writer open", func(ctx SpecContext) {
