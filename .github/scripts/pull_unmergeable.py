@@ -19,7 +19,8 @@ only because of it, so the script never looks further. GitHub removes a stacked
 pull request, one whose base is not main, only with its stack. Such an entry is
 UNMERGEABLE while its parents wait ahead of it, so the script skips it then. When a
 stacked entry is first without its parents ahead, the script comments on it once each
-time it enters the queue, prints one line, and removes nothing. Otherwise it removes the entry when:
+time it enters the queue, prints one line, and removes nothing. Otherwise it removes
+the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
 - the Review gate or the CodeQL gate of its merge group failed, or
@@ -118,7 +119,7 @@ def _waits_on_stack(entry: Entry, heads: dict[str, Entry]) -> bool:
         if parent is None or parent["position"] >= entry["position"]:
             return False
         entry = parent
-    return entry["state"] != "UNMERGEABLE"
+    return bool(entry["state"] != "UNMERGEABLE")
 
 
 def stalled_stack(entries: list[Entry]) -> Entry | None:
