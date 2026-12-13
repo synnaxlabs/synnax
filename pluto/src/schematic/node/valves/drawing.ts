@@ -371,9 +371,10 @@ const ACTUATORS = {
     };
   },
   cryogenic: (y0: number): Drive => {
-    // A long bonnet lifts the actuator clear of the cold body.
+    // A long bonnet lifts the actuator clear of the cold body. It starts no lower than
+    // the stem, which a diaphragm moves up to the top of its arc.
     const [top, b] = [-STEM * 2, 4];
-    const base = -L * 0.32;
+    const base = Math.min(-L * 0.32, y0);
     const drive = dome(y0, top);
     return {
       ...drive,
@@ -451,6 +452,17 @@ const DRIVEN: ReadonlySet<ActuatorKind> = new Set([
   "electronic",
   "head",
 ]);
+
+/** SENSED are the actuators whose sense line drops to the wall of the pipe. */
+const SENSED: ReadonlySet<ActuatorKind> = new Set([
+  "regulator",
+  "backPressure",
+  "manualRegulator",
+  "electronic",
+]);
+
+/** DRAWN is how many drawings of one valve a sized valve keeps, newest first. */
+const DRAWN = 8;
 
 /** Keys sets the key of a valve's handles, by where each sits. A valve whose handles
  * had other keys before it was drawn from a body and actuator keeps them. */
@@ -669,21 +681,26 @@ const scaleFor = (tube: number, least: number): number =>
 export const sized = (valve: Valve): Custom.Sized => {
   const full = layout(valve, 1);
   const least = DRIVEN.has(valve.actuator) ? LEAST.driven : LEAST.other;
-  // A valve draws for few widths and scales, so each drawing is made once.
+  const sensed = SENSED.has(valve.actuator);
+  // A valve draws for few pipe widths, so it keeps its last few drawings. A resize
+  // drag changes the scale on each step, and only a sense line draws for the scale.
   const drawn = new Map<string, schematic.symbol.Spec>();
   return {
     frame: { dimensions: full.dimensions, anchor: full.anchor },
-    draw: (tube = PIPE_WIDTH, scale = 1) => {
+    draw: (tubes, scale = 1) => {
+      const tube = Custom.widest(tubes) ?? PIPE_WIDTH;
       const k = scaleFor(tube, least);
       // A sense line drops to the wall of the pipe, which keeps its width at any scale.
       const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
-      const pipe = n(tube / (2 * px));
+      const pipe = sensed ? n(tube / (2 * px)) : PIPE;
       const key = `${tube} ${pipe}`;
       let spec = drawn.get(key);
       if (spec == null) {
         spec = layout(valve, k, pipe).spec;
-        drawn.set(key, spec);
-      }
+        const oldest = drawn.keys().next();
+        if (drawn.size >= DRAWN && oldest.done !== true) drawn.delete(oldest.value);
+      } else drawn.delete(key);
+      drawn.set(key, spec);
       return spec;
     },
   };

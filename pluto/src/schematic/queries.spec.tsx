@@ -728,6 +728,7 @@ describe("schematic queries", () => {
     let getEdgeCfg: () => EdgeCfg | undefined;
     let getNode: (k: string) => schematic.Node | undefined;
     let dispatch: (...actions: schematic.Action[]) => Promise<void>;
+    let dispatchFrames: (...frames: schematic.Action[]) => Promise<void>;
     let undo: () => Promise<void>;
     let cleanup: () => void;
 
@@ -754,6 +755,16 @@ describe("schematic queries", () => {
       dispatch = async (...actions) =>
         await act(async () => {
           await disp.result.current.dispatchAsync({ key: schem.key, actions });
+        });
+      // Sends each frame as its own dispatch with no wait for the one before, as the
+      // frames of a drag go out, so every frame lands in one coalesce window.
+      dispatchFrames = async (...frames) =>
+        await act(async () => {
+          await Promise.all(
+            frames.map((frame) =>
+              disp.result.current.dispatchAsync({ key: schem.key, actions: [frame] }),
+            ),
+          );
         });
       undo = async () =>
         await act(async () => {
@@ -918,12 +929,11 @@ describe("schematic queries", () => {
       await dispatch(setSegments(longSegments));
       await waitFor(() => expect(getEdgeCfg()?.segments).toEqual(longSegments));
 
-      await dispatch(
+      await dispatchFrames(
         schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
-      );
-      await dispatch(
         schematic.setNodePosition({ key: "n1", position: { x: 40, y: 0 } }),
       );
+      await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 40, y: 0 }));
 
       await undo();
 
@@ -1350,6 +1360,30 @@ describe("schematic queries", () => {
         await waitFor(async () =>
           expect(await storedNozzles(schem.key)).toEqual(NOZZLES),
         );
+      });
+
+      it("should set only the nozzle that Properties edits", async () => {
+        const schem = await createNozzled();
+        const utils = await renderSuspendable(
+          <Properties schematicKey={schem.key} />,
+          Wrapper,
+        );
+        const send = spyOnSend(client);
+        const [, blindP] = await within(utils.container).findAllByRole("checkbox");
+        fireEvent.click(blindP);
+        await waitFor(async () =>
+          expect((await storedNozzles(schem.key)).p).toEqual({
+            ...NOZZLES.p,
+            blind: true,
+          }),
+        );
+        const [, req] =
+          send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+        expect(req).toMatchObject({
+          actions: [
+            { type: "set", set: { path: ["nodes", "n1", "config", "nozzles", "p"] } },
+          ],
+        });
       });
 
       it("should send only its own action for a Properties edit that takes nothing away", async () => {

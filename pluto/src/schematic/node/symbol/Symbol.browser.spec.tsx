@@ -289,6 +289,24 @@ describe("Symbol node", () => {
     await expect.element(open).not.toBeInTheDocument();
   });
 
+  it("should take a click on a valve's drawing but not beside it in its box", async () => {
+    const { factory } = createChannelTelem();
+    const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
+    const svg = button.querySelector(".pluto-custom-drawing__frame > svg");
+    expect(svg).toBeInstanceOf(SVGElement);
+    const box = button.getBoundingClientRect();
+    const drawn = svg!.getBoundingClientRect();
+    // The valve on the default pipe draws inside its box, which keeps its old size.
+    expect(drawn.left).toBeGreaterThan(box.left + 2);
+    const beside = document.elementFromPoint(box.left + 1, box.top + 1);
+    expect(button.contains(beside)).toBe(false);
+    const on = document.elementFromPoint(
+      drawn.left + drawn.width / 2,
+      drawn.top + drawn.height / 2,
+    );
+    expect(button.contains(on)).toBe(true);
+  });
+
   it("should open a valve with no state channel on its first click", async () => {
     const { sinks, factory } = createChannelTelem();
     const button = await renderValve(factory, { type: "channel", command: 7 });

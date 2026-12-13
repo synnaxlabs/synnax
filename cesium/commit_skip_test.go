@@ -80,6 +80,42 @@ var _ = Describe("Writer Commit with a skip", func() {
 			}
 		},
 	)
+
+	It(
+		"Should report no skip when the second pass of a commit stores a data channel "+
+			"that its first pass skipped",
+		func(ctx SpecContext) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
+			index, data := GenerateChannelKey(), GenerateChannelKey()
+			createWithIndex(ctx, db, index, data, telem.Int64T)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index, data},
+				Start:    10 * telem.SecondTS,
+				Clock:    index,
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))
+			held := true
+			end, refused := MustSucceed2(w.Commit(ctx, func(k cesium.ChannelKey) bool {
+				if k != data || !held {
+					return false
+				}
+				held = false
+				return true
+			}))
+			Expect(held).To(BeFalse())
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(11*telem.SecondTS + 1))
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
+				To(Equal(int64(2)))
+			Expect(w.Close()).To(Succeed())
+		},
+	)
 })
 
 var _ = Describe("Writer Commit with control after a commit with a skip", func() {
@@ -1555,8 +1591,9 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		},
 	)
 	It(
-		"Should commit only the stamped samples of a skipped data channel that holds "+
-			"samples of another writer past the stamps of the index",
+		"Should commit only the own samples of a skipped data channel, and store the "+
+			"stamped samples of a closed writer that no commit asked to store at the end "+
+			"of the domain",
 		func(ctx SpecContext) {
 			clock := openClock(ctx, data)
 			mustWrite(ctx, clock, clockFrame(10, data))
@@ -1570,6 +1607,8 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			mustWrite(ctx, values, valuesFrame(110, 120, 130))
 			Expect(values.Close()).To(Succeed())
 			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+			Expect(stored(ctx, data)).To(Equal([]int64{10}))
+			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
 			series := MustSucceed(
 				db.Read(ctx, telem.TimeRangeMax, data),
 			).Get(data).

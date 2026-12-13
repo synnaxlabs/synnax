@@ -22,6 +22,17 @@ cc_library(
 )
 
 cc_library(
+    name = "frame",
+    hdrs = ["frame.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/icd",
+        "//driver/transport",
+        "//x/cpp/strings",
+    ],
+)
+
+cc_library(
     name = "factory",
     hdrs = ["factory.h"],
     visibility = ["//visibility:public"],
@@ -139,6 +150,7 @@ cc_library(
     hdrs = ["receiver.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":frame",
         "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/icd",
@@ -159,6 +171,7 @@ cc_library(
     hdrs = ["sender.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":frame",
         "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/icd",
