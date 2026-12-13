@@ -1221,13 +1221,22 @@ class Forwarder {
         if (const auto err = this->segment->sync()) this->failed_sync(err);
     }
 
-    /// @brief sends the queue to the spool, and syncs the segment when the sync
-    /// interval is due.
+    /// @brief sends the ops of the queue before its first authority change to the
+    /// spool, and syncs the segment when the sync interval is due. The change and the
+    /// ops after it stay in the queue, so the change stays live and does not cap the
+    /// authority of the next open, whenever the wait polls.
     void spool_turn_wait() {
         {
             std::lock_guard lock(this->mu);
-            if (this->queue.empty()) return;
-            this->batch.swap(this->queue);
+            const auto change = std::ranges::find_if(this->queue, [](const Entry &e) {
+                return std::holds_alternative<::driver::pipeline::Authorities>(e.op);
+            });
+            if (change == this->queue.begin()) return;
+            this->batch.assign(
+                std::make_move_iterator(this->queue.begin()),
+                std::make_move_iterator(change)
+            );
+            this->queue.erase(this->queue.begin(), change);
         }
         this->spool_batch();
         if (this->segment == nullptr) return;
