@@ -194,7 +194,7 @@ const arrestor =
     };
   };
 
-/** PARTS draws each line part by its kind, after the D19 and D26 boards. */
+/** PARTS draws each line part by its kind. */
 const PARTS = {
   flange: (a) => ({ shapes: flanges(0, a), ...around(a, HALF) }),
   cap: (a) => {
@@ -345,8 +345,10 @@ const PARTS = {
   }),
   orifice: (a) => {
     const r = a - WALL;
+    // The lips leave a 3 px opening, or half the bore of a pipe too thin for one.
+    const open = Math.min(1.5, r / 2);
     const lip = (s: number): string =>
-      `M-6 ${n(-s * r)}Q0 ${n(s * (r - 3))} 6 ${n(-s * r)}Z`;
+      `M-6 ${n(-s * r)}Q0 ${n(s * (r - 2 * open))} 6 ${n(-s * r)}Z`;
     return { shapes: fill(lip(1) + lip(-1)), x0: -6, x1: 6, y0: -a, y1: a };
   },
   plate: (a) => {
