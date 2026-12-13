@@ -143,7 +143,7 @@ type engine struct {
 // openEngine recovers the database of the root of o, or makes a new one in an empty
 // root or from the old layout in the root, and returns the recovered state.
 func openEngine(o *options) (*engine, *state.Snapshot, error) {
-	r := &recovery{fs: o.fs, logSize: o.logFileSize}
+	r := &recovery{fs: o.fs, logSize: o.logFileSize, held: o.identity}
 	old, err := r.list()
 	if err != nil {
 		return nil, nil, err

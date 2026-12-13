@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -43,6 +44,10 @@ const (
 	logSyncKey    = "storage_fault/log_sync"
 	checkpointKey = "storage_fault/checkpoint"
 	otherKey      = "storage_fault/other"
+	// The keys of the warnings of a conversion.
+	convertedKey      = "storage_fault/converted"
+	unreadKey         = "storage_fault/unread"
+	convertedAgainKey = "storage_fault/converted_again"
 )
 
 // retryInterval is the wait before Run raises again the statuses of a pass whose write
@@ -86,8 +91,12 @@ func New(cfg Config) *Reporter {
 // Handle logs err and queues its status for Run. It never blocks, so it can be the
 // error handler of the storage layer.
 func (r *Reporter) Handle(err error) {
-	r.ins.L.Error("survived a storage fault", zap.Error(err))
 	st := build(err)
+	if st.Variant == status.VariantWarning {
+		r.ins.L.Warn("raised a storage warning", zap.Error(err))
+	} else {
+		r.ins.L.Error("survived a storage fault", zap.Error(err))
+	}
 	r.mu.Lock()
 	r.mu.pending[st.Key] = st
 	r.mu.cleared.Remove(st.Key)
@@ -326,6 +335,33 @@ func build(err error) status.Status[any] {
 				"then, reads can leave that data out. Fix the storage, then restart "+
 				"the Core. %s",
 			key,
+			err.Error(),
+		)
+	case errors.Is(err, storage.ErrConverted):
+		st.Key, st.Variant = convertedKey, status.VariantWarning
+		st.Message = "Converted the telemetry files to a new storage layout"
+		st.Description = "The update to this Core version converted the telemetry " +
+			"files. An undo of this update goes back to the old files, so the " +
+			"telemetry written after the update is lost. The undo keeps the files of " +
+			"the new layout with the suffix .undone."
+	case errors.Is(err, storage.ErrUnread):
+		st.Key, st.Variant = unreadKey, status.VariantWarning
+		st.Message = "Skipped old telemetry files that could not be read"
+		st.Description = fmt.Sprintf(
+			"The conversion could not read these old telemetry files, so their "+
+				"samples are not in the new layout. The files stay in place. %s",
+			err.Error(),
+		)
+	case errors.Is(err, storage.ErrConvertedAgain):
+		st.Key, st.Variant = convertedAgainKey, status.VariantWarning
+		st.Message = "Converted the telemetry files again"
+		st.Description = fmt.Sprintf(
+			"This update found the files of an earlier conversion, which an undo of "+
+				"an earlier update did not remove. The Core served no data from them "+
+				"after this update started, so it moved them aside and converted the "+
+				"old files again. The moved files hold the telemetry written between "+
+				"the earlier update and its undo. Delete them by hand once you no "+
+				"longer need that telemetry. %s",
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrTruncateFailed):

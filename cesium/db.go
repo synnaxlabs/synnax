@@ -100,6 +100,13 @@ var (
 	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
 	// write is durable until the next Open.
 	ErrLogSyncFailed = log.ErrSyncFailed
+	// ErrIdentity is the refusal of an Open on the pointer log of a root whose newest
+	// head names a database other than the one that WithIdentity states, or names one
+	// when WithIdentity states none. The Open changed no file. A lost or restored
+	// record
+	// of the identity causes it, and so does an undo that left the files of the pointer
+	// log in place.
+	ErrIdentity = errors.New("the root holds the files of another database")
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that

@@ -402,15 +402,24 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if ts, err = openTS(ctx, cfg, tsFS, held); !ok(err, nil) {
+	ts, err = openTS(ctx, cfg, tsFS, held)
+	if errors.Is(err, cesium.ErrIdentity) && update.converts() {
+		ts, err = convertAgain(ctx, cfg, tsFS, held)
+	}
+	if errors.Is(err, cesium.ErrIdentity) {
+		err = errors.Wrap(err, identityRefusal)
+	}
+	if !ok(err, nil) {
 		return nil, err
 	}
 	l.TS = ts
-	if id := l.TS.Identity().DB; id != 0 && id != held {
-		if err = writeIdentity(ctx, l.KV, id); err != nil {
+	id := l.TS.Identity()
+	if id.DB != 0 && id.DB != held {
+		if err = writeIdentity(ctx, l.KV, id.DB); err != nil {
 			return nil, err
 		}
 	}
+	reportConversion(cfg, id)
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.PointerLogEnabled = *cfg.PointerLogEnabled
@@ -653,6 +662,13 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 		return nil, errors.Combine(err, db.Close())
 	}
 	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), nil
+}
+
+// report sends err to the error handler of cfg, when it has one.
+func (cfg LayerConfig) report(err error) {
+	if cfg.ErrorHandler != nil {
+		cfg.ErrorHandler(err)
+	}
 }
 
 // openTS opens the time-series engine on fs, for a caller that holds the database

@@ -204,7 +204,8 @@ func WithExecutor(exec func(f func())) Option {
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
 
 // WithIdentity sets the database identity that the caller holds, from the DB field of
-// DB.Identity at an earlier Open, or 0 when it holds none.
+// DB.Identity at an earlier Open, or 0 when it holds none. On the pointer log, Open
+// refuses with ErrIdentity a root whose newest head names another database.
 func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id } }
 
 // WithReadsChecked makes each data read of the pointer log check every block that it

@@ -156,8 +156,8 @@ var _ = Describe("Meta backup", func() {
 		)
 
 		It(
-			"Should return the metadata files of a root whose pointer log an undo moved "+
-				"aside",
+			"Should return the metadata files that a conversion keeps, and report the "+
+				"old layout once an undo moves the pointer log aside",
 			func(ctx SpecContext) {
 				old := openDBOnFS(ctx, fs)
 				Expect(old.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
@@ -165,10 +165,12 @@ var _ = Describe("Meta backup", func() {
 				Expect(old.Close()).To(Succeed())
 				db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
 				Expect(db.Close()).To(Succeed())
-				Expect(MustSucceed2(cesium.MetaFiles(fs))).To(BeEmpty())
+				files, oldLayout := MustSucceed2(cesium.MetaFiles(fs))
+				Expect(oldLayout).To(BeFalse())
+				Expect(files).To(ConsistOf("1/meta.json", "2/meta.json"))
 				MustSucceed(cesium.UndoPointerLog(fs))
 
-				files, oldLayout := MustSucceed2(cesium.MetaFiles(fs))
+				files, oldLayout = MustSucceed2(cesium.MetaFiles(fs))
 				Expect(oldLayout).To(BeTrue())
 				Expect(files).To(ConsistOf("1/meta.json", "2/meta.json"))
 			},

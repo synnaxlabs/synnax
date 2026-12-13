@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 // layoutFile matches the path of each file of the pointer log layout.
@@ -180,4 +182,70 @@ var _ = Describe("Database identity", func() {
 		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
 		closeDB()
 	})
+
+	It(
+		"Should refuse with ErrIdentity, and change no file, when an undo stopped after "+
+			"it renamed the parts and before the heads, and finish with the same identity",
+		func(ctx SpecContext) {
+			disk := xfs.NewMem()
+			// Small files give each key several old files, and so a converted head
+			// whose sealed segment records the first switch moves to a part.
+			old := openDBOnFS(ctx, disk, cesium.WithFileSizeCap(48*telem.Byte))
+			Expect(old.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+			for i := range telem.TimeStamp(10) {
+				writeSamples(ctx, old, 1+3*i, metaIndexCh.Key, metaDataCh.Key)
+			}
+			Expect(old.Close()).To(Succeed())
+			db := openDBOnFS(ctx, disk, cesium.WithPointerLog(), cesium.WithPartSize(1))
+			stop := StartRun(db.Run)
+			Eventually(func() []string { return layoutFiles(disk) }).
+				Should(ContainElement(MatchRegexp(`^[0-9a-f]{16}\.part$`)))
+			id := db.Identity().DB
+			stop()
+			Expect(db.Close()).To(Succeed())
+			// The undo renames the files of the channel directories, the logs, and the
+			// parts before the heads.
+			var heads []string
+			for _, file := range layoutFiles(disk) {
+				if strings.HasSuffix(file, ".head") {
+					heads = append(heads, file)
+					continue
+				}
+				Expect(disk.Rename(file, fmt.Sprintf("%s.%016x.undone", file, id))).
+					To(Succeed())
+			}
+			Expect(heads).ToNot(BeEmpty())
+			files := entryNames(disk, "")
+
+			open := func(held uint64) error {
+				db, err := cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(disk),
+					cesium.WithPointerLog(),
+					cesium.WithIdentity(held),
+				)
+				if err == nil {
+					err = db.Close()
+				}
+				return err
+			}
+			Expect(open(0)).To(MatchError(cesium.ErrIdentity))
+			Expect(open(id + 1)).To(MatchError(cesium.ErrIdentity))
+			Expect(entryNames(disk, "")).To(Equal(files))
+			// The heads name parts that are gone, so the open of the database that
+			// they belong to fails past the identity check.
+			Expect(
+				open(id),
+			).To(And(HaveOccurred(), Not(MatchError(cesium.ErrIdentity))))
+
+			Expect(cesium.UndoPointerLog(disk)).To(Equal(id))
+			Expect(layoutFiles(disk)).To(BeEmpty())
+			for _, head := range heads {
+				Expect(disk.Exists(fmt.Sprintf("%s.%016x.undone", head, id))).
+					To(BeTrue(), head)
+			}
+			Expect(open(0)).To(Succeed())
+		},
+	)
 })

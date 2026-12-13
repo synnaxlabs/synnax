@@ -41,17 +41,14 @@ func layoutFile(name string) bool {
 }
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the
-// database in fs, and true. A copy of these files is a backup of the database without
-// telemetry. It returns false and no paths when fs holds a head of the pointer log: a
-// backup of that database holds no file of fs, and its restore leaves fs as it is. No
-// DB may be open on fs.
+// database in fs, and whether fs is on the old layout. A copy of these files is a
+// backup of the old layout without telemetry. fs is not on the old layout when it holds
+// a head of the pointer log: a backup of that database holds no file of fs, and its
+// restore leaves fs as it is. No DB may be open on fs.
 func MetaFiles(fs xfs.FS) ([]string, bool, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
 		return nil, false, err
-	}
-	if len(r.heads) > 0 {
-		return nil, false, nil
 	}
 	keys, err := channelKeys(fs)
 	if err != nil {
@@ -68,7 +65,7 @@ func MetaFiles(fs xfs.FS) ([]string, bool, error) {
 			files = append(files, file)
 		}
 	}
-	return files, true, nil
+	return files, len(r.heads) == 0, nil
 }
 
 // OrphansDir is the name of a directory in the root that holds channels which a caller
@@ -197,13 +194,8 @@ func UndoPointerLog(fs xfs.FS) (uint64, error) {
 			}
 		}
 	}
-	var root, last []string
-	for _, info := range infos {
-		name := info.Name()
-		if !info.IsDir() && layoutFile(name) && name != source {
-			root = append(root, name)
-		}
-	}
+	root := rootFiles(infos, source)
+	var last []string
 	if source != "" {
 		last = []string{source}
 	}
@@ -219,6 +211,19 @@ func UndoPointerLog(fs xfs.FS) (uint64, error) {
 		return 0, err
 	}
 	return id, renameAll(fs, "", last, suffix)
+}
+
+// rootFiles returns the names of the files of the pointer log layout in the root but
+// source. infos lists the root.
+func rootFiles(infos []xfs.FileInfo, source string) []string {
+	var root []string
+	for _, info := range infos {
+		name := info.Name()
+		if !info.IsDir() && layoutFile(name) && name != source {
+			root = append(root, name)
+		}
+	}
+	return root
 }
 
 // undoneIDs adds to ids the identity of each file of infos, in directory dir, that an

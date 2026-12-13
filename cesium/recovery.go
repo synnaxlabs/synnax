@@ -38,6 +38,8 @@ type recovery struct {
 	// db is the identity of the database, and head the header of the head in use.
 	db   uint64
 	head checkpoint.Header
+	// held is the database identity that the caller holds, or 0 when it holds none.
+	held uint64
 	// parts are the parts that head names, read whole.
 	parts *checkpoint.Index
 	// gen is the generation of the newest log, size the size of its file, and fresh is
@@ -109,7 +111,9 @@ func generationOf(name, suffix string) (uint64, bool) {
 // head that is not complete. It returns nil when the root holds no head that passes and
 // may start as a new database: at most an incomplete head 1, and a log 1 that is
 // missing or holds only zeros. For any other root whose heads are all incomplete or
-// corrupt, it returns an error that wraps place.ErrCorrupt.
+// corrupt, it returns an error that wraps place.ErrCorrupt. When the head names a
+// database other than the one that r holds, it returns ErrIdentity before it changes or
+// loads any file, since an undo that a crash cut short can have renamed the parts.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
@@ -122,6 +126,9 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 			continue
 		case err != nil:
 			return nil, err
+		}
+		if h.DB != r.held {
+			return nil, identityError(h.DB, r.held)
 		}
 		for _, gen := range incomplete {
 			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
@@ -148,6 +155,24 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 		"no head of the database passes its checks: generations %v, with logs %v",
 		r.heads,
 		r.logs,
+	)
+}
+
+// identityError returns the ErrIdentity of a root whose head names database db, to a
+// caller that holds identity held.
+func identityError(db, held uint64) error {
+	if held == 0 {
+		return errors.Wrapf(
+			ErrIdentity,
+			"the root holds database %016x, and the caller holds no identity",
+			db,
+		)
+	}
+	return errors.Wrapf(
+		ErrIdentity,
+		"the root holds database %016x, and the caller holds %016x",
+		db,
+		held,
 	)
 }
 

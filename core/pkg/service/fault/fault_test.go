@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -400,6 +401,64 @@ var _ = Describe("Reporter", func() {
 			"storage_fault/other",
 			"Storage fault",
 			Equal("disk failed a write"),
+		),
+	)
+
+	DescribeTable("Should raise a warning for each warning of a conversion", func(
+		ctx SpecContext,
+		err error,
+		key, message string,
+		description types.GomegaMatcher,
+	) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(err)
+		Eventually(raised).WithArguments(ctx, key).Should(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", message),
+			HaveField("Description", description),
+		))
+	},
+		Entry(
+			"a conversion",
+			errors.Mark(errors.New("converted"), storage.ErrConverted),
+			"storage_fault/converted",
+			"Converted the telemetry files to a new storage layout",
+			SatisfyAll(
+				ContainSubstring("An undo of this update goes back to the old files"),
+				ContainSubstring("the telemetry written after the update is lost"),
+				ContainSubstring("with the suffix .undone"),
+			),
+		),
+		Entry(
+			"old files that the conversion left unread",
+			errors.Mark(
+				errors.New("left these files unread: 1/index.domain (channel 1, "+
+					"time range unknown)"),
+				storage.ErrUnread,
+			),
+			"storage_fault/unread",
+			"Skipped old telemetry files that could not be read",
+			SatisfyAll(
+				ContainSubstring("their samples are not in the new layout"),
+				ContainSubstring("The files stay in place"),
+				ContainSubstring("1/index.domain (channel 1, time range unknown)"),
+			),
+		),
+		Entry(
+			"a conversion again",
+			errors.Mark(
+				errors.New(
+					"moved the files aside with the suffix .00000000000000ab.undone",
+				),
+				storage.ErrConvertedAgain,
+			),
+			"storage_fault/converted_again",
+			"Converted the telemetry files again",
+			SatisfyAll(
+				ContainSubstring("an undo of an earlier update did not remove"),
+				ContainSubstring("served no data from them after this update started"),
+				ContainSubstring(".00000000000000ab.undone"),
+			),
 		),
 	)
 })

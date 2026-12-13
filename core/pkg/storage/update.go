@@ -37,6 +37,10 @@ type Update struct {
 	backups *Backups
 }
 
+// converts reports whether u is an update that converts the old time-series files. It
+// is false for a nil Update.
+func (u *Update) converts() bool { return u != nil && converts(u.From) }
+
 // Commit keeps the updated data, so that a later failure no longer undoes the update.
 // The commit stays after a power loss once Commit returns.
 func (u *Update) Commit() error {

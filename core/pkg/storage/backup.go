@@ -197,13 +197,15 @@ func (b *Backups) create(v string) (Backup, error) {
 		files = append(files, path.Join(kvDir, file))
 	}
 	// A backup of a database on the pointer log holds no Cesium directory, and its
-	// restore leaves the Cesium files as they are.
+	// restore leaves the Cesium files as they are. A backup before a conversion holds
+	// one even when an undo by an older Core left the files of an earlier conversion:
+	// that Core restores no backup without it.
 	dirs := []string{kvDir}
-	if oldLayout {
+	if oldLayout || converts(v) {
 		dirs = append(dirs, cesiumDir)
-	}
-	for _, file := range metaFiles {
-		files = append(files, path.Join(cesiumDir, file))
+		for _, file := range metaFiles {
+			files = append(files, path.Join(cesiumDir, file))
+		}
 	}
 	if _, err = b.fs.Sub(backupsDir); err != nil {
 		return Backup{}, err

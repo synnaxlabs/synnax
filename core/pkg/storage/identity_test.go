@@ -13,11 +13,14 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
@@ -91,6 +94,73 @@ func undoneIn(fs xfs.FS, dir string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// markedBy matches an error that ref marks.
+func markedBy(ref error) types.GomegaMatcher {
+	return MatchError(func(err error) bool { return errors.Is(err, ref) }, ref.Error())
+}
+
+// handled collects the errors that a Layer sends to its error handler.
+type handled struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+func (h *handled) handle(err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.errs = append(h.errs, err)
+}
+
+func (h *handled) all() []error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]error(nil), h.errs...)
+}
+
+// unsteadyFS gives a file whose reads at the path name never agree: each read of it
+// flips its bytes by another mask.
+type unsteadyFS struct {
+	xfs.FS
+	name string
+}
+
+func (f unsteadyFS) Sub(dir string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(dir)
+	if err != nil {
+		return nil, err
+	}
+	if path.Clean(dir) == "." {
+		return unsteadyFS{FS: sub, name: f.name}, nil
+	}
+	name, ok := strings.CutPrefix(f.name, path.Clean(dir)+"/")
+	if !ok {
+		return sub, nil
+	}
+	return unsteadyFS{FS: sub, name: name}, nil
+}
+
+func (f unsteadyFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || name != f.name {
+		return file, err
+	}
+	return &unsteadyFile{File: file}, nil
+}
+
+type unsteadyFile struct {
+	xfs.File
+	reads byte
+}
+
+func (f *unsteadyFile) ReadAt(p []byte, off int64) (int, error) {
+	n, err := f.File.ReadAt(p, off)
+	f.reads++
+	for i := range p[:n] {
+		p[i] ^= f.reads
+	}
+	return n, err
 }
 
 var _ = Describe("Cesium identity", func() {
@@ -174,5 +244,130 @@ var _ = Describe("Cesium identity", func() {
 		Expect(l.TS.Identity()).To(Equal(cesium.Identity{DB: id}))
 		Expect(samplesOf(ctx, l)).To(Equal(written))
 		Expect(closeLayer()).To(Succeed())
+	})
+
+	It("Should report the conversion, and each old file it left unread, to the error "+
+		"handler", func(ctx SpecContext) {
+		dir := newDataDir()
+		l := openLayer(ctx, dir, "0.62.0")
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(l.Close(ctx)).To(Succeed())
+		var h handled
+		l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
+			Dirname:      dir,
+			Version:      "0.63.0",
+			ErrorHandler: h.handle,
+			TSFS: unsteadyFS{
+				FS:   xfs.Default,
+				name: path.Join(filepath.ToSlash(dir), "cesium", "1", "1.domain"),
+			},
+		}))
+		Expect(l.TS.Identity().Unread).To(HaveLen(1))
+		Expect(closeLayer()).To(Succeed())
+		Expect(h.all()).To(ContainElements(
+			markedBy(storage.ErrConverted),
+			And(
+				markedBy(storage.ErrUnread),
+				MatchError(ContainSubstring("1/1.domain (channel 1, from ")),
+			),
+		))
+	})
+
+	It("Should report a conversion with no unread file once, and nothing at a reopen",
+		func(ctx SpecContext) {
+			dir := newDataDir()
+			l := openLayer(ctx, dir, "0.62.0")
+			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			write(ctx, l, 1, indexCh.Key, dataCh.Key)
+			Expect(l.Close(ctx)).To(Succeed())
+			var h handled
+			cfg := storage.LayerConfig{
+				Dirname:      dir,
+				Version:      "0.63.0",
+				ErrorHandler: h.handle,
+			}
+			_, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+			Expect(closeLayer()).To(Succeed())
+			Expect(h.all()).To(ConsistOf(markedBy(storage.ErrConverted)))
+			_, closeLayer = MustSucceed2(openOnLog(ctx, cfg))
+			Expect(closeLayer()).To(Succeed())
+			Expect(h.all()).To(HaveLen(1))
+		})
+
+	It("Should move aside the files of an earlier conversion that an undo by an older "+
+		"Core left, and convert again, inside an update that converts",
+		func(ctx SpecContext) {
+			dir := newDataDir()
+			l := openLayer(ctx, dir, "0.62.0")
+			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			write(ctx, l, 1, indexCh.Key, dataCh.Key)
+			before := MustSucceed(samplesOf(ctx, l))
+			Expect(l.Close(ctx)).To(Succeed())
+			l, closeLayer := MustSucceed2(openOnLog(
+				ctx,
+				storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+			))
+			first := l.TS.Identity().DB
+			write(ctx, l, 100, indexCh.Key, dataCh.Key)
+			// The undo of an older Core restores a metadata store with no identity and
+			// leaves the files of the pointer log.
+			Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
+			Expect(closeLayer()).To(Succeed())
+			writeFile(filepath.Join(dir, "VERSION"), "0.62.1")
+
+			var h handled
+			l, closeLayer = MustSucceed2(openOnLog(ctx, storage.LayerConfig{
+				Dirname:      dir,
+				Version:      "0.63.0",
+				ErrorHandler: h.handle,
+			}))
+			again := l.TS.Identity()
+			Expect(again.Converted).To(BeTrue())
+			Expect(again.DB).ToNot(Equal(first))
+			Expect(storedIdentity(l)).To(Equal(again.DB))
+			Expect(samplesOf(ctx, l)).To(Equal(before))
+			Expect(closeLayer()).To(Succeed())
+			Expect(h.all()).To(ConsistOf(
+				And(
+					markedBy(storage.ErrConvertedAgain),
+					MatchError(ContainSubstring(fmt.Sprintf(".%016x.undone", first))),
+				),
+				markedBy(storage.ErrConverted),
+			))
+			Expect(undoneIn(xfs.Default, dir)).To(ContainElement(
+				fmt.Sprintf("0000000000000001.head.%016x.undone", first),
+			))
+			// The older Core restores no backup without a Cesium directory.
+			backups := MustSucceed(newBackups(dir).List())
+			var second storage.Backup
+			for _, b := range backups {
+				if b.Version == "0.62.1" {
+					second = b
+				}
+			}
+			Expect(archiveEntries(archiveFile(dir, second.Name))).
+				To(ContainElement(HavePrefix("cesium/")))
+		})
+
+	It("Should refuse a root of another database outside an update that converts, "+
+		"name both ways on, and move no file", func(ctx SpecContext) {
+		dir := newDataDir()
+		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
+		Expect(closeLayer()).To(Succeed())
+		files := entries(filepath.Join(dir, "cesium"))
+
+		cfg.PointerLogEnabled = new(true)
+		Expect(storage.OpenLayer(ctx, cfg)).Error().To(And(
+			markedBy(cesium.ErrIdentity),
+			MatchError(ContainSubstring("synnax repair --convert")),
+			MatchError(ContainSubstring("synnax repair --adopt")),
+		))
+		Expect(entries(filepath.Join(dir, "cesium"))).To(Equal(files))
+		Expect(undoneIn(xfs.Default, dir)).To(BeEmpty())
 	})
 })
