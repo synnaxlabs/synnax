@@ -116,6 +116,12 @@ struct Spill {
 /// reach the Core before the frames of that segment.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
+/// @returns true when err shows that the spool can never take a frame, as the frame
+/// is too large or does not match the channels of its segment.
+inline bool never_spooled(const x::errors::Error &err) {
+    return err.matches(spool::TOO_LARGE) || err.matches(spool::MISMATCH);
+}
+
 /// @brief the bytes a queued Spill holds.
 constexpr size_t SPILL_OVERHEAD = sizeof(Spill) + 2 * ALLOCATION_OVERHEAD;
 
@@ -802,26 +808,27 @@ class Forwarder {
                             << " cannot spool frames: " << err;
                     this->spool_err = err;
                 }
-                if (err.matches(spool::TOO_LARGE) || err.matches(spool::MISMATCH))
+                if (never_spooled(err))
                     unspooled++;
-                else if (err) {
-                    this->batch.erase(
-                        this->batch.begin(),
-                        this->batch.begin() + static_cast<std::ptrdiff_t>(i)
-                    );
-                    this->unsent();
+                else if (err)
                     refused = true;
-                    break;
-                }
             } else if (
                 const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry.op)
             ) {
                 // Each segment holds one stretch of time, so a drainer never writes
                 // over the frames of another.
                 this->close_segment();
-                this->share(**run);
+                refused = !this->share(**run, true);
             } else
                 std::get<::driver::pipeline::Authorities>(entry.op).apply(this->config);
+            if (refused) {
+                this->batch.erase(
+                    this->batch.begin(),
+                    this->batch.begin() + static_cast<std::ptrdiff_t>(i)
+                );
+                this->unsent();
+                break;
+            }
             this->unqueue(entry);
             this->budget->release(entry.bytes);
         }
@@ -1084,18 +1091,26 @@ class Forwarder {
         run.close_err = x::errors::NIL;
     }
 
-    /// @brief gives the segments of run to the drainer of the spool.
-    void share(Spill &run) {
+    /// @brief gives the segments of run to the drainer of the spool, and stores the
+    /// frames of run that the spool refused before. When keep is true and the spool
+    /// cannot take one of them now, as when it is full, run keeps that frame and the
+    /// ones after it.
+    /// @returns false when run kept frames.
+    bool share(Spill &run, const bool keep = false) {
         this->end_spill(run);
         for (const auto key: run.keys)
             this->spool->share(key);
         run.keys.clear();
         size_t unspooled = 0;
-        for (const auto &fr: run.unstored)
-            if (this->store(fr)) unspooled++;
-        run.unstored.clear();
-        this->spill_refused = false;
+        for (; !run.unstored.empty(); run.unstored.pop_front()) {
+            const auto err = this->store(run.unstored.front());
+            if (keep && err && !never_spooled(err)) break;
+            if (err) unspooled++;
+        }
         if (unspooled > 0) this->count_unspooled(unspooled);
+        if (!run.unstored.empty()) return false;
+        this->spill_refused = false;
+        return true;
     }
 
     /// @brief sets aside the spill segment key when err shows that it fails its

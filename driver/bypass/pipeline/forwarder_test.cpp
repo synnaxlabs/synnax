@@ -152,6 +152,12 @@ public:
         this->cv.notify_all();
     }
 
+    /// @brief lets later opens succeed again after lose().
+    void restore() {
+        std::lock_guard lock(this->mu);
+        this->unreachable = false;
+    }
+
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
         const synnax::framer::WriterConfig &,
@@ -2120,7 +2126,8 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolIsFull) {
         server,
         {.channels = {1}},
         {.breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 3; i++)
@@ -2151,7 +2158,8 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolDiskFails) {
         server,
         {.channels = {1}},
         {.breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment()}
+         .spool = this->spool,
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 3; i++)
@@ -2692,6 +2700,69 @@ TEST_F(ForwarderSpoolTest, SpoolsTheRefusedFramesOfASpillOnceTheCoreIsLost) {
         want.push_back(static_cast<float>(i));
     ASSERT_EQ(spooled, want);
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should keep the refused frames of a spill for the Core while the spool
+/// is full during an outage, and count none of them as dropped.
+TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
+    const auto server = std::make_shared<GatedFactory>();
+    // The headers that the spool takes before it is full again.
+    auto takes = std::make_shared<std::atomic<int>>(0);
+    auto refusals = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [takes, refusals, header = segment_header()] {
+             if (takes->load() > 0) {
+                 --*takes;
+                 return header();
+             }
+             ++*refusals;
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+         }}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    // The writes fill the queue and start a spill that the spool refuses. A write
+    // after the refusal waits for the Core.
+    std::atomic<int> written = 1;
+    std::thread writes([&] {
+        while (refusals->load() == 0) {
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(written.load()))));
+            ++written;
+        }
+    });
+    ASSERT_EVENTUALLY_GE(refusals->load(), 1);
+    server->allow(1);
+    writes.join();
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 2);
+    // The spool takes the queued frames before the spill, then refuses the spill.
+    *takes = 1;
+    server->lose();
+    ASSERT_EVENTUALLY_EQ(this->spool->segments().size(), 1);
+    ASSERT_EVENTUALLY_GE(refusals->load(), 2);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    const auto spooled = this->spooled();
+    ASSERT_FALSE(spooled.empty());
+    ASSERT_EVENTUALLY_EQ(
+        server->written.load() + spooled.size(),
+        static_cast<size_t>(written.load())
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    auto values = server->written_values();
+    values.insert(values.end(), spooled.begin(), spooled.end());
+    std::ranges::sort(values);
+    for (int i = 0; i < written.load(); i++)
+        ASSERT_EQ(values.at(i), static_cast<float>(i));
 }
 
 /// @brief it should spill again once it sends the frames that the spool refused, and
