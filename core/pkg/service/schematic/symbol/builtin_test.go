@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(222))
+		Expect(names).To(HaveLen(232))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -124,6 +124,32 @@ var _ = Describe("Builtins", func() {
 		Entry("dewar", "dewar"),
 		Entry("phase separator", "phase_separator"),
 	)
+
+	DescribeTable("Should ship the heat exchangers that show no state as static",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("general", "heat_exchanger_general"),
+		Entry("U tube, under its old name", "heat_exchanger_m"),
+		Entry("fixed tube sheet, under its old name", "heat_exchanger_straight_tube"),
+		Entry("floating head", "heat_exchanger_floating_head"),
+		Entry("kettle reboiler", "heat_exchanger_kettle"),
+		Entry("plate and frame", "heat_exchanger_plate"),
+		Entry("plate fin", "heat_exchanger_plate_fin"),
+		Entry("spiral", "heat_exchanger_spiral"),
+		Entry("coil in a bath", "heat_exchanger_coil"),
+		Entry("jacketed vessel", "heat_exchanger_jacketed"),
+		Entry("pipe in pipe", "heat_exchanger_pipe_in_pipe"),
+		Entry("ambient vaporizer", "heat_exchanger_ambient_vaporizer"),
+	)
+
+	It("Should ship the air cooler as a machine whose fan starts and stops", func() {
+		b := builtin("heat_exchanger_air_cooled")
+		Expect(b.States).To(HaveLen(1))
+		Expect(commandNames(b)).To(Equal([]string{"Stop", "Start"}))
+	})
 
 	DescribeTable(
 		"Should keep every rule of the symbol model",
