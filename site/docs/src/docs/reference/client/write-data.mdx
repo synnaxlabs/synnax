@@ -272,8 +272,11 @@ the samples it wrote to that channel before it lost control, with two limits:
   the Core stores only the samples whose timestamps the writer committed. It drops the
   others with no error.
 - When another writer writes the index of that channel, the Core stores only the samples
-  that the other writer committed timestamps for by the time the writer closes. It drops
-  the others, and reports them as a status instead of an error from `close`.
+  that the other writer committed timestamps for by the time the last writer of the
+  channel closes. It drops the others, and reports them as a status instead of an error
+  from `close`. When the writer's `start` falls between two timestamps that the other
+  writer already committed, the Core stores none of the samples, and `close` raises an
+  error.
 
 That close can also store the samples that the writer in control wrote to the channel
 and has not committed. To keep every sample, commit before another writer can take
