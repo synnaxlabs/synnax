@@ -117,7 +117,7 @@ export const Connect = ({
                   label="Port"
                   padHelpText={false}
                 >
-                  {(p) => <Address.PortInput {...p} emptyValue={0} placeholder="Any" />}
+                  {(p) => <Address.PortInput {...p} any placeholder="Any" />}
                 </Form.Field>
               </Flex.Box>
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />

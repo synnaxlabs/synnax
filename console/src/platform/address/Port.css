@@ -14,12 +14,12 @@
 .console-port-input {
     flex-grow: 0;
 
-    /* A form section lays a numeric out at its control width. */
-    &.lyra-input {
-        --pluto-control-width: fit-content;
-    }
-
     & input {
         width: calc(5ch + 4rem);
     }
+}
+
+/* A form section lays a numeric out at the control width of its container. */
+.lyra-input__container.lyra-flex:has(> .console-port-input) {
+    --pluto-control-width: fit-content;
 }
