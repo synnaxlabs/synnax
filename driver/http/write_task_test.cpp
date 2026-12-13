@@ -1322,6 +1322,65 @@ TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
     ASSERT_NIL(sink->flush());
 }
 
+/// @brief a stop after a retry got a 4xx should show an error status that names the
+/// request.
+TEST(HTTPWriteTask, StopShowsRetryClientError) {
+    x::breaker::Breaker cancel;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 1,
+                .recovered_status_code = 404,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND}
+    );
+
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    reads->push_back(std::move(frame));
+
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    common::WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{.name = "test", .base_interval = 30 * x::telem::SECOND},
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1}, reads)
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return server.received_requests().size(); },
+        size_t(2),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    ASSERT_TRUE(write_task.stop("stop", true));
+    const auto stopped = ctx->snapshot().back();
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_FALSE(stopped.details.running);
+    EXPECT_EQ(stopped.message, "Failed to write commands");
+    const auto prefix = "POST " + server.base_url() + "/api/control returned 404";
+    EXPECT_EQ(stopped.description.rfind(prefix, 0), 0) << stopped.description;
+}
+
 /// @brief retries that end at the first retry that fails.
 const RetryConfig SHORT_WINDOW{
     .initial_wait = x::telem::MILLISECOND,
