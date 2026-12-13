@@ -18,8 +18,6 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -32,6 +30,16 @@ const undoneSuffix = ".undone"
 // undoneFile reports whether name is the name that an undo gives a file of the pointer
 // log layout.
 func undoneFile(name string) bool { return strings.HasSuffix(name, undoneSuffix) }
+
+// layoutFile reports whether name has the form that the pointer log layout gives each
+// file but channelFile: 16 hex digits, a dot, and an extension with no dot. A later
+// version can add a kind of file, and only the undo of this version can set it aside,
+// so the form counts and not the extension.
+func layoutFile(name string) bool {
+	id, ext, _ := strings.Cut(name, ".")
+	return len(id) == 16 && strings.Trim(id, "0123456789abcdef") == "" &&
+		ext != "" && !strings.Contains(ext, ".")
+}
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the
 // database in fs. A copy of these files is a backup of the database without telemetry.
@@ -123,12 +131,13 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	return in.reset()
 }
 
-// undoPointerLog renames each file of the pointer log layout in fs to
-// <name>.<identity>.undone. When files of an earlier undo take that identity, it takes
-// the next identity up that no file takes. It renames the files of the channel
-// directories, then the logs and heads, then the file it read the identity from, and
-// syncs each directory after its renames. So an undo that a crash cuts short reads the
-// same identity again from that file, and takes the same suffix again.
+// undoPointerLog renames each file of the pointer log layout in fs, also of a kind that
+// only a newer version knows, to <name>.<identity>.undone. When files of an earlier
+// undo take that identity, it takes the next identity up that no file takes. It renames
+// the files of the channel directories, then those of the root, then the file it read
+// the identity from, and syncs each directory after its renames. So an undo that a
+// crash cuts short reads the same identity again from that file, and takes the same
+// suffix again.
 func undoPointerLog(fs xfs.FS) error {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
@@ -158,17 +167,18 @@ func undoPointerLog(fs xfs.FS) error {
 		undoneIDs(ids, dir, infos)
 		for _, info := range infos {
 			name := info.Name()
-			if !info.IsDir() && (name == channelFile || segmentFile(name)) {
+			if !info.IsDir() && (name == channelFile || layoutFile(name)) {
 				dirs[i] = append(dirs[i], path.Join(dir, name))
 			}
 		}
 	}
-	root := lo.Map(r.logs, func(g uint64, _ int) string { return log.Name(g) })
-	for _, g := range r.heads {
-		root = append(root, checkpoint.Name(g))
+	var root, last []string
+	for _, info := range infos {
+		name := info.Name()
+		if !info.IsDir() && layoutFile(name) && name != source {
+			root = append(root, name)
+		}
 	}
-	root = lo.Without(root, source)
-	var last []string
 	if source != "" {
 		last = []string{source}
 	}

@@ -17,9 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -50,34 +48,19 @@ func entries(dir string) []string {
 }
 
 // writeNewerLayout writes an index channel with three samples to the time-series data
-// of
-// dir in the pointer log layout.
+// of dir in the pointer log layout, and leaves the recorded version as it is.
 func writeNewerLayout(ctx context.Context, dir string) {
 	GinkgoHelper()
-	db := MustSucceed(cesium.Open(
-		ctx,
-		filepath.Join(dir, "cesium"),
-		cesium.WithPointerLog(),
-	))
-	stop := StartRun(db.Run)
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: 1, Name: "time", IsIndex: true, DataType: telem.TimestampT},
-	)).To(Succeed())
-	keys := []cesium.ChannelKey{1}
-	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    1,
-		Start:    10 * telem.SecondTS,
+	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname:           dir,
+		Version:           "0.0.0",
+		PointerLogEnabled: new(true),
 	}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(
-		keys,
-		[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
-	), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	stop := StartRun(l.Run)
+	Expect(l.TS.CreateChannel(ctx, indexCh)).To(Succeed())
+	write(ctx, l, 10, indexCh.Key)
 	stop()
-	Expect(db.Close()).To(Succeed())
+	Expect(l.Close(ctx)).To(Succeed())
 }
 
 // files returns the contents of each file under dir by its path.
@@ -191,6 +174,36 @@ var _ = Describe("Recorded version", func() {
 		Entry("an update with no backup", "0.62.0", true),
 		Entry("the same version", "0.63.0", false),
 	)
+
+	It("Should name the newer version that recorded data in a newer layout", func(
+		ctx SpecContext,
+	) {
+		openAt(ctx, dir, "0.64.0")
+		writeNewerLayout(ctx, dir)
+		Expect(storage.OpenLayer(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+		)).Error().To(And(
+			beRefused(),
+			MatchError(ContainSubstring("Data was last opened by Core 0.64.0.")),
+		))
+	})
+
+	It("Should update data in the newer layout with the pointer log on", func(
+		ctx SpecContext,
+	) {
+		openAt(ctx, dir, "0.62.0")
+		writeNewerLayout(ctx, dir)
+		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           dir,
+			Version:           "0.64.0",
+			PointerLogEnabled: new(true),
+		}))
+		MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key))
+		Expect(l.Update.Commit()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(recordedVersion(dir)).To(Equal("0.64.0"))
+	})
 
 	DescribeTable(
 		"Opening as a dev Core",

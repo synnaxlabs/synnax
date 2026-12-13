@@ -32,8 +32,7 @@ import (
 
 // CheckOldLayout returns the error with which Open, without WithPointerLog, refuses the
 // database in root when it is on the pointer log layout, and nil for any other root.
-// The
-// error matches errors.ErrUnsupported. CheckOldLayout changes nothing in root.
+// The error matches errors.ErrUnsupported. CheckOldLayout changes nothing in root.
 func CheckOldLayout(root fs.FS) error {
 	info, err := root.List("")
 	if err != nil {

@@ -37,9 +37,8 @@ const UnknownVersion = "before-0.61.0"
 // the recorded version. It refuses data that a newer Core opened, or whose time-series
 // layout this Core cannot read, and changes nothing then. For data that an older Core
 // opened, it records cfg.Version. Unless cfg.UpdateBackupDisabled, it first backs up
-// the
-// metadata, marks the update, and returns it. It returns the update also when it fails
-// after the mark, so that the caller undoes it.
+// the metadata, marks the update, and returns it. It returns the update also when it
+// fails after the mark, so that the caller undoes it.
 func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	current := cfg.Version
 	if version.IsDev(current) {
@@ -49,7 +48,9 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	if err != nil {
 		return nil, err
 	}
-	if recorded != UnknownVersion && version.Compare(current, recorded) < 0 {
+	// UnknownVersion is older than every version.
+	order := version.Compare(current, recorded)
+	if order < 0 {
 		return nil, newerCoreError(recorded)
 	}
 	if !*cfg.PointerLogEnabled {
@@ -57,7 +58,7 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 			return nil, err
 		}
 	}
-	if recorded != UnknownVersion && version.Compare(current, recorded) == 0 {
+	if order == 0 {
 		return nil, nil
 	}
 	// A Core before deleteIntentsVersion cannot read the deletes of the time-series
