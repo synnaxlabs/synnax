@@ -787,8 +787,8 @@ const SearchSymbolList = ({
 };
 
 const SET_TOOLTIPS: Record<Schematic.Node.SymbolSet, string> = {
-  full: "The full design",
-  iso: "ISO symbols in ink",
+  full: "Show the detailed symbols",
+  iso: "Show the ISO symbols",
 };
 
 interface SetChoiceProps extends Input.Control<Schematic.Node.SymbolSet> {}
