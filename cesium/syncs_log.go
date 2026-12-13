@@ -17,6 +17,7 @@ import (
 // syncGate lets the close of the engine wait for the writer syncs in progress, so the
 // entry of each one reaches the log before the log closes. Use newSyncGate.
 type syncGate struct {
+	// mu guards closed, so no enter adds to active after close starts to wait.
 	mu     sync.Mutex
 	closed bool
 	active sync.WaitGroup

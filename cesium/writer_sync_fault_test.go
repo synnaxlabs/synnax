@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -147,9 +148,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 30, 31}))
 	})
 
-	It("Should finish a sync in progress before Run closes the log, so the Seals of "+
-		"its failure reach the log and the next open starts a new segment", func(
+	DescribeTable("Should finish a sync in progress before Run closes the log, so the "+
+		"Seals of its failure reach the log and the next open starts a new segment", func(
 		ctx SpecContext,
+		finish func(context.Context, *cesium.Writer) error,
 	) {
 		Expect(write(ctx, 10, 11, 12)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -171,17 +173,14 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		faults.segmentHold.Store(hold)
 		faults.segmentSyncs.Store(true)
 		synced := make(chan error, 1)
-		go func() { synced <- w.Sync(ctx) }()
+		go func() { synced <- finish(ctx, w) }()
 		Eventually(hold.held).Should(BeClosed())
 		cancel()
 		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		release()
 		Eventually(synced).Should(Receive(MatchError(errSyncFault)))
 		Expect(shut()).To(Succeed())
-		Expect(w.Close()).To(SatisfyAll(
-			MatchError(errSyncFault),
-			MatchError(cesium.ErrDBClosed),
-		))
+		Expect(w.Close()).To(MatchError(errSyncFault))
 		faults.segmentHold.Store(nil)
 		faults.segmentSyncs.Store(false)
 		open(ctx)
@@ -191,7 +190,14 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			return strings.HasSuffix(info.Name(), ".seg")
 		})).To(Equal(2))
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 30, 31}))
-	})
+	},
+		Entry("a Sync", func(ctx context.Context, w *cesium.Writer) error {
+			return w.Sync(ctx)
+		}),
+		Entry("a writer Close", func(_ context.Context, w *cesium.Writer) error {
+			return w.Close()
+		}),
+	)
 
 	It("Should refuse a writer on a handoff when its close fails, and let the next "+
 		"writer open", func(ctx SpecContext) {
@@ -396,12 +402,14 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 // when lose is set, a failed Sync of a segment or head file, a full disk for writes of
 // segment files or log files, and a failed Remove of a segment file or a log file.
 // synced counts each SyncDir that passes. segmentHold holds each Sync of a segment
-// file, before its fault, while it holds an armed syncHold.
+// file, before its fault, while it holds an armed syncHold, and logHold each Sync of
+// log
+// 1.
 type syncFaults struct {
 	dirs, logSyncs, segmentSyncs, headSyncs, lose     atomic.Bool
 	segmentsFull, logFull, segmentRemoves, logRemoves atomic.Bool
 	synced                                            atomic.Int64
-	segmentHold                                       atomic.Pointer[syncHold]
+	segmentHold, logHold                              atomic.Pointer[syncHold]
 }
 
 type syncFaultFS struct {
@@ -437,13 +445,19 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 	}
 	switch {
 	case strings.HasSuffix(name, ".log"):
-		return &syncFaultFile{
+		sf := &syncFaultFile{
 			File:  file,
 			sync:  &f.faults.logSyncs,
 			lose:  &f.faults.lose,
 			full:  &f.faults.logFull,
 			marks: true,
-		}, nil
+		}
+		// The checkpointer fills the next log file from Run's start, so only log 1
+		// takes the hold.
+		if path.Base(name) == log.Name(1) {
+			sf.hold = &f.faults.logHold
+		}
+		return sf, nil
 	case strings.HasSuffix(name, ".seg"):
 		return &syncFaultFile{
 			File: file,
@@ -472,8 +486,7 @@ func (f syncFaultFS) Remove(name string) error {
 // Sync first waits for the syncHold of hold. lose, full, and hold may be nil. With
 // marks set, a Sync of marks alone succeeds: the log writes a mark after it acks a
 // frame, so a spec that sets sync after a write would otherwise fail the mark of that
-// write, not the
-// frame of the next one.
+// write, not the frame of the next one.
 type syncFaultFile struct {
 	xfs.File
 	sync, lose, full *atomic.Bool

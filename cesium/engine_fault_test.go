@@ -228,6 +228,30 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		faults.segmentRemoves.Store(false)
 	}
 
+	It("Should hand no refusal of the closed state to the error handler when an entry "+
+		"is durable after the state closes", func(ctx SpecContext) {
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		// Cleanups run last first, so a failed spec releases the sync before it shuts
+		// the database.
+		DeferCleanup(release)
+		hold.armed.Store(true)
+		faults.logHold.Store(hold)
+		deleted := make(chan error, 1)
+		go func() { deleted <- db.Delete([]cesium.ChannelKey{idx}) }()
+		Eventually(hold.held).Should(BeClosed())
+		cancel()
+		Consistently(ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(deleted).Should(Receive(Succeed()))
+		Expect(shut()).To(Succeed())
+		Expect(errs()).To(BeEmpty())
+		faults.logHold.Store(nil)
+		open(ctx)
+		Expect(db.RetrieveChannel(ctx, idx)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+	})
+
 	DescribeTable("Should hand each storage fault that it survives to the error "+
 		"handler", func(
 		ctx SpecContext,
