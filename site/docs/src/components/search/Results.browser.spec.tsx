@@ -36,12 +36,6 @@ const iconColors = (): string[] =>
     (el) => el.style.color,
   );
 
-const prefersDark = (matches: boolean) =>
-  vi.stubGlobal(
-    "matchMedia",
-    vi.fn(() => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
-  );
-
 describe("Results", () => {
   afterEach(() => {
     cleanup();
@@ -85,16 +79,9 @@ describe("Results", () => {
       hit("channels"),
     ];
 
-    it("should draw a vendor logo in its light brand color", async () => {
-      prefersDark(false);
+    it("should draw a vendor logo in the text color", async () => {
       await openWith(HITS);
-      expect(iconColors()).toEqual(["rgb(141, 2, 0)", ""]);
-    });
-
-    it("should draw a vendor logo in its dark brand color", async () => {
-      prefersDark(true);
-      await openWith(HITS);
-      expect(iconColors()).toEqual(["rgb(226, 96, 80)", ""]);
+      expect(iconColors()).toEqual(["", ""]);
     });
   });
 });

@@ -58,6 +58,7 @@ import (
 	udpsocketversions "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
+	websocketserverversions "github.com/synnaxlabs/synnax/pkg/service/websocket/server/versions"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -388,6 +389,12 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[udpsocketversions.Key, udpsocketversions.Socket](),
 				"sy_udp_socket_set",
 				"sy_udp_socket_delete",
+			),
+			Entry(
+				"websocketserver.Server",
+				defaultChannelNames[websocketserverversions.Key, websocketserverversions.Server](),
+				"sy_websocket_server_set",
+				"sy_websocket_server_delete",
 			),
 		)
 	})

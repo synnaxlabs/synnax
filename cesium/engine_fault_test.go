@@ -228,6 +228,79 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		faults.segmentRemoves.Store(false)
 	}
 
+	It("Should hand no refusal of the closed state to the error handler when an entry "+
+		"is durable after the state closes", func(ctx SpecContext) {
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		// Cleanups run last first, so a failed spec releases the sync before it shuts
+		// the database.
+		DeferCleanup(release)
+		hold.armed.Store(true)
+		faults.logHold.Store(hold)
+		deleted := make(chan error, 1)
+		go func() { deleted <- db.Delete([]cesium.ChannelKey{idx}) }()
+		Eventually(hold.held).Should(BeClosed())
+		cancel()
+		Consistently(ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(deleted).Should(Receive(Succeed()))
+		Expect(shut()).To(Succeed())
+		Expect(errs()).To(BeEmpty())
+		faults.logHold.Store(nil)
+		open(ctx)
+		Expect(db.RetrieveChannel(ctx, idx)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+	})
+
+	It("Should finish a range delete in progress before Run closes the state, so the "+
+		"delete succeeds when its Tombstones become durable", func(ctx SpecContext) {
+		for range 3 {
+			Expect(write(ctx, true)).To(Succeed())
+		}
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		// Cleanups run last first, so a failed spec releases the sync before it shuts
+		// the database.
+		DeferCleanup(release)
+		hold.armed.Store(true)
+		faults.logHold.Store(hold)
+		deleted := make(chan error, 1)
+		go func() {
+			deleted <- db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{idx},
+				telem.TimeRange{Start: 2 * telem.SecondTS, End: 3 * telem.SecondTS},
+			)
+		}()
+		Eventually(hold.held).Should(BeClosed())
+		// The delete waits for its Tombstones, which wait in the held log sync.
+		Consistently(deleted).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		cancel()
+		Consistently(ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(deleted).Should(Receive(Succeed()))
+		Expect(shut()).To(Succeed())
+		Expect(errs()).To(BeEmpty())
+		faults.logHold.Store(nil)
+		open(ctx)
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
+		stamps := make([]telem.TimeStamp, 0, fr.Get(idx).Len())
+		for _, s := range fr.Get(idx).Series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(stamps).To(Equal([]telem.TimeStamp{telem.SecondTS, 3 * telem.SecondTS}))
+	})
+
+	It("Should return ErrDBClosed from a Delete after the stop of Run closes the log, "+
+		"and delete nothing", func(ctx SpecContext) {
+		cancel()
+		Eventually(ran).Should(Receive(Succeed()))
+		Expect(db.Delete([]cesium.ChannelKey{idx})).To(MatchError(cesium.ErrDBClosed))
+		Expect(db.Close()).To(Succeed())
+		open(ctx)
+		Expect(MustSucceed(db.RetrieveChannel(ctx, idx)).Key).To(Equal(idx))
+	})
+
 	DescribeTable("Should hand each storage fault that it survives to the error "+
 		"handler", func(
 		ctx SpecContext,

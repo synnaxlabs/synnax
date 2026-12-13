@@ -23,8 +23,8 @@ const Context = createContext(false);
 Context.displayName = "Icon.Colored";
 
 /**
- * Draws the third-party logos inside it in their brand colors. Use it only where the
- * logo is the main way to tell items apart. Elsewhere, logos take the text color.
+ * Draws the third-party logos inside it in their brand colors. Elsewhere, logos take
+ * the text color.
  */
 export const Colored = ({ children }: PropsWithChildren): ReactElement => (
   <Context value>{children}</Context>
@@ -56,7 +56,7 @@ export const withBrandColor = (Logo: FC, brandColor: BrandColor): FC => {
   return O;
 };
 
-export interface BrandPartProps extends PropsWithChildren {
+interface BrandPartProps extends PropsWithChildren {
   /** The brand color of this part of the mark. */
   color: BrandColor;
 }
@@ -66,7 +66,7 @@ export interface BrandPartProps extends PropsWithChildren {
  * it for a mark with parts in different colors. Elsewhere, the parts take the text
  * color.
  */
-export const BrandPart = ({ color, children }: BrandPartProps): ReactElement => {
+const BrandPart = ({ color, children }: BrandPartProps): ReactElement => {
   const c = useBrandColor(color);
   if (c == null) return <g>{children}</g>;
   // Icon paths take their fill from their parent, so the group holds the color.
