@@ -66,6 +66,7 @@ const Body = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      keepAspectRatio={shape === "sphere"}
       onResize={({ width, height }) =>
         onConfigChange({
           dimensions: { width, height: Math.max(height - below, MIN_HEIGHT) },
