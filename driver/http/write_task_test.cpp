@@ -2394,6 +2394,66 @@ TEST(HTTPWriteTask, NewerCommandReplacesRetry) {
     EXPECT_EQ(x::json::json::parse(reqs[1].body)["value"], 2.0);
 }
 
+/// @brief a stop should drop a command that waits for a retry.
+TEST(HTTPWriteTask, StopDropsWaitingRetry) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {.method = Method::POST, .path = "/api/control", .status_code = 503}
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg("number");
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_EQ(sink->held_warning().message, "Retrying command");
+    ASSERT_NIL(sink->stop());
+    EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief a stop should wait for a retry that is on the wire, so the command never
+/// lands after the task stops.
+TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
+    const auto delay = 400 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .delay = delay,
+                .remaining_failures = 1,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg("number");
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND}
+    );
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(frame));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return server.received_requests().size(); },
+        size_t(2),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    const auto start = x::telem::TimeStamp::now();
+    ASSERT_NIL(sink->stop());
+    EXPECT_GE(x::telem::TimeStamp::now() - start, delay / 2);
+}
+
 /// @brief a command that times out for the whole retry window should show a status
 /// that names the endpoint, and the task should keep running.
 TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
