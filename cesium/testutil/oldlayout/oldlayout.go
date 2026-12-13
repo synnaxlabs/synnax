@@ -56,8 +56,9 @@ type Pointer struct {
 
 // Channel is meta.json of a channel, in the shape that v0.62 writes.
 type Channel struct {
-	// Name is the name of the channel.
-	Name string `json:"name"`
+	// Name is the name of the channel. v0.62 refuses an empty name, and main writes
+	// none, so meta.json holds no name when it is empty.
+	Name string `json:"name,omitempty"`
 	// DataType is the type of the samples of the channel.
 	DataType telem.DataType `json:"data_type"`
 	// Key is the key of the channel, and the name of its directory.

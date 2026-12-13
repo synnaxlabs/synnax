@@ -44,7 +44,7 @@ func files(fs xfs.FS) map[string][]byte {
 	return out
 }
 
-// fixture returns a root that Cesium at core/v0.62.0 wrote. one-run holds an index
+// fixture returns a root that Cesium at core/v0.62.0 wrote. one-writer holds an index
 // (1), an int32 key (2), and a string key (3) timed by it, with a file size cap of 48
 // bytes: 40 samples of one writer in commits of 5, where sample i has the stamp i + 1
 // seconds, the int32 i + 1, and a string of i % 7 + 1 bytes of x. three-samples holds
@@ -61,8 +61,9 @@ func open(ctx context.Context, fs xfs.FS, opts ...cesium.Option) *cesium.DB {
 	return MustSucceed(cesium.Open(ctx, "", append(opts, cesium.WithFS(fs))...))
 }
 
-// writeOneRun writes the samples of one-run through the old open path of Cesium to fs.
-func writeOneRun(ctx context.Context, fs xfs.FS) {
+// writeOneWriter writes the samples of one-writer through the old open path of Cesium
+// to fs.
+func writeOneWriter(ctx context.Context, fs xfs.FS) {
 	GinkgoHelper()
 	db := open(ctx, fs, cesium.WithFileSizeCap(48*telem.Byte))
 	Expect(db.CreateChannel(
@@ -128,7 +129,7 @@ func writeThreeSamples(ctx context.Context, fs xfs.FS) {
 var _ = Describe("Old layout", func() {
 	It("Should read the channels, counters, pointers, and files of the fixture",
 		func(ctx SpecContext) {
-			keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+			keys := MustSucceed(oldlayout.Read(fixture("one-writer")))
 			Expect(keys).To(HaveLen(3))
 			idx, i32 := keys[0], keys[1]
 			Expect(idx.Channel).To(Equal(oldlayout.Channel{
@@ -163,45 +164,61 @@ var _ = Describe("Old layout", func() {
 		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
 		Expect(files(mem)).To(Equal(files(fixture(name))))
 	},
-		Entry("one writer", "one-run"),
+		Entry("one writer", "one-writer"),
 		Entry("three samples", "three-samples"),
 	)
 
-	DescribeTable("Should write each data file of the old open path byte for byte as "+
-		"v0.62.0 does", func(
+	DescribeTable("Should write the root of the old open path byte for byte, which "+
+		"differs from v0.62.0 only in its names and delete-intents", func(
 		ctx SpecContext,
 		name string,
 		write func(context.Context, xfs.FS),
 	) {
 		old := xfs.NewMem()
 		write(ctx, old)
-		got, want := files(old), files(fixture(name))
+		got := files(old)
 		// The old open path also writes delete-intents, which v0.62 lacks.
 		Expect(got).To(HaveKey("delete-intents"))
 		delete(got, "delete-intents")
-		// Cesium no longer stores the name of a channel, so the meta.json of the old
-		// open path lacks the name that v0.62 writes.
+		// Cesium no longer stores the name of a channel, so the old open path writes
+		// meta.json with no name. The writer writes the same root once the names of
+		// the fixture are cleared.
 		keys := MustSucceed(oldlayout.Read(fixture(name)))
 		for i := range keys {
 			keys[i].Channel.Name = ""
 		}
-		Expect(oldlayout.Read(old)).To(Equal(keys))
-		for file := range want {
-			if path.Base(file) == "meta.json" {
-				delete(got, file)
-				delete(want, file)
+		mem := xfs.NewMem()
+		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
+		Expect(got).To(Equal(files(mem)))
+		for file, b := range files(fixture(name)) {
+			if path.Base(file) != "meta.json" {
+				Expect(got).To(HaveKeyWithValue(file, b))
 			}
 		}
-		Expect(got).To(Equal(want))
 	},
-		Entry("one writer", "one-run", writeOneRun),
+		Entry("one writer", "one-writer", writeOneWriter),
 		Entry("three samples", "three-samples", writeThreeSamples),
 	)
+
+	It("Should write meta.json with no name when the channel has none", func() {
+		mem := xfs.NewMem()
+		Expect(oldlayout.Write(mem, oldlayout.Key{Channel: oldlayout.Channel{
+			DataType: telem.TimestampT,
+			Key:      1,
+			Index:    1,
+			IsIndex:  true,
+			Version:  3,
+		}})).To(Succeed())
+		Expect(xfs.ReadFile(mem, "1/meta.json")).To(Equal([]byte(
+			`{"data_type":"timestamp","key":1,"index":1,"is_index":true,` +
+				`"virtual":false,"concurrency":0,"version":3}`,
+		)))
+	})
 
 	It("Should write the leftovers of an old compaction again byte for byte",
 		func(ctx SpecContext) {
 			old, mem := xfs.NewMem(), xfs.NewMem()
-			keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+			keys := MustSucceed(oldlayout.Read(fixture("one-writer")))
 			keys[1].Leftovers["2.domain_temp"] = keys[1].Files[2]
 			keys[1].Leftovers["2.domain_gc"] = []byte{1, 2, 3}
 			delete(keys[1].Files, 2)
@@ -216,17 +233,17 @@ var _ = Describe("Old layout", func() {
 	It("Should keep the meta.json that a directory holds, as the old layout writes it "+
 		"once", func(ctx SpecContext) {
 		mem := xfs.NewMem()
-		keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+		keys := MustSucceed(oldlayout.Read(fixture("one-writer")))
 		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
 		renamed := keys[0]
 		renamed.Channel.Name = "other"
 		Expect(oldlayout.Write(mem, renamed)).To(Succeed())
-		Expect(files(mem)).To(Equal(files(fixture("one-run"))))
+		Expect(files(mem)).To(Equal(files(fixture("one-writer"))))
 	})
 
 	DescribeTable("Should refuse a torn file of a key", func(file, msg string) {
 		mem := xfs.NewMem()
-		keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+		keys := MustSucceed(oldlayout.Read(fixture("one-writer")))
 		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
 		name := path.Join("2", file)
 		b := MustSucceed(xfs.ReadFile(mem, name))
@@ -247,7 +264,7 @@ var _ = Describe("Old layout", func() {
 
 	It("Should sync nothing, so a crash can lose every write", func(ctx SpecContext) {
 		disk := MustSucceed(fault.New(fault.Config{}))
-		keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+		keys := MustSucceed(oldlayout.Read(fixture("one-writer")))
 		// The directory of each key is durable, so only a sync could keep a write.
 		for _, k := range keys {
 			MustSucceed(disk.Sub(strconv.FormatUint(uint64(k.Channel.Key), 10)))
@@ -258,6 +275,6 @@ var _ = Describe("Old layout", func() {
 		Expect(files(image)).To(BeEmpty())
 		disk.Writeback()
 		Expect(files(MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1})))).
-			To(Equal(files(fixture("one-run"))))
+			To(Equal(files(fixture("one-writer"))))
 	})
 })
