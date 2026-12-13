@@ -198,13 +198,12 @@ type sink[K Key, E Entry[K]] struct {
 	one bool
 	// cur points to the last candidate.
 	cur *E
-	// scratch holds a candidate that the binding does not hold. For a pointer E it
-	// holds the pointer to the candidate.
+	// scratch holds the pointer to the last candidate.
 	scratch *E
-	// slot is the value that a pointer candidate decodes into, kept for the next
-	// candidate when the read rejects it.
+	// slot is the value that a candidate decodes into, kept for the next candidate
+	// when the read rejects it.
 	slot reflect.Value
-	// block is the array that pointer candidates decode into.
+	// block is the array that candidates decode into.
 	block reflect.Value
 	// used is the number of elements of block in use.
 	used int
@@ -213,17 +212,14 @@ type sink[K Key, E Entry[K]] struct {
 	left int
 	// kept is the number of candidates kept.
 	kept int
-	// pointer is true when E is a pointer.
-	pointer bool
-	// direct is true when the candidate decodes straight into the bound entry.
+	// direct is true when the candidate decodes straight into the bound value.
 	direct bool
 }
 
 // bind sets a zero sink to keep candidates in the binding of entries. A direct sink
-// decodes a value candidate into the bound entry, so its read must keep any candidate
-// it decodes. The read adds kept to the changes of entries when it ends.
+// decodes a candidate into the value that BindValue bound, so its read must keep any
+// candidate it decodes. The read adds kept to the changes of entries when it ends.
 func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
-	s.pointer = isPointer[E]()
 	switch {
 	case entries.values != nil:
 		s.values = entries.values
@@ -236,48 +232,11 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 		}
 	default:
 		s.entry = entries.entry
-		s.direct = direct && !s.pointer && s.entry != nil
 	}
 }
 
 // decode decodes data into a zeroed value and returns a pointer to it.
 func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (*E, error) {
-	if s.pointer {
-		return s.decodePointer(d, data)
-	}
-	e := s.target()
-	if err := d.Decode(data, e); err != nil {
-		return nil, err
-	}
-	s.cur = e
-	return e, nil
-}
-
-// target returns the zeroed value that a candidate of a value E decodes into. The
-// caller sets cur to it after the decode.
-func (s *sink[K, E]) target() *E {
-	var e *E
-	switch {
-	case s.entries != nil:
-		if len(s.buf) == cap(s.buf) {
-			s.buf = slices.Grow(s.buf, 1)
-		}
-		e = &s.buf[:len(s.buf)+1][len(s.buf)]
-	case s.direct:
-		e = s.entry
-	default:
-		if s.scratch == nil {
-			s.scratch = new(E)
-		}
-		e = s.scratch
-	}
-	var zero E
-	*e = zero
-	return e
-}
-
-// decodePointer is decode for a pointer E.
-func (s *sink[K, E]) decodePointer(d encoding.Decoder, data []byte) (*E, error) {
 	if s.scratch == nil {
 		s.scratch = new(E)
 	}
@@ -330,14 +289,9 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 // keep keeps the last candidate in the binding.
 func (s *sink[K, E]) keep() {
 	s.kept++
-	switch {
-	case s.entries == nil:
-	case s.pointer:
+	if s.entries != nil {
 		s.buf = append(s.buf, *s.cur)
 		s.slot = reflect.Value{}
-		return
-	default:
-		s.buf = s.buf[:len(s.buf)+1]
 		return
 	}
 	switch {
@@ -350,9 +304,7 @@ func (s *sink[K, E]) keep() {
 	case s.values != nil:
 		s.values.keep()
 	case s.entry != nil:
-		if !s.direct {
-			*s.entry = *s.cur
-		}
+		*s.entry = *s.cur
 	default:
 		return
 	}

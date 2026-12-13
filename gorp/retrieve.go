@@ -404,12 +404,8 @@ func (f Filter[K, E]) read(
 		match, err = f.matchRaw(encoded, value)
 	}
 	var e *E
-	if match && err == nil && s.pointer {
-		e, err = s.decodePointer(reader.snap, value)
-	} else if match && err == nil {
-		e = s.target()
-		err = reader.snap.Decode(value, e)
-		s.cur = e
+	if match && err == nil {
+		e, err = s.decode(reader.snap, value)
 	}
 	if match && err == nil {
 		match, err = f.matchEval(ctx, *e, encoded, value)
