@@ -913,6 +913,10 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.click(await screen.findByText("Can"));
       fireEvent.click(await screen.findByText("Custom symbol"));
       fireEvent.click(await screen.findByText("Select symbol"));
+      // Other specs leave symbols on the Core, so the picker searches for this one.
+      fireEvent.change(await screen.findByPlaceholderText(/Search symbols/i), {
+        target: { value: symbol.name },
+      });
       fireEvent.click(await screen.findByText(symbol.name));
       await expect
         .poll(async () => (await wallOf(key))?.outline)
