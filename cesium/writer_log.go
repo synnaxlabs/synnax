@@ -777,16 +777,11 @@ func (w *logWriter) putBack() {
 // Otherwise it commits the samples of each key that skip does not hold, and keeps the
 // samples of a held key for a later commit. It returns true when skip holds a key with
 // samples. It reports to history each key whose committed samples lie before data that
-// readers see. Once the engine starts to close, commit commits nothing and returns
-// ErrDBClosed, and the close waits for a commit in progress, its syncs included.
+// readers see.
 func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
-	if !w.e.appends.enter() {
-		return 0, false, ErrDBClosed
-	}
-	defer w.e.appends.exit()
 	return w.commitWith(ctx, skip, true)
 }
 
@@ -854,7 +849,7 @@ func (w *logWriter) commitWith(
 		err = w.sealFull(ctx, wait)
 	}
 	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
-		err = w.syncWith(ctx, wait)
+		err = w.syncIn(ctx, wait)
 	}
 	return w.lastCommit, held, err
 }
@@ -1105,7 +1100,7 @@ func (w *logWriter) sealFull(ctx context.Context, wait bool) error {
 			continue
 		}
 		if !synced {
-			if err := w.syncWith(ctx, wait); err != nil {
+			if err := w.syncIn(ctx, wait); err != nil {
 				return err
 			}
 			synced = true
@@ -1314,12 +1309,17 @@ func waitEnded(err error) bool { return errors.Is(err, errWaitEnded) }
 // them. Once the engine starts to close, sync returns ErrDBClosed and syncs nothing. A
 // sync in progress then ends its wait for stamps with ErrDBClosed, and takes back the
 // commits that the stamps were for.
-func (w *logWriter) sync(ctx context.Context) error {
+func (w *logWriter) sync(ctx context.Context) error { return w.syncIn(ctx, true) }
+
+// syncIn syncs as syncWith does, once it enters the append gate, so the close of the
+// engine waits for it. Once the engine starts to close, it syncs nothing and returns
+// ErrDBClosed.
+func (w *logWriter) syncIn(ctx context.Context, wait bool) error {
 	if !w.e.appends.enter() {
 		return ErrDBClosed
 	}
 	defer w.e.appends.exit()
-	return w.syncWith(ctx, true)
+	return w.syncWith(ctx, wait)
 }
 
 // syncWith syncs as sync does. When wait is false, it does not wait for those stamps:

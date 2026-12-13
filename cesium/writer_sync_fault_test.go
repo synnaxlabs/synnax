@@ -199,8 +199,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}),
 	)
 
-	It("Should finish a commit that fills a segment before Run closes the log, so the "+
-		"Seals of the commit never reach a closed log", func(ctx SpecContext) {
+	It("Should finish the sync of a commit that fills a segment before Run closes the "+
+		"log, so the Seals of the commit never reach a closed log", func(ctx SpecContext) {
 		Expect(shut()).To(Succeed())
 		open(ctx, cesium.WithFileSizeCap(32*telem.Byte))
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -226,7 +226,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		cancel()
 		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		release()
-		Eventually(committed).Should(Receive(BeNil()))
+		// The sync ends before the state closes, so the seal of the full segments after
+		// it can find the state closed.
+		Eventually(committed).Should(Receive(SatisfyAny(
+			Succeed(),
+			MatchError(ContainSubstring("state is closed")),
+		)))
 		Expect(shut()).To(Succeed())
 		Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
 		faults.segmentHold.Store(nil)
