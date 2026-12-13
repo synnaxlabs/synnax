@@ -17,6 +17,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/can/link.h"
+#include "driver/can/port.h"
 #include "driver/transport/errors.h"
 
 namespace driver::can {
@@ -67,12 +68,12 @@ TEST(Link, PassesInterfaceThatMatchesDevice) {
 }
 
 /// @brief it should name the interface and what to check when it does not exist.
-TEST(Link, RefusesMissingInterfaceAsUnreachable) {
+TEST(Link, RefusesMissingInterface) {
     assert_check(
         std::nullopt,
         props(),
-        transport::UNREACHABLE_ERROR,
-        "there is no network interface named can0. Check that the CAN adapter is "
+        MISSING_ERROR,
+        "There is no network interface named can0. Check that the CAN adapter is "
         "plugged in and its kernel driver is loaded."
     );
 }
@@ -115,19 +116,23 @@ TEST(Link, RefusesDownVirtualInterfaceAsUnreachable) {
     );
 }
 
-/// @brief it should tell how to restart an interface that is bus-off.
-TEST(Link, RefusesBusOffInterfaceAsUnreachable) {
+/// @brief it should pass an interface that is bus-off, which the Driver restarts.
+TEST(Link, PassesBusOffInterface) {
     auto l = link();
-    l.bus_off = true;
-    assert_check(
-        l,
-        props(),
-        transport::UNREACHABLE_ERROR,
-        "can0 is bus-off after too many errors on the bus. Check the wiring, the "
-        "termination, and the bitrate, then restart it with: ip link set can0 type "
-        "can restart"
+    l.state = ErrorState::BUS_OFF;
+    ASSERT_NIL(check(l, props()));
+}
+
+/// @brief it should give the command that restarts an interface when the Driver has no
+/// privilege to do it.
+TEST(Link, GivesCommandWhenRestartIsRefused) {
+    const auto err = restart_refused(props());
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "The Driver cannot restart it without the CAP_NET_ADMIN capability. Restart it "
+        "with: ip link set can0 type can restart"
     );
-    ASSERT_EQ(bus_off(props()).data(), check(l, props()).data());
 }
 
 /// @brief it should refuse a CAN FD device on an interface that does not run CAN FD.

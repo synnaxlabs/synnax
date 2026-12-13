@@ -204,10 +204,11 @@ std::unique_ptr<task::Factory> create_factory(std::shared_ptr<secret::Reader> re
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
         .kind = "WebSocket",
-        .connect =
-            [devices](const Device &dev, const transport::Report &report) {
-                return devices->acquire(dev, report);
-            },
+        .connect = [devices](
+                       const std::shared_ptr<task::Context> &,
+                       const Device &dev,
+                       const transport::Report &report
+                   ) { return devices->acquire(dev, report); },
         .retrieve = [reader = std::move(reader)](
                         const synnax::Synnax &client,
                         const std::string &key

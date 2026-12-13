@@ -13,6 +13,7 @@
 
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
+#include "driver/can/port.h"
 #include "driver/transport/errors.h"
 
 namespace driver::can {
@@ -58,14 +59,11 @@ bool Link::is_virtual() const {
     return this->kind == "vcan" || this->kind == "vxcan";
 }
 
-x::errors::Error bus_off(const synnax::can::bus::Bus &props) {
-    return x::errors::Error(
-        transport::UNREACHABLE_ERROR,
-        interface_name(props) +
-            " is bus-off after too many errors on the bus. Check the wiring, "
-            "the termination, and the bitrate, then restart it with: ip link "
-            "set " +
-            interface_name(props) + " type can restart"
+x::errors::Error restart_refused(const synnax::can::bus::Bus &props) {
+    return refuse(
+        "The Driver cannot restart it without the CAP_NET_ADMIN capability. Restart it "
+        "with: ip link set " +
+        interface_name(props) + " type can restart"
     );
 }
 
@@ -74,8 +72,8 @@ check(const std::optional<Link> &link, const synnax::can::bus::Bus &props) {
     const auto &port = interface_name(props);
     if (!link.has_value())
         return x::errors::Error(
-            transport::UNREACHABLE_ERROR,
-            "there is no network interface named " + port +
+            MISSING_ERROR,
+            "There is no network interface named " + port +
                 ". Check that the CAN adapter is plugged in and its kernel driver is "
                 "loaded."
         );
@@ -86,7 +84,6 @@ check(const std::optional<Link> &link, const synnax::can::bus::Bus &props) {
             port + " is down. Bring it up with: " +
                 (link->is_virtual() ? "ip link set " + port + " up" : up(props))
         );
-    if (link->bus_off) return bus_off(props);
     if (props.fd.has_value() && link->mtu != FD_SIZE)
         return refuse(
             port +

@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/can/bus/bus.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/tcp/server/server.h"
@@ -121,6 +123,27 @@ void StatusCache::claim(const synnax::task::Key &key) {
 namespace {
 /// @returns the lookup of the name and rack of the serial ports that ports reads. A key
 /// that is not a UUID names no port.
+StatusOwnerLookup can_buses(std::shared_ptr<const synnax::can::bus::Client> buses) {
+    return [buses = std::move(buses)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::can::bus::Key> bus_keys;
+        for (const auto &key: keys)
+            if (auto [bus_key, err] = x::uuid::UUID::parse(key); !err)
+                bus_keys.push_back(bus_key);
+        if (bus_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_buses, err] = buses->retrieve(
+            synnax::can::bus::Where{.key = bus_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &bus: found_buses)
+            found[bus.key.to_string()] = StatusOwner{
+                .name = bus.name,
+                .rack = bus.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
+
 StatusOwnerLookup
 serial_ports(std::shared_ptr<const synnax::serial::port::Client> ports) {
     return [ports = std::move(ports)](const std::vector<std::string> &keys) {
@@ -206,6 +229,13 @@ DeviceStatusCache::DeviceStatusCache(
     DeviceStatusCache(
         client->statuses,
         {
+            {synnax::can::bus::TYPE_RESOURCE_ID.type,
+             can_buses(
+                 std::shared_ptr<const synnax::can::bus::Client>(
+                     client,
+                     &client->can.buses
+                 )
+             )},
             {synnax::serial::port::TYPE_RESOURCE_ID.type,
              serial_ports(
                  std::shared_ptr<const synnax::serial::port::Client>(

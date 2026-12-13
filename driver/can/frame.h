@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -77,6 +78,9 @@ struct Frame {
     /// @brief time is the host time at which the frame arrived. It is zero for a frame
     /// to send.
     x::telem::Timestamp time;
+    /// @brief adapter_time is the time at which the frame arrived on the clock of the
+    /// adapter, or nothing when the adapter gives none.
+    std::optional<x::telem::Timestamp> adapter_time;
 
     /// @returns the payload, valid while the frame is.
     [[nodiscard]] std::span<const std::uint8_t> payload() const {

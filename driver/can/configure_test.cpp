@@ -310,6 +310,35 @@ TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
     ASSERT_EQ(this->backend->sent()[0], testutil::data_frame(0x321, {9}));
 }
 
+/// @brief it should set the status of the bus while a read or a write task holds it
+/// open, and after the task stops.
+TEST_F(CANConfigure, SetsStatusOfBus) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}}, 9);
+    const auto &m = ic.messages[0];
+    for (const auto &[type, cfg]: std::vector<std::pair<std::string, x::json::json>>{
+             {READ_TASK_TYPE, this->read(ic, m).to_json()},
+             {WRITE_TASK_TYPE, this->write(ic, m).to_json()},
+         }) {
+        this->ctx->clear();
+        auto tsk = this->configure(type, cfg);
+        ASSERT_NE(tsk, nullptr);
+        synnax::task::Command start{.type = "start", .key = "start"};
+        tsk->exec(start, this->cancel);
+        const auto message = [this] {
+            const auto all = this->ctx->device_snapshot();
+            return all.empty() ? "" : all.back().message;
+        };
+        ASSERT_EVENTUALLY_EQ(message(), "Connected");
+        const auto status = this->ctx->device_snapshot().back();
+        ASSERT_EQ(status.owner, synnax::can::bus::resource_id(this->dev.key));
+        ASSERT_EQ(status.details["bus"], this->dev.key.to_string());
+        ASSERT_EQ(status.details["state"], synnax::can::bus::STATE_ERROR_ACTIVE);
+        tsk->stop(false);
+        tsk.reset();
+        ASSERT_EVENTUALLY_EQ(message(), "Bus not connected");
+    }
+}
+
 /// @brief it should refuse a write task on a listen-only bus, and name the bus.
 TEST_F(CANConfigure, RefusesWriteOnListenOnlyBus) {
     this->set(

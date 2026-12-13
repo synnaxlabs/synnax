@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <future>
 #include <memory>
 #include <optional>
 #include <span>
@@ -28,6 +29,8 @@
 #include <linux/can/error.h>
 #include <linux/can/netlink.h>
 #include <linux/can/raw.h>
+#include <linux/errqueue.h>
+#include <linux/net_tstamp.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 #include <net/if.h>
@@ -38,7 +41,10 @@
 
 #include "x/cpp/telem/telem.h"
 
+#include "driver/can/error_frame.h"
 #include "driver/can/frame.h"
+#include "driver/can/link.h"
+#include "driver/can/port.h"
 #include "driver/can/socketcan.h"
 #include "driver/transport/errors.h"
 
@@ -53,6 +59,16 @@ static_assert(CAN_EFF_FLAG == EXTENDED_FLAG);
 static_assert(CAN_RTR_FLAG == REMOTE_FLAG);
 static_assert(CAN_ERR_FLAG == ERROR_FLAG);
 static_assert(CANFD_BRS == BITRATE_SWITCH_FLAG);
+static_assert(CAN_ERR_CRTL == CONTROLLER_CLASS);
+static_assert(CAN_ERR_PROT == PROTOCOL_CLASS);
+static_assert(CAN_ERR_ACK == ACK_CLASS);
+static_assert(CAN_ERR_BUSOFF == BUS_OFF_CLASS);
+static_assert(CAN_ERR_BUSERROR == BUS_ERROR_CLASS);
+static_assert(CAN_ERR_RESTARTED == RESTARTED_CLASS);
+static_assert(CAN_ERR_CRTL_RX_OVERFLOW == OVERRUN_EVENT);
+static_assert((CAN_ERR_CRTL_RX_WARNING | CAN_ERR_CRTL_TX_WARNING) == WARNING_EVENT);
+static_assert((CAN_ERR_CRTL_RX_PASSIVE | CAN_ERR_CRTL_TX_PASSIVE) == PASSIVE_EVENT);
+static_assert(CAN_ERR_CRTL_ACTIVE == ACTIVE_EVENT);
 
 /// @returns an error of type whose message is context, then the message of code.
 x::errors::Error
@@ -64,7 +80,9 @@ os(const x::errors::Error &type, const std::string &context, const int code = er
     );
 }
 
-x::telem::Timestamp time_of(const timespec &ts) {
+/// @returns ts as a time, or nothing when the kernel left it empty.
+std::optional<x::telem::Timestamp> time_of(const timespec &ts) {
+    if (ts.tv_sec == 0 && ts.tv_nsec == 0) return std::nullopt;
     return x::telem::Timestamp(
         static_cast<std::int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec
     );
@@ -107,7 +125,23 @@ T value(const rtattr *a) {
     return v;
 }
 
-/// @brief sets the CAN settings of l from the IFLA_INFO_DATA attribute data.
+/// @returns the state of a controller whose can_state is state. A controller that is
+/// stopped or asleep has no errors.
+ErrorState state_of(const std::uint32_t state) {
+    switch (state) {
+        case CAN_STATE_ERROR_WARNING:
+            return ErrorState::WARNING;
+        case CAN_STATE_ERROR_PASSIVE:
+            return ErrorState::PASSIVE;
+        case CAN_STATE_BUS_OFF:
+            return ErrorState::BUS_OFF;
+        default:
+            return ErrorState::ACTIVE;
+    }
+}
+
+/// @brief sets the CAN settings and the health of l from the IFLA_INFO_DATA attribute
+/// data.
 void parse_can(rtattr *data, Link &l) {
     auto len = static_cast<int>(RTA_PAYLOAD(data));
     for (auto *a = static_cast<rtattr *>(RTA_DATA(data)); RTA_OK(a, len);
@@ -126,15 +160,23 @@ void parse_can(rtattr *data, Link &l) {
                                  CAN_CTRLMODE_LISTENONLY) != 0;
                 break;
             case IFLA_CAN_STATE:
-                l.bus_off = value<std::uint32_t>(a) == CAN_STATE_BUS_OFF;
+                l.state = state_of(value<std::uint32_t>(a));
+                break;
+            case IFLA_CAN_BERR_COUNTER: {
+                const auto counter = value<can_berr_counter>(a);
+                l.errors = {.tx = counter.txerr, .rx = counter.rxerr};
+                break;
+            }
+            case IFLA_CAN_RESTART_MS:
+                l.restarts = value<std::uint32_t>(a) != 0;
                 break;
             default:
                 break;
         }
 }
 
-/// @brief sets the kind and the CAN settings of l from the IFLA_LINKINFO attribute
-/// info.
+/// @brief sets the kind, the CAN settings, and the health of l from the IFLA_LINKINFO
+/// attribute info.
 void parse_info(rtattr *info, Link &l) {
     auto len = static_cast<int>(RTA_PAYLOAD(info));
     for (auto *a = static_cast<rtattr *>(RTA_DATA(info)); RTA_OK(a, len);
@@ -143,6 +185,8 @@ void parse_info(rtattr *info, Link &l) {
             l.kind = std::string(static_cast<const char *>(RTA_DATA(a)));
         else if (a->rta_type == IFLA_INFO_DATA)
             parse_can(a, l);
+        else if (a->rta_type == IFLA_INFO_XSTATS && l.kind == "can")
+            l.bus_errors = value<can_device_stats>(a).bus_error;
     }
 }
 
@@ -174,15 +218,76 @@ x::errors::Error filter_socket(
     return os(transport::CONFIG_ERROR, port + ": failed to set the filters");
 }
 
+/// @brief Received is one message of a CAN socket.
+struct Received {
+    alignas(canfd_frame) std::array<std::uint8_t, FD_SIZE> bytes{};
+    /// @brief size is the size of the message, or less than 0 when the read failed.
+    ssize_t size = 0;
+    /// @brief host and adapter are the times at which the kernel and the adapter
+    /// received the message, or nothing when the message has none.
+    std::optional<x::telem::Timestamp> host;
+    std::optional<x::telem::Timestamp> adapter;
+    /// @brief drops is the count of messages that the socket dropped, or nothing when
+    /// it dropped none.
+    std::optional<std::uint32_t> drops;
+};
+
+/// @brief reads the next message of fd into r, and does not wait for one.
+void receive(const Fd &fd, const Calls &calls, Received &r) {
+    iovec iov{.iov_base = r.bytes.data(), .iov_len = r.bytes.size()};
+    alignas(cmsghdr) std::array<
+        char,
+        CMSG_SPACE(sizeof(scm_timestamping)) + CMSG_SPACE(sizeof(std::uint32_t))>
+        control{};
+    msghdr msg{};
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control.data();
+    msg.msg_controllen = control.size();
+    r.size = calls.recvmsg(fd.get(), &msg, MSG_DONTWAIT);
+    r.host.reset();
+    r.adapter.reset();
+    r.drops.reset();
+    if (r.size < 0) return;
+    for (auto *c = CMSG_FIRSTHDR(&msg); c != nullptr; c = CMSG_NXTHDR(&msg, c)) {
+        if (c->cmsg_level != SOL_SOCKET) continue;
+        if (c->cmsg_type == SCM_TIMESTAMPING) {
+            scm_timestamping times{};
+            std::memcpy(&times, CMSG_DATA(c), sizeof(times));
+            r.host = time_of(times.ts[0]);
+            r.adapter = time_of(times.ts[2]);
+        } else if (c->cmsg_type == SO_RXQ_OVFL) {
+            std::uint32_t count = 0;
+            std::memcpy(&count, CMSG_DATA(c), sizeof(count));
+            r.drops = count;
+        }
+    }
+}
+
 /// @brief Socket is a raw SocketCAN socket bound to one interface.
 class Socket final : public Port {
     Fd fd;
     synnax::can::bus::Bus props;
     Calls calls;
-    alignas(canfd_frame) std::array<std::uint8_t, FD_SIZE> buf{};
-    /// @brief dropped is the count of frames that the socket dropped at the last
+    /// @brief opened is the interface as it was at the open.
+    Link opened;
+    Received received;
+    /// @brief dropped is the count of messages that the socket dropped at the last
     /// read.
     std::uint32_t dropped = 0;
+    Health health;
+    /// @brief bus_errors counts the error frames that the socket read. Some kernel
+    /// drivers count errors only in their error frames, and some only in rtnetlink.
+    std::uint64_t bus_errors = 0;
+    /// @brief counted is the count of error frames that the reads gave.
+    std::uint64_t counted = 0;
+
+    /// @brief polled is the read of the interface that runs, if any.
+    std::future<std::pair<std::optional<Link>, x::errors::Error>> polled;
+    std::chrono::steady_clock::time_point next_poll;
+    /// @brief changed is true when the state changed since polled started, so the state
+    /// that polled gives may be older.
+    bool changed = false;
 
     /// @returns the error of the interface after a read or a write failed with code.
     [[nodiscard]] x::errors::Error failed(const std::string &op, const int code) const {
@@ -193,67 +298,123 @@ class Socket final : public Port {
         return os(transport::UNREACHABLE_ERROR, port + ": failed to " + op, code);
     }
 
-public:
-    Socket(Fd fd, synnax::can::bus::Bus props, const Calls &calls):
-        fd(std::move(fd)), props(std::move(props)), calls(calls) {}
+    /// @brief reads the interface from the kernel each LINK_PERIOD, and takes its
+    /// health. The read runs beside the socket, because it waits for a kernel lock that
+    /// another process can hold for longer than the socket can buffer frames.
+    void poll_link() {
+        if (this->opened.is_virtual()) return;
+        if (this->polled.valid()) {
+            if (this->polled.wait_for(std::chrono::seconds(0)) !=
+                std::future_status::ready)
+                return;
+            const auto [l, err] = this->polled.get();
+            if (err || !l.has_value()) return;
+            this->bus_errors = std::max<std::uint64_t>(
+                this->bus_errors,
+                l->bus_errors - this->opened.bus_errors
+            );
+            if (!this->changed) this->health.state = l->state;
+            this->health.errors = l->errors.value_or(this->health.errors);
+            return;
+        }
+        const auto now = this->calls.now();
+        if (now < this->next_poll) return;
+        this->next_poll = now + LINK_PERIOD.chrono();
+        this->changed = false;
+        this->polled = std::async(
+            std::launch::async,
+            this->calls.link,
+            interface_name(this->props)
+        );
+    }
 
-    x::errors::Error read(Batch &batch, const x::telem::TimeSpan timeout) override {
-        batch.frames.clear();
-        batch.dropped = 0;
+    /// @brief takes the health and the overrun that the error frame f reports.
+    void observe(const ErrorFrame &f, Batch &batch) {
+        if (f.state.has_value()) {
+            this->health.state = *f.state;
+            this->changed = true;
+        }
+        this->health.errors = f.errors.value_or(this->health.errors);
+        if (f.bus_error) this->bus_errors++;
+        if (f.overrun) batch.overruns++;
+    }
+
+    /// @brief reads the messages of the socket into batch.
+    x::errors::Error fill(Batch &batch, const x::telem::TimeSpan timeout) {
         const auto wait = wait_of(timeout);
         pollfd pfd{.fd = this->fd.get(), .events = POLLIN, .revents = 0};
         const int ready = ::ppoll(&pfd, 1, &wait, nullptr);
         if (ready < 0 && errno != EINTR) return this->failed("wait for a frame", errno);
         if (ready <= 0) return x::errors::NIL;
-        while (batch.frames.size() < BATCH_SIZE) {
-            iovec iov{.iov_base = this->buf.data(), .iov_len = this->buf.size()};
-            alignas(cmsghdr) std::array<
-                char,
-                CMSG_SPACE(sizeof(timespec)) + CMSG_SPACE(sizeof(std::uint32_t))>
-                control{};
-            msghdr msg{};
-            msg.msg_iov = &iov;
-            msg.msg_iovlen = 1;
-            msg.msg_control = control.data();
-            msg.msg_controllen = control.size();
-            const auto size = ::recvmsg(this->fd.get(), &msg, MSG_DONTWAIT);
-            if (size < 0) {
+        auto &r = this->received;
+        for (std::size_t i = 0; i < BATCH_SIZE; i++) {
+            receive(this->fd, this->calls, r);
+            if (r.size < 0) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
                     return x::errors::NIL;
                 return this->failed("read a frame", errno);
             }
+            if (r.drops.has_value()) {
+                batch.dropped += *r.drops - this->dropped;
+                this->dropped = *r.drops;
+            }
+            const std::span bytes(r.bytes.data(), static_cast<std::size_t>(r.size));
             std::uint32_t word = 0;
-            std::memcpy(&word, this->buf.data(), sizeof(word));
+            std::memcpy(&word, r.bytes.data(), sizeof(word));
             if ((word & CAN_ERR_FLAG) != 0) {
-                if ((word & CAN_ERR_BUSOFF) != 0) return bus_off(this->props);
+                this->observe(
+                    parse_error(std::span(r.bytes).first<CLASSIC_SIZE>()),
+                    batch
+                );
                 continue;
             }
-            auto [f, err] = parse(
-                std::span(this->buf.data(), static_cast<std::size_t>(size))
-            );
+            auto [f, err] = parse(bytes);
             if (err)
                 return x::errors::Error(
                     transport::UNREACHABLE_ERROR,
                     interface_name(this->props) + ": " + err.data()
                 );
-            f.time = x::telem::Timestamp::now();
-            for (auto *c = CMSG_FIRSTHDR(&msg); c != nullptr;
-                 c = CMSG_NXTHDR(&msg, c)) {
-                if (c->cmsg_level != SOL_SOCKET) continue;
-                if (c->cmsg_type == SCM_TIMESTAMPNS) {
-                    timespec ts{};
-                    std::memcpy(&ts, CMSG_DATA(c), sizeof(ts));
-                    f.time = time_of(ts);
-                } else if (c->cmsg_type == SO_RXQ_OVFL) {
-                    std::uint32_t count = 0;
-                    std::memcpy(&count, CMSG_DATA(c), sizeof(count));
-                    batch.dropped += count - this->dropped;
-                    this->dropped = count;
-                }
-            }
+            f.time = r.host.value_or(x::telem::Timestamp::now());
+            f.adapter_time = r.adapter;
             batch.frames.push_back(f);
         }
         return x::errors::NIL;
+    }
+
+public:
+    Socket(Fd fd, synnax::can::bus::Bus props, const Calls &calls, Link opened):
+        fd(std::move(fd)),
+        props(std::move(props)),
+        calls(calls),
+        opened(std::move(opened)),
+        health{
+            .state = this->opened.state,
+            .errors = this->opened.errors.value_or(ErrorCounters{}),
+        },
+        next_poll(this->calls.now() + LINK_PERIOD.chrono()) {}
+
+    x::errors::Error read(Batch &batch, const x::telem::TimeSpan timeout) override {
+        batch.frames.clear();
+        batch.dropped = 0;
+        batch.overruns = 0;
+        this->poll_link();
+        auto err = this->fill(batch, timeout);
+        batch.error_frames = this->bus_errors -
+                             std::exchange(this->counted, this->bus_errors);
+        batch.health = this->health;
+        return err;
+    }
+
+    x::errors::Error restart() override {
+        if (this->opened.restarts) return x::errors::NIL;
+        const int code = this->calls.restart(this->opened.index);
+        if (code == 0 || code == EBUSY) return x::errors::NIL;
+        if (code == EPERM) return restart_refused(this->props);
+        return os(
+            transport::CONFIG_ERROR,
+            interface_name(this->props) + ": failed to restart",
+            code
+        );
     }
 
     x::errors::Error
@@ -307,17 +468,17 @@ public:
     void close() override { this->fd.reset(); }
 };
 
-/// @brief sets the int option name of fd at level to 1.
+/// @brief sets the 4-byte option name of fd at level to value.
 /// @returns the error of the kernel, with context.
-x::errors::Error enable(
+x::errors::Error set_option(
     const Fd &fd,
     const Calls &calls,
     const int level,
     const int name,
+    const std::uint32_t value,
     const std::string &context
 ) {
-    const int on = 1;
-    if (calls.setsockopt(fd.get(), level, name, &on, sizeof(on)) == 0)
+    if (calls.setsockopt(fd.get(), level, name, &value, sizeof(value)) == 0)
         return x::errors::NIL;
     return os(transport::CONFIG_ERROR, context);
 }
@@ -394,16 +555,77 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name) {
     };
 }
 
+int restart(const int index) {
+    const Fd fd(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
+    if (fd.get() < 0) return errno;
+    // The message of "ip link set dev type can restart".
+    struct Restart {
+        rtattr header;
+        std::uint32_t on;
+    };
+    struct Data {
+        rtattr header;
+        Restart restart;
+    };
+    struct Kind {
+        rtattr header;
+        std::array<char, sizeof("can")> name;
+    };
+    struct Info {
+        rtattr header;
+        Kind kind;
+        Data data;
+    };
+    struct {
+        nlmsghdr header;
+        ifinfomsg link;
+        Info info;
+    } req{
+        .header =
+            {
+                .nlmsg_len = sizeof(req),
+                .nlmsg_type = RTM_NEWLINK,
+                .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK,
+                .nlmsg_seq = 1,
+            },
+        .link = {.ifi_family = AF_UNSPEC, .ifi_index = index},
+        .info = {
+            .header = {.rta_len = sizeof(Info), .rta_type = IFLA_LINKINFO},
+            .kind =
+                {
+                    .header = {.rta_len = sizeof(Kind), .rta_type = IFLA_INFO_KIND},
+                    .name = {'c', 'a', 'n'},
+                },
+            .data = {
+                .header = {.rta_len = sizeof(Data), .rta_type = IFLA_INFO_DATA},
+                .restart = {
+                    .header =
+                        {.rta_len = sizeof(Restart), .rta_type = IFLA_CAN_RESTART},
+                    .on = 1,
+                },
+            },
+        },
+    };
+    if (::send(fd.get(), &req, sizeof(req), 0) < 0) return errno;
+    alignas(nlmsghdr) std::array<char, 1024> reply{};
+    const auto n = ::recv(fd.get(), reply.data(), reply.size(), 0);
+    if (n < 0) return errno;
+    const auto *h = reinterpret_cast<const nlmsghdr *>(reply.data());
+    if (!NLMSG_OK(h, static_cast<int>(n)) || h->nlmsg_type != NLMSG_ERROR)
+        return EBADMSG;
+    return -static_cast<const nlmsgerr *>(NLMSG_DATA(h))->error;
+}
+
 Backend::Backend(const Calls &calls): calls(calls) {}
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &props) {
     const auto &port = interface_name(props);
-    const auto [l, link_err] = link(port);
+    const auto [l, link_err] = this->calls.link(port);
     if (link_err) return {nullptr, link_err};
     if (!l.has_value()) return {nullptr, check(std::nullopt, props)};
     if (const auto err = check(l, props)) return {nullptr, err};
-    Fd fd(::socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW));
+    Fd fd(this->calls.socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW));
     if (fd.get() < 0) {
         if (errno == EAFNOSUPPORT || errno == EPROTONOSUPPORT)
             return {
@@ -417,41 +639,42 @@ Backend::open(const synnax::can::bus::Bus &props) {
         return {nullptr, os(transport::CRITICAL_ERROR, "failed to open a CAN socket")};
     }
     if (props.fd.has_value())
-        if (const auto err = enable(
+        if (const auto err = set_option(
                 fd,
                 this->calls,
                 SOL_CAN_RAW,
                 CAN_RAW_FD_FRAMES,
+                1,
                 port + ": failed to turn on CAN FD frames"
             ))
             return {nullptr, err};
     if (const auto err = filter_socket(fd, this->calls, port, {}))
         return {nullptr, err};
-    const can_err_mask_t errors = CAN_ERR_BUSOFF;
-    if (this->calls.setsockopt(
-            fd.get(),
+    if (const auto err = set_option(
+            fd,
+            this->calls,
             SOL_CAN_RAW,
             CAN_RAW_ERR_FILTER,
-            &errors,
-            sizeof(errors)
-        ) < 0)
-        return {
-            nullptr,
-            os(transport::CONFIG_ERROR, port + ": failed to set the error filter"),
-        };
-    if (const auto err = enable(
+            ERROR_CLASSES,
+            port + ": failed to set the error filter"
+        ))
+        return {nullptr, err};
+    if (const auto err = set_option(
             fd,
             this->calls,
             SOL_SOCKET,
-            SO_TIMESTAMPNS,
+            SO_TIMESTAMPING,
+            SOF_TIMESTAMPING_RX_SOFTWARE | SOF_TIMESTAMPING_SOFTWARE |
+                SOF_TIMESTAMPING_RX_HARDWARE | SOF_TIMESTAMPING_RAW_HARDWARE,
             port + ": failed to turn on receive times"
         ))
         return {nullptr, err};
-    if (const auto err = enable(
+    if (const auto err = set_option(
             fd,
             this->calls,
             SOL_SOCKET,
             SO_RXQ_OVFL,
+            1,
             port + ": failed to turn on the count of dropped frames"
         ))
         return {nullptr, err};
@@ -465,7 +688,7 @@ Backend::open(const synnax::can::bus::Bus &props) {
         return {nullptr, os(transport::CRITICAL_ERROR, port + ": failed to bind")};
     }
     return {
-        std::make_unique<Socket>(std::move(fd), props, this->calls),
+        std::make_unique<Socket>(std::move(fd), props, this->calls, *l),
         x::errors::NIL,
     };
 }
