@@ -3488,11 +3488,21 @@ describe("Schematic editing", () => {
       position: xy.XY,
       config: Partial<schematic.TankNodeConfig> = {},
     ): NewNode => ({ key, position, config: { variant: "tank", ...config } });
+    const PLACED: Record<string, schematic.Nozzle> = {
+      q: { edge: "right", at: 0.3, blind: false },
+    };
     describe.each([
       { name: "the flat side of a tank", round: false, port: "8", up: false },
       { name: "the head of a tank", round: false, port: "2", up: true },
       { name: "the head of a round tank", round: true, port: "2", up: true },
-    ])("at $name", ({ round, port, up }) => {
+      {
+        name: "a nozzle placed off the default points",
+        round: false,
+        port: "q",
+        up: false,
+        nozzles: PLACED,
+      },
+    ])("at $name", ({ round, port, up, nozzles }) => {
       it.each([
         "welded",
         "socket_weld",
@@ -3507,7 +3517,11 @@ describe("Schematic editing", () => {
               tank(
                 "a",
                 { x: 100, y: 300 },
-                { ends, ...(round ? { borderRadius: ROUND } : {}) },
+                {
+                  ends,
+                  ...(round ? { borderRadius: ROUND } : {}),
+                  ...(nozzles == null ? {} : { nozzles }),
+                },
               ),
               tank("b", up ? { x: 100, y: -100 } : { x: 500, y: 300 }),
             ],
@@ -3524,6 +3538,53 @@ describe("Schematic editing", () => {
             expect(gap).toBeCloseTo(2.5, 0);
           });
         },
+      );
+    });
+
+    it("should draw a nozzle's own look over the tank's", async () => {
+      await renderSchematic(
+        [
+          tank(
+            "a",
+            { x: 100, y: 100 },
+            {
+              ends: "flanged",
+              nozzles: { q: { edge: "right", at: 0.5, blind: false, ends: "welded" } },
+            },
+          ),
+          tank("b", { x: 500, y: 100 }),
+        ],
+        [pipe("p", ["a", "q"], ["b", "7"])],
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelectorAll(`.${CSS.B("lines")} [transform]`),
+        ).toHaveLength(1),
+      );
+    });
+
+    it("should draw no pipe look at a nozzle whose own ends are flanged", async () => {
+      await renderSchematic(
+        [
+          tank(
+            "a",
+            { x: 100, y: 100 },
+            {
+              ends: "welded",
+              nozzles: { q: { edge: "right", at: 0.5, blind: false, ends: "flanged" } },
+            },
+          ),
+          tank("b", { x: 500, y: 100 }),
+        ],
+        [pipe("p", ["a", "q"], ["b", "7"])],
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector(`.react-flow__node[data-id="a"] .pluto-nozzle__ring`),
+        ).not.toBeNull(),
+      );
+      expect(document.querySelectorAll(`.${CSS.B("lines")} [transform]`)).toHaveLength(
+        0,
       );
     });
 
