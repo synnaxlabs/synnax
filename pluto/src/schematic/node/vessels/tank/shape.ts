@@ -31,12 +31,12 @@ const up = (r: border.Radius): border.Radius => ({
 const lies = (shape?: schematic.VesselShape): boolean => shape === "horizontal";
 
 /**
- * vesselRadius returns the border radius a tank takes when its shape changes. Laying a
- * tank down or standing it up turns its corners a quarter turn, with heads or not. A
- * sphere keeps the corners of a tank that stands. An absent radius draws the corners of
- * a tank that stands, so a tank that lies down stores its turned radius.
+ * turned returns the border radius a tank takes when its shape changes. Laying a tank
+ * down or standing it up turns its corners a quarter turn, with heads or not. A sphere
+ * keeps the corners of a tank that stands. An absent radius draws the corners of a tank
+ * that stands, so a tank that lies down stores its turned radius.
  */
-export const vesselRadius = (
+export const turned = (
   radius: border.Radius | undefined,
   from: schematic.VesselShape = "vertical",
   to: schematic.VesselShape = "vertical",

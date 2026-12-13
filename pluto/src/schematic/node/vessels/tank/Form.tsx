@@ -22,7 +22,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import { Scale } from "@/schematic/node/common/scale";
 import type { FormProps as NodeFormProps } from "@/schematic/node/spec";
-import { vesselBox, vesselRadius } from "@/schematic/node/vessels/tank/shape";
+import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.TankNodeConfig>();
@@ -64,8 +64,8 @@ type HeadsKey = schematic.VesselHeads | typeof CORNERS;
 
 /**
  * ShapeField picks how the tank stands. Laying a tank down or standing it up turns its
- * box and its corners a quarter turn, with heads or not, and a sphere squares its box.
- * A tank that lies down draws a cone as dished heads, so it takes dished heads.
+ * box and its corners a quarter turn, and a sphere squares its box. A tank that lies
+ * down draws a cone as dished heads, so it takes dished heads.
  */
 const ShapeField = (): ReactElement => {
   const { get, set, batch } = Base.useContext();
@@ -79,7 +79,7 @@ const ShapeField = (): ReactElement => {
       set(path.shape, next);
       if (next === "horizontal" && heads === "cone") set(path.heads, "dished");
       set(path.dimensions, vesselBox(dimensions, shape, next));
-      const nextRadius = vesselRadius(radius, shape, next);
+      const nextRadius = turned(radius, shape, next);
       if (nextRadius !== radius) set(path.borderRadius, nextRadius);
     });
   };
