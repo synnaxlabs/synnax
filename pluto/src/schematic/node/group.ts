@@ -15,6 +15,7 @@ import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
 import { Process } from "@/schematic/node/process";
+import { Exchangers } from "@/schematic/node/process/exchangers";
 import { Pumps } from "@/schematic/node/pumps";
 import { Safety } from "@/schematic/node/safety";
 import { Sensors } from "@/schematic/node/sensors";
@@ -37,6 +38,7 @@ export const GROUPS: Group[] = [
   Sensors.GROUP,
   Stands.GROUP,
   Cryogenics.GROUP,
+  Exchangers.GROUP,
   Process.GROUP,
   Safety.GROUP,
   Fittings.GROUP,

@@ -15,6 +15,7 @@ import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
 import { Process } from "@/schematic/node/process";
+import { Exchangers } from "@/schematic/node/process/exchangers";
 import { Pumps } from "@/schematic/node/pumps";
 import { Safety } from "@/schematic/node/safety";
 import { Sensors } from "@/schematic/node/sensors";
@@ -26,6 +27,7 @@ import { Vessels } from "@/schematic/node/vessels";
 export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   Object.entries({
     ...Cryogenics.BUILTINS,
+    ...Exchangers.BUILTINS,
     ...Fittings.BUILTINS,
     ...Flowmeters.BUILTINS,
     ...General.BUILTINS,
@@ -67,10 +69,12 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
 /**
  * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
  * it draws: each valve, pump, and flowmeter, which draws for the width of its pipe,
- * and the thruster, whose redrawn engine is larger than the box it had.
+ * and the thruster and the heat exchangers, whose redrawn drawings are larger than the
+ * boxes they had.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries({
+    ...Exchangers.SIZED,
     ...Flowmeters.SIZED,
     ...Pumps.SIZED,
     ...Stands.SIZED,
@@ -114,6 +118,7 @@ export interface Names {
 export const NAMES: ReadonlyMap<string, Names> = new Map(
   Object.entries({
     ...Cryogenics.NAMES,
+    ...Exchangers.NAMES,
     ...Fittings.NAMES,
     ...Flowmeters.NAMES,
     ...General.NAMES,
