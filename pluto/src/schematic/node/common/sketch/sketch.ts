@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { location } from "@synnaxlabs/x";
+import type { direction, location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -345,16 +345,13 @@ export const reachTo = (pts: Point[], opening: Opening, at: number): number => {
   return (dx + dy) * (at - (dx === 0 ? port[1] : port[0]));
 };
 
-/** Axis names the axis that a line across an outline is square to. */
-export type Axis = "x" | "y";
-
 /**
  * cut keeps the part of the closed outline pts on one side of the line across it at
  * `at` along axis: at or past it when side is 1, and at or before it when side is -1.
  */
 export const cut = (
   pts: Point[],
-  axis: Axis,
+  axis: direction.Direction,
   at: number,
   side: 1 | -1 = 1,
 ): Point[] => {

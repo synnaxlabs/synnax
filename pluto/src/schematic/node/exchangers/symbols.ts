@@ -17,7 +17,7 @@ import {
   type Behavior,
   draw,
   type KindName,
-} from "@/schematic/node/process/exchangers/drawing";
+} from "@/schematic/node/exchangers/drawing";
 
 /** Exchanger is the kind an exchanger draws and what it shows. */
 type Exchanger = readonly [kind: KindName, behavior: Behavior];

@@ -12,7 +12,7 @@ import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
-import { Exchangers } from "@/schematic/node/process/exchangers";
+import { Exchangers } from "@/schematic/node/exchangers";
 
 /**
  * OLD are the exchangers that drew before this family, the size of the box each had,
