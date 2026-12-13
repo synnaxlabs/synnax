@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from synnax import can, serial, tcp, udp
+from synnax import can, serial, tcp, udp, websocket
 from x import net, payload
 from x.strings import random_name
 
@@ -95,6 +95,12 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
         rack=rack.key,
         name=name,
         address=net.Endpoint(host="10.0.0.2", port=502),
+    )
+
+
+def new_websocket_server(rack: sy.Rack, name: str = "Feed") -> websocket.server.Server:
+    return websocket.server.Server(
+        rack=rack.key, name=name, address=net.Address(host="feed.example.com")
     )
 
 

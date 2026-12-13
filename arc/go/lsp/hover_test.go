@@ -1193,6 +1193,25 @@ func add() {a i32, b i32} i32 {
 		)
 
 		It(
+			"Should list only the exported members of a user module",
+			func(ctx SpecContext) {
+				sources := map[string]string{
+					"lib": "export func fa() {}\nfunc fb() {}",
+				}
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
+				}))
+				server.SetClient(&MockClient{})
+				content := "import (lib)\n\nfunc test() {\n    lib.fa()\n}"
+				OpenArcDocument(server, ctx, uri, content)
+				hover := Hover(server, ctx, uri, 3, 5) // l|ib
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(ContainSubstring("Members: `fa`"))
+				Expect(HoverContents(hover)).ToNot(ContainSubstring("`fb`"))
+			},
+		)
+
+		It(
 			"Should not provide hover for a member of a non-module head",
 			func(ctx SpecContext) {
 				content := "func b() {}\n\nfunc test() {\n    a := 1\n    a.b()\n}"

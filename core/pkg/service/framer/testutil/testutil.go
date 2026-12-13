@@ -1,0 +1,68 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package testutil opens the services that the framer service and its calculations
+// read from.
+package testutil
+
+import (
+	"context"
+
+	"github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	xtestutil "github.com/synnaxlabs/x/testutil"
+)
+
+// Services are the services that the framer service and its calculations read from.
+type Services struct {
+	Status       *status.Service
+	Channel      *channel.Service
+	Calculation  *calculation.Service
+	ChannelGraph *calcgraph.Graph
+}
+
+// OpenServices opens the label, status, group, channel, calculation, and channel graph
+// services on node. They close when the spec or the container that opens them ends.
+func OpenServices(ctx context.Context, node testutil.Node) Services {
+	ginkgo.GinkgoHelper()
+	xtestutil.MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
+	s := Services{
+		Status: xtestutil.MustOpen(status.OpenService(ctx, status.ServiceConfig{
+			DB: node.DB,
+		})),
+	}
+	groups := xtestutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
+	s.Channel = channeltestutil.OpenService(ctx, node, s.Status, groups)
+	s.Calculation = xtestutil.MustOpen(calculation.OpenService(
+		ctx,
+		calculation.ServiceConfig{
+			DB:      node.DB,
+			Channel: s.Channel,
+			Framer:  node.Framer,
+		},
+	))
+	s.ChannelGraph = xtestutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          node.DB,
+		Calculation: s.Calculation,
+		Channel:     s.Channel,
+		Status:      s.Status,
+		Group:       groups,
+	}))
+	return s
+}

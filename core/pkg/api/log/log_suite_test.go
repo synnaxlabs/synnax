@@ -97,5 +97,4 @@ func newCreator(ctx SpecContext) user.User {
 	return u
 }
 
-// grant grants the action on the objects to the subject.
 var grant apitestutil.GrantFunc

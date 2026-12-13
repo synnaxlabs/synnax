@@ -261,7 +261,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 				Expect(v1.StagedTextSites(db)).To(BeEmpty())
 			})
 
-		It("Should write the new name of the channel that v0.62 bound when a "+
+		It("Should write the new name of the channel with the highest key when a "+
 			"top-level channel keeps the old name", func(ctx SpecContext) {
 			builtin := channel(2, "pt", &first)
 			builtin.Internal = true

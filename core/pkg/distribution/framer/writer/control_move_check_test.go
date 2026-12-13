@@ -291,17 +291,8 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 		)
 		BeforeEach(func(ctx SpecContext) {
 			host = testutil.NewNode(ctx)
-			idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:     "named_holder_time",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}}))[0]
-			data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:       "named_holder_data",
-				DataType:   telem.Int64T,
-				LocalIndex: idx.LocalKey,
-			}}))[0]
-			keys = channel.Keys{idx.Key(), data.Key()}
+			idx, data := createClock(ctx, host, "named_holder")
+			keys = channel.Keys{idx, data}
 		})
 		open := func(
 			ctx SpecContext,
