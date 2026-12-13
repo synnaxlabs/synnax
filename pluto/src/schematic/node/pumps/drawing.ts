@@ -191,23 +191,31 @@ const box = (x0: number, y0: number, w: number, h: number, r: number): Point[] =
     r,
   );
 
+/** Mouths are the half widths of the pipe walls at each port that opens into a casing:
+ * suction on the left, discharge on the right, and an ejector's stub at the bottom. */
+interface Mouths {
+  left: number;
+  right: number;
+  bottom: number;
+}
+
 /**
- * wall is one wall of a casing: the pipe wall at height wy, a fillet, the casing
- * outline on that side, a fillet, and the pipe wall again. poly is a dense closed
- * outline, clockwise, that each angle from its center crosses once.
+ * wall is one wall of a casing: the suction pipe wall at height wl, a fillet, the
+ * casing outline on that side, a fillet, and the discharge pipe wall at height wr. poly
+ * is a dense closed outline, clockwise, that each angle from its center crosses once.
  */
-const wall = (poly: Point[], wy: number): Point[] => {
+const wall = (poly: Point[], wl: number, wr: number): Point[] => {
   const mean = (j: 0 | 1): number => poly.reduce((a, q) => a + q[j], 0) / poly.length;
   const c: Point = [mean(0), mean(1)];
-  const far = Math.sign(wy) * (Math.PI / 2) + Math.PI;
+  const far = Math.sign(wl) * (Math.PI / 2) + Math.PI;
   let [start, best] = [0, Infinity];
   for (const [k, q] of poly.entries()) {
     const d = Math.abs(wrap(Math.atan2(q[1] - c[1], q[0] - c[0]) - far));
     if (d < best) [best, start] = [d, k];
   }
   const loop = [...poly.slice(start), ...poly.slice(0, start)];
-  const a = fillet(wy, -1, loop);
-  const b = fillet(wy, 1, loop);
+  const a = fillet(wl, -1, loop);
+  const b = fillet(wr, 1, loop);
   let arc = loop.slice(Math.min(a.i, b.i), Math.max(a.i, b.i) + 1);
   if (
     dist(arc[0], a.pts[a.pts.length - 1]) >
@@ -224,9 +232,9 @@ interface Shell {
 }
 
 /** shell is a casing on the axis, with the top wall on above and the bottom wall on
- * below. Both walls start and end where the pipe meets the casing. */
-const shell = (s: number, above: Point[], below = above): Shell => {
-  const [top, bottom] = [wall(above, -s), wall(below, s)];
+ * below. Both walls start and end where the pipes meet the casing. */
+const shell = (m: Mouths, above: Point[], below = above): Shell => {
+  const [top, bottom] = [wall(above, -m.left, -m.right), wall(below, m.left, m.right)];
   const last = (w: Point[]): Point => w[w.length - 1];
   const x0 = Math.min(top[0][0], bottom[0][0]);
   const x1 = Math.max(last(top)[0], last(bottom)[0]);
@@ -288,13 +296,15 @@ interface Pump {
   jet?: boolean;
 }
 
-/** Kind draws a kind of pump whose pipe walls sit s from its axis. */
+/** Kind draws a kind of pump whose ports open to its mouths. */
 interface Kind {
-  draw: (s: number) => Pump;
-  /** room is the most s that the casing fits. */
+  draw: (m: Mouths) => Pump;
+  /** room is the most half width of a mouth that the casing fits. */
   room: number;
   /** rotor names the part that moves. */
   rotor: string;
+  /** stub is true for a kind whose bottom port opens into its casing. */
+  stub?: boolean;
 }
 
 /** impeller draws six backward curved vanes around a hub. */
@@ -318,14 +328,14 @@ const impeller = (r: number): string => {
  * impeller sits in the middle of the casing, not on the spiral's center, so the gap
  * around it looks even.
  */
-const centrifugal = (s: number): Pump => {
-  const [r0, r1] = [VOLUTE - s, VOLUTE + s];
+const centrifugal = (m: Mouths): Pump => {
+  const [r0, r1] = [VOLUTE - m.right, VOLUTE + m.right];
   const spiral = Array.from({ length: 721 }, (_, k): Point => {
     const t = (k / 720) * TAU;
     const r = r0 + ((r1 - r0) * t) / TAU;
     return [r * Math.sin(t), -r * Math.cos(t)];
   });
-  const [low, high] = [fillet(s, -1, spiral), fillet(-s, -1, spiral)];
+  const [low, high] = [fillet(m.left, -1, spiral), fillet(-m.left, -1, spiral)];
   const mouth = Math.max(...[...low.pts, ...high.pts].map(([x]) => -x));
   const x = r1 * 0.95;
   const first: Point[] = [
@@ -340,7 +350,7 @@ const centrifugal = (s: number): Pump => {
     ...spiral.slice(high.i),
     [x, -r1],
   ];
-  const pivot: Point = [-0.38 * s, 0.49 * s];
+  const pivot: Point = [-0.38 * m.right, 0.49 * m.right];
   const outline = [...first, ...second];
   return {
     markup:
@@ -360,7 +370,7 @@ const centrifugal = (s: number): Pump => {
   };
 };
 
-const round = (s: number): Shell => shell(s, circle([0, 0], CASE));
+const round = (m: Mouths): Shell => shell(m, circle([0, 0], CASE));
 
 /** onRound places the top and bottom ports of a round casing. */
 const onRound = (sh: Shell): Pump["ports"] => ({
@@ -370,8 +380,8 @@ const onRound = (sh: Shell): Pump["ports"] => ({
 });
 
 /** turbo draws a turbomolecular pump from its inlet: a ring of slanted blades. */
-const turbo = (s: number): Pump => {
-  const sh = round(s);
+const turbo = (m: Mouths): Pump => {
+  const sh = round(m);
   const blades = Array.from({ length: 14 }, (_, k) => {
     const t = (k * TAU) / 14;
     return (
@@ -405,8 +415,8 @@ const vanes = (e: number, ri: number, rr: number, count: number): string => {
 
 /** vane draws a rotor set low in a round casing, which leaves a crescent above it, and
  * the vanes that slide out of the rotor to the wall. */
-const vane = (s: number): Pump => {
-  const sh = round(s);
+const vane = (m: Mouths): Pump => {
+  const sh = round(m);
   const ri = CASE - WALL / 2 - 0.4;
   const e = 6;
   const rr = ri - e - 0.5;
@@ -421,8 +431,8 @@ const vane = (s: number): Pump => {
 };
 
 /** liquidRing draws an impeller set low in a ring of liquid that lines the casing. */
-const liquidRing = (s: number): Pump => {
-  const sh = round(s);
+const liquidRing = (m: Mouths): Pump => {
+  const sh = round(m);
   const ri = CASE - WALL / SIZE / 2;
   const surface = ri - 4.5;
   const liquid =
@@ -452,9 +462,9 @@ const liquidRing = (s: number): Pump => {
 };
 
 /** screw draws two screws in a long casing. */
-const screw = (s: number): Pump => {
+const screw = (m: Mouths): Pump => {
   const [l, h, p] = [27, 13, 6];
-  const sh = shell(s, box(-l, -h, 2 * l, 2 * h, 7));
+  const sh = shell(m, box(-l, -h, 2 * l, 2 * h, 7));
   const inside = [
     (q: Point): number => q[0] + l - 5,
     (q: Point): number => l - 5 - q[0],
@@ -476,9 +486,9 @@ const screw = (s: number): Pump => {
 };
 
 /** cavity draws a progressive cavity pump: a helical rotor in a long casing. */
-const cavity = (s: number): Pump => {
+const cavity = (m: Mouths): Pump => {
   const [l, h, p, a] = [27, 10, 16, 3];
-  const sh = shell(s, box(-l, -h, 2 * l, 2 * h, 6));
+  const sh = shell(m, box(-l, -h, 2 * l, 2 * h, 6));
   const xs = Array.from({ length: 2 * (l - 3) + 1 }, (_, k) => -l + 3 + k);
   const worm = xs
     .map((x, i) => `${i === 0 ? "M" : "L"}${x} ${n(a * Math.sin((TAU * x) / p))}`)
@@ -515,12 +525,12 @@ const chamber = (top: Point[]): Point[] => {
 };
 
 /** diaphragm draws a body with a dome on top, and the membrane at its base. */
-const diaphragm = (s: number): Pump => {
+const diaphragm = (m: Mouths): Pump => {
   const dome = sweep([0, -9], 11, Math.PI, TAU, 40).map(([x, y]): Point => [
     x,
     -9 + (y + 9) * (10 / 11),
   ]);
-  const sh = shell(s, chamber(dome));
+  const sh = shell(m, chamber(dome));
   return {
     markup: `${casing(sh)}<g class="${ROTOR}">${stroke("M-10 -9H10", width(1.6))}</g>`,
     ports: { ...ports(sh), top: [0, -19], bottom: [0, 9] },
@@ -529,9 +539,9 @@ const diaphragm = (s: number): Pump => {
 };
 
 /** piston draws a body with a cylinder on top, and the piston and its rod in it. */
-const piston = (s: number): Pump => {
+const piston = (m: Mouths): Pump => {
   const sh = shell(
-    s,
+    m,
     chamber([
       [-7, -9],
       [-7, -25],
@@ -566,15 +576,15 @@ const smooth = (a: number, b: number, x: number): number => {
  * ejector draws a jet pump: the motive pipe runs on as a nozzle into a chamber, which
  * draws the suction stub from below, then a throat and a diffuser. Only the jet moves.
  */
-const ejector = (s: number): Pump => {
+const ejector = (m: Mouths): Pump => {
   const h = (x: number): number =>
-    s +
-    (9 - s) * smooth(-29, -22, x) -
+    m.left +
+    (9 - m.left) * smooth(-29, -22, x) -
     (9 - 3.2) * smooth(-2, 6, x) +
-    (s - 3.2) * smooth(9, 26, x);
+    (m.right - 3.2) * smooth(9, 26, x);
   const xs = Array.from({ length: 125 }, (_, k) => -32 + k * 0.5);
   const { x: sx, reach } = EJECTOR;
-  const [l, r] = [sx - s, sx + s];
+  const [l, r] = [sx - m.bottom, sx + m.bottom];
   const top = xs.map((x): Point => [x, -h(x)]);
   const left: Point[] = [
     ...xs.filter((x) => x <= l - FILLET).map((x): Point => [x, h(x)]),
@@ -593,7 +603,7 @@ const ejector = (s: number): Pump => {
     markup:
       `${
         casing({ walls: [top, left, right], outline }) +
-        stroke(`M-29 ${n(-s)}L-5 -1.4M-29 ${n(s)}L-5 1.4`, width(1.4))
+        stroke(`M-29 ${n(-m.left)}L-5 -1.4M-29 ${n(m.left)}L-5 1.4`, width(1.4))
       }<path class="${ROTOR}" d="M-5 0H9" fill="none" stroke-width="${width(1.4)}" ` +
       `stroke-dasharray="${dash} ${dash}" stroke-dashoffset="${width(1)}" />`,
     ports: {
@@ -611,9 +621,9 @@ const ejector = (s: number): Pump => {
  * axial draws an axial compressor from the side: a casing that narrows toward
  * discharge, a drum, and rows of blades.
  */
-const axial = (s: number): Pump => {
+const axial = (m: Mouths): Pump => {
   const sh = shell(
-    s,
+    m,
     polygon(
       [
         [-22, -15],
@@ -640,10 +650,12 @@ const axial = (s: number): Pump => {
     `L-19 ${n(drum(-19))}Q-21 0 -19 ${n(-drum(-19))}Z`;
   return {
     markup:
-      `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}` +
+      // The drum's fills sit between its rotor's two groups, so the running look
+      // strokes only the blades and the drum's outline.
+      `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}</g>` +
       `<path d="${d}" fill="${GROUND}" stroke="none" />` +
       `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
-      `stroke="none" />${stroke(d, width(1.4))}</g>`,
+      `stroke="none" /><g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
     ports: { ...ports(sh), top: [0, -11.75], bottom: [0, 11.75] },
     points: sh.outline,
   };
@@ -660,7 +672,7 @@ const KINDS = {
   cavity: { draw: cavity, room: 6.5, rotor: "Rotor" },
   diaphragm: { draw: diaphragm, room: 5.5, rotor: "Diaphragm" },
   piston: { draw: piston, room: 5.5, rotor: "Piston" },
-  ejector: { draw: ejector, room: 6, rotor: "Jet" },
+  ejector: { draw: ejector, room: 6, rotor: "Jet", stub: true },
 } as const satisfies Record<string, Kind>;
 
 /** KindName names a kind of pump. */
@@ -701,11 +713,11 @@ const HANDLE_KEYS: Record<location.Outer, string> = {
 };
 
 /**
- * layout draws a kind of pump whose pipe walls sit s from its axis. Its box centers on
- * the axis, so the center of the box a pump keeps stays on the line through its ports.
+ * layout draws a kind of pump whose ports open to m. Its box centers on the axis, so
+ * the center of the box a pump keeps stays on the line through its ports.
  */
-const layout = (kind: Kind, s: number): schematic.symbol.Spec => {
-  const pump = kind.draw(s);
+const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
+  const pump = kind.draw(m);
   const hx = Math.max(...pump.points.map(([x]) => Math.abs(x))) + MARGIN;
   const hy = Math.max(...pump.points.map(([, y]) => Math.abs(y))) + MARGIN;
   const at = ([x, y]: Point): { x: number; y: number } => ({
@@ -749,26 +761,38 @@ const layout = (kind: Kind, s: number): schematic.symbol.Spec => {
 };
 
 /**
- * sized returns a pump of a kind that draws for the width of its pipe, inside the box
- * the pump had before, frame units square. Its casing keeps its size, and its pipe
- * walls meet the walls of its pipe at any scale, while the casing can hold them.
+ * sized returns a pump of a kind that draws for the widths of its pipes, inside the
+ * box the pump had before, frame units square. Its casing keeps its size, and the walls
+ * of each port meet the walls of the pipe on its handle at any scale, while the casing
+ * can hold them. A port that no pipe holds opens to the widest pipe the pump holds.
  */
 export const sized = (name: KindName, frame: number): Custom.Sized => {
   const kind: Kind = KINDS[name];
-  const drawn = new Map<number, schematic.symbol.Spec>();
+  const drawn = new Map<string, schematic.symbol.Spec>();
   return {
     frame: { dimensions: { width: frame, height: frame } },
-    draw: (tube = PIPE_WIDTH, scale = 1) => {
-      const s = n(Math.min(kind.room, (tube / 2 - WALL / 2) / (SIZE * scale)));
-      let spec = drawn.get(s);
+    draw: (tubes, scale = 1) => {
+      const px = SIZE * Primitive.resolveScale(scale);
+      const widest = Custom.widest(tubes) ?? PIPE_WIDTH;
+      const half = (side: location.Outer): number => {
+        const tube = tubes?.get(HANDLE_KEYS[side]) ?? widest;
+        return n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));
+      };
+      const m: Mouths = {
+        left: half("left"),
+        right: half("right"),
+        bottom: kind.stub === true ? half("bottom") : 0,
+      };
+      const key = `${m.left} ${m.right} ${m.bottom}`;
+      let spec = drawn.get(key);
       if (spec == null) {
-        spec = layout(kind, s);
+        spec = layout(kind, m);
         // A resize draws at each scale it passes, so the oldest drawings give way.
         for (const old of drawn.keys()) {
           if (drawn.size < KEPT) break;
           drawn.delete(old);
         }
-        drawn.set(s, spec);
+        drawn.set(key, spec);
       }
       return spec;
     },

@@ -1118,6 +1118,24 @@ var _ = Describe("Avg", func() {
 			},
 		)
 
+		It("Should not fold a sample again on a false reset in an Arc flow",
+			func(ctx SpecContext) {
+				s := openMathWithReset(ctx, "avg", types.F64(), nil)
+				send(s, []float64{10, 20}, 1, 2)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 15.0)
+				resetNode := s.state.Node("reset_signal")
+				*resetNode.Output(0) = telem.NewSeriesV(false)
+				*resetNode.OutputTime(0) = telem.NewSeriesSecondsTSV(3)
+				resetNode.MarkFresh(0)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 15.0)
+				send(s, []float64{60}, 4)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 30.0)
+			},
+		)
+
 		It("Should apply on arrival in an Arc flow", func(ctx SpecContext) {
 			s := openMathWithReset(ctx, "avg", types.F64(), nil)
 			send(s, []float64{10, 30}, 1, 3)
@@ -1650,6 +1668,41 @@ var _ = Describe("Alignment", func() {
 		resultTime := *s.state.Node("math").OutputTime(0)
 		Expect(resultTime.Alignment).To(Equal(telem.Alignment(175)))
 	})
+
+	DescribeTable(
+		"Should give the bounds of the last input sample by sample time, not the reset's",
+		func(ctx SpecContext, inputs types.Params) {
+			s := openMathWithReset(
+				ctx,
+				"avg",
+				types.F64(),
+				inputs,
+				stlmath.WithSampleTime(),
+			)
+			input := telem.NewSeriesV(10.0, 20.0, 30.0)
+			input.Alignment = telem.NewAlignment(1, 4)
+			*s.inputNode.Output(0) = input
+			*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3)
+			s.inputNode.MarkFresh(0)
+			resetNode := s.state.Node("reset_signal")
+			reset := telem.NewSeriesV(false)
+			reset.Alignment = telem.NewAlignment(1, 2)
+			*resetNode.Output(0) = reset
+			*resetNode.OutputTime(0) = telem.NewSeriesSecondsTSV(2)
+			resetNode.MarkFresh(0)
+			nextChanged(ctx, s.n)
+			m := s.state.Node("math")
+			expectOutput(s.state, 20.0)
+			for _, out := range []telem.Series{*m.Output(0), *m.OutputTime(0)} {
+				Expect(out.Alignment).To(Equal(telem.NewAlignment(1, 6)))
+				Expect(out.TimeRange).To(Equal((3 * telem.SecondTS).SpanRange(1)))
+			}
+		},
+		Entry("a reduction with no window", nil),
+		Entry("a window", types.Params{
+			{Name: "duration", Type: types.TimeSpan(), Value: 5 * telem.Second},
+		}),
+	)
 })
 
 var _ = Describe("Derivative", func() {

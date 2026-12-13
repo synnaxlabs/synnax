@@ -17,11 +17,12 @@ from typing import Any
 import pytest
 import yaml
 
+import gh
+import git
 import since_green
 from since_green import (
     HEAD,
     NEWEST,
-    changed,
     green_head,
     matches,
     narrow,
@@ -242,36 +243,6 @@ class TestOutputs:
         assert "::notice::Only integration/ changed" in capsys.readouterr().err
 
 
-class TestChanged:
-    """Tests listing the changed files of a real repository."""
-
-    def test_should_list_the_files_between_two_commits(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        def git(*args: str) -> str:
-            return subprocess.run(
-                ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
-                cwd=tmp_path,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-
-        git("init", "-q")
-        git("remote", "add", "origin", str(tmp_path))
-        (tmp_path / "a.go").write_text("package a\n")
-        git("add", ".")
-        git("commit", "-qm", "green")
-        base = git("rev-parse", "HEAD")
-        (tmp_path / "integration").mkdir()
-        (tmp_path / "integration" / "a.py").write_text("x = 1\n")
-        git("add", ".")
-        git("commit", "-qm", "push")
-        head = git("rev-parse", "HEAD")
-        monkeypatch.chdir(tmp_path)
-        assert changed(base, head) == ["integration/a.py"]
-
-
 class TestMain:
     """Tests the command line entry."""
 
@@ -282,7 +253,7 @@ class TestMain:
         monkeypatch.chdir(tmp_path)
         monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
         monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(PATHS)))
-        monkeypatch.setattr(since_green, "_gh_api", FakeApi(head=""))
+        monkeypatch.setattr(gh, "api", FakeApi(head=""))
 
     def test_should_print_each_filter_and_the_record_name(
         self, capsys: pytest.CaptureFixture[str]
@@ -299,8 +270,9 @@ class TestMain:
     def test_should_print_that_the_green_run_is_reused(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setattr(since_green, "_gh_api", FakeApi())
-        monkeypatch.setattr(since_green, "changed", lambda b, h: ["integration/a.py"])
+        monkeypatch.setattr(gh, "api", FakeApi())
+        changed = ["integration/a.py"]
+        monkeypatch.setattr(git, "changed", lambda b, h: changed)
         since_green.main(["since_green.py", "7", "main", "o/r"])
         assert capsys.readouterr().out.splitlines() == [
             "core=false",
@@ -318,18 +290,3 @@ class TestMain:
     ) -> None:
         since_green.main(["since_green.py", *argv])
         assert capsys.readouterr().out.splitlines()[-2:] == ["green=", "reuse=false"]
-
-    def test_should_call_the_api_through_gh_api_sh(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.undo()
-        calls: list[list[str]] = []
-
-        def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-            calls.append(args)
-            return subprocess.CompletedProcess(args, 0, stdout="sha\n")
-
-        monkeypatch.setattr(subprocess, "run", run)
-        assert since_green._gh_api("repos/o/r/pulls/1") == "sha\n"
-        assert calls[0][0].endswith("gh_api.sh")
-        assert calls[0][1:] == ["repos/o/r/pulls/1"]

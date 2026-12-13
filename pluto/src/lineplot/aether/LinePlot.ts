@@ -256,7 +256,6 @@ export class LinePlot
       this.setState((p) => ({ ...p, loading, fetching }));
   }
 
-  // syncBreaks sets the counts of the breaks of x1.
   private syncBreaks(x1: Axis | undefined): void {
     const gaps = x1?.layout.gaps ?? [];
     const open = gaps.filter((g) => g.open).length;

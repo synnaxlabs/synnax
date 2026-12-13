@@ -53,12 +53,12 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 		x := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		calc := calculation.Calculation{}
 		var created []channel.Channel
+		// x starts at the top, so the bare name of the calculation reads it.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			if err = layer.Group.NewWriter(tx).Create(ctx, &f); err != nil {
 				return err
 			}
 			w := layer.Channel.NewWriter(tx)
-			idx.Group, x.Group = &f.Key, &f.Key
 			if err = w.Create(ctx, &idx); err != nil {
 				return err
 			}
@@ -71,6 +71,19 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 				ctx,
 				&calc,
 				channel.Channel{Name: UniqueChannelName()},
+			)
+			return err
+		})).To(Succeed())
+		// Arc cannot read the path of f, so the move keeps the bare name, which reads x
+		// through the reads of the calculation.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.Tree.ApplyMove(
+				ctx,
+				tx,
+				[]channel.Key{x.Key()},
+				&f.Key,
+				nil,
+				impact.ApplyOptions{},
 			)
 			return err
 		})).To(Succeed())

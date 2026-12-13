@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location } from "@synnaxlabs/x";
 
-import type { Custom } from "@/schematic/node/common/custom";
+import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -89,12 +89,14 @@ const casing = ({ walls: w, outline }: Sketch.Opened): string =>
 
 /**
  * Pipe is the pipe a meter draws for: its walls sit s from its axis, and they run lap
- * past each port, both in the units of the drawing. tube is its outer width in pixels.
+ * past each port, both in the units of the drawing. tube is its outer width in pixels,
+ * and each unit of the drawing takes px pixels on the screen.
  */
 interface Pipe {
   s: number;
   lap: number;
   tube: number;
+  px: number;
 }
 
 /** inset moves a port on an axis through the origin lap toward the origin. */
@@ -199,10 +201,13 @@ const CORIOLIS = 26;
 
 /**
  * coriolis draws the line climbing through a bent measuring tube in its housing and
- * dropping back to the axis. The tube keeps the width of its pipe.
+ * dropping back to the axis. The tube keeps the width of its pipe while its bends hold
+ * it, and narrows to them on a node scaled down past that, so it never folds over a
+ * bend or leaves its housing.
  */
-const coriolis: Kind["draw"] = ({ lap, tube }) => {
+const coriolis: Kind["draw"] = ({ lap, tube, px }) => {
   const [x, top, r] = [12, -25, 6];
+  const width = n(Math.min(tube, 2 * r * px));
   const end = n(CORIOLIS + lap);
   const d =
     `M${-end} 0H${-x - r}Q${-x} 0 ${-x} ${-r}V${top + r}` +
@@ -212,12 +217,12 @@ const coriolis: Kind["draw"] = ({ lap, tube }) => {
     ...Sketch.plate(-19, top - 7, 38, 13 - top, 8),
     lit: "M-11 -31.4H11",
   };
-  const bore = tube - 2 * WALL;
+  const bore = width - 2 * WALL;
   const head = headTop(top - 7);
   return {
     shapes:
       F(housing) +
-      walls(d, tube, "butt") +
+      walls(d, width, "butt") +
       Sketch.stroke(d, GROUND, bore, { cap: "butt" }) +
       walls(d, bore, "butt", ` stroke-opacity="${BORE}"`) +
       F(Sketch.plate(-3.5, top - 4.5, 7, 3, 0.75)) +
@@ -718,15 +723,16 @@ export const sized = (
   const drawn = new Map<string, schematic.symbol.Spec>();
   return {
     frame: { dimensions },
-    draw: (tube = PIPE, scale = 1) => {
+    draw: (tubes, scale = 1) => {
+      const tube = Custom.widest(tubes) ?? PIPE;
       const k = Math.max(1, tube / PIPE);
       const px = k * Primitive.resolveScale(scale);
       const s = n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));
       const lap = n(LAP / px);
-      const key = `${tube} ${s} ${lap}`;
+      const key = `${tube} ${s} ${lap} ${n(px)}`;
       let spec = drawn.get(key);
       if (spec == null) {
-        spec = layout(kind.draw({ s, lap, tube }), k);
+        spec = layout(kind.draw({ s, lap, tube, px }), k);
         // A resize draws at each scale it passes, so the oldest drawings give way.
         for (const old of drawn.keys()) {
           if (drawn.size < KEPT) break;

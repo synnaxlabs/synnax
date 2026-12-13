@@ -228,11 +228,7 @@ export const Lead = ({
 const compactStart = (start: TimeStamp, now: TimeStamp): string => {
   if (Telem.Text.describeDay(start, now) === "Today")
     return Telem.Text.formatTime(start, TimeSpan.MINUTE);
-  return start.date().toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: start.localYear === now.localYear ? undefined : "numeric",
-  });
+  return Telem.Text.formatDate(start, now);
 };
 
 const startShown = (when: HTMLElement): boolean => {

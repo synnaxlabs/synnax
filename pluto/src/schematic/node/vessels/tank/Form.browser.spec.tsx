@@ -93,23 +93,35 @@ describe("Tank shape and heads form", () => {
 
   it("should store the supports picked", async () => {
     const result = renderStyle();
-    await pick("None", "Legs");
+    await pick("No supports", "Legs");
     await waitFor(() => expect(result.value(path.supports)).toBe("legs"));
   });
 
-  it("should clear the supports when None is picked", async () => {
+  it("should clear the supports when No supports is picked", async () => {
     const result = renderStyle({ supports: "skirt" });
-    await pick("Skirt", "None");
+    await pick("Skirt", "No supports");
     await waitFor(() => expect(result.value(path.supports)).toBeUndefined());
   });
 
+  it("should pin No supports under the list, below a divider, with the none icon", async () => {
+    renderStyle({ supports: "legs" });
+    fireEvent.click(screen.getByText("Legs"));
+    const none = await screen.findByRole("option", { name: "No supports" });
+    const list = screen.getByRole("option", { name: "Skirt" }).parentElement;
+    expect(list?.contains(none)).toBe(false);
+    expect(none.querySelector("svg")).not.toBeNull();
+    expect(none.previousElementSibling?.classList.contains("lyra-menu__divider")).toBe(
+      true,
+    );
+  });
+
   it.each([
-    ["vertical", ["None", "Legs", "Skirt", "Lugs"]],
-    ["horizontal", ["None", "Saddles"]],
-    ["sphere", ["None", "Legs", "Skirt"]],
+    ["vertical", ["Legs", "Skirt", "Lugs", "No supports"]],
+    ["horizontal", ["Saddles", "No supports"]],
+    ["sphere", ["Legs", "Skirt", "No supports"]],
   ] as const)("should offer the supports a %s tank takes", async (shape, names) => {
     renderStyle({ shape });
-    fireEvent.click(screen.getByText("None"));
+    fireEvent.click(screen.getByText("No supports"));
     const options = await screen.findAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual(names);
   });

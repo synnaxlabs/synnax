@@ -292,6 +292,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const { nodesStore } = useReactFlowStoreApi();
   const [lines] = useState(Edge.Lines.createStore);
   const [keepouts] = useState(Keepout.createStore);
+  const [starts] = useState(Node.Handle.createStarts);
   const [cache] = useState(Edge.Route.createCache);
   const theme = Theming.use();
   const full = edges.flatMap((e): schematic.Edge[] => {
@@ -324,6 +325,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();
     const reported = keepouts.get();
+    const started = starts.get();
     const bodies = new Map<string, Edge.Lines.Body>();
     for (const node of nodeLookup.values()) {
       const config = nodeConfigs.get(node.id) as Node.Config | undefined;
@@ -347,22 +349,32 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     }
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
     // A pipe draws the ends look of the symbol it meets at a handle. A line part takes
-    // the pipe to its center and draws its own look, a tee's look draws on its arms,
-    // an agitator draws the flange it stands on, and a tank draws the flange of its
-    // nozzle in its own color. Where the symbol draws the faces of its flanges, a
-    // flanged pipe draws only its own ring.
-    const fittingOf = (node: string): Edge.Lines.End["fitting"] => {
+    // the pipe to its center and draws its own look, and a tee's look draws on its
+    // arms. A symbol that draws its own ends takes none, as a plate exchanger flanges
+    // its ports and an agitator draws the flange it stands on. Where the symbol draws
+    // the faces of its flanges, a flanged pipe draws only its own ring. A tank draws
+    // the flange of its nozzle in its own color, and a pipe draws any other look from
+    // where that flange stands, which the tank reports.
+    const fittingOf = (
+      node: string,
+      port: string,
+    ): Pick<Edge.Lines.End, "fitting" | "start"> => {
       const config = nodeConfigs.get(node) as Node.Config | undefined;
-      if (
-        config?.variant !== "symbol" ||
-        bodies.get(node)?.routing !== "around" ||
-        !Node.takesEnds(config)
-      )
-        return undefined;
+      if (config?.variant === "tank") {
+        const look = config.nozzles?.[port]?.ends ?? config.ends ?? ends;
+        if (look == null || look === "plain" || look === "flanged") return {};
+        const start = started.get(node)?.get(port);
+        const at = nodeLookup.get(node)?.internals.positionAbsolute;
+        if (start == null || at == null) return {};
+        return { fitting: look, start: xy.translate(at, start) };
+      }
+      if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
+        return {};
+      if (!Node.takesEnds(config)) return {};
       const look = config.ends ?? ends;
       const { spec } = config;
       const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);
-      return look === "flanged" && faced ? "mate" : look;
+      return { fitting: look === "flanged" && faced ? "mate" : look };
     };
     const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
@@ -382,12 +394,12 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         source: {
           node: edge.source.node,
           handle: source,
-          fitting: fittingOf(edge.source.node),
+          ...fittingOf(edge.source.node, edge.source.param),
         },
         target: {
           node: edge.target.node,
           handle: target,
-          fitting: fittingOf(edge.target.node),
+          ...fittingOf(edge.target.node, edge.target.param),
         },
         variant: config.variant,
         bends: lines.dragged(edge.key) ?? carried.get(edge.key) ?? config.bends,
@@ -520,6 +532,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const unsubscribers = [
       nodesStore.subscribe(onGeometry),
       keepouts.subscribe(onInput),
+      starts.subscribe(onInput),
       lines.subscribeInput(onInput),
     ];
     return () => {
@@ -527,7 +540,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       unsubscribers.forEach((u) => u());
       if (frame != null) cancelAnimationFrame(frame);
     };
-  }, [nodesStore, keepouts, lines, recomputeRef, cache]);
+  }, [nodesStore, keepouts, starts, lines, recomputeRef, cache]);
   // A change to a line or a symbol lays lines out before paint, within the frame
   // budget, and the scheduler routes the lines the pass left owed. A drag of joined
   // symbols changes pipe configs on each frame, so this pass needs the budget too.
@@ -541,9 +554,11 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       <Edge.Lines.Context value={lines}>
         <Node.Handle.OccupiedProvider value={occupied}>
           <Node.Handle.EndsProvider value={ends}>
-            <Edge.Lines.Layer drawOf={drawOf} />
-            <FormingTees />
-            {children}
+            <Node.Handle.StartsProvider value={starts}>
+              <Edge.Lines.Layer drawOf={drawOf} />
+              <FormingTees />
+              {children}
+            </Node.Handle.StartsProvider>
           </Node.Handle.EndsProvider>
         </Node.Handle.OccupiedProvider>
       </Edge.Lines.Context>

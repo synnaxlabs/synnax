@@ -52,6 +52,7 @@ import {
   numberedName,
   sourcePrefix,
 } from "@/platform/icd/sources";
+import { StartRequestField } from "@/platform/icd/StartRequest";
 import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use as useTree } from "@/platform/icd/tree/use";
@@ -161,8 +162,8 @@ const messageProps = (
 interface EntryDetailsProps {
   /** The key of the entry. */
   entry: string;
-  /** Hides the poll, for a device that sends on its own. */
-  pollUnsupported?: boolean;
+  /** Hides the start request and the poll, for a device that sends on its own. */
+  requestsUnsupported?: boolean;
   /** The open form of the ICD of the entry. */
   format?: FormatForm;
   /** The props of the message of an entry that reads one. */
@@ -178,13 +179,13 @@ interface EntryDetailsProps {
 }
 
 /**
- * The details of an entry and its poll. An entry that reads one message also shows its
- * format and timestamp, which each message of an entry that reads several shows on its
- * own.
+ * The details of an entry, its start request, and its poll. An entry that reads one
+ * message also shows its format and timestamp, which each message of an entry that
+ * reads several shows on its own.
  */
 const EntryDetails = ({
   entry,
-  pollUnsupported = false,
+  requestsUnsupported = false,
   format,
   message,
   onAddField,
@@ -197,6 +198,10 @@ const EntryDetails = ({
   const entries = PForm.useFieldValue(ENTRIES);
   const messages = useMessages();
   const reads = PForm.useFieldValue(path.messages);
+  const entryFormat = payloadsIn(
+    entries.filter((e) => e.key === entry),
+    messages,
+  )[0]?.format;
   const icdKey = PForm.useFieldValue(path.icd);
   const encoding = PForm.useFieldValue(
     PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
@@ -229,7 +234,12 @@ const EntryDetails = ({
               preview={isPreview}
             />
           )}
-          {!pollUnsupported && <PollFields path={path} />}
+          {!requestsUnsupported && (
+            <>
+              <StartRequestField path={path} hex={entryFormat === "binary"} />
+              <PollFields path={path} />
+            </>
+          )}
         </PForm.Section>
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
@@ -247,12 +257,15 @@ interface PanesProps extends EntriesProps {
 export interface EntriesProps {
   /** The device of the entries, with the channels that deploys stored for it. */
   device: { name: string; read: Task.StoredChannels["read"] };
-  /** Hides the poll of each entry, for a device that sends on its own. */
-  pollUnsupported?: boolean;
+  /**
+   * Hides the start request and the poll of each entry, for a device that sends on its
+   * own.
+   */
+  requestsUnsupported?: boolean;
 }
 
 /** The entries as a tree, beside the details of the selected item. */
-const Panes = ({ device, pollUnsupported, prefix }: PanesProps): ReactElement => {
+const Panes = ({ device, requestsUnsupported, prefix }: PanesProps): ReactElement => {
   const client = PSynnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
@@ -369,7 +382,7 @@ const Panes = ({ device, pollUnsupported, prefix }: PanesProps): ReactElement =>
       <EntryDetails
         key={entry.key}
         entry={entry.key}
-        pollUnsupported={pollUnsupported}
+        requestsUnsupported={requestsUnsupported}
         format={format}
         message={
           entry.messages.length === 1
@@ -459,18 +472,26 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
 
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads messages of one ICD, and can poll the
- * device with a query unless pollUnsupported is set. A new entry with no ICD to join
- * reads a new ICD named after the device. The channels that deploying creates start
- * with the name of the device and the position of the entry, such as `port_2_pressure`.
+ * `config.entries` of its form. Each entry reads messages of one ICD. Unless
+ * requestsUnsupported is set, it can send the device a start request each time the
+ * connection opens, and poll it with a query. A new entry with no ICD to join reads a
+ * new ICD named after the device. The channels that deploying creates start with the
+ * name of the device and the position of the entry, such as `port_2_pressure`.
  */
-export const Entries = ({ device, pollUnsupported }: EntriesProps): ReactElement => {
+export const Entries = ({
+  device,
+  requestsUnsupported,
+}: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
       <EntryPlans prefix={prefix} stored={device.read}>
-        <Panes device={device} pollUnsupported={pollUnsupported} prefix={prefix} />
+        <Panes
+          device={device}
+          requestsUnsupported={requestsUnsupported}
+          prefix={prefix}
+        />
       </EntryPlans>
     </WithFormats>
   );
