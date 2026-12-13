@@ -2317,6 +2317,9 @@ TEST_F(ForwarderSpoolTest, SpoolsWhatIsLeftAtTheDrainTimeout) {
         {.drain_timeout = 100 * x::telem::MILLISECOND,
          .open_segment = this->open_segment()}
     );
+    // Paced writes would wait for the slow Core until the stall bound, which a busy
+    // scheduler may not reach, so the queue could be empty at the close.
+    forwarder.interrupt();
     constexpr size_t frames = 100;
     for (size_t i = 0; i < frames; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
