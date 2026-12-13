@@ -2725,11 +2725,12 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
              return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
          }}
     );
-    x::defer::defer release([&server] { server->allow(1000); });
+    // A failed check must not leave the forwarder thread waiting for the Core.
+    x::defer::defer release([&server] { server->allow(1'000'000); });
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
     // The writes fill the queue and start a spill that the spool refuses. A write
-    // after the refusal waits for the Core.
+    // after the refusal waits for the Core until interrupt() ends the wait.
     std::atomic<int> written = 1;
     std::thread writes([&] {
         while (refusals->load() == 0) {
@@ -2738,8 +2739,9 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
         }
     });
     ASSERT_EVENTUALLY_GE(refusals->load(), 1);
-    server->allow(1);
+    forwarder.interrupt();
     writes.join();
+    server->allow(1);
     ASSERT_EVENTUALLY_EQ(server->started.load(), 2);
     // The spool takes the queued frames before the spill, then refuses the spill.
     *takes = 1;
@@ -2748,7 +2750,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
     ASSERT_EVENTUALLY_GE(refusals->load(), 2);
     ASSERT_EQ(forwarder.dropped().total(), 0);
     server->restore();
-    server->allow(1000);
+    server->allow(written.load());
     ASSERT_TRUE(forwarder.retry());
     const auto spooled = this->spooled();
     ASSERT_FALSE(spooled.empty());
