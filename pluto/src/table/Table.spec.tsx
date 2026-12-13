@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -351,9 +351,7 @@ describe("Table", () => {
       text.innerText = "after";
       fireEvent.keyDown(text, { key: "Enter" });
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/table/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, "/table/dispatch", textKey)[0]).toMatchObject({
           actions: [
             {
               type: "set",
@@ -508,9 +506,7 @@ describe("Table", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith(["b"]);
       expect(document.activeElement).toBe(c.container.querySelector("table"));
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/table/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, "/table/dispatch", created.key)[0]).toMatchObject({
           actions: [{ type: "set", set: { value: "edited" } }],
         }),
       );
