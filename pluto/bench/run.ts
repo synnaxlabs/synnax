@@ -85,8 +85,11 @@ const PAN_STEPS = 60;
 const PAN_STEP_MS = 2;
 // A drag is a press, its steps, and a release.
 const PAN_DRAGS = Math.floor(MEASURE_MS / ((PAN_STEPS + 2) * PAN_STEP_MS));
-// How far the pan driver can fall behind its pace before it warns.
+// How far the pan driver can fall behind its pace before it warns. A host timer coarser
+// than the pace shows as a lag of about one timer step.
 const PAN_LAG_MS = (PAN_STEPS * PAN_STEP_MS) / 10;
+// Raise it when a change to a case's input or to a measure makes older floors wrong.
+const BENCH_VERSION = 2;
 // The share of a case's measure window that the traced window drives.
 const TRACE_SHARE = 0.3;
 // The user timing mark at each end of the traced window.
@@ -679,8 +682,8 @@ const measure = async (
     const seconds = (performance.now() - start) / 1000;
     if (lagMs != null && lagMs > PAN_LAG_MS)
       console.log(
-        `  the pan driver fell ${lagMs.toFixed(0)} ms behind its pace, so the ` +
-          "arms may not get the same input",
+        `  the pan driver fell ${lagMs.toFixed(1)} ms behind its ${PAN_STEP_MS} ms ` +
+          "pace, so the arms may not get the same input",
       );
     const [m1, t1] = [await messagesOf(page), await metricsOf(cdp)];
     const report = await statsOf(page, true);
@@ -961,7 +964,14 @@ const main = async (): Promise<void> => {
       const { browser, glRenderer } = await probe(r, url);
       const p = { ...r, glRenderer };
       probed.push(p);
-      const key = { host: host.name, browser, renderer: r.name, glRenderer, pairs };
+      const key = {
+        host: host.name,
+        browser,
+        renderer: r.name,
+        glRenderer,
+        pairs,
+        version: BENCH_VERSION,
+      };
       const known = readFloors(FLOORS, key);
       if (!values.aa && covers(known, cases)) {
         rendererFloors[r.name] = known;
