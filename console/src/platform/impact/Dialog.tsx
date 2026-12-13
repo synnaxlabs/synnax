@@ -1513,7 +1513,8 @@ const Dialog = ({
       setFooter({
         variant: "error",
         message: blockedOf(blockers.length, spec),
-        description: blockedNextOf(kinds, plural),
+        // A pick adds a deleted channel, not a channel that a blocker uses.
+        description: blockedNextOf(kinds, names.length > 1),
       });
       return;
     }
