@@ -81,6 +81,7 @@ import { Transport } from "@/transport";
 import { udp } from "@/udp";
 import { user } from "@/user";
 import { view } from "@/view";
+import { websocket } from "@/websocket";
 
 export const synnaxParamsZ = z.object({
   host: z.string({ error: "Host is required" }).min(1, "Host is required"),
@@ -161,8 +162,9 @@ export const synnaxParamsZ = z.object({
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
     .optional(),
   /**
-   * Receives each failed attempt the client retries: a request to an unreachable Core,
-   * or a stream reconnect. Defaults to console.warn.
+   * Receives each failed attempt the client retries: a request that did not reach the
+   * Core, a request that the Core lists as safe to send again, or a stream reconnect.
+   * Defaults to console.warn.
    */
   onRetry: z
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
@@ -289,6 +291,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     arc.directory.DELETE_CHANNEL_NAME,
   ),
   builtin: null,
+  calculation: null,
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
@@ -360,6 +363,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
+  websocket_server: changes(
+    websocket.server.SET_CHANNEL_NAME,
+    websocket.server.DELETE_CHANNEL_NAME,
+  ),
 };
 
 /**
@@ -408,6 +415,7 @@ export default class Synnax extends framer.Client {
   readonly sift: sift.Client;
   readonly tcp: tcp.Client;
   readonly udp: udp.Client;
+  readonly websocket: websocket.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
   readonly views: view.Client;
@@ -519,6 +527,8 @@ export default class Synnax extends framer.Client {
       retry,
       insecure,
       onRetry: parsedParams.onRetry,
+      // The arrow reads this.conn only when called, after construction completes.
+      replayable: (target, error, params) => this.conn.retries(target, error, params),
       connector,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
@@ -631,15 +641,31 @@ export default class Synnax extends framer.Client {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
         device: (keys, to) => this.devices.setGroupRequest(keys, to),
+        ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
+        http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
+        kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
+        labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
         lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
+        mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
+        ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
+        ni_device: (keys, to) => this.ni.devices.setGroupRequest(keys, to),
+        opcua_server: (keys, to) => this.opcua.servers.setGroupRequest(keys, to),
         panel: (keys, to) => this.panels.setGroupRequest(keys, to),
         project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
         schematic_symbol: (keys, to) =>
           this.schematics.symbols.setGroupRequest(keys, to),
+        serial_port: (keys, to) => this.serial.ports.setGroupRequest(keys, to),
+        sift_environment: (keys, to) =>
+          this.sift.environments.setGroupRequest(keys, to),
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
+        tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
+        udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
+        websocket_server: (keys, to) =>
+          this.websocket.servers.setGroupRequest(keys, to),
       },
     });
     this.channels = new channel.Client({
@@ -700,6 +726,7 @@ export default class Synnax extends framer.Client {
     this.can = new can.Client({ unary, cache, statuses: this.statuses });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
     this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
+    this.websocket = new websocket.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
       unary,
       stream: this.transport.stream,

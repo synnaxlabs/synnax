@@ -78,6 +78,18 @@ describe("withTimeout", () => {
     expect(settled).toBe(true);
   });
 
+  it("should not settle before a timeout longer than setTimeout can hold", async () => {
+    const request = Promise.withResolvers<number>();
+    let settled = false;
+    sync
+      .withTimeout(request.promise, TimeSpan.days(30), () => new Error("late"))
+      .catch(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(TimeSpan.days(29).milliseconds);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(TimeSpan.days(1).milliseconds);
+    expect(settled).toBe(true);
+  });
+
   it("should not surface a late rejection of the promise", async () => {
     const rejections: unknown[] = [];
     const onRejection = (reason: unknown) => rejections.push(reason);

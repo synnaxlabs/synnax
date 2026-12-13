@@ -21,7 +21,13 @@ from pydantic import BaseModel
 import synnax as sy
 from freighter.exceptions import Unreachable
 from freighter.mock import MockUnaryClient
-from synnax.connection import Checker, State, _CheckResponse, _versions_compatible
+from synnax.connection import (
+    Checker,
+    Replayable,
+    State,
+    _CheckResponse,
+    _versions_compatible,
+)
 from synnax.license import State as LicenseState
 from x.telem import TimeSpan, Timestamp
 
@@ -36,6 +42,20 @@ def _make_response(
         node_version=node_version,
         node_time=node_time or Timestamp.now(),
         license=license,
+    )
+
+
+def _checker(
+    *responses: _CheckResponse,
+    errors: list[Exception | None] | None = None,
+    clock_skew_threshold: TimeSpan = TimeSpan.SECOND,
+) -> Checker:
+    """Starts a checker on a mock Core that gives the responses in order."""
+    return Checker(
+        client=MockUnaryClient(responses=list(responses), response_errors=errors),
+        poll_freq=TimeSpan.SECOND * 30,
+        client_version="0.54.0",
+        clock_skew_threshold=clock_skew_threshold,
     )
 
 
@@ -98,26 +118,15 @@ class TestVersionsCompatible:
 class TestChecker:
     def test_connected_on_valid_response(self) -> None:
         """Should report connected status on a valid connectivity response."""
-        mock = MockUnaryClient(responses=[_make_response(), _make_response()])
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-        )
+        checker = _checker(_make_response(), _make_response())
         assert checker.state.status == "connected"
         assert checker.state.cluster_key == "test-cluster"
         checker.stop()
 
     def test_failed_on_error(self) -> None:
         """Should report failed status when the server is unreachable."""
-        mock = MockUnaryClient(
-            responses=[_CheckResponse()],
-            response_errors=[Unreachable(target="localhost:9090")],
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
+        checker = _checker(
+            _CheckResponse(), errors=[Unreachable(target="localhost:9090")]
         )
         assert checker.state.status == "failed"
         assert isinstance(checker.state.error, Unreachable)
@@ -126,15 +135,7 @@ class TestChecker:
     def test_clock_skew_exceeded(self) -> None:
         """Should detect clock skew when server time is far from local time."""
         far_future = Timestamp.now() + TimeSpan.HOUR
-        mock = MockUnaryClient(
-            responses=[_make_response(node_time=far_future), _make_response()]
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-            clock_skew_threshold=TimeSpan.SECOND,
-        )
+        checker = _checker(_make_response(node_time=far_future), _make_response())
         assert checker.state.clock_skew_exceeded is True
         checker.stop()
 
@@ -162,36 +163,15 @@ class TestChecker:
 
     def test_clock_skew_within_threshold(self) -> None:
         """Should not flag skew when server time is close to local time."""
-        mock = MockUnaryClient(responses=[_make_response(), _make_response()])
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-            clock_skew_threshold=TimeSpan.SECOND,
-        )
+        checker = _checker(_make_response(), _make_response())
         assert checker.state.clock_skew_exceeded is False
         checker.stop()
 
     def test_on_change_fires_on_status_transition(self) -> None:
         """Should fire onChange when status transitions."""
-        responses = [
-            _make_response(),
-            _make_response(),
-            _make_response(),
-        ]
-        errors: list[Exception | None] = [
-            Unreachable(target="localhost:9090"),
-            None,
-            None,
-        ]
-        mock = MockUnaryClient(
-            responses=responses,
-            response_errors=errors,
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
+        checker = _checker(
+            *[_make_response()] * 3,
+            errors=[Unreachable(target="localhost:9090"), None, None],
         )
         assert checker.state.status == "failed"
         changes: list[State] = []
@@ -203,12 +183,7 @@ class TestChecker:
 
     def test_stop_halts_background_thread(self) -> None:
         """Should stop the background polling thread."""
-        mock = MockUnaryClient(responses=[_make_response()] * 10)
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-        )
+        checker = _checker(*[_make_response()] * 10)
         checker.stop()
         time.sleep(0.1)
         assert not checker._thread.is_alive()
@@ -239,14 +214,7 @@ class TestChecker:
 
     def test_version_incompatible(self) -> None:
         """Should report incompatible versions when major.minor differs."""
-        mock = MockUnaryClient(
-            responses=[_make_response(node_version="99.0.0"), _make_response()]
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-        )
+        checker = _checker(_make_response(node_version="99.0.0"), _make_response())
         assert checker.state.client_server_compatible is False
         checker.stop()
 
@@ -279,14 +247,7 @@ class TestChecker:
 
     def test_version_compatible(self) -> None:
         """Should report compatible versions when major.minor matches."""
-        mock = MockUnaryClient(
-            responses=[_make_response(node_version="0.54.1"), _make_response()]
-        )
-        checker = Checker(
-            client=mock,
-            poll_freq=TimeSpan.SECOND * 30,
-            client_version="0.54.0",
-        )
+        checker = _checker(_make_response(node_version="0.54.1"), _make_response())
         assert checker.state.client_server_compatible is True
         checker.stop()
 
@@ -332,3 +293,129 @@ class TestClientShutdown:
         client.close()
         client.close()
         assert not client.connectivity._thread.is_alive()
+
+
+_KEY = {"Idempotency-Key": '"8e03978e-40d5-43e8-bc93-6e0a2d1b6d4b"'}
+
+
+class TestReplayable:
+    """The routes that a client can safely send again after a transport error."""
+
+    def test_allows_none_before_a_check(self) -> None:
+        """Should allow no request before the first answered check."""
+        assert not Replayable().allows("/label/retrieve")
+
+    def test_allows_none_from_an_old_core(self) -> None:
+        """Should allow no request when the Core leaves out the routes."""
+        checker = Checker(client=MockUnaryClient(responses=[_make_response()]))
+        assert not checker.replayable.allows("/label/retrieve")
+        assert not checker.replayable.allows("/label/create", _KEY)
+        checker.stop()
+
+    def test_parses_the_routes(self) -> None:
+        """Should read the routes of a check response."""
+        res = _CheckResponse.model_validate(
+            {
+                "cluster_key": "test-cluster",
+                "replayable_routes": [
+                    {"path": "/label/create", "keyed": True},
+                    {"path": "/label/retrieve", "keyed": False},
+                ],
+                "replayable_hash": "0123456789abcdef",
+            }
+        )
+        checker = Checker(client=MockUnaryClient(responses=[res]))
+        assert checker.replayable.allows("/label/retrieve")
+        assert not checker.replayable.allows("/label/create")
+        assert checker.replayable.allows("/label/create", _KEY)
+        assert checker.replayable.allows(
+            "/label/create", {"idempotency-key": _KEY["Idempotency-Key"]}
+        )
+        checker.stop()
+
+    @staticmethod
+    def _answer(
+        route_hash: str | None, *paths: str, listed: bool = True
+    ) -> _CheckResponse:
+        routes = [{"path": p, "keyed": False} for p in paths] if listed else None
+        return _CheckResponse.model_validate(
+            {
+                "cluster_key": "test-cluster",
+                "replayable_routes": routes,
+                "replayable_hash": route_hash,
+            }
+        )
+
+    def test_keeps_the_routes_on_a_hit(self) -> None:
+        """Should send the hash it holds and keep its routes when the Core leaves
+        them out."""
+        base = MockUnaryClient(
+            responses=[
+                self._answer("a" * 16, "/label/retrieve"),
+                self._answer("a" * 16, listed=False),
+            ]
+        )
+        checker = Checker(client=base)
+        checker.check()
+        hashes = [r.model_dump()["replayable_hash"] for r in base.requests]
+        assert hashes == ["", "a" * 16]
+        assert checker.replayable.allows("/label/retrieve")
+        checker.stop()
+
+    def test_takes_the_routes_on_a_miss(self) -> None:
+        """Should take the routes of a Core whose hash differs."""
+        base = MockUnaryClient(
+            responses=[
+                self._answer("a" * 16, "/label/retrieve"),
+                self._answer("b" * 16, "/label/delete"),
+            ]
+        )
+        checker = Checker(client=base)
+        checker.check()
+        assert checker.replayable.allows("/label/delete")
+        assert not checker.replayable.allows("/label/retrieve")
+        checker.stop()
+
+    def test_drops_the_routes_without_a_hash(self) -> None:
+        """Should drop its routes when a Core sends no hash."""
+        base = MockUnaryClient(
+            responses=[
+                self._answer("a" * 16, "/label/retrieve"),
+                self._answer(None, listed=False),
+            ]
+        )
+        checker = Checker(client=base)
+        checker.check()
+        assert not checker.replayable.allows("/label/retrieve")
+        checker.stop()
+
+    def test_old_client_parses_a_new_response(self) -> None:
+        """Should parse a new check response with the schema from before the
+        routes."""
+
+        class OldCheckResponse(BaseModel):
+            cluster_key: str = ""
+            node_version: str = ""
+            node_time: Timestamp = Timestamp(0)
+            license: LicenseState = "ok"
+
+        res = OldCheckResponse.model_validate(
+            {
+                "cluster_key": "test-cluster",
+                "license": "ok",
+                "replayable_routes": [{"path": "/label/create", "keyed": True}],
+                "replayable_hash": "0123456789abcdef",
+            }
+        )
+        assert res.cluster_key == "test-cluster"
+
+    def test_follows_the_core(self, client: sy.Synnax) -> None:
+        """Should allow the reads and keyed creates that the Core lists."""
+        replayable = client.connectivity.replayable
+        client.connectivity.check()
+        assert replayable.allows("/label/retrieve")
+        assert replayable.allows("/channel/retrieve")
+        assert not replayable.allows("/label/create")
+        assert replayable.allows("/label/create", _KEY)
+        assert not replayable.allows("/label/delete", _KEY)
+        assert not replayable.allows("/connectivity/check")

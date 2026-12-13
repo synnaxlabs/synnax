@@ -26,7 +26,10 @@ const Form = Device.wrapTaskForm({
   resourceID: opcua.server.resourceID,
   useConfigure: () => () => {},
   useNoneSelected: () => ({
-    make: "opcua",
+    source: {
+      retrieve: async () => await Promise.resolve({ rack: 0, configured: false }),
+      Any: ({ children }) => children(false),
+    },
     emptyContent: "No OPC UA servers",
     connect: { title: "OPC UA server", open: async () => null },
   }),

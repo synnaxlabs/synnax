@@ -31,7 +31,7 @@ const SETTINGS = {
 
 describe("CAN.Bus.useConnectModal", () => {
   const createBus = async (): Promise<can.bus.Bus> => {
-    const rack = await createRunningRack(client, CAN.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
     return await client.can.buses.create({
       ...SETTINGS,
       rack: rack.key,
@@ -66,7 +66,7 @@ describe("CAN.Bus.useConnectModal", () => {
   });
 
   it("should create a bus with the trimmed interface and settings and report it", async () => {
-    const rack = await createRunningRack(client, CAN.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
     const analytics = createTestSink();
     const { result } = await renderModalOpener(
       CAN.Bus.useConnectModal,
@@ -157,7 +157,7 @@ describe("CAN.Bus.useConnectModal", () => {
   });
 
   it("should show the schema error of a blank interface at its input", async () => {
-    const rack = await createRunningRack(client, CAN.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
     await renderModalOpener(CAN.Bus.useConnectModal, [{ rack: rack.key }], {
       client,
     });

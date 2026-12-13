@@ -87,11 +87,11 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // older Core wrote for a virtual channel with one of the keys, and the directory of a
 // key that Open skipped. Close waits for the removals. A removal that fails goes to the
 // error handler, and the next Open removes the files. On the pointer log layout, Delete
-// waits until Run or Close starts, and returns ErrDBClosed at a Close. The files go
-// while Run runs. A segment file that an open read uses stays until no read uses it,
-// and the directory of the key goes with its last segment file. Until then, a channel
-// of the key cannot be created. Close waits for the unlinks in flight. A removal that
-// an open read still holds when Run ends finishes at the next Open. A Delete of a key
+// waits until Run or Close starts, and returns ErrDBClosed at a Close or once the stop
+// of Run closes the log. The files go while Run runs. A segment file that an open read
+// uses stays until no read uses it, and the directory of the key goes with its last
+// segment file. Until then, a channel of the key cannot be created. A removal that an
+// open read still holds when Run ends finishes at the next Open. A Delete of a key
 // whose removal failed also tries the removal again.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
@@ -308,11 +308,11 @@ func (db *DB) removeDirs(names ...string) {
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
 // releases tr before it calls the history handlers, so a handler may call the DB. On
 // the pointer log layout, DeleteTimeRange waits until Run or Close starts, deletes from
-// every channel or from none, and returns ErrDBClosed after Close. A commit that
-// reaches tr fails with a HeldError that also wraps validate.ErrValidation, and
-// DeleteTimeRange fails with a HeldError when the claim of an open writer, or the range
-// of a DeleteTimeRange in flight on one of its channels, reaches tr. Otherwise, it
-// waits until no other DeleteTimeRange is in flight on one of its channels.
+// every channel or from none, and returns ErrDBClosed after Close or the stop of Run. A
+// commit that reaches tr fails with a HeldError that also wraps validate.ErrValidation,
+// and DeleteTimeRange fails with a HeldError when the claim of an open writer, or the
+// range of a DeleteTimeRange in flight on one of its channels, reaches tr. Otherwise,
+// it waits until no other DeleteTimeRange is in flight on one of its channels.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,

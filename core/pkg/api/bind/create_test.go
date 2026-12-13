@@ -12,6 +12,7 @@ package bind_test
 import (
 	"context"
 	"math"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,9 +25,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/panel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -117,11 +122,11 @@ var _ = Describe("Create", func() {
 			Retrieve: func(
 				ctx context.Context,
 				tx gorp.Tx,
-				keys []label.Key,
+				rec gorp.IdempotencyRecord[label.Key],
 			) (labelsResponse, error) {
 				var res labelsResponse
 				err := svc.Label.NewRetrieve().
-					Where(label.MatchKeys(keys...)).
+					Where(label.MatchKeys(rec.Keys...)).
 					Entries(&res.Labels).
 					Exec(ctx, tx)
 				return res, err
@@ -315,4 +320,364 @@ var _ = Describe("Create", func() {
 			r.Copies = []resource.ID{id}
 		}),
 	)
+
+	// bindReplay binds a create that makes the labels of the request, whose replay
+	// runs retrieve, and returns the address of its server. edit changes the replay.
+	bindReplay := func(
+		retrieve func(
+			context.Context,
+			gorp.Tx,
+			gorp.IdempotencyRecord[label.Key],
+		) (labelsResponse, error),
+		edit ...func(*bind.Replay[labelsResponse, label.Key]),
+	) address.Address {
+		srv := network.UnaryServer("")
+		replay := bind.Replay[labelsResponse, label.Key]{
+			Index: svc.Label.Idempotency(),
+			Keys: func(res labelsResponse) []label.Key {
+				return lo.Map(res.Labels, func(l label.Label, _ int) label.Key {
+					return l.Key
+				})
+			},
+			Retrieve: retrieve,
+		}
+		for _, e := range edit {
+			e(&replay)
+		}
+		bind.Create(
+			binder,
+			srv,
+			func(ctx context.Context, tx gorp.Tx, req labelsRequest) (labelsResponse, error) {
+				err := svc.Label.NewWriter(tx).CreateMany(ctx, &req.Labels)
+				return labelsResponse{Labels: req.Labels}, err
+			},
+			replay,
+		)
+		return srv.Address()
+	}
+
+	It("Should deny a write of a replay that the subject cannot create", func(
+		ctx SpecContext,
+	) {
+		addr := bindReplay(func(
+			ctx context.Context,
+			tx gorp.Tx,
+			_ gorp.IdempotencyRecord[label.Key],
+		) (labelsResponse, error) {
+			r := role.Role{Name: "role-" + uuid.New().String()}
+			err := svc.RBAC.Role.NewWriter(tx, false).Create(ctx, &r)
+			return labelsResponse{}, err
+		})
+		req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+		MustSucceed(client.Send(ctx, addr, req))
+		req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+		Expect(client.Send(ctx, addr, req)).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring("%s cannot create", subject)),
+		))
+	})
+
+	It("Should need no create to replay a response that returns no records", func(
+		ctx SpecContext,
+	) {
+		addr := bindReplay(func(
+			context.Context,
+			gorp.Tx,
+			gorp.IdempotencyRecord[label.Key],
+		) (labelsResponse, error) {
+			return labelsResponse{}, nil
+		})
+		subject = newUser(ctx).ResourceID()
+		MustSucceed(client.Send(ctx, addr, labelsRequest{}))
+		Expect(client.Send(ctx, addr, labelsRequest{})).To(Equal(labelsResponse{}))
+	})
+
+	It("Should give a replay the data that Seal stored", func(ctx SpecContext) {
+		addr := bindReplay(
+			func(
+				_ context.Context,
+				_ gorp.Tx,
+				rec gorp.IdempotencyRecord[label.Key],
+			) (labelsResponse, error) {
+				return labelsResponse{Labels: []label.Label{{
+					Key:   rec.Keys[0],
+					Name:  string(rec.Data),
+					Color: labelColor,
+				}}}, nil
+			},
+			func(r *bind.Replay[labelsResponse, label.Key]) {
+				r.Seal = func(res labelsResponse) []byte {
+					return []byte("sealed " + res.Labels[0].Name)
+				}
+			},
+		)
+		req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+		first := MustSucceed(client.Send(ctx, addr, req))
+		req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+		second := MustSucceed(client.Send(ctx, addr, req))
+		Expect(second.Labels[0].Key).To(Equal(first.Labels[0].Key))
+		Expect(second.Labels[0].Name).To(Equal("sealed a"))
+	})
+
+	retrieveLabels := func(
+		ctx context.Context,
+		tx gorp.Tx,
+		rec gorp.IdempotencyRecord[label.Key],
+	) (labelsResponse, error) {
+		var res labelsResponse
+		err := svc.Label.NewRetrieve().
+			Where(label.MatchKeys(rec.Keys...)).
+			Entries(&res.Labels).
+			Exec(ctx, tx)
+		return res, err
+	}
+
+	It("Should need only retrieve to replay a record that the create found", func(
+		ctx SpecContext,
+	) {
+		stored := label.Label{Name: "stored", Color: labelColor}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Label.NewWriter(tx).Create(ctx, &stored)
+		})).To(Succeed())
+		reader := newUser(ctx)
+		grant(ctx, reader, access.ActionRetrieve, label.ResourceID(stored.Key))
+		subject = reader.ResourceID()
+		srv := network.UnaryServer("")
+		bind.Create(
+			binder,
+			srv,
+			func(context.Context, gorp.Tx, labelsRequest) (labelsResponse, error) {
+				return labelsResponse{Labels: []label.Label{stored}}, nil
+			},
+			bind.Replay[labelsResponse, label.Key]{
+				Index: svc.Label.Idempotency(),
+				Keys: func(res labelsResponse) []label.Key {
+					return lo.Map(res.Labels, func(l label.Label, _ int) label.Key {
+						return l.Key
+					})
+				},
+				Retrieve: retrieveLabels,
+			},
+		)
+		MustSucceed(client.Send(ctx, srv.Address(), labelsRequest{}))
+		second := MustSucceed(client.Send(ctx, srv.Address(), labelsRequest{}))
+		Expect(second.Labels).To(HaveLen(1))
+		Expect(second.Labels[0].Key).To(Equal(stored.Key))
+		rec := MustSucceed(svc.Label.Idempotency().Get(
+			db,
+			subject.String(),
+			strings.Trim(key, `"`),
+		))
+		Expect(rec.Found).To(Equal([]label.Key{stored.Key}))
+	})
+
+	It("Should record no found keys for a create that made every record", func(
+		ctx SpecContext,
+	) {
+		MustSucceed(send(ctx, "a"))
+		rec := MustSucceed(svc.Label.Idempotency().Get(
+			db,
+			subject.String(),
+			strings.Trim(key, `"`),
+		))
+		Expect(rec.Found).To(BeEmpty())
+	})
+
+	DescribeTable("Should need create on each owner other than the caller",
+		func(ctx SpecContext, other bool) {
+			owner := subject
+			if other {
+				owner = newUser(ctx).ResourceID()
+			}
+			addr := bindReplay(
+				func(
+					ctx context.Context,
+					tx gorp.Tx,
+					rec gorp.IdempotencyRecord[label.Key],
+				) (labelsResponse, error) {
+					var res labelsResponse
+					err := svc.Label.NewRetrieve().
+						Where(label.MatchKeys(rec.Keys...)).
+						Entries(&res.Labels).
+						Exec(ctx, tx)
+					return res, err
+				},
+				func(r *bind.Replay[labelsResponse, label.Key]) {
+					r.Owners = func(labelsResponse) []resource.ID {
+						return []resource.ID{owner}
+					}
+				},
+			)
+			req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+			MustSucceed(client.Send(ctx, addr, req))
+			req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+			if !other {
+				MustSucceed(client.Send(ctx, addr, req))
+				return
+			}
+			Expect(client.Send(ctx, addr, req)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring("%s", owner)),
+			))
+		},
+		Entry("the caller", false),
+		Entry("another subject", true),
+	)
+})
+
+type panelsRequest struct {
+	Panels []panel.Panel `json:"panels"`
+}
+
+type panelsResponse struct {
+	Panels []panel.Panel `json:"panels"`
+}
+
+var _ bind.Returns = panelsResponse{}
+
+func (r panelsResponse) Returned() []resource.ID {
+	return panel.ResourceIDsFromPanels(r.Panels)
+}
+
+var _ = Describe("Create of an owned record", func() {
+	It("Should replay a draft that the subject owns with no access on it", func(
+		ctx SpecContext,
+	) {
+		u := newUser(ctx)
+		proj := project.Project{Name: "drafts-" + uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Project.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+		grant(ctx, u, access.ActionRetrieve, proj.ResourceID(), u.ResourceID())
+		network := fmock.NewNetwork[panelsRequest, panelsResponse]()
+		server := network.UnaryServer("")
+		client := network.UnaryClient()
+		key := `"` + uuid.New().String() + `"`
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			ctx.Set("Subject", u.ResourceID())
+			ctx.Set(idempotency.Header, key)
+			return next(ctx)
+		}))
+		bind.Create(
+			binder,
+			server,
+			func(ctx context.Context, tx gorp.Tx, req panelsRequest) (panelsResponse, error) {
+				err := svc.Panel.NewWriter(tx).CreateMany(ctx, &req.Panels)
+				return panelsResponse(req), err
+			},
+			bind.Replay[panelsResponse, panel.Key]{
+				Index: svc.Panel.Idempotency(),
+				Keys: func(res panelsResponse) []panel.Key {
+					return lo.Map(res.Panels, func(p panel.Panel, _ int) panel.Key {
+						return p.Key
+					})
+				},
+				Retrieve: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					rec gorp.IdempotencyRecord[panel.Key],
+				) (panelsResponse, error) {
+					var res panelsResponse
+					err := svc.Panel.NewRetrieve().
+						Where(panel.MatchKeys(rec.Keys...)).
+						Entries(&res.Panels).
+						Exec(ctx, tx)
+					return res, err
+				},
+			},
+		)
+		draft := panel.Panel{
+			Key:     uuid.New(),
+			Name:    "draft",
+			Project: &proj.Key,
+			Owner:   &u.Key,
+		}
+		req := func() panelsRequest {
+			return panelsRequest{Panels: []panel.Panel{draft}}
+		}
+		first := MustSucceed(client.Send(ctx, server.Address(), req()))
+		second := MustSucceed(client.Send(ctx, server.Address(), req()))
+		Expect(second.Panels).To(HaveLen(1))
+		Expect(second.Panels[0].Key).To(Equal(first.Panels[0].Key))
+	})
+})
+
+var _ = Describe("CreateRetrievable", func() {
+	It("Should pass apply what the subject can retrieve and replay a retry", func(
+		ctx SpecContext,
+	) {
+		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+			IdempotencySecret: []byte("secret"),
+			Holders:           svc.TaskHolders,
+			DB:                db,
+			RBAC:              svc.RBAC,
+			Held:              []string{"held"},
+			Now:               func() telem.TimeStamp { return 42 },
+		}))
+		u := newUser(ctx)
+		allLabel := resource.ID{Type: resource.TypeLabel}
+		grant(ctx, u, access.ActionCreate, allLabel)
+		seen, hidden := createLabel(ctx), createLabel(ctx)
+		grant(ctx, u, access.ActionRetrieve, seen.ResourceID())
+		network := fmock.NewNetwork[labelsRequest, labelsResponse]()
+		server := network.UnaryServer("")
+		client := network.UnaryClient()
+		key := `"` + uuid.New().String() + `"`
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			ctx.Set("Subject", u.ResourceID())
+			ctx.Set(idempotency.Header, key)
+			return next(ctx)
+		}))
+		var shown [][]bool
+		bind.CreateRetrievable(
+			binder,
+			server,
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				retrievable bind.Retrievable,
+				req labelsRequest,
+			) (labelsResponse, error) {
+				shown = append(shown, []bool{
+					retrievable(seen.ResourceID()),
+					retrievable(hidden.ResourceID()),
+				})
+				err := svc.Label.NewWriter(tx).CreateMany(ctx, &req.Labels)
+				return labelsResponse{Labels: req.Labels}, err
+			},
+			bind.Replay[labelsResponse, label.Key]{
+				Index: svc.Label.Idempotency(),
+				Keys: func(res labelsResponse) []label.Key {
+					return lo.Map(res.Labels, func(l label.Label, _ int) label.Key {
+						return l.Key
+					})
+				},
+				Retrieve: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					rec gorp.IdempotencyRecord[label.Key],
+				) (labelsResponse, error) {
+					var res labelsResponse
+					err := svc.Label.NewRetrieve().
+						Where(label.MatchKeys(rec.Keys...)).
+						Entries(&res.Labels).
+						Exec(ctx, tx)
+					return res, err
+				},
+			},
+		)
+		req := func() labelsRequest {
+			return labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+		}
+		first := MustSucceed(client.Send(ctx, server.Address(), req()))
+		grant(ctx, u, access.ActionRetrieve, allLabel)
+		Expect(client.Send(ctx, server.Address(), req())).To(Equal(first))
+		Expect(shown).To(Equal([][]bool{{true, false}}))
+	})
 })

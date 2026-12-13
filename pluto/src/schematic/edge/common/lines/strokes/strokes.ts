@@ -153,19 +153,19 @@ export const spread = ([a, b]: Span, extent: number, step: number): number[] => 
  * ribs returns the path of short lines across a tube, `spacing` apart and centered on
  * each part, clear of the line's ends and corners.
  * @param half - is how far each rib reaches from the center of the tube.
- * @param end - is the length at each end of the line that holds no rib.
+ * @param ends - are the lengths at the line's first and last ends that hold no rib.
  */
 export const ribs = (
   points: xy.XY[],
   radius: number,
   half: number,
   spacing: number,
-  end: number,
+  [head, tail]: [number, number],
 ): string => {
   let d = "";
   for (const p of parts(points, radius)) {
-    const lo = p.first ? end : 0;
-    const hi = p.length - (p.last ? end : 0);
+    const lo = p.first ? head : 0;
+    const hi = p.length - (p.last ? tail : 0);
     const n = Math.floor((hi - lo) / spacing);
     if (n < 1) continue;
     const start = lo + (hi - lo - (n - 1) * spacing) / 2;

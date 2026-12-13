@@ -23,8 +23,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
@@ -186,6 +188,11 @@ func (m *move) run(ctx context.Context) error {
 	if p.HealthCheck != nil {
 		next.HealthCheck = m.healthCheck(*p.HealthCheck)
 	}
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if next.Auth, err = m.auth(ctx, p); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
 	}
@@ -199,9 +206,6 @@ func (m *move) run(ctx context.Context) error {
 		}
 		m.dropDevice(err)
 		return nil
-	}
-	if m.d.Group != nil {
-		m.warn("an HTTP device left its group because typed devices have no groups")
 	}
 	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
@@ -301,41 +305,41 @@ func (m *move) v0Auth(p legacyProperties) legacyAuth {
 	return a
 }
 
-func (m *move) auth(ctx context.Context, p legacyProperties) (server.Auth, error) {
+func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) {
 	a := p.Auth
 	if p.Version == 0 {
 		a = m.v0Auth(p)
 	}
 	var (
-		v   server.AuthVariant
+		v   auth.AuthVariant
 		err error
 	)
 	switch a.Type {
 	case "", "none":
-		v = server.NoneAuth{}
+		v = auth.NoneAuth{}
 	case "bearer":
 		var token secret.Key
 		token, err = m.store(ctx, "token", a.Token)
-		v = server.BearerAuth{Token: token}
+		v = auth.BearerAuth{Token: token}
 	case "basic":
 		var password secret.Key
 		password, err = m.store(ctx, "password", a.Password)
-		v = server.BasicAuth{Username: a.Username, Password: password}
+		v = auth.BasicAuth{Username: a.Username, Password: password}
 	case "api_key":
 		var key secret.Key
 		key, err = m.store(ctx, "API key", a.Key)
 		if a.SendAs == "query_param" {
-			v = server.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
+			v = auth.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
 		} else {
-			v = server.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
+			v = auth.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
 		}
 	default:
 		err = errors.Wrapf(validate.ErrValidation, "unknown auth type %q", a.Type)
 	}
 	if err != nil {
-		return server.Auth{}, err
+		return auth.Auth{}, err
 	}
-	return server.Auth{Variant: v}, nil
+	return auth.Auth{Variant: v}, nil
 }
 
 // healthCheck converts h. A health check that is still invalid takes the default one,

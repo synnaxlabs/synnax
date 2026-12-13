@@ -103,10 +103,15 @@ jobs:
             < <(.github/scripts/check_review.sh "$PR")
           echo "$state: $description"
           # GitHub keeps 1000 statuses per commit and context, and the sweep repeats.
-          current=$(.github/scripts/gh_api.sh \
-            "repos/${GITHUB_REPOSITORY}/commits/${SHA}/status?per_page=100" \
-            --jq '.statuses[] | select(.context == "Review gate")
-              | "\(.state)\t\(.description)"')
+          # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
+          query='query($owner: String!, $name: String!, $oid: GitObjectID!) {
+            repository(owner: $owner, name: $name) { object(oid: $oid) {
+              ... on Commit { status { context(name: "Review gate") {
+                state description } } } } } }'
+          current=$(.github/scripts/gh_api.sh graphql -f query="$query" \
+            -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
+            -f oid="$SHA" --jq '.data.repository.object.status.context // empty
+              | "\(.state | ascii_downcase)\t\(.description)"')
           if [ "$current" = "$state"$'\t'"$description" ]; then
             exit 0
           fi

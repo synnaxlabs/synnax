@@ -469,17 +469,16 @@ describe("viewport/use", () => {
     const bounded = () => {
       const starts: number[] = [];
       let resolve = (): void => {};
-      const h = setup({
-        selectBound: async (x) => {
-          starts.push(x);
-          await new Promise<void>((r) => (resolve = r));
-          return BOUND;
-        },
-      });
+      const selectBound = async (x: number): Promise<bounds.Bounds> => {
+        starts.push(x);
+        await new Promise<void>((r) => (resolve = r));
+        return BOUND;
+      };
+      const h = setup({ selectBound });
       const settle = async () => {
         await act(async () => resolve());
       };
-      return { h, starts, settle };
+      return { h, starts, settle, selectBound };
     };
 
     it("should report the x where a select drag starts", () => {
@@ -557,6 +556,62 @@ describe("viewport/use", () => {
       drag(h.canvas, { x: 10, y: 20 }, { x: 30, y: 80 }, { held: ALT });
       expect(starts).toHaveLength(2);
       expect(starts[1]).toBeCloseTo(0.1);
+    });
+
+    it("should not commit a select drag that a cancel ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.result.current.cancel());
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a reset ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.ref.current?.reset());
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoomReset");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a zoom reset gesture ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 10, y: 20 }, { x: 30, y: 80 }, { held: CONTROL });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoomReset");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a wheel zoom ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => {
+        fireEvent.wheel(h.canvas, { deltaY: -100, ...client({ x: 50, y: 50 }) });
+      });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoom");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a sync ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.ref.current?.sync(box.DECIMAL));
+      await settle();
+      expect(h.onChange).not.toHaveBeenCalled();
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a new initial view ended before its bound", async () => {
+      const { h, settle, selectBound } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      h.rerender({ selectBound, initial: box.DECIMAL });
+      await settle();
+      expect(h.onChange).not.toHaveBeenCalled();
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
     });
 
     it("should not keep the bound of a select drag that a zoom reset ended", () => {

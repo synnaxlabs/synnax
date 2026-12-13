@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -40,6 +41,7 @@ type Retrieve struct {
 type indexes struct {
 	name          *gorp.SortedIndex[Key, Port, string]
 	rack          *gorp.KeyReference[Key, Port, rack.Key]
+	group         *gorp.KeyReference[Key, Port, group.Key]
 	readsIndex    *gorp.KeyReference[Key, Port, channel.Key]
 	readsChannels *gorp.KeyReference[Key, Port, channel.Key]
 	writesChannel *gorp.KeyReference[Key, Port, channel.Key]
@@ -71,6 +73,32 @@ func newIndexes() indexes {
 			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
+				}
+				return nil
+			},
+		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Port, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Port) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Port, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Port,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
 				}
 				return nil
 			},
@@ -243,6 +271,7 @@ func (i indexes) all() []gorp.Index[Key, Port] {
 func (i indexes) references() []gorp.Reference[Key, Port] {
 	return []gorp.Reference[Key, Port]{
 		i.rack,
+		i.group,
 		i.readsIndex,
 		i.readsChannels,
 		i.writesChannel,
@@ -366,6 +395,38 @@ func MatchNames(vals ...string) Filter {
 			}),
 		)
 	}
+}
+
+// MatchGroups returns a filter for ports
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Port] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for ports whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Port] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// ports with keys to v.
+func setGroup(
+	table *gorp.Table[Key, Port],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, Port] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Port](keys...)).
+		Change(func(_ gorp.Context, e Port) Port {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

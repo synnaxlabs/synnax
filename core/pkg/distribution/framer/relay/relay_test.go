@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap/zapcore"
 )
@@ -100,10 +101,10 @@ var _ = Describe("Relay", func() {
 				Expect(set.New(resKeys...)).To(HaveLen(len(keys)))
 				got := make(map[channel.Key]telem.Series, len(keys))
 				for i, k := range resKeys {
-					got[k] = res.Frame.SeriesAt(i)
+					got[k] = SeriesAt(res.Frame, i)
 				}
 				for i, k := range keys {
-					series, ws := got[k], writeF.SeriesAt(i)
+					series, ws := got[k], SeriesAt(writeF, i)
 					Expect(series.Data).To(Equal(ws.Data))
 					Expect(series.DataType).To(Equal(ws.DataType))
 					if !s.channels[i].Key().Free() {
@@ -370,7 +371,7 @@ var _ = Describe("Relay", func() {
 				Expect(res.Frame.Count()).To(Equal(2))
 				expected := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				for i := range res.Frame.Count() {
-					Expect(res.Frame.SeriesAt(i).TimeRange).To(Equal(expected))
+					Expect(SeriesAt(res.Frame, i).TimeRange).To(Equal(expected))
 				}
 				Expect(w.Close()).To(Succeed())
 				streamerReq.Close()
@@ -851,7 +852,7 @@ var _ = Describe("Relay", func() {
 						}
 						continue
 					}
-					start := got.Frame.SeriesAt(0).TimeRange.Start
+					start := SeriesAt(got.Frame, 0).TimeRange.Start
 					Expect(start).To(BeNumerically(">=", missedEnd))
 					if start == count-1 {
 						break

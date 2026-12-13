@@ -55,6 +55,13 @@ ImportFormat enum {
             workbook. A numeric cell is read as its value, whatever its number format.
         """
     }
+    xtce = "xtce" {
+        @doc value """
+            is an XML Telemetric and Command Exchange (XTCE) document. Each telemetry
+            sequence container that no other container extends or includes is one binary
+            message.
+        """
+    }
 
     @doc value "is the file format of an ICD that an import reads."
     @pb omit
