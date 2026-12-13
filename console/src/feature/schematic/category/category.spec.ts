@@ -112,6 +112,17 @@ describe("Category", () => {
       });
     });
 
+    it("should paste a tank's supports onto a tank", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        supports: "legs" as const,
+      };
+      const target = Schematic.Node.createConfig({ variant: "tank" });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        supports: "legs",
+      });
+    });
+
     it("should paste the pipe ends of a symbol onto a tank", () => {
       const source = { ...createValve(), ends: "welded" as const };
       const tank = Schematic.Node.createConfig({ variant: "tank" });

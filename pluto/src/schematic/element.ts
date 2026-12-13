@@ -92,6 +92,7 @@ export const TAB_FIELDS = {
       "borderRadius",
       "shape",
       "heads",
+      "supports",
       "level",
       "size",
       "barWidth",
