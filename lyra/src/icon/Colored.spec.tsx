@@ -37,9 +37,15 @@ describe("Colored", () => {
     it("should draw every logo in the text color outside a colored region", () => {
       for (const [name, Logo] of Object.entries(Icon.Logo)) {
         const svg = renderSVG(<Logo />);
-        for (const el of [svg, ...svg.querySelectorAll<SVGElement>("*")]) {
-          expect(el.getAttribute("fill") ?? "", name).not.toMatch(/^#/);
-          expect(el.getAttribute("stroke") ?? "", name).not.toMatch(/^#/);
+        // A clip path never draws, so its fill does not count.
+        const drawn = [svg, ...svg.querySelectorAll<SVGElement>("*")].filter(
+          (el) => el.closest("defs") == null,
+        );
+        for (const el of drawn) {
+          for (const attr of ["fill", "stroke"])
+            expect(["currentColor", "none", null], `${name} ${attr}`).toContain(
+              el.getAttribute(attr),
+            );
           expect(el.style.color, name).toEqual("");
         }
       }
