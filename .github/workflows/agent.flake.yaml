@@ -7,10 +7,11 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Starts an agent on one `flake` issue to find the cause of the failure and fix it.
-# Report - CI failures dispatches this for each issue that it files or comments on. The
-# gate starts at most one agent per issue in 24 hours, and none while an open pull
-# request names the issue. .github/scripts/flake_agent.py tells how.
+# Starts an agent on the `flake` issues of one test file to find the cause of the
+# failures and fix it. Report - CI failures dispatches this for up to three test files
+# a sweep. The gate starts at most one agent per issue in 24 hours, none while an open
+# pull request names the issue, and none after an agent ended with no pull request
+# until a maintainer comments. .github/scripts/flake_agent.py tells how.
 
 name: Agent - Flake
 run-name: Flake issue ${{ inputs.issue }}
@@ -52,6 +53,7 @@ jobs:
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           ISSUE: ${{ inputs.issue }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
