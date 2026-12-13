@@ -108,6 +108,12 @@ export interface GridProps extends PropsWithChildren<{}> {
   resizeHandles?: (ControlLinePosition | ControlPosition)[];
   // Fires once when a resize drag begins, with the node's starting dimensions.
   onResizeStart?: (dimensions: dimensions.Dimensions) => void;
+  // Names what places the parts the symbol draws outside its body for lines to keep
+  // clear of, such as a tank's supports, so a change reads them again.
+  layout?: string;
+  // How far the node's box reaches below the symbol's drawing, such as a tank's
+  // supports. The side and center slots center on the drawing above it.
+  below?: number;
 }
 
 // useScaleResize returns Grid resize props that resize a symbol by its scale, using the
@@ -187,9 +193,17 @@ interface SlotProps {
   editable: boolean;
   nodeKey: string;
   items: ItemProps[];
+  below: number;
 }
 
-const EditableSlot = ({ loc, nodeKey, items }: SlotProps) => {
+/** BELOW is how far the node's box reaches below the symbol's drawing, which the side
+ * and center slots leave out to center on the drawing. */
+const BELOW = CSS.variable("grid-below");
+
+const belowStyle = (below: number): CSSProperties | undefined =>
+  below > 0 ? { [BELOW]: `${below}px` } : undefined;
+
+const EditableSlot = ({ loc, nodeKey, items, below }: SlotProps) => {
   const haulType = `${nodeKey}_${HAUL_TYPE}`;
   const [draggingOver, setDraggingOver] = useState(false);
   const canDrop = Haul.canDropOfType(haulType);
@@ -232,6 +246,7 @@ const EditableSlot = ({ loc, nodeKey, items }: SlotProps) => {
         draggingOver && CSS.B("dragging-over"),
         isDragging && CSS.B("dragging"),
       )}
+      style={belowStyle(below)}
       onDragLeave={() => setDraggingOver(false)}
       gap="tiny"
       {...dropProps}
@@ -254,13 +269,14 @@ const EditableSlot = ({ loc, nodeKey, items }: SlotProps) => {
   );
 };
 
-const StaticSlot = ({ loc, items }: SlotProps) => {
+const StaticSlot = ({ loc, items, below }: SlotProps) => {
   const filtered = items.filter((i) => i.location === loc);
   if (filtered.length === 0) return null;
   return (
     <Flex.Box
       direction={location.direction(loc)}
       className={CSS.cls(CSS.BE("grid", "item"), CSS.loc(loc))}
+      style={belowStyle(below)}
       gap="tiny"
     >
       {filtered.map(({ children, itemKey }) => (
@@ -335,6 +351,8 @@ export const Grid: FC<GridProps> = ({
   resizeHandles,
   nodeKey,
   orientation = "left",
+  layout: parts = "",
+  below = 0,
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
   // Position keys keep the body mounted while items come and go.
@@ -347,7 +365,7 @@ export const Grid: FC<GridProps> = ({
   const placed = new Set<ReactNode>(tagged.filter((_, i) => resolved[i] != null));
   const body = all.filter((child) => !placed.has(child));
   const slots = items.map((i) => `${i.itemKey}@${i.location}`).join();
-  const layout = `${orientation}|${slots}`;
+  const layout = `${orientation}|${slots}|${parts}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
   const prevEditable = useRef(editable);
   useLayoutEffect(() => {
@@ -361,24 +379,46 @@ export const Grid: FC<GridProps> = ({
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
   return (
     <>
-      <Zone key="top" loc="top" editable={editable} nodeKey={nodeKey} items={items} />
+      <Zone
+        key="top"
+        loc="top"
+        editable={editable}
+        nodeKey={nodeKey}
+        items={items}
+        below={below}
+      />
       <Zone
         key="bottom"
         loc="bottom"
         editable={editable}
         nodeKey={nodeKey}
         items={items}
+        below={below}
       />
-      <Zone key="left" loc="left" editable={editable} nodeKey={nodeKey} items={items} />
+      <Zone
+        key="left"
+        loc="left"
+        editable={editable}
+        nodeKey={nodeKey}
+        items={items}
+        below={below}
+      />
       <Zone
         key="right"
         loc="right"
         editable={editable}
         nodeKey={nodeKey}
         items={items}
+        below={below}
       />
       {allowCenter && (
-        <Zone loc="center" editable={editable} nodeKey={nodeKey} items={items} />
+        <Zone
+          loc="center"
+          editable={editable}
+          nodeKey={nodeKey}
+          items={items}
+          below={below}
+        />
       )}
       {editable && !locked && allowRotate && (
         <Button.Button

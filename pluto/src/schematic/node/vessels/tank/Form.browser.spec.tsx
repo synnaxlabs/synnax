@@ -90,4 +90,51 @@ describe("Tank shape and heads form", () => {
     await waitFor(() => expect(result.value(path.shape)).toBe("sphere"));
     expect(result.value(path.dimensions)).toEqual({ width: 125, height: 125 });
   });
+
+  it("should store the supports picked", async () => {
+    const result = renderStyle();
+    await pick("None", "Legs");
+    await waitFor(() => expect(result.value(path.supports)).toBe("legs"));
+  });
+
+  it("should clear the supports when None is picked", async () => {
+    const result = renderStyle({ supports: "skirt" });
+    await pick("Skirt", "None");
+    await waitFor(() => expect(result.value(path.supports)).toBeUndefined());
+  });
+
+  it.each([
+    ["vertical", ["None", "Legs", "Skirt", "Lugs"]],
+    ["horizontal", ["None", "Saddles"]],
+    ["sphere", ["None", "Legs", "Skirt"]],
+  ] as const)("should offer the supports a %s tank takes", async (shape, names) => {
+    renderStyle({ shape });
+    fireEvent.click(screen.getByText("None"));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(names);
+  });
+
+  it.each([
+    ["legs", "Vertical", "Horizontal", "saddles"],
+    ["lugs", "Vertical", "Horizontal", "saddles"],
+    ["lugs", "Vertical", "Sphere", "legs"],
+    ["skirt", "Vertical", "Sphere", "skirt"],
+  ] as const)(
+    "should give a tank on %s, turned from %s to %s, the nearest supports: %s",
+    async (supports, from, to, fitted) => {
+      const result = renderStyle({ supports });
+      await pick(from, to);
+      await waitFor(() => expect(result.value(path.supports)).toBe(fitted));
+    },
+  );
+
+  it("should give a tank on saddles legs when it stands up", async () => {
+    const result = renderStyle({
+      shape: "horizontal",
+      supports: "saddles",
+      dimensions: { width: 200, height: 125 },
+    });
+    await pick("Horizontal", "Vertical");
+    await waitFor(() => expect(result.value(path.supports)).toBe("legs"));
+  });
 });

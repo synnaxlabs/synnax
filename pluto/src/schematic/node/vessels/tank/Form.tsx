@@ -22,6 +22,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import { Scale } from "@/schematic/node/common/scale";
 import type { FormProps as NodeFormProps } from "@/schematic/node/spec";
+import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.TankNodeConfig>();
@@ -55,6 +56,20 @@ const HEADS: Record<schematic.VesselHeads, string> = {
   cone: "Cone",
 };
 
+/** SUPPORTS holds the name the Console shows for each support of a vessel. */
+const SUPPORTS: Record<schematic.VesselSupports, string> = {
+  legs: "Legs",
+  skirt: "Skirt",
+  saddles: "Saddles",
+  lugs: "Lugs",
+};
+
+/** NO_SUPPORTS is the key of the supports option that stands the tank on nothing,
+ * which reads as absent supports. */
+const NO_SUPPORTS = "none";
+
+type SupportsKey = schematic.VesselSupports | typeof NO_SUPPORTS;
+
 /** CORNERS is the key of the heads option that draws corners from the border radius,
  * which reads as absent heads. */
 const CORNERS = "corners";
@@ -72,7 +87,8 @@ const turned = (r: border.Radius): border.Radius => ({
 /**
  * ShapeField picks how the tank stands. Laying a tank down or standing it up turns its
  * box and its corners a quarter turn, and a sphere squares its box. A tank that lies
- * down draws a cone as dished heads, so it takes dished heads.
+ * down draws a cone as dished heads, so it takes dished heads, and the supports take
+ * the nearest that the new shape stands on.
  */
 const ShapeField = (): ReactElement => {
   const { get, set, batch } = Base.useContext();
@@ -82,9 +98,11 @@ const ShapeField = (): ReactElement => {
     const { width, height } = get(path.dimensions).value;
     const heads = get(path.heads, { optional: true })?.value;
     const radius = get(path.borderRadius, { optional: true })?.value;
+    const supports = get(path.supports, { optional: true })?.value;
     batch(() => {
       set(path.shape, next);
       if (next === "horizontal" && heads === "cone") set(path.heads, "dished");
+      if (fit(next, supports) !== supports) set(path.supports, fit(next, supports));
       if (next === "sphere") {
         const side = Math.min(width, height);
         set(path.dimensions, { width: side, height: side });
@@ -141,8 +159,36 @@ const HeadsField = ({ shape }: { shape?: schematic.VesselShape }): ReactElement 
   );
 };
 
-/** VesselFields edits the outline of a tank: its shape, its heads, and the border
- * radius that draws its corners while it has no heads. */
+/**
+ * SupportsField picks what the tank stands or hangs on, from the supports that its
+ * shape takes. It shows the supports the tank draws.
+ */
+const SupportsField = ({ shape }: { shape?: schematic.VesselShape }): ReactElement => {
+  const { set } = Base.useContext();
+  const supports = Base.useFieldValue(path.supports, { optional: true });
+  return (
+    <Input.Item label="Supports" align="start" padHelpText={false}>
+      <Select.Simple<SupportsKey>
+        resourceName="supports"
+        value={fit(shape, supports ?? undefined) ?? NO_SUPPORTS}
+        onChange={(key: SupportsKey) =>
+          set(path.supports, key === NO_SUPPORTS ? undefined : key)
+        }
+      >
+        <Select.Item itemKey={NO_SUPPORTS}>None</Select.Item>
+        {offered(shape).map((key) => (
+          <Select.Item key={key} itemKey={key}>
+            {SUPPORTS[key]}
+          </Select.Item>
+        ))}
+      </Select.Simple>
+    </Input.Item>
+  );
+};
+
+/** VesselFields edits the outline of a tank and what it stands on: its shape, its
+ * heads, the border radius that draws its corners while it has no heads, and its
+ * supports. */
 const VesselFields = (): ReactElement => {
   const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
   const heads = Base.useFieldValue(path.heads, { optional: true });
@@ -152,6 +198,7 @@ const VesselFields = (): ReactElement => {
       <ShapeField />
       {!sphere && <HeadsField shape={shape} />}
       {!sphere && heads == null && <Form.RadiusFields path={path.borderRadius} />}
+      <SupportsField shape={shape} />
     </>
   );
 };

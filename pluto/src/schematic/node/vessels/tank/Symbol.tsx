@@ -21,6 +21,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank/Primitive";
+import { fit, floor } from "@/schematic/node/vessels/tank/supports";
 import { corners, level } from "@/schematic/node/vessels/tank/wall";
 import { Scale as VisScale } from "@/vis/scale";
 
@@ -51,15 +52,22 @@ const Body = ({
     ends,
     shape,
     heads,
+    supports,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
+  // The node's box holds the supports below the tank, which keep their height.
+  const below = floor(shape, supports);
   return (
     <Grid.Grid
       allowCenter
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
-      onResize={(dimensions) => onConfigChange({ dimensions })}
+      layout={fit(shape, supports)}
+      below={below}
+      onResize={({ width, height }) =>
+        onConfigChange({ dimensions: { width, height: height - below } })
+      }
     >
       <Label.Label config={label} onChange={onConfigChange} />
       <Indicator.Slot stale={staleIndicated} />
@@ -72,6 +80,7 @@ const Body = ({
         ends={ends}
         shape={shape}
         heads={heads}
+        supports={supports}
       />
     </Grid.Grid>
   );

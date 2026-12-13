@@ -290,6 +290,48 @@ describe("Schematic", () => {
       expect(() => tank({ shape: "kettle" })).toThrow();
     });
 
+    test("setNode keeps the supports of a tank", async () => {
+      const { schem } = await newProjectSchematic(client);
+      const config = tank({ shape: "horizontal", supports: "saddles" });
+      await client.schematics.dispatch(schem.key, [
+        schematic.setNode({ node: node("n1", config) }),
+      ]);
+      const res = await createTestClient().schematics.retrieve(schem.key);
+      expect(res.nodes).toEqual([node("n1", config)]);
+      expect(res.nodes[0].config).toMatchObject({ supports: "saddles" });
+    });
+
+    test("a set of a tank's supports reaches the Core, and a set to nothing clears them", async () => {
+      const { schem } = await newProjectSchematic(client);
+      await client.schematics.dispatch(schem.key, [
+        schematic.setNode({ node: node("n1", tank()) }),
+        schematic.set({ path: ["nodes", "n1", "config", "supports"], value: "legs" }),
+      ]);
+      const set = await createTestClient().schematics.retrieve(schem.key);
+      expect(set.nodes[0].config).toMatchObject({ supports: "legs" });
+      await client.schematics.dispatch(schem.key, [
+        schematic.set({
+          path: ["nodes", "n1", "config", "supports"],
+          value: undefined,
+        }),
+      ]);
+      const cleared = await createTestClient().schematics.retrieve(schem.key);
+      expect(cleared.nodes[0].config).not.toHaveProperty("supports");
+    });
+
+    test("a tank with no supports keeps none", async () => {
+      const { schem } = await newProjectSchematic(client);
+      await client.schematics.dispatch(schem.key, [
+        schematic.setNode({ node: node("n1", tank()) }),
+      ]);
+      const res = await createTestClient().schematics.retrieve(schem.key);
+      expect(res.nodes[0].config).not.toHaveProperty("supports");
+    });
+
+    test("rejects supports that no vessel stands on", () => {
+      expect(() => tank({ supports: "stilts" })).toThrow();
+    });
+
     test("setNode replaces an existing node and its config", async () => {
       const { schem } = await newProjectSchematic(client);
       await client.schematics.dispatch(schem.key, [

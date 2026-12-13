@@ -12,13 +12,21 @@ import "@/schematic/node/vessels/tank/tank.css";
 import type { schematic } from "@synnaxlabs/client";
 import { border, color, type location } from "@synnaxlabs/x";
 import { useNodeId } from "@xyflow/react";
-import type { CSSProperties, ReactElement } from "react";
+import { type CSSProperties, type ReactElement, useId } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { Border } from "@/schematic/node/common/border";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
+import {
+  cuts,
+  floor,
+  type Pipe,
+  stand,
+  type Support,
+} from "@/schematic/node/vessels/tank/supports";
 import {
   body,
   contents,
@@ -34,7 +42,7 @@ import {
 interface RenderProps extends Partial<
   Pick<
     schematic.TankNodeConfig,
-    "dimensions" | "borderRadius" | "ends" | "shape" | "heads"
+    "dimensions" | "borderRadius" | "ends" | "shape" | "heads" | "supports"
   >
 > {
   strokeColor?: color.Crude;
@@ -46,6 +54,59 @@ interface RenderProps extends Partial<
 
 /** NOZZLE is how far across the width a corner port sits from its wall, in %. */
 const NOZZLE = 25;
+
+/** FAR reaches past any support, so a mask from it holds the whole stand. */
+const FAR = 1e5;
+const EVERYWHERE = `M${-FAR},${-FAR}H${FAR}V${FAR}H${-FAR}Z`;
+
+interface StandProps {
+  supports: Support[];
+  /** outline is the vessel's outer edge, which hides what stands behind it. */
+  outline: string;
+  /** pipes are the bands where pipes leave the vessel, which pass in front. */
+  pipes: string;
+}
+
+/** Stand draws what a vessel stands or hangs on, behind the vessel and its pipes. */
+const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null => {
+  const id = `${useId().replaceAll(":", "")}-stand`;
+  if (supports.length === 0) return null;
+  return (
+    <>
+      <defs>
+        <mask
+          id={id}
+          maskUnits="userSpaceOnUse"
+          x={-FAR}
+          y={-FAR}
+          width={2 * FAR}
+          height={2 * FAR}
+        >
+          <path d={EVERYWHERE} fill="white" />
+          <path d={outline + pipes} fill="black" />
+        </mask>
+      </defs>
+      <g className={CSS.BE("tank", "stand")} mask={`url(#${id})`}>
+        {supports.map((support, i) => (
+          <g key={i} className={CSS.cls(CSS.BE("tank", "support"), Keepout.CLASS)}>
+            {support.map(({ look, d, lit }) => (
+              <g key={d}>
+                <path
+                  className={CSS.cls(
+                    CSS.BE("tank", "steel"),
+                    CSS.BEM("tank", "steel", look),
+                  )}
+                  d={d}
+                />
+                {lit != null && <path className={CSS.BE("tank", "lit")} d={lit} />}
+              </g>
+            ))}
+          </g>
+        ))}
+      </g>
+    </>
+  );
+};
 
 /** Port is a handle on the wall where a pipe can enter the tank. */
 interface Port {
@@ -67,6 +128,7 @@ export const Tank = ({
   ends,
   shape,
   heads,
+  supports,
 }: RenderProps): ReactElement => {
   const node = useNodeId();
   const held = Handle.useHeld(node);
@@ -86,7 +148,11 @@ export const Tank = ({
         }),
       });
   const radiusCSS = cssRadius(outer);
-  const refreshDeps = `${width} ${height} ${radiusCSS}`;
+  const below = vessel ? floor(shape, supports) : 0;
+  // A handle sits at a percent of the node's box, which holds the supports below the
+  // tank.
+  const toNode = height / (height + below);
+  const refreshDeps = `${width} ${height} ${radiusCSS} ${below}`;
   const leftOffset = Border.pixelToPercent(1, width);
   const topOffset = Border.pixelToPercent(1, height);
   const nozzle = (NOZZLE / 100) * width;
@@ -137,11 +203,24 @@ export const Tank = ({
     : [];
   const fillCSS = color.cssString(fillColor);
   const outline = body(outer, dimensions);
+  const pipes: Pipe[] = vessel
+    ? ports.flatMap(({ id, side, left, top }) => {
+        const line = held.get(id);
+        if (line == null) return [];
+        const at = { x: (left / 100) * width, y: (top / 100) * height };
+        return [{ side, at, width: line.tube?.width }];
+      })
+    : [];
+  const supported = vessel
+    ? stand({ dimensions, corners: outer, shape, supports, pipes })
+    : [];
   const style: CSSProperties = {
     width,
     height,
     // The radius keeps presses inside the wall.
     borderRadius: radiusCSS,
+    // The node's box grows down to hold the tank's supports, and keeps its top left.
+    marginBottom: below > 0 ? below : undefined,
     [Primitive.SYMBOL_COLOR]: color.rgbaString(strokeColor),
   };
   return (
@@ -150,6 +229,7 @@ export const Tank = ({
       style={style}
     >
       <svg className={CSS.BE("tank", "wall")} viewBox={`0 0 ${width} ${height}`}>
+        <Stand supports={supported} outline={outline} pipes={cuts(pipes)} />
         {fillCSS != null && (
           <path className={CSS.BE("tank", "body")} d={outline} fill={fillCSS} />
         )}
@@ -174,7 +254,7 @@ export const Tank = ({
             location={side}
             orientation="left"
             left={left}
-            top={top}
+            top={top * toNode}
             id={id}
           />
         ))}

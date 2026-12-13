@@ -220,3 +220,111 @@ describe("Tank.Primitive", () => {
     });
   });
 });
+
+describe("Tank.Primitive supports", () => {
+  const TALL = { width: 125, height: 200 };
+  const ROUND = { width: 125, height: 125 };
+  const WIDE = { width: 200, height: 90 };
+
+  type Props = Parameters<typeof Tank.Primitive>[0];
+
+  const supportsOf = (tank: HTMLElement): Element[] => [
+    ...tank.querySelectorAll(".pluto-tank__support"),
+  ];
+
+  it("should draw no stand and keep its box for a tank with no supports", () => {
+    const tank = renderTank({ heads: "dished" });
+    expect(tank.querySelector(".pluto-tank__stand")).toBeNull();
+    expect(tank.style.marginBottom).toBe("");
+    expect(tank.style.width).toBe("40px");
+    expect(tank.style.height).toBe("80px");
+  });
+
+  it.each([
+    ["legs", "vertical", TALL, 2, "18px"],
+    ["skirt", "vertical", TALL, 1, "18px"],
+    ["lugs", "vertical", TALL, 2, ""],
+    ["legs", "sphere", ROUND, 2, "18px"],
+    ["skirt", "sphere", ROUND, 1, "18px"],
+    ["saddles", "horizontal", WIDE, 2, "16px"],
+  ] as const)(
+    "should draw %s on a %s tank, and hold them below it by %s",
+    (supports, shape, dimensions, pieces, below) => {
+      const tank = renderTank({ shape, supports, dimensions, heads: "dished" });
+      expect(supportsOf(tank)).toHaveLength(pieces);
+      expect(tank.style.marginBottom).toBe(below);
+      expect(tank.style.height).toBe(`${dimensions.height}px`);
+    },
+  );
+
+  it.each([
+    ["legs", "horizontal", "saddles"],
+    ["skirt", "horizontal", "saddles"],
+    ["lugs", "horizontal", "saddles"],
+    ["saddles", "vertical", "legs"],
+    ["saddles", "sphere", "legs"],
+    ["lugs", "sphere", "legs"],
+  ] as const)(
+    "should draw %s on a %s tank as %s, the nearest that fits",
+    (stored, shape, drawn) => {
+      const props: Props = { shape, heads: "dished", dimensions: TALL };
+      const stand = (supports: Props["supports"]): string | undefined =>
+        renderTank({ ...props, supports }).querySelector(".pluto-tank__stand")
+          ?.innerHTML;
+      expect(stand(stored)).toBeDefined();
+      expect(stand(stored)).toBe(stand(drawn));
+    },
+  );
+
+  it("should draw the members of legs behind the tank apart from those in front", () => {
+    const tank = renderTank({ supports: "legs", dimensions: TALL });
+    for (const leg of supportsOf(tank)) {
+      expect(leg.querySelectorAll(".pluto-tank__steel--back").length).toBeGreaterThan(
+        0,
+      );
+      expect(leg.querySelectorAll(".pluto-tank__steel--front").length).toBeGreaterThan(
+        0,
+      );
+    }
+  });
+
+  it("should stand legs on base plates 18 px below the tank", () => {
+    const tank = renderTank({ supports: "legs", heads: "dished", dimensions: TALL });
+    const [left] = supportsOf(tank);
+    // The front leg's base plate is 14 px wide and 3 px tall, on the floor.
+    const plates = [...left.querySelectorAll(".pluto-tank__steel--front")].map((p) =>
+      p.getAttribute("d"),
+    );
+    expect(plates).toContain(
+      "M-7,215H5A1,1 0 0 1 6,216V217A1,1 0 0 1 5,218H-7A1,1 0 0 1 -8,217V216A1,1 0 0 1 -7,215Z",
+    );
+  });
+
+  it("should hang lugs beside the tank, clear of a pipe at its middle", () => {
+    const tank = renderTank({ supports: "lugs", heads: "dished", dimensions: TALL });
+    const [left] = supportsOf(tank);
+    // The gusset runs from the wall out 11 px, down to the lug's plate 24 px above the
+    // middle.
+    const gusset = left.querySelector(".pluto-tank__steel--front");
+    expect(gusset?.getAttribute("d")).toBe("M0,61L-11,76L0,76Z");
+  });
+
+  it("should give the skirt a door when no pipe holds the bottom", () => {
+    const tank = renderTank({ supports: "skirt", heads: "dished", dimensions: TALL });
+    expect(tank.querySelectorAll(".pluto-tank__steel--door")).toHaveLength(1);
+  });
+
+  it("should hide the stand inside the tank's outline", () => {
+    const tank = renderTank({ supports: "skirt", heads: "dished", dimensions: TALL });
+    const outline = tank.querySelector(".pluto-tank__tint")?.getAttribute("d");
+    const mask = tank.querySelector("mask path[fill='black']")?.getAttribute("d");
+    expect(outline).toBeDefined();
+    expect(mask?.startsWith(outline ?? "-")).toBe(true);
+  });
+
+  it("should draw no stand for a box", () => {
+    const tank = renderTank({ boxBorderRadius: 3, supports: "legs" });
+    expect(tank.querySelector(".pluto-tank__stand")).toBeNull();
+    expect(tank.style.marginBottom).toBe("");
+  });
+});

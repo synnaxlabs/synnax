@@ -141,6 +141,69 @@ var _ = Describe("Writer", func() {
 			Entry("a tank with neither", `{"variant":"tank"}`, nil, nil),
 		)
 
+		DescribeTable("Should keep the supports of a decoded tank",
+			func(ctx SpecContext, config string, supports *schematic.VesselSupports) {
+				tx := DeferClose(db.OpenTx())
+				var s schematic.Schematic
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+config+`}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, tx)).To(Succeed())
+				tank, ok := res.Nodes[0].Config.Variant.(schematic.TankNodeConfig)
+				Expect(ok).To(BeTrue())
+				Expect(tank.Supports).To(Equal(supports))
+			},
+			Entry(
+				"a tank on legs",
+				`{"variant":"tank","supports":"legs"}`,
+				new(schematic.VesselSupportsLegs),
+			),
+			Entry(
+				"a tank on a skirt",
+				`{"variant":"tank","supports":"skirt"}`,
+				new(schematic.VesselSupportsSkirt),
+			),
+			Entry(
+				"a tank that lies down on saddles",
+				`{"variant":"tank","shape":"horizontal","supports":"saddles"}`,
+				new(schematic.VesselSupportsSaddles),
+			),
+			Entry(
+				"a tank on lugs",
+				`{"variant":"tank","supports":"lugs"}`,
+				new(schematic.VesselSupportsLugs),
+			),
+			Entry(
+				"supports that the shape does not take, as stored",
+				`{"variant":"tank","shape":"sphere","supports":"saddles"}`,
+				new(schematic.VesselSupportsSaddles),
+			),
+			Entry("a tank on nothing", `{"variant":"tank"}`, nil),
+		)
+
+		It(
+			"Should reject a tank on supports that no vessel stands on",
+			func(ctx SpecContext) {
+				tx := DeferClose(db.OpenTx())
+				var s schematic.Schematic
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+
+						`{"variant":"tank","supports":"stilts"}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("supports")),
+				))
+			},
+		)
+
 		It(
 			"Should reject a tank with a shape that no vessel takes",
 			func(ctx SpecContext) {

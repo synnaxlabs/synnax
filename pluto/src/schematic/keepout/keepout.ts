@@ -10,9 +10,12 @@
 import { box } from "@synnaxlabs/x";
 import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
+import { CSS } from "@/css";
+
 /**
  * Store holds, for each node, the boxes outside its body that lines keep clear of: its
- * name. Each box is relative to the node's top left, in diagram units.
+ * name and the parts it marks with CLASS. Each box is relative to the node's top left,
+ * in diagram units.
  */
 export interface Store {
   subscribe: (onChange: () => void) => () => void;
@@ -39,11 +42,16 @@ const sameBoxes = (a: box.Box[], b: box.Box[]): boolean =>
       Math.abs(box.height(x) - box.height(b[i])) < SAME,
   );
 
+/** CLASS marks a part that a symbol draws outside its body for lines to keep clear of,
+ * such as the legs of a tank. */
+export const CLASS = CSS.B("keepout");
+
 /**
- * PART selects the name of a symbol. Lines keep clear of names only: status badges come
- * and go with live data and control, and lines must not move when they do.
+ * PART selects the name of a symbol and each part it marks with CLASS. Lines keep clear
+ * of names, not status badges: badges come and go with live data and control, and
+ * lines must not move when they do.
  */
-const PART = ".pluto-grid__item > .pluto-symbol__label";
+const PART = `.pluto-grid__item > .pluto-symbol__label, .${CLASS}`;
 
 const nodeOf = (inner: RefObject<HTMLElement | null>): HTMLElement | null =>
   inner.current?.closest<HTMLElement>(".react-flow__node") ?? null;
