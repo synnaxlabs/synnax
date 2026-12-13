@@ -248,7 +248,7 @@ func (db *DB) openLogIterator(
 		c.idx = index.Domain{
 			Instrumentation: db.Instrumentation,
 			DB:              &c.src,
-			Channel:         db.mu.channels[clock].Channel,
+			Channel:         clockChannel(clock),
 		}
 		iter.addClock(c)
 	}
