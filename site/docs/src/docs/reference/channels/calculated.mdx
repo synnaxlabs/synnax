@@ -302,14 +302,15 @@ top-level group and finds only the channel at that path.
 
 ### Rename, move, or delete an input
 
-A calculation keeps the text of its expression when its inputs change. Update the
-expression when you rename, move, or delete an input:
+When you rename or move an input, or a group in a path that the expression uses, Synnax
+changes the expression to use the new name or path. Text that cannot use the new path
+keeps the old name, and the calculation shows "Failed to compile calculation". See
+[what a rename changes](/reference/channels/rename-and-delete#what-a-rename-changes).
 
-| Change                                                         | Result                                                                                                                                                                                                                                                                                                          |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rename an input, or a group in a path that the expression uses | The calculation shows "Failed to compile calculation". Rename it back, or edit the expression.                                                                                                                                                                                                                  |
-| Move an input that the expression names by its path            | The path no longer finds the input, and the calculation shows "Failed to compile calculation". Use its new path or its name.                                                                                                                                                                                    |
-| Delete an input                                                | The calculation stays and shows "Failed to compile calculation". A new channel with the same name or path takes the place of the input. If the calculation would then fail to compile or read itself, Synnax refuses the rename, move, or create of that channel. See [troubleshooting](#refused-channel-path). |
+A delete does not change the expression. The calculation stays and shows "Failed to
+compile calculation". A new channel with the same name or path takes the place of the
+input. If the calculation would then fail to compile or read itself, Synnax refuses the
+rename, move, or create of that channel. See [troubleshooting](#refused-channel-path).
 
 ### Use inputs that share an index
 
