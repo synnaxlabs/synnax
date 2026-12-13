@@ -128,7 +128,6 @@ class Console:
         )
 
     def _dismiss_unsaved_changes_dialog(self) -> None:
-        """Dismiss the 'Lose Unsaved Changes' dialog if present."""
         if self.page.get_by_text("Lose Unsaved Changes").count() > 0:
             self.page.get_by_role("button", name="Confirm").click()
 
@@ -141,7 +140,7 @@ class Console:
             try:
                 name = tab.inner_text(timeout=5000).strip()
             except PlaywrightTimeoutError:
-                continue  # Tab became stale, skip it
+                continue
             if name not in except_tabs:
                 return tab
         return None

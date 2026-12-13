@@ -29,6 +29,7 @@ cc_library(
         "//driver/task",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
+        "//x/cpp/defer",
         "//x/cpp/errors",
         "//x/cpp/telem",
         "//x/cpp/thread",

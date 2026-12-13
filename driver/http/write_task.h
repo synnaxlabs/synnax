@@ -9,8 +9,13 @@
 
 #pragma once
 
+#include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -36,34 +41,112 @@ struct WriteTaskConfig : ::synnax::http::WriteConfig {
     parse(const synnax::task::Task &task);
 };
 
+/// @brief how a write task sends a command again after a temporary failure.
+struct RetryConfig {
+    /// @brief the wait before the first retry. Each later wait doubles, up to
+    /// max_wait.
+    x::telem::TimeSpan initial_wait = 100 * x::telem::MILLISECOND;
+    /// @brief the longest wait between two retries.
+    x::telem::TimeSpan max_wait = 2 * x::telem::SECOND;
+    /// @brief how long after the first failure the task drops the command.
+    x::telem::TimeSpan window = 10 * x::telem::SECOND;
+};
+
 /// @brief sink that sends the commands of each enabled endpoint as HTTP requests whose
 /// bodies hold the message of its ICD, one request per sample index.
 class WriteTaskSink final : public common::Sink {
+    using Clock = std::chrono::steady_clock;
+
+    /// @brief the latest command of an endpoint that failed with a temporary error.
+    struct Retry {
+        /// @brief the request to send again. Empty when nothing waits.
+        std::optional<Request> request;
+        /// @brief the error of the last send of request.
+        x::errors::Error err;
+        Clock::time_point next;
+        Clock::time_point deadline;
+        x::telem::TimeSpan wait;
+        /// @brief true while the retry thread sends request.
+        bool sending = false;
+        /// @brief the error of the last command that the task dropped, until the
+        /// endpoint accepts a later one.
+        x::errors::Error dropped;
+    };
+
     std::shared_ptr<Processor> processor;
     /// @brief the request of each enabled endpoint, parallel to writers.
     std::vector<Request> requests;
     /// @brief the message writer of each enabled endpoint.
     std::vector<driver::icd::Writer> writers;
+    RetryConfig retry_cfg;
+    /// @brief guards retries and stopping.
+    std::mutex mu;
+    /// @brief wakes the retry thread and a write that waits for a retry to finish.
+    std::condition_variable cv;
+    /// @brief the retry of each enabled endpoint, parallel to writers.
+    std::vector<Retry> retries;
+    /// @brief the error of a retry that failed for a reason that is not temporary,
+    /// until write() or flush() returns it.
+    x::errors::Error held_err;
+    bool stopping = false;
+    std::thread retry_thread;
+
+    /// @brief sends each retry when it is due, until the sink is destroyed.
+    void run_retries();
+
+    /// @brief drops the commands that wait for a retry, and waits for a retry that is
+    /// on the wire. lock holds mu.
+    void drop_retries(std::unique_lock<std::mutex> &lock);
 
 public:
     /// @param cmd_keys the command channels of the enabled endpoints.
     /// @param processor the shared HTTP processor for executing requests.
     /// @param requests the request of each enabled endpoint, parallel to writers.
     /// @param writers the message writer of each enabled endpoint.
+    /// @param retry_cfg how the sink sends a command again after a temporary failure.
     WriteTaskSink(
         std::vector<synnax::channel::Key> cmd_keys,
         std::shared_ptr<Processor> processor,
         std::vector<Request> requests,
-        std::vector<driver::icd::Writer> writers
+        std::vector<driver::icd::Writer> writers,
+        RetryConfig retry_cfg = {}
     );
+
+    ~WriteTaskSink() override;
+
+    WriteTaskSink(const WriteTaskSink &) = delete;
+    WriteTaskSink &operator=(const WriteTaskSink &) = delete;
 
     /// @brief sends the commands in frame to each enabled endpoint, one request per
     /// row, in order. A failed request drops the later commands of its endpoint in
-    /// frame, and the other endpoints still send theirs.
+    /// frame, and the other endpoints still send theirs. After a temporary failure,
+    /// the sink sends the latest command of the endpoint again in the background, with
+    /// backoff, until the endpoint accepts it, a later write sends the endpoint a newer
+    /// command, or the retry window ends.
     /// @param frame the frame containing command channel values.
-    /// @returns nil, or an error that joins each failure. Its type is that of the first
-    /// failure that is not temporary, or TEMPORARY_ERROR when each one is temporary.
+    /// @returns nil when each failure is temporary, or an error that joins each
+    /// failure. Its type is that of the first failure that is not temporary. When a
+    /// retry failed for a reason that is not temporary, write sends nothing and returns
+    /// the error of that retry.
     x::errors::Error write(x::telem::Frame &frame) override;
+
+    /// @brief implements common::Sink to drop the commands that wait for a retry, and
+    /// to wait for a retry that is on the wire.
+    /// @returns the error of a retry that failed for a reason that is not temporary,
+    /// if no write() returned it.
+    x::errors::Error flush() override;
+
+    /// @brief implements common::Sink to show the error of a retry that failed for a
+    /// reason that is not temporary. Without one, it shows the commands that the sink
+    /// dropped after the retry window and the commands that wait for a retry.
+    [[nodiscard]] common::Warning held_warning() override;
+
+    /// @brief implements common::Sink to forget the retries of the last run.
+    x::errors::Error start(const std::string &cmd_key, x::breaker::Breaker &) override;
+
+    /// @brief implements common::Sink to drop the commands that wait for a retry, and
+    /// to wait for a retry that is on the wire.
+    x::errors::Error stop() override;
 };
 
 /// @brief configures an HTTP write task from a Synnax task definition.

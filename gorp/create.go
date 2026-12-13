@@ -62,5 +62,8 @@ func (c Create[K, E]) Exec(ctx context.Context, tx Tx) error {
 		w = wrapWriter[K, E](tx, "", c.keyPrefix, nil)
 	}
 	w.exclusive = c.exclusive
+	if !c.entries.isMultiple && c.entries.entry != nil {
+		return w.setEntry(ctx, *c.entries.entry)
+	}
 	return w.Set(ctx, c.entries.All()...)
 }

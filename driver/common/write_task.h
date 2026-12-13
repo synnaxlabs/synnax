@@ -243,9 +243,9 @@ public:
     /// task calls it while the sink runs, from the write thread and another thread.
     [[nodiscard]] virtual Warning held_warning() { return {}; }
 
-    /// @brief writes the commands that the sink still holds, and waits until the
-    /// hardware applies them. The task calls it after the last write() and before
-    /// stop().
+    /// @brief ends the commands that the sink still holds or sends in the background,
+    /// by writing them or dropping them. The task calls it after the last write() and
+    /// before stop().
     /// @returns the error of the last write to the hardware, if no write() returned it.
     virtual x::errors::Error flush() { return x::errors::NIL; }
 
@@ -506,6 +506,7 @@ class WriteTask final : public driver::task::Task {
     /// wait_mu.
     void show_wait_locked() {
         this->state.set_background_warning(
+            common::Background::CoreWait,
             this->cmd_wait_warning.empty() ? this->state_wait_warning
                                            : this->cmd_wait_warning
         );
@@ -785,7 +786,15 @@ public:
             ctx,
             breaker_cfg,
             std::move(sink),
-            bypass::pipeline::create_writer_factory(ctx),
+            bypass::pipeline::create_writer_factory(
+                ctx,
+                [this](const std::string &message, const std::string &description) {
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            ),
             bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name})
         ) {}
 

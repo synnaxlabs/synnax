@@ -63,6 +63,18 @@ export const BUTTON_MODES = ["fire", "momentary", "pulse"] as const;
 export const buttonModeZ = z.enum(BUTTON_MODES);
 export type ButtonMode = z.infer<typeof buttonModeZ>;
 
+export const VESSEL_SHAPES = ["vertical", "horizontal", "sphere"] as const;
+export const vesselShapeZ = z.enum(VESSEL_SHAPES);
+export type VesselShape = z.infer<typeof vesselShapeZ>;
+
+export const VESSEL_HEADS = ["flat", "dished", "round", "cone"] as const;
+export const vesselHeadsZ = z.enum(VESSEL_HEADS);
+export type VesselHeads = z.infer<typeof vesselHeadsZ>;
+
+export const VESSEL_SUPPORTS = ["legs", "skirt", "saddles", "lugs"] as const;
+export const vesselSupportsZ = z.enum(VESSEL_SUPPORTS);
+export type VesselSupports = z.infer<typeof vesselSupportsZ>;
+
 /**
  * Handle is a reference to a specific connection point on a specific node. For
  * schematics, param is the symbol handle key (e.g. inlet, outlet).
@@ -776,8 +788,20 @@ export const tankNodeConfigZ = labeledConfigZ
     fillColor: zod.nullToUndefined(color.refZ),
     /** dimensions is the rendered size of the tank in pixels. */
     dimensions: spatial.dimensionsZ.prefault({ width: 125, height: 200 }),
-    /** borderRadius is the corner radius of the tank. Absent draws 50 by 10 percent. */
+    /**
+     * borderRadius is the corner radius of the tank, drawn while it has no heads. Absent
+     * draws 50 by 10 percent.
+     */
     borderRadius: border.radiusZ.optional(),
+    /** shape is how the tank stands. Absent stands it up. */
+    shape: vesselShapeZ.optional(),
+    /**
+     * heads is how the ends of the tank close. Absent draws its corners from its border
+     * radius.
+     */
+    heads: vesselHeadsZ.optional(),
+    /** supports is what the tank stands or hangs on. Absent draws none. */
+    supports: vesselSupportsZ.optional(),
     /** caretVisible shows the caret marking the current level. */
     caretVisible: z.boolean().default(false),
     /** scaleVisible shows the axis and its tick labels. */

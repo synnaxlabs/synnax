@@ -929,6 +929,24 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if v.Shape != nil {
+			w.Bool(true)
+			w.String(string(*v.Shape))
+		} else {
+			w.Bool(false)
+		}
+		if v.Heads != nil {
+			w.Bool(true)
+			w.String(string(*v.Heads))
+		} else {
+			w.Bool(false)
+		}
+		if v.Supports != nil {
+			w.Bool(true)
+			w.String(string(*v.Supports))
+		} else {
+			w.Bool(false)
+		}
 		w.Bool(v.CaretVisible)
 		w.Bool(v.ScaleVisible)
 		w.String(string(v.Side))
@@ -1992,6 +2010,57 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.BorderRadius = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv VesselShape
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = VesselShape(rawV)
+				}
+				v.Shape = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv VesselHeads
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = VesselHeads(rawV)
+				}
+				v.Heads = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv VesselSupports
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = VesselSupports(rawV)
+				}
+				v.Supports = &hv
 			}
 		}
 		if v.CaretVisible, err = r.Bool(); err != nil {
