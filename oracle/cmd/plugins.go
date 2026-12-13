@@ -56,10 +56,7 @@ func buildPluginRegistry() (*plugin.Registry, error) {
 		cpppb.New(cpppb.DefaultOptions()),
 		cppactions.New(cppactions.DefaultOptions()),
 		gopb.New(gopb.DefaultOptions()),
-		goquery.New(goquery.Options{
-			FilenamePattern: goquery.DefaultOptions().FilenamePattern,
-			PointerEntries:  true,
-		}),
+		goquery.New(goquery.DefaultOptions()),
 		gofilter.New(gofilter.DefaultOptions()),
 		gogroup.New(gogroup.DefaultOptions()),
 		gomarshal.New(gomarshal.DefaultOptions()),
