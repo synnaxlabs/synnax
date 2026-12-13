@@ -832,6 +832,11 @@ to a writer, and the Core and its other writers go on.
     times, then a Seal. A lost trailer leaves the earlier samples of its block readable
     unchecked. The error handler (§7) gets an error that lists each cut and each lost
     trailer.
+11. When the sealed records of the head pass the part size (8 MiB), open asks the log
+    for one switch (§5.3) and does not wait for it, so a switch that cannot run does not
+    keep the database closed. When the live log holds no entry, open writes a plain mark
+    first, so the switch does not wait for a write. This holds for head 1 of a
+    conversion (§9 step 6) and for any other such head.
 
 ### 5.6 Seal, deletes, and compaction
 
@@ -1343,7 +1348,10 @@ update backup of RFC 0102.
    it, by step 3. The old layout never syncs, so a power loss can leave a pointer that
    ends past its file: cut it to the file length, at a whole sample, and log the cut. It
    can also leave a channel directory with no `meta.json`: the conversion skips that
-   directory, leaves it in place, and reports its key.
+   directory, leaves it in place, and reports its key. It does the same for a directory
+   whose `meta.json` does not decode, does not validate, or names another key, and for a
+   data channel whose index directory it skips. Step 8 never removes a skipped
+   directory.
 3. Apply the rule of `TruncateToIndex` once, in memory: a data pointer keeps the samples
    that its clock has stamps for. Log each cut. The cut of step 2 runs first, so a
    pointer that covers index bytes past the end of their file never keeps data samples
@@ -1373,8 +1381,10 @@ update backup of RFC 0102.
 5. Write the channel file of each key (§5.0). Sync it, every old data file, and each
    channel directory that the state names, through the sync pool. The old layout never
    synced them, and version 0 reads are not yet checked.
-6. Write the parts, the body of head 1, log 1, and the file of log 2. Sync each.
-   `SyncDir` the root.
+6. Write the body of head 1 with every converted segment, log 1, and the file of log 2.
+   Sync each. `SyncDir` the root. The conversion writes no part: the first open asks one
+   switch (§5.5 step 11), which moves the sealed segments into parts by the plan of
+   §5.3.
 7. Write the header sector of head 1 and sync. That sync is the commit point.
 8. The Core writes the database identity to the metadata store before it serves (§9.0).
    The first open after that removes the `-DELETE-<n>` directories and each
