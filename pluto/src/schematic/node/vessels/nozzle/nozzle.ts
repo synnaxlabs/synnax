@@ -80,6 +80,9 @@ export interface Opening {
   fillets: string;
   /** flange is the nozzle's flange, in the vessel's color. Absent when it has none. */
   flange?: Flange;
+  /** start is how far out of the frame's point, along the pipe, in screen pixels, the
+   * flange stands, clear of the fillets. A pipe's other looks start there too. */
+  start: number;
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -190,15 +193,17 @@ export const opening = (
     );
     fillets += `M${pt(Q(sp, start))}Q${pt(Q(sp, vc))} ${pt(Q(se, ve))}`;
   }
-  if (!flanged) return { covers, fillets };
   // The flange stands clear of the fillets, as on a real nozzle.
+  const start = neck * scale + CLEAR;
+  if (!flanged) return { covers, fillets, start };
   const k = 1 / scale;
   const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
   return {
     covers,
     fillets,
+    start,
     flange: {
-      ...Part.flange(neck * scale + CLEAR, tube.width / 2),
+      ...Part.flange(start, tube.width / 2),
       transform: `matrix(${axes.map(round).join(" ")})`,
     },
   };

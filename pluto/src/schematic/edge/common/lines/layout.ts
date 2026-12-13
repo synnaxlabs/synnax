@@ -63,6 +63,9 @@ export interface End {
   handle: diagram.EdgeEndpoint;
   /** fitting is what the pipe draws where it meets the part at the end. */
   fitting?: fittings.Look;
+  /** start is where on the pipe the fitting starts, just outside the part's outline
+   * when absent. */
+  start?: xy.XY;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -347,10 +350,16 @@ const legOf = (
   };
 };
 
-/** atSymbol returns the fitting a line draws where it meets a symbol with look, just
- * outside the symbol's outline. */
-const atSymbol = (look: End["fitting"]): fittings.Fitting | undefined =>
-  look == null || look === "plain" ? undefined : { look, at: fittings.STANDOFF };
+/** fittingAt returns the fitting a line draws where its end, at point, meets a part. */
+const fittingAt = (
+  { fitting, start }: End,
+  point: xy.XY | undefined,
+): fittings.Fitting | undefined => {
+  if (fitting == null || fitting === "plain") return undefined;
+  const at =
+    start == null || point == null ? fittings.STANDOFF : xy.distance(point, start);
+  return { look: fitting, at };
+};
 
 /** directionOf returns the direction a line leaves its first or last point, or null for
  * a line with no length. */
@@ -605,7 +614,10 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       color: pipe.color,
       tubular: pipe.tubular,
       labels: [],
-      fittings: [atSymbol(pipe.source.fitting), atSymbol(pipe.target.fitting)],
+      fittings: [
+        fittingAt(pipe.source, points[0]),
+        fittingAt(pipe.target, points[points.length - 1]),
+      ],
     });
   }
   const met = joints.meet(
