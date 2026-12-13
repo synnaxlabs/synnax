@@ -701,11 +701,18 @@ export const searchTree = (term: string): void => {
   });
 };
 
-/** Returns the tree row (`.lyra-tree__item`) whose label matches text. */
+/**
+ * Returns the tree row (`.lyra-tree__item`) whose label matches text. Text outside the
+ * tree, such as the name in a drag preview, does not count.
+ * @throws {Error} if no tree row or more than one matches text.
+ */
 export const getTreeRow = (text: string): HTMLElement => {
-  const row = screen.getByText(text).closest<HTMLElement>(".lyra-tree__item");
-  if (row == null) throw new Error(`tree row for ${text} not found`);
-  return row;
+  const rows = screen
+    .getAllByText(text)
+    .map((el) => el.closest<HTMLElement>(".lyra-tree__item"))
+    .filter((row) => row != null);
+  if (rows.length !== 1) throw new Error(`${rows.length} tree rows for ${text}, not 1`);
+  return rows[0];
 };
 
 /**
