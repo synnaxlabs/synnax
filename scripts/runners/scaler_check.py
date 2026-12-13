@@ -25,13 +25,12 @@ from typing import Protocol
 import synnax as sy
 
 from common import Frame, add_connection_args, connect, parameter_store
-from controller import HEARTBEAT
+from controller import HEARTBEAT, HEARTBEAT_INDEX, LOG
 from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED, SCALER_ENABLED_INDEX
 
 LIMIT = 30 * sy.TimeSpan.MINUTE
 # A poll fails for a moment when GitHub or AWS does, so a short stretch passes.
 STALL_LIMIT = 10 * sy.TimeSpan.MINUTE
-HEARTBEAT_INDEX = f"{HEARTBEAT}_time"
 # Longer than LIMIT, so the line gives the length of a long off span.
 LOOKBACK = 1 * sy.TimeSpan.DAY
 
@@ -56,17 +55,16 @@ def read_beats(client: Core, tr: sy.TimeRange, *, index: str, channel: str) -> B
     ]
 
 
-def false_since(beats: Beats) -> tuple[sy.TimeStamp, bool]:
-    """The start of the false stretch that ends beats, and whether a true beat came
-    before it."""
+def false_stretch(beats: Beats, *, now: sy.TimeStamp) -> tuple[sy.TimeSpan, str]:
+    """How long the false stretch that ends beats has lasted, and its length and start
+    as text. With no true beat in beats, the stretch began before the first beat."""
     last_true = max((t for t, v in beats if v), default=None)
     since = min(t for t, _ in beats if last_true is None or t > last_true)
-    return since, last_true is not None
-
-
-def stretch(since: sy.TimeStamp, *, now: sy.TimeStamp) -> str:
-    span = sy.TimeSpan(int(now - since) // int(sy.TimeSpan.MINUTE) * sy.TimeSpan.MINUTE)
-    return f"{span}, since {since.datetime().astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    span = now - since
+    minutes = sy.TimeSpan(int(span) // int(sy.TimeSpan.MINUTE) * sy.TimeSpan.MINUTE)
+    over = "over " if last_true is None else ""
+    stamp = f"{since.datetime().astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    return span, f"{over}{minutes}, since {stamp}"
 
 
 def check(client: Core, *, now: sy.TimeStamp) -> tuple[bool, str]:
@@ -79,16 +77,15 @@ def check(client: Core, *, now: sy.TimeStamp) -> tuple[bool, str]:
         return False, f"scaler state: none in the last {BEAT_WINDOW}"
     health = read_beats(client, tr, index=HEARTBEAT_INDEX, channel=HEARTBEAT)
     if health and not health[-1][1]:
-        since, _ = false_since(health)
-        if now - since > STALL_LIMIT:
-            failing = stretch(since, now=now)
-            return False, f"scaler stalled: controller polls failing for {failing}"
+        failing, line = false_stretch(health, now=now)
+        if failing > STALL_LIMIT:
+            line = f"scaler stalled: controller polls failing for {line}"
+            return False, f"{line}. Read {LOG} for the error"
     if beats[-1][1]:
         return True, "scaler on"
-    since, was_on = false_since(beats)
-    # With no beat on in LOOKBACK, the scaler was off before the first beat too.
-    line = f"scaler off for {'' if was_on else 'over '}{stretch(since, now=now)}"
-    if now - since > LIMIT:
+    off, line = false_stretch(beats, now=now)
+    line = f"scaler off for {line}"
+    if off > LIMIT:
         return False, f"{line}. Turn it on with {SCALER_CMD}"
     return True, line
 

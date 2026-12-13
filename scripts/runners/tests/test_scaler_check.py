@@ -11,9 +11,9 @@ import pytest
 import synnax as sy
 
 import scaler_check
-from controller import HEARTBEAT
+from controller import HEARTBEAT, HEARTBEAT_INDEX, LOG
 from scaler import BEAT_WINDOW, SCALER_ENABLED, SCALER_ENABLED_INDEX
-from scaler_check import HEARTBEAT_INDEX, LIMIT, LOOKBACK, STALL_LIMIT, check
+from scaler_check import LIMIT, LOOKBACK, STALL_LIMIT, check
 
 NOW = sy.TimeStamp(1_800_000_000 * sy.TimeSpan.SECOND)
 BEAT = 5 * sy.TimeSpan.SECOND
@@ -124,6 +124,16 @@ class TestCheck:
         passed, line = check(core, now=NOW)
         assert not passed
         assert line.startswith("scaler stalled: controller polls failing for 12m, ")
+        assert line.endswith(f"Read {LOG} for the error")
+
+    def test_should_fail_polls_that_failed_for_all_of_the_lookback(self) -> None:
+        core = Core(
+            beats((2 * sy.TimeSpan.HOUR, True)),
+            health=beats((LOOKBACK + sy.TimeSpan.HOUR, False)),
+        )
+        passed, line = check(core, now=NOW)
+        assert not passed
+        assert line.startswith("scaler stalled: controller polls failing for over 1d, ")
 
     def test_should_pass_polls_that_fail_for_less_than_the_limit(self) -> None:
         core = Core(

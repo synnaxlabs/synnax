@@ -171,6 +171,7 @@ from webhook import Webhook
 GH_INDEX = "gh_time"
 EC2_INDEX = "ec2_time"
 HEARTBEAT = "runner_controller_heartbeat"
+HEARTBEAT_INDEX = "runner_controller_heartbeat_time"
 LOG = "runner_controller_log"
 WEBHOOK_PORT = 9091
 FAILED_POLLS = 3
@@ -495,7 +496,11 @@ def main() -> None:
     log = Log(client=client, channels=channels, channel=LOG)
     health = Health()
     alive = Heartbeat(
-        client=client, channels=channels, name=HEARTBEAT, value=health.healthy
+        client=client,
+        channels=channels,
+        name=HEARTBEAT,
+        value=health.healthy,
+        index=HEARTBEAT_INDEX,
     )
     channels.virtual(SCALER_CMD, data_type=sy.DataType.BOOLEAN)
     channels.data(
