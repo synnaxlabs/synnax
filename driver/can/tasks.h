@@ -87,7 +87,7 @@ public:
     /// arrive within bus::READ_TIMEOUT, and then the frames that the subscription
     /// holds. A frame takes the time at which the host received it, or 1 ns after the
     /// last frame when that is later. A frame that matches no message adds nothing. A
-    /// read after frames were dropped warns with the number of frames dropped.
+    /// read after frames were dropped warns that the task or the host dropped frames.
     /// @returns transport::UNREACHABLE_ERROR while the interface is missing, down, or
     /// bus-off, with the command that fixes it. A read returns the frames that
     /// arrived before the port failed, and the next read returns the error.

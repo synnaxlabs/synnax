@@ -41,7 +41,9 @@ public:
 
     /// @brief replaces the contents of batch with the frames that arrive within
     /// timeout, and then the frames that the port holds, up to BATCH_SIZE. Each frame
-    /// holds the host time at which it arrived.
+    /// holds the host time at which it arrived. The frames include the ones that write
+    /// sent, after the adapter sends them, so read tasks record the frames of write
+    /// tasks on the same bus.
     /// @returns transport::UNREACHABLE_ERROR when the interface goes down, goes
     /// bus-off, or is removed. batch then holds the frames that came before the error.
     virtual x::errors::Error read(Batch &batch, x::telem::TimeSpan timeout) = 0;

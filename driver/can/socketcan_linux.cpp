@@ -425,6 +425,14 @@ Backend::open(const synnax::can::bus::Bus &props) {
                 port + ": failed to turn on CAN FD frames"
             ))
             return {nullptr, err};
+    if (const auto err = enable(
+            fd,
+            this->calls,
+            SOL_CAN_RAW,
+            CAN_RAW_RECV_OWN_MSGS,
+            port + ": failed to turn on the copies of sent frames"
+        ))
+        return {nullptr, err};
     if (const auto err = filter_socket(fd, this->calls, port, {}))
         return {nullptr, err};
     const can_err_mask_t errors = CAN_ERR_BUSOFF;
