@@ -12,13 +12,15 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs. A merge group also skips the Windows C++ tests,
-# because the Windows bots cannot keep up with the queue. The pull request already ran
-# them, unless it came from a fork, which runs no C++ job. It skips Go lint, go fix,
-# and clang-tidy too, which the pull request already ran, unless a lint input changed
-# on main after the pull request branched.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests other
+# than the Driver's, because the Windows bots cannot keep up with the queue. The pull
+# request already ran them, unless it came from a fork, which runs no C++ job. It skips
+# Go lint, go fix, and clang-tidy too, which the pull request already ran, unless a lint
+# input changed on main after the pull request branched.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
-# pull request only when it targets a release branch, which has no merge queue.
+# pull request only when it targets a release branch, which has no merge queue. A
+# Driver change starts the Windows Driver tests on the same events, because the Windows
+# bots cost the most.
 
 name: CI
 
@@ -942,8 +944,8 @@ jobs:
       test_tags: -hardware
       vcan: true
       windows:
-        ${{ github.event_name != 'merge_group' && (inputs.full ||
-        needs.changes.outputs.driver == 'true') }}
+        ${{ inputs.full || (needs.changes.outputs.driver == 'true' && (github.event_name
+        != 'pull_request' || github.base_ref != 'main')) }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
