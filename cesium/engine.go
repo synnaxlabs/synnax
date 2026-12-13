@@ -109,10 +109,10 @@ type engine struct {
 	// orphanHead is the state that recovery replayed, until the orphan pass ends. The
 	// pass keeps the files that it names, also those that a later repair drops.
 	orphanHead *state.Snapshot
-	// converted is true when the open converted the old layout, and unread holds the
-	// old files that the conversion left unread.
+	// converted is true when the open converted the old layout.
 	converted bool
-	unread    []UnreadFile
+	// unread holds the old files that the conversion left unread.
+	unread []UnreadFile
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
 	// the pass cuts. Delete waits for it before it logs its intents, and
