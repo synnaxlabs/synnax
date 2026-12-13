@@ -263,7 +263,7 @@ both forms. Phases 2 and 6 can start at once.
 | 5     | Write pointer entries from the query plugin behind a flag | `oracle/plugin/go/query`                                                                                                                           | 4          |
 | 6     | Use pointer entries in the Gorp specs                     | `gorp`                                                                                                                                             | 3          |
 | 7     | Switch the Core to pointer entries                        | `oracle/plugin/go/query`, `core`                                                                                                                   | 5          |
-| 8     | Share the code of typed migrations                        | `gorp/migrate`                                                                                                                                     | 7          |
+| 8     | Share the code of typed migrations                        | `gorp/migrate`                                                                                                                                     |            | -   |
 | 9     | Pass entries to Gorp callbacks as `E`                     | `gorp`, `oracle/plugin/go/query`, `core`                                                                                                           | 6, 7, 8    |
 | 10    | Reject value entries in Gorp                              | `gorp`                                                                                                                                             | 9          |
 
