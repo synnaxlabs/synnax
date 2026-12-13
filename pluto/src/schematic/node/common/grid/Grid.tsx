@@ -100,7 +100,9 @@ export interface GridProps extends PropsWithChildren<{}> {
   onRotate?: (params: { orientation: location.Outer }) => void;
   allowCenter?: boolean;
   allowRotate?: boolean;
-  onResize?: (dimensions: dimensions.Dimensions) => void;
+  // Returns the box the node takes, when it is not the one the resize gives it, so a
+  // resize from the top or the left keeps the far edge of that box in place.
+  onResize?: (dimensions: dimensions.Dimensions) => dimensions.Dimensions | void;
   // Locks every resize handle (edges included) to aspect ratio, so vertical
   // edges also drive width. Use for single-dimension symbols (circle, polygon).
   keepAspectRatio?: boolean;
@@ -298,7 +300,7 @@ const Zone = (props: SlotProps) =>
 
 interface ResizeControlsProps extends Pick<
   GridProps,
-  "keepAspectRatio" | "resizeHandles" | "onResizeStart" | "minHeight"
+  "keepAspectRatio" | "resizeHandles" | "onResizeStart" | "minHeight" | "nodeKey"
 > {
   onResize: NonNullable<GridProps["onResize"]>;
 }
@@ -311,9 +313,11 @@ const ResizeControls = ({
   onResizeStart,
   onResize,
   minHeight,
+  nodeKey,
 }: ResizeControlsProps): ReactElement => {
   const [cursor, setCursor] = useState<string | null>(null);
   const drag = Cursor.useDragReport();
+  const { shiftResize } = Diagram.useContext();
   const controls =
     resizeHandles == null
       ? RESIZE_CONTROLS
@@ -335,8 +339,18 @@ const ResizeControls = ({
           onResizeEnd={() => {
             setCursor(null);
             drag.onEnd();
+            shiftResize(nodeKey, null);
           }}
-          onResize={(_, { width, height }) => onResize(roundDimensions(width, height))}
+          onResize={(_, { width, height }) => {
+            const given = roundDimensions(width, height);
+            const taken = onResize(given) ?? given;
+            // React Flow places a node resized from its top or left by its own box.
+            const shift = {
+              x: position.includes("left") ? given.width - taken.width : 0,
+              y: position.includes("top") ? given.height - taken.height : 0,
+            };
+            shiftResize(nodeKey, shift.x === 0 && shift.y === 0 ? null : shift);
+          }}
         />
       ))}
       {cursor != null &&
@@ -463,6 +477,7 @@ export const Grid: FC<GridProps> = ({
           onResizeStart={onResizeStart}
           onResize={onResize}
           minHeight={minHeight}
+          nodeKey={nodeKey}
         />
       )}
       <div ref={bodyRef} className={DRAG_HANDLE_CLASS}>
