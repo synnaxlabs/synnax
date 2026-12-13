@@ -52,7 +52,10 @@
   pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
   flange itself, in its own color, clear of the fillets.
 - A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
-  its branch out of the run's wall, and a block tee draws a block over the joint.
+  its branch out of the run's wall, and a block tee draws a block over the joint. A thin
+  run's look starts past its taper, at its own size. A look draws only on an arm that
+  runs straight far enough to hold it, clear of a corner and of the look at its other
+  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
@@ -76,8 +79,11 @@
 ## Valves
 
 - A valve is a body, a mark at its center that names its type, and an actuator on a stem
-  above it. Any body takes any actuator, and each pair is its own built-in, such as
-  `globe_valve_pneumatic`.
+  above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
+  needle, angle, three way, and three way ball) takes each of the six actuators, and
+  each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
+  and four way bodies take no actuator, and the mass flow controller takes only its own
+  head.
 - Every actuator sits on the same stem. The solenoid is wider than tall. The
   proportional mark is one arrow across the coil, with its head out past the top corner.
 - A dome-loaded regulator is a regulator with a pilot line on its dome, not its own
@@ -104,12 +110,14 @@
   changes the port layout.
 - A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
   center. It keeps the box valves had before, so a stored position keeps its meaning,
-  and its body's center stays put as its pipe changes width.
+  and its body's center stays put as its pipe changes width. Only the drawing takes a
+  press: a press beside it, in its box, reaches the pipe or canvas under the box.
 - A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - An open valve fills its body and its actuator at 40% of its color. A shut valve draws
   in the theme's line gray with an empty body, unless its shut state has a color of its
-  own. A valve whose state has no source shows no state, so it draws in its color.
+  own. A valve whose channel has no data draws as shut, a normally open one too. A valve
+  whose state has no source shows no state, so it draws in its color.
 
 ## Pumps
 
