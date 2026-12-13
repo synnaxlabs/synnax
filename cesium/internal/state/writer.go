@@ -669,8 +669,9 @@ func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.commi
 // samples of all of them visible, or of none. The caller logs them at its next sync. It
 // returns an error that wraps validate.ErrValidation when a record overlaps stored data
 // of a key, a claim.HeldError of the key, which also wraps validate.ErrValidation, when
-// a record reaches the claim of another writer or a delete, and another error when a
-// record breaks a value rule.
+// a record reaches the claim of another writer or a delete, or when the stamps that it
+// needs of the clock reach the claim of a delete, and another error when a record
+// breaks a value rule.
 func (w *Writer) Commit(commits ...*log.Commit) error {
 	w.commit = commitRequest{w: w, commits: commits}
 	err := w.call(&w.commit)
@@ -756,10 +757,26 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot)
 		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
 	}
-	if _, written := w.types[w.cfg.Clock]; written {
+	clock := w.cfg.Clock
+	if _, written := w.types[clock]; written {
 		return nil
 	}
-	return s.checkStamps(w.cfg.Clock, c)
+	// The pin of the clock keeps a delete from the stamps of the commit only when it
+	// reaches them before the delete claims them.
+	for _, o := range s.core.channels[clock].claims {
+		if o.w == nil && o.reaches(telem.TimeStamp(c.First), last) {
+			return errors.Wrapf(
+				o.held(clock, claimed(telem.TimeStamp(c.First), last), true),
+				"commit against the stamps of clock %d from %d to %d reaches the "+
+					"claim of a delete from %d",
+				clock,
+				c.First,
+				last,
+				o.start,
+			)
+		}
+	}
+	return s.checkStamps(clock, c)
 }
 
 // checkStamps refuses c, a commit of data against the stored stamps of clock, unless
