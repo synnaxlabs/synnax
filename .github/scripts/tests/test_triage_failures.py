@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import hashlib
 import json
 import re
 import subprocess
@@ -22,6 +23,8 @@ from triage_failures import (
     Sweep,
     digest,
     failed_jobs,
+    posted,
+    repeats,
     summary,
     sweep,
     unread,
@@ -677,7 +680,7 @@ class TestSlack:
         _, result = run_sweep(self.known(RATE - 1))
         text = digest(result, SINCE, URL)
         assert text is not None
-        assert "*Known flakes*" in text
+        assert "*Known*" in text
         assert f"`: {RATE} failures in 24 hours, <{URL}/issues/12|#12>" in text
 
     def test_should_count_the_failures_the_last_sweep_wrote(self) -> None:
@@ -786,7 +789,7 @@ class TestSlack:
         _, result = run_sweep(fake)
         text = digest(result, SINCE, URL)
         assert text is not None
-        assert "*Known flakes*" in text
+        assert "*Known*" in text
         assert f": 1 failure, <{URL}/issues/78|#78>" in text
 
     def test_should_not_post_a_flake_list_test_with_an_open_fix(self) -> None:
@@ -803,6 +806,82 @@ class TestSlack:
         )
         _, result = run_sweep(fake)
         assert digest(result, SINCE, URL) is None
+
+
+class TestRepeats:
+    BUILD = "Integration / build (windows): no test failed"
+    LINT = "lint / Go: no test failed"
+
+    def result(self, *names: str) -> Result:
+        """Returns a sweep where the Nightly jobs of names failed with no test."""
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        jobs = [job(i, n.split(":")[0]) for i, n in enumerate(names, 5)]
+        fake = api(
+            [],
+            jobs,
+            "main.go:3:1: syntax error",
+            **{r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly)},
+        )
+        return run_sweep(fake)[1]
+
+    def post(self, name: str, at: datetime, n: int = 1) -> dict[str, dict[str, Any]]:
+        group = f"no test failed: {name.split(':')[0]}"
+        key = hashlib.sha256(group.encode()).hexdigest()[:16]
+        return {key: {"at": at.isoformat(), "n": n}}
+
+    def test_should_not_post_a_digest_of_only_repeats(self) -> None:
+        result = self.result(self.BUILD)
+        repeats(result, self.post(self.BUILD, UNTIL - timedelta(hours=2), 11), UNTIL)
+        assert digest(result, SINCE, URL) is None
+
+    def test_should_show_a_repeat_under_known_with_its_count(self) -> None:
+        result = self.result(self.BUILD, self.LINT)
+        repeats(result, self.post(self.BUILD, UNTIL - timedelta(hours=2), 11), UNTIL)
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert text.split("\n")[1:] == [
+            "*New*",
+            f"• `{self.LINT}`: 1 failure, <{URL}/actions/runs/1/job/6|job>",
+            "*Known*",
+            f"• `{self.BUILD}`: 12 failures since its first post, "
+            f"<{URL}/actions/runs/1/job/5|job>",
+        ]
+
+    def test_should_post_a_failure_as_new_again_after_a_day(self) -> None:
+        result = self.result(self.BUILD)
+        old = UNTIL - timedelta(hours=25)
+        kept = repeats(result, self.post(self.BUILD, old, 11), UNTIL)
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert "*New*" in text
+        assert kept == self.post(self.BUILD, UNTIL)
+
+    def test_should_keep_the_first_post_and_add_the_failures(self) -> None:
+        result = self.result(self.BUILD)
+        at = UNTIL - timedelta(hours=2)
+        kept = repeats(result, self.post(self.BUILD, at, 11), UNTIL)
+        assert kept == self.post(self.BUILD, at, 12)
+
+    def test_should_drop_a_post_older_than_a_day(self) -> None:
+        old = self.post(self.BUILD, UNTIL - timedelta(hours=25))
+        assert repeats(Result(), old, UNTIL) == {}
+
+    def test_should_keep_no_failure_that_was_not_posted(self) -> None:
+        result = self.result(self.BUILD)
+        for f in result.failures:
+            f.alert = False
+        assert repeats(result, {}, UNTIL) == {}
+
+    def test_should_read_the_posts_the_last_sweep_kept(self) -> None:
+        kept = self.post(self.BUILD, UNTIL)
+        fake = Api(
+            {
+                r"report\.ci-failures\.yaml/runs\?status": "40\n",
+                r"runs/40/jobs": "7\n",
+                r"check-runs/7/annotations": json.dumps(kept) + "\n",
+            }
+        )
+        assert posted(fake, REPO) == kept
 
 
 class TestFixPr:
