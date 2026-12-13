@@ -108,6 +108,8 @@ export interface GridProps extends PropsWithChildren<{}> {
   resizeHandles?: (ControlLinePosition | ControlPosition)[];
   // Fires once when a resize drag begins, with the node's starting dimensions.
   onResizeStart?: (dimensions: dimensions.Dimensions) => void;
+  // The least height that a resize leaves the node's box. Defaults to React Flow's 10.
+  minHeight?: number;
   /**
    * inset is how far the body draws inside the node's box on each side, in pixels, as
    * a symbol drawn smaller than the box it keeps does. Items sit around the body as
@@ -290,7 +292,7 @@ const Zone = (props: SlotProps) =>
 
 interface ResizeControlsProps extends Pick<
   GridProps,
-  "keepAspectRatio" | "resizeHandles" | "onResizeStart"
+  "keepAspectRatio" | "resizeHandles" | "onResizeStart" | "minHeight"
 > {
   onResize: NonNullable<GridProps["onResize"]>;
 }
@@ -302,6 +304,7 @@ const ResizeControls = ({
   resizeHandles,
   onResizeStart,
   onResize,
+  minHeight,
 }: ResizeControlsProps): ReactElement => {
   const [cursor, setCursor] = useState<string | null>(null);
   const drag = Cursor.useDragReport();
@@ -317,6 +320,7 @@ const ResizeControls = ({
           position={position}
           variant={variant}
           keepAspectRatio={keepAspectRatio || corner}
+          minHeight={minHeight}
           onResizeStart={(_, { width, height }) => {
             setCursor(shown);
             drag.onStart();
@@ -348,6 +352,7 @@ export const Grid: FC<GridProps> = ({
   onResizeStart,
   keepAspectRatio = false,
   resizeHandles,
+  minHeight,
   nodeKey,
   orientation = "left",
   inset,
@@ -445,6 +450,7 @@ export const Grid: FC<GridProps> = ({
           resizeHandles={resizeHandles}
           onResizeStart={onResizeStart}
           onResize={onResize}
+          minHeight={minHeight}
         />
       )}
       <div ref={bodyRef} className={DRAG_HANDLE_CLASS}>

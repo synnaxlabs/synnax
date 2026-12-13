@@ -252,6 +252,23 @@ const center = (el: Element): xy.XY => {
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 };
 
+/** grab returns a point on the resize control of node that no handle covers. */
+const grab = (node: string, control: string): xy.XY => {
+  const el = query(
+    `.react-flow__node[data-id="${node}"] .react-flow__resize-control.${control}`,
+  );
+  const r = el.getBoundingClientRect();
+  const along = r.width > r.height;
+  for (let t = 0.1; t < 0.95; t += 0.05) {
+    const p = {
+      x: Math.round(along ? r.x + r.width * t : r.x + r.width / 2),
+      y: Math.round(along ? r.y + r.height / 2 : r.y + r.height * t),
+    };
+    if (document.elementFromPoint(p.x, p.y) === el) return p;
+  }
+  throw new Error(`no free point on ${control}`);
+};
+
 const query = (selector: string): Element => {
   const el = document.querySelector(selector);
   if (el == null) throw new Error(`the schematic drew nothing at ${selector}`);
@@ -2246,14 +2263,7 @@ describe("Schematic editing", () => {
         [],
         ["t"],
       );
-      // A nozzle handle sits at the middle of the edge, so the drag takes it higher.
-      const edge = query(
-        `.react-flow__node[data-id="t"] .react-flow__resize-control.line.right`,
-      ).getBoundingClientRect();
-      const from = {
-        x: Math.round(edge.x + edge.width / 2),
-        y: Math.round(edge.y + 30),
-      };
+      const from = grab("t", "line.right");
       await drag(from, xy.translate(from, { x: 40, y: 0 }));
       await waitFor(async () => {
         const stored = schematic.tankNodeConfigZ.parse(
@@ -2261,6 +2271,43 @@ describe("Schematic editing", () => {
         );
         expect(stored.dimensions.width).toBeGreaterThan(dimensions.width);
         expect(stored.dimensions.height).toBe(stored.dimensions.width);
+      });
+    });
+
+    it("should keep the bottom of a tank on legs where a tank with none keeps it", async () => {
+      const dimensions = { width: 125, height: 200 };
+      const tank = (key: string, x: number, legs: boolean): NewNode => ({
+        key,
+        position: { x, y: 100 },
+        config: {
+          variant: "tank",
+          heads: "dished",
+          dimensions,
+          ...(legs ? { supports: "legs" } : {}),
+        },
+      });
+      const s = await renderSchematic(
+        [tank("t", 100, true), tank("u", 400, false)],
+        [],
+        ["t"],
+      );
+      // Each top edge passes the tank's least height.
+      const from = grab("t", "line.top");
+      await drag(from, xy.translate(from, { x: 0, y: 400 }));
+      await tap(body("u"));
+      await waitFor(() => grab("u", "line.top"));
+      const bare = grab("u", "line.top");
+      await drag(bare, xy.translate(bare, { x: 0, y: 400 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        const bottom = (key: string): number => {
+          const node = nodes.find((n) => n.key === key);
+          if (node == null) throw new Error(`no ${key}`);
+          const { height } = schematic.tankNodeConfigZ.parse(node.config).dimensions;
+          expect(height).toBe(10);
+          return node.position.y + height;
+        };
+        expect(bottom("t")).toBe(bottom("u"));
       });
     });
 
