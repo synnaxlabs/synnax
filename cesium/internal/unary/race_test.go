@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -147,17 +148,17 @@ var _ = Describe("Unary racing", func() {
 						ReadUnary(ctx, dataDB, telem.TimeRangeMax),
 					)
 					Expect(f.Count()).To(Equal(3))
-					first := f.SeriesAt(0)
+					first := SeriesAt(f, 0)
 					Expect(first.Data).To(Equal(telem.NewSeriesV[int64](10).Data))
 					Expect(
 						first.TimeRange,
 					).To(Equal((10 * telem.SecondTS).Range(11 * telem.SecondTS)))
-					second := f.SeriesAt(1)
+					second := SeriesAt(f, 1)
 					Expect(second.Data).To(Equal(telem.NewSeriesV[int64](15).Data))
 					Expect(
 						second.TimeRange,
 					).To(Equal((15 * telem.SecondTS).Range(16 * telem.SecondTS)))
-					third := f.SeriesAt(2)
+					third := SeriesAt(f, 2)
 					Expect(
 						third.Data,
 					).To(Equal(telem.NewSeriesV[int64](20, 21, 22, 24).Data))

@@ -140,7 +140,7 @@ var _ = Describe("Writer", func() {
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 			Expect(
-				iter.Value().SeriesAt(0).Unmarshal[string](),
+				SeriesAt(iter.Value(), 0).Unmarshal[string](),
 			).To(Equal([]string{"hello", "world", "foo"}))
 			Expect(iter.Close()).To(Succeed())
 		})
@@ -176,7 +176,7 @@ var _ = Describe("Writer", func() {
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 			Expect(
-				iter.Value().SeriesAt(0).Unmarshal[string](),
+				SeriesAt(iter.Value(), 0).Unmarshal[string](),
 			).To(Equal([]string{"a", "b", "c"}))
 			Expect(iter.Close()).To(Succeed())
 		})
@@ -1288,15 +1288,18 @@ var _ = Describe("Writer", func() {
 					before func(ctx SpecContext, taker *writer.Writer),
 					step func(holder, taker *writer.Writer),
 				) {
-					tsFS := WrapFaultyFS(xfs.NewMem())
+					tsFS := xfs.NewMem()
 					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
 					before(ctx, taker)
-					syncs := tsFS.Syncs()
+					// The log of Cesium syncs on its own after a sync returns, so the
+					// spec checks what a sync would make durable, not the syncs. Each
+					// entry leaves a commit that no sync covers.
+					durable := stored(ctx, tsFS)
 					step(holder, taker)
-					Expect(tsFS.Syncs()).To(Equal(syncs))
+					Expect(stored(ctx, tsFS)).To(Equal(durable))
 					Expect(taker.Close()).To(Succeed())
 					Expect(holder.Close()).To(Succeed())
 				},
@@ -1323,16 +1326,19 @@ var _ = Describe("Writer", func() {
 					"at the sync of its last holder, once a handoff closed the writer",
 					func(ctx SpecContext, _ *writer.Writer) {
 						// A holder of the index alone takes the clock, so the handoff
-						// closes the writer and opens one of other keys.
+						// closes the writer and opens one of other keys. The commit of
+						// this holder stays in memory.
 						third := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 							ControlSubject: control.Subject{
 								Key:  "third",
 								Name: "third",
 							},
-							Keys:        channel.Keys{idx.Key()},
-							Start:       10 * telem.SecondTS,
-							Authorities: []control.Authority{250},
-							Sync:        new(true),
+							Keys:                     channel.Keys{idx.Key()},
+							Start:                    10 * telem.SecondTS,
+							Authorities:              []control.Authority{250},
+							EnableAutoCommit:         new(true),
+							AutoIndexPersistInterval: telem.Hour,
+							Sync:                     new(true),
 						}))
 						DeferClose(third)
 						Expect(third.Write(frame.NewUnary(
@@ -2318,7 +2324,7 @@ var _ = Describe("Writer", func() {
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
-				ts := iter.Value().SeriesAt(0).Unmarshal[telem.TimeStamp]()
+				ts := SeriesAt(iter.Value(), 0).Unmarshal[telem.TimeStamp]()
 				Expect(iter.Close()).To(Succeed())
 
 				Expect(ts).To(HaveLen(3))
@@ -2416,6 +2422,70 @@ var _ = Describe("Writer", func() {
 				Expect(writtenData.Alignment.DomainIndex()).To(Equal(groupDomain))
 				Expect(writtenData.Alignment.SampleIndex()).To(BeEquivalentTo(2))
 				Expect(writtenIdx.Alignment).To(Equal(writtenData.Alignment))
+			},
+		)
+
+		It(
+			"Should keep the alignments that an aligned writer sets on free channels",
+			func(ctx SpecContext) {
+				s := DeferClose(storageScenario(ctx))
+				idxCh := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
+					Name:        "aligned_time",
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				}}))[0]
+				dataCh := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
+					Name:        "aligned",
+					DataType:    telem.Float32T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+					LocalIndex:  idxCh.LocalKey,
+				}}))[0]
+				keys := []channel.Key{idxCh.Key(), dataCh.Key()}
+				streamer := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        keys,
+					SendOpenAck: new(true),
+				}))
+				_, out := confluencetestutil.Attach(streamer, 10)
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				streamer.Flow(sCtx)
+				var res framer.StreamerResponse
+				Eventually(out.Outlet()).Should(Receive(&res))
+				s.dist.Framer.SetChannelResolver(indexResolver{
+					idxCh.Key():  idxCh.Key(),
+					dataCh.Key(): idxCh.Key(),
+				})
+				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
+					Aligned:        new(true),
+				}))
+				for _, at := range []telem.Alignment{
+					telem.NewAlignment(7, 3),
+					telem.NewAlignment(7, 9),
+				} {
+					data := telem.NewSeriesV[float32](1, 2)
+					data.Alignment = at
+					idx := telem.NewSeriesSecondsTSV(
+						10*telem.SecondTS,
+						11*telem.SecondTS,
+					)
+					idx.Alignment = at
+					Expect(writer.Write(frame.NewMulti(
+						keys,
+						[]telem.Series{idx, data},
+					))).To(BeTrue())
+					Eventually(out.Outlet()).Should(Receive(&res))
+					Expect(
+						res.Frame.Get(dataCh.Key()).Series[0].Alignment,
+					).To(Equal(at))
+					Expect(res.Frame.Get(idxCh.Key()).Series[0].Alignment).To(Equal(at))
+				}
 			},
 		)
 

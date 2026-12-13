@@ -18,12 +18,12 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import type { Command } from "@/platform/command";
 
 export * from "@/feature/device/Connect";
 export { INTEGRATIONS } from "@/feature/device/integrations";
 export * from "@/feature/device/Toolbar";
-export * from "@/feature/device/tree";
 export * from "@/platform/device/external";
 
 export const COMMANDS: Command.Command[] = [
@@ -38,5 +38,6 @@ export const COMMANDS: Command.Command[] = [
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,
   ...UDP.Socket.COMMANDS,
+  ...WebSocket.Server.COMMANDS,
   ...CAN.Bus.COMMANDS,
 ];

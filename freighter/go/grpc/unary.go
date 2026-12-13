@@ -39,8 +39,7 @@ type UnaryClient[RQ, RQT, RS, RST freighter.Payload] struct {
 	ResponseTranslator Translator[RS, RST]
 	// Pool is the pool of gRPC connections the transport will use to make requests.
 	Pool *Pool
-	// ServiceDesc is the gRPC service description that the transport will use to bind
-	// to a gRPC service registrar.
+	// ServiceDesc names the gRPC service that requests target.
 	ServiceDesc *grpc.ServiceDesc
 	// Exec is a function that executes the gRPC request.
 	Exec func(context.Context, grpc.ClientConnInterface, RQT) (RST, error)

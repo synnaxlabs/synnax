@@ -31,10 +31,11 @@ import (
 func openRoutes(db *gorp.DB, layer *service.Layer) (*apiimpact.Service, *bind.Service) {
 	GinkgoHelper()
 	svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-		RBAC:    layer.RBAC,
-		Impact:  layer.Impact,
-		Tree:    layer.Tree,
-		Channel: layer.Channel,
+		RBAC:     layer.RBAC,
+		Impact:   layer.Impact,
+		Tree:     layer.Tree,
+		Channel:  layer.Channel,
+		Resource: layer.Resource,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),

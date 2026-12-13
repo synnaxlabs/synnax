@@ -44,12 +44,12 @@ export interface Store {
   subscribe: (onChange: () => void) => () => void;
   get: () => Line[];
   line: (key: string) => Line | undefined;
-  /** meet returns where the lines at a junction meet, from its center. */
+  /** meet returns where the lines at a junction or line part meet, from its center. */
   meet: (key: string) => xy.XY | undefined;
   /** unrouted returns whether the last commit found no path for the line. */
   unrouted: (key: string) => boolean;
-  /** commit swaps in new lines, where they meet at each junction, and the lines with no
-   * path. Lines that did not change keep their identity. */
+  /** commit swaps in new lines, where they meet at each junction and line part, and the
+   * lines with no path. Lines that did not change keep their identity. */
   commit: (next: Line[], meets?: Map<string, xy.XY>, unrouted?: Set<string>) => void;
   /** subscribeCommit notifies after each commit, also one that changes no line. */
   subscribeCommit: (onCommit: () => void) => () => void;

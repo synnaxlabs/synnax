@@ -48,6 +48,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		keys             []cesium.ChannelKey
 		written          []sample
 	)
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	errs := func() []error {
 		mu.Lock()
 		defer mu.Unlock()

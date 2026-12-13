@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
@@ -38,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -86,10 +86,7 @@ func storeV062(
 		"v63_channel_name_rule",
 	)
 	// The chain of the group table holds no step of the upgrade.
-	markApplied(ctx, n.DB, "Group", lo.Map(
-		groupversions.Migrations,
-		func(m gorp.Migration, _ int) string { return m.Key() },
-	)...)
+	markChainApplied(ctx, n.DB, "Group", groupversions.Migrations)
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{
@@ -169,6 +166,23 @@ func storeArcs(
 		keys[i] = a.Base().Key
 	}
 	return keys
+}
+
+// storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
+// the text raw in its root directory. It returns the key of the module.
+func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
+	GinkgoHelper()
+	keys := storeArcs(ctx, n, []string{raw}, nil)
+	var a svcarc.Arc
+	Expect(gorp.NewRetrieve[svcarc.Key, svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, svcarc.Arc](keys[0])).
+		Entry(&a).
+		Exec(ctx, n.DB)).To(Succeed())
+	b := a.Base()
+	b.Name = "m"
+	Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).
+		Set(ctx, svcarc.Arc{Variant: svcarc.ModuleArc{Base: b}})).To(Succeed())
+	return b.Key
 }
 
 // sourceOf returns the text of the Arc with key, or the body of its graph function.
@@ -322,8 +336,10 @@ var _ = Describe("Name upgrade", func() {
 			))
 			Expect(statuses["pressure_2"].Description).To(Equal(
 				`The upgrade renamed channel "pressure" to "pressure_2", because ` +
-					"another channel in the same folder held the same name. Update each " +
-					"reference to the old name outside Synnax.",
+					"another channel in the same folder held the same name. Of those " +
+					"channels, the one with the highest key kept the name, and text in " +
+					"Synnax reads it. An older Core read any one of them by the name, in " +
+					"no fixed order. Update each reference to the old name outside Synnax.",
 			))
 			Expect(statuses["pt�"].Description).To(ContainSubstring(
 				"because the old name held bytes that are not valid text.",
@@ -334,7 +350,8 @@ var _ = Describe("Name upgrade", func() {
 			Expect(MustSucceed(channelv1.StagedRenames(n.DB))).To(BeEmpty())
 		})
 
-	It("Should leave a repeated name on the channel that a v0.62 Core bound it to",
+	It("Should leave a repeated name on the channel with the highest key, and report "+
+		"the rename of the other",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(
@@ -343,7 +360,6 @@ var _ = Describe("Name upgrade", func() {
 				[]string{"pt", "pt", "calc", "out"},
 				func(cs []channelv1.Channel) { cs[2].Expression = "return pt" },
 			)
-			// A v0.62 Core binds a repeated name to its last channel in key order.
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
 			l := MustOpenContext(layer.Open(ctx, n))
@@ -424,6 +440,54 @@ var _ = Describe("Name upgrade", func() {
 		MustOpenContext(layer.Open(ctx, n))
 		check()
 	})
+
+	It("Should index the text that the upgrade rewrites, so a delete plan notes it",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{channelv1.MetricsFolder},
+				func([]channelv1.Channel) {},
+				folder(channelv1.MetricsFolder),
+			)
+			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
+			key := stored[0].Key()
+			// The bare name keeps the channel through the lists of a compile that read
+			// it at the top.
+			Eventually(func(g Gomega) []channel.Key {
+				var a svcarc.Arc
+				g.Expect(l.Arc.NewRetrieve().
+					Where(svcarc.MatchKeys(arcs[0])).
+					Entry(&a).
+					Exec(ctx, n.DB)).To(Succeed())
+				return a.Base().Reads
+			}).Should(Equal([]channel.Key{key}))
+			// A folder whose name holds a space makes the bare name rebind.
+			rig := group.Group{
+				Name:  "rig " + uuid.New().String(),
+				Scope: resource.TypeChannel,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := l.Group.NewWriter(tx).Create(ctx, &rig); err != nil {
+					return err
+				}
+				return l.Channel.NewWriter(tx).SetGroup(ctx, &rig.Key, key)
+			})).To(Succeed())
+			planned := MustSucceed(l.Impact.Plan(
+				ctx,
+				n.DB,
+				[]resource.ID{channel.ResourceID(key)},
+				impact.PlanOptions{},
+			))
+			Expect(planned.Entries).To(ContainElement(impact.Entry{
+				Record: svcarc.ResourceID(arcs[0]),
+				Effect: impact.EffectKeep,
+				Notes:  []impact.Note{impact.NoteBareRebind},
+			}))
+		})
 
 	It("Should fail on a staged rename of a resource that is not a channel or a folder",
 		func(ctx SpecContext) {

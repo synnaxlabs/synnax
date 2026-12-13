@@ -30,13 +30,16 @@ def pull(
     base: str = "main",
     stacked: bool = False,
     state: str = "open",
+    author: str = "emilbon99",
 ) -> dict[str, Any]:
     return {
         "state": state,
+        "user": {"login": author},
         "stack": {"number": 3980, "position": 1, "size": 2} if stacked else None,
         "labels": [{"name": n} for n in labels],
         "draft": draft,
         "base": {"ref": base},
+        "head": {"sha": "head7"},
         "auto_merge": None
         if enabled_by is None
         else {"enabled_by": {"login": enabled_by}},
@@ -223,6 +226,250 @@ class TestAutoMerge:
         gh.fail("api */pulls/7", "unexpected end of JSON input")
         decision, _ = run(pull(["review/bot"]))
         assert decision == "enabled"
+
+
+def review(
+    login: str, state: str, *, kind: str = "User", commit: str = "head7"
+) -> dict[str, Any]:
+    return {"user": {"login": login, "type": kind}, "state": state, "commit_id": commit}
+
+
+@pytest.fixture
+def reviewed(gh: FakeGH) -> Callable[..., None]:
+    """Serves the reviews of pull request 7. emilbon99 and pjdotson are maintainers."""
+    gh.serve("api graphql", queue(None))
+    access = {"emilbon99": "write", "pjdotson": "admin", "outsider": "read"}
+    for login, permission in access.items():
+        gh.serve(f"api */collaborators/{login}/permission", {"permission": permission})
+
+    def reviewed(*reviews: dict[str, Any]) -> None:
+        gh.serve("api */pulls/7/reviews*", list(reviews))
+
+    return reviewed
+
+
+def human(**kwargs: Any) -> dict[str, Any]:
+    return pull(["review/human"], author=BOT, **kwargs)
+
+
+class TestApproval:
+    @pytest.mark.parametrize("approver", ["emilbon99", "pjdotson"])
+    def test_turns_on_for_an_approved_bot_pull_request(
+        self, run: Run, reviewed: Callable[..., None], approver: str
+    ) -> None:
+        """Should turn auto-merge on for a review/human pull request that the bot
+        opened and a maintainer approved."""
+        reviewed(
+            review("sedosaur[bot]", "COMMENTED", kind="Bot"),
+            review(approver, "APPROVED"),
+        )
+        decision, calls = run(human())
+        assert decision == "enabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --auto --squash"]
+
+    def test_counts_only_reviews_of_the_head(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn auto-merge on when a maintainer approves the head after a
+        request for changes on an older commit."""
+        reviewed(
+            review("pjdotson", "CHANGES_REQUESTED", commit="old"),
+            review("emilbon99", "APPROVED"),
+        )
+        decision, _ = run(human())
+        assert decision == "enabled"
+
+    def test_turns_off_its_own_auto_merge_after_a_push(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn off its own auto-merge when the approval is of an older
+        commit."""
+        reviewed(review("emilbon99", "APPROVED", commit="old"))
+        decision, calls = run(human(enabled_by=BOT))
+        assert decision == "disabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_counts_the_last_verdict_of_each_maintainer(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn auto-merge on once a maintainer approves after requesting
+        changes."""
+        reviewed(
+            review("emilbon99", "CHANGES_REQUESTED"),
+            review("emilbon99", "COMMENTED"),
+            review("emilbon99", "APPROVED"),
+        )
+        decision, _ = run(human())
+        assert decision == "enabled"
+
+    @pytest.mark.parametrize(
+        "reviews",
+        [
+            [],
+            [review("emilbon99", "COMMENTED")],
+            [review("emilbon99", "APPROVED", commit="old")],
+            [review("outsider", "APPROVED")],
+            [review("sedosaur[bot]", "APPROVED", kind="Bot")],
+            [review("emilbon99", "APPROVED"), review("emilbon99", "CHANGES_REQUESTED")],
+            [review("emilbon99", "APPROVED"), review("pjdotson", "CHANGES_REQUESTED")],
+        ],
+    )
+    def test_never_turns_on_without_an_approval(
+        self, run: Run, reviewed: Callable[..., None], reviews: list[dict[str, Any]]
+    ) -> None:
+        """Should leave auto-merge off for a bot review/human pull request that no
+        maintainer approved, or that a maintainer's last review blocks."""
+        reviewed(*reviews)
+        decision, calls = run(human())
+        assert decision == "unchanged"
+        assert calls == []
+
+    def test_turns_off_its_own_auto_merge_without_an_approval(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn off its own auto-merge once a maintainer requests changes."""
+        reviewed(review("emilbon99", "CHANGES_REQUESTED"))
+        decision, calls = run(human(enabled_by=BOT))
+        assert decision == "disabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_dequeues_when_a_maintainer_requests_changes(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should remove a queued bot pull request from the merge queue once a
+        maintainer requests changes."""
+        reviewed(review("emilbon99", "CHANGES_REQUESTED"))
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(human())
+        assert decision == "disabled: removed from the merge queue"
+        assert calls == []
+        assert dequeued(gh)
+
+    def test_dequeues_after_a_request_for_changes_on_an_older_commit(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should remove a hand-queued bot pull request whose maintainer's last review,
+        of an older commit, requests changes."""
+        reviewed(review("emilbon99", "CHANGES_REQUESTED", commit="old"))
+        gh.serve("api graphql", queue(2))
+        decision, _ = run(human())
+        assert decision == "disabled: removed from the merge queue"
+        assert dequeued(gh)
+
+    def test_dequeues_its_own_auto_merge_once_the_approval_is_gone(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn off its own auto-merge and remove the pull request from the
+        merge queue after a push past the approval."""
+        reviewed(review("emilbon99", "APPROVED", commit="old"))
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(human(enabled_by=BOT))
+        assert decision == "disabled: removed from the merge queue"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+        assert dequeued(gh)
+
+    @pytest.mark.parametrize(
+        "reviews",
+        [
+            [],
+            [review("emilbon99", "APPROVED", commit="old")],
+            [review("outsider", "CHANGES_REQUESTED")],
+        ],
+    )
+    def test_leaves_a_hand_queued_pull_request(
+        self,
+        gh: FakeGH,
+        run: Run,
+        reviewed: Callable[..., None],
+        reviews: list[dict[str, Any]],
+    ) -> None:
+        """Should leave a bot pull request that a maintainer queued by hand when no
+        maintainer's last review requests changes."""
+        reviewed(*reviews)
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(human())
+        assert decision == "unchanged"
+        assert calls == []
+        assert not any(c[:2] == ["api", "graphql"] for c in gh.calls())
+
+    def test_keeps_a_person_auto_merge_on_a_bot_pull_request(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should keep auto-merge that a person turned on for an unapproved bot pull
+        request."""
+        reviewed()
+        decision, calls = run(human(enabled_by="emilbon99"))
+        assert decision == "unchanged"
+        assert calls == []
+
+    def test_leaves_an_approved_queued_pull_request(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should not read the queue of a bot pull request whose head is approved."""
+        reviewed(review("emilbon99", "APPROVED"))
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(human(enabled_by=BOT))
+        assert decision == "unchanged"
+        assert calls == []
+        assert not any(c[:2] == ["api", "graphql"] for c in gh.calls())
+
+    def test_leaves_a_queued_person_pull_request(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should leave a queued review/human pull request that a person opened."""
+        reviewed(review("pjdotson", "CHANGES_REQUESTED"))
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(pull(["review/human"]))
+        assert decision == "unchanged"
+        assert calls == []
+        assert not dequeued(gh)
+
+    def test_leaves_an_approved_person_pull_request(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should leave a review/human pull request that a person opened for its
+        author to queue, and not read its reviews."""
+        reviewed(review("pjdotson", "APPROVED"))
+        decision, calls = run(pull(["review/human"]))
+        assert decision == "unchanged"
+        assert calls == []
+        assert not any("/reviews" in c[1] for c in gh.calls())
+
+    @pytest.mark.parametrize(
+        "pr", [human(draft=True), human(base="feature"), human(stacked=True)]
+    )
+    def test_never_turns_on_for_others(
+        self, run: Run, reviewed: Callable[..., None], pr: dict[str, Any]
+    ) -> None:
+        """Should keep the draft, base, and stack rules for an approved pull
+        request."""
+        reviewed(review("emilbon99", "APPROVED"))
+        _, calls = run(pr)
+        assert calls == []
+
+    def test_holds_an_approved_pull_request(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn off auto-merge for an approved bot pull request labeled hold."""
+        gh.serve("api graphql", queue(None))
+        reviewed(review("emilbon99", "APPROVED"))
+        pr = pull(["review/human", "hold"], author=BOT, enabled_by=BOT)
+        decision, calls = run(pr)
+        assert decision == "held"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_fails_when_the_reviews_cannot_be_read(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should fail, not turn auto-merge off, when GitHub rejects the review read."""
+        gh.serve("pr merge")
+        gh.serve("api */pulls/7", human(enabled_by=BOT))
+        gh.fail("api */pulls/7/reviews*", "HTTP 404: Not Found")
+        out = subprocess.run(
+            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode != 0
+        assert not any(c[:2] == ["pr", "merge"] for c in gh.calls())
 
 
 def queue(position: int | None) -> dict[str, Any]:

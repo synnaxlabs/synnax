@@ -63,13 +63,7 @@ TEST_F(SchedulerTest, RunsAnEntryPhase0MemberOncePerActivation) {
 TEST_F(SchedulerTest, PhaseNSkipsWithoutIncomingChange) {
     auto &a = mock("A");
     auto &b = mock("B");
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {continuous_edge("A", "output", "B", "input")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(continuous_edge("A", "output", "B", "input"));
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
@@ -80,13 +74,7 @@ TEST_F(SchedulerTest, ContinuousEdgePropagatesToDownstream) {
     auto &a = mock("A");
     auto &b = mock("B");
     a.on_next = mark_on_next(0);
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {continuous_edge("A", "output", "B", "input")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(continuous_edge("A", "output", "B", "input"));
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
@@ -100,13 +88,7 @@ TEST_F(SchedulerTest, ConditionalEdgeGatedOnSourceTruthiness) {
         ctx.mark_changed(0);
         ctx.mark_self_changed();
     };
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {conditional_edge("A", "output", "B", "input")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(conditional_edge("A", "output", "B", "input"));
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 0);
@@ -275,13 +257,7 @@ TEST_F(SchedulerTest, ConditionalFiresEveryCycleWhileTruthy) {
     auto &a = mock("A", {true});
     a.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
     auto &b = mock("B");
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {conditional_edge("A", "output", "B", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(conditional_edge("A", "output", "B", "in"));
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
     s->next(tick(2 * x::telem::MILLISECOND));
@@ -293,13 +269,7 @@ TEST_F(SchedulerTest, ConditionalStopsFiringWhenSourceBecomesFalsy) {
     auto &a = mock("A", {true});
     a.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
     auto &b = mock("B");
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {conditional_edge("A", "output", "B", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(conditional_edge("A", "output", "B", "in"));
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
@@ -313,13 +283,7 @@ TEST_F(SchedulerTest, ContinuousEdgesIgnoreSourceTruthiness) {
     auto &a = mock("A");
     auto &b = mock("B");
     a.on_next = mark_on_next(0);
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {continuous_edge("A", "output", "B", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(continuous_edge("A", "output", "B", "in"));
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);

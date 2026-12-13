@@ -43,8 +43,7 @@ type DB struct {
 	// resolver handles sample-to-byte offset translation. Fixed-density channels
 	// carry a zero cache; variable-length channels carry a per-domain offset cache.
 	resolver *offsetResolver
-	// cfg is the validated configuration of the DB.
-	cfg Config
+	cfg      Config
 }
 
 // ErrDBClosed is returned when an operation is attempted on a closed unary database.
@@ -57,7 +56,6 @@ func (db *DB) Channel() channel.Channel { return db.cfg.Channel }
 // channel. Otherwise, this method will panic.
 func (db *DB) Index() *index.Domain {
 	if !db.cfg.Channel.IsIndex {
-		// inconceivable state
 		panic(fmt.Sprintf("channel %v is not an index channel", db.cfg.Channel))
 	}
 	return db.index()
@@ -65,7 +63,6 @@ func (db *DB) Index() *index.Domain {
 
 func (db *DB) index() *index.Domain {
 	if db.idx == nil {
-		// inconceivable state
 		panic(fmt.Sprintf("channel <%v> index is not set", db.cfg.Channel))
 	}
 	return db.idx

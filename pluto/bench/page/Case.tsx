@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
+import { type channel, log } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { box, dynamicWindow, staticWindow, xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Aether } from "@/aether";
 import { LinePlot } from "@/lineplot";
+import { Log } from "@/log";
 import { table } from "@/table/aether";
 import { telem } from "@/telem/aether";
 import { diagram } from "@/vis/diagram/aether";
@@ -224,6 +225,18 @@ const Table = ({ keys }: { keys: channel.Key[] }): ReactElement => {
   );
 };
 
+const LOG_STYLE = { width: PLOT_WIDTH, height: PLOT_HEIGHT };
+
+// A log of one live channel that follows its newest entry, as the Console's log does
+// until a user scrolls up.
+const LiveLog = ({ keys }: { keys: channel.Key[] }): ReactElement => (
+  <Log.Base
+    telem={Log.streamMultiChannelLog({ channels: [] })}
+    channels={keys.map((key) => log.channelEntryZ.parse({ channel: key }))}
+    style={LOG_STYLE}
+  />
+);
+
 export interface CaseProps {
   spec: CaseSpec;
   keys: channel.Key[];
@@ -233,5 +246,6 @@ export const Case = ({ spec: { name }, keys }: CaseProps): ReactElement => {
   if (name === "values") return <Values keys={keys} />;
   if (name === "table") return <Table keys={keys} />;
   if (name === "contend") return <Contend keys={keys} />;
+  if (name === "log") return <LiveLog keys={keys} />;
   return <Single name={name} keys={keys} />;
 };

@@ -24,10 +24,10 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/errors",
+        "//client/cpp/http/auth",
         "//client/cpp/icd",
         "//client/cpp/rack:key",
         "//client/cpp/resource",
-        "//client/cpp/secret",
         "//client/cpp/status",
         "//client/cpp/tls",
         "//core/pkg/api/http/server:server_grpc",

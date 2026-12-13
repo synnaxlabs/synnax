@@ -17,6 +17,7 @@ import { query } from "@/query";
 import { resource } from "@/resource";
 import {
   createTestClient,
+  dispatchesTo,
   expectDeleted,
   expectLive,
   requestsTo,
@@ -355,9 +356,7 @@ describe("color.Client", () => {
       tx.add(rename("Anomaly"));
       tx.add(color.set({ path: ["light"], value: "#ff0000" }));
       expect(await tx.commit()).toBe(true);
-      expect(
-        send.mock.calls.filter(([target]) => target === "/color/dispatch"),
-      ).toHaveLength(1);
+      expect(dispatchesTo(send, "/color/dispatch", named.key)).toHaveLength(1);
       const stored = await createTestClient().colors.retrieve(named.key);
       expect(stored.name).toBe("Anomaly");
       expect(stored.light).toEqual(xcolor.construct("#ff0000"));

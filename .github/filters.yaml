@@ -516,6 +516,7 @@ ci_scripts:
   - *py
   - .agents/skills/**
   - .github/agents/**
+  - .github/filters.yaml
   - .github/flakes.json
   - .github/scripts/**
   - .github/workflows/**
@@ -611,6 +612,7 @@ cpp_bench:
   - .github/workflows/bench.cpp.yaml
 
 go_bench:
+  - .github/bench-go-nightly.json
   - .github/bench-go.json
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml

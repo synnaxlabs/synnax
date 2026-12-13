@@ -12,7 +12,6 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { Arc } from "@/feature/arc";
 import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { Group } from "@/feature/group";
 import { HTTP } from "@/feature/http";
@@ -35,6 +34,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
@@ -42,7 +42,6 @@ import { Tree } from "@/platform/tree";
 const GROUP_MEMBERS: Group.Member[] = [
   Channel.GROUP_MEMBER,
   Rack.GROUP_MEMBER,
-  Device.GROUP_MEMBER,
   NI.Chassis.GROUP_MEMBER,
   NI.GROUP_MEMBER,
   EtherCAT.Master.GROUP_MEMBER,
@@ -56,6 +55,7 @@ const GROUP_MEMBERS: Group.Member[] = [
   TCP.GROUP_MEMBER,
   Serial.GROUP_MEMBER,
   UDP.GROUP_MEMBER,
+  WebSocket.GROUP_MEMBER,
   Project.GROUP_MEMBER,
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,
@@ -67,7 +67,6 @@ const GROUP_MEMBERS: Group.Member[] = [
 const TREE_ITEMS: Tree.Items = {
   ...Arc.TREE_ITEMS,
   ...Channel.TREE_ITEMS,
-  ...Device.TREE_ITEMS,
   ...NI.Chassis.TREE_ITEMS,
   ...NI.TREE_ITEMS,
   ...OPCUA.TREE_ITEMS,
@@ -82,6 +81,7 @@ const TREE_ITEMS: Tree.Items = {
   ...TCP.TREE_ITEMS,
   ...Serial.TREE_ITEMS,
   ...UDP.TREE_ITEMS,
+  ...WebSocket.TREE_ITEMS,
   ...CAN.TREE_ITEMS,
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,

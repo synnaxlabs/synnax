@@ -76,6 +76,7 @@ func (s *Service) Migration(
 			for _, ch := range channels {
 				byKey[ch.Key()] = ch
 			}
+			created := make([]Key, len(staged))
 			owners := make([]resource.ID, len(staged))
 			outputs := make([]channel.Channel, len(staged))
 			var warnings []Status
@@ -87,6 +88,7 @@ func (s *Service) Migration(
 				if err = s.table.NewCreate().Entry(&c).Exec(ctx, tx); err != nil {
 					return err
 				}
+				created[i] = c.Key
 				if err = tx.Delete(ctx, st.key); err != nil {
 					return err
 				}
@@ -94,6 +96,7 @@ func (s *Service) Migration(
 					warnings = append(warnings, droppedStatus(output.Name))
 				}
 			}
+			s.moveStamps(tx, created...)
 			if err = s.indexOutputs(ctx, tx, ins, outputs); err != nil {
 				return err
 			}

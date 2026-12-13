@@ -77,6 +77,7 @@ from synnax import (
     tcp,
     tls,
     udp,
+    websocket,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -100,6 +101,7 @@ from synnax.exceptions import (
     ControlError,
     ExpiredLicense,
     ExpiredToken,
+    InProgressError,
     InvalidLicense,
     InvalidToken,
     LicenseEditionMismatch,
@@ -222,6 +224,7 @@ __all__ = [
     "GraphEdge",
     "GraphNode",
     "Handle",
+    "InProgressError",
     "InvalidLicense",
     "InvalidToken",
     "Iterator",
@@ -313,4 +316,5 @@ __all__ = [
     "tcp",
     "tls",
     "udp",
+    "websocket",
 ]
