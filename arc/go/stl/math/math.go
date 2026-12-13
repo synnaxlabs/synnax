@@ -634,11 +634,10 @@ func (r *avgNode) reduceWindows(ctx node.Context, duration telem.TimeSpan) {
 		r.sampleCount = r.process(part, r.sampleCount, &r.acc)
 		r.windows.Data = append(r.windows.Data, r.acc.Data...)
 		sample := sampleBounds(data, stamps, end-1)
-		alignment, timeRange := r.outputBounds(sample)
 		r.ends = append(r.ends, windowEnd{
 			stamp:     sample.TimeRange.Start,
-			alignment: alignment,
-			timeRange: timeRange,
+			alignment: sample.Alignment,
+			timeRange: sample.TimeRange,
 		})
 		first = end
 	}

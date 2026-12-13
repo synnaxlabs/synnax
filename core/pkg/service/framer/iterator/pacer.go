@@ -93,9 +93,9 @@ type pacedModule struct {
 	clocks []int
 	// leads holds the positions of the clocks that give the module's output its stamps.
 	leads []int
-	// bases holds the stored channels whose samples give the module's output its
+	// primaries holds the stored channels whose samples give the module's output its
 	// stamps.
-	bases []channel.Channel
+	primaries []channel.Channel
 	// window is the longest duration of a windowed operation of the module.
 	window telem.TimeSpan
 	// reads holds the positions of the modules whose output the module reads.
@@ -241,11 +241,11 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	leads := make(set.Set[int])
 	for i := range p.modules {
 		m := &p.modules[i]
-		own, bases := make(set.Set[int]), make(set.Set[channel.Key])
-		p.addLeads(own, bases, i, byOutput, groups.byIndex)
+		own, primaries := make(set.Set[int]), make(set.Set[channel.Key])
+		p.addLeads(own, primaries, i, byOutput, groups.byIndex)
 		m.leads = own.Slice()
-		for key := range bases {
-			m.bases = append(m.bases, groups.channels[key])
+		for key := range primaries {
+			m.primaries = append(m.primaries, groups.channels[key])
 		}
 		if cfg.keep.Contains(m.Channel.Key()) || cfg.keep.Contains(m.Channel.Index()) {
 			leads.Add(m.leads...)
@@ -322,19 +322,19 @@ func window(op calculation.Operation) telem.TimeSpan {
 }
 
 // addLeads adds to leads the clocks of the primary input of the module at position i,
-// and to bases its stored channels: its primary when it joins its inputs, or else the
+// and to primaries its stored channels: its primary, or else, with no primary, the
 // inputs that reset no operation. A calculated input adds its own leads. A module whose
 // inputs give none adds every clock of its chain.
 func (p *pacer) addLeads(
 	leads set.Set[int],
-	bases set.Set[channel.Key],
+	primaries set.Set[channel.Key],
 	i int,
 	byOutput map[channel.Key]int,
 	byIndex map[channel.Key]int,
 ) {
 	m := p.modules[i]
 	var inputs []channel.Key
-	if m.Calculation.Primary != nil && len(m.JoinInputs) > 0 {
+	if m.Calculation.Primary != nil {
 		inputs = []channel.Key{*m.Calculation.Primary}
 	} else {
 		resets := resetKeys(m.Calculation.Operations)
@@ -349,7 +349,7 @@ func (p *pacer) addLeads(
 	added := false
 	for _, in := range inputs {
 		if j, ok := byOutput[in]; ok {
-			p.addLeads(leads, bases, j, byOutput, byIndex)
+			p.addLeads(leads, primaries, j, byOutput, byIndex)
 			added = true
 			continue
 		}
@@ -359,7 +359,7 @@ func (p *pacer) addLeads(
 			}
 			if c, ok := byIndex[channel.Key(d.Index)]; ok {
 				leads.Add(c)
-				bases.Add(in)
+				primaries.Add(in)
 				added = true
 			}
 		}
@@ -807,8 +807,8 @@ func (p *pacer) lookBack(
 	at telem.TimeStamp,
 ) (telem.TimeStamp, error) {
 	back := at
-	for _, base := range u.bases {
-		_, time, err := calculation.LastSamples(ctx, p.framer, base, at)
+	for _, ch := range u.primaries {
+		_, time, err := calculation.LastSamples(ctx, p.framer, ch, at)
 		if err != nil {
 			return 0, err
 		}

@@ -256,6 +256,68 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(iter.Close()).To(Succeed())
 		})
 
+		It("Should look back a held calculated input on the channel that stamps it, "+
+			"not on another channel of its index", func(ctx SpecContext) {
+			create(ctx, "base_fast", span(1, 10), seconds)
+			// base_other comes first on the index, and its last 17 samples before 9 s
+			// all lie after the last sample of base_slow.
+			other, index := create(ctx, "base_other", []float64{1}, seconds)
+			slow := &channel.Channel{
+				Name:       "base_slow",
+				DataType:   telem.Float32T,
+				LocalIndex: index.LocalKey,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, slow)
+			})).To(Succeed())
+			write(ctx, index, *slow, []float64{2, 5, 8}, tens)
+			late := make([]float64, 17)
+			for i := range late {
+				late[i] = 8.05 + float64(i)*0.05
+			}
+			write(ctx, index, other, late, seconds)
+			lead := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "base_lead",
+				Expression: "return base_other",
+			}))
+			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "base_scaled",
+				Expression: "return base_slow * 2",
+			}))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "base",
+				Expression: "return base_fast + base_scaled",
+			}))
+			out := read(ctx, iterator.Config{
+				Keys:   []channel.Key{lead.Key(), calc.Key(), calc.Index()},
+				Bounds: telem.TimeRange{Start: secs(9), End: telem.TimeStampMax},
+			}, iterator.AutoSpan)
+			Expect(values(out[calc.Key()])).To(Equal([]float32{169, 170}))
+		})
+
+		It("Should look back a held calculated input that reads an index", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "stamped_fast", span(1, 10), seconds)
+			create(ctx, "stamped_slow", []float64{2, 5, 8}, tens)
+			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "stamped_secs",
+				Expression: "return f32(stamped_slow_time) / 1000000000.0",
+			}))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "stamped",
+				Expression: "return stamped_fast + stamped_secs",
+			}))
+			out := read(ctx, iterator.Config{
+				Keys:   []channel.Key{calc.Key(), calc.Index()},
+				Bounds: telem.TimeRange{Start: secs(3), End: secs(10)},
+			}, iterator.AutoSpan)
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{5, 6, 10, 11, 12, 16, 17},
+			))
+			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(span(3, 9)...)))
+		})
+
 		It("Should give no output past the hold limit, and a new series after it",
 			func(ctx SpecContext) {
 				create(ctx, "gap_fast", span(1, 25), seconds)
