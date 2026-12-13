@@ -226,7 +226,7 @@ describe("Flowmeters", () => {
   describe.each(
     NAMES.filter((name) => name !== "flowmeter_coriolis").flatMap((name) =>
       [6, 10, 14, 20].flatMap((tube) =>
-        [1, 2].map((scale): [string, number, number] => [name, tube, scale]),
+        [0.8, 1, 2].map((scale): [string, number, number] => [name, tube, scale]),
       ),
     ),
   )("%s on a pipe %d wide at scale %d", (name, tube, scale) => {

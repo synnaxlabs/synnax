@@ -252,8 +252,10 @@
 
 - A flowmeter's body is its pipe. The pipe walls swell into a short spool around the
   part that measures, through 3 px fillets, and meet the walls of its pipe at any width
-  and scale. Each kind reads by its inside: coils, a rotor, a bluff bar, a sound path, a
-  heated tube, oval gears, a ring piston, a float, a cone, or a restriction.
+  and scale while the spool holds them. On a node scaled below that, about 70% on a
+  default pipe, the walls narrow to what the spool holds. Each kind reads by its inside:
+  coils, a rotor, a bluff bar, a sound path, a heated tube, oval gears, a ring piston, a
+  float, a cone, or a restriction.
 - Every meter but the rotameter carries the sensors' round steel head. Its display bar
   fills from the left with the flow, a number state, over a quiet track. The orifice,
   the flow nozzle, and the venturi run two impulse tubes from taps up to a capsule block
