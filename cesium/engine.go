@@ -109,8 +109,10 @@ type engine struct {
 	// orphanHead is the state that recovery replayed, until the orphan pass ends. The
 	// pass keeps the files that it names, also those that a later repair drops.
 	orphanHead *state.Snapshot
-	// converted is true when the open converted the old layout.
+	// converted is true when the open converted the old layout, and unread holds the
+	// old files that the conversion left unread.
 	converted bool
+	unread    []UnreadFile
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
 	// the pass cuts. Delete waits for it before it logs its intents, and
@@ -181,7 +183,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	bounds := state.Bounds{Length: int64(o.fileSize)}.OrDefault()
 	created := snapshot == nil
 	if created {
-		if snapshot, err = e.create(o, r, old, bounds.Pointers); err != nil {
+		if snapshot, e.unread, err = e.create(o, r, old, bounds.Pointers); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -251,25 +253,26 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 // create makes a new database in a root with no head that passes: it removes the head
 // and log files that a cut-short create left, and draws the identity. In a root of the
 // old layout, it converts the old layout into segments of at most pointers pointers.
-// It returns the state of head 1, which commit writes.
+// It returns the state of head 1, which commit writes, and the old files that the
+// conversion left unread.
 func (e *engine) create(
 	o *options,
 	r *recovery,
 	old bool,
 	pointers int,
-) (*state.Snapshot, error) {
+) (*state.Snapshot, []UnreadFile, error) {
 	for _, g := range r.heads {
 		if err := o.fs.Remove(checkpoint.Name(g)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	for _, g := range r.logs {
 		if err := o.fs.Remove(log.Name(g)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := o.fs.SyncDir(""); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	db := o.random.Uint64()
 	for db == 0 {
@@ -280,7 +283,7 @@ func (e *engine) create(
 	if old {
 		return convertRoot(o, db, pointers)
 	}
-	return &state.Snapshot{}, nil
+	return &state.Snapshot{}, nil, nil
 }
 
 // commit writes snapshot, the state that create returned, as head 1 over the file of

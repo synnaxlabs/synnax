@@ -192,6 +192,23 @@ type Identity struct {
 	DB uint64
 	// Converted is true when the Open converted the old layout.
 	Converted bool
+	// Unread holds the old files that the conversion left unread, in rising order of
+	// channel key, then of file number, with the index file of a key first.
+	Unread []UnreadFile
+}
+
+// UnreadFile is a file of the old layout with no two agreeing reads in three. A
+// conversion leaves it unread in place, where an undo still finds it, and converts its
+// channel without the samples of the file.
+type UnreadFile struct {
+	// Channel is the key of the channel of the file.
+	Channel ChannelKey
+	// Name is the path of the file from the root of the DB.
+	Name string
+	// TimeRange is the time range of the samples of the file. It is zero for the index
+	// file of a channel, whose time ranges are unread, so its channel converts with no
+	// samples.
+	TimeRange telem.TimeRange
 }
 
 // Identity returns the identity of the database, and what its Open did.
@@ -199,7 +216,11 @@ func (db *DB) Identity() Identity {
 	if db.engine == nil {
 		return Identity{}
 	}
-	return Identity{DB: db.engine.db, Converted: db.engine.converted}
+	return Identity{
+		DB:        db.engine.db,
+		Converted: db.engine.converted,
+		Unread:    db.engine.unread,
+	}
 }
 
 // Read reads from the database at the specified time range and outputs a frame.
