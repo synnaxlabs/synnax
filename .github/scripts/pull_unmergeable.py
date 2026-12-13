@@ -16,9 +16,10 @@ Under ALLGREEN, an entry whose merge group failed stays in the queue as UNMERGEA
 until it reaches the front, and the groups behind it build on its changes. The script
 looks at the UNMERGEABLE entry with the lowest position. An entry behind it can fail
 only because of it, so the script never looks further. GitHub removes a stacked
-pull request, one whose base is not main, only with its stack. When that entry is
-first, the script comments on it once each time it enters the queue, prints one line,
-and removes nothing. Otherwise it removes the entry when:
+pull request, one whose base is not main, only with its stack. Such an entry is
+UNMERGEABLE while its parents wait ahead of it, so the script skips it then. When a
+stacked entry is first without its parents ahead, the script comments on it once each
+time it enters the queue, prints one line, and removes nothing. Otherwise it removes the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
 - the Review gate or the CodeQL gate of its merge group failed, or
@@ -56,7 +57,7 @@ QUERY = """query($owner: String!, $name: String!) {
           position
           state
           enqueuedAt
-          pullRequest { id number mergeable baseRefName }
+          pullRequest { id number mergeable baseRefName headRefName }
           headCommit {
             oid
             status { context(name: "Review gate") { state } }
@@ -108,11 +109,29 @@ def failed_gates(commit: dict[str, Any]) -> list[str]:
     return failed
 
 
+def _waits_on_stack(entry: Entry, heads: dict[str, Entry]) -> bool:
+    """Returns True when each parent of the stacked entry, up to the one on main, is
+    ahead of it in the queue, and that root can still merge. GitHub marks such an
+    entry UNMERGEABLE until the merge group of its stack builds."""
+    while entry["pullRequest"]["baseRefName"] != "main":
+        parent = heads.get(entry["pullRequest"]["baseRefName"])
+        if parent is None or parent["position"] >= entry["position"]:
+            return False
+        entry = parent
+    return entry["state"] != "UNMERGEABLE"
+
+
 def stalled_stack(entries: list[Entry]) -> Entry | None:
-    """Returns the first UNMERGEABLE entry when its pull request is stacked, or None."""
+    """Returns the first UNMERGEABLE entry when its pull request is stacked and does
+    not wait on its stack, or None."""
+    heads = {e["pullRequest"]["headRefName"]: e for e in entries}
     for entry in sorted(entries, key=lambda e: e["position"]):
-        if entry["state"] == "UNMERGEABLE":
-            return entry if entry["pullRequest"]["baseRefName"] != "main" else None
+        if entry["state"] != "UNMERGEABLE":
+            continue
+        if entry["pullRequest"]["baseRefName"] == "main":
+            return None
+        if not _waits_on_stack(entry, heads):
+            return entry
     return None
 
 

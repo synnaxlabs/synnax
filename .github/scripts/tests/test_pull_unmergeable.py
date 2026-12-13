@@ -33,7 +33,12 @@ RECENT = "2026-12-07T06:55:00Z"
 
 
 def entry(
-    position: int, state: str, *, mergeable: str = "MERGEABLE", base: str = "main"
+    position: int,
+    state: str,
+    *,
+    mergeable: str = "MERGEABLE",
+    base: str = "main",
+    head: str = "",
 ) -> dict[str, Any]:
     return {
         "position": position,
@@ -44,6 +49,7 @@ def entry(
             "number": 10000 + position,
             "mergeable": mergeable,
             "baseRefName": base,
+            "headRefName": head or f"head{position}",
         },
         "headCommit": {"oid": f"sha{position}"},
     }
@@ -401,6 +407,55 @@ class TestSweep:
         line = sweep(api.read, api.write, REPO, NOW)
         assert line is not None
         assert line.startswith("Removed #10001")
+
+    def test_should_skip_a_stacked_entry_while_its_parent_waits_ahead(self) -> None:
+        parent = entry(9, "AWAITING_CHECKS", head="proxy")
+        child = entry(10, "UNMERGEABLE", base="proxy", head="child")
+        grandchild = entry(11, "UNMERGEABLE", base="child")
+        api = FakeAPI([parent, child, grandchild], {})
+        assert sweep(api.read, api.write, REPO, NOW) is None
+        assert api.writes == []
+
+    def test_should_skip_a_chain_of_three_while_its_root_waits(self) -> None:
+        root = entry(1, "AWAITING_CHECKS", head="a")
+        middle = entry(2, "UNMERGEABLE", base="a", head="b")
+        leaf = entry(3, "UNMERGEABLE", base="b")
+        api = FakeAPI([leaf, middle, root], {})
+        assert sweep(api.read, api.write, REPO, NOW) is None
+        assert api.writes == []
+
+    def test_should_flag_a_stacked_entry_behind_a_waiting_stack(self) -> None:
+        parent = entry(1, "AWAITING_CHECKS", head="a")
+        child = entry(2, "UNMERGEABLE", base="a")
+        broken = entry(3, "UNMERGEABLE", base="gone")
+        api = FakeAPI([parent, child, broken], {})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("#10003 holds the merge queue at position 3.")
+
+    def test_should_flag_a_stacked_entry_whose_parent_is_not_queued(self) -> None:
+        api = FakeAPI([entry(1, "MERGEABLE"), entry(2, "UNMERGEABLE", base="a")], {})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("#10002 holds the merge queue at position 2.")
+
+    def test_should_flag_a_stacked_entry_whose_parent_is_behind_it(self) -> None:
+        child = entry(2, "UNMERGEABLE", base="a")
+        parent = entry(3, "AWAITING_CHECKS", head="a")
+        api = FakeAPI([child, parent], {})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("#10002 holds the merge queue at position 2.")
+
+    def test_should_remove_an_unmergeable_root_before_its_stack(self) -> None:
+        root = entry(1, "UNMERGEABLE", head="a")
+        child = entry(2, "UNMERGEABLE", base="a")
+        api = FakeAPI([root, child], {"sha1": run()})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("Removed #10001")
+        dequeue, _ = api.writes
+        assert dequeue[-1] == "id=PR_1"
 
     def test_should_write_nothing_when_no_entry_is_chosen(self) -> None:
         api = FakeAPI([entry(1, "AWAITING_CHECKS")], {})
