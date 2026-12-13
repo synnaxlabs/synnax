@@ -249,11 +249,7 @@ const Body = ({
                     className={CSS.BE("layout-selector", "group-name")}
                     overflow="fade"
                   >
-                    {groupDimmed ? (
-                      group.icon
-                    ) : (
-                      <Icon.Colored>{group.icon}</Icon.Colored>
-                    )}
+                    {group.icon}
                     {group.title}
                   </Text.Text>
                   <div className={CSS.BE("layout-selector", "actions")}>

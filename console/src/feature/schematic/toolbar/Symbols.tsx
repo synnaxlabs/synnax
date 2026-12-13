@@ -115,10 +115,16 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   let dragPreview: ReactElement;
   if (builtin != null) {
     preview = <SymbolPreview {...createSymbolPreviewConfig(ref)} scale={0.75} />;
-    // The drag preview renders once, so it draws the spec with no symbol node.
+    // The drag preview renders once, so it draws the spec with no symbol node. A valve
+    // draws in the box its node keeps, so the drop puts it where the preview shows it.
     dragPreview = (
       <Schematic.Node.Primitive.Div orientation="left">
-        <Schematic.Node.Custom.Drawing spec={builtin} paints={paints} builtin />
+        <Schematic.Node.Custom.Drawing
+          spec={builtin}
+          paints={paints}
+          builtin
+          frame={Schematic.Node.frameOf(itemKey)}
+        />
       </Schematic.Node.Primitive.Div>
     );
   } else {

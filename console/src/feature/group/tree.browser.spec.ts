@@ -71,7 +71,7 @@ describe("group tree item", () => {
         root,
         destination: res,
         ancestors: [root],
-        moved: [{ id: resource.parseID(key), ancestors: [root] }],
+        moved: [{ id: resource.parseID(key), name: key, ancestors: [root] }],
       });
     expect(canDrop(`group:${uuid.create()}`)).toBe(true);
     expect(canDrop("channel:1")).toBe(true);
@@ -89,7 +89,7 @@ describe("group tree item", () => {
         root,
         destination: createResource(group.resourceID("g"), "g"),
         ancestors,
-        moved: [{ id: rack.resourceID(2), ancestors: [root] }],
+        moved: [{ id: rack.resourceID(2), name: "rack", ancestors: [root] }],
       });
     expect(canDrop([root])).toBe(true);
     expect(canDrop([rack.resourceID(1), root])).toBe(false);

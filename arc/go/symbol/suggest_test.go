@@ -11,6 +11,7 @@ package symbol_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -252,6 +253,44 @@ var _ = Describe("Symbol Suggestions", func() {
 					))
 			})
 
+		DescribeTable("Should list each readable path and each folder to rename of a "+
+			"bare name that channels in folders hold, in any key order", func(
+			bCtx SpecContext,
+			channels []string,
+			expected string,
+		) {
+			reversed := slices.Clone(channels)
+			slices.Reverse(reversed)
+			Expect(hint(bCtx, "pressure", channels)).To(Equal(expected))
+			Expect(hint(bCtx, "pressure", reversed)).To(Equal(expected))
+		},
+			Entry(
+				"readable and unreadable folders",
+				[]string{
+					"Stand B.pressure",
+					"rig.pressure",
+					"Stand A.pressure",
+					"plant.pressure",
+					"Stand A.sub.pressure",
+					"plant.mypressure",
+					"pressures",
+				},
+				`did you mean: plant.pressure, rig.pressure? folder "Stand A" `+
+					`cannot be read in Arc yet. rename the folder. folder "Stand B" `+
+					`cannot be read in Arc yet. rename the folder`,
+			),
+			Entry(
+				"only an unreadable folder",
+				[]string{"pressures", "Stand A.pressure"},
+				`folder "Stand A" cannot be read in Arc yet. rename the folder`,
+			),
+			Entry(
+				"only readable folders",
+				[]string{"rig.pressure", "plant.pressure"},
+				"did you mean: plant.pressure, rig.pressure?",
+			),
+		)
+
 		DescribeTable("Should name no channel when the root hides channel names", func(
 			bCtx SpecContext,
 			name string,
@@ -261,6 +300,12 @@ var _ = Describe("Symbol Suggestions", func() {
 			hidden := symbol.WithChannelNamesHidden(true)
 			Expect(hint(bCtx, name, channels, hidden)).To(Equal(expected))
 		},
+			Entry(
+				"a bare name that channels in folders have",
+				"pressure",
+				[]string{"rig.pressure", "Stand A.pressure", "pressures"},
+				`channels in folders have the name "pressure". read one by its path`,
+			),
 			Entry(
 				"a similar channel",
 				"pressur",

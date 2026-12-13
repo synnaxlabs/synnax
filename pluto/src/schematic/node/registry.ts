@@ -11,7 +11,13 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { fixedEnds, NAMES, PARTS } from "@/schematic/node/builtins";
+import {
+  fixedEnds,
+  type Inside,
+  labelInside,
+  NAMES,
+  PARTS,
+} from "@/schematic/node/builtins";
 import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -251,11 +257,33 @@ export const changeConfig = <V extends Variant>(
   ) as ConfigOf<V>;
 };
 
+/**
+ * insideOf returns whether the node that the config draws starts its label inside its
+ * drawing, as a built-in instrument bubble does, and whether it can hold it there, as a
+ * tank or a box can.
+ */
+export const insideOf = (config: Config): Inside => {
+  if (config.variant !== SYMBOL_VARIANT) {
+    const holds = resolveSpec(config.variant).labelInside === true;
+    return { starts: false, holds };
+  }
+  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
+  return { starts: inside, holds: inside };
+};
+
 /** @returns whether the config draws a junction, where lines meet at the center. */
 export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
   config.variant === SYMBOL_VARIANT &&
   config.spec.type === "builtin" &&
   Vessels.JUNCTIONS.has(config.spec.name);
+
+/** @returns whether the junction that the config draws joins its last two pipes into
+ * one when the rest go, as a T, a cross, or an olet tee does. A block tee is a body, so
+ * it stays while any pipe meets it. */
+export const heals = (config: Config): boolean =>
+  isJunction(config) &&
+  config.spec.type === "builtin" &&
+  Vessels.TEE_BODIES.get(config.spec.name) !== "block";
 
 /**
  * teeLookOf returns what the lines draw at a tee: the body of an olet or block tee, or
