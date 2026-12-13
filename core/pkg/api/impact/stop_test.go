@@ -13,12 +13,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"time"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -57,20 +55,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		svc = MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:    layer.RBAC,
-			Impact:  layer.Impact,
-			Tree:    layer.Tree,
-			Channel: layer.Channel,
-		}))
-		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-			IdempotencySecret: []byte("secret"),
-			Holders:           layer.TaskHolders,
-			DB:                db,
-			RBAC:              layer.RBAC,
-			Held:              apiauth.HeldTables(),
-			Mirrors:           channel.MirrorTables(),
-		}))
+		svc, binder = openRoutes(db, layer)
 	})
 
 	createChannel := func(ctx SpecContext) channel.Key {
@@ -181,16 +166,6 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Where(channel.MatchKeys(k)).
 			Exists(ctx, db))
 	}
-	createUser := func(ctx SpecContext) user.User {
-		GinkgoHelper()
-		return MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			user.User{Name: uuid.New().String()},
-		))
-	}
 	grant := func(ctx SpecContext, u user.User, a access.Action, objects ...resource.ID) {
 		GinkgoHelper()
 		MustSucceed(rbactestutil.Grant(
@@ -242,7 +217,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		func(ctx SpecContext) {
 			ch := createChannel(ctx)
 			t := createRunningTask(ctx, ch)
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, layer)
 			grantDelete(ctx, u, ch, t)
 			driver := expectStop(ctx, streamCommands(ctx), t, func() {
 				reportStopped(ctx, t)
@@ -266,7 +241,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	) {
 		ch := createChannel(ctx)
 		t := createRunningTask(ctx, ch)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		grant(ctx, u, access.ActionRetrieve, channel.ResourceID(ch))
 		grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
 		commands := streamCommands(ctx)
@@ -289,7 +264,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		func(ctx SpecContext) {
 			ch := createChannel(ctx)
 			t := createRunningTask(ctx, ch)
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, layer)
 			grant(ctx, u, access.ActionRetrieve, channel.ResourceID(ch), t.ResourceID())
 			grant(ctx, u, access.ActionDelete, t.ResourceID())
 			grant(ctx, u, access.ActionDelete, resource.ID{Type: resource.TypeStatus})
@@ -319,7 +294,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	It("Should delete nothing when the stop fails", func(ctx SpecContext) {
 		ch := createChannel(ctx)
 		t := createRunningTask(ctx, ch)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		grantDelete(ctx, u, ch, t)
 		canceled, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -364,7 +339,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				ch := createChannel(ctx)
 				t := createRunningTask(ctx, ch)
 				before := retrieveTask(ctx, t.Key)
-				u := createUser(ctx)
+				u := CreateUser(ctx, db, layer)
 				grantDrop(ctx, u, ch, t)
 				driver := expectStop(ctx, streamCommands(ctx), t, func() {
 					reportStopped(ctx, t)
@@ -388,7 +363,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				ch := createChannel(ctx)
 				t := createRunningTask(ctx, ch)
 				before := retrieveTask(ctx, t.Key)
-				u := createUser(ctx)
+				u := CreateUser(ctx, db, layer)
 				grantDrop(ctx, u, ch, t)
 				canceled, cancel := context.WithCancel(ctx)
 				defer cancel()
@@ -408,7 +383,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				ch := createChannel(ctx)
 				t := createRunningTask(ctx, ch)
 				before := retrieveTask(ctx, t.Key)
-				u := createUser(ctx)
+				u := CreateUser(ctx, db, layer)
 				grant(
 					ctx,
 					u,

@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -34,9 +33,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -67,15 +63,7 @@ var _ = Describe("Cutover", func() {
 			),
 		}))
 		rackKey = rackSvc.EmbeddedKey
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channels = channeltestutil.OpenService(ctx, node, stat, groups)
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
@@ -371,7 +359,7 @@ var _ = Describe("Cutover", func() {
 		Entry("T8", "LJM_dtT8", device.ModelT8),
 	)
 
-	It("Should warn when a device leaves its group", func(ctx SpecContext) {
+	It("Should keep the group of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
 		g := group.Group{Name: "Pumps", Parent: new(rackKey.ResourceID())}
 		inTx(ctx, func(tx gorp.Tx) error {
@@ -380,20 +368,7 @@ var _ = Describe("Cutover", func() {
 		inTx(ctx, func(tx gorp.Tx) error {
 			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
 		})
-		core, logs := observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
-		MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-			DB:              node.DB,
-			Status:          stat,
-			Legacy:          devices,
-			Channel:         channels,
-			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
-		}))
-		Expect(logs.FilterMessageSnippet("left its group").
-			FilterField(zap.String("key", d.Key)).
-			Len()).To(Equal(1))
+		Expect(retrieve(ctx, openLabJack(ctx), d.Key).Group).To(Equal(&g.Key))
 	})
 
 	It("Should replace a typed device that already holds the serial", func(

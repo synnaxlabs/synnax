@@ -20,7 +20,6 @@ import {
 import type { Role } from "@/access/role/types.gen";
 import { actions } from "@/actions";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({ name: z.string(), description: z.string() });
 
 const applyPath = (state: Draft<Role>, action: patch.Action): HandlerResult =>

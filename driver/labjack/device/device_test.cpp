@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <chrono>
+#include <latch>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "gtest/gtest.h"
@@ -84,5 +88,48 @@ TEST(LJMManagerTest, testAcquireLeavesHeldStreamRunning) {
     EXPECT_EQ(second, first);
     EXPECT_EQ(opens, 1);
     ASSERT_NIL(first->e_stream_stop());
+}
+
+/// @brief it should not open a device while its last holder still closes it, as LJM
+/// gives the new open the same handle, and the close would then kill it.
+TEST(LJMManagerTest, testAcquireWaitsForClose) {
+    // The number of opens of the one LJM handle of the device that are not closed.
+    std::atomic<int> open = 0;
+    std::latch closing(1);
+    std::latch close_gate(1);
+    size_t opens = 0;
+    LJMManager devs(
+        nullptr,
+        [&](const std::string &)
+            -> std::pair<std::shared_ptr<Device>, x::errors::Error> {
+            const bool gated = opens++ == 0;
+            open = 1;
+            return {
+                std::shared_ptr<Device>(
+                    new Mock(),
+                    [&, gated](const Device *dev) {
+                        if (gated) {
+                            closing.count_down();
+                            close_gate.wait();
+                        }
+                        open = 0;
+                        delete dev;
+                    }
+                ),
+                x::errors::NIL
+            };
+        }
+    );
+    auto first = ASSERT_NIL_P(devs.acquire(SERIAL_NUMBER));
+    std::thread releaser([&first] { first.reset(); });
+    closing.wait();
+    std::shared_ptr<Device> second;
+    std::thread acquirer([&] { second = ASSERT_NIL_P(devs.acquire(SERIAL_NUMBER)); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    close_gate.count_down();
+    releaser.join();
+    acquirer.join();
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(open, 1);
 }
 }

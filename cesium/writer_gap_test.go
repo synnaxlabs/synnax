@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -96,6 +98,14 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 	dataOf := func(vals ...int64) cesium.Frame {
 		return telem.UnaryFrame(d, telem.NewSeriesV(vals...))
 	}
+	// yz returns a frame of y and z, with the same values in each.
+	yz := func(vals ...int64) cesium.Frame {
+		return telem.MultiFrame(
+			[]cesium.ChannelKey{y, z},
+			[]telem.Series{telem.NewSeriesV(vals...), telem.NewSeriesV(vals...)},
+		)
+	}
+	skipZ := func(k cesium.ChannelKey) bool { return k == z }
 	closeWriters := func(ws ...*cesium.Writer) {
 		GinkgoHelper()
 		for _, w := range ws {
@@ -196,7 +206,8 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		}
 
 		It("Should write at the next position of the domain and warn when the index "+
-			"does not stamp the samples of the other writer yet",
+			"does not stamp the samples of the other writer yet, then drop the samples "+
+			"that the index stamps as other samples with no second report",
 			func(ctx SpecContext) {
 				writeBoth(ctx)
 				Expect(errs).To(Receive(SatisfyAll(
@@ -206,9 +217,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				)))
 				writeIndex(ctx)
 				Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
-				Expect(mustCommit(ctx, b)).To(Equal(15*telem.SecondTS + 1))
+				MustSucceed2(b.Commit(ctx, nil))
 				closeWriters(a, b)
-				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
+				Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{111, 112}))
 				Expect(errs).ToNot(Receive())
 			},
 		)
@@ -483,4 +494,157 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			Expect(between(ctx, d, 5, 7)).To(Equal([]int64{5, 6}))
 		},
 	)
+
+	DescribeTable(
+		"Should store a write that restarts a shared data domain over a sample that the "+
+			"index does not stamp at its own stamps, and show them only once it commits",
+		func(ctx SpecContext, at telem.TimeStamp) {
+			errs := make(chan error, 4)
+			db = mustOpenDBOnFS(
+				ctx,
+				fs.NewMem(),
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			create(ctx)
+			a := open(ctx, 5*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(101))
+			b := open(ctx, 1, false, idx, d)
+			mustWrite(ctx, b, indexed(d, at))
+			Expect(values(ctx, idx, telem.TimeRangeMax)).To(BeEmpty())
+			Expect(mustCommit(ctx, b)).To(Equal(at*telem.SecondTS + 1))
+			closeWriters(a, b)
+			Expect(values(ctx, idx, telem.TimeRangeMax)).
+				To(Equal([]int64{int64(at * telem.SecondTS)}))
+			Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{int64(at)}))
+			Expect(errs).ToNot(Receive())
+		},
+		Entry("at the epoch", telem.TimeStamp(0)),
+		Entry("before the domain", telem.TimeStamp(1)),
+		Entry("just before the domain", telem.TimeStamp(4)),
+		Entry("after the domain", telem.TimeStamp(6)),
+	)
+
+	It("Should refuse a write that restarts a shared data domain at the stamp of its "+
+		"first sample, which the index does not stamp, and keep the error",
+		func(ctx SpecContext) {
+			errs := make(chan error, 4)
+			db = mustOpenDBOnFS(
+				ctx,
+				fs.NewMem(),
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			create(ctx)
+			a := open(ctx, 5*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(101))
+			b := open(ctx, 1, false, idx, d)
+			Expect(b.Write(ctx, indexed(d, 5), nil)).
+				Error().To(MatchError(index.ErrDiscontinuous))
+			Expect(b.Commit(ctx, nil)).Error().To(MatchError(index.ErrDiscontinuous))
+			Expect(b.Close()).To(MatchError(index.ErrDiscontinuous))
+			Expect(a.Close()).To(Succeed())
+			Expect(values(ctx, idx, telem.TimeRangeMax)).To(BeEmpty())
+			Expect(values(ctx, d, telem.TimeRangeMax)).To(BeEmpty())
+			Expect(errs).ToNot(Receive())
+		},
+	)
+
+	for fsName, openFS := range FileSystems {
+		Context("FS: "+fsName, func() {
+			DescribeTable(
+				"Should start the new domain of a later data series of a frame at the "+
+					"stamp of the write after a write that skipped it",
+				func(ctx SpecContext, stamps []telem.TimeStamp) {
+					db = mustOpenDBOnFS(ctx, openFS())
+					create(ctx)
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(slices.Clone(stamps)...),
+					))).To(Succeed())
+					w := open(ctx, 10*telem.SecondTS, false, y, z)
+					mustWrite(ctx, w, yz(1, 2))
+					_, skipped := MustSucceed2(w.Write(ctx, yz(3), skipZ))
+					Expect(skipped).To(BeTrue())
+					mustWrite(ctx, w, yz(4))
+					Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
+					closeWriters(w)
+					Expect(between(ctx, y, 10, 14)).To(Equal([]int64{1, 2, 3, 4}))
+					Expect(between(ctx, z, 10, 13)).To(Equal([]int64{1, 2}))
+					Expect(between(ctx, z, 13, 14)).To(Equal([]int64{4}))
+				},
+				Entry(
+					"when the index ends at the write",
+					[]telem.TimeStamp{10, 11, 12, 13},
+				),
+				Entry(
+					"when the index stamps a later sample",
+					[]telem.TimeStamp{10, 11, 12, 13, 14},
+				),
+			)
+			DescribeTable(
+				"Should start the domain of a data series that the first writes of a "+
+					"frame skipped at the stamp of its own first write",
+				func(ctx SpecContext, skips int) {
+					db = mustOpenDBOnFS(ctx, openFS())
+					create(ctx)
+					stamps := make([]telem.TimeStamp, skips+1)
+					for i := range stamps {
+						stamps[i] = telem.TimeStamp(10 + i)
+					}
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(stamps...),
+					))).To(Succeed())
+					w := open(ctx, 10*telem.SecondTS, false, y, z)
+					for i := range skips {
+						_, skipped := MustSucceed2(w.Write(ctx, yz(int64(i+1)), skipZ))
+						Expect(skipped).To(BeTrue())
+					}
+					mustWrite(ctx, w, yz(int64(skips+1)))
+					first := 10 + skips
+					Expect(mustCommit(ctx, w)).
+						To(Equal(telem.TimeStamp(first)*telem.SecondTS + 1))
+					closeWriters(w)
+					all := make([]int64, skips+1)
+					for i := range all {
+						all[i] = int64(i + 1)
+					}
+					Expect(between(ctx, y, 10, first+1)).To(Equal(all))
+					Expect(between(ctx, z, 10, first)).To(BeEmpty())
+					Expect(between(ctx, z, first, first+1)).
+						To(Equal([]int64{int64(skips + 1)}))
+				},
+				Entry("after one write that skipped it", 1),
+				Entry("after two writes that skipped it", 2),
+			)
+			DescribeTable(
+				"Should commit a later write of a writer of data alone at its own "+
+					"stamp after a holder of the index wrote a later domain",
+				func(ctx SpecContext, holderEnds bool) {
+					db = mustOpenDBOnFS(ctx, openFS())
+					create(ctx)
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(10, 11, 12),
+					))).To(Succeed())
+					w := open(ctx, 10*telem.SecondTS, false, d)
+					mustWrite(ctx, w, dataOf(1))
+					Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+					h := open(ctx, 20*telem.SecondTS, false, idx, d)
+					mustWrite(ctx, h, indexed(d, 20))
+					Expect(mustCommit(ctx, h)).To(Equal(20*telem.SecondTS + 1))
+					if holderEnds {
+						Expect(h.EndDomain(ctx, nil)).To(BeFalse())
+					}
+					closeWriters(h)
+					mustWrite(ctx, w, dataOf(2))
+					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+					closeWriters(w)
+					Expect(between(ctx, d, 10, 12)).To(Equal([]int64{1, 2}))
+					Expect(between(ctx, d, 20, 21)).To(Equal([]int64{20}))
+				},
+				Entry("when the holder closes", false),
+				Entry("when the holder ends its domain, then closes", true),
+			)
+		})
+	}
 })

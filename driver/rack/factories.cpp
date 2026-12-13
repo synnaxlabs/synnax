@@ -29,6 +29,7 @@
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
 #include "driver/version/version.h"
+#include "driver/websocket/websocket.h"
 
 namespace driver::rack {
 bool Config::integration_enabled(const std::string &i) const {
@@ -247,6 +248,16 @@ void configure_udp(const Config &config, FactoryList &factories) {
     });
 }
 
+void configure_websocket(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<secret::Reader> &reader
+) {
+    configure_integration(config, factories, websocket::INTEGRATION_NAME, [&reader]() {
+        return websocket::create_factory(reader);
+    });
+}
+
 std::unique_ptr<task::Factory> Config::new_factory(
     const std::shared_ptr<synnax::Synnax> &client,
     const std::shared_ptr<x::thread::rt::Manager> &rt_manager
@@ -268,6 +279,7 @@ std::unique_ptr<task::Factory> Config::new_factory(
     configure_serial(*this, factories);
     configure_tcp(*this, factories);
     configure_udp(*this, factories);
+    configure_websocket(*this, factories, reader);
     configure_can(*this, factories);
     return std::make_unique<task::MultiFactory>(std::move(factories));
 }

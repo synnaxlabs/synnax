@@ -10,7 +10,7 @@
 import { desc, eq } from "drizzle-orm";
 
 import type { Portal } from "@/portal";
-import { schema } from "@/server/db";
+import { isKey, schema } from "@/server/db";
 import { ADMIN_ROLE } from "@/server/directory";
 import { forbidden, notFound } from "@/server/errors";
 import type { Team } from "@/server/member";
@@ -28,6 +28,7 @@ const view = async (
   session: Session,
   key: string,
 ): Promise<LicenseView | undefined> => {
+  if (!isKey(key)) return undefined;
   const [found] = await store.query
     .select({ license: schema.license, organization: schema.organization })
     .from(schema.license)
@@ -67,6 +68,7 @@ export const activationFor = async (
   session: Session,
   key: string,
 ): Promise<{ activation: schema.Activation } & LicenseView> => {
+  if (!isKey(key)) throw notFound("Activation");
   const [act] = await portal.store.query
     .select()
     .from(schema.activation)

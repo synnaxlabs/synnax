@@ -27,6 +27,7 @@
 
 namespace driver::http {
 namespace srv = ::synnax::http::server;
+namespace http_auth = ::synnax::http::auth;
 
 namespace {
 /// @returns a plain text server at the host and port of base_url whose health check
@@ -500,7 +501,7 @@ TEST(HTTPScanTask, ScanReportsFailedStatusWrite) {
 TEST(HTTPScanTask, CheckUnreadableSecret) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto server = make_server("http://127.0.0.1:1");
-    server.auth = srv::BearerAuth{.token = x::uuid::create()};
+    server.auth = http_auth::BearerAuth{.token = x::uuid::create()};
     Processor processor;
     const auto status = check_health(
                             processor,

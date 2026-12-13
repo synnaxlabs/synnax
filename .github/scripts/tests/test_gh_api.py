@@ -109,6 +109,9 @@ class TestGhAPI:
             'Post "https://x": unexpected EOF',
             "stream error: stream ID 1; CANCEL; received from peer",
             "error connecting to api.github.com",
+            "gh: Something went wrong while executing your query. This may be the "
+            "result of a timeout, or it could be a GitHub bug.",
+            "gh: We couldn't respond to your request in time. Sorry about that.",
         ],
     )
     def test_retries_a_server_or_network_error(self, gh: FakeGH, error: str) -> None:

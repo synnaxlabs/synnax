@@ -10,6 +10,7 @@
 import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { modbus } from "@/modbus";
 import { query } from "@/query";
@@ -365,6 +366,29 @@ describe("Modbus server", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a server into a group of its rack and back out", async () => {
+      const rackID = { type: "rack" as const, key: String(rack.key) };
+      const g = await client.groups.create({ name: "Pumps", parent: rackID });
+      const { key } = await create();
+      const id = modbus.server.resourceID(key);
+      await client.batch.send(
+        client.groups.moveRequests([id], group.resourceID(g.key)),
+      );
+      expect((await client.modbus.servers.retrieve({ key })).group).toEqual(g.key);
+      const grouped = await client.modbus.servers.retrieve({
+        where: { groups: [g.key] },
+      });
+      expect(grouped.map((r) => r.key)).toEqual([key]);
+      const loose = await client.modbus.servers.retrieve({
+        where: { rack: { eq: rack.key }, grouped: false },
+      });
+      expect(loose.map((r) => r.key)).not.toContain(key);
+      await client.batch.send(client.groups.moveRequests([id], rackID));
+      expect((await client.modbus.servers.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

@@ -23,11 +23,11 @@ import (
 var _ = Describe("Attachment", func() {
 	var (
 		db      *gorp.DB
-		records *gorp.Table[int32, entry]
+		records *gorp.Table[int32, *entry]
 		notes   *gorp.Attachment[string]
 		create  = func(ctx context.Context, tx gorp.Tx, key int32) error {
 			return records.NewCreate().
-				Entry(&entry{ID: key, Data: "data"}).
+				Entry(new(&entry{ID: key, Data: "data"})).
 				Exec(ctx, tx)
 		}
 		collect = func() *[]gorp.Commit {
@@ -41,7 +41,7 @@ var _ = Describe("Attachment", func() {
 
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
-		records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+		records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 			DB:   db,
 			Name: "record",
 		}))

@@ -182,6 +182,8 @@ var _ = Describe("Restore crashes", func() {
 		kept, deleted, orphaned cesium.ChannelKey
 		m                       *stepImager
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { disk, backup, m = nil, nil, nil }) })
 	createIndex := func(ctx SpecContext, db *cesium.DB, key cesium.ChannelKey) {
 		GinkgoHelper()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
