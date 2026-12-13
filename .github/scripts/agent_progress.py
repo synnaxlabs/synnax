@@ -470,6 +470,13 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def bot_line(count: int) -> str:
+    """Returns the one line that counts the review/bot PRs."""
+    if count == 1:
+        return "1 review/bot PR merges on its own."
+    return f"{count} review/bot PRs merge on their own."
+
+
 def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -514,7 +521,8 @@ def summary(
     run_url: str,
 ) -> str:
     """Returns the Slack text of a bug hunt run: what it left for the next run, the
-    jobs that failed, and one line per PR it opened, by review tier."""
+    jobs that failed, one line per PR it opened that needs a person, by review tier,
+    and one line that counts its review/bot PRs."""
     notes = (
         []
         if saved is not None
@@ -554,13 +562,11 @@ def summary(
         f"*Bug hunt*: {_plural(len(prs), 'PR')} opened. {status} <{run_url}|Run>",
         "Label - Classify can still raise a tier and request a review.",
     ]
-    for title, group in (
-        ("*Needs your review*", human),
-        ("*No tier label*", none),
-        ("*review/bot, merging on their own*", bot),
-    ):
+    for title, group in (("*Needs your review*", human), ("*No tier label*", none)):
         if group:
             out += ["", title, *map(line, group)]
+    if bot:
+        out += ["", bot_line(len(bot))]
     return "\n".join(out)
 
 

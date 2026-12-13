@@ -496,9 +496,14 @@ class TestSummary:
             "*No tier label*",
             "• <https://pr/3|#3> Fix d",
             "",
-            "*review/bot, merging on their own*",
-            "• <https://pr/2|#2> Fix c",
+            "1 review/bot PR merges on its own.",
         ]
+
+    def test_should_count_the_review_bot_prs_on_one_line(self) -> None:
+        prs = [_pr(n, f"Fix {n}", "review/bot") for n in range(1, 25)]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run")
+        assert text.split("\n")[-1] == "24 review/bot PRs merge on their own."
+        assert "• " not in text
 
 
 class TestPlan:
