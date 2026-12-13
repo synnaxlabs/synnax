@@ -148,6 +148,21 @@ describe("Valves.ALIASES", () => {
       expect(drawing(alias)).toEqual(drawing(name));
     },
   );
+
+  // A change of symbol keeps a pipe on a handle of the same key, so an alias that
+  // stands for a built-in must keep the built-in's handles.
+  it.each(Object.entries(Valves.ALIASES))(
+    "should give %s the handle keys and sides of %s",
+    (alias, name) => {
+      const handles = (n: string) =>
+        Valves.BUILTINS[n]?.handles.map(({ key, orientation, position }) => ({
+          key,
+          orientation,
+          position,
+        }));
+      expect(handles(alias)).toEqual(handles(name));
+    },
+  );
 });
 
 describe("Valves.GROUP", () => {

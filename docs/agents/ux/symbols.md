@@ -93,9 +93,11 @@
   the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
   stays in the ISO set.
 - The symbols toolbar offers one item per drawing. An old name that draws the same as
-  another item, such as `valve` or `check_valve_with_arrow`, stays valid for the nodes
-  that store it but has no item. `ALIASES` in `valves/symbols.ts` names each one. Change
-  symbol marks the item that the old name draws.
+  another item with the same handles, such as `valve` or `check_valve_with_arrow`, stays
+  valid for the nodes that store it but has no item. `ALIASES` in `valves/symbols.ts`
+  names each one. Change symbol marks the item that the old name draws, and Select same
+  kind takes it as that item's kind. The electric regulator with a motor keeps its own
+  item, since its handles differ.
 - The Style tab of a grid valve starts with a Valve section: a Body select and an
   Actuator select, with None for no actuator. `valve` and `butterfly_valve_two` show
   them too, since each draws a pair of the grid. A pick swaps the built-in name to the

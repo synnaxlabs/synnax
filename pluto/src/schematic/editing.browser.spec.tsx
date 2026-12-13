@@ -2391,7 +2391,7 @@ describe("Schematic editing", () => {
       const [node] = await made(s, 1);
       expect(node.config).toMatchObject({
         variant: "symbol",
-        spec: { type: "builtin", name: "valve" },
+        spec: { type: "builtin", name: "gate_valve" },
         label: { label: state.name.replace(/_state$/, "") },
         states: [
           {

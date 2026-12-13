@@ -118,7 +118,6 @@ export const ALIASES: Record<string, string> = {
   check_valve_with_arrow: "check_valve",
   spring_loaded_relief_valve: "relief_valve",
   angled_spring_loaded_relief_valve: "angled_relief_valve",
-  electric_regulator_motorized: "electric_regulator",
 };
 
 // PAIRS holds the pair that each name of the grid draws, its aliases included.
