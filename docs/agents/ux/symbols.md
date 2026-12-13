@@ -94,12 +94,14 @@
   stays in the ISO set.
 - A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
   center. It keeps the box valves had before, so a stored position keeps its meaning,
-  and its body's center stays put as its pipe changes width.
+  and its body's center stays put as its pipe changes width. Only the drawing takes a
+  press: a press beside it, in its box, reaches the pipe or canvas under the box.
 - A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - An open valve fills its body and its actuator at 40% of its color. A shut valve draws
   in the theme's line gray with an empty body, unless its shut state has a color of its
-  own. A valve whose state has no source shows no state, so it draws in its color.
+  own. A valve whose channel has no data draws as shut, a normally open one too. A valve
+  whose state has no source shows no state, so it draws in its color.
 
 ## Schematic editing
 
