@@ -12,8 +12,8 @@ compiles one copy of generic code for all pointer type arguments, so a table sto
 adding its own copy of the Gorp query, index, and writer code. Stored keys and channel
 names do not change. Generated service APIs keep value types, and Gorp decodes straight
 into the caller's values, so reads copy less than today. One PR switches the whole Core,
-so `main` never holds both forms. At the end Gorp takes pointer entries only. This RFC
-plans 10 PRs, and none may regress a benchmark under the gate of §4.1.
+so `main` never holds both forms. The same PR makes Gorp take pointer entries only. This
+RFC plans 8 PRs, and none may regress a benchmark under the gate of §4.1.
 
 ## 1 Motivation
 
@@ -168,13 +168,13 @@ type arguments and `gorp.BindValues`. The generated `Match` keeps
 
 ### 3.6 End state
 
-Phase 9 passes `E` to the callbacks that take `*E` today (filters, index and reference
-functions, `Iterator.Value`): about 240 sites, so no caller writes `**T` and each filter
-call loses one dereference. It also makes `Create.Entry` take `E` (112 sites in 79 Core
-files), and `Entries` holds a single entry by value, so a caller writes `Entry(l)`.
-Phase 10 makes `OpenTable`, `WrapReader`, and `WrapWriter` panic on a value `E`, a
+Phase 7 also passes `E` to the callbacks that take `*E` today (filters, index and
+reference functions, `Iterator.Value`): about 240 sites, so no caller writes `**T` and
+each filter call loses one dereference. It also makes `Create.Entry` take `E` (112 sites
+in 79 Core files), and `Entries` holds a single entry by value, so a caller writes
+`Entry(l)`. It makes `OpenTable`, `WrapReader`, and `WrapWriter` panic on a value `E`, a
 programming fault, so no new table brings the per-type copy back. Gorp has no outside
-callers, so neither phase keeps a compatibility layer.
+callers, so Phase 7 keeps no compatibility layer.
 
 ## 4 Performance
 
@@ -250,22 +250,25 @@ next with no migration.
 
 ## 6 Implementation phases
 
-Phase 7 is one PR of about 4,000 lines: the regenerated code and every hand-written Gorp
-use in the Core, specs included. The user chose one PR so that no commit on `main` holds
-both forms. Phases 2 and 6 can start at once.
+Phase 7 is one PR: the regenerated code, every hand-written Gorp use in the Core, specs
+included, the callback API of §3.6, and the check that rejects value entries. The user
+chose one PR so that no commit on `main` holds both forms (§7.3), and put the callback
+API and the check in it (§7.8). Phases 2 and 6 can start at once. Phase 8 goes before
+Phase 7, because the check panics on the value readers and writers that
+`migrate.NewEntry` opens on `main`.
 
-| Phase | Scope                                                     | Touches                                                                                                                                            | Depends on |
-| ----- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add Gorp and Core benchmarks and record a baseline        | `gorp`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/api/channel`, `core/pkg/service/resource`, `core/pkg/service/access/rbac` | -          |
-| 2     | Pin the stored name of each table in a spec               | `oracle/plugin/go/marshal`, `core/pkg/service`                                                                                                     | -          |
-| 3     | Read and write pointer entries in Gorp                    | `gorp`, `x/go/types`, `oracle/plugin/go/marshal`, `core/pkg/service`                                                                               | 1, 2       |
-| 4     | Decode Gorp reads into the caller's values                | `gorp`                                                                                                                                             | 3          |
-| 5     | Write pointer entries from the query plugin behind a flag | `oracle/plugin/go/query`                                                                                                                           | 4          |
-| 6     | Use pointer entries in the Gorp specs                     | `gorp`                                                                                                                                             | 3          |
-| 7     | Switch the Core to pointer entries                        | `oracle/plugin/go/query`, `core`                                                                                                                   | 5          |
-| 8     | Share the code of typed migrations                        | `gorp/migrate`                                                                                                                                     | 7          |
-| 9     | Pass entries to Gorp callbacks as `E`                     | `gorp`, `oracle/plugin/go/query`, `core`                                                                                                           | 6, 7, 8    |
-| 10    | Reject value entries in Gorp                              | `gorp`                                                                                                                                             | 9          |
+| Phase | Scope                                                                                               | Touches                                                                                                                                            | Depends on |
+| ----- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add Gorp and Core benchmarks and record a baseline                                                  | `gorp`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/api/channel`, `core/pkg/service/resource`, `core/pkg/service/access/rbac` | -          |
+| 2     | Pin the stored name of each table in a spec                                                         | `oracle/plugin/go/marshal`, `core/pkg/service`                                                                                                     | -          |
+| 3     | Read and write pointer entries in Gorp                                                              | `gorp`, `x/go/types`, `oracle/plugin/go/marshal`, `core/pkg/service`                                                                               | 1, 2       |
+| 4     | Decode Gorp reads into the caller's values                                                          | `gorp`                                                                                                                                             | 3          |
+| 5     | Write pointer entries from the query plugin behind a flag                                           | `oracle/plugin/go/query`                                                                                                                           | 4          |
+| 6     | Use pointer entries in the Gorp specs                                                               | `gorp`                                                                                                                                             | 3          |
+| 7     | Switch the Core to pointer entries, pass entries to Gorp callbacks as `E`, and reject value entries | `gorp`, `oracle/plugin/go/query`, `core`                                                                                                           | 5, 6, 8    |
+| 8     | Share the code of typed migrations                                                                  | `gorp/migrate`                                                                                                                                     | 3          |
+| 9     | In Phase 7 (§7.8)                                                                                   | -                                                                                                                                                  | -          |
+| 10    | In Phase 7 (§7.8)                                                                                   | -                                                                                                                                                  | -          |
 
 ## 7 Resolved decisions
 
@@ -277,12 +280,19 @@ both forms. Phases 2 and 6 can start at once.
    wrapper pays: 24.6 kB more per 1,000 small entries in the prototype.
 3. **One switch PR** (user decision): per-package switches would leave both forms on
    `main` between PRs, and a writer of one form would miss the indexes of the other.
-4. **Pointer-only Gorp** (user decision): Phases 6, 9, and 10 cost about 2,100
-   mechanical lines (1,560 Gorp spec uses in Phase 6, about 240 callback sites and 112
-   `Create.Entry` sites in Phase 9). They remove `**T` from the API and keep new tables
-   from compiling their own copy.
+4. **Pointer-only Gorp** (user decision): Phase 6 and the callback API of Phase 7 cost
+   about 2,100 mechanical lines (1,560 Gorp spec uses in Phase 6, about 240 callback
+   sites and 112 `Create.Entry` sites in Phase 7). They remove `**T` from the API and
+   keep new tables from compiling their own copy.
 5. **Value-facing Gorp over a pointer core rejected**: Go cannot reach the methods of
    `*E` from a type parameter `E` without a second type argument.
 6. **Names fixed in `types.Name`, not in Gorp**: the signal channel names come from it.
 7. **Refuse mixed forms, not match them**: matching both forms in `openTables` would
    keep a second path alive for a state that §3.4 never lets `main` reach.
+8. **Callbacks and the check in the switch PR** (user decision): the callback API of
+   §3.6 was Phase 9 and the check was Phase 10. With the switch alone, about 1,100 lines
+   of Core callbacks and `Create.Entry` calls would change to `**T` and `(*e).X`, and
+   Phase 9 would change them back. With the callback API in the same PR, those lines do
+   not change. The check needs Phase 8 first: each table's own migrations run in
+   `OpenTable` before it registers its indexes, so Phase 8 alone meets no open table of
+   the other form.
