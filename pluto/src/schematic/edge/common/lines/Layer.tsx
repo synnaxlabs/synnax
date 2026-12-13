@@ -322,11 +322,7 @@ export const Drawing = ({
         paint === "color" ? (
           <path key={`${key}:fitting:${i}`} d={d} style={{ fill: stroke }} />
         ) : (
-          <path
-            key={`${key}:fitting:${i}`}
-            d={d}
-            className={CSS.BE("lines", "ground")}
-          />
+          <path key={`${key}:fitting:${i}`} d={d} className={ground} />
         ),
       ),
     );

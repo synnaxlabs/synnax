@@ -43,88 +43,10 @@ const round = (v: number): number => Math.round(v * 1000) / 1000;
 const bulge = (r: number, large: number, chord: number): number =>
   (large === 1 ? 2 : 1) * Math.max(r, chord / 2);
 
-const COMMANDS = /([MLHVAZ])([^MLHVAZ]*)/g;
-
-/** ARGS is how many numbers each command that place reads takes. */
-const ARGS: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, A: 7, Z: 0 };
-
-/**
- * place returns path data d, drawn in frame f, in the units of the drawing, so pieces
- * in many frames can join into one path. d is in pixels at a zoom of 1, and holds only
- * absolute M, L, H, V, A, and Z commands with circular arcs, as the path data of parts
- * does. place throws on any other command.
- */
-export const place = (d: string, { origin, along, across }: Frame): Placed => {
-  const scale = Math.hypot(along.x, along.y);
-  // A frame that mirrors turns each arc the other way.
-  const mirrored = along.x * across.y - along.y * across.x < 0;
-  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-  const to = (x: number, y: number): string => {
-    const px = round(origin.x + x * along.x + y * across.x);
-    const py = round(origin.y + x * along.y + y * across.y);
-    [x0, y0, x1, y1] = [
-      Math.min(x0, px),
-      Math.min(y0, py),
-      Math.max(x1, px),
-      Math.max(y1, py),
-    ];
-    return `${px} ${py}`;
-  };
-  // The box grows by half a pixel, and by how far an arc runs past its ends.
-  let grow = HALF_PIXEL * scale;
-  let read = 0;
-  let [x, y] = [0, 0];
-  let [sx, sy] = [0, 0];
-  let out = "";
-  for (const [command, name, args] of d.matchAll(COMMANDS)) {
-    read += command.length;
-    const v =
-      args.trim() === ""
-        ? []
-        : args
-            .trim()
-            .split(/[\s,]+/)
-            .map(Number);
-    if (v.length !== ARGS[name] || v.some(Number.isNaN))
-      throw new Error(`place cannot read the path command "${command}"`);
-    switch (name) {
-      case "M":
-      case "L":
-        [x, y] = v;
-        if (name === "M") [sx, sy] = [x, y];
-        out += `${name}${to(x, y)}`;
-        break;
-      case "H":
-        x = v[0];
-        out += `L${to(x, y)}`;
-        break;
-      case "V":
-        y = v[0];
-        out += `L${to(x, y)}`;
-        break;
-      case "A": {
-        const [rx, ry, rotation, large, sweep] = v;
-        if (rx !== ry)
-          throw new Error(`place cannot turn the elliptical arc "${command}"`);
-        const r = round(rx * scale);
-        const chord = Math.hypot(v[5] - x, v[6] - y) * scale;
-        grow = Math.max(grow, HALF_PIXEL * scale + bulge(r, large, chord));
-        [x, y] = [v[5], v[6]];
-        const turn = mirrored ? 1 - sweep : sweep;
-        out += `A${r} ${r} ${rotation} ${large} ${turn} ${to(x, y)}`;
-        break;
-      }
-      case "Z":
-        [x, y] = [sx, sy];
-        out += "Z";
-    }
-  }
-  if (read !== d.length) throw new Error(`place cannot read the path data "${d}"`);
-  if (out === "") return { d: "", box: box.ZERO };
-  return {
-    d: out,
-    box: box.construct({ x: x0 - grow, y: y0 - grow }, { x: x1 + grow, y: y1 + grow }),
-  };
+/** numbers returns the numbers in the arguments of a path command. */
+const numbers = (args: string): number[] => {
+  const t = args.trim();
+  return t === "" ? [] : t.split(/[\s,]+/).map(Number);
 };
 
 /** POINTS is how many numbers each command that bounds reads takes per step. */
@@ -149,10 +71,10 @@ export interface BoundsOptions {
 }
 
 /**
- * bounds returns the box that holds path data d, grown as place grows its boxes, so
- * path data that place does not make can join with join. d holds only absolute M, L,
- * H, V, Q, C, A, and Z commands, and bounds throws on any other. A curve's box holds
- * its control points.
+ * bounds returns the box that holds path data d, grown by half the widest pixel of the
+ * screen, half the stroke, and how far an arc runs past its ends, as join needs. d
+ * holds only absolute M, L, H, V, Q, C, A, and Z commands, and bounds throws on any
+ * other. A curve's box holds its control points.
  */
 export const bounds = (
   d: string,
@@ -176,13 +98,7 @@ export const bounds = (
   for (const [command, name, args] of d.matchAll(ANY_COMMAND)) {
     read += command.length;
     const step = POINTS[name];
-    const v =
-      args.trim() === ""
-        ? []
-        : args
-            .trim()
-            .split(/[\s,]+/)
-            .map(Number);
+    const v = numbers(args);
     if (
       step == null ||
       (step === 0 ? v.length > 0 : v.length === 0 || v.length % step !== 0) ||
@@ -218,6 +134,67 @@ export const bounds = (
   if (read !== d.length) throw new Error(`bounds cannot read the path data "${d}"`);
   if (x0 > x1) return box.ZERO;
   return box.construct({ x: x0 - grow, y: y0 - grow }, { x: x1 + grow, y: y1 + grow });
+};
+
+const COMMANDS = /([MLHVAZ])([^MLHVAZ]*)/g;
+
+/** ARGS is how many numbers each command that place reads takes. */
+const ARGS: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, A: 7, Z: 0 };
+
+/**
+ * place returns path data d, drawn in frame f, in the units of the drawing, so pieces
+ * in many frames can join into one path. d is in pixels at a zoom of 1, and holds only
+ * absolute M, L, H, V, A, and Z commands with circular arcs, as the path data of parts
+ * does. place throws on any other command.
+ */
+export const place = (d: string, { origin, along, across }: Frame): Placed => {
+  const scale = Math.hypot(along.x, along.y);
+  // A frame that mirrors turns each arc the other way.
+  const mirrored = along.x * across.y - along.y * across.x < 0;
+  const to = (x: number, y: number): string =>
+    `${round(origin.x + x * along.x + y * across.x)} ` +
+    `${round(origin.y + x * along.y + y * across.y)}`;
+  let read = 0;
+  let [x, y] = [0, 0];
+  let [sx, sy] = [0, 0];
+  let out = "";
+  for (const [command, name, args] of d.matchAll(COMMANDS)) {
+    read += command.length;
+    const v = numbers(args);
+    if (v.length !== ARGS[name] || v.some(Number.isNaN))
+      throw new Error(`place cannot read the path command "${command}"`);
+    switch (name) {
+      case "M":
+      case "L":
+        [x, y] = v;
+        if (name === "M") [sx, sy] = [x, y];
+        out += `${name}${to(x, y)}`;
+        break;
+      case "H":
+        x = v[0];
+        out += `L${to(x, y)}`;
+        break;
+      case "V":
+        y = v[0];
+        out += `L${to(x, y)}`;
+        break;
+      case "A": {
+        const [rx, ry, rotation, large, sweep] = v;
+        if (rx !== ry)
+          throw new Error(`place cannot turn the elliptical arc "${command}"`);
+        const r = round(rx * scale);
+        [x, y] = [v[5], v[6]];
+        const turn = mirrored ? 1 - sweep : sweep;
+        out += `A${r} ${r} ${rotation} ${large} ${turn} ${to(x, y)}`;
+        break;
+      }
+      case "Z":
+        [x, y] = [sx, sy];
+        out += "Z";
+    }
+  }
+  if (read !== d.length) throw new Error(`place cannot read the path data "${d}"`);
+  return { d: out, box: bounds(out, { perPixel: scale }) };
 };
 
 /** Piece is placed path data that fills with one paint. */
