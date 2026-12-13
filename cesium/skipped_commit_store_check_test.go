@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -124,12 +123,6 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 					Start:    10 * telem.SecondTS,
 				}))
 			})
-			skip := func(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
-				if len(keys) == 0 {
-					return nil
-				}
-				return set.New(keys...).Contains
-			}
 			// write writes values to both data channels, at one stamp a second from
 			// the second first.
 			write := func(ctx SpecContext, first int64, values ...int64) {
@@ -166,7 +159,7 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 			It("Should report no skip, and return the end of the last commit, when "+
 				"the skipped channel has no samples to commit", func(ctx SpecContext) {
 				write(ctx, 10, 1, 2)
-				_, first := MustSucceed2(w.Commit(ctx, skip(held)))
+				_, first := MustSucceed2(w.Commit(ctx, skipping(held)))
 				type result struct {
 					end     telem.TimeStamp
 					skipped bool
@@ -174,7 +167,7 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 				later := make([]result, 3)
 				for i := range later {
 					later[i].end, later[i].skipped = MustSucceed2(
-						w.Commit(ctx, skip(other)),
+						w.Commit(ctx, skipping(other)),
 					)
 				}
 				stored(ctx, held, []int64{1, 2}, 11*telem.SecondTS+1)
@@ -186,8 +179,8 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 			It("Should return the end of the samples that it stored, when skipped "+
 				"commits left them", func(ctx SpecContext) {
 				write(ctx, 10, 1, 2, 3, 4)
-				_, first := MustSucceed2(w.Commit(ctx, skip(other)))
-				MustSucceed2(w.Commit(ctx, skip(held)))
+				_, first := MustSucceed2(w.Commit(ctx, skipping(other)))
+				MustSucceed2(w.Commit(ctx, skipping(held)))
 				end, last := MustSucceed2(w.Commit(ctx, nil))
 				stored(ctx, held, []int64{1, 2, 3, 4}, 13*telem.SecondTS+1)
 				stored(ctx, other, []int64{1, 2, 3, 4}, 13*telem.SecondTS+1)
@@ -219,12 +212,6 @@ var _ = Describe("Check: a commit of a writer after another writer stored its "+
 					cesium.Channel{Key: c, Index: i, DataType: telem.Int64T},
 				)).To(Succeed())
 			})
-			skipOf := func(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
-				if len(keys) == 0 {
-					return nil
-				}
-				return set.New(keys...).Contains
-			}
 			open := func(
 				ctx SpecContext,
 				start telem.TimeStamp,
@@ -259,7 +246,7 @@ var _ = Describe("Check: a commit of a writer after another writer stored its "+
 					series = append(series, telem.NewSeriesV(values...))
 				}
 				_, s := MustSucceed2(
-					w.Write(ctx, telem.MultiFrame(keys, series), skipOf(skipped...)),
+					w.Write(ctx, telem.MultiFrame(keys, series), skipping(skipped...)),
 				)
 				return s
 			}
@@ -273,7 +260,7 @@ var _ = Describe("Check: a commit of a writer after another writer stored its "+
 				skipped ...cesium.ChannelKey,
 			) result {
 				GinkgoHelper()
-				end, s := MustSucceed2(w.Commit(ctx, skipOf(skipped...)))
+				end, s := MustSucceed2(w.Commit(ctx, skipping(skipped...)))
 				return result{end: end, skipped: s}
 			}
 			// stored returns the samples of the data channel key, and their time range.

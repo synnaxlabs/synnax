@@ -107,7 +107,6 @@ func Write(fs xfs.FS, keys ...Key) error {
 	return nil
 }
 
-// writeKey writes the directory of k to fs.
 func writeKey(fs xfs.FS, k Key) error {
 	if k.Channel.Virtual &&
 		(k.Counter != 0 || len(k.Pointers) > 0 || len(k.Files) > 0) {
@@ -199,7 +198,6 @@ func Read(fs xfs.FS) ([]Key, error) {
 	return keys, nil
 }
 
-// readKey reads the directory of one channel in fs.
 func readKey(fs xfs.FS) (Key, error) {
 	b, err := xfs.ReadFile(fs, metaFile)
 	if err != nil {

@@ -616,6 +616,35 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				Entry("after one write that skipped it", 1),
 				Entry("after two writes that skipped it", 2),
 			)
+			DescribeTable(
+				"Should commit a later write of a writer of data alone at its own "+
+					"stamp after a holder of the index wrote a later domain",
+				func(ctx SpecContext, holderEnds bool) {
+					db = mustOpenDBOnFS(ctx, openFS())
+					create(ctx)
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(10, 11, 12),
+					))).To(Succeed())
+					w := open(ctx, 10*telem.SecondTS, false, d)
+					mustWrite(ctx, w, dataOf(1))
+					Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+					h := open(ctx, 20*telem.SecondTS, false, idx, d)
+					mustWrite(ctx, h, indexed(d, 20))
+					Expect(mustCommit(ctx, h)).To(Equal(20*telem.SecondTS + 1))
+					if holderEnds {
+						Expect(h.EndDomain(ctx, nil)).To(BeFalse())
+					}
+					closeWriters(h)
+					mustWrite(ctx, w, dataOf(2))
+					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+					closeWriters(w)
+					Expect(between(ctx, d, 10, 12)).To(Equal([]int64{1, 2}))
+					Expect(between(ctx, d, 20, 21)).To(Equal([]int64{20}))
+				},
+				Entry("when the holder closes", false),
+				Entry("when the holder ends its domain, then closes", true),
+			)
 		})
 	}
 })

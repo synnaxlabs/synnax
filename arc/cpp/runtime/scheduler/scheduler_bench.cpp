@@ -32,7 +32,8 @@ using x::bench::run_with_alloc_tracking;
 /// @brief minimal node implementation for benchmarks. Avoids the tracking
 /// overhead of the test MockNode so measurements reflect scheduler cost.
 /// Output names live in ir::Node::outputs; this node fires mark_changed
-/// for every declared truthy ordinal each cycle.
+/// for every declared truthy ordinal each cycle, or in its first cycle only when
+/// once is set.
 class BenchNode final : public node::Node {
 public:
     std::vector<bool> truthy;

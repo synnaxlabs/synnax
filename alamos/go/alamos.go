@@ -67,8 +67,7 @@ type Instrumentation struct {
 	// T records trace spans. A nil T records none.
 	T *Tracer
 	// R attaches reports (key-value metadata) to this instrumentation.
-	R *Reporter
-	// children stores all child instrumentation created by this instrumentation.
+	R        *Reporter
 	children map[string]Instrumentation
 	// Meta holds the key and the path of this instrumentation in the hierarchy.
 	Meta InstrumentationMeta
@@ -148,7 +147,7 @@ func (im InstrumentationMeta) extendPath(v string) string {
 	return im.Path + "." + v
 }
 
-// IsZero returns true if the instrumentation is the zero value for its type.
+// IsZero returns true if the meta is the zero value for its type.
 func (im InstrumentationMeta) IsZero() bool { return im.Key == "" }
 
 // Option is an options pattern used with New.

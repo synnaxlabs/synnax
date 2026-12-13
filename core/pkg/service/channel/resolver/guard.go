@@ -39,7 +39,6 @@ import (
 // kept channel of the name that the text no longer reads.
 type BareGuard struct {
 	arc.SymbolResolver
-	// kept holds the key of each kept channel.
 	kept set.Set[channel.Key]
 	// held holds each kept channel in a folder, by descending key.
 	held []heldChannel
@@ -62,9 +61,8 @@ type heldChannel struct {
 // NewBareGuard returns a BareGuard over r for the kept channels of channels with keys,
 // as snap holds them. It records their paths in lookups. A key that no channel holds is
 // left out. paths answers only whether the stored compile reads the path of a kept
-// channel, for a root whose resolver r does not see every folder. It is nil when r
-// answers as the stored compile does. allowed returns whether the reader of the
-// diagnostics of the guard may retrieve a record, or is nil when any reader may
+// channel, or is nil when r sees every folder. allowed returns whether the reader of
+// the diagnostics of the guard may retrieve a record, or is nil when any reader may
 // retrieve each. A diagnostic names the path of a kept channel only when the root of
 // the guard shows channel names (symbol.WithChannelNamesHidden) and allowed accepts the
 // channel and its folders. Call Bind before the compile.

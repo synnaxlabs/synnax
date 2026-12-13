@@ -9,6 +9,7 @@
 
 import { device, status } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,7 +86,7 @@ describe("Device select", () => {
       />,
       { wrapper },
     );
-    await c.getByRole("button", { name: "Device" }).click();
+    await clickInPage(c.getByRole("button", { name: "Device" }));
     await expect.element(page.getByText(dev.name)).toBeInTheDocument();
     await expect.element(page.getByText("10.0.0.5")).toBeInTheDocument();
     await expect.element(page.getByText(/opc\.tcp/)).not.toBeInTheDocument();
@@ -119,11 +120,11 @@ describe("Device select", () => {
       { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
     );
     const trigger = c.getByRole("button", { name: "Device" });
-    await trigger.click();
+    await clickInPage(trigger);
     await expect.element(page.getByText("boom")).toBeInTheDocument();
-    await trigger.click();
+    await clickInPage(trigger);
     reject.mockRestore();
-    await trigger.click();
+    await clickInPage(trigger);
     await expect.element(page.getByText(dev.name)).toBeInTheDocument();
   });
 
@@ -147,7 +148,7 @@ describe("Device select", () => {
       />,
       { wrapper },
     );
-    await c.getByRole("button", { name: "Connection" }).click();
+    await clickInPage(c.getByRole("button", { name: "Connection" }));
     await expect
       .element(page.getByPlaceholder("Search connections..."))
       .toBeInTheDocument();
@@ -168,7 +169,7 @@ describe("Device select", () => {
     const trigger = c.getByText(dev.name);
     await expect.element(trigger).toBeInTheDocument();
     expect(c.container.querySelector(`.${END_CLASS}`)).toBeNull();
-    await trigger.click();
+    await clickInPage(trigger);
     await expect.poll(() => page.getByText(dev.name).elements().length).toBe(2);
     expect(document.querySelector(".pluto-status__indicator")).toBeNull();
   });

@@ -360,7 +360,7 @@ func shareRoom(a, b []Pointer) bool {
 	return ca > len(a) && cb > len(b) && &a[:ca][ca-1] == &b[:cb][cb-1]
 }
 
-// samples returns the samples of ptrs.
+// samples returns the number of samples that ptrs hold.
 func samples(ptrs Pointers) uint64 {
 	var n uint64
 	for _, p := range ptrs.All() {

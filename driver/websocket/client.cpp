@@ -285,7 +285,6 @@ void Client::receive() {
     std::vector<std::uint8_t> buf(transport::BUFFER_SIZE);
     std::vector<std::uint8_t> partial;
     std::vector<std::uint8_t> ping;
-    bool in_message = false;
     bool skipping = false;
     const auto interval = this->cfg.ping_interval.chrono();
     auto next_ping = Clock::now() + interval;
@@ -376,24 +375,18 @@ void Client::receive() {
             continue;
         }
         if (!is_data(flags)) continue;
-        if (!in_message) {
-            partial.clear();
-            in_message = true;
-        }
         if (!skipping && partial.size() + n > this->cfg.max_message_size) {
             skipping = true;
             partial.clear();
         }
         if (!skipping) partial.insert(partial.end(), bytes.begin(), bytes.end());
         if (left != 0 || (flags & CURLWS_CONT) != 0) continue;
-        in_message = false;
         if (skipping) {
             skipping = false;
             std::lock_guard lock(this->mu);
             this->dropped++;
             continue;
         }
-        // An empty message holds nothing to decode.
         if (partial.empty()) continue;
         this->push({.data = std::move(partial), .time = x::telem::Timestamp::now()});
         partial = {};

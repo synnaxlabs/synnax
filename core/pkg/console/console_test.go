@@ -430,7 +430,6 @@ func (f faultFS) ReadFile(name string) ([]byte, error) {
 	return f.MapFS.ReadFile(name)
 }
 
-// openHookFS calls onOpen each time a file opens.
 type openHookFS struct {
 	fstest.MapFS
 	onOpen func(name string)
