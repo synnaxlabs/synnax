@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { dimensions } from "@synnaxlabs/x";
+import type { dimensions, xy } from "@synnaxlabs/x";
 
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -68,6 +68,52 @@ const SCOPE_WIDTH = 1.25;
 
 const at = (v: number): number => Math.round(v * 100) / 100;
 
+/** FaceShape is a shape that an outline fills: each closed run of its edge, in pixels
+ * of the container, and its fill. */
+export interface FaceShape {
+  runs: xy.XY[][];
+  /** fill is the CSS color that the outline fills the shape with. */
+  fill: string;
+}
+
+/** CORNER_STEP is the longest arc, in pixels, that one segment of a corner stands
+ * for. */
+const CORNER_STEP = 2.5;
+
+// roundedRun is the run of points around the rectangle that Sketch.rounded draws.
+const roundedRun = (cx: number, cy: number, w: number, h: number, r: number) => {
+  const [x0, x1, y0, y1] = [cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2];
+  if (r <= 0)
+    return [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ];
+  const steps = Math.max(1, Math.ceil((Math.PI * r) / 2 / CORNER_STEP));
+  const corners: [number, number, number][] = [
+    [x1 - r, y0 + r, -Math.PI / 2],
+    [x1 - r, y1 - r, 0],
+    [x0 + r, y1 - r, Math.PI / 2],
+    [x0 + r, y0 + r, Math.PI],
+  ];
+  return corners.flatMap(([x, y, from]) =>
+    Array.from({ length: steps + 1 }, (_, i) => {
+      const a = from + (i / steps) * (Math.PI / 2);
+      return { x: x + r * Math.cos(a), y: y + r * Math.sin(a) };
+    }),
+  );
+};
+
+// plateRun is the run of points around the shape that Sketch.plate draws.
+const plateRun = (x: number, y: number, w: number, h: number, r: number) =>
+  roundedRun(x + w / 2, y + h / 2, w, h, Math.min(r, h / 2, w / 2));
+
+// paintOf paints shapes in look, or only their edges and lit lines when the canvas
+// fills them.
+const paintOf = (look: Sketch.Steel, backed: boolean, ...shapes: Sketch.Shape[]) =>
+  Sketch.paint(backed ? { ...look, fill: "none" } : look, ...shapes);
+
 /** box is a thin steel wall: a rounded rectangle, gray l4 on a gray l6 edge. */
 const box = ({ width, height }: dimensions.Dimensions): string => {
   const d = Sketch.rounded(
@@ -97,33 +143,37 @@ const canPath = ({ width, height }: dimensions.Dimensions): string => {
  * can is a sealed can hung from a steel top plate that reaches past its sides. Its
  * wall is hollow, Rest at half strength on the ground, as a vacuum wall is.
  */
-const can = (dims: dimensions.Dimensions): string =>
+const can = (dims: dimensions.Dimensions, backed: boolean): string =>
   Sketch.stroke(canPath(dims), REST, CAN_WALL, {
     extra: ' stroke-opacity="0.5"',
-  }) + Sketch.paint(Sketch.STEEL, Sketch.plate(0.5, 0.5, dims.width - 1, PLATE, 2));
+  }) + paintOf(Sketch.STEEL, backed, Sketch.plate(0.5, 0.5, dims.width - 1, PLATE, 2));
 
 /**
  * cabinet is an electrical cabinet: a sheet steel wall around a mounting plate, filled
  * with the ground, and the hinges of its door on the left.
  */
-const cabinet = ({ width, height }: dimensions.Dimensions): string => {
+// cabinetParts lays out the cabinet outline of a container of the given size: the
+// rectangle of its wall, its mounting plate, and the top of each door hinge.
+const cabinetParts = ({ width, height }: dimensions.Dimensions) => {
   const half = CABINET_WALL / 2;
   const [w, h] = [width - CABINET_WALL, height - CABINET_WALL];
-  const wall = Sketch.rounded(width / 2, height / 2, w, h, CABINET_RADIUS);
-  const mount = Sketch.rounded(
-    width / 2,
-    height / 2,
-    Math.max(0, w - 2 * MOUNT),
-    Math.max(0, h - 2 * MOUNT),
-    2,
+  const mount = { w: Math.max(0, w - 2 * MOUNT), h: Math.max(0, h - 2 * MOUNT) };
+  const hinges = [half + 34, height - half - 40].filter(
+    (y) => y > half + CABINET_RADIUS && y + 12 < height - half,
   );
-  const hinges = [half + 34, height - half - 40]
-    .filter((y) => y > half + CABINET_RADIUS && y + 12 < height - half)
-    .map((y) => Sketch.plate(half - 4.5, y, 3, 12, 1));
+  return { half, w, h, mount, hinges };
+};
+
+const cabinet = (dims: dimensions.Dimensions, backed: boolean): string => {
+  const { width, height } = dims;
+  const { half, w, h, mount: m, hinges: tops } = cabinetParts(dims);
+  const wall = Sketch.rounded(width / 2, height / 2, w, h, CABINET_RADIUS);
+  const mount = Sketch.rounded(width / 2, height / 2, m.w, m.h, 2);
+  const hinges = tops.map((y) => Sketch.plate(half - 4.5, y, 3, 12, 1));
   return (
-    Sketch.fill(Sketch.rounded(width / 2, height / 2, w, h, CABINET_RADIUS), GROUND) +
-    Sketch.paint(BACK, { d: mount }) +
-    (hinges.length > 0 ? Sketch.paint(Sketch.STEEL, ...hinges) : "") +
+    (backed ? "" : Sketch.fill(wall, GROUND)) +
+    paintOf(BACK, backed, { d: mount }) +
+    (hinges.length > 0 ? paintOf(Sketch.STEEL, backed, ...hinges) : "") +
     Sketch.stroke(wall, Sketch.STEEL.edge, CABINET_WALL) +
     Sketch.stroke(wall, Sketch.STEEL.fill, CABINET_WALL - 2) +
     Sketch.stroke(
@@ -159,11 +209,12 @@ const scope = (outline: Outline, dims: dimensions.Dimensions): string =>
     extra: ' stroke-opacity="0.7" stroke-dasharray="7 5"',
   });
 
-const WALLS: Record<Outline, (dims: dimensions.Dimensions) => string> = {
-  outline_box: box,
-  outline_can: can,
-  outline_cabinet: cabinet,
-};
+const WALLS: Record<Outline, (dims: dimensions.Dimensions, backed: boolean) => string> =
+  {
+    outline_box: box,
+    outline_can: can,
+    outline_cabinet: cabinet,
+  };
 
 // drawOutline returns the shapes of a built-in outline that fills a container of the
 // given size, in its pixels. A scope draws its limit, dashed, where the outline's wall
@@ -172,23 +223,26 @@ const drawOutline = (
   outline: Outline,
   dims: dimensions.Dimensions,
   kind: schematic.WallKind,
-): string => (kind === "scope" ? scope(outline, dims) : WALLS[outline](dims));
+  backed: boolean,
+): string => (kind === "scope" ? scope(outline, dims) : WALLS[outline](dims, backed));
 
 /** PREVIEW is the size that a built-in outline draws at in a list of symbols. */
 const PREVIEW: dimensions.Dimensions = { width: 120, height: 90 };
 
 /**
  * createOutlineSpec returns the spec of a built-in outline drawn at the given size for
- * a kind of wall. It has no states and no looks, so the theme's grays draw it.
+ * a kind of wall. It has no states and no looks, so the theme's grays draw it. A backed
+ * outline leaves its fills to the canvas, which draws its face.
  */
 export const createOutlineSpec = (
   outline: Outline,
   dims: dimensions.Dimensions = PREVIEW,
   kind: schematic.WallKind = "sealed",
+  backed: boolean = false,
 ): schematic.symbol.Spec =>
   Sketch.createBuiltin(
     Sketch.layout({
-      shapes: drawOutline(outline, dims, kind),
+      shapes: drawOutline(outline, dims, kind, backed),
       x0: 0,
       x1: dims.width,
       y0: 0,
@@ -202,4 +256,33 @@ export const BUILTINS: Record<Outline, schematic.symbol.Spec> = {
   outline_box: createOutlineSpec("outline_box"),
   outline_can: createOutlineSpec("outline_can"),
   outline_cabinet: createOutlineSpec("outline_cabinet"),
+};
+
+/**
+ * faceOf returns the shapes that a built-in outline fills for a container of the given
+ * size and kind of wall, which a backed outline leaves to the canvas.
+ */
+export const faceOf = (
+  outline: Outline,
+  dims: dimensions.Dimensions,
+  kind: schematic.WallKind,
+): FaceShape[] => {
+  if (kind === "scope") return [];
+  if (outline === "outline_can")
+    return [
+      { fill: Sketch.STEEL.fill, runs: [plateRun(0.5, 0.5, dims.width - 1, PLATE, 2)] },
+    ];
+  if (outline === "outline_box") return [];
+  const { width, height } = dims;
+  const { half, w, h, mount, hinges } = cabinetParts(dims);
+  const face: FaceShape[] = [
+    { fill: GROUND, runs: [roundedRun(width / 2, height / 2, w, h, CABINET_RADIUS)] },
+    { fill: BACK.fill, runs: [roundedRun(width / 2, height / 2, mount.w, mount.h, 2)] },
+  ];
+  if (hinges.length > 0)
+    face.push({
+      fill: Sketch.STEEL.fill,
+      runs: hinges.map((y) => plateRun(half - 4.5, y, 3, 12, 1)),
+    });
+  return face;
 };

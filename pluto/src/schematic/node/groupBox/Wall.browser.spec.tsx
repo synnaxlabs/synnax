@@ -19,7 +19,7 @@ import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
-import type { ReactElement } from "react";
+import { createContext, type ReactElement, use } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, server } from "vitest/browser";
 import { render } from "vitest-browser-react";
@@ -382,6 +382,7 @@ describe("Container face", () => {
    * of a tank that the container holds. */
   const LEVEL = [0, 128, 255];
   const AT: xy.XY = { x: 40, y: 30 };
+  const MEMBERS = new Map();
   const REGISTRY = { ...diagram.REGISTRY, ...backdrop.REGISTRY };
   const NOOP_VIEWPORT = (): void => {};
   // The diagram measures its region against the lower canvas.
@@ -397,7 +398,28 @@ describe("Container face", () => {
   interface Faced {
     container: HTMLElement;
     recorder: canvasTest.Recorder;
+    /** resize gives the container a wall of another size, as a resize does. */
+    resize: (wall: schematic.Wall) => Promise<void>;
   }
+
+  const WallContext = createContext<schematic.Wall | null>(null);
+  WallContext.displayName = "WallContext";
+
+  const NodeView = ({ nodeKey, position }: Diagram.NodeProps): ReactElement => {
+    const wall = use(WallContext);
+    if (wall == null) throw new Error("no wall");
+    return (
+      <Node.GroupBox.spec.Node
+        nodeKey={nodeKey}
+        position={position}
+        selected={false}
+        onConfigChange={NOOP}
+        config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall })}
+      />
+    );
+  };
+
+  const Faced = Diagram.create({ node: Component.renderProp(NodeView) });
 
   /** renderFaced draws a container of wall in a diagram, at AT. */
   const renderFaced = async (
@@ -418,54 +440,77 @@ describe("Container face", () => {
             renderContext: recorder,
             additionalRegistry: REGISTRY,
           });
-    const config = schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall });
-    const NodeView = ({ nodeKey, position }: Diagram.NodeProps): ReactElement => (
-      <Node.GroupBox.spec.Node
-        nodeKey={nodeKey}
-        position={position}
-        selected={false}
-        onConfigChange={NOOP}
-        config={config}
-      />
-    );
-    const Faced = Diagram.create({ node: Component.renderProp(NodeView) });
-    const { container } = await render(
+    const tree = (w: schematic.Wall): ReactElement => (
       <Wrapper>
         <Theming.Provider theme={theme}>
           <Shortcut.Provider bindings={BINDINGS} os="macOS">
             <Haul.Provider>
-              <Node.GroupBox.MembersProvider value={new Map()}>
-                <div style={{ width: 600, height: 400 }}>
-                  <Faced
-                    nodes={[{ key: "c", position: AT }]}
-                    edges={[]}
-                    onNodesChange={NOOP}
-                    onEdgesChange={NOOP}
-                    selected={[]}
-                    onSelectionChange={NOOP}
-                    editable={false}
-                    onEditableChange={NOOP}
-                    viewport={{ position: xy.ZERO, zoom: 1 }}
-                    onViewportChange={NOOP_VIEWPORT}
-                    fitViewOnResize={false}
-                    setFitViewOnResize={NOOP}
-                    viewportMode="zoom"
-                    onViewportModeChange={NOOP}
-                    visible
-                  />
-                </div>
+              <Node.GroupBox.MembersProvider value={MEMBERS}>
+                <WallContext value={w}>
+                  <div style={{ width: 600, height: 400 }}>
+                    <Faced
+                      nodes={[{ key: "c", position: AT }]}
+                      edges={[]}
+                      onNodesChange={NOOP}
+                      onEdgesChange={NOOP}
+                      selected={[]}
+                      onSelectionChange={NOOP}
+                      editable={false}
+                      onEditableChange={NOOP}
+                      viewport={{ position: xy.ZERO, zoom: 1 }}
+                      onViewportChange={NOOP_VIEWPORT}
+                      fitViewOnResize={false}
+                      setFitViewOnResize={NOOP}
+                      viewportMode="zoom"
+                      onViewportModeChange={NOOP}
+                      visible
+                    />
+                  </div>
+                </WallContext>
               </Node.GroupBox.MembersProvider>
             </Haul.Provider>
           </Shortcut.Provider>
         </Theming.Provider>
-      </Wrapper>,
+      </Wrapper>
     );
+    const { container, rerender } = await render(tree(wall));
     const flow = await vi.waitUntil(() =>
       container.querySelector<HTMLElement>(".react-flow"),
     );
     flow.style.background = `rgb(${LEVEL.join(",")})`;
-    return { container, recorder };
+    const resize = async (w: schematic.Wall): Promise<void> => {
+      await rerender(tree(w));
+    };
+    return { container, recorder, resize };
   };
+
+  /** faceBounds draws a frame and returns the box around what the face drew. */
+  const faceBounds = (recorder: canvasTest.Recorder): box.Box => {
+    recorder.lower2d.calls.length = 0;
+    recorder.renderLast(diagram.Diagram.TYPE);
+    return box.bound(
+      recorder.lower2d.calls
+        .filter((c) => c.op === "moveTo" || c.op === "lineTo")
+        .map((c) => xy.construct(c.args[0] as number, c.args[1] as number)),
+    );
+  };
+
+  /** createHull creates a custom outline whose shape fills, as a deck does. */
+  const createHull = async (client: Synnax): Promise<string> =>
+    (
+      await client.schematics.symbols.create({
+        name: "Filled hull",
+        data: {
+          drawing: {
+            type: "svg",
+            markup:
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
+              '<rect x="2" y="2" width="96" height="46" rx="8" fill="#444444" ' +
+              'stroke="#888888"/></svg>',
+          },
+        },
+      })
+    ).key;
 
   /** middleOf returns the red, green, and blue on screen at the middle of el. */
   const middleOf = async (el: Element): Promise<number[]> => {
@@ -509,22 +554,14 @@ describe("Container face", () => {
 
   it("should show the level of a tank inside a filled custom outline", async () => {
     const client = createTestClient();
-    const hull = await client.schematics.symbols.create({
-      name: "Filled hull",
-      data: {
-        drawing: {
-          type: "svg",
-          markup:
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
-            '<rect x="2" y="2" width="96" height="46" rx="8" fill="#444444" ' +
-            'stroke="#888888"/></svg>',
-        },
+    const wall = createWall(
+      { type: "custom", key: await createHull(client) },
+      "sealed",
+      {
+        width: 240,
+        height: 120,
       },
-    });
-    const wall = createWall({ type: "custom", key: hull.key }, "sealed", {
-      width: 240,
-      height: 120,
-    });
+    );
     const { container } = await renderFaced(wall, Theming.SYNNAX_LIGHT, client);
     await expectLevel(await wallOf(container));
   });
@@ -559,4 +596,51 @@ describe("Container face", () => {
       expect(Math.abs(box.bottom(drawn) - AT.y - height)).toBeLessThan(4);
     },
   );
+
+  it("should build the face of a cabinet without reading its drawing", async () => {
+    const read = vi.spyOn(SVGGeometryElement.prototype, "getPointAtLength");
+    try {
+      const { container, recorder } = await renderFaced(CABINET, Theming.SYNNAX_DARK);
+      await wallOf(container);
+      await vi.waitFor(() =>
+        expect(box.width(faceBounds(recorder))).toBeGreaterThan(0),
+      );
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("should stretch a custom outline's face on a resize without reading it again", async () => {
+    const client = createTestClient();
+    const key = await createHull(client);
+    const wall = createWall({ type: "custom", key }, "sealed", {
+      width: 240,
+      height: 120,
+    });
+    const read = vi.spyOn(SVGGeometryElement.prototype, "getPointAtLength");
+    try {
+      const { container, recorder, resize } = await renderFaced(
+        wall,
+        Theming.SYNNAX_LIGHT,
+        client,
+      );
+      await wallOf(container);
+      await vi.waitFor(() =>
+        expect(box.right(faceBounds(recorder))).toBeGreaterThan(AT.x + 200),
+      );
+      expect(read).toHaveBeenCalled();
+      read.mockClear();
+      const wider = { ...wall, dimensions: { width: 400, height: 200 } };
+      await resize(wider);
+      await vi.waitFor(() => {
+        const drawn = faceBounds(recorder);
+        expect(box.right(drawn)).toBeGreaterThan(AT.x + 380);
+        expect(box.bottom(drawn)).toBeGreaterThan(AT.y + 180);
+      });
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
 });
