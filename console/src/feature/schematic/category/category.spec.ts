@@ -97,6 +97,26 @@ describe("Category", () => {
       );
     });
 
+    it("should keep a symbol's pipe ends on a paste from a line part", () => {
+      const flange = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "flange" },
+      });
+      const target = { ...createValve(), ends: "welded" as const };
+      expect(Category.paste(flange, target, ["style"])).toMatchObject({
+        ends: "welded",
+      });
+    });
+
+    it("should paste no pipe ends onto a line part", () => {
+      const flange = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "flange" },
+      });
+      const source = { ...createValve(), ends: "welded" as const };
+      expect(Category.paste(source, flange, ["style"])).not.toHaveProperty("ends");
+    });
+
     it("should paste the look of a symbol label and keep its text", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",

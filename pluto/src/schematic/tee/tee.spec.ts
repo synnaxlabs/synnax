@@ -421,6 +421,22 @@ describe("tee", () => {
       expect(positionsOf(added)).toEqual([0.25]);
     });
 
+    it.each(["block_tee", "olet_tee"])(
+      "should keep a %s and its pipes when one of its three pipes goes",
+      (name) => {
+        const fitting: schematic.Node = {
+          ...J,
+          config: Node.createConfig({
+            variant: "symbol",
+            spec: { type: "builtin", name },
+          }),
+        };
+        const state = { ...current([head, rest, branch]) };
+        state.nodes = state.nodes.map((n) => (n.key === "j" ? fitting : n));
+        expect(tee.heal(state, [remove])).toEqual([remove]);
+      },
+    );
+
     it("should leave a junction that still holds three pipes", () => {
       const other = edge("s", { node: "c", param: "1" }, { node: "j", param: "4" });
       const actions = [schematic.removeEdge({ key: "s" })];
