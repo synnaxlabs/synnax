@@ -97,7 +97,7 @@ export const prune = async (
       await vercel.remove(id);
     } catch (e) {
       if (e instanceof RateLimitError) break;
-      throw e;
+      throw e as Error;
     }
     removed.push(id);
   }
