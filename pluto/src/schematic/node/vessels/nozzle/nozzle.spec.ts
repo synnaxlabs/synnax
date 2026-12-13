@@ -103,6 +103,21 @@ describe("Nozzle.opening", () => {
     });
   });
 
+  it.each([false, true])(
+    "should start a pipe's look where the flange stands, flanged %s",
+    (flanged) => {
+      const { start } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, flanged);
+      expect(start).toBe(FILLET + 2.5);
+    },
+  );
+
+  it("should start a pipe's look past the longer fillet on a curved wall", () => {
+    const wall = (s: number): number => -0.1 * s * s;
+    const { start, fillets } = Nozzle.opening(Nozzle.frame(AT, "top", wall), TUBE, 2);
+    const out = Math.max(...points(fillets).map(({ y }) => -y));
+    expect(start).toBeCloseTo(out + 2.5, 1);
+  });
+
   it("should draw no flange on a nozzle that is not flanged", () => {
     const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
     expect(flange).toBeUndefined();

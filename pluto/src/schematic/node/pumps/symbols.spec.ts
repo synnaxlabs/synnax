@@ -194,6 +194,28 @@ describe("Pumps", () => {
     it("should draw its pipe walls for the scale of its node", () => {
       expect(sized.draw(10, 2).drawing.markup).not.toBe(sized.draw(10).drawing.markup);
     });
+
+    it.each([0, -2, NaN, Infinity])(
+      "should draw at scale 1 for a stored scale of %d",
+      (scale) => {
+        expect(sized.draw(10, scale).drawing.markup).toBe(
+          sized.draw(10, 1).drawing.markup,
+        );
+      },
+    );
+
+    it("should keep every shape of its moving part stroked, so it runs as drawn", () => {
+      // The running look strokes each shape of the rotor, so a shape with no stroke
+      // there would draw one.
+      const markup = sized.draw().drawing.markup;
+      const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+      const rotor = [...doc.querySelectorAll(".pluto-pump__rotor")].flatMap((g) => [
+        g,
+        ...g.querySelectorAll("*"),
+      ]);
+      expect(rotor.length).toBeGreaterThan(0);
+      expect(rotor.filter((el) => el.getAttribute("stroke") === "none")).toEqual([]);
+    });
   });
 
   it("should draw a pump as before after a resize passes many scales", () => {
