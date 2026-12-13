@@ -277,7 +277,11 @@ describe("Schematic.Node.BUILTINS", () => {
     describe("brightness", () => {
       const VALVE = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
 
-      const paintsOf = async (name: string, value: number, nodeColor?: color.Color) => {
+      const paintsOf = async (
+        name: string,
+        value: Custom.StateValues,
+        nodeColor?: color.Color,
+      ) => {
         const spec = Node.BUILTINS.get(name);
         if (spec == null) throw new Error(`expected a spec for ${name}`);
         const { result } = renderHook(
@@ -291,14 +295,40 @@ describe("Schematic.Node.BUILTINS", () => {
         return result.current;
       };
 
-      it("should keep the built-in valve enumeration's entries uncolored", async () => {
+      it("should read its state from the built-in valve enumeration", () => {
         const spec = Node.BUILTINS.get("solenoid_valve");
         expect(spec?.states[0]).toMatchObject({ enumeration: VALVE });
       });
 
-      it("should draw a shut valve in the theme's line gray, with no fill", async () => {
+      it("should draw a valve that reads shut in the theme's line gray, with no fill", async () => {
         const { paints, gray } = await paintsOf("solenoid_valve", 0, RED);
         expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should draw a valve whose channel has no data in the line gray", async () => {
+        const { paints, gray } = await paintsOf(
+          "solenoid_valve",
+          new Map([["active", NaN]]),
+          RED,
+        );
+        expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should draw a valve with no source in its color, with no fill", async () => {
+        const { paints } = await paintsOf("solenoid_valve", new Map(), RED);
+        expect(paints).toEqual([{ stroke: RED }]);
+      });
+
+      it("should draw a normally open valve with no source at its default", async () => {
+        const { paints } = await paintsOf(
+          "normally_open_solenoid_valve",
+          new Map(),
+          RED,
+        );
+        expect(paints).toEqual([
+          { stroke: RED },
+          { selectors: [VALVE_BODY], fill: RED },
+        ]);
       });
 
       it("should draw an open valve in its color, with its body filled", async () => {
