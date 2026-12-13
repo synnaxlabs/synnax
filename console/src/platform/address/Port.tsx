@@ -32,12 +32,24 @@ export interface PortInputProps extends Omit<
   "bounds" | "integer" | "showDragHandle"
 > {}
 
-/** A numeric input that holds a port: a whole number from 1 to 65535. */
-export const PortInput = ({ className, ...rest }: PortInputProps): ReactElement => (
+/**
+ * A numeric input that holds a port: a whole number from 1 to 65535. A typed
+ * `emptyValue` commits as is, as an empty input does, and is not clamped.
+ */
+export const PortInput = ({
+  className,
+  emptyValue,
+  ...rest
+}: PortInputProps): ReactElement => (
   <Input.Numeric
     className={CSS.cls(CSS.B("port-input"), className)}
     showDragHandle={false}
-    bounds={BOUNDS}
+    bounds={
+      emptyValue == null
+        ? BOUNDS
+        : { lower: Math.min(emptyValue, BOUNDS.lower), upper: BOUNDS.upper }
+    }
+    emptyValue={emptyValue}
     integer
     {...rest}
   />

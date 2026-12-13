@@ -55,7 +55,12 @@ const RemoteFields = () => {
             grow
             inputProps={HOST_INPUT_PROPS}
           />
-          <Form.Field<number> path={shownRemote.port} label="Port" padHelpText={false}>
+          <Form.Field<number>
+            path={shownRemote.port}
+            label="Port"
+            padHelpText={false}
+            emptiable
+          >
             {(p) => <Address.PortInput {...p} emptyValue={0} />}
           </Form.Field>
         </Flex.Box>

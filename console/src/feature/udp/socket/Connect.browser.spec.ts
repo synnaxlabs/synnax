@@ -145,7 +145,7 @@ describe("UDP.Socket.useConnectModal", () => {
     expect(box("10.0.0.7").top).toBeGreaterThanOrEqual(box("5032").bottom);
   });
 
-  it("should mark the remote host as required and not the remote port", async () => {
+  it("should mark the remote host and the remote port as required", async () => {
     const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
@@ -154,7 +154,8 @@ describe("UDP.Socket.useConnectModal", () => {
     const mark = (input: HTMLElement) =>
       input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
     expect(mark(await screen.findByDisplayValue("10.0.0.7"))).toBeTruthy();
-    expect(mark(screen.getByDisplayValue("5031"))).toBeFalsy();
+    expect(mark(screen.getByDisplayValue("5031"))).toBeTruthy();
+    expect(mark(screen.getByDisplayValue("5032"))).toBeFalsy();
   });
 
   it("should show a local address that is not an IP address on its field", async () => {
@@ -271,26 +272,32 @@ describe("UDP.Socket.useConnectModal", () => {
     );
     await screen.findByDisplayValue(created.name);
     const [local, remote] = portInputs();
-    commitFieldInput(local, "0");
-    commitFieldInput(remote, "70000");
+    commitFieldInput(local, "70000");
+    commitFieldInput(remote, "-5");
     const saved = await saveAndRetrieve(result);
-    expect(saved.local.port).toBe(1);
-    expect(saved.remote?.port).toBe(65535);
+    expect(saved.local.port).toBe(65535);
+    expect(saved.remote?.port).toBe(1);
   });
 
-  it("should let the operating system pick a cleared local port", async () => {
-    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
-    const created = await createSocket(rack.key);
-    const { result } = await renderModalOpener(
-      UDP.Socket.useConnectModal,
-      [{ deviceKey: created.key }],
-      { client },
-    );
-    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5032"), "");
-    expect(screen.getByPlaceholderText("Any")).toBe(portInputs()[0]);
-    const saved = await saveAndRetrieve(result);
-    expect(saved.local).toEqual({ host: "127.0.0.1" });
-  });
+  it.each(["", "0"])(
+    "should let the operating system pick a local port of %j",
+    async (typed) => {
+      const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
+      const created = await createSocket(rack.key);
+      const { result } = await renderModalOpener(
+        UDP.Socket.useConnectModal,
+        [{ deviceKey: created.key }],
+        { client },
+      );
+      commitFieldInput(
+        await screen.findByDisplayValue<HTMLInputElement>("5032"),
+        typed,
+      );
+      expect(screen.getByPlaceholderText("Any")).toBe(portInputs()[0]);
+      const saved = await saveAndRetrieve(result);
+      expect(saved.local).toEqual({ host: "127.0.0.1" });
+    },
+  );
 
   it("should make each port field only as wide as the top port", async () => {
     const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
