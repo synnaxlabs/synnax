@@ -62,7 +62,6 @@ class Surface(ResourceClient):
         return remove_btn.is_visible()
 
     def _ctx_action_any(self, element: Locator, texts: tuple[str, ...]) -> None:
-        """Right-click element and click the first visible text variant."""
         self.ctx_menu.open_on(element)
         self._click_visible_option(texts)
 
