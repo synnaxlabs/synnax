@@ -123,12 +123,12 @@ std::future<void> RawServer::accept() {
 
 void RawServer::answer() {
     this->wait(
-        [this](auto done) { this->acceptor.async_accept(this->peer, done); },
+        [this](const auto &done) { this->acceptor.async_accept(this->peer, done); },
         "a connection"
     );
     asio::streambuf buf;
     this->wait(
-        [this, &buf](auto done) {
+        [this, &buf](const auto &done) {
             asio::async_read_until(
                 this->peer,
                 buf,
@@ -182,7 +182,7 @@ void RawServer::send(
 
 void RawServer::read_exactly(const asio::mutable_buffer buf) {
     this->wait(
-        [this, buf](auto done) {
+        [this, buf](const auto &done) {
             asio::async_read(
                 this->peer,
                 buf,

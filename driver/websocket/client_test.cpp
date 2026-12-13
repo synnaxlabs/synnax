@@ -256,9 +256,9 @@ TEST(Client, ReturnsEmptyChunkAtTimeout) {
 TEST(Client, JoinsFragmentsOfMessage) {
     testutil::RawServer server;
     auto accepted = server.accept();
-    auto [client, err] = Client::connect(config(server.url()));
+    auto connected = Client::connect(config(server.url()));
     ASSERT_NO_THROW(accepted.get());
-    ASSERT_NIL(err);
+    auto client = ASSERT_NIL_P(std::move(connected));
     server.send(0x1, false, "part1-");
     server.send(0x0, false, "part2-");
     server.send(0x0, true, "part3");
@@ -270,9 +270,9 @@ TEST(Client, JoinsFragmentsOfMessage) {
 TEST(Client, AnswersPingWithItsPayload) {
     testutil::RawServer server;
     auto accepted = server.accept();
-    auto [client, err] = Client::connect(config(server.url()));
+    auto connected = Client::connect(config(server.url()));
     ASSERT_NO_THROW(accepted.get());
-    ASSERT_NIL(err);
+    auto client = ASSERT_NIL_P(std::move(connected));
     server.send(0x9, true, "beat");
     const auto pong = server.read();
     EXPECT_EQ(pong.opcode, 0xA);
@@ -306,9 +306,9 @@ TEST(Client, DropsOldestMessagesOfBacklog) {
     auto accepted = server.accept();
     auto cfg = config(server.url());
     cfg.max_message_size = 100;
-    auto [client, err] = Client::connect(cfg);
+    auto connected = Client::connect(cfg);
     ASSERT_NO_THROW(accepted.get());
-    ASSERT_NIL(err);
+    auto client = ASSERT_NIL_P(std::move(connected));
     std::vector<std::string> msgs;
     for (char c = '0'; c < '5'; c++) {
         msgs.emplace_back(40, c);
