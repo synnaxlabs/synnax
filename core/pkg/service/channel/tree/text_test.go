@@ -194,7 +194,6 @@ var _ = Describe("Text pass", Ordered, func() {
 		})
 	}
 
-	// planDelete plans the delete of ch.
 	planDelete := func(ctx SpecContext, ch channel.Channel) impact.Plan {
 		GinkgoHelper()
 		return MustSucceed(layer.Impact.Plan(

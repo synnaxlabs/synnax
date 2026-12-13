@@ -10,6 +10,7 @@
 import { label, ranger } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -782,7 +783,7 @@ describe("useForm", () => {
     act(() => result.current.form.set(path.name, "Cold flow"));
     expect(result.current.form.get(path.name).value).toBe("Cold flow");
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(send.mock.calls.map(([target]) => target)).toContain("/range/dispatch");
+    expect(dispatchesTo(send, "/range/dispatch", rng.key)).not.toHaveLength(0);
     expect((await createTestClient().ranges.retrieve(rng.key)).name).toBe("Cold flow");
   });
 

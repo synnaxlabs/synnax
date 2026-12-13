@@ -157,12 +157,6 @@ protected:
         });
         return it == statuses.end() ? synnax::task::Status{} : *it;
     }
-
-    /// @returns the last status of the task.
-    [[nodiscard]] synnax::task::Status last_status() const {
-        const auto statuses = this->ctx->snapshot();
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
-    }
 };
 }
 
@@ -192,23 +186,13 @@ TEST_F(UDPTasks, SendsCommandedMessage) {
     );
     std::vector<x::telem::Frame> commands;
     commands.emplace_back(2, x::telem::Series(4.5));
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    t.name = "udp write";
-    this->writer = std::make_unique<common::WriteTask>(
-        t,
+    this->writer = bus::testutil::write_task(
         this->ctx,
-        common::unlimited_retry_config(t.name),
-        std::make_unique<bus::Sink>(
-            this->acquire(),
-            std::move(sender),
-            std::vector<synnax::channel::Key>{2}
-        ),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory(
-            {2},
-            std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
-        )
+        "udp write",
+        this->acquire(),
+        std::move(sender),
+        2,
+        std::move(commands)
     );
     ASSERT_TRUE(this->writer->start("start", this->cancel));
     ASSERT_EQ(this->peer.receive(), "4.5\n");
@@ -245,23 +229,13 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
     );
     std::vector<x::telem::Frame> commands;
     commands.emplace_back(3, x::telem::Series(std::vector{std::string(70000, 'x')}));
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    t.name = "udp write";
-    this->writer = std::make_unique<common::WriteTask>(
-        t,
+    this->writer = bus::testutil::write_task(
         this->ctx,
-        common::unlimited_retry_config(t.name),
-        std::make_unique<bus::Sink>(
-            this->acquire(),
-            std::move(sender),
-            std::vector<synnax::channel::Key>{3}
-        ),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory(
-            {3},
-            std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
-        )
+        "udp write",
+        this->acquire(),
+        std::move(sender),
+        3,
+        std::move(commands)
     );
     ASSERT_TRUE(this->writer->start("start", this->cancel));
     const std::string failed = "Failed to write commands";
