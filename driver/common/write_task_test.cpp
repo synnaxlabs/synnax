@@ -984,6 +984,10 @@ public:
     std::atomic<size_t> reads{0};
     /// @brief the calls of held_warning() while the sink was stopped.
     std::atomic<size_t> stopped_reads{0};
+    /// @brief the error that flush() returns.
+    x::errors::Error flush_err = x::errors::NIL;
+    /// @brief the error that stop() returns.
+    x::errors::Error stop_err = x::errors::NIL;
 
     explicit HoldingSink(Warning held, std::vector<synnax::channel::Key> commands):
         Sink(std::move(commands)), held(std::move(held)) {}
@@ -993,9 +997,11 @@ public:
         return x::errors::NIL;
     }
 
+    x::errors::Error flush() override { return this->flush_err; }
+
     x::errors::Error stop() override {
         this->running = false;
-        return x::errors::NIL;
+        return this->stop_err;
     }
 
     /// @brief skips a command of 0 with a warning of its own.
@@ -1072,6 +1078,35 @@ struct HoldingWrite {
         return statuses.empty() ? "" : statuses.back().description;
     }
 };
+
+/// @brief it should show a failed write of the commands that the sink still sent at
+/// the stop as a failed write, and not as a failed stop.
+TEST(TestCommonWriteTask, FailedFlushShowsAsFailedWrite) {
+    HoldingWrite w({});
+    w.sink->flush_err = x::errors::Error("base", "device lost");
+    w.sink->stop_err = x::errors::Error("base", "stop failed");
+    ASSERT_TRUE(w.task->start("start", w.cancel));
+    ASSERT_EVENTUALLY_EQ_F([&] { return w.message(); }, std::string("Started task"));
+    ASSERT_TRUE(w.task->stop("stop", true));
+    const auto stopped = w.ctx->snapshot().back();
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(stopped.message, "Failed to write commands");
+    EXPECT_EQ(stopped.description, "device lost");
+}
+
+/// @brief it should show a failed stop of the hardware as a failed stop when the
+/// flush has no error.
+TEST(TestCommonWriteTask, FailedStopShowsAsFailedStop) {
+    HoldingWrite w({});
+    w.sink->stop_err = x::errors::Error("base", "stop failed");
+    ASSERT_TRUE(w.task->start("start", w.cancel));
+    ASSERT_EVENTUALLY_EQ_F([&] { return w.message(); }, std::string("Started task"));
+    ASSERT_TRUE(w.task->stop("stop", true));
+    const auto stopped = w.ctx->snapshot().back();
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(stopped.message, "Failed to stop task");
+    EXPECT_EQ(stopped.description, "stop failed");
+}
 
 /// @brief it should show a held warning as soon as the sink reports it, without a
 /// write, and clear it once the sink reports that it ended.
