@@ -7,9 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Test that a channel rename in the Console edits the calculation that names the
-channel, through the change dialog."""
-
 import numpy as np
 
 import synnax as sy
@@ -63,7 +60,7 @@ class RenameChangeDialog(ConsoleCase):
         key = console.channels.start_rename(self.source.name, self.new_name)
 
         self.log("Checking that the change dialog lists the calculation")
-        dialog = console.layout.page.locator(console.layout.MODAL_SELECTOR)
+        dialog = console.layout.locator(console.layout.MODAL_SELECTOR)
         group = dialog.get_by_role("region", name=EDITED, exact=True)
         group.wait_for(state="visible", timeout=10000)
         group.get_by_text(self.calc.name, exact=True).wait_for(
