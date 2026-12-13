@@ -8,5 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/device/actions.gen";
-export * from "@/device/client";
 export * from "@/device/types.gen";
