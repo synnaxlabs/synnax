@@ -9,10 +9,11 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
-import { type CrudeTimeSpan, direction, location } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type CrudeTimeSpan, dimensions, direction, location } from "@synnaxlabs/x";
+import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves, type Reading } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
@@ -56,7 +57,17 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    * its orientation turns it. Text in the drawing stays readable.
    */
   mirrored?: boolean;
+  /**
+   * frame is the size, in the units of the drawing, of the box the symbol keeps. A
+   * drawing of another size centers on it, so the points where pipes meet the symbol
+   * stay where they were. Absent, the box is the drawing's.
+   */
+  frame?: dimensions.Dimensions;
 }
+
+// The size of a drawing's frame, in pixels.
+const FRAME_WIDTH = CSS.variable("custom-drawing-frame-width");
+const FRAME_HEIGHT = CSS.variable("custom-drawing-frame-height");
 
 const NO_READINGS: Record<string, Reading> = {};
 const NO_CLICKS: Record<string, () => void> = {};
@@ -78,6 +89,7 @@ export const Drawing = ({
   partClicks = NO_CLICKS,
   onClickDelay,
   mirrored = false,
+  frame,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
   if (context == null && spec.looks.some(moves))
@@ -97,26 +109,52 @@ export const Drawing = ({
     clicks: partClicks,
     delay: onClickDelay,
   });
-  const hostRef = useCombinedRefs(setDrawing, ref);
+  const groupRef = useRef<SVGGElement>(null);
+  const hostRef = useCombinedRefs(setDrawing, ref, groupRef);
+  // A drawing sized to its pipe can spill over its node, and lines keep clear of it.
+  Keepout.useRemeasure(groupRef, frame == null ? null : spec);
   const dims = Region.measure(spec.drawing.markup);
   if (dims == null) return null;
   // Primitive.SVG shrinks built-in drawings by BASE_SCALE. A spec sets its own scale.
   const svgScale =
     (Primitive.resolveScale(spec.scale) * Primitive.resolveScale(scale)) /
     Primitive.BASE_SCALE;
+  const box = frame ?? dims;
+  const framed = !dimensions.equals(box, dims);
+  // A handle sits at the same point of the drawing, measured from the frame.
+  const place = ({ x, y }: { x: number; y: number }) => ({
+    x: (x * dims.width - (dims.width - box.width) / 2) / box.width,
+    y: (y * dims.height - (dims.height - box.height) / 2) / box.height,
+  });
+  const svg = (
+    <Primitive.SVG
+      dimensions={dims}
+      orientation={orientation}
+      scale={svgScale}
+      strokeColor={strokeColor}
+      className={CSS.cls(DRAWING_CLASS, !builtin && CSS.B("custom-drawing"))}
+    >
+      <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
+        <g ref={hostRef} {...parts} />
+      </g>
+    </Primitive.SVG>
+  );
+  const px = dimensions.scale(
+    direction.construct(orientation) === "y" ? dimensions.swap(box) : box,
+    svgScale * Primitive.BASE_SCALE,
+  );
   return (
     <>
-      <Primitive.SVG
-        dimensions={dims}
-        orientation={orientation}
-        scale={svgScale}
-        strokeColor={strokeColor}
-        className={CSS.cls(DRAWING_CLASS, !builtin && CSS.B("custom-drawing"))}
-      >
-        <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
-          <g ref={hostRef} {...parts} />
-        </g>
-      </Primitive.SVG>
+      {framed ? (
+        <div
+          className={CSS.BE("custom-drawing", "frame")}
+          style={{ [FRAME_WIDTH]: `${px.width}px`, [FRAME_HEIGHT]: `${px.height}px` }}
+        >
+          {svg}
+        </div>
+      ) : (
+        svg
+      )}
       <Handle.Boundary orientation={orientation}>
         {spec.handles.map((handle) => (
           <Handle.Handle
@@ -128,8 +166,10 @@ export const Drawing = ({
                 : handle.orientation
             }
             orientation={orientation}
-            left={(mirrored ? 1 - handle.position.x : handle.position.x) * 100}
-            top={handle.position.y * 100}
+            left={
+              (mirrored ? 1 - place(handle.position).x : place(handle.position).x) * 100
+            }
+            top={place(handle.position).y * 100}
           />
         ))}
       </Handle.Boundary>

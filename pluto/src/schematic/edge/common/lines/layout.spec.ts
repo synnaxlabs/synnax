@@ -71,6 +71,23 @@ const B = body("b", { x: 400, y: 0 });
 const A_TO_B = pipe("ab", end("a", 40, 20, "right"), end("b", 400, 20, "left"));
 const WALL = box.construct({ x: 200, y: -40 }, { width: 40, height: 120 });
 
+describe("Lines.tubeWidth", () => {
+  it.each([
+    [1, 6],
+    [2, 10],
+    [3, 14],
+    [4, 20],
+    [5, 22],
+    [6, 26],
+  ])("should draw stroke width %i as a tube %i wide", (strokeWidth, width) => {
+    expect(Lines.tubeWidth(strokeWidth)).toBe(width);
+  });
+
+  it("should widen a jacket with its tube", () => {
+    expect(Lines.jacketWidth(4) - Lines.jacketWidth(3)).toBe(6);
+  });
+});
+
 describe("Lines.layout", () => {
   it("should draw a straight line between two facing handles", () => {
     expect(layout([A, B], [A_TO_B]).get("ab")?.points).toEqual([
@@ -413,6 +430,96 @@ describe("Lines.layout", () => {
     expect(aj.at(-1)).toEqual(jb[0]);
     expect(jc[0]).toEqual(jb[0]);
     expect(new Set([...aj, ...jb].map((p) => p.y))).toEqual(new Set([20]));
+  });
+
+  describe("a line part", () => {
+    /** PART is a 44 by 32 line part with its handles on the middle of its sides. */
+    const PART = body("p", { x: 178, y: 4 }, "under", { width: 44, height: 32 });
+
+    it("should run its lines on from its handles to meet at its center", () => {
+      const lines = layout(
+        [A, B, PART],
+        [
+          pipe("ap", end("a", 40, 20, "right"), end("p", 178, 20, "left")),
+          pipe("pb", end("p", 222, 20, "right"), end("b", 400, 20, "left")),
+        ],
+      );
+      const ap = lines.get("ap")!.drawn!;
+      const pb = lines.get("pb")!.drawn!;
+      expect(ap.at(-1)).toEqual({ x: 200, y: 20 });
+      expect(pb[0]).toEqual({ x: 200, y: 20 });
+    });
+
+    it("should end the points of its lines at its handles, where tees and grips go", () => {
+      const lines = layout(
+        [A, B, PART],
+        [
+          pipe("ap", end("a", 40, 20, "right"), end("p", 178, 20, "left")),
+          pipe("pb", end("p", 222, 20, "right"), end("b", 400, 20, "left")),
+        ],
+      );
+      const ap = lines.get("ap")!;
+      const pb = lines.get("pb")!;
+      // Each line stops a tuck under the part, where the router ends a line, and an end
+      // at another symbol stays where it is drawn.
+      expect(ap.points.at(-1)!.x).toBeCloseTo(178 + Route.TUCK);
+      expect(pb.points[0].x).toBeCloseTo(222 - Route.TUCK);
+      expect(ap.points[0]).toEqual(ap.drawn![0]);
+    });
+
+    it("should draw a line that meets no part along its points alone", () => {
+      expect(layout([A, B, PART], [A_TO_B]).get("ab")!.drawn).toBeUndefined();
+    });
+
+    it("should meet a handle off its axis outside its body, never under it", () => {
+      const offset = body("a", { x: 0, y: 5 });
+      const ap = layout(
+        [offset, PART],
+        [pipe("ap", end("a", 40, 25, "right"), end("p", 178, 20, "left"))],
+      ).get("ap")!.points;
+      const inside = ap.filter((p) => p.x > 178);
+      expect(inside.every((p) => p.y === 20)).toBe(true);
+    });
+
+    it("should keep the lines of other symbols out of its body", () => {
+      const { points } = layout([A, B, PART], [A_TO_B]).get("ab")!;
+      expect(crosses(points, PART.box)).toBe(false);
+    });
+  });
+
+  it("should round the inside corners of a tee in its branch", () => {
+    const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+    const below = body("c", { x: 200, y: 200 });
+    const lines = layout(
+      [A, B, j, below],
+      [
+        pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+        pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left")),
+        pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top")),
+      ],
+    );
+    const branch = lines.get("jc")!.joint!;
+    expect(branch.shapes).toHaveLength(2);
+    // The branch's medium stops at the edge of the main's bore.
+    expect(branch.ends[0].stop).toBe(Lines.tubeWidth(2) / 2 - 1.5);
+    expect(lines.get("aj")!.joint?.shapes ?? []).toEqual([]);
+    expect(lines.get("jb")!.joint?.shapes ?? []).toEqual([]);
+  });
+
+  it("should leave signal lines out of the joints of a tee", () => {
+    const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+    const below = body("c", { x: 200, y: 200 });
+    const signal = { variant: "electric", tubular: false, width: 2 };
+    const lines = layout(
+      [A, B, j, below],
+      [
+        pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+        pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left")),
+        pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top"), signal),
+      ],
+    );
+    expect(lines.get("jc")!.joint).toBeUndefined();
+    expect(lines.get("aj")!.joint?.shapes ?? []).toEqual([]);
   });
 
   it("should meet signal lines at a junction as one straight tee", () => {

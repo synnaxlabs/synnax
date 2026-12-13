@@ -23,8 +23,8 @@ const Context = createContext(false);
 Context.displayName = "Icon.Colored";
 
 /**
- * Draws the third-party logos inside it in their brand colors. Use it only where the
- * logo is the main way to tell items apart. Elsewhere, logos take the text color.
+ * Draws the third-party logos inside it in their brand colors. Elsewhere, logos take
+ * the text color.
  */
 export const Colored = ({ children }: PropsWithChildren): ReactElement => (
   <Context value>{children}</Context>

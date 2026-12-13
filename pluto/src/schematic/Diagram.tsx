@@ -11,6 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/react";
@@ -287,7 +288,23 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const config = configs.get(e.key) as Edge.Config | undefined;
     return config == null ? [] : [{ ...e, config }];
   });
-  const occupied = Node.Handle.occupiedOf(edges);
+  // Every symbol reads what its ports hold. Bends change on each frame of a drag, so
+  // the held lines keep their identity until an end or a tube changes.
+  const held = useMemoDeepEqual(
+    edges.map(({ key, source, target }): Node.Handle.HeldLine => {
+      const config = configs.get(key) as Edge.Config | undefined;
+      if (config == null) return { key, source, target };
+      const spec = Edge.resolveSpec(config.variant);
+      if (!Edge.tubular(spec.draw)) return { key, source, target };
+      const width = spec.renderedWidth(config.strokeWidth);
+      const wall = Edge.Lines.joints.WALL;
+      if (spec.draw !== "jacketed")
+        return { key, source, target, tube: { width, wall } };
+      const inner = Edge.Lines.tubeWidth(config.strokeWidth);
+      return { key, source, target, tube: { width, wall, inner } };
+    }),
+  );
+  const occupied = Node.Handle.occupiedOf(held);
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
   usePen(lines, fullRef, nodeConfigsRef);
@@ -408,7 +425,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         [pipe.target, points[points.length - 1]],
       ] as const) {
         const body = bodies.get(end.node);
-        if (body?.routing === "center")
+        if (body?.routing === "center" || body?.routing === "under")
           meets.set(end.node, xy.sub(at, box.center(body.box)));
       }
     }
