@@ -94,6 +94,12 @@ export interface SchematicProps extends Omit<
   /** Hides the tooltip that shows a symbol's configuration on hover. */
   tooltipsDisabled?: boolean;
 }
+/** Dragged is what a drag stop tells of each node that it moved. */
+interface Dragged {
+  id: string;
+  measured?: { width?: number; height?: number };
+}
+
 interface Hovered {
   nodeKey: string;
   anchor: HTMLElement;
@@ -250,7 +256,9 @@ export const Schematic = ({
     const channels = Channel.filterHaulItems(items);
     if (event == null) return [...valid, ...channels];
     const position = xy.truncate(calculateCursorPosition(event), 0);
-    valid.forEach(({ data }) => handleAddNode({ ...data, position }));
+    // A part dropped inside a container joins it.
+    const parent = Group.containerAt(nodesRef.current, position) ?? undefined;
+    valid.forEach(({ data }) => handleAddNode({ ...data, position, parent }));
     if (channels.length > 0) {
       const target = event.target instanceof Element ? event.target : null;
       const node =
@@ -432,6 +440,32 @@ export const Schematic = ({
     clearHovered();
     duplicating.onDragStart(dragged, { copy: e.altKey });
   };
+  // A drag puts each part it moves in the container where the part lands, or takes it
+  // out of the container it left, in the undo step of the drag.
+  const settle = (dragged: readonly Dragged[]) => {
+    const sizes = new Map(dragged.map((n) => [n.id, n.measured]));
+    const positions = new Map(nodesRef.current.map((n) => [n.key, n.position]));
+    const actions = Group.settleActions({
+      nodes: nodesRef.current,
+      moved: dragged.map((n) => n.id),
+      centerOf: (key) => {
+        const size = sizes.get(key);
+        const at = positions.get(key);
+        if (size?.width == null || size.height == null || at == null) return null;
+        return { x: at.x + size.width / 2, y: at.y + size.height / 2 };
+      },
+    });
+    if (actions.length > 0) dispatch(actions);
+    duplicating.onDragStop();
+  };
+  const handleNodeDragStop: NonNullable<BaseDiagram.DiagramProps["onNodeDragStop"]> = (
+    _,
+    __,
+    dragged,
+  ) => settle(dragged);
+  const handleSelectionDragStop: NonNullable<
+    BaseDiagram.DiagramProps["onSelectionDragStop"]
+  > = (_, dragged) => settle(dragged);
   // A drag of the selection box is one undo step too, and ⌥ does not copy it.
   const handleSelectionDragStart: NonNullable<
     BaseDiagram.DiagramProps["onSelectionDragStart"]
@@ -644,9 +678,9 @@ export const Schematic = ({
             onNodeMouseMove={handleNodeMouseMove}
             onNodeMouseLeave={clearHovered}
             onNodeDragStart={handleNodeDragStart}
-            onNodeDragStop={duplicating.onDragStop}
+            onNodeDragStop={handleNodeDragStop}
             onSelectionDragStart={handleSelectionDragStart}
-            onSelectionDragStop={duplicating.onDragStop}
+            onSelectionDragStop={handleSelectionDragStop}
             onContextMenu={handleContextMenu}
             pointedNode={pointedAt}
             onCopy={onCopy}

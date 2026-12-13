@@ -1507,6 +1507,88 @@ describe("Schematic editing", () => {
     });
   });
 
+  describe("containers", () => {
+    // A sealed container 300 by 200 with its top left at (300, 60).
+    const CONTAINER: NewNode = {
+      key: "c",
+      position: { x: 300, y: 60 },
+      zIndex: -1,
+      config: {
+        variant: "group_box",
+        wall: {
+          kind: "sealed",
+          outline: { type: "builtin", name: "outline_can" },
+          dimensions: { width: 300, height: 200 },
+        },
+      },
+    };
+    const parentOf = async (s: Rendered, key: string): Promise<string | undefined> =>
+      (await s.stored()).nodes.find((n) => n.key === key)?.parent;
+
+    it("should put a symbol dropped inside a container in it, and undo both in one step", async () => {
+      const s = await renderSchematic([CONTAINER, valve("v", { x: 100, y: 100 })]);
+      const from = body("v");
+      const into = center(query('.react-flow__node[data-id="c"]'));
+      await drag(from, into);
+      await waitFor(async () => expect(await parentOf(s, "v")).toBe("c"));
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        const v = nodes.find((n) => n.key === "v");
+        expect(v?.parent).toBeUndefined();
+        expect(v?.position).toEqual({ x: 100, y: 100 });
+      });
+    });
+
+    it("should take a symbol dragged out of its container out of it", async () => {
+      const s = await renderSchematic([
+        CONTAINER,
+        { ...valve("v", { x: 400, y: 140 }), parent: "c" },
+      ]);
+      fireEvent.dblClick(query('.react-flow__node[data-id="v"]'));
+      await waitFor(() => expect(selectedKeys()).toEqual(["v"]));
+      const from = body("v");
+      await drag(from, xy.translate(from, { x: -300, y: 0 }));
+      await waitFor(async () => expect(await parentOf(s, "v")).toBeUndefined());
+    });
+
+    it("should keep a symbol dragged within its container in it", async () => {
+      const s = await renderSchematic([
+        CONTAINER,
+        { ...valve("v", { x: 400, y: 140 }), parent: "c" },
+      ]);
+      fireEvent.dblClick(query('.react-flow__node[data-id="v"]'));
+      await waitFor(() => expect(selectedKeys()).toEqual(["v"]));
+      const from = body("v");
+      await drag(from, xy.translate(from, { x: 60, y: 30 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.find((n) => n.key === "v")?.position.x).toBeGreaterThan(400);
+      });
+      expect(await parentOf(s, "v")).toBe("c");
+      const { nodes } = await s.stored();
+      expect(nodes.find((n) => n.key === "c")?.position).toEqual({ x: 300, y: 60 });
+    });
+
+    it("should move the symbols of a container with it", async () => {
+      const s = await renderSchematic([
+        CONTAINER,
+        { ...valve("v", { x: 400, y: 140 }), parent: "c" },
+      ]);
+      const wall = query('.react-flow__node[data-id="c"]').getBoundingClientRect();
+      const from = { x: wall.left + 20, y: wall.top + 40 };
+      await drag(from, xy.translate(from, { x: 0, y: 120 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        const c = nodes.find((n) => n.key === "c");
+        const v = nodes.find((n) => n.key === "v");
+        expect(c?.position.y).toBeGreaterThan(60);
+        expect(v?.position.y).toBe(140 + ((c?.position.y ?? 60) - 60));
+      });
+      expect(await parentOf(s, "v")).toBe("c");
+    });
+  });
+
   describe("splice", () => {
     const LINE = [valve("a", { x: 100, y: 100 }), valve("b", { x: 600, y: 100 })];
     const E = pipe("e", ["a", "2"], ["b", "1"]);

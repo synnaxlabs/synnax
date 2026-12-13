@@ -21,6 +21,12 @@ const linesKey = (group: string): string => `${LINES}:${group}`;
 
 const LINES_NAME = "Lines";
 const GROUP_NAME = Node.GroupBox.spec.name;
+// The name of a container that has no name of its own.
+const CONTAINER_NAME = "Container";
+
+// The name that a group box with no name of its own shows: Container for a container.
+const defaultNameOf = (config: Node.GroupBox.Config): string =>
+  config.wall == null ? GROUP_NAME : CONTAINER_NAME;
 const CUSTOM_NAME = "Custom symbol";
 
 /** Kind is what an item of the layers stands for. */
@@ -61,8 +67,8 @@ const isBox = (config: schematic.NodeConfig | undefined): boolean =>
 
 /**
  * renameOf returns a function that gives the item a name, as the actions that set the
- * name of a group or the label of a symbol. A group given its default name keeps no
- * name of its own.
+ * name of a group or the label of a symbol. A group or a container given its default
+ * name keeps no name of its own.
  * @returns undefined when the item takes no name.
  */
 export const renameOf = (
@@ -74,7 +80,7 @@ export const renameOf = (
       schematic.setChanged({
         key,
         base: config,
-        next: { ...config, name: name === GROUP_NAME ? "" : name },
+        next: { ...config, name: name === defaultNameOf(config) ? "" : name },
       });
   if (!Node.isConfig(config) || !("label" in config)) return undefined;
   return (name) =>
@@ -87,7 +93,7 @@ export const renameOf = (
 
 const nameOf = (config: schematic.NodeConfig): string => {
   if (config.variant === Node.GroupBox.VARIANT)
-    return config.name === "" ? GROUP_NAME : config.name;
+    return config.name === "" ? defaultNameOf(config) : config.name;
   if ("label" in config && config.label.label !== "") return config.label.label;
   if (config.variant === "symbol")
     return config.spec.type === "builtin"

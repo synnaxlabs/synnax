@@ -41,3 +41,12 @@
         display: flex;
     }
 }
+
+/* A container draws its wall in an svg the size of its box. Hinges and the strokes of
+   a custom outline may reach past the box, so the svg does not clip. */
+.pluto-group-box__wall {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+}

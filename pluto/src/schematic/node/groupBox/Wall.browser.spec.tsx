@@ -1,0 +1,284 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/schematic/Schematic.css";
+import "@xyflow/react/dist/base.css";
+
+import { schematic } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { resolve } from "@synnaxlabs/lyra/styletest";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { type dimensions, narrow } from "@synnaxlabs/x";
+import { ReactFlowProvider } from "@xyflow/react";
+import type { ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { server } from "vitest/browser";
+import { render } from "vitest-browser-react";
+
+import { Node } from "@/schematic/node";
+import { createSynnaxWrapper } from "@/testutil";
+
+const SynnaxWrapper = createSynnaxWrapper({ client: null });
+
+const THEMES = [
+  ["light", Theming.SYNNAX_LIGHT],
+  ["dark", Theming.SYNNAX_DARK],
+] as const;
+
+const KINDS: schematic.WallKind[] = ["sealed", "shield", "enclosure", "scope"];
+const SIZES: dimensions.Dimensions[] = [
+  { width: 300, height: 200 },
+  { width: 120, height: 260 },
+];
+const SHAPES = "path, rect, circle, ellipse, line, polyline, polygon";
+const PAINT = [
+  "stroke",
+  "fill",
+  "stroke-width",
+  "stroke-opacity",
+  "stroke-dasharray",
+  "fill-opacity",
+];
+const NOOP = (): void => {};
+
+const round = (value: number): number => Math.round(value * 100) / 100;
+
+// A computed color has more digits than its math keeps the same on each platform.
+const roundAll = (text: string): string =>
+  text.replace(/\d+\.\d+/g, (n) => round(Number(n)).toString());
+
+const createWall = (
+  outline: schematic.symbol.Ref,
+  kind: schematic.WallKind,
+  dims: dimensions.Dimensions,
+): schematic.Wall => ({ kind, outline, dimensions: dims });
+
+const Container = ({ wall }: { wall: schematic.Wall }): ReactElement => (
+  <ReactFlowProvider>
+    <Haul.Provider>
+      <Node.GroupBox.MembersProvider value={new Map()}>
+        <Node.GroupBox.spec.Node
+          nodeKey="c"
+          selected={false}
+          onConfigChange={NOOP}
+          config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall })}
+        />
+      </Node.GroupBox.MembersProvider>
+    </Haul.Provider>
+  </ReactFlowProvider>
+);
+
+interface Rendered {
+  container: HTMLElement;
+  unmount: () => Promise<void>;
+}
+
+const renderIn = async (
+  theme: (typeof THEMES)[number][1],
+  element: ReactElement,
+): Promise<Rendered> => {
+  const { container, unmount } = await render(
+    <SynnaxWrapper>
+      <Theming.Provider theme={theme}>{element}</Theming.Provider>
+    </SynnaxWrapper>,
+  );
+  return { container, unmount: async () => await unmount() };
+};
+
+const wallOf = async (container: HTMLElement): Promise<SVGSVGElement> =>
+  await vi.waitFor(() => {
+    const svg = container.querySelector<SVGSVGElement>(".pluto-group-box__wall");
+    if (svg == null || svg.querySelector(SHAPES) == null) throw new Error("no wall");
+    return svg;
+  });
+
+/** @returns the geometry and the computed paint of each shape that svg draws. */
+const fingerprint = (svg: SVGSVGElement): string[] =>
+  Array.from(svg.querySelectorAll(SHAPES), (el) => {
+    const style = getComputedStyle(el);
+    const d = el.getAttribute("d") ?? "";
+    return [d, ...PAINT.map((p) => roundAll(style.getPropertyValue(p)))].join(" | ");
+  });
+
+const sortKeys = (_: string, value: unknown): unknown =>
+  narrow.isObject(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+
+describe("GroupBox walls", () => {
+  it("should draw each built-in outline for each kind as recorded", async () => {
+    const record: Record<string, Record<string, string[]>> = {};
+    for (const [themeName, theme] of THEMES)
+      for (const outline of Node.GroupBox.OUTLINES)
+        for (const kind of KINDS)
+          for (const dims of SIZES) {
+            const wall = createWall({ type: "builtin", name: outline }, kind, dims);
+            const { container, unmount } = await renderIn(
+              theme,
+              <Container wall={wall} />,
+            );
+            const svg = await wallOf(container);
+            record[outline] ??= {};
+            record[outline][`${themeName} ${kind} ${dims.width}x${dims.height}`] =
+              fingerprint(svg);
+            await unmount();
+          }
+    await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
+      `__snapshots__/walls.${server.browser}.json`,
+    );
+  });
+
+  it.each(Node.GroupBox.OUTLINES)(
+    "should size the %s outline to the wall of its container",
+    async (outline) => {
+      const wall = createWall({ type: "builtin", name: outline }, "sealed", SIZES[1]);
+      const { container } = await renderIn(
+        Theming.SYNNAX_DARK,
+        <Container wall={wall} />,
+      );
+      const svg = await wallOf(container);
+      const { width, height } = svg.getBoundingClientRect();
+      expect({ width, height }).toEqual(SIZES[1]);
+      const box = container.querySelector<HTMLElement>(".pluto-group-box");
+      expect(box?.style.width).toBe("120px");
+      expect(box?.style.height).toBe("260px");
+    },
+  );
+
+  it.each(THEMES)(
+    "should draw the steel of the box outline in the theme's grays in %s",
+    async (_, theme) => {
+      const wall = createWall({ type: "builtin", name: "outline_box" }, "shield", {
+        width: 200,
+        height: 100,
+      });
+      const { container } = await renderIn(theme, <Container wall={wall} />);
+      const [edge, core] = Array.from(
+        (await wallOf(container)).querySelectorAll("path"),
+      );
+      expect(getComputedStyle(edge).stroke).toBe(
+        resolve("var(--pluto-gray-l6)", "stroke"),
+      );
+      expect(getComputedStyle(core).stroke).toBe(
+        resolve("var(--pluto-gray-l4)", "stroke"),
+      );
+    },
+  );
+
+  it("should draw a scope as a dashed limit in Rest at 70%", async () => {
+    const wall = createWall({ type: "builtin", name: "outline_cabinet" }, "scope", {
+      width: 200,
+      height: 100,
+    });
+    const { container } = await renderIn(
+      Theming.SYNNAX_DARK,
+      <Container wall={wall} />,
+    );
+    const paths = (await wallOf(container)).querySelectorAll("path");
+    expect(paths).toHaveLength(1);
+    const style = getComputedStyle(paths[0]);
+    expect(style.stroke).toBe(resolve("var(--pluto-gray-l9)", "stroke"));
+    expect(style.strokeOpacity).toBe("0.7");
+    expect(style.strokeDasharray.replace(/px/g, "")).toBe("7, 5");
+  });
+
+  it("should draw the box for a missing outline", async () => {
+    const wall = createWall({ type: "missing", key: "gone" }, "shield", {
+      width: 200,
+      height: 100,
+    });
+    const missing = await renderIn(Theming.SYNNAX_DARK, <Container wall={wall} />);
+    const drawn = fingerprint(await wallOf(missing.container));
+    await missing.unmount();
+    const boxed = {
+      ...wall,
+      outline: { type: "builtin" as const, name: "outline_box" },
+    };
+    const box = await renderIn(Theming.SYNNAX_DARK, <Container wall={boxed} />);
+    expect(drawn).toEqual(fingerprint(await wallOf(box.container)));
+  });
+});
+
+describe("Theme paint", () => {
+  const spec = schematic.symbol.specZ.parse({
+    drawing: {
+      type: "svg",
+      markup:
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
+        '<path class="hull" d="M5 25 L50 5 L95 25 L50 45 Z" stroke-width="2"/>' +
+        '<path class="fin" d="M40 5 L30 0 L60 0 Z" stroke-width="1"/></svg>',
+    },
+    parts: [
+      { key: "hull", name: "Hull", selectors: [".hull"] },
+      { key: "fin", name: "Fin", selectors: [".fin"] },
+    ],
+    looks: [
+      {
+        key: "hull",
+        part: "hull",
+        stroke: { type: "theme", role: "wall" },
+        fill: { type: "theme", role: "box" },
+      },
+      {
+        key: "fin",
+        part: "fin",
+        stroke: { type: "theme", role: "rest" },
+        fill: { type: "theme", role: "quiet" },
+      },
+    ],
+  });
+  const NO_VALUES: Node.Custom.StateValues = new Map();
+
+  const Painted = (): ReactElement => {
+    const paints = Node.Custom.usePaints(spec, NO_VALUES);
+    return (
+      <Node.Primitive.Div>
+        <Node.Custom.Drawing spec={spec} paints={paints} />
+      </Node.Primitive.Div>
+    );
+  };
+
+  const shapesOf = async (container: HTMLElement): Promise<SVGPathElement[]> =>
+    await vi.waitFor(() => {
+      const hull = container.querySelector<SVGPathElement>(".hull");
+      const fin = container.querySelector<SVGPathElement>(".fin");
+      if (hull == null || fin == null) throw new Error("no drawing");
+      expect(hull.style.stroke).not.toBe("");
+      return [hull, fin];
+    });
+
+  it("should paint each part in the gray of its role in each theme, as recorded", async () => {
+    const record: Record<string, Record<string, string>> = {};
+    for (const [themeName, theme] of THEMES) {
+      const { container, unmount } = await renderIn(
+        theme,
+        <ReactFlowProvider>
+          <Painted />
+        </ReactFlowProvider>,
+      );
+      const [hull, fin] = await shapesOf(container);
+      expect(getComputedStyle(hull).stroke).toBe(
+        resolve("var(--pluto-gray-l6)", "stroke"),
+      );
+      expect(getComputedStyle(hull).fill).toBe(resolve("var(--pluto-gray-l1)", "fill"));
+      expect(getComputedStyle(fin).stroke).toBe(
+        resolve("var(--pluto-gray-l9)", "stroke"),
+      );
+      expect(getComputedStyle(fin).fill).toBe(resolve("var(--pluto-gray-l7)", "fill"));
+      record[themeName] = {
+        hull: `${getComputedStyle(hull).stroke} | ${getComputedStyle(hull).fill}`,
+        fin: `${getComputedStyle(fin).stroke} | ${getComputedStyle(fin).fill}`,
+      };
+      await unmount();
+    }
+    await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
+      `__snapshots__/theme_paint.${server.browser}.json`,
+    );
+  });
+});

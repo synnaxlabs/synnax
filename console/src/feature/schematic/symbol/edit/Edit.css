@@ -512,6 +512,22 @@
     border-top: var(--pluto-border);
 }
 
+/* The grays of the theme list under the kinds, each with its swatch. */
+.console-symbol-editor__paint-roles {
+    flex: none;
+    padding: 1rem 1.5rem;
+    border-top: var(--pluto-border);
+}
+
+.console-symbol-editor__role-swatch {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--pluto-border-radius-tiny);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+    background: var(--console-symbol-editor-swatch);
+}
+
 .console-symbol-editor__paint-note {
     padding: 1.5rem 3.5rem 2rem;
     border-top: var(--pluto-border);

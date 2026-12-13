@@ -65,14 +65,30 @@ const gridValvesOf = (configs: Map<string, Config>): GridValve[] =>
     return pair == null ? [] : [{ key, config, name, pair }];
   });
 
+interface Container {
+  key: string;
+  config: schematic.GroupBoxNodeConfig;
+  wall: schematic.Wall;
+}
+
+const containersOf = (configs: Map<string, Config>): Container[] =>
+  [...configs].flatMap(([key, config]) =>
+    config.variant === Schematic.Node.GroupBox.VARIANT && config.wall != null
+      ? [{ key, config, wall: config.wall }]
+      : [],
+  );
+
 /** @returns whether the Style tab has a field for any of the configs. */
 export const hasStyle = (configs: Map<string, Config>): boolean =>
-  declaresTab(configs, "style") || linesOf(configs).size > 0;
+  declaresTab(configs, "style") ||
+  linesOf(configs).size > 0 ||
+  containersOf(configs).length === 1;
 
 /**
- * The valve parts, the colors, the symbol size, the pipe ends, and the line style of
- * several elements. One Color field sets the main color of each element. Stroke, Fill,
- * and Text show for the elements where they are not the main color.
+ * The wall of a container, the valve parts, the colors, the symbol size, the pipe ends,
+ * and the line style of several elements. The wall shows when the selection holds one
+ * container. One Color field sets the main color of each element. Stroke, Fill, and
+ * Text show for the elements where they are not the main color.
  */
 export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const theme = Theming.use();
@@ -129,6 +145,9 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const scale = MultiEdit.common(scales);
   const lines = linesOf(configs);
   const valves = gridValvesOf(configs);
+  const containers = containersOf(configs);
+  const handleWall = ({ key, config }: Container, wall: schematic.Wall): void =>
+    handleChange([{ key, base: config, next: { ...config, wall } }]);
   // A pick sets one part of each valve, and each keeps its other part.
   const handleValve = (change: Partial<Schematic.Node.Valves.Pair>): void =>
     handleChange(
@@ -144,6 +163,14 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
 
   return (
     <Form.Sections x>
+      {containers.length === 1 && (
+        <Form.Section title="Container">
+          <Schematic.Node.GroupBox.WallFields
+            value={containers[0].wall}
+            onChange={(wall) => handleWall(containers[0], wall)}
+          />
+        </Form.Section>
+      )}
       {valves.length > 0 && (
         <Form.Section
           title="Valve"
