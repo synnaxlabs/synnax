@@ -10,14 +10,13 @@
 import { arc } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, xy } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor, within } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Arc } from "@/arc";
 import { Clipboard } from "@/arc/graph/clipboard";
-import { Errors } from "@/errors";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import type { Diagram } from "@/vis/diagram";
 
 const client = createTestClient();
@@ -56,26 +55,9 @@ const createGraphArc = async (): Promise<arc.Arc> =>
     },
   });
 
-// loadArc primes the client cache with the arc at key via the suspending
-// useEnsure. A single-hook bootstrap keeps the suspending hook from
-// being followed by additional hooks, which trips a React 19 replay warning.
+// loadArc primes the client cache with the arc at key via the suspending useEnsure.
 const loadArc = async (key: string): Promise<void> => {
-  const Wrapper = wrapper;
-  const Bootstrap = (): ReactElement => {
-    Arc.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Wrapper>
-        <Errors.SuspenseBoundary loading={null}>
-          <Bootstrap />
-        </Errors.SuspenseBoundary>
-      </Wrapper>,
-    );
-  });
-  await within(utils.container).findByTestId("loaded");
+  await renderResolved(() => Arc.useEnsure({ key }), wrapper);
 };
 
 /**

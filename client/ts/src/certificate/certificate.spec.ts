@@ -19,9 +19,9 @@ import {
   CERTIFICATE,
   countRequests,
   createTestClient,
+  dispatchesTo,
   expectLive,
   RECONCILE_RETRY,
-  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -494,7 +494,7 @@ describe("Certificate", () => {
           certificate.set({ path: ["pem"], value: "x" }),
         ),
       ).rejects.toThrow('no editable field at "pem"');
-      expect(requestsTo(send, "/certificate/dispatch")).toEqual([]);
+      expect(dispatchesTo(send, "/certificate/dispatch", c.key)).toEqual([]);
     });
   });
 

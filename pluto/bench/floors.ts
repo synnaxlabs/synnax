@@ -25,6 +25,11 @@ export interface FloorKey {
   glRenderer: string;
   /** The pairs of passes of each case. */
   pairs: number;
+  /**
+   * The version of the input the bench drives and the measures it takes. A floor of
+   * another version does not judge this one.
+   */
+  version: number;
 }
 
 /** The floors of one case, from one A/A check. */
@@ -38,8 +43,15 @@ interface FloorRecord extends FloorKey {
   cases: Record<string, CaseFloors>;
 }
 
-const keyOf = ({ host, browser, renderer, glRenderer, pairs }: FloorKey): string =>
-  `${host}|${browser}|${renderer}|${glRenderer}|${pairs}`;
+const keyOf = ({
+  host,
+  browser,
+  renderer,
+  glRenderer,
+  pairs,
+  version,
+}: FloorKey): string =>
+  `${host}|${browser}|${renderer}|${glRenderer}|${pairs}|v${version}`;
 
 // JSON writes an infinite floor as null, and a record holds no other null, so a null
 // reads back as an infinite floor.
