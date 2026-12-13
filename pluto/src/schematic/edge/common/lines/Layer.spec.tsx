@@ -128,4 +128,41 @@ describe("Drawing", () => {
     expect(xs.length).toBeGreaterThan(0);
     expect(Math.min(...xs)).toBeGreaterThanOrEqual(24);
   });
+
+  describe("fittings", () => {
+    const fitted = (fittings: Lines.Line["fittings"]): Lines.Line => ({
+      ...line("f", "pipe", [
+        { x: 10, y: 50 },
+        { x: 200, y: 50 },
+      ]),
+      fittings,
+    });
+
+    it("should draw a flange at the end that meets a flanged part, over every line", () => {
+      const svg = draw([fitted([{ look: "flanged", at: 1 }, undefined])]);
+      const groups = svg.querySelectorAll("g[transform]");
+      expect(groups).toHaveLength(1);
+      expect(groups[0].getAttribute("transform")).toBe("matrix(1 0 0 1 11 50)");
+      const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
+      expect(passes.indexOf(groups[0].parentElement!)).toBe(passes.length - 1);
+    });
+
+    it("should draw a socket in the walls of the line", () => {
+      const svg = draw([fitted([undefined, { look: "socket_weld", at: 1 }])]);
+      const socket = svg.querySelector("path[transform]");
+      expect(socket?.getAttribute("transform")).toBe("matrix(-1 0 0 -1 199 50)");
+      const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
+      expect(passes.indexOf(socket!.parentElement!)).toBe(2);
+    });
+
+    it("should draw nothing where a part joins pipes plainly", () => {
+      const svg = draw([
+        fitted([
+          { look: "plain", at: 1 },
+          { look: "plain", at: 1 },
+        ]),
+      ]);
+      expect(svg.querySelector("[transform]")).toBeNull();
+    });
+  });
 });

@@ -17,6 +17,7 @@ import { type ReactElement, useId, useSyncExternalStore } from "react";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { useStore } from "@/schematic/edge/common/lines/context";
+import { fittings } from "@/schematic/edge/common/lines/fittings";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import {
   cornerRadius,
@@ -69,6 +70,8 @@ interface Passes {
   tints: ReactElement[];
   ribs: ReactElement[];
   paths: ReactElement[];
+  /** over holds what draws over every line, such as the fittings at their ends. */
+  over: ReactElement[];
 }
 
 const newPasses = (): Passes => ({
@@ -79,6 +82,7 @@ const newPasses = (): Passes => ({
   tints: [],
   ribs: [],
   paths: [],
+  over: [],
 });
 
 export interface LayerProps {
@@ -292,6 +296,24 @@ export const Drawing = ({
       if (fill != null)
         into.tints.push(<path key={k} d={shape.bore} style={{ fill: stroke }} />);
     });
+    ln.fittings?.forEach((fitting, i) => {
+      if (fitting == null) return;
+      const transform = fittings.frame(ln.points, i === 0, fitting.at);
+      if (transform == null) return;
+      const { walls, over, ground } = fittings.shapes(fitting.look, ln.width / 2);
+      const k = `${key}:fitting:${i}`;
+      if (walls !== "")
+        into.walls.push(
+          <path key={k} d={walls} transform={transform} style={{ fill: stroke }} />,
+        );
+      if (over !== "")
+        into.over.push(
+          <g key={k} transform={transform}>
+            <path d={over} style={{ fill: stroke }} />
+            {ground !== "" && <path d={ground} className={CSS.BE("lines", "ground")} />}
+          </g>,
+        );
+    });
   };
   const render = (p: Passes): ReactElement => (
     <>
@@ -302,6 +324,7 @@ export const Drawing = ({
       <g opacity={TINT}>{p.tints}</g>
       <g>{p.ribs}</g>
       <g>{p.paths}</g>
+      <g>{p.over}</g>
     </>
   );
   const drawnOf = ({ line: ln, draw, look, selected: isSelected }: Input): Drawn => {
@@ -391,6 +414,7 @@ export const Drawing = ({
     main.tints.push(...dr.passes.tints);
     main.ribs.push(...dr.passes.ribs);
     main.paths.push(...dr.passes.paths);
+    main.over.push(...dr.passes.over);
     labels.push(...dr.labels);
     if (dr.highlight != null) highlights.push(dr.highlight);
     if (dr.clip != null) clips.push(dr.clip);
