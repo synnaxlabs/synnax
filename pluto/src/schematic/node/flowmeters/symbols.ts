@@ -25,8 +25,7 @@ const HEIGHT = 36;
 /**
  * METERS maps the name of each built-in flowmeter to the kind it draws, and the width
  * of the box it had before flowmeters drew from code, in the units of built-in
- * drawings. A new meter keeps the box of the general meter, so a change of symbol
- * between meters moves no pipe.
+ * drawings. A new meter keeps the box of the general meter.
  */
 const METERS = {
   flowmeter_general: ["general", 71],

@@ -31,6 +31,12 @@ const VOLUTE = 18;
 const CASE = 17;
 /** PIPE_WIDTH is the outer width of the pipe a pump draws for when no pipe holds it. */
 const PIPE_WIDTH = 10;
+/**
+ * LAP is how far a pump's walls and casing run on past each port, in pixels on the
+ * screen at any width and scale. A pipe ends half a pixel out of the port, so the pump
+ * draws over the end of its pipe with no seam.
+ */
+const LAP = 1;
 /** CASING_FILL is how strong a running pump's casing fills: 1.35 times the tint of a
  * liquid's bore, so a driven part stands out from the line it sits on. */
 const CASING_FILL = 0.4;
@@ -192,11 +198,13 @@ const box = (x0: number, y0: number, w: number, h: number, r: number): Point[] =
   );
 
 /** Mouths are the half widths of the pipe walls at each port that opens into a casing:
- * suction on the left, discharge on the right, and an ejector's stub at the bottom. */
+ * suction on the left, discharge on the right, and an ejector's stub at the bottom. The
+ * walls run lap on past each port. */
 interface Mouths {
   left: number;
   right: number;
   bottom: number;
+  lap: number;
 }
 
 /**
@@ -225,29 +233,35 @@ const wall = (poly: Point[], wl: number, wr: number): Point[] => {
   return [...a.pts, ...arc, ...[...b.pts].reverse()];
 };
 
-/** Shell is a casing: the strokes of its walls and the outline the medium fills. */
+/** Shell is a casing: the strokes of its walls, the outline the medium fills, and
+ * where the pipe meets its walls on its axis. */
 interface Shell {
   walls: Point[][];
   outline: Point[];
+  ports: Pick<Pump["ports"], "left" | "right">;
 }
 
 /** shell is a casing on the axis, with the top wall on above and the bottom wall on
- * below. Both walls start and end where the pipes meet the casing. */
+ * below. Both walls start and end where the pipes meet the casing, and run on past. */
 const shell = (m: Mouths, above: Point[], below = above): Shell => {
   const [top, bottom] = [wall(above, -m.left, -m.right), wall(below, m.left, m.right)];
   const last = (w: Point[]): Point => w[w.length - 1];
   const x0 = Math.min(top[0][0], bottom[0][0]);
   const x1 = Math.max(last(top)[0], last(bottom)[0]);
   for (const w of [top, bottom]) {
-    if (w[0][0] > x0) w.unshift([x0, w[0][1]]);
-    if (last(w)[0] < x1) w.push([x1, last(w)[1]]);
+    w.unshift([x0 - m.lap, w[0][1]]);
+    w.push([x1 + m.lap, last(w)[1]]);
   }
-  return { walls: [top, bottom], outline: [...top, ...[...bottom].reverse()] };
+  return {
+    walls: [top, bottom],
+    outline: [...top, ...[...bottom].reverse()],
+    ports: { left: [x0, 0], right: [x1, 0] },
+  };
 };
 
 /** casing paints the inside of a shell with the ground, then the medium while the pump
  * runs, and strokes its walls. */
-const casing = ({ walls, outline }: Shell): string => {
+const casing = ({ walls, outline }: Pick<Shell, "walls" | "outline">): string => {
   const d = `${path(outline)}Z`;
   return (
     `<path d="${d}" fill="${GROUND}" stroke="none" />` +
@@ -257,12 +271,6 @@ const casing = ({ walls, outline }: Shell): string => {
       .join("")}`
   );
 };
-
-/** ports are where the pipe meets the walls of a shell, on its axis. */
-const ports = ({ walls: [top] }: Shell): Pick<Pump["ports"], "left" | "right"> => ({
-  left: [top[0][0], 0],
-  right: [top[top.length - 1][0], 0],
-});
 
 /** clip trims the segment from a to b to where each bound is zero or more. */
 const clip = (a: Point, b: Point, bounds: Array<(p: Point) => number>): string => {
@@ -338,17 +346,18 @@ const centrifugal = (m: Mouths): Pump => {
   const [low, high] = [fillet(m.left, -1, spiral), fillet(-m.left, -1, spiral)];
   const mouth = Math.max(...[...low.pts, ...high.pts].map(([x]) => -x));
   const x = r1 * 0.95;
+  const [inlet, outlet] = [-mouth - m.lap, x + m.lap];
   const first: Point[] = [
-    [x, -r0],
+    [outlet, -r0],
     ...spiral.slice(0, low.i + 1),
     ...[...low.pts].reverse(),
-    [-mouth, low.pts[0][1]],
+    [inlet, low.pts[0][1]],
   ];
   const second: Point[] = [
-    [-mouth, high.pts[0][1]],
+    [inlet, high.pts[0][1]],
     ...high.pts,
     ...spiral.slice(high.i),
-    [x, -r1],
+    [outlet, -r1],
   ];
   const pivot: Point = [-0.38 * m.right, 0.49 * m.right];
   const outline = [...first, ...second];
@@ -374,7 +383,7 @@ const round = (m: Mouths): Shell => shell(m, circle([0, 0], CASE));
 
 /** onRound places the top and bottom ports of a round casing. */
 const onRound = (sh: Shell): Pump["ports"] => ({
-  ...ports(sh),
+  ...sh.ports,
   top: [0, -CASE],
   bottom: [0, CASE],
 });
@@ -480,7 +489,7 @@ const screw = (m: Mouths): Pump => {
     markup:
       `${casing(sh)}<g class="${ROTOR}">${stroke(threads, width(1.4))}` +
       `${stroke(`M${-l + 4} -6H${l - 4}M${-l + 4} 6H${l - 4}`, width(1.2))}</g>`,
-    ports: { ...ports(sh), top: [0, -h], bottom: [0, h] },
+    ports: { ...sh.ports, top: [0, -h], bottom: [0, h] },
     points: sh.outline,
   };
 };
@@ -499,7 +508,7 @@ const cavity = (m: Mouths): Pump => {
         sh,
       )}<g class="${ROTOR}"><path d="${worm}" fill="none" stroke-width="${width(3.4)}" ` +
       `stroke-linejoin="round" /></g>`,
-    ports: { ...ports(sh), top: [0, -h], bottom: [0, h] },
+    ports: { ...sh.ports, top: [0, -h], bottom: [0, h] },
     points: sh.outline,
   };
 };
@@ -533,7 +542,7 @@ const diaphragm = (m: Mouths): Pump => {
   const sh = shell(m, chamber(dome));
   return {
     markup: `${casing(sh)}<g class="${ROTOR}">${stroke("M-10 -9H10", width(1.6))}</g>`,
-    ports: { ...ports(sh), top: [0, -19], bottom: [0, 9] },
+    ports: { ...sh.ports, top: [0, -19], bottom: [0, 9] },
     points: sh.outline,
   };
 };
@@ -559,7 +568,7 @@ const piston = (m: Mouths): Pump => {
       )}<g class="${ROTOR}"><rect x="-5.2" y="-19.5" width="10.4" height="5" rx="1" ` +
       `fill="${GROUND}" stroke-width="${width(1.4)}" />` +
       `${stroke(`M0 -19.5V${-rod}`, width(1.6))}</g>`,
-    ports: { ...ports(sh), top: [0, -rod], bottom: [0, 9] },
+    ports: { ...sh.ports, top: [0, -rod], bottom: [0, 9] },
     points: [...sh.outline, [0, -rod - 1]],
   };
 };
@@ -583,18 +592,25 @@ const ejector = (m: Mouths): Pump => {
     (9 - 3.2) * smooth(-2, 6, x) +
     (m.right - 3.2) * smooth(9, 26, x);
   const xs = Array.from({ length: 125 }, (_, k) => -32 + k * 0.5);
+  const [x0, x1] = [xs[0], xs[xs.length - 1]];
   const { x: sx, reach } = EJECTOR;
   const [l, r] = [sx - m.bottom, sx + m.bottom];
-  const top = xs.map((x): Point => [x, -h(x)]);
+  const top: Point[] = [
+    [x0 - m.lap, -h(x0)],
+    ...xs.map((x): Point => [x, -h(x)]),
+    [x1 + m.lap, -h(x1)],
+  ];
   const left: Point[] = [
+    [x0 - m.lap, h(x0)],
     ...xs.filter((x) => x <= l - FILLET).map((x): Point => [x, h(x)]),
     ...sweep([l - FILLET, 9 + FILLET], FILLET, -Math.PI / 2, 0, 9).slice(1),
-    [l, reach],
+    [l, reach + m.lap],
   ];
   const right: Point[] = [
-    [r, reach],
+    [r, reach + m.lap],
     ...sweep([r + FILLET, 9 + FILLET], FILLET, Math.PI, 1.5 * Math.PI, 9).slice(0, -1),
     ...xs.filter((x) => x >= r + FILLET).map((x): Point => [x, h(x)]),
+    [x1 + m.lap, h(x1)],
   ];
   const outline = [...top, ...[...right].reverse(), ...[...left].reverse()];
   // Strokes keep their width at any size, and so do their dashes.
@@ -607,8 +623,8 @@ const ejector = (m: Mouths): Pump => {
       }<path class="${ROTOR}" d="M-5 0H9" fill="none" stroke-width="${width(1.4)}" ` +
       `stroke-dasharray="${dash} ${dash}" stroke-dashoffset="${width(1)}" />`,
     ports: {
-      left: [xs[0], 0],
-      right: [xs[xs.length - 1], 0],
+      left: [x0, 0],
+      right: [x1, 0],
       top: [sx, -h(sx)],
       bottom: [sx, reach],
     },
@@ -656,7 +672,7 @@ const axial = (m: Mouths): Pump => {
       `<path d="${d}" fill="${GROUND}" stroke="none" />` +
       `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
       `stroke="none" /><g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
-    ports: { ...ports(sh), top: [0, -11.75], bottom: [0, 11.75] },
+    ports: { ...sh.ports, top: [0, -11.75], bottom: [0, 11.75] },
     points: sh.outline,
   };
 };
@@ -782,8 +798,9 @@ export const sized = (name: KindName, frame: number): Custom.Sized => {
         left: half("left"),
         right: half("right"),
         bottom: kind.stub === true ? half("bottom") : 0,
+        lap: n(LAP / px),
       };
-      const key = `${m.left} ${m.right} ${m.bottom}`;
+      const key = `${m.left} ${m.right} ${m.bottom} ${m.lap}`;
       let spec = drawn.get(key);
       if (spec == null) {
         spec = layout(kind, m);
