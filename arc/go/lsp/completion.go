@@ -1035,7 +1035,7 @@ func appendModuleMemberCompletions(
 				resolved   = imported
 			)
 			for _, member := range mod.Children() {
-				if !isMemberCompletion(member, prefix, execFilter) {
+				if !isMemberCompletion(mod, member, prefix, execFilter) {
 					continue
 				}
 				if !resolved {
@@ -1068,11 +1068,11 @@ func completionModule(child *symbol.Symbol) (*symbol.Symbol, bool, bool) {
 }
 
 func isMemberCompletion(
-	member *symbol.Symbol,
+	mod, member *symbol.Symbol,
 	prefix string,
 	execFilter symbol.ExecContext,
 ) bool {
-	if member.Internal || member.Name == "" {
+	if member.Internal || member.Name == "" || (mod.UserDefined && !member.Exported) {
 		return false
 	}
 	if member.Kind == symbol.KindFunction && !member.Exec.Compatible(execFilter) {
