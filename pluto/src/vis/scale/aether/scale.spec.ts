@@ -278,25 +278,38 @@ describe("scale/aether/Scale", () => {
     });
   });
 
-  describe("corner radii", () => {
-    // A symbol with a rounded container (a tank) clips the fill to its corners, so the
-    // liquid keeps the container's shape at the top and bottom of its travel.
-    it("should round the fill by each corner", () => {
-      const cornerRadii = {
-        topLeft: { x: 1, y: 2 },
-        topRight: { x: 3, y: 4 },
-        bottomLeft: { x: 5, y: 6 },
-        bottomRight: { x: 7, y: 8 },
-      };
-      const { recorder } = setup({ cornerRadii });
-      const regions = fillRegions(recorder);
-      expect(regions).toHaveLength(1);
-      expect(regions[0][4]).toEqual([
-        cornerRadii.topLeft,
-        cornerRadii.topRight,
-        cornerRadii.bottomRight,
-        cornerRadii.bottomLeft,
+  describe("outline", () => {
+    // A symbol with a container of any shape (a tank) clips the fill to its outline, so
+    // the liquid keeps the container's shape at the top and bottom of its travel.
+    const OUTLINE = "M30,0A30,30 0 0 1 60,30V170L30,200L0,170V30A30,30 0 0 1 30,0Z";
+
+    const clips = (recorder: canvasTest.Recorder): unknown[][] =>
+      recorder.lower2d.calls.filter((c) => c.op === "clipPath").map((c) => c.args);
+
+    it("should clip the fill to the outline from the top left of the bar", () => {
+      const { recorder } = setup({ outline: OUTLINE, externalScale: true });
+      expect(clips(recorder)).toEqual([[OUTLINE, box.topLeft(BOX)]]);
+      // The fill is a plain rectangle up to the level, so its surface stays flat.
+      expect(fillRegions(recorder)).toEqual([[0, 100, 60, 100]]);
+    });
+
+    it("should clip the surface to the outline", () => {
+      const { recorder } = setup({
+        outline: OUTLINE,
+        externalScale: true,
+        showSurface: true,
+      });
+      expect(clips(recorder)).toEqual([
+        [OUTLINE, box.topLeft(BOX)],
+        [OUTLINE, box.topLeft(BOX)],
       ]);
+      expect(recorder.lower2d.calls.filter((c) => c.op === "scissor")).toEqual([]);
+    });
+
+    it("should round the fill by the border radius without an outline", () => {
+      const { recorder } = setup({ borderRadius: 4 });
+      expect(clips(recorder)).toEqual([]);
+      expect(fillRegions(recorder)[0][4]).toEqual(4);
     });
   });
 

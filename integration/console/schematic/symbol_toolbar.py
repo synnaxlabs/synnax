@@ -47,7 +47,6 @@ class SymbolToolbar:
         click_past(tab)
 
     def _group_tab(self, name: str) -> Locator:
-        """A symbol group's tab in the group list."""
         return self.group_list.locator("[role='tab']").filter(has_text=name)
 
     def select_group(self, name: str) -> None:

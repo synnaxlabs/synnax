@@ -310,7 +310,6 @@ const createEtherCATSlave = async (
   };
 };
 
-/** The tree item of the master that holds the EtherCAT slave fixtures. */
 const EN5_TREE_PARENT: TreeParent = { prefix: "ethercat_master:", name: EN5 };
 
 /** The input entries of one EL3102 channel in its standard PDOs. */

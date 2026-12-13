@@ -220,7 +220,9 @@ jobs:
           exit 1
 
       # The labels come from the API, not the event, so a rerun sees a label added
-      # after the push.
+      # after the push. Each benchmark process preloads heap_pad, which moves its main
+      # malloc arena by a random amount, so a build whose startup moves that arena is
+      # not slower or faster in every round. Worker thread arenas do not move.
       - name: Compare
         env:
           ADVISORY: ${{ inputs.advisory }}
@@ -249,7 +251,10 @@ jobs:
           nproc
           cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2> /dev/null ||
             echo "No cpufreq governor"
-          uv run --locked --project head/.github/scripts \
+          pad="$RUNNER_TEMP/heap_pad.so"
+          c++ -O2 -shared -fPIC -Wl,--as-needed -o "$pad" \
+            head/.github/scripts/heap_pad.cpp
+          LD_PRELOAD="$pad" uv run --locked --project head/.github/scripts \
             "${pin[@]}" python head/.github/scripts/compare_cpp_bench.py \
             "$RUNNER_TEMP/bench/base" "$RUNNER_TEMP/bench/head" "${flags[@]}"
 

@@ -50,7 +50,6 @@ class Button(Symbol):
         self.mode = mode
 
     def _apply_properties(self) -> None:
-        """Apply button configuration after being added to schematic."""
         self.set_properties(
             channel_name=self.channel_name,
             activation_delay=self.activation_delay,
