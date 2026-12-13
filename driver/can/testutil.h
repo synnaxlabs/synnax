@@ -101,8 +101,11 @@ public:
         };
     }
 
-    x::errors::Error
-    write(const std::span<const std::uint8_t> data, x::telem::TimeSpan) override {
+    x::errors::Error write(
+        const std::span<const std::uint8_t> data,
+        transport::FrameKind,
+        x::telem::TimeSpan
+    ) override {
         const std::lock_guard lock(this->mu);
         this->sent.emplace_back(data.begin(), data.end());
         return x::errors::NIL;
@@ -132,9 +135,10 @@ class Bus {
 
         x::errors::Error write(
             const std::span<const std::uint8_t> data,
+            const transport::FrameKind kind,
             const x::telem::TimeSpan timeout
         ) override {
-            return this->socket->write(data, timeout);
+            return this->socket->write(data, kind, timeout);
         }
     };
     std::shared_ptr<State> state = std::make_shared<State>();

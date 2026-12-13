@@ -464,23 +464,26 @@ const joinable = (node: string, [a, b]: schematic.Edge[]): boolean => {
   return ends.every((h) => h.node !== node) && ends[0].node !== ends[1].node;
 };
 
-/** gone is true when a junction left holding pipes goes away: it holds none, or two of
- * one kind that join into one. */
-const gone = (node: string, pipes: schematic.Edge[]): boolean =>
-  pipes.length === 0 || (pipes.length === 2 && joinable(node, pipes));
+/** gone is true when a junction left holding pipes goes away: it holds none, or, when
+ * it joins, two of one kind that join into one. */
+const gone = (node: string, pipes: schematic.Edge[], joins: boolean): boolean =>
+  pipes.length === 0 || (joins && pipes.length === 2 && joinable(node, pipes));
 
 /** vanishes is true when the junction node goes away once the pipe with key leaving no
- * longer ends on it. heal follows the same rule. */
+ * longer ends on it. joins is false for a junction that never joins its last two pipes,
+ * such as a block tee. heal follows the same rule. */
 export const vanishes = (
   pipes: schematic.Edge[],
   node: string,
   leaving: string,
+  joins: boolean = true,
 ): boolean =>
   gone(
     node,
     pipes.filter(
       (e) => e.key !== leaving && (e.source.node === node || e.target.node === node),
     ),
+    joins,
   );
 
 /**
@@ -533,7 +536,8 @@ export const heal = (
     if (Node.routingOf(node.config) !== "center") continue;
     const pipes = held(node.key);
     // A junction changes only when the actions take a pipe from it.
-    if (pipes.length >= before(node.key) || !gone(node.key, pipes)) continue;
+    const goes = gone(node.key, pipes, Node.heals(node.config));
+    if (pipes.length >= before(node.key) || !goes) continue;
     vanished.push(node.key);
     if (pipes.length === 0) continue;
     pipes.forEach((e) => edges.delete(e.key));

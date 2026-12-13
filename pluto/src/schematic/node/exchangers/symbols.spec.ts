@@ -239,7 +239,7 @@ describe("Exchangers", () => {
     it("should keep the box it had before it drew from code", () => {
       expect(sized.frame).toEqual({ dimensions: { width, height } });
       expect(sized.draw()).toBe(spec);
-      expect(sized.draw(20, 2)).toBe(spec);
+      expect(sized.draw(new Map([["1", 20]]), 2)).toBe(spec);
     });
 
     it("should keep its center where the middle of its old box was", () => {

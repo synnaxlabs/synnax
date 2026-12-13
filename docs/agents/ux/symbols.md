@@ -52,7 +52,14 @@
   pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
   flange itself, in its own color, clear of the fillets.
 - A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
-  its branch out of the run's wall, and a block tee draws a block over the joint.
+  its branch out of the run's wall, and a block tee draws a block over the joint. A thin
+  run's look starts past its taper, at its own size. A look draws only on an arm that
+  runs straight far enough to hold it, clear of a corner and of the look at its other
+  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. A
+  block tee stays while any pipe meets it and goes with its last one. An olet tee closes
+  up as a T or a cross does, since with no branch it is only a run.
+- At a tank nozzle, a pipe draws every look but flanged in its own color, from where the
+  tank's flange would stand.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
@@ -77,8 +84,11 @@
 ## Valves
 
 - A valve is a body, a mark at its center that names its type, and an actuator on a stem
-  above it. Any body takes any actuator, and each pair is its own built-in, such as
-  `globe_valve_pneumatic`.
+  above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
+  needle, angle, three way, and three way ball) takes each of the six actuators, and
+  each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
+  and four way bodies take no actuator, and the mass flow controller takes only its own
+  head.
 - Every actuator sits on the same stem. The solenoid is wider than tall. The
   proportional mark is one arrow across the coil, with its head out past the top corner.
 - The actuators are none, solenoid, pneumatic (a diaphragm), piston, positioner, motor,
@@ -96,9 +106,11 @@
   the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
   stays in the ISO set.
 - The symbols toolbar offers one item per drawing. An old name that draws the same as
-  another item, such as `valve` or `check_valve_with_arrow`, stays valid for the nodes
-  that store it but has no item. `ALIASES` in `valves/symbols.ts` names each one. Change
-  symbol marks the item that the old name draws.
+  another item with the same handles, such as `valve` or `check_valve_with_arrow`, stays
+  valid for the nodes that store it but has no item. `ALIASES` in `valves/symbols.ts`
+  names each one. Change symbol marks the item that the old name draws, and Select same
+  kind takes it as that item's kind. The electric regulator with a motor keeps its own
+  item, since its handles differ.
 - The Style tab of a grid valve starts with a Valve section: a Body select and an
   Actuator select, with None for no actuator. `valve` and `butterfly_valve_two` show
   them too, since each draws a pair of the grid. A pick swaps the built-in name to the
@@ -113,18 +125,27 @@
   changes the port layout.
 - A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
   center. It keeps the box valves had before, so a stored position keeps its meaning,
-  and its body's center stays put as its pipe changes width.
+  and its body's center stays put as its pipe changes width. While a person views the
+  schematic, only the drawing takes a press: a press beside it, in its box, reaches the
+  pipe or canvas under the box. While a person edits, a press anywhere in the box
+  selects and moves the valve, and no press sends it a command.
 - A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
-- An open valve fills its body and its actuator at 40% of its color. A shut valve draws
-  in the theme's line gray with an empty body, unless its shut state has a color of its
-  own. A valve whose state has no source shows no state, so it draws in its color.
+- The body of an open valve fills at 40% of its color, and its actuator fills while it
+  is driven, so a normally open valve fills only its body while open and only its
+  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
+  unless its shut state has a color of its own. A valve whose channel has no data draws
+  as shut, in its color and its looks, a custom symbol's too. A valve whose state has no
+  source draws its rest state in its color: a valve hollow, a normally open valve with
+  its body filled.
 
 ## Pumps
 
 - A pump's casing is its pipe: the pipe walls swell around the part that works, through
-  3 px fillets, and meet the walls of its pipe at any width and scale. A casing that
-  cannot hold a wide pipe keeps its size.
+  3 px fillets, and meet the walls of its pipe at any width and scale. Each port opens
+  to the pipe on its handle, so suction and discharge can differ in size, and a port
+  with no pipe opens to the widest pipe the pump holds. A casing that cannot hold a wide
+  pipe keeps its size.
 - A centrifugal pump is a volute. The pipe curls around the impeller and leaves at a
   tangent 18 px above suction, with the impeller in the middle of the casing. Other
   pumps take a round, long, or chambered casing, with both ports on the suction line.
@@ -168,7 +189,8 @@
   the default label size. The panel bubble's line runs under the tag.
 - A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
   Change symbol moves a label that reads the old symbol's label inside a bubble, and
-  moves a label inside a symbol that cannot hold it above the symbol.
+  moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
+  above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
   tap, the tap's handle 3, and the line stops at the top of the tap.
 
@@ -186,7 +208,7 @@
   fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
 - The thruster keeps the box it had before, with its injector end and its axis where
   they were, so a stored position keeps its meaning. The longer engine reaches past the
-  box downstream.
+  box downstream. It keeps a fuel port on each side of its manifold, as it had.
 - The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
   enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
   plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
@@ -238,14 +260,18 @@
 
 - A flowmeter's body is its pipe. The pipe walls swell into a short spool around the
   part that measures, through 3 px fillets, and meet the walls of its pipe at any width
-  and scale. Each kind reads by its inside: coils, a rotor, a bluff bar, a sound path, a
-  heated tube, oval gears, a ring piston, a float, a cone, or a restriction.
+  and scale while the spool holds them. On a node scaled below that, about 70% on a
+  default pipe, the walls narrow to what the spool holds. Each kind reads by its inside:
+  coils, a rotor, a bluff bar, a sound path, a heated tube, oval gears, a ring piston, a
+  float, a cone, or a restriction.
 - Every meter but the rotameter carries the sensors' round steel head. Its display bar
   fills from the left with the flow, a number state, over a quiet track. The orifice,
   the flow nozzle, and the venturi run two impulse tubes from taps up to a capsule block
   under the head.
-- A Coriolis meter's line climbs through a bent tube as wide as its pipe. A venturi is
-  the pipe itself, narrowing to a throat.
+- A Coriolis meter's line climbs through a bent tube as wide as its pipe while its bends
+  hold it. On a node scaled below that, about 83% on a default pipe, the tube narrows to
+  its bends, so it never folds over one or leaves its housing. A venturi is the pipe
+  itself, narrowing to a throat.
 - A rotameter always stands upright. Its pipe runs in at the bottom, at handles 1 and 4,
   and out at the top, at handles 2 and 3. Its float rises 22 px from its seat over the
   range of the flow. A variable area meter's cone moves 7 px downstream over that range.
@@ -280,6 +306,8 @@
   spiral's winding) tints its bore at 28%, as a pipe does.
 - Both media take the node's color, as a part with two media does elsewhere. The pipes
   on the nozzles show which medium is on which side.
+- A plate and frame exchanger flanges its four ports itself, as the board draws them.
+  Its pipes draw no ends look there, and its node takes no ends.
 - A kettle's weir holds its liquid over the tubes, and the liquid past the weir stands
   lower. Condensate fills the lower half of its steam head. Bubbles stay out until a
   state shows it boiling.

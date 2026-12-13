@@ -437,16 +437,16 @@ describe("Vessel symbols", () => {
         "in a thumbnail",
         (config: Node.ConfigOf<"tank">) => <Node.Thumbnail config={config} />,
       ],
-    ])("should draw its wall over its own box %s", async (_, host) => {
+    ])("should size its box to its drawing %s", async (_, host) => {
       const config = Node.createConfig({ variant: "tank", dimensions: SIZE });
       const { container } = await renderThemed(
         <SynnaxWrapper>{host(config)}</SynnaxWrapper>,
       );
       const tank = container.querySelector(`.${CSS.B("tank")}`);
-      const wall = container.querySelector(`.${CSS.BE("tank", "wall")}`);
-      if (tank == null || wall == null) throw new Error("no tank wall");
+      const drawing = container.querySelector(`.${CSS.BE("tank", "drawing")}`);
+      if (tank == null || drawing == null) throw new Error("no tank drawing");
       const { x, y, width, height } = tank.getBoundingClientRect();
-      expect(wall.getBoundingClientRect()).toMatchObject({ x, y, width, height });
+      expect(drawing.getBoundingClientRect()).toMatchObject({ x, y, width, height });
     });
 
     it("should paint a label in its center over its fill", async () => {

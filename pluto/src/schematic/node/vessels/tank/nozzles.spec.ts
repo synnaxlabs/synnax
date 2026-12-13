@@ -239,6 +239,41 @@ describe("Tank nozzles", () => {
       expect(nozzlesAfter(current, actions)).toEqual({ m: nozzle("right", 0.6) });
     });
 
+    describe("on a pasted tank", () => {
+      const NOZZLES = { n: nozzle("left", 0.3), b: nozzle("top", 0.5, true) };
+      const pasted = schematic.nodeZ.parse({
+        key: "c",
+        position: xy.ZERO,
+        config: tank(NOZZLES),
+      });
+      const pastedNozzles = (actions: schematic.Action[]): Nozzles => {
+        const current = doc({}, []);
+        const { next } = schematic.reduceAll(current, Tank.release(current, actions));
+        const config = next.nodes.find((n) => n.key === "c")?.config;
+        if (config?.variant !== "tank") throw new Error("no pasted tank");
+        return config.nozzles;
+      };
+
+      it("should keep only its blind nozzles when no pipe comes with it", () => {
+        expect(pastedNozzles([schematic.setNode({ node: pasted })])).toEqual({
+          b: NOZZLES.b,
+        });
+      });
+
+      it("should keep a nozzle that a pipe pasted with it holds", () => {
+        const held = {
+          ...pipe("p", "n", "c"),
+          config: doc({}, [pipe("x", "4")]).edges[0].config,
+        };
+        expect(
+          pastedNozzles([
+            schematic.setNode({ node: pasted }),
+            schematic.addEdge({ edge: held }),
+          ]),
+        ).toEqual(NOZZLES);
+      });
+    });
+
     it("should leave actions that take no pipe from a nozzle as they are", () => {
       const current = doc({ n: nozzle("left", 0.3) }, [pipe("p", "n")]);
       const actions = [schematic.setNodePosition({ key: "v", position: xy.ZERO })];
