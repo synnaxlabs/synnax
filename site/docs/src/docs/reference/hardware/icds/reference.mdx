@@ -504,6 +504,9 @@ is an object, such as `{ type: "j1939" }`. In Python, it is a `FrameTransport`, 
 J1939 messages and fast packets need an extended ID, and cannot use CAN FD. A CAN write
 task sends only single frames, so it cannot use them.
 
+A message of several frames takes the time of its last frame. When one of its frames is
+lost, or the sender stops, the read task shows a warning and skips the message.
+
 ### Binary field properties
 
 A binary field is a float, signed integer, or unsigned integer field. In Python, the

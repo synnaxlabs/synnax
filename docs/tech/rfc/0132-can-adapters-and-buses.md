@@ -366,6 +366,22 @@ change. The CAN identifier shipped in v0.62.0, so a migration sets `frame` on ea
 stored identifier. A J1939 transfer does not carry the priority of its message, so a
 `j1939` message matches at any priority.
 
+The receive loop joins frames after it aligns their times and before it fills the queues
+of the tasks, so a full queue never breaks a transfer. The joiner treats the frames that
+the Driver sends as any other frame. A joined message takes the time of its last frame,
+after the clock alignment, because the samples of a task must stay in time order. It
+does not take the time of its first frame: at 50 ms between frames, a broadcast of 1,785
+bytes takes 13 s, and other messages arrive in that time.
+
+A lost frame, an abort, a new start, and a wait of 750 ms for a broadcast or a fast
+packet, or of 1,250 ms for a connection, each lose the open message. The receiver of a
+connection can ask for a lost frame again, so the joiner places the frames of a
+connection by their numbers. Only the tasks that read the lost message warn. The port
+reads the J1939 transport groups (`0xEC00` and `0xEB00`) only while a task reads a
+`j1939` message. A session holds at most 1,024 open transfers, about 2 MB, and opens one
+only for a message that a task reads. At the limit it loses the transfer that waited
+longest for a frame.
+
 ### 4.9 Raw frames and the trace
 
 A CAN read task can capture every frame on its bus to three channels: an index, the
@@ -509,7 +525,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                                                                  | 5          |
 | 7     | Add the PCAN-Basic backend on Windows                  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 8     | Add the NI-XNET backend on Windows                     | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
-| 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `driver/can`, `driver/icd`, `console/src/feature/icd`, `site/docs`                                                                                                                                                                 | 2          |
+| 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `client/py/synnax/icd`, `driver/can`, `driver/codec`, `console/src/platform/icd`, `site/docs`                                                                                                              | 2          |
 | 10    | Set up Linux CAN interfaces and test SocketCAN nightly | `driver/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                                                                                                                                    | 3, 6       |
 | 11    | Add the Vector XL backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 12    | Add the Ixxat VCI backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
