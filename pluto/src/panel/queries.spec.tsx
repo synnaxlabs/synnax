@@ -717,13 +717,17 @@ describe("Panel queries", () => {
           ],
         });
       });
-      for (const size of [0.2, 0.3, 0.4])
-        await act(async () => {
-          await result.current.dispatch.dispatchAsync({
-            key: created.key,
-            actions: [panel.resizeSplit({ split: panel.ROOT_NODE_KEY, size })],
-          });
-        });
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
+      await act(async () => {
+        await Promise.all(
+          [0.2, 0.3, 0.4].map((size) =>
+            result.current.dispatch.dispatchAsync({
+              key: created.key,
+              actions: [panel.resizeSplit({ split: panel.ROOT_NODE_KEY, size })],
+            }),
+          ),
+        );
+      });
       expect(result.current.undo.canUndo).toBe(true);
 
       await act(async () => result.current.undo.undo());
@@ -801,8 +805,17 @@ describe("Panel queries", () => {
           ],
         });
       });
-      await dispatchOne(panel.moveTab({ key: tabA.key, targetLeaf: lastChild }));
-      await dispatchOne(panel.moveTab({ key: tabA.key, targetLeaf: firstChild }));
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
+      await act(async () => {
+        await Promise.all(
+          [lastChild, firstChild].map((targetLeaf) =>
+            result.current.dispatch.dispatchAsync({
+              key: created.key,
+              actions: [panel.moveTab({ key: tabA.key, targetLeaf })],
+            }),
+          ),
+        );
+      });
 
       for (let i = 0; i < 3; i++) {
         await act(async () => result.current.undo.undo());

@@ -28,8 +28,8 @@ type index struct {
 	mu struct {
 		pointers []pointer
 		// staged holds the domains that a commit in a Group changed and that readers do
-		// not see yet. It is empty outside of a commit, and holds one domain for each
-		// writer that is in one.
+		// not see yet: until the Group reveals them, a commit outside a Group commits
+		// them again, or a delete reaches them.
 		staged []staged
 		// lastID is the last pointer id handed out.
 		lastID uint64
@@ -54,7 +54,7 @@ type index struct {
 	snapshots []snapshot
 }
 
-// unprotectedStage records the domain at p.Start as readers see it until g publishes,
+// unprotectedStage records the domain at p.Start as readers see it until g reveals it,
 // with the history change of the commit. old is the pointer that the commit replaced,
 // and is not set for an insert. A nil g makes the domain visible at once. It returns
 // the history change to report now.
@@ -67,29 +67,31 @@ func (idx *index) unprotectedStage(
 	if g == nil {
 		return idx.unprotectedReveal(p.Start).then(change)
 	}
-	s := staged{
-		start:    p.Start,
-		group:    g,
-		publish:  g.published.Load() + 1,
-		inserted: old == nil,
-		change:   change,
-	}
-	if old != nil {
-		s.end, s.size = old.End, old.size
+	c := stagedCommit{
+		group:   g,
+		publish: g.published.Load() + 1,
+		end:     p.End,
+		size:    p.size,
+		change:  change,
 	}
 	g.commits = append(g.commits, stagedDomain{idx: idx, start: p.Start})
 	i := idx.unprotectedStaged(p.Start)
 	if i < 0 {
+		s := staged{start: p.Start, inserted: old == nil, commits: []stagedCommit{c}}
+		if old != nil {
+			s.end, s.size = old.End, old.size
+		}
 		idx.mu.staged = append(idx.mu.staged, s)
 		return historyChange{}
 	}
-	prev := idx.mu.staged[i]
-	s.change = prev.change.then(change)
-	// Readers still see the domain as it was before an earlier unpublished commit.
-	if old != nil && !prev.visible() {
-		s.inserted, s.end, s.size = prev.inserted, prev.end, prev.size
+	s := &idx.mu.staged[i]
+	if last := &s.commits[len(s.commits)-1]; last.group == g &&
+		last.publish == c.publish {
+		c.change = last.change.then(change)
+		*last = c
+		return historyChange{}
 	}
-	idx.mu.staged[i] = s
+	s.commits = append(s.commits, c)
 	return historyChange{}
 }
 
@@ -112,34 +114,46 @@ func (idx *index) unprotectedReveal(start telem.TimeStamp) historyChange {
 	if i < 0 {
 		return historyChange{}
 	}
-	change := idx.mu.staged[i].change
+	var change historyChange
+	for _, c := range idx.mu.staged[i].commits {
+		change = change.then(c.change)
+	}
+	idx.unprotectedUnstage(i)
+	return change
+}
+
+// unprotectedUnstage removes the domain at position i of staged.
+func (idx *index) unprotectedUnstage(i int) {
 	last := len(idx.mu.staged) - 1
 	idx.mu.staged[i] = idx.mu.staged[last]
 	idx.mu.staged[last] = staged{}
 	idx.mu.staged = idx.mu.staged[:last]
-	return change
 }
 
-// reveal is unprotectedReveal for a caller that does not hold mu. It reports the
-// history change.
-func (idx *index) reveal(start telem.TimeStamp) {
+// revealPublished drops the commits to the domain that starts at start that readers see
+// now, oldest first, up to the first commit that they do not see. It returns the
+// history change of the dropped commits, which the caller must report.
+func (idx *index) revealPublished(start telem.TimeStamp) historyChange {
 	idx.mu.Lock()
-	change := idx.unprotectedReveal(start)
-	idx.mu.Unlock()
-	idx.report(change)
-}
-
-// revealPublished is reveal for a domain that g published. It leaves a domain that
-// another Group staged since.
-func (idx *index) revealPublished(start telem.TimeStamp, g *Group) {
-	var change historyChange
-	idx.mu.Lock()
-	if i := idx.unprotectedStaged(start); i >= 0 && idx.mu.staged[i].group == g &&
-		idx.mu.staged[i].visible() {
-		change = idx.unprotectedReveal(start)
+	defer idx.mu.Unlock()
+	i := idx.unprotectedStaged(start)
+	if i < 0 {
+		return historyChange{}
 	}
-	idx.mu.Unlock()
-	idx.report(change)
+	s := &idx.mu.staged[i]
+	n := s.seen()
+	if n == len(s.commits) {
+		return idx.unprotectedReveal(start)
+	}
+	var change historyChange
+	for _, c := range s.commits[:n] {
+		change = change.then(c.change)
+	}
+	if n > 0 {
+		s.inserted, s.end, s.size = false, s.commits[n-1].end, s.commits[n-1].size
+		s.commits = slices.Delete(s.commits, 0, n)
+	}
+	return change
 }
 
 func (idx *index) report(change historyChange) {
@@ -158,10 +172,17 @@ func (idx *index) unprotectedVisible(i, step int) (int, pointer, uint64, bool) {
 			return i, ptr, rewrites, true
 		}
 		j := idx.unprotectedStaged(ptr.Start)
-		if j < 0 || idx.mu.staged[j].visible() {
+		if j < 0 {
 			return i, ptr, rewrites, true
 		}
-		if s := idx.mu.staged[j]; !s.inserted {
+		s := idx.mu.staged[j]
+		switch n := s.seen(); {
+		case n == len(s.commits):
+			return i, ptr, rewrites, true
+		case n > 0:
+			ptr.End, ptr.size = s.commits[n-1].end, s.commits[n-1].size
+			return i, ptr, rewrites, true
+		case !s.inserted:
 			ptr.End, ptr.size = s.end, s.size
 			return i, ptr, rewrites, true
 		}
@@ -218,7 +239,7 @@ func (idx *index) insert(
 		} else if !idx.beforeFirst(p.End) {
 			i, overlap := idx.unprotectedSearch(p.TimeRange)
 			if overlap {
-				err := NewRangeWriteConflictError(
+				err := newRangeWriteConflictError(
 					p.TimeRange,
 					idx.mu.pointers[i].TimeRange,
 				)
@@ -365,11 +386,11 @@ func (idx *index) update(
 		ptrs[updateAt+1].OverlapsWith(p.TimeRange)
 	overlapsWithPrev := updateAt != 0 && ptrs[updateAt-1].OverlapsWith(p.TimeRange)
 	if overlapsWithPrev {
-		err := NewRangeWriteConflictError(p.TimeRange, ptrs[updateAt-1].TimeRange)
+		err := newRangeWriteConflictError(p.TimeRange, ptrs[updateAt-1].TimeRange)
 		idx.mu.Unlock()
 		return preparedWrite{}, span.Error(err)
 	} else if overlapsWithNext {
-		err := NewRangeWriteConflictError(p.TimeRange, ptrs[updateAt+1].TimeRange)
+		err := newRangeWriteConflictError(p.TimeRange, ptrs[updateAt+1].TimeRange)
 		idx.mu.Unlock()
 		return preparedWrite{}, span.Error(err)
 	}
