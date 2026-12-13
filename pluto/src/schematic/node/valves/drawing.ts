@@ -687,7 +687,8 @@ export const sized = (valve: Valve): Custom.Sized => {
   const drawn = new Map<string, schematic.symbol.Spec>();
   return {
     frame: { dimensions: full.dimensions, anchor: full.anchor },
-    draw: (tube = PIPE_WIDTH, scale = 1) => {
+    draw: (tubes, scale = 1) => {
+      const tube = Custom.widest(tubes) ?? PIPE_WIDTH;
       const k = scaleFor(tube, least);
       // A sense line drops to the wall of the pipe, which keeps its width at any scale.
       const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
