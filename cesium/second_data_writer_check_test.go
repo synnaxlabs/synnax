@@ -58,19 +58,7 @@ var _ = Describe(
 						"not stamp, and report it once",
 					func(ctx SpecContext, closeClock bool) {
 						idx, data := GenerateChannelKey(), GenerateChannelKey()
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      data,
-								Index:    idx,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, data, telem.Int64T)
 						open := func(key cesium.ChannelKey) *cesium.Writer {
 							GinkgoHelper()
 							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
