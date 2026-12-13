@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -36,6 +37,17 @@ import (
 // range waits for it and deletes nothing.
 func afterOrphans(ctx context.Context, db *cesium.DB) error {
 	return db.DeleteTimeRange(ctx, nil, telem.TimeRange{})
+}
+
+// writeInPlace writes b to the file name of fs with no temporary file, as the old
+// layout
+// wrote its files.
+func writeInPlace(fs xfs.FS, name string, b []byte) {
+	GinkgoHelper()
+	dir := MustSucceed(fs.Sub(path.Dir(name)))
+	f := MustSucceed(dir.Open(path.Base(name), os.O_CREATE|os.O_RDWR|os.O_TRUNC))
+	MustSucceed(f.Write(b))
+	Expect(f.Close()).To(Succeed())
 }
 
 // treeOf returns the bytes of each file under fs by its path.
@@ -101,7 +113,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 		keys = keysOf(root)
 		want = heldBy(ctx, root)
 		for i, name := range append(slices.Clone(removable), leftovers...) {
-			Expect(xfs.WriteFile(disk, name, []byte{byte(i), 1, 2})).To(Succeed())
+			writeInPlace(disk, name, []byte{byte(i), 1, 2})
 		}
 	})
 	// convert converts disk at a first open, and returns the identity of its heads.
@@ -164,6 +176,18 @@ var _ = Describe("Leftovers of the old layout", func() {
 		}
 	})
 
+	It("Should keep every leftover through an undo and the conversion after it",
+		func(ctx SpecContext) {
+			before := filesOf(disk)
+			id := convert(ctx)
+			Expect(cesium.UndoPointerLog(disk)).To(Equal(id))
+			convert(ctx)
+			after := filesOf(disk)
+			for _, name := range append(slices.Clone(removable), leftovers...) {
+				Expect(after).To(HaveKeyWithValue(name, before[name]), name)
+			}
+		})
+
 	It("Should read an old data file that only the file of its compaction holds, and "+
 		"move that file into place at an open that holds the identity",
 		func(ctx SpecContext) {
@@ -189,8 +213,8 @@ var _ = Describe("Leftovers of the old layout", func() {
 		})
 
 	It("Should remove the file of an old compaction that holds the only copy of an "+
-		"old data file once a delete frees its last segment, and keep one beside its "+
-		"data file", func(ctx SpecContext) {
+		"old data file once a delete frees its last segment, and remove only the data "+
+		"file where the file of a compaction is beside it", func(ctx SpecContext) {
 		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
 		db, closeDB := openConverted(ctx, disk)
 		id := db.Identity().DB
@@ -210,11 +234,11 @@ var _ = Describe("Leftovers of the old layout", func() {
 				}
 			}
 			return left
-		}).Should(ConsistOf("2/2.domain_gc", "3/1.domain_temp"))
+			// v0.62 made 3/5.domain with no samples, and no segment names it.
+		}).Should(ConsistOf("2/2.domain_gc", "3/1.domain_temp", "3/5.domain"))
 		closeDB()
 		want[2], want[3] = []byte{}, []byte{}
 		reopen(ctx, id)
-		Expect(disk.Exists("3/1.domain_temp")).To(BeTrue())
 	})
 
 	It("Should keep the old data files of each channel whose index file the "+

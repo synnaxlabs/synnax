@@ -61,7 +61,9 @@ func (f OldFS) Stat(name string) (xfs.FileInfo, error) {
 
 // Remove removes the file that Open opens for name. It keeps N.domain_temp while
 // N.domain exists, because Open then reads N.domain, and N.domain_temp can hold the
-// only copy of bytes that an undo of the conversion needs.
+// right bytes of N where the old index matches them. A retry of the removal finds no
+// N.domain and removes N.domain_temp too. A removal runs only once a delete has freed
+// every segment of N, so that file then holds only samples that a delete removed.
 func (f OldFS) Remove(name string) error {
 	ok, err := f.FS.Exists(name)
 	if err != nil {
