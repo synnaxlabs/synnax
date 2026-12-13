@@ -782,10 +782,23 @@ var _ = Describe("Router", func() {
 	})
 })
 
+// netConnListener wraps each connection it accepts in a netConn.
+type netConnListener struct{ net.Listener }
+
+func (l netConnListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	return netConn{Conn: conn}, err
+}
+
+// netConn hides the type of its connection behind a NetConn method.
+type netConn struct{ net.Conn }
+
+func (c netConn) NetConn() net.Conn { return c.Conn }
+
 var _ = Describe("ConnContext", func() {
-	It(
+	DescribeTable(
 		"should carry the TLS state of a connection that a cmux listener accepts",
-		func(ctx SpecContext) {
+		func(ctx SpecContext, wrap func(net.Listener) net.Listener) {
 			// The test server supplies a certificate and a client that trusts it.
 			certSource := httptest.NewTLSServer(http.NotFoundHandler())
 			client := certSource.Client()
@@ -826,7 +839,7 @@ var _ = Describe("ConnContext", func() {
 			go func() {
 				defer GinkgoRecover()
 				defer close(served)
-				err := srv.Serve(matched)
+				err := srv.Serve(wrap(matched))
 				Expect(errors.Skip(
 					err,
 					http.ErrServerClosed,
@@ -858,5 +871,10 @@ var _ = Describe("ConnContext", func() {
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			Eventually(secure).Should(Receive(BeTrue()))
 		},
+		Entry("as accepted", func(l net.Listener) net.Listener { return l }),
+		Entry(
+			"wrapped in a connection with a NetConn method",
+			func(l net.Listener) net.Listener { return netConnListener{Listener: l} },
+		),
 	)
 })
