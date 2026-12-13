@@ -55,8 +55,8 @@ in 24 phases over five levels. Phase 1 changes the stored bus shape and must lan
   `interface` into the `adapter` union (§4.0).
 - **No bus health**: the CAN factory sets `connectionless = true`, so the Driver writes
   no bus status (`driver/can/factory.cpp:81` at `11c7a1ef638`,
-  `driver/bus/factory.h:125-133`). Bus-off and a missing interface show only as a task
-  warning that retries.
+  `driver/bus/factory.h:125-133` at `11c7a1ef638`). Bus-off and a missing interface show
+  only as a task warning that retries.
 - **One socket per task**: "Each task opens a socket of its own"
   (`driver/can/can.h:48-50` at `11c7a1ef638`). Phase 2 shares one session per bus
   (§4.1).
@@ -256,17 +256,21 @@ still under review upstream.
 
 The session writes the bus status when its state changes, and at most once per second
 while its counters change. The per-task report of `driver/bus`, which writes a device
-status from each task's connection (`driver/bus/factory.h:125-133`), stays off for CAN,
-so the bus status has one writer.
+status from each task's connection (`driver/bus/factory.h:125-133` at `11c7a1ef638`),
+stays off for CAN, so the bus status has one writer.
 
 | State           | Variant  | Message           | Description gives                                     |
 | --------------- | -------- | ----------------- | ----------------------------------------------------- |
-| Error active    | success  | Connected         | the backend and clock source                          |
-| Error warning   | warning  | Bus errors        | the TX and RX error counters                          |
-| Error passive   | warning  | Error passive     | the counters and likely causes                        |
-| Bus off         | error    | Bus off           | bitrate, termination, or no other node to ACK         |
-| Adapter missing | warning  | Adapter not found | the stored identity and the interfaces found          |
+| Error active    | success  | Connected         | the interface and the clock source                    |
+| Error warning   | warning  | Bus errors        | what to check                                         |
+| Error passive   | warning  | Error passive     | the likely causes                                     |
+| Bus off         | error    | Bus off           | what to check, and who restarts the controller        |
+| Adapter missing | warning  | Adapter not found | the stored identity, and the interfaces from Phase 4  |
+| Closed          | warning  | Adapter not ready | why the adapter does not open, such as a down link    |
 | Closed          | disabled | Bus not connected | that the Driver opens the bus while a task on it runs |
+
+The counters go only in the details, because the Console tells statuses apart by their
+text (`lyra/src/status/core/Aggregator.tsx`, `console/src/app/analytics/status.ts`).
 
 An adapter that is missing is a warning while the session retries, as a serial or TCP
 device that the Driver cannot reach is (`driver/serial/factory.cpp:75-83`).
@@ -316,8 +320,8 @@ has a backend, the Console says that CAN needs a Linux Driver.
 When the Driver has `CAP_NET_ADMIN` and the interface is down, it sets the bitrate, CAN
 FD, listen-only mode, and restart through rtnetlink, then brings the interface up. It
 never changes an interface that is up with other settings: `check` reports the mismatch
-as it does now (`driver/can/link.cpp:95-105`). Without the capability, the current check
-and its `ip link` text stay.
+as it does now (`driver/can/link.cpp:95-105` at `11c7a1ef638`). Without the capability,
+the current check and its `ip link` text stay.
 
 ### 4.8 Multi-frame messages
 
