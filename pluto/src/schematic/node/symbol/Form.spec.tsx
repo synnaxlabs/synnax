@@ -13,7 +13,7 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { deep, id } from "@synnaxlabs/x";
-import { fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -82,7 +82,7 @@ describe("Symbol form", () => {
 
   const render = async (
     config: Partial<schematic.SymbolNodeConfig>,
-    tab: "telemetry" | "control" = "telemetry",
+    tab: "telemetry" | "control" | "style" = "telemetry",
   ) =>
     await renderFormSuspended(
       <Form tab={tab} onTabChange={vi.fn()} />,
@@ -308,6 +308,57 @@ describe("Symbol form", () => {
       );
       expect(await findByText("Commands set the local value")).toBeDefined();
     });
+  });
+
+  describe("style tab", () => {
+    it("should show the pipe ends of a tee", async () => {
+      const { findByText } = await render(
+        { spec: { type: "builtin", name: "t_junction" } },
+        "style",
+      );
+      expect(await findByText("Pipe ends")).toBeDefined();
+    });
+
+    it("should show no pipe ends for a tee that draws a body", async () => {
+      const { findByText, queryByText } = await render(
+        { spec: { type: "builtin", name: "olet_tee" } },
+        "style",
+      );
+      await findByText("Appearance");
+      expect(queryByText("Pipe ends")).toBeNull();
+    });
+  });
+
+  describe("valve parts", () => {
+    const builtin = (name: string): schematic.symbol.Ref => ({ type: "builtin", name });
+    it.each<[string, string, string]>([
+      ["globe_valve_pneumatic", "Globe", "Pneumatic"],
+      ["solenoid_valve", "Gate", "Solenoid"],
+      ["butterfly_valve_one", "Butterfly", "None"],
+      ["valve", "Gate", "None"],
+      ["butterfly_valve_two", "Butterfly", "None"],
+    ])("should show the body and actuator of %s", async (name, body, actuator) => {
+      await render({ spec: builtin(name) }, "style");
+      expect(
+        (await screen.findByRole("button", { name: /^Body/ })).textContent,
+      ).toContain(body);
+      expect(screen.getByRole("button", { name: /^Actuator/ }).textContent).toContain(
+        actuator,
+      );
+    });
+
+    it.each(["check_valve", "normally_open_solenoid_valve", "relief_valve", "pump"])(
+      "should show no valve parts for %s",
+      async (name) => {
+        const { findByText, queryByText } = await render(
+          { spec: builtin(name) },
+          "style",
+        );
+        await findByText("Appearance");
+        expect(queryByText("Body")).toBeNull();
+        expect(queryByText("Actuator")).toBeNull();
+      },
+    );
   });
 
   describe("control tab", () => {

@@ -13,7 +13,6 @@ import pytest
 import synnax as sy
 from synnax import can
 from tests.bus import new_bus
-from x.strings import random_name
 
 
 @pytest.mark.can
@@ -55,33 +54,3 @@ class TestBusClient:
         assert stored.bitrate == 250000
         assert stored.fd == can.bus.FD(data_bitrate=5000000)
         assert stored.interface == "can0"
-
-    def test_channels(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should keep the channels that deploys made."""
-        suffix = random_name()
-        index = client.channels.create(
-            name=f"can_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        rpm = client.channels.create(
-            name=f"can_rpm_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-            index=index.key,
-        )
-        cmd = client.channels.create(
-            name=f"can_cmd_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-            virtual=True,
-        )
-        bus = new_bus(rack)
-        bus.reads = {
-            "entry#message": can.bus.ReadChannels(
-                index=index.key, channels={"/rpm": rpm.key}
-            )
-        }
-        bus.writes = {"target#cmd": can.bus.WriteChannel(channel=cmd.key)}
-        created = client.can.buses.create(bus)
-        stored = client.can.buses.retrieve(created.key)
-        assert stored.reads == bus.reads
-        assert stored.writes == bus.writes

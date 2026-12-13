@@ -1794,6 +1794,8 @@ type TankNodeConfig struct {
 	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
 	// Side is the edge the axis is drawn along.
 	Side spatial.OuterLocation `json:"side" msgpack:"side"`
+	// Ends is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
 
 func (TankNodeConfig) isNodeConfigVariant() {}
@@ -1820,6 +1822,9 @@ func (t TankNodeConfig) Validate() error {
 	v.Ternaryf("caret_side", !t.CaretSide.IsValid(), "invalid caret_side: %v", t.CaretSide)
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
 	v.Ternaryf("side", !t.Side.IsValid(), "invalid side: %v", t.Side)
+	if t.Ends != nil {
+		v.Ternaryf("ends", !t.Ends.IsValid(), "invalid ends: %v", *t.Ends)
+	}
 	v.GreaterThanEq("rolling_average", t.RollingAverage, 1)
 	if t.Precision != nil {
 		v.LessThanEq("precision", *t.Precision, 17)
@@ -1861,6 +1866,8 @@ type SymbolNodeConfig struct {
 	StalenessConfig
 	// Spec is the symbol that the node draws.
 	Spec symbol.Ref `json:"spec" msgpack:"spec"`
+	// Ends is how pipes join the symbol's handles. Absent takes the schematic's ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 	// Color is the color that node paint reads.
 	Color *servicecolor.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
 	// Disabled is true when the node takes no clicks.
@@ -1893,6 +1900,9 @@ func (s *SymbolNodeConfig) SetDefaults() {
 // schema constraints.
 func (s SymbolNodeConfig) Validate() error {
 	v := validate.New("SymbolNodeConfig")
+	if s.Ends != nil {
+		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
+	}
 	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
 	v.LessThanEq("on_click_delay", s.OnClickDelay, 2147483647000000)
 	v.Exec(s.LabeledConfig.Validate)
@@ -2287,6 +2297,37 @@ func (u NodeConfig) Validate() error {
 	return v.Error()
 }
 
+// Ends is how a pipe joins a part, as drawn where they meet.
+type Ends string
+
+const (
+	// EndsPlain joins a pipe with no fitting drawn.
+	EndsPlain Ends = "plain"
+	// EndsWelded joins a pipe with a weld bead.
+	EndsWelded Ends = "welded"
+	// EndsFlanged joins a pipe with a pair of flange rings.
+	EndsFlanged Ends = "flanged"
+	// EndsSocketWeld joins a pipe that slides into a socket and is welded.
+	EndsSocketWeld Ends = "socket_weld"
+	// EndsTriClamp joins a pipe with a sanitary clamp.
+	EndsTriClamp Ends = "tri_clamp"
+	// EndsGrooved joins a pipe with a grooved coupling.
+	EndsGrooved Ends = "grooved"
+	// EndsCompression joins a tube with a compression fitting.
+	EndsCompression Ends = "compression"
+)
+
+// IsValid reports whether e is one of the defined Ends
+// values.
+func (e Ends) IsValid() bool {
+	switch e {
+	case EndsPlain, EndsWelded, EndsFlanged, EndsSocketWeld, EndsTriClamp, EndsGrooved, EndsCompression:
+		return true
+	default:
+		return false
+	}
+}
+
 // Schematic is a visual diagram editor component for drawing system schematics, control
 // flows, and process diagrams. Schematics support interactive symbols, connection
 // handles, and dynamic state visualization.
@@ -2303,12 +2344,18 @@ type Schematic struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the schematic.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
+	// draws plain ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Schematic) Validate() error {
 	v := validate.New("Schematic")
+	if s.Ends != nil {
+		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
+	}
 	v.NotEmptyString("name", s.Name)
 	for i := range s.Nodes {
 		v.Exec(func() error { return validate.PathedError(s.Nodes[i].Validate(), "nodes", strconv.Itoa(i)) })

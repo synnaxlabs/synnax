@@ -448,6 +448,8 @@ func sliceBounds(
 	expressions []parser.IExpressionContext,
 ) (start, end parser.IExpressionContext, err error) {
 	switch {
+	case len(expressions) == 0:
+		return nil, nil, nil
 	case len(expressions) == 1:
 		if indexOrSlice.GetChild(1) == expressions[0] {
 			return expressions[0], nil, nil
@@ -503,7 +505,7 @@ func emitLiteralValue[T antlr.ParserRuleContext](
 		}
 		ctx.Writer.WriteI32Const(v)
 	case types.KindI64:
-		v, ok := defaultVal.(int64)
+		v, ok := int64Value(defaultVal)
 		if !ok {
 			return errors.Newf("unexpected default value type %T for i64", defaultVal)
 		}

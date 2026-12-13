@@ -31,10 +31,9 @@ export interface SuspenseBoundaryProps {
   children: ReactNode;
 }
 
-/// `Errors.Boundary` + React `<Suspense>` in one consumer-facing component.
-/// Place per-panel to scope independently-loadable regions of the UI: while
-/// the panel is loading, `loading` shows; when a child throws, the fallback
-/// shows.
+/// `Errors.Boundary` + React `<Suspense>` in one consumer-facing component. Place
+/// per-panel to scope independently-loadable regions of the UI: while the panel is
+/// loading, `loading` shows; when a child throws, the fallback shows.
 export const SuspenseBoundary = ({
   loading = LOADING,
   FallbackComponent,

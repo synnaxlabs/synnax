@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
@@ -69,6 +70,7 @@ import (
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
@@ -212,7 +214,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// CONNECTIVITY
-		ConnectivityCheck: unary[struct{}, connectivity.CheckResponse](
+		ConnectivityCheck: unary[connectivity.CheckRequest, connectivity.CheckResponse](
 			router,
 			"/api/v1/connectivity/check",
 		),
@@ -552,6 +554,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ColorRetrieveBuiltins: unary[struct{}, color.RetrieveBuiltinsResponse](
 			router,
 			"/api/v1/color/retrieve-builtins",
+		),
+
+		// CALCULATION
+		CalculationCreate: unary[
+			calculation.CreateRequest,
+			calculation.CreateResponse,
+		](router, "/api/v1/calculation/create"),
+		CalculationRetrieve: unary[
+			calculation.RetrieveRequest,
+			calculation.RetrieveResponse,
+		](router, "/api/v1/calculation/retrieve"),
+		CalculationDelete: unary[calculation.DeleteRequest, struct{}](
+			router,
+			"/api/v1/calculation/delete",
+		),
+		CalculationDispatch: unary[calculation.DispatchRequest, calculation.DispatchResponse](
+			router,
+			"/api/v1/calculation/dispatch",
 		),
 
 		// ENUMERATION
@@ -898,6 +918,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		CANBusDelete: unary[canbus.DeleteRequest, struct{}](
 			router,
 			"/api/v1/can/bus/delete",
+		),
+
+		// WEBSOCKET SERVER
+		WebSocketServerCreate: unary[
+			websocketserver.CreateRequest,
+			websocketserver.CreateResponse,
+		](router, "/api/v1/websocket/server/create"),
+		WebSocketServerRetrieve: unary[
+			websocketserver.RetrieveRequest,
+			websocketserver.RetrieveResponse,
+		](router, "/api/v1/websocket/server/retrieve"),
+		WebSocketServerDispatch: unary[websocketserver.DispatchRequest, struct{}](
+			router,
+			"/api/v1/websocket/server/dispatch",
+		),
+		WebSocketServerDelete: unary[websocketserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/websocket/server/delete",
 		),
 
 		// ACCESS

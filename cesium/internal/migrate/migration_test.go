@@ -140,7 +140,7 @@ var _ = Describe("Migration Test", func() {
 
 				db = DeferClose(open())
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-				Expect(frame.SeriesAt(0)).
+				Expect(SeriesAt(frame, 0)).
 					To(MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)))
 			})
 		})
