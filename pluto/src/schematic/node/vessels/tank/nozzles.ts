@@ -167,6 +167,13 @@ export const spot = ({
   half,
 }: SpotParams): Spot | null => {
   const dims = outline.dimensions;
+  // The wall sits inside the tank's box, so a cursor further than reach from the box
+  // finds no wall. The pen asks every tank on each pointer move.
+  const off = {
+    x: Math.max(-cursor.x, 0, cursor.x - dims.width),
+    y: Math.max(-cursor.y, 0, cursor.y - dims.height),
+  };
+  if (Math.hypot(off.x, off.y) > reach) return null;
   const c = outlineOf(outline);
   let best: { edge: location.Outer; along: number; lo: number; hi: number } | null =
     null;
