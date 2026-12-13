@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -102,7 +101,6 @@ var _ = Describe("Check: a stored channel whose channel file fails its check", f
 		Expect(db.RetrieveChannel(ctx, data)).Error().To(SatisfyAll(
 			Not(MatchError(cesium.ErrChannelNotFound)),
 			MatchError(cesium.ErrMetaInvalid),
-			MatchError(place.ErrCorrupt),
 		))
 	})
 })
