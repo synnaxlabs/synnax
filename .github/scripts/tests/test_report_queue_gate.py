@@ -39,15 +39,14 @@ class Harness:
 
     def labels(self, *labels: str, pr: int = 42) -> None:
         """Serves a pull request with the given labels."""
-        self.gh.serve(
-            f"api */pulls/{pr}",
-            {
-                "head": {"sha": f"head{pr}"},
-                "base": {"ref": "main"},
-                "user": {"login": "someone"},
-                "labels": [{"name": n} for n in labels],
-            },
-        )
+        node = {
+            "headRefOid": f"head{pr}",
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "author": {"__typename": "User", "login": "someone"},
+            "labels": {"nodes": [{"name": n} for n in labels]},
+        }
+        self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": node}}})
 
     def score(self, score: int, pr: int = 42) -> None:
         """Serves the Sedosaur review that gives a pull request's head a score."""

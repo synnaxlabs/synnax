@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, device, type Synnax } from "@synnaxlabs/client";
+import { channel, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -20,12 +19,11 @@ import { describe, expect, it, vi } from "vitest";
 import { Device } from "@/platform/device";
 import {
   CreateGrantProbe,
-  createTestDevice,
   RackProbe,
   renderWithDeviceForm,
 } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
-import { createTestClientWithGrants, findDialogTrigger } from "@/testutil";
+import { createTestClientWithGrants } from "@/testutil";
 
 const devicePath = deep.path<{ config: { device: string } }>().config.device;
 
@@ -33,104 +31,112 @@ const client = createTestClient();
 
 const DEVICE_ICON = <Icon.Device />;
 
+interface Entry {
+  key: string;
+  name: string;
+  rack: number;
+  configured: boolean;
+}
+
+/**
+ * Lists the entries as buttons, with the empty content, footer, icon, and trigger
+ * variant that the select gives its list.
+ */
+const createSource = (entries: Entry[] = []): Device.SelectSource => ({
+  List: ({ onChange, emptyContent, footer, icon, triggerProps, value }) => (
+    <>
+      {entries.map((e) => (
+        <button key={e.key} onClick={() => onChange(e.key, { clicked: e.key })}>
+          {e.name}
+        </button>
+      ))}
+      {entries.length === 0 && <span>{emptyContent}</span>}
+      {footer}
+      {icon}
+      <span>{`variant:${triggerProps?.variant ?? "none"}`}</span>
+      <span>{`value:${value ?? "none"}`}</span>
+    </>
+  ),
+  retrieve: async (_, key) => {
+    const entry = entries.find((e) => e.key === key);
+    if (entry == null) throw new Error(`no entry ${key}`);
+    return entry;
+  },
+});
+
+const FIRST: Entry = { key: "first", name: "First", rack: 7, configured: true };
+const UNCONFIGURED: Entry = {
+  key: "second",
+  name: "Second",
+  rack: 8,
+  configured: false,
+};
+
 interface RenderSelectOptions
-  extends Omit<Device.SelectProps, "icon">, Partial<Pick<Device.SelectProps, "icon">> {
+  extends
+    Omit<Device.SelectProps, "icon" | "source">,
+    Partial<Pick<Device.SelectProps, "icon" | "source">> {
   /** The client that renders the form. The test client when absent. */
   as?: Synnax;
 }
 
 const renderSelect = async ({
   icon = DEVICE_ICON,
+  source = createSource([FIRST, UNCONFIGURED]),
   as = client,
   ...props
 }: RenderSelectOptions): ReturnType<typeof renderWithDeviceForm> =>
   await renderWithDeviceForm(
     <>
-      <Device.Select icon={icon} {...props} />
+      <Device.Select icon={icon} source={source} {...props} />
       <RackProbe />
-      <CreateGrantProbe resource={props.connect?.resource ?? device.TYPE_RESOURCE_ID} />
+      <CreateGrantProbe
+        resource={props.connect?.resource ?? Device.SCOPE_RESOURCE_ID}
+      />
       <Modals.Stack />
     </>,
     { deviceKey: "", client: as },
   );
 
-const openAndClick = async (name: string): Promise<void> => {
-  fireEvent.click(await findDialogTrigger());
-  fireEvent.click(await screen.findByText(name));
-};
-
 describe("Device.Select", () => {
   it("should write the selected device's rack into the form and skip onConfigure for a configured device", async () => {
-    const make = uniqueName("make");
-    const dev = await createTestDevice(client, { make, configured: true });
     const onConfigure = vi.fn();
-    await renderSelect({ make, onConfigure });
-    await openAndClick(dev.name);
-    await waitFor(() => expect(screen.getByText(`rack:${dev.rack}`)).toBeTruthy());
-    const trigger = await findDialogTrigger();
-    expect(trigger.textContent).toContain(dev.name);
+    await renderSelect({ onConfigure });
+    fireEvent.click(await screen.findByText(FIRST.name));
+    await screen.findByText(`rack:${FIRST.rack}`);
+    expect(screen.getByText(`value:${FIRST.key}`)).toBeTruthy();
     expect(onConfigure).not.toHaveBeenCalled();
   });
 
   it("should run onChange with the key of the selected device", async () => {
-    const make = uniqueName("make");
-    const dev = await createTestDevice(client, { make, configured: true });
     const onChange = vi.fn();
-    await renderSelect({ make, onConfigure: vi.fn(), onChange });
-    await openAndClick(dev.name);
+    await renderSelect({ onConfigure: vi.fn(), onChange });
+    fireEvent.click(await screen.findByText(FIRST.name));
     await waitFor(() =>
-      expect(onChange).toHaveBeenCalledWith(dev.key, expect.anything()),
+      expect(onChange).toHaveBeenCalledWith(FIRST.key, expect.anything()),
     );
   });
 
   it("should call onConfigure with the device key when an unconfigured device is selected", async () => {
-    const make = uniqueName("make");
-    const dev = await createTestDevice(client, { make, configured: false });
     const onConfigure = vi.fn();
-    await renderSelect({ make, onConfigure });
-    await openAndClick(dev.name);
-    await waitFor(() => expect(onConfigure).toHaveBeenCalledWith(dev.key));
-  });
-
-  it("should only list devices matching the given make and model", async () => {
-    const make = uniqueName("make");
-    const matching = await createTestDevice(client, { make, model: "m1" });
-    const other = await createTestDevice(client, { make, model: "m2" });
-    await renderSelect({ make, model: "m1", onConfigure: vi.fn() });
-    fireEvent.click(await findDialogTrigger());
-    await screen.findByText(matching.name);
-    expect(screen.queryByText(other.name)).toBeNull();
-  });
-
-  it("should intersect the base make filter with a custom filter prop", async () => {
-    const make = uniqueName("make");
-    const excluded = await createTestDevice(client, { make });
-    const included = await createTestDevice(client, { make });
-    const filter = (d: device.Device): boolean => d.key === included.key;
-    await renderSelect({ make, filter, onConfigure: vi.fn() });
-    fireEvent.click(await findDialogTrigger());
-    await screen.findByText(included.name);
-    expect(screen.queryByText(excluded.name)).toBeNull();
+    await renderSelect({ onConfigure });
+    fireEvent.click(await screen.findByText(UNCONFIGURED.name));
+    await waitFor(() => expect(onConfigure).toHaveBeenCalledWith(UNCONFIGURED.key));
   });
 
   it("should select the device its connect action resolves with", async () => {
-    const make = uniqueName("make");
-    const dev = await createTestDevice(client, { make });
-    const open = vi.fn(async () => await Promise.resolve(dev.key));
+    const open = vi.fn(async () => await Promise.resolve(FIRST.key));
     await renderSelect({
-      make,
       onConfigure: vi.fn(),
       connect: { title: "test hardware", open },
     });
-    await openAndClick("Connect test hardware");
-    await waitFor(() => expect(screen.getByText(`rack:${dev.rack}`)).toBeTruthy());
-    const trigger = await findDialogTrigger();
-    await waitFor(() => expect(trigger.textContent).toContain(dev.name));
+    fireEvent.click(await screen.findByText("Connect test hardware"));
+    await screen.findByText(`rack:${FIRST.rack}`);
+    expect(screen.getByText(`value:${FIRST.key}`)).toBeTruthy();
   });
 
   it("should offer to connect when the client may create the connect resource", async () => {
     await renderSelect({
-      make: uniqueName("make"),
       onConfigure: vi.fn(),
       connect: {
         title: "test hardware",
@@ -141,13 +147,11 @@ describe("Device.Select", () => {
         create: [channel.TYPE_RESOURCE_ID],
       }),
     });
-    fireEvent.click(await findDialogTrigger());
     expect(await screen.findByText("Connect test hardware")).toBeTruthy();
   });
 
   it("should not offer to connect when the client may not create the connect resource", async () => {
     await renderSelect({
-      make: uniqueName("make"),
       onConfigure: vi.fn(),
       connect: {
         title: "test hardware",
@@ -155,40 +159,36 @@ describe("Device.Select", () => {
         resource: channel.TYPE_RESOURCE_ID,
       },
       as: await createTestClientWithGrants(client, {
-        create: [device.TYPE_RESOURCE_ID],
+        create: [Device.SCOPE_RESOURCE_ID],
       }),
     });
     await screen.findByText("create granted:false");
-    fireEvent.click(await findDialogTrigger());
-    await screen.findByText("No devices connected");
     expect(screen.queryByText("Connect test hardware")).toBeNull();
   });
 
-  it("should show its icon in the trigger", async () => {
-    await renderSelect({
-      make: uniqueName("make"),
+  it("should give its icon to the list", async () => {
+    const { container } = await renderSelect({
       icon: <Icon.Logo.Modbus />,
       onConfigure: vi.fn(),
     });
-    const trigger = await findDialogTrigger();
-    expect(trigger.querySelector(".lyra-icon--logo-modbus")).not.toBeNull();
+    await screen.findByText(FIRST.name);
+    expect(container.querySelector(".lyra-icon--logo-modbus")).not.toBeNull();
   });
 
-  it("should hide its label and use the given trigger variant in a table cell", async () => {
-    const make = uniqueName("make");
-    const dev = await createTestDevice(client, { make, configured: true });
+  it("should hide its label and give the trigger variant to the list", async () => {
     await renderSelect({
-      make,
       onConfigure: vi.fn(),
       showLabel: false,
       showHelpText: false,
       variant: "shadow",
     });
+    await screen.findByText("variant:shadow");
     expect(document.querySelector(".lyra-input-label")).toBeNull();
-    const trigger = await findDialogTrigger();
-    expect(trigger.className).toContain("--shadow");
-    await openAndClick(dev.name);
-    await waitFor(() => expect(screen.getByText(`rack:${dev.rack}`)).toBeTruthy());
+  });
+
+  it("should give its empty content to the list", async () => {
+    await renderSelect({ onConfigure: vi.fn(), source: createSource() });
+    await screen.findByText("No devices connected");
   });
 
   it("should keep the rack of the last selected device when an earlier read ends later", async () => {
@@ -209,7 +209,6 @@ describe("Device.Select", () => {
       await new Promise((resolve) => pending.set(key, resolve));
     const onConfigure = vi.fn();
     await renderSelect({
-      make: uniqueName("make"),
       onConfigure,
       source: { List, retrieve },
     });
@@ -244,7 +243,6 @@ describe("Device.Select", () => {
       <>
         <Device.Select
           icon={DEVICE_ICON}
-          make={uniqueName("make")}
           onConfigure={onConfigure}
           source={{ List, retrieve }}
         />
@@ -260,11 +258,5 @@ describe("Device.Select", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText("rack:1")).toBeNull();
     expect(onConfigure).not.toHaveBeenCalled();
-  });
-
-  it("should show the empty content when no devices match the make", async () => {
-    await renderSelect({ make: uniqueName("make"), onConfigure: vi.fn() });
-    fireEvent.click(await findDialogTrigger());
-    await screen.findByText("No devices connected");
   });
 });

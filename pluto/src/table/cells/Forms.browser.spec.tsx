@@ -10,10 +10,11 @@
 import { table } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { deep, TimeSpan } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { Cell } from "@/table/cells";
 import { createSynnaxWrapper } from "@/testutil";
@@ -43,9 +44,9 @@ describe("ValueForm telemetry tab", () => {
         <Cell.ValueForm />
       </FormWrapper>,
     );
-    await page.getByText("Telemetry", { exact: true }).click();
+    await clickInPage(page.getByText("Telemetry", { exact: true }));
     const input = page.getByLabelText("Timeout");
-    await userEvent.fill(input, "7s");
+    await fillInPage(input, "7s");
     input.element().blur();
     await expect
       .poll(() => methods.get(path.stalenessTimeout).value)

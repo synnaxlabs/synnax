@@ -64,6 +64,7 @@ class TestError:
             "sy.query",
             "sy.query.not_found",
             "sy.query.multiple_results",
+            "sy.idempotency.in_progress",
             "sy.route",
             "sy.unexpected",
             "sy.validation",
@@ -89,6 +90,15 @@ class TestError:
         )
         assert type(err) is sy.ControlError
         assert str(err) == "refused"
+
+    def test_decode_in_progress(self) -> None:
+        """Should decode a keyed create whose earlier send still runs as an
+        InProgressError."""
+        err = create_registry().decode(
+            ExceptionPayload(type="sy.idempotency.in_progress", data="in progress")
+        )
+        assert type(err) is sy.InProgressError
+        assert str(err) == "in progress"
 
     def test_decode_path(self) -> None:
         """Should decode a path error and its cause into Errors."""

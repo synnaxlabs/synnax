@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type CrudeTimeSpan, TimeSpan } from "@/telem";
+import { timer } from "@/timer";
 
 export const sleep = async (span: CrudeTimeSpan): Promise<void> =>
-  await new Promise((resolve) =>
-    setTimeout(resolve, TimeSpan.fromMilliseconds(span).milliseconds),
-  );
+  await timer.start(TimeSpan.fromMilliseconds(span)).expired;

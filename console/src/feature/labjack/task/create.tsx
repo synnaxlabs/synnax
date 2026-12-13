@@ -25,7 +25,6 @@ import {
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
-// A device is configured once it has an identifier.
 const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
   client,
   { rack, limit },

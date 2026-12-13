@@ -12,7 +12,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createOPCDevice } from "@/feature/opcua/testutil";
+import { createOPCServer } from "@/feature/opcua/testutil";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
 import { findDialogTrigger } from "@/testutil";
 
@@ -20,7 +20,7 @@ const client = createTestClient();
 
 describe("OPCUA.Device.Select", () => {
   it("should display the selected server in the trigger", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     await renderWithDeviceForm(<OPCUA.Device.Select />, {
       deviceKey: dev.key,
       client,

@@ -277,6 +277,8 @@ APP = "classifier-app"
 HUMAN_ADDED = {"event": "labeled", "label": {"name": HUMAN}}
 LABELS = f"repos/{REPO}/issues/5/labels"
 COMMENTS = f"repos/{REPO}/issues/5/comments"
+TIMELINE = f"repos/{REPO}/issues/5/timeline"
+FILES = f"repos/{REPO}/pulls/5/files"
 
 
 class FakeGH:
@@ -290,8 +292,11 @@ class FakeGH:
         self.comments: list[dict[str, Any]] = []
         self.timeline: list[dict[str, Any]] = []
         self.writes: list[tuple[tuple[str, ...], str | None]] = []
+        self.reads: list[str] = []
 
     def __call__(self, *args: str, stdin: str | None = None) -> str:
+        if args[:2] == ("api", "--paginate"):
+            self.reads.append(args[2])
         if args == ("api", f"repos/{REPO}/pulls/5"):
             same = {"repo": {"full_name": REPO}}
             head = {**same, "sha": self.heads.pop(0)}
@@ -300,18 +305,18 @@ class FakeGH:
             return json.dumps(
                 {"head": head, "base": same, "labels": labels, "user": user}
             )
-        if f"repos/{REPO}/issues/5/timeline" in args:
+        if args[:3] == ("api", "--paginate", f"{TIMELINE}?per_page=100"):
             jq = args[args.index("--jq") + 1]
             return subprocess.run(
-                ["jq", "-r", jq],
+                ["jq", "-rc", jq],
                 input=json.dumps(self.timeline),
                 capture_output=True,
                 text=True,
                 check=True,
             ).stdout
-        if f"repos/{REPO}/pulls/5/files" in args:
+        if args[:3] == ("api", "--paginate", f"{FILES}?per_page=100"):
             return "".join(json.dumps(file(name)) + "\n" for name in self.files)
-        if args[:3] == ("api", "--paginate", COMMENTS):
+        if args[:3] == ("api", "--paginate", f"{COMMENTS}?per_page=100"):
             return "".join(json.dumps(c) + "\n" for c in self.comments)
         self.writes.append((args, stdin))
         return ""
@@ -450,6 +455,23 @@ class TestMain:
         monkeypatch.setenv("REVIEWER", "someone")
         classify.main()
         assert any("requested_reviewers" in str(args) for args, _ in gh.writes)
+
+    def test_reads_the_timeline_once_when_it_asks_for_a_reviewer(
+        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gh.author = "Bot"
+        gh.labels = [HUMAN]
+        gh.timeline = [HUMAN_ADDED]
+        monkeypatch.setenv("REVIEWER", "someone")
+        classify.main()
+        assert gh.reads.count(f"{TIMELINE}?per_page=100") == 1
+        assert any("requested_reviewers" in str(args) for args, _ in gh.writes)
+
+    def test_reads_each_list_in_pages_of_100(self, gh: FakeGH) -> None:
+        classify.main()
+        assert sorted(gh.reads) == sorted(
+            f"{path}?per_page=100" for path in (FILES, COMMENTS, TIMELINE)
+        )
 
     def test_requests_no_reviewer_for_a_bot_tier(
         self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch

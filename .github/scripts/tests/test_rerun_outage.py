@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-import rerun_outage
+import gh
 from rerun_outage import TEMPFAIL, candidates, main, outage, sweep
 
 REPO = "synnaxlabs/synnax"
@@ -346,7 +346,7 @@ class TestMain:
     ) -> None:
         recent = {**OK_QUEUED, "updated_at": datetime.now(UTC).isoformat()}
         api = fake(recent)
-        monkeypatch.setattr(rerun_outage, "_gh_api", api)
+        monkeypatch.setattr(gh, "api", api)
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         file = tmp_path / "pulls.json"
         file.write_text(json.dumps(pulls(recent)))
@@ -360,7 +360,7 @@ class TestMain:
         recent = {**OK_QUEUED, "updated_at": datetime.now(UTC).isoformat()}
         api = fake(recent)
         api.refused.add(OK_QUEUED["id"])
-        monkeypatch.setattr(rerun_outage, "_gh_api", api)
+        monkeypatch.setattr(gh, "api", api)
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         file = tmp_path / "pulls.json"
         file.write_text(json.dumps(pulls(recent)))

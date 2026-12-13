@@ -28,15 +28,12 @@ const (
 	ContextInputParamName
 	ContextInputParamValue
 	contextAuthorityEntry
-	// contextImportPath marks positions where the cursor sits in the
-	// module-name slot of an `import` statement. Only module names should
-	// be suggested there — not channels, functions, or other unrelated
-	// symbols.
+	// contextImportPath marks positions where the cursor sits in the module-name slot
+	// of an `import` statement. Only module names should be suggested there.
 	contextImportPath
-	// ContextNone marks positions where the editor should not surface any
-	// completions, such as the same line as the opening brace of a func,
-	// sequence, or stage body. Completions resume once the cursor moves to
-	// the next line.
+	// ContextNone marks positions where the editor should not surface any completions,
+	// such as the same line as the opening brace of a func, sequence, or stage body.
+	// Completions resume once the cursor moves to the next line.
 	ContextNone
 )
 
@@ -131,9 +128,8 @@ func DetectCompletionContext(
 	if isExpressionContext(tokensBeforeCursor, lastToken) {
 		return ContextExpression
 	}
-	// When the last token is a partial identifier the user is typing, strip it
-	// and re-evaluate context against the preceding token. This lets all
-	// existing context rules apply correctly to the real syntactic position.
+	// When the last token is a partial identifier, strip it and re-evaluate context
+	// against the preceding token.
 	if lastToken.GetTokenType() == parser.ArcLexerIDENTIFIER &&
 		len(tokensBeforeCursor) >= 2 {
 		stripped := tokensBeforeCursor[:len(tokensBeforeCursor)-1]
@@ -232,13 +228,10 @@ func getTokensBeforeCursor(tokens []antlr.Token, pos protocol.Position) []antlr.
 	return result
 }
 
-// isDeclarationNameContext reports whether the cursor sits at the slot
-// that introduces a new identifier following a `sequence`, `stage`, or
-// `func` keyword (with or without a partial name already typed). Those
-// slots cannot legally reference any existing symbol, so no completions
-// should be offered. `import` is intentionally excluded: the slot after
-// `import` references an existing module name and should still surface
-// module suggestions.
+// isDeclarationNameContext reports whether the cursor sits at the slot that introduces
+// a new identifier after a `sequence`, `stage`, or `func` keyword, with or without a
+// partial name. Those slots cannot reference an existing symbol, so no completions are
+// offered. The slot after `import` names an existing module, so it is excluded.
 func isDeclarationNameContext(tokens []antlr.Token) bool {
 	if len(tokens) == 0 {
 		return false
@@ -256,19 +249,16 @@ func isDeclarationNameContext(tokens []antlr.Token) bool {
 	return false
 }
 
-// isImportPathContext reports whether the cursor sits in the module-name
-// slot of an `import` statement (loose form `import name` or block form
-// `import ( name ... )`). The slot legally references only module names,
-// so the completion list should be filtered to modules.
+// isImportPathContext reports whether the cursor sits in the module-name slot of an
+// `import` statement, in the loose form `import name` or the block form
+// `import ( name ... )`. Only module names fit there.
 //
 // Detection has two paths:
-//   - Loose form: walking back must match `IDENT (DOT IDENT)* IMPORT`
-//     entirely on the cursor's current source line. The same-line
-//     constraint is what prevents a bare `m` on a new line after a
-//     previous `import math` from being misread as another import path.
-//   - Block form: there must be an unmatched LPAREN somewhere behind the
-//     cursor whose preceding token is IMPORT. Newlines inside the block
-//     are fine.
+//   - Loose form: walking back must match `IDENT (DOT IDENT)* IMPORT` entirely on the
+//     cursor's line. This keeps a bare `m` on the line after `import math` from reading
+//     as another import path.
+//   - Block form: an unmatched LPAREN behind the cursor must follow IMPORT. Newlines
+//     inside the block are fine.
 func isImportPathContext(tokens []antlr.Token) bool {
 	if len(tokens) == 0 {
 		return false
@@ -519,13 +509,10 @@ func isExpressionContext(tokens []antlr.Token, lastToken antlr.Token) bool {
 	return false
 }
 
-// isExpressionLevelComma reports whether the innermost unmatched opening
-// delimiter walking back from the end of tokens is `(` or `[` — i.e. the
-// trailing comma is separating function arguments, function parameters, or
-// array elements. Returns false when the innermost unmatched opening is `{`
-// (a body block) or when there is no unmatched opening at all, in which case
-// the comma is acting as a statement separator and the next position is
-// statement-start, not expression.
+// isExpressionLevelComma reports whether the innermost unmatched opening delimiter
+// before the end of tokens is `(` or `[`, so the trailing comma separates arguments,
+// parameters, or array elements. It returns false for `{` (a body block) or no
+// unmatched opening, where the comma separates statements.
 func isExpressionLevelComma(tokens []antlr.Token) bool {
 	parenDepth, bracketDepth, braceDepth := 0, 0, 0
 	for _, token := range slices.Backward(tokens) {
@@ -559,11 +546,9 @@ func isExpressionLevelComma(tokens []antlr.Token) bool {
 	return false
 }
 
-// isSameLineAfterOpenBrace reports whether the cursor sits on the same line as
-// the most recent token, when that token is an opening brace. The check is used
-// to suppress completions immediately after typing the `{` of a func, sequence,
-// or stage body so suggestions only appear once the cursor moves to the next
-// line.
+// isSameLineAfterOpenBrace reports whether the last token is an opening brace on the
+// cursor's line. It suppresses completions right after the `{` of a func, sequence, or
+// stage body until the cursor moves to the next line.
 func isSameLineAfterOpenBrace(lastToken antlr.Token, pos protocol.Position) bool {
 	if lastToken.GetTokenType() != parser.ArcLexerLBRACE {
 		return false
@@ -583,11 +568,9 @@ func isStatementStartContext(
 	if tokenType == parser.ArcLexerLBRACE {
 		return cursorLine > lastLine
 	}
-	// A comma at statement level (not inside a function call, parameter list,
-	// or array literal) terminates the preceding statement. The next position
-	// is the start of a new statement regardless of whether the cursor has
-	// moved to a new line — unlike `{`, a comma is a closer, not an opener,
-	// so there is no need to suppress completions until the cursor wraps.
+	// A comma at statement level (not inside a call, parameter list, or array literal)
+	// ends the preceding statement, so the next position starts a new statement. Unlike
+	// `{`, a comma closes, so completions need no wait for a new line.
 	if tokenType == parser.ArcLexerCOMMA {
 		return !isExpressionLevelComma(tokens)
 	}
@@ -638,7 +621,6 @@ func extractAuthorityExistingChannels(
 ) []string {
 	tokens := tokenizeContent(content, cfg)
 	tokensBeforeCursor := getTokensBeforeCursor(tokens, pos)
-	// Find the opening paren of the authority block.
 	parenDepth := 0
 	parenIdx := -1
 	for i, t := range slices.Backward(tokensBeforeCursor) {
@@ -699,10 +681,9 @@ const (
 	nestingStageBody                // inside stage body (flow statements)
 )
 
-// detectNesting walks the tokens before the cursor and determines the
-// innermost nesting context. It tracks SEQUENCE/STAGE/FUNC keywords
-// followed by brace patterns, and any other braces (if blocks, etc.)
-// are treated as function-level nesting.
+// detectNesting walks the tokens before the cursor and returns the innermost nesting
+// context. It tracks SEQUENCE, STAGE, and FUNC keywords followed by braces, and treats
+// any other brace (if blocks, etc.) as function-level nesting.
 func detectNesting(tokens []antlr.Token) nestingKind {
 	type frame struct{ kind nestingKind }
 	var stack []frame

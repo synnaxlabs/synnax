@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <string>
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/testutil/testutil.h"
@@ -19,6 +21,7 @@ namespace driver::ni::syscfg {
 class MockAPI : public API {
 public:
     NISysCfgStatus close_handle_status = NISysCfg_OK;
+    std::wstring status_description;
 
     NISYSCFGCFUNC InitializeSession(
         const char *,
@@ -86,7 +89,13 @@ public:
     }
 
     NISYSCFGCFUNC
-    GetStatusDescriptionW(NISysCfgSessionHandle, NISysCfgStatus, wchar_t **) override {
+    GetStatusDescriptionW(
+        NISysCfgSessionHandle,
+        NISysCfgStatus,
+        wchar_t **description
+    ) override {
+        if (this->status_description.empty()) return NISysCfg_Fail;
+        *description = this->status_description.data();
         return NISysCfg_OK;
     }
 
@@ -120,9 +129,45 @@ TEST(SugaredAPITest, CloseHandlePropagatesOtherErrors) {
     const auto mock = std::make_shared<MockAPI>();
     mock->close_handle_status = NISysCfg_InvalidArg;
     SugaredAPI api(mock);
-    ASSERT_OCCURRED_AS(
-        api.CloseHandle(nullptr),
-        x::errors::Error("failed to retrieve error message for status code -2147024809")
+    const auto err = api.CloseHandle(nullptr);
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_HARDWARE_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "failed to retrieve error message for status code -2147024809"
+    );
+}
+
+/// @brief it should put the status description, as UTF-8, in the data of a critical
+/// hardware error, so that non-ASCII text from a localized NI System Configuration
+/// stays intact.
+TEST(SugaredAPITest, StatusDescriptionKeepsNonASCIICharacters) {
+    const auto mock = std::make_shared<MockAPI>();
+    mock->close_handle_status = NISysCfg_InvalidArg;
+    mock->status_description =
+        L"Ung\u00fcltiger Parameter \u30a8\u30e9\u30fc \U0001F600";
+    SugaredAPI api(mock);
+    const auto err = api.CloseHandle(nullptr);
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_HARDWARE_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "Ung\xc3\xbcltiger Parameter \xe3\x82\xa8\xe3\x83\xa9\xe3\x83\xbc "
+        "\xf0\x9f\x98\x80"
+    );
+}
+
+/// @brief it should replace an unpaired surrogate in the status description with
+/// U+FFFD.
+TEST(SugaredAPITest, StatusDescriptionReplacesUnpairedSurrogate) {
+    const auto mock = std::make_shared<MockAPI>();
+    mock->close_handle_status = NISysCfg_InvalidArg;
+    mock->status_description = std::wstring{L'a', static_cast<wchar_t>(0xD800), L'b'};
+    SugaredAPI api(mock);
+    const auto err = api.CloseHandle(nullptr);
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_HARDWARE_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "a\xef\xbf\xbd"
+        "b"
     );
 }
 }

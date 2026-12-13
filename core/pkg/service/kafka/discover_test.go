@@ -141,7 +141,7 @@ var _ = Describe("Discover", func() {
 	// request, as a broker behind the wrong listener does.
 	newMuteCluster := func() *kfake.Cluster {
 		GinkgoHelper()
-		c := MustSucceed(kfake.NewCluster(kfake.NumBrokers(1)))
+		c := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
 		DeferCleanup(c.Close)
 		c.ControlKey(
 			int16(kmsg.Metadata),
@@ -165,7 +165,7 @@ var _ = Describe("Discover", func() {
 
 	DescribeTable("Should say that authentication failed with a wrong password",
 		func(ctx SpecContext, typ string) {
-			c := MustSucceed(kfake.NewCluster(
+			c := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.EnableSASL(),
 				kfake.Superuser("PLAIN", "plain-user", "plain-pass"),
@@ -306,7 +306,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should read the newest record of more than 1,000 partitions",
 			func(ctx SpecContext) {
-				wide := MustSucceed(kfake.NewCluster(
+				wide := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.SeedTopics(1000, "a"),
 					kfake.SeedTopics(1, "b"),
@@ -333,7 +333,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should mark a topic that the user cannot read", func(ctx SpecContext) {
 			readable, hidden := uniqueTopic(), uniqueTopic()
-			aclCluster := MustSucceed(kfake.NewCluster(
+			aclCluster := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.EnableSASL(),
 				kfake.EnableACLs(),

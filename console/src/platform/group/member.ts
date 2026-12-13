@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { group, type resource, type Synnax } from "@synnaxlabs/client";
+import type { record } from "@synnaxlabs/x";
 import type { FC } from "react";
 
-import type { Tree } from "@/platform/tree";
+import { Tree } from "@/platform/tree";
 
 const SCOPES = new Set<resource.Type>(
   Object.values(group.MEMBER_RULES).map(({ scope }) => scope),
@@ -31,3 +32,21 @@ export interface Member {
   /** The item of a group's menu that creates a record of the type in the group. */
   CreateItem?: FC<CreateItemProps>;
 }
+
+interface GroupedQuery {
+  where: { groups: group.Key[] };
+}
+
+/** Returns the member that lists the records a typed client finds in a group. */
+export const createMember = <D extends record.KeyedNamed<record.Key>>(
+  type: group.MemberType,
+  retriever: (client: Synnax) => Tree.Retriever<GroupedQuery, D>,
+): Member => ({
+  type,
+  children: (client, key) =>
+    Tree.createSource(
+      retriever(client),
+      { where: { groups: [key] } },
+      Tree.toResource(type),
+    ),
+});

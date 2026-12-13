@@ -80,7 +80,7 @@ algorithm until an administrator sets them again.
 Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go defaults.
 `hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
 SecP384r1MLKEM1024 and MLKEM1024. Other clients fail the TLS handshake. `hybrid` and
-`cnsa2` are not valid with `--insecure`, and `cnsa2` needs `--no-driver`. See
+`cnsa2` are not valid with `--insecure`. See
 [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 </Field.Item>
@@ -239,6 +239,15 @@ In the environment variable, separate the methods with spaces:
 <Field.Item name="--session-idle-timeout" type="duration" default='"168h"' env="SYNNAX_SESSION_IDLE_TIMEOUT">
 
 Ends a login session after this long with no request from its client.
+
+</Field.Item>
+
+<Field.Item name="--idempotency-ttl" type="duration" default='"336h"' env="SYNNAX_IDEMPOTENCY_TTL">
+
+How long the Core keeps the record of a create that carried an idempotency key. A retry
+of that create with the same key in this time returns what the first call made, and
+creates nothing. The Driver uses this when it enrolls, so keep it at least as long as a
+Driver can stay offline. A value of 0 uses the default.
 
 </Field.Item>
 
@@ -416,6 +425,7 @@ Example files:
   "license-file": "/usr/local/synnax/synnax.lic",
   "debug": false,
   "session-idle-timeout": "168h",
+  "idempotency-ttl": "336h",
   "slow-consumer-timeout": "2.5s",
   "no-driver": false,
   "disable-integrations": [],
@@ -451,6 +461,7 @@ password: seldon
 license-file: /usr/local/synnax/synnax.lic
 debug: false
 session-idle-timeout: 168h
+idempotency-ttl: 336h
 slow-consumer-timeout: 2.5s
 no-driver: false
 disable-integrations: []
@@ -485,6 +496,7 @@ password = "seldon"
 license-file = "/usr/local/synnax/synnax.lic"
 debug = false
 session-idle-timeout = "168h"
+idempotency-ttl = "336h"
 slow-consumer-timeout = "2.5s"
 no-driver = false
 disable-integrations = []

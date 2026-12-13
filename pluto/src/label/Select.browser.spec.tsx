@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { color, id } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Access } from "@/access";
@@ -44,8 +45,8 @@ describe("Label.SelectMultiple", () => {
     await expect
       .poll(() => dotColor(tag.element().closest(".lyra-tag")))
       .toBe(expected);
-    await tag.click();
-    await userEvent.fill(page.getByPlaceholder("Search labels..."), lbl.name);
+    await clickInPage(tag);
+    await fillInPage(page.getByPlaceholder("Search labels..."), lbl.name);
     const option = page.getByRole("option", { name: lbl.name });
     await expect.element(option).toBeInTheDocument();
     await expect.poll(() => dotColor(option.element())).toBe(expected);
@@ -65,13 +66,13 @@ describe("Label.SelectSingle", () => {
       return <Label.SelectSingle value={lbl.key} onChange={vi.fn()} virtual={false} />;
     };
     await render(<Harness />, { wrapper });
-    await page.getByText(lbl.name).click();
-    await userEvent.fill(page.getByPlaceholder("Search labels..."), lbl.name);
+    await clickInPage(page.getByText(lbl.name));
+    await fillInPage(page.getByPlaceholder("Search labels..."), lbl.name);
     const option = page.getByRole("option", { name: lbl.name });
     await expect.element(option).toBeInTheDocument();
     expect(fireEvent.contextMenu(option.element())).toBe(false);
-    await page.getByRole("menuitem", { name: "Edit" }).click();
-    await userEvent.fill(page.getByLabelText("Label name"), `${lbl.name}-renamed`);
+    await clickInPage(page.getByRole("menuitem", { name: "Edit" }));
+    await fillInPage(page.getByLabelText("Label name"), `${lbl.name}-renamed`);
     await expect
       .poll(async () => (await client.labels.retrieve(lbl.key)).name)
       .toBe(`${lbl.name}-renamed`);

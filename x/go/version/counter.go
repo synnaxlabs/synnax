@@ -9,7 +9,7 @@
 
 package version
 
-// Counter is a simple monotonic counter that tracks a version.
+// Counter is a monotonic counter that tracks a version.
 type Counter int64
 
 // NewerThan returns true if the Counter is higher than other.

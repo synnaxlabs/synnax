@@ -11,8 +11,26 @@ import { type TimeSpan, TimeStamp, type TimeZone } from "@synnaxlabs/x";
 
 const DAY_MS = 86_400_000;
 
+const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+const YEAR_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
 const localMidnight = (date: Date): number =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+
+/**
+ * The local date of `ts`: `Aug 21`, with the year appended only when it differs from
+ * the year of `now`.
+ */
+export const formatDate = (ts: TimeStamp, now: TimeStamp): string =>
+  (ts.localYear === now.localYear ? DATE_FORMAT : YEAR_DATE_FORMAT).format(ts.date());
 
 /**
  * Names the local day of `ts` the way a person would relative to `now`: `Today`,
@@ -25,13 +43,8 @@ export const describeDay = (ts: TimeStamp, now: TimeStamp): string => {
   if (days === 0) return "Today";
   if (days === -1) return "Yesterday";
   if (days === 1) return "Tomorrow";
-  if (Math.abs(days) <= 6)
-    return date.toLocaleDateString(undefined, { weekday: "long" });
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: ts.localYear === now.localYear ? undefined : "numeric",
-  });
+  if (Math.abs(days) <= 6) return WEEKDAY_FORMAT.format(date);
+  return formatDate(ts, now);
 };
 
 /** @returns the first midnight in `timeZone` after `now`. */

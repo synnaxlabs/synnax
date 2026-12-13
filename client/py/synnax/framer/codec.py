@@ -50,7 +50,6 @@ def _bit_packed_byte_count(n_samples: int) -> int:
 
 
 def _time_range_nanoseconds(tr: TimeRange | None) -> tuple[int, int]:
-    """Returns the start and end of tr in nanoseconds, with no time range as zero."""
     return (0, 0) if tr is None else (int(tr.start), int(tr.end))
 
 
