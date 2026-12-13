@@ -49,6 +49,9 @@ does not post. Each sweep keeps the posted failures in an annotation for the nex
 It writes to <out>:
 
 - slack.json, a Slack payload, only when a failure qualifies for Slack.
+- posts.txt, the notice of the posted failures to print when no digest reaches Slack,
+  and posts.sent.txt, the notice to print when the digest of slack.json does. A
+  failure that a digest cut at MAX_SLACK is not posted.
 - issues.json, the issues it filed or commented on. This is the hook for agents: the
   shepherd or the dispatcher can take the open `flake` issues from here.
 - summary.md, every failure for the step summary.
@@ -244,7 +247,8 @@ def repeats(
     result: Result, before: dict[str, dict[str, Any]], until: datetime
 ) -> dict[str, dict[str, Any]]:
     """Marks each failure to post whose group a digest posted in the REPOST before
-    until, with its failures since that post. Returns the posts for the next sweep."""
+    until, with its failures since that post. Returns the posts for the next sweep
+    when this sweep posts nothing."""
     after = {k: v for k, v in before.items() if _time(v["at"]) > until - REPOST}
     groups: dict[str, list[Failure]] = {}
     for f in result.failures:
@@ -252,13 +256,26 @@ def repeats(
             groups.setdefault(_hash(f.group()), []).append(f)
     for key, group in groups.items():
         if key not in after:
-            after[key] = {"at": until.isoformat(), "n": group[0].recent or len(group)}
             continue
         after[key] = {**after[key], "n": after[key]["n"] + len(group)}
         for f in group:
             f.repeat = after[key]["n"]
-    newest = sorted(after.items(), key=lambda kv: kv[1]["at"])[-MAX_POSTED:]
-    return dict(newest)
+    return after
+
+
+def record(
+    posts: dict[str, dict[str, Any]], sent: dict[str, int], until: datetime
+) -> dict[str, dict[str, Any]]:
+    """Returns posts with the groups of sent, which a digest posted at until. It keeps
+    each group of sent, and the newest earlier posts up to MAX_POSTED in all."""
+    room = max(0, MAX_POSTED - len(sent))
+    older = sorted(
+        ((k, v) for k, v in posts.items() if k not in sent), key=lambda kv: kv[1]["at"]
+    )
+    kept = dict(older[max(0, len(older) - room) :])
+    for key, n in sent.items():
+        kept[key] = {"at": until.isoformat(), "n": n}
+    return kept
 
 
 def _unread(run: Run, job: Job, since: datetime | None) -> bool:
@@ -820,24 +837,45 @@ SECTIONS: tuple[tuple[str, Callable[[Failure], bool]], ...] = (
 )
 
 
-def digest(result: Result, since: datetime, repo_url: str) -> str | None:
+@dataclass(kw_only=True)
+class Digest:
+    text: str
+    # The failures of each group that text posts for the first time, by the hash of
+    # the group.
+    sent: dict[str, int]
+
+
+def digest(result: Result, since: datetime, repo_url: str) -> Digest | None:
     """Returns the Slack text of the failures that a person should act on, or None
     when each of them is a repeat of a post."""
     shown = [f for f in result.failures if f.alert]
     if all(f.repeat for f in shown):
         return None
-    lines = [f"*CI failures since {since:%H:%M} UTC*"]
+    lines: list[tuple[str, list[Failure]]] = [
+        (f"*CI failures since {since:%H:%M} UTC*", [])
+    ]
     for title, member in SECTIONS:
         groups: dict[str, list[Failure]] = {}
         for f in shown:
             if member(f):
                 groups.setdefault(f.group(), []).append(f)
         if groups:
-            lines += [title, *(_line(g, repo_url) for g in groups.values())]
-    text = "\n".join(lines)
-    if len(text) > MAX_SLACK:
-        text = text[:MAX_SLACK].rsplit("\n", 1)[0] + "\n… more in the run summary."
-    return text
+            lines.append((title, []))
+            lines += [(_line(g, repo_url), g) for g in groups.values()]
+    size = len(lines[0][0])
+    end = 1
+    while end < len(lines) and size + 1 + len(lines[end][0]) <= MAX_SLACK:
+        size += 1 + len(lines[end][0])
+        end += 1
+    text = "\n".join(line for line, _ in lines[:end])
+    if end < len(lines):
+        text += "\n… more in the run summary."
+    sent = {
+        _hash(g[0].group()): g[0].recent or len(g)
+        for _, g in lines[:end]
+        if g and not g[0].repeat
+    }
+    return Digest(text=text, sent=sent)
 
 
 def summary(result: Result) -> str:
@@ -864,6 +902,29 @@ def summary(result: Result) -> str:
     return "\n".join(rows) + "\n"
 
 
+def _notice(path: Path, posts: dict[str, dict[str, Any]]) -> None:
+    if posts:
+        path.write_text(f"::notice title={POSTED}::{json.dumps(posts)}\n")
+
+
+def report(
+    out: Path,
+    result: Result,
+    before: dict[str, dict[str, Any]],
+    since: datetime,
+    until: datetime,
+    repo_url: str,
+) -> None:
+    """Writes slack.json, posts.txt, posts.sent.txt, and summary.md to out."""
+    kept = repeats(result, before, until)
+    _notice(out / "posts.txt", kept)
+    post = digest(result, since, repo_url)
+    if post:
+        (out / "slack.json").write_text(json.dumps({"text": post.text}))
+        _notice(out / "posts.sent.txt", record(kept, post.sent, until))
+    (out / "summary.md").write_text(summary(result))
+
+
 def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", type=int, required=True)
@@ -884,15 +945,16 @@ def main(argv: list[str]) -> None:
     result = sweep(sweeper, since, until, unread(gh.api, repo))
     if result.unread:
         print(f"::notice title={UNREAD}::{json.dumps(result.unread)}")
-    kept = repeats(result, posted(gh.api, repo), until)
-    if kept:
-        print(f"::notice title={POSTED}::{json.dumps(kept)}")
     args.out.mkdir(parents=True, exist_ok=True)
-    text = digest(result, since, f"https://github.com/{repo}")
-    if text:
-        (args.out / "slack.json").write_text(json.dumps({"text": text}))
+    report(
+        args.out,
+        result,
+        posted(gh.api, repo),
+        since,
+        until,
+        f"https://github.com/{repo}",
+    )
     (args.out / "issues.json").write_text(json.dumps(sweeper.touched, indent=2))
-    (args.out / "summary.md").write_text(summary(result))
 
 
 if __name__ == "__main__":

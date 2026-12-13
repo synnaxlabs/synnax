@@ -15,6 +15,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+import triage_failures
 from failure_log import FailedTest
 from triage_failures import (
     MAX_TESTS,
@@ -24,7 +27,9 @@ from triage_failures import (
     digest,
     failed_jobs,
     posted,
+    record,
     repeats,
+    report,
     summary,
     sweep,
     unread,
@@ -135,6 +140,11 @@ def api(
 def run_sweep(fake: Api, dry_run: bool = False) -> tuple[Sweep, Result]:
     sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=dry_run)
     return sweeper, sweep(sweeper, SINCE, UNTIL)
+
+
+def slack(result: Result) -> str | None:
+    post = digest(result, SINCE, URL)
+    return post.text if post else None
 
 
 class TestWindow:
@@ -408,7 +418,7 @@ class TestSweep:
             {"number": 77, "key": key, "new": True},
             {"number": 77, "key": key, "new": False},
         ]
-        text = digest(result, SINCE, URL)
+        text = slack(result)
         assert text is not None
         assert text.startswith("*CI failures since 15:00 UTC*\n*New*\n")
         assert f"<{URL}/issues/77|#77>" in text
@@ -606,7 +616,7 @@ class TestDigest:
             },
         )
         _, result = run_sweep(fake)
-        text = digest(result, SINCE, URL)
+        text = slack(result)
         assert text == (
             "*CI failures since 15:00 UTC*\n*New*\n"
             "• `integration task/ni_counter_read_forms`: 2 failures, "
@@ -623,7 +633,7 @@ class TestDigest:
             **{r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly)},
         )
         _, result = run_sweep(fake)
-        text = digest(result, SINCE, URL)
+        text = slack(result)
         assert text is not None
         assert text.split("\n")[2:] == [
             "• `Integration / build (windows): no test failed`: 1 failure, "
@@ -678,7 +688,7 @@ class TestSlack:
 
     def test_should_post_a_known_flake_that_reaches_the_rate(self) -> None:
         _, result = run_sweep(self.known(RATE - 1))
-        text = digest(result, SINCE, URL)
+        text = slack(result)
         assert text is not None
         assert "*Known*" in text
         assert f"`: {RATE} failures in 24 hours, <{URL}/issues/12|#12>" in text
@@ -728,7 +738,7 @@ class TestSlack:
     def test_should_post_a_queue_break_across_pull_requests(self) -> None:
         other = "gh-readonly-queue/main/pr-10736-f00"
         _, result = run_sweep(self.queue_break(QUEUE, other))
-        text = digest(result, SINCE, URL)
+        text = slack(result)
         assert text is not None
         assert "*New*" in text
 
@@ -787,7 +797,7 @@ class TestSlack:
             },
         )
         _, result = run_sweep(fake)
-        text = digest(result, SINCE, URL)
+        text = slack(result)
         assert text is not None
         assert "*Known*" in text
         assert f": 1 failure, <{URL}/issues/78|#78>" in text
@@ -837,7 +847,7 @@ class TestRepeats:
     def test_should_show_a_repeat_under_known_with_its_count(self) -> None:
         result = self.result(self.BUILD, self.LINT)
         repeats(result, self.post(self.BUILD, UNTIL - timedelta(hours=2), 11), UNTIL)
-        text = digest(result, SINCE, URL)
+        text = slack(result)
         assert text is not None
         assert text.split("\n")[1:] == [
             "*New*",
@@ -847,14 +857,75 @@ class TestRepeats:
             f"<{URL}/actions/runs/1/job/5|job>",
         ]
 
-    def test_should_post_a_failure_as_new_again_after_a_day(self) -> None:
+    def notice(self, path: Path) -> dict[str, dict[str, Any]]:
+        text = path.read_text()
+        prefix = "::notice title=Posted failures::"
+        assert text.startswith(prefix)
+        posts: dict[str, dict[str, Any]] = json.loads(text[len(prefix) :])
+        return posts
+
+    def test_should_post_a_failure_as_new_again_after_a_day(
+        self, tmp_path: Path
+    ) -> None:
         result = self.result(self.BUILD)
-        old = UNTIL - timedelta(hours=25)
-        kept = repeats(result, self.post(self.BUILD, old, 11), UNTIL)
-        text = digest(result, SINCE, URL)
-        assert text is not None
+        old = self.post(self.BUILD, UNTIL - timedelta(hours=25), 11)
+        report(tmp_path, result, old, SINCE, UNTIL, URL)
+        text = json.loads((tmp_path / "slack.json").read_text())["text"]
         assert "*New*" in text
-        assert kept == self.post(self.BUILD, UNTIL)
+        assert self.notice(tmp_path / "posts.sent.txt") == self.post(self.BUILD, UNTIL)
+        assert not (tmp_path / "posts.txt").exists()
+
+    def test_should_not_keep_a_new_failure_when_the_post_fails(
+        self, tmp_path: Path
+    ) -> None:
+        result = self.result(self.BUILD, self.LINT)
+        at = UNTIL - timedelta(hours=2)
+        report(tmp_path, result, self.post(self.BUILD, at, 11), SINCE, UNTIL, URL)
+        repeat = self.post(self.BUILD, at, 12)
+        assert self.notice(tmp_path / "posts.txt") == repeat
+        sent = self.notice(tmp_path / "posts.sent.txt")
+        assert sent == {**repeat, **self.post(self.LINT, UNTIL)}
+
+    def test_should_write_no_notice_when_nothing_was_posted(
+        self, tmp_path: Path
+    ) -> None:
+        report(tmp_path, Result(), {}, SINCE, UNTIL, URL)
+        assert not (tmp_path / "posts.txt").exists()
+        assert not (tmp_path / "posts.sent.txt").exists()
+        assert not (tmp_path / "slack.json").exists()
+        assert (tmp_path / "summary.md").read_text() == "No failed jobs.\n"
+
+    def test_should_not_keep_a_failure_that_a_long_digest_cut(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = self.result(self.BUILD, self.LINT)
+        header = "*CI failures since 15:00 UTC*\n*New*\n"
+        first = f"• `{self.BUILD}`: 1 failure, <{URL}/actions/runs/1/job/5|job>"
+        monkeypatch.setattr(triage_failures, "MAX_SLACK", len(header + first))
+        post = digest(result, SINCE, URL)
+        assert post is not None
+        assert post.text == f"{header}{first}\n… more in the run summary."
+        assert post.sent == {k: v["n"] for k, v in self.post(self.BUILD, UNTIL).items()}
+
+    def test_should_keep_every_failure_a_sweep_posted_over_the_cap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(triage_failures, "MAX_POSTED", 2)
+        older = {
+            **self.post(self.BUILD, UNTIL - timedelta(hours=3)),
+            **self.post(self.LINT, UNTIL - timedelta(hours=2)),
+        }
+        kept = record(older, {"a": 1}, UNTIL)
+        assert kept == {
+            **self.post(self.LINT, UNTIL - timedelta(hours=2)),
+            "a": {"at": UNTIL.isoformat(), "n": 1},
+        }
+        kept = record(older, {"a": 1, "b": 2, "c": 3}, UNTIL)
+        assert sorted(kept) == ["a", "b", "c"]
+
+    def test_should_read_no_posts_before_the_first_sweep(self) -> None:
+        fake = Api({r"report\.ci-failures\.yaml/runs\?status": ""})
+        assert posted(fake, REPO) == {}
 
     def test_should_keep_the_first_post_and_add_the_failures(self) -> None:
         result = self.result(self.BUILD)
