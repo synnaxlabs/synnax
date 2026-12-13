@@ -72,9 +72,9 @@ These properties are the same for each message format.
   type="duration"
 >
   How often the device sends the message, as its protocol states. Empty means that the
-  protocol states none. When you pick the message for the target of a serial, TCP, or
-  UDP write task, the Console sets the period of the target to the cycle time. In the
-  Console, a number with no unit is in milliseconds.
+  protocol states none. When you pick the message for the target of a serial, TCP, UDP,
+  or WebSocket write task, the Console sets the period of the target to the cycle time.
+  In the Console, a number with no unit is in milliseconds.
 </Field.Item>
 
 </Field.List>
@@ -123,8 +123,8 @@ These properties are the same for each message format.
 
 ## JSON messages
 
-A JSON message reads one JSON document. MQTT, Kafka, HTTP, serial, TCP, and UDP read and
-write tasks use JSON messages.
+A JSON message reads one JSON document. MQTT, Kafka, HTTP, serial, TCP, UDP, and
+WebSocket read and write tasks use JSON messages.
 
 ### JSON message properties
 
@@ -343,7 +343,7 @@ click **Add mapping**.
 ## Text messages
 
 A text message reads one line of text. MQTT, Kafka, and HTTP read tasks, and serial,
-TCP, and UDP read and write tasks, use text messages.
+TCP, UDP, and WebSocket read and write tasks, use text messages.
 
 ### Text message properties
 
@@ -401,7 +401,8 @@ TypeScript, `encoding` is `"delimited"` or `"tagged"`.
 ## Binary messages
 
 A binary message reads the bytes of one frame, such as a CAN frame. MQTT, Kafka, and
-HTTP read tasks, and serial, TCP, and UDP read and write tasks, use binary messages.
+HTTP read tasks, and serial, TCP, UDP, and WebSocket read and write tasks, use binary
+messages.
 
 ### Binary message properties
 
@@ -560,6 +561,8 @@ one message.
   must have the same framing. Each target of a write task uses the framing of its ICD.
 - **UDP** -> with no framing, each datagram holds one message. With a framing, the task
   splits each datagram into frames.
+- **WebSocket** -> with no framing, each WebSocket message holds one message. With a
+  framing, the task splits each WebSocket message into frames.
 - **MQTT, Kafka, and HTTP** -> the tasks ignore the framing.
 
 A read task finds the frames in the bytes that arrive. A write task puts each message in

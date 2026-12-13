@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -56,6 +57,8 @@ public:
         std::size_t errors = 0;
         /// @brief overruns is the number of overruns that the read reports.
         std::size_t overruns = 0;
+        /// @brief dropped is the number of dropped messages that the read reports.
+        std::size_t dropped = 0;
     };
 
     /// @brief chunks holds each read to come.
@@ -66,6 +69,8 @@ public:
     std::vector<x::telem::TimeSpan> timeouts;
     /// @brief writes holds the bytes of each write.
     std::vector<std::vector<std::uint8_t>> writes;
+    /// @brief kinds holds the frame kind of each write.
+    std::vector<transport::FrameKind> kinds;
     /// @brief write_err is the error of each write after the first allowed writes,
     /// which then keeps no bytes.
     x::errors::Error write_err;
@@ -84,18 +89,21 @@ public:
             {.data = this->held,
              .time = this->time,
              .errors = r.errors,
-             .overruns = r.overruns},
+             .overruns = r.overruns,
+             .dropped = r.dropped},
             r.err,
         };
     }
 
     x::errors::Error write(
         const std::span<const std::uint8_t> data,
+        const transport::FrameKind kind,
         x::telem::TimeSpan /*timeout*/
     ) override {
         if (this->write_err && this->writes.size() >= this->allowed)
             return this->write_err;
         this->writes.emplace_back(data.begin(), data.end());
+        this->kinds.push_back(kind);
         return x::errors::NIL;
     }
 
@@ -526,6 +534,40 @@ TEST(Receiver, WarnsAboutLineErrorsBeforeDecodeErrors) {
     ASSERT_EQ(res.warning.message, "Received serial line errors");
 }
 
+/// @brief it should warn about the messages that a transport dropped, and decode the
+/// frames of the read.
+TEST(Receiver, WarnsAboutDroppedMessages) {
+    auto r = fixed();
+    Memory t;
+    t.chunks.push_back({.bytes = {0, 7}, .dropped = 3});
+    t.chunks.push_back({.bytes = {0, 8}});
+    x::telem::Frame fr;
+    const auto res = r.read(t, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(res.warning.message, "Dropped messages");
+    ASSERT_EQ(
+        res.warning.description,
+        "The device sent messages larger than its maximum message size, or more "
+        "messages than it holds before the task reads them. Raise the maximum message "
+        "size of the device."
+    );
+    ASSERT_TRUE(r.read(t, fr).warning.empty());
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0, 8.0}));
+}
+
+/// @brief it should give equal warnings for reads with different counts of dropped
+/// messages.
+TEST(Receiver, GivesSameWarningForDifferentDropCounts) {
+    auto r = fixed();
+    Memory t;
+    t.chunks.push_back({.dropped = 1});
+    t.chunks.push_back({.dropped = 40});
+    x::telem::Frame fr;
+    const auto first = r.read(t, fr).warning;
+    ASSERT_FALSE(first.empty());
+    ASSERT_EQ(r.read(t, fr).warning, first);
+}
+
 /// @brief it should drop the bytes of a partial frame on reopen.
 TEST(Receiver, DropsPartialFrameOnReopen) {
     auto r = fixed();
@@ -845,6 +887,96 @@ TEST(Receiver, SendsStartRequestWholeOnDatagram) {
     ASSERT_NIL(r.read(t, fr).error);
     const std::string want = R"({"op":"sub"})";
     ASSERT_EQ(t.writes, (Writes{{want.begin(), want.end()}}));
+}
+
+/// @brief it should send the start request and the poll query of an entry of binary
+/// messages as binary, and those of an entry of text or JSON messages as text.
+TEST(Receiver, SendsRequestsInFrameKindOfEntryMessages) {
+    const auto poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(10)};
+    const auto binary = pairs(std::nullopt);
+    auto b = ASSERT_NIL_P(
+        receiver({starting(binary, "sub", poll)}, {binary.ic}, binary.channels, true)
+    );
+    Memory bt;
+    x::telem::Frame fr;
+    ASSERT_NIL(b.read(bt, fr).error);
+    ASSERT_EQ(
+        bt.kinds,
+        (std::vector{transport::FrameKind::BINARY, transport::FrameKind::BINARY})
+    );
+    for (const auto &text: {lines(), documents(std::nullopt, 2, 1, "doc")}) {
+        auto t = ASSERT_NIL_P(
+            receiver({starting(text, "sub", poll)}, {text.ic}, text.channels, true)
+        );
+        Memory tt;
+        ASSERT_NIL(t.read(tt, fr).error);
+        ASSERT_EQ(
+            tt.kinds,
+            (std::vector{transport::FrameKind::TEXT, transport::FrameKind::TEXT})
+        );
+    }
+}
+
+/// @brief it should send the requests of an entry of JSON messages as text with no
+/// framing, a newline delimiter, or a fixed length, and as binary in a COBS framing,
+/// whose bytes are not UTF-8.
+TEST(Receiver, SendsRequestsAsTextOnlyInFramingThatKeepsText) {
+    using transport::FrameKind;
+    const std::vector<
+        std::tuple<std::string, std::optional<synnax::icd::Framing>, FrameKind>>
+        cases{
+            {"no framing", std::nullopt, FrameKind::TEXT},
+            {"newline",
+             synnax::icd::DelimitedFraming{.delimiter = "\n"},
+             FrameKind::TEXT},
+            {"fixed", synnax::icd::FixedFraming{.length = 3}, FrameKind::TEXT},
+            {"COBS", synnax::icd::CobsFraming{}, FrameKind::BINARY},
+    };
+    const auto poll = synnax::bus::Poll{
+        .query = {'g', 'e', 't'},
+        .rate = x::telem::Rate(10),
+    };
+    for (const auto &[name, framing, kind]: cases) {
+        SCOPED_TRACE(name);
+        auto cfg = documents(std::nullopt, 2, 1, "doc");
+        cfg.ic.framing = framing;
+        auto r = ASSERT_NIL_P(
+            receiver({starting(cfg, "sub", poll)}, {cfg.ic}, cfg.channels, true)
+        );
+        Memory t;
+        x::telem::Frame fr;
+        ASSERT_NIL(r.read(t, fr).error);
+        EXPECT_EQ(t.kinds, (std::vector{kind, kind}));
+    }
+}
+
+/// @brief it should send the start request of an entry that reads no messages as
+/// binary in a COBS framing.
+TEST(Receiver, SendsStartRequestOfEntryWithNoMessagesAsBinaryInCOBS) {
+    const auto binary = pairs(synnax::icd::CobsFraming{});
+    synnax::bus::ReadEntry empty{.icd = binary.ic.key};
+    empty.start_request = {'g', 'o'};
+    auto r = ASSERT_NIL_P(
+        receiver({binary.entry(), empty}, {binary.ic}, binary.channels, true)
+    );
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.kinds, (std::vector{transport::FrameKind::BINARY}));
+}
+
+/// @brief it should send the start request of an entry that reads no messages as text.
+TEST(Receiver, SendsStartRequestOfEntryWithNoMessagesAsText) {
+    const auto binary = pairs(std::nullopt);
+    synnax::bus::ReadEntry empty{.icd = binary.ic.key};
+    empty.start_request = {'g', 'o'};
+    auto r = ASSERT_NIL_P(
+        receiver({binary.entry(), empty}, {binary.ic}, binary.channels, true)
+    );
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.kinds, (std::vector{transport::FrameKind::TEXT}));
 }
 
 /// @brief it should reject a start request that the framing cannot hold.

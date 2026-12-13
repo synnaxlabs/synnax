@@ -58,7 +58,8 @@ const xBounds = ({ x, xOffset, count }: DrawOperation): bounds.Bounds =>
  * one multiple when they hold one sample more or less. Otherwise, it is the samples of
  * the ops per pixel column of the view over groupsPerColumn, rounded down to a power of
  * two. Returns 1, meaning no reduction, when that is below 2 or a span is zero or not
- * finite.
+ * finite. An op of one sample adds nothing to the density: it spans no time, and it
+ * can lie far from the other samples.
  */
 export const groupSize = (
   ops: DrawOperation[],
@@ -77,6 +78,7 @@ export const groupSize = (
         reduced = op;
       continue;
     }
+    if (op.count < 2) continue;
     count += op.count;
     const b = xBounds(op);
     lower = Math.min(lower, b.lower);
