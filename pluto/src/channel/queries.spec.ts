@@ -942,9 +942,7 @@ describe("queries", () => {
       const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
       act(() => {
         result.current.form.set(cpath.expression, `return ${id.create()} * 3`);
-        result.current.form.set(cpath.operations, [
-          { ...window, resetChannel: reset.key },
-        ]);
+        result.current.form.set(cpath.operations, [{ ...window, reset: reset.key }]);
       });
       const before = await storedOf(calc.key);
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
