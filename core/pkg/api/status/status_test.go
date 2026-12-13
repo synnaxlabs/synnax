@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -80,7 +79,6 @@ var _ = Describe("Service.Set", func() {
 		grantOn(ctx, author.ResourceID(),
 			[]access.Action{access.ActionUpdate},
 			resource.ID{Type: resource.TypeRack},
-			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeTask})
 	})
 
@@ -102,8 +100,6 @@ var _ = Describe("Service.Set", func() {
 		Entry("rack string", rackOwner, "not an object"),
 		Entry("rack array", rackOwner, []any{"not", "an", "object"}),
 		Entry("rack field type", rackOwner, map[string]any{"running": "yes"}),
-		Entry("device string", deviceOwner, "not an object"),
-		Entry("device field type", deviceOwner, map[string]any{"rack": "not a key"}),
 		Entry("task number", taskOwner, 12),
 		Entry("task field type", taskOwner, map[string]any{"running": "yes"}),
 		Entry("task data array", taskOwner, map[string]any{"data": []any{1, 2}}),
@@ -123,6 +119,16 @@ var _ = Describe("Service.Set", func() {
 		},
 	)
 
+	It("Should reject a legacy device owner at the owner path", func(ctx SpecContext) {
+		owner := resource.ID{Type: resource.TypeDevice, Key: "dev"}
+		Expect(set(ctx, newStatus(&owner, nil))).Error().To(MatchError(
+			And(
+				ContainSubstring("statuses.0.owner"),
+				ContainSubstring("unknown owner type device"),
+			),
+		))
+	})
+
 	DescribeTable(
 		"Should accept details the owner can decode",
 		func(ctx SpecContext, create func(SpecContext) resource.ID, details any) {
@@ -134,9 +140,6 @@ var _ = Describe("Service.Set", func() {
 		Entry("rack with no details", createRack, nil),
 		Entry("rack running", createRack, map[string]any{"running": true}),
 		Entry("rack with extra fields", createRack, map[string]any{"rack": 65537}),
-		Entry("device", createDevice, map[string]any{
-			"rack": 65537, "data": map[string]any{"any": "thing"},
-		}),
 		Entry("task", createTask, map[string]any{
 			"running": true,
 			"data":    map[string]any{"a": 1},
@@ -419,13 +422,6 @@ func createRack(ctx SpecContext) resource.ID {
 	return r.ResourceID()
 }
 
-func createDevice(ctx SpecContext) resource.ID {
-	GinkgoHelper()
-	d := device.Device{Key: uuid.New().String(), Name: "device"}
-	Expect(devices.NewCreate().Entry(&d).Exec(ctx, db)).To(Succeed())
-	return d.ResourceID()
-}
-
 func createTask(ctx SpecContext) resource.ID {
 	GinkgoHelper()
 	t := task.Task{Key: uuid.New(), Name: "task"}
@@ -435,7 +431,6 @@ func createTask(ctx SpecContext) resource.ID {
 
 var (
 	rackOwner    = resource.ID{Type: resource.TypeRack, Key: "65537"}
-	deviceOwner  = resource.ID{Type: resource.TypeDevice, Key: "dev"}
 	taskOwner    = resource.ID{Type: resource.TypeTask, Key: uuid.New().String()}
 	channelOwner = resource.ID{Type: resource.TypeChannel, Key: "12"}
 )
