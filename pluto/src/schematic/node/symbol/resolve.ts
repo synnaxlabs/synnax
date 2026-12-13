@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions } from "@synnaxlabs/x";
 
-import { BUILTINS, SIZED } from "@/schematic/node/builtins";
+import { BUILTINS, PARTS } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Region } from "@/schematic/node/common/region";
 import { Symbol } from "@/schematic/symbol";
@@ -29,15 +29,14 @@ export interface Resolved {
 
 /**
  * Resolves a symbol reference to its spec, reading a custom symbol from the Core. A
- * built-in that sizes itself to its pipe draws for a pipe of outer width tube when one
- * holds it.
+ * line part draws for a pipe of outer width tube when one holds it.
  */
 export const useResolved = (ref: schematic.symbol.Ref, tube?: number): Resolved => {
   const custom = Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   switch (ref.type) {
     case "builtin": {
       const base = BUILTINS.get(ref.name);
-      const sized = tube == null ? undefined : SIZED.get(ref.name);
+      const sized = tube == null ? undefined : PARTS.get(ref.name);
       const spec = sized == null || tube == null ? base : sized(tube);
       const frame =
         spec === base || base == null ? undefined : Region.measure(base.drawing.markup);

@@ -94,6 +94,8 @@ export interface Pipe {
 /** Line is a pipe laid out for drawing. */
 export interface Line {
   key: string;
+  /** points is the path of the line from handle to handle. A tee, a grip, or a label
+   * that goes on the line goes on these points. */
   points: xy.XY[];
   /** bridges are the points where this line passes over another. */
   bridges: Crossings.Bridge[];
@@ -114,6 +116,9 @@ export interface Line {
   /** joint is what the line draws where it meets other tubular lines. Absent for a line
    * that meets none. */
   joint?: joints.Joint;
+  /** drawn is the path the line draws, where it differs from points: it runs on past a
+   * handle to the center of a line part, under the part. It is for drawing alone. */
+  drawn?: xy.XY[];
 }
 
 export interface LayoutParams {
@@ -174,6 +179,18 @@ const SAME = 0.01;
 /** endOf is where a pipe's line meets the body at one end. */
 const endOf = (end: End, body: Body): xy.XY =>
   body.routing === "center" ? box.center(body.box) : end.handle.position;
+
+/**
+ * under runs the end of a line at a body that routes "under" on to the body's center,
+ * along the run out of its handle. Every other end stays.
+ */
+const under = (at: xy.XY, end: End, body: Body): xy.XY => {
+  if (body.routing !== "under") return at;
+  const center = box.center(body.box);
+  return Route.OUTWARD[end.handle.orientation].x !== 0
+    ? { x: center.x, y: at.y }
+    : { x: at.x, y: center.y };
+};
 
 /**
  * settle slides the end corners of a drawn pipe onto the lines out of its handles, so a
@@ -335,7 +352,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   const obstacles: Route.Obstacle[] = [];
   for (const b of bodies.values()) {
     if (b.routing === "through") continue;
-    if (b.routing === "around" && box.area(b.box) > 0)
+    if ((b.routing === "around" || b.routing === "under") && box.area(b.box) > 0)
       obstacles.push({ key: b.key, box: b.box });
     b.keepouts.forEach((k, i) => obstacles.push({ key: `${b.key}:${i}`, box: k }));
   }
@@ -450,10 +467,17 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   }
   const joined = Route.join(square, tees);
   const lines: Line[] = [];
-  for (const { pipe } of resolved) {
-    const points = joined.get(pipe.key);
-    if (points == null) continue;
+  for (const { pipe, source, target } of resolved) {
+    const path = joined.get(pipe.key);
+    if (path == null) continue;
+    const points = [...path];
+    const last = points.length - 1;
+    const drawn = [...path];
+    drawn[0] = under(path[0], pipe.source, source);
+    drawn[last] = under(path[last], pipe.target, target);
+    const runs = !xy.equals(drawn[0], path[0]) || !xy.equals(drawn[last], path[last]);
     lines.push({
+      ...(runs ? { drawn } : {}),
       key: pipe.key,
       points,
       bridges: [],
@@ -472,7 +496,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       .filter((ln) => ln.tubular)
       .map((ln) => ({
         key: ln.key,
-        points: ln.points,
+        points: ln.drawn ?? ln.points,
         width: ln.width,
         inner: Math.min(ln.width, tubeWidth(ln.strokeWidth)),
         radius: cornerRadius(ln.width),

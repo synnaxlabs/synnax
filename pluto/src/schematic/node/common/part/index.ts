@@ -7,12 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
-
-import { Custom } from "@/schematic/node/common/custom";
-import svg from "@/schematic/node/fittings/Cap.svg?raw";
-
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
-  svg,
-  handles: [{ key: "1", position: { x: 0.076923, y: 0.5 }, orientation: "left" }],
-});
+export * as Part from "@/schematic/node/common/part/part";
