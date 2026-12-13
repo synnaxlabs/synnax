@@ -1,0 +1,8 @@
+[
+  {
+    "module": "gorp",
+    "package": "github.com/synnaxlabs/gorp",
+    "name": "BindValues",
+    "caller": "sy-7455-write-pointer-entries-from-the-query-plugin-behind-a"
+  }
+]

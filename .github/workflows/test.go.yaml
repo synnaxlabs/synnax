@@ -774,7 +774,9 @@ jobs:
             "${suites[@]}"
           [[ $FILTERED == true ]] || exit 0
           mkdir -p "$(dirname "$COUNT")"
-          jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT" > "$COUNT"
+          # On Windows, jq ends its line with CRLF, and the specs job adds the counts.
+          jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT" |
+            tr -d '\r' > "$COUNT"
         working-directory: ${{ inputs.directory }}
 
       - name: Upload the spec count

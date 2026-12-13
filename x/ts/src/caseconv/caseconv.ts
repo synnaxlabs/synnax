@@ -280,8 +280,7 @@ const createConverter = (
         if (!isPreservedType(v)) return converter(v, elemOpt);
       } else if (Array.isArray(v)) {
         if (encode != null) return encode(v);
-        const temp: record.Unknown = converter({ key: v }, elemOpt);
-        return temp.key;
+        return mapArray(v, { schema: getArrayElementSchema(elemOpt.schema) });
       }
       return v;
     });
@@ -314,12 +313,10 @@ const createConverter = (
         } else if (Array.isArray(value)) {
           const encode = encoderOf(valueSchema);
           if (encode != null) value = encode(value);
-          else {
-            const elemOpt: Options = { schema: getArrayElementSchema(valueSchema) };
-            value = (value as unknown[]).map((v) =>
-              isValidObject(v) && !isPreservedType(v) ? converter(v, elemOpt) : v,
-            );
-          }
+          else
+            value = mapArray(value as unknown[], {
+              schema: getArrayElementSchema(valueSchema),
+            });
         }
         res[key] = value;
       }
