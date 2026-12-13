@@ -632,7 +632,7 @@ file depend on the state alone. A count is the index of the next record minus it
 | 1 Parts (head)    | 48          | Part identity, generation of the switch that wrote it, file length, lowest and highest pointer time (8 bytes each); offset of its bitmap in section 2 or `0xFFFFFFFF`, header CRC of the part (4 each)                                            |
 | 2 Dead (head)     | 1           | Bitmap bytes. Bit `i` of the bitmap of a part: segment record `i` of that part is dead                                                                                                                                                            |
 | 3 Kills (head)    | 24          | Key and flags (4 each; bit 0: every segment of the key), segment identity (8), generation (8). A dead mark for parts of that generation or older that is not yet in a bitmap                                                                      |
-| 4 Channels (head) | 16          | Key, index of its first segment record, oldest and newest part that hold the key (indexes in section 1, read by history lookups) (4 each)                                                                                                         |
+| 4 Channels (head) | 24          | Key, index of its first segment record, oldest and newest part that hold the key (indexes in section 1, read by history lookups) (4 each); size of the samples of the key in parts (8)                                                            |
 | 4 Channels (part) | 8           | Key, index of its first segment record (4 each)                                                                                                                                                                                                   |
 | 5 Segments        | 32          | Identity (8); clock key, length, `tail_crc`, index of its first pointer record (4 each); format version (2); type code (1); flags (1; bit 0 sealed, bit 1 has a check file, bit 2 kept); old file number `N` of a version 0 segment (2); zero (2) |
 | 6 Pointers        | 36          | First stamp, last stamp, alignment (8 each); stream offset, byte length, samples (4 each)                                                                                                                                                         |
@@ -647,14 +647,16 @@ file depend on the state alone. A count is the index of the next record minus it
   not with history.
 - **Part**: Sections 4, 5, 6, and 8: sealed segments and their pointers as they were at
   the switch, written once. A kill in the head hides records in parts of its generation
-  or older. The checkpointer writes a part again, under a new identity, only when half
-  of its segments are dead, and those marks then leave the head. A switch that cannot
-  read the records of a part (§6, row 5c) folds every other part and keeps the kills
-  that name that part in section 3 of the head, so they still hide its records at each
-  read and outlive a restart. Each later switch tries that fold again, and the Core
-  raises a status that names the part. A delete over old history loads its cut segments'
-  records from their parts, puts them back in the head, and cuts them there; they stay
-  in memory until the next switch.
+  or older. Each record that changes or ends a sealed segment makes that kill itself: a
+  Tombstone, a Replace for its old segment, and a Kept for the segment that it marks. A
+  replay then makes the same kills under any threshold of the open. The checkpointer
+  writes a part again, under a new identity, only when half of its segments are dead,
+  and those marks then leave the head. A switch that cannot read the records of a part
+  (§6, row 5c) folds every other part and keeps the kills that name that part in section
+  3 of the head, so they still hide its records at each read and outlive a restart. Each
+  later switch tries that fold again, and the Core raises a status that names the part.
+  A delete over old history loads its cut segments' records from their parts, puts them
+  back in the head, and cuts them there; they stay in memory until the next switch.
 - **Lazy history**: The engine holds only the state of the head in memory. Reads, the
   claim check of a writer on old time, deletes, and compaction load part chunks through
   a cache.
@@ -999,8 +1001,9 @@ the first write takes over only durable commits.
   writer holds that clock, the key's newest open segment on a clock that no writer holds
   stands in, so a session that takes a command channel again reuses its clock. It drops
   a candidate that is a key of the group, one that an open writer holds, one that
-  another group of the same open took, one whose last stamp is not before the writer's
-  start, and one that the Core named as a clock with a channel record
+  another group of the same open took, one whose directory `Open` skipped for a bad or
+  missing channel file, as a create refuses that key, one whose last stamp is not before
+  the writer's start, and one that the Core named as a clock with a channel record
   (`DB.SetRecordedClocks`, NEW, from RFC 0120 Phase 50). The Core calls it after its
   start check and before any writer opens, since that check reads `Keys` from the open
   database. The group with the most keys on one candidate picks first, and on a tie the
@@ -1400,7 +1403,12 @@ update backup of RFC 0102.
      stays, and the other keeps its samples outside the overlap. Two that claim the same
      bytes for other times come from a file that the old compaction moved: the stamps
      decide in a clock file, and a data file keeps neither.
-   - A crossing record of a clock keeps the stamps that lie in its time range.
+   - A crossing record of a clock cut in its start has its place, size, and end from one
+     write, so it keeps every stamp there that is before its end. Any other keeps the
+     stamps that lie in its time range.
+   - A whole data record with fewer stamps than samples takes them from its start when a
+     stamp lies at its start, else from its end when its last stamp is 1 ns before its
+     end. Else it goes.
    - A crossing record of a data channel keeps only samples that no whole record holds,
      by where the sector edge cuts it. Cut inside its start: its end, offset, and size
      come from one write, so its last sample takes the last stamp before its end. Cut
@@ -1408,15 +1416,19 @@ update backup of RFC 0102.
      takes the first stamp of its range, and it holds as many samples as that range has
      stamps. Both stop at a gap between index records.
    - Cut between those, nothing joins its times to its bytes. With as many samples as
-     stamps it stays, unless the bytes right before it and the stamps right after it are
-     both unused, each for at least its count of samples: a tear between two records
-     leaves both. With another count it goes, unless it is the last record and no unused
-     bytes lie right before it, as when a write made it longer: it then keeps the
-     samples that have stamps.
+     stamps it stays, unless three signs of a tear between two records meet: unused
+     bytes right before it and unused stamps right after it, each for at least its count
+     of samples, and more samples between it and the record before it in the data file
+     than stamps between the two in the clock file. A write puts the stamp of each
+     sample in the clock file, so a file that no tear touched never shows the third
+     sign. With another count it goes, unless it is the last record and no unused bytes
+     lie right before it, as when a write made it longer: it then keeps the samples that
+     have stamps.
 
    One class stays: a crossing record with the times of one record and the bytes of
-   another, where a write out of time order put the unused bytes elsewhere. Every field
-   looks right, so the conversion keeps it, as the old layout reads it.
+   another, where a write out of time order put the unused bytes elsewhere, or a stretch
+   with no data hides the third sign. Every field looks right, so the conversion keeps
+   it, as the old layout reads it.
 
 3. Apply the rule of `TruncateToIndex` once, in memory: a data pointer keeps the samples
    that its clock has stamps for. Log each cut. The cut of step 2 runs first, so a
