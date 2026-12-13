@@ -436,6 +436,8 @@ jobs:
       coverage_flag: cesium
       directory: cesium
       full_sweep: *full
+      # Overrides -p: 4 processes run a 16 GB runner out of memory until SY-7683 lands.
+      ginkgo_flags: --procs=2
       lint_inputs_moved: *lint
       macos: *full
       windows: *full

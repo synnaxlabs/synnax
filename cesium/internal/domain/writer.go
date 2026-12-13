@@ -180,7 +180,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error)
 	started := !cfg.Start.IsZero()
 	if started && db.idx.overlap(cfg.domain()) {
 		return nil, errors.Wrap(
-			NewRangeWriteConflictError(cfg.domain(), db.idx.timeRange()),
+			newRangeWriteConflictError(cfg.domain(), db.idx.timeRange()),
 			"cannot open writer because there is already data in the writer's time range",
 		)
 	}
@@ -234,7 +234,7 @@ func (w *Writer) SetStart(start telem.TimeStamp) error {
 	cfg.Start = start
 	if w.idx.overlap(cfg.domain()) {
 		return errors.Wrap(
-			NewRangeWriteConflictError(cfg.domain(), w.idx.timeRange()),
+			newRangeWriteConflictError(cfg.domain(), w.idx.timeRange()),
 			"cannot start writer because there is already data in the writer's time range",
 		)
 	}
