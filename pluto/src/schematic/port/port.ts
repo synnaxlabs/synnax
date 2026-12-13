@@ -50,9 +50,9 @@ export const endsAt = <P extends Pipe>(
 };
 
 /**
- * free returns true when a pipe from the symbol source may end on handle, whose node
- * has ports. A pipe never joins a symbol to itself, and a port holds one pipe. The ends
- * of moving, a pipe whose end a person drags, count as free.
+ * free returns true when a pipe from the symbol source may end on handle. ports are the
+ * handles of the node of handle. A pipe never joins a symbol to itself, and a port
+ * holds one pipe. The ends of moving, a pipe whose end a person drags, count as free.
  */
 export const free = (
   pipes: Pipe[],

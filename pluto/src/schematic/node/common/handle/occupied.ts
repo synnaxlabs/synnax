@@ -75,10 +75,11 @@ export const occupiedOf = (lines: HeldLine[]): Occupied => {
 /** useOccupied returns true when a line holds the port of the node's handle param: that
  * handle, or another handle of the node at its point. */
 export const useOccupied = (node: string | null, param: string): boolean => {
-  const held = useContext().get(node ?? "");
+  const occupied = useContext();
   const handleBounds = useNodesStore((s) =>
     node == null ? undefined : s.nodeLookup.get(node)?.internals.handleBounds,
   );
+  const held = node == null ? undefined : occupied.get(node);
   if (held == null) return false;
   const ports = Diagram.portsOf({ positionAbsolute: xy.ZERO, handleBounds });
   return port.keysAt(ports, param).some((key) => held.has(key));
