@@ -279,30 +279,37 @@ func (p *pacer) paceModules(
 		for _, op := range mod.Calculation.Operations {
 			m.window = max(m.window, window(op))
 		}
-		joined := make(set.Set[channel.Key], len(mod.JoinInputs))
-		if mod.Calculation.Primary != nil {
-			for _, in := range mod.JoinInputs {
-				if in.Key() != *mod.Calculation.Primary {
-					joined.Add(in.Key())
-				}
-			}
-		}
-		for read := range mod.Dependencies.Reads {
-			j, ok := byOutput[read]
-			if !ok || j >= i {
-				continue
-			}
-			m.reads = append(m.reads, j)
-			if joined.Contains(read) {
-				if m.held == nil {
-					m.held = make(set.Set[channel.Key])
-				}
-				m.held.Add(read, p.modules[j].Channel.Index())
-			}
-		}
+		p.addReads(&m, i, byOutput)
 		p.modules[i] = m
 	}
 	return byOutput, nil
+}
+
+// addReads adds to m the positions of the modules before position i whose output m
+// reads, and holds the output and index of each one that m joins as an input other than
+// its primary.
+func (p *pacer) addReads(m *pacedModule, i int, byOutput map[channel.Key]int) {
+	joined := make(set.Set[channel.Key], len(m.JoinInputs))
+	if m.Calculation.Primary != nil {
+		for _, in := range m.JoinInputs {
+			if in.Key() != *m.Calculation.Primary {
+				joined.Add(in.Key())
+			}
+		}
+	}
+	for read := range m.Dependencies.Reads {
+		j, ok := byOutput[read]
+		if !ok || j >= i {
+			continue
+		}
+		m.reads = append(m.reads, j)
+		if joined.Contains(read) {
+			if m.held == nil {
+				m.held = make(set.Set[channel.Key])
+			}
+			m.held.Add(read, p.modules[j].Channel.Index())
+		}
+	}
 }
 
 // window returns the duration of op's window, or zero when op has none.
