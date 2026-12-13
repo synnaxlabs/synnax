@@ -672,6 +672,32 @@ describe("Symbol node", () => {
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
   });
 
+  it.each(["valve", "normally_open_solenoid_valve"])(
+    "should draw a %s with no source and no default of its own hollow",
+    async (name) => {
+      const { container } = renderNode({
+        spec: { type: "builtin", name },
+        color: COLOR,
+        states: [{ key: "active" }],
+      });
+      await vi.waitFor(() =>
+        expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+      );
+      expect(container.querySelector(FILLED)).toBeNull();
+    },
+  );
+
+  it("should draw an unbound normally open valve at its node's default", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "normally_open_solenoid_valve" },
+      color: COLOR,
+      states: [{ key: "active", default: 0 }],
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector(`.pluto-valve__body${FILLED}`)).not.toBeNull(),
+    );
+  });
+
   it("should fill a built-in symbol while its channel reads active", async () => {
     const now = TimeStamp.now();
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
