@@ -111,10 +111,12 @@ pipe's color, as PIP PIC001 §4.2.2.2 shows a mating flange at a nozzle. A symbo
 shows its state (§4.3), so a ring in that color would read as state. At a valve, the
 flat end of the body is the flange face: it is part of the body and draws with it, not
 as a ring, so the pipe adds only its mating ring. At any other symbol the pipe draws
-both rings. A tank draws both rings of the flange of each nozzle it opens, in its own
-color, since the nozzle is part of its wall, and the pipe adds no ring there. A port
-with no pipe draws no ring. Flanges never draw at a size change, a bend, on a wire, or
-as state.
+both rings. A line part, such as the flange part, draws its own ends, so no ends look
+applies to it, the schematic's included. A tank draws both rings of the flange of each
+nozzle it opens, in its own color, since the nozzle is part of its wall, and the pipe
+adds no ring there. A blind nozzle (§4.4) with flanged ends is a blind flange: the tank
+draws the flange pair on the end of its stub, in its own color. A symbol's port with no
+pipe draws no ring. Flanges never draw at a size change, a bend, on a wire, or as state.
 
 The connection look is one optional field in three places:
 
