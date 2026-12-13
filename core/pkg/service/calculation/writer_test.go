@@ -1772,7 +1772,7 @@ var _ = Describe("Writer", func() {
 				Entry(&stale).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(
-				apply(ctx, first.Key, "expression", "return stale * 2"),
+				setExpression(ctx, first.Key, "return stale * 2"),
 			).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("first -> stale -> first")),
