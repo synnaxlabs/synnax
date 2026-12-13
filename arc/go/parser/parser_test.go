@@ -2770,7 +2770,37 @@ stage s { y := tank{limit = 300} }`)
 			Entry("a name after an operator", `a := 1 + tank{x = 1}`, 0),
 			Entry("no brace", `a := tank`, 0),
 			Entry("the end of the source after a name", `a := lib.`, 0),
+			Entry("an argument of a call", `a := fill(tank{x = 1})`, 1),
+			Entry("a second argument", `a := fill(1, lib.tank{x = 1})`, 1),
+			Entry("a named argument", `a := fill(t = tank{x = 1})`, 1),
+			Entry("the block of an if after a call", `if check(a, b) { x = 1 }`, 0),
+			Entry("the block of an if in parentheses", `if (ready) { x = 1 }`, 0),
+			Entry("the block of a function", `func f(t tank) { x := 1 }`, 0),
 		)
+	})
+
+	Describe("Struct parameters", func() {
+		It("Should parse the struct type of a parameter", func() {
+			prog := MustSucceed(parser.Parse(
+				"func f(t tank, u lib.tank, x f32) {\n}",
+			))
+			inputs := prog.TopLevelItem(0).FunctionDeclaration().InputList().AllInput()
+			Expect(inputs).To(HaveLen(3))
+			Expect(inputs[0].StructType().GetText()).To(Equal("tank"))
+			Expect(inputs[1].StructType().GetText()).To(Equal("lib.tank"))
+			Expect(inputs[2].StructType()).To(BeNil())
+			Expect(inputs[2].Type_().GetText()).To(Equal("f32"))
+		})
+
+		It("Should parse a struct value as an argument", func() {
+			prog := MustSucceed(parser.Parse("r := fill(tank{pt = a_pt}, 2)"))
+			local := prog.TopLevelItem(0).VariableDeclaration().LocalVariable()
+			_, call := parser.ExpressionCall(local.Expression())
+			args := call.ArgumentList().AllExpression()
+			Expect(args).To(HaveLen(2))
+			Expect(parser.StructValueOf(args[0]).GetText()).To(Equal("tank{pt=a_pt}"))
+			Expect(parser.StructValueOf(args[1])).To(BeNil())
+		})
 	})
 
 	Describe("Qualified Identifiers", func() {

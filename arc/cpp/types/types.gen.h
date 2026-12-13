@@ -60,6 +60,7 @@ enum class Kind : std::uint8_t {
     Stage = 21,
     VarRef = 22,
     Bool = 23,
+    Struct = 24,
 };
 
 enum class ChanDirection : std::uint8_t {

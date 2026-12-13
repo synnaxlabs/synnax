@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 )
 
@@ -62,7 +61,7 @@ func declareField(
 	field structs.Field,
 ) {
 	name := symbol.FieldName(variable.Name, field.Param.Name)
-	if field.Value == nil || !checkFieldValue(ctx, variable.Struct, field) {
+	if field.Value == nil || !structs.CheckFieldValue(ctx, variable.Struct, field) {
 		// A use of the field then has no second error.
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
 			Name: name,
@@ -90,47 +89,6 @@ func declareField(
 	}
 	flow.AnalyzeSingleExpression(fieldCtx.Child(expr))
 	flow.BindOutput(fieldCtx, expr, sym.Type)
-}
-
-// checkFieldValue reports a channel for a value field and no channel for a chan field.
-func checkFieldValue[T antlr.ParserRuleContext](
-	ctx context.Context[T],
-	decl *symbol.Symbol,
-	field structs.Field,
-) bool {
-	var (
-		expr     = field.Value.Expression()
-		isChan   = field.Param.Type.Kind == types.KindChan
-		tracks   = false
-		channel  = false
-		resolved = true
-	)
-	if n := parser.ExpressionName(expr); n.Head != "" {
-		ref, err := ctx.Scope.ResolveName(ctx, n)
-		// The analysis of the value reports a name that does not resolve.
-		resolved = err == nil
-		if resolved {
-			tracks = ref.Kind == symbol.KindChannel || ref.Type.Kind == types.KindChan
-			channel = ref.Kind == symbol.KindChannel || ref.IsChannelReadWrite()
-		}
-	}
-	switch {
-	case !resolved:
-		return true
-	case isChan && !channel:
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			field.Value, "field '%s' of struct '%s' must be a channel",
-			field.Param.Name, decl.Name,
-		))
-		return false
-	case !isChan && tracks:
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			field.Value, "field '%s' of struct '%s' cannot be a channel",
-			field.Param.Name, decl.Name,
-		))
-		return false
-	}
-	return true
 }
 
 // CheckFieldValues rejects a value of a struct field that reads a channel.

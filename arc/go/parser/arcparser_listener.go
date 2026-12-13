@@ -64,6 +64,9 @@ type ArcParserListener interface {
 	// EnterInput is called when entering the input production.
 	EnterInput(c *InputContext)
 
+	// EnterStructType is called when entering the structType production.
+	EnterStructType(c *StructTypeContext)
+
 	// EnterBodyType is called when entering the bodyType production.
 	EnterBodyType(c *BodyTypeContext)
 
@@ -309,6 +312,9 @@ type ArcParserListener interface {
 
 	// ExitInput is called when exiting the input production.
 	ExitInput(c *InputContext)
+
+	// ExitStructType is called when exiting the structType production.
+	ExitStructType(c *StructTypeContext)
 
 	// ExitBodyType is called when exiting the bodyType production.
 	ExitBodyType(c *BodyTypeContext)

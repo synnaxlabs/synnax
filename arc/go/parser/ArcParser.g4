@@ -118,7 +118,12 @@ inputList
     ;
 
 input
-    : IDENTIFIER (type | bodyType) (ASSIGN literal)?
+    : IDENTIFIER (type | bodyType | structType) (ASSIGN literal)?
+    ;
+
+// The type of a parameter that takes a struct, such as tank or lib.tank.
+structType
+    : identifier
     ;
 
 // The type of a parameter that takes a stage or a sequence.

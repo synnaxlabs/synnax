@@ -585,6 +585,7 @@ var _ = Describe("Type", func() {
 			Entry("F64", types.F64(), "f64"),
 			Entry("Sequence", types.Sequence(), "sequence"),
 			Entry("Stage", types.Stage(), "stage"),
+			Entry("Struct", types.Struct("lib.tank", nil), "lib.tank"),
 			Entry("String", types.String(), "str"),
 			Entry("Bool", types.Bool(), "bool"),
 			Entry("TimeStamp", types.TimeStamp(), "i64 ns"),

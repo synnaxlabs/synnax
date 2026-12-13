@@ -333,7 +333,7 @@ func narrowBounds(t types.Type) (lower, upper float64, ok bool) {
 		types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
@@ -354,7 +354,7 @@ func fitsIn(from, to types.Type) bool {
 		types.KindChan, types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
+		types.KindStage, types.KindVarRef, types.KindStruct:
 	default:
 		panic("unknown type kind " + from.Kind.String())
 	}

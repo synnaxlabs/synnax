@@ -195,20 +195,54 @@ func (s *Symbol) CopyOrigin() *Symbol {
 	return s
 }
 
-// IsStructVariable reports whether s is a variable that holds a struct value.
-func (s *Symbol) IsStructVariable() bool {
-	return s.Kind == KindVariable && s.Struct != nil
-}
+// HoldsStruct reports whether s is a variable or a parameter that holds a struct.
+func (s *Symbol) HoldsStruct() bool { return s.Struct != nil }
 
 // FieldName returns the name of the variable that holds field of a struct variable.
 func FieldName(variable, field string) string { return variable + "." + field }
 
-// Field returns the variable of the field name of the struct variable s, or nil.
+// Field returns the symbol of the field name of the struct that s holds, or nil.
 func (s *Symbol) Field(name string) *Symbol {
-	if !s.IsStructVariable() || s.Parent == nil {
+	if !s.HoldsStruct() || s.Parent == nil {
 		return nil
 	}
 	return s.Parent.FindChild(FieldName(s.Name, name))
+}
+
+// IsField reports whether s is a field of the struct that a variable or parameter
+// holds.
+func (s *Symbol) IsField() bool {
+	head, _, dotted := strings.Cut(s.Name, ".")
+	if !dotted || s.Parent == nil {
+		return false
+	}
+	holder := s.Parent.FindChild(head)
+	return holder != nil && holder.HoldsStruct()
+}
+
+// FlatParams returns params with each struct parameter replaced by its fields.
+func FlatParams(params types.Params) types.Params {
+	if !slices.ContainsFunc(params, isStructParam) {
+		return params
+	}
+	flat := make(types.Params, 0, len(params))
+	for _, param := range params {
+		if !isStructParam(param) {
+			flat = append(flat, param)
+			continue
+		}
+		for _, field := range param.Type.Inputs {
+			field.Name = FieldName(param.Name, field.Name)
+			flat = append(flat, field)
+		}
+	}
+	return flat
+}
+
+func isStructParam(
+	param types.Param,
+) bool {
+	return param.Type.Kind == types.KindStruct
 }
 
 // IsParameterized reports whether s is a sequence or a top-level stage with parameters.
@@ -541,7 +575,10 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 			child.ID = s.addIndex()
 		}
 	case KindInput, KindOutput, KindLoopVariable:
-		child.ID = s.addIndex()
+		// A parameter that holds a struct is no value, so it takes no slot.
+		if !child.HoldsStruct() {
+			child.ID = s.addIndex()
+		}
 	case KindChannel, KindFunction, KindBlock, KindSequence, KindStage, KindConstant,
 		KindLoop, KindModule, KindModuleAlias, KindAmbient, KindStruct:
 	default:
@@ -948,7 +985,7 @@ func (s *Symbol) structField(
 	ctx context.Context,
 	n parser.Name,
 ) (holder string, field *Symbol, err error) {
-	if variable := s.findDeclared(n.Head, (*Symbol).IsStructVariable); variable != nil {
+	if variable := s.findDeclared(n.Head, (*Symbol).HoldsStruct); variable != nil {
 		if field = variable.Field(n.Tail); field == nil {
 			err = codes.SymbolUndefined.Mark(
 				&noFieldError{Struct: variable.Struct.Name, Field: n.Tail},
@@ -962,7 +999,7 @@ func (s *Symbol) structField(
 		return "", nil, nil
 	}
 	variable := module.Target.FindChild(name)
-	if variable == nil || !variable.IsStructVariable() {
+	if variable == nil || !variable.HoldsStruct() {
 		return "", nil, nil
 	}
 	holder = n.Head + "." + name

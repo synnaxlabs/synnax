@@ -78,6 +78,8 @@ inline std::pair<::arc::types::pb::Kind, x::errors::Error> kind_to_pb(const Kind
             return {::arc::types::pb::KIND_VAR_REF, x::errors::NIL};
         case Kind::Bool:
             return {::arc::types::pb::KIND_BOOL, x::errors::NIL};
+        case Kind::Struct:
+            return {::arc::types::pb::KIND_STRUCT, x::errors::NIL};
         default:
             return {
                 {},
@@ -139,6 +141,8 @@ inline std::pair<Kind, x::errors::Error> kind_from_pb(::arc::types::pb::Kind pb)
             return {Kind::VarRef, x::errors::NIL};
         case ::arc::types::pb::KIND_BOOL:
             return {Kind::Bool, x::errors::NIL};
+        case ::arc::types::pb::KIND_STRUCT:
+            return {Kind::Struct, x::errors::NIL};
         default:
             return {
                 {},

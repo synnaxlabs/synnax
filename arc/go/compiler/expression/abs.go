@@ -38,7 +38,7 @@ func emitAbs[T antlr.ParserRuleContext](
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 		fallthrough
 	default:
 		return types.Type{}, errors.Newf("math.abs requires a number, got %s", t)

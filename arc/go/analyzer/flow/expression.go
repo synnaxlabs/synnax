@@ -135,8 +135,8 @@ func analyzeWASMCall(
 		panic(err)
 	}
 	blockCtx := ctx.WithScope(blockScope)
-	args := inputArguments(blockCtx, ctx.AST, freshType, "")
-	expression.AnalyzeCallSite(blockCtx, callee, name, freshType, args, ctx.AST)
+	freshType, args := inputArguments(blockCtx, ctx.AST, "func", name, freshType, "")
+	expression.AnalyzeCallSite(blockCtx, callee, name, freshType, args, args, ctx.AST)
 }
 
 // LiftVarReads lifts reassigned-variable reads in a synth expression into input
@@ -146,26 +146,20 @@ func LiftVarReads[T antlr.ParserRuleContext](
 	fn *symbol.Symbol,
 	expr parser.IExpressionContext,
 ) {
-	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
-		n := parser.PrimaryName(pe)
-		name := n.String()
+	lift := func(name string, sym *symbol.Symbol) {
 		if _, ok := fn.Type.Inputs.Get(name); ok {
-			continue
-		}
-		sym, err := fn.ResolveName(ctx, n)
-		if err != nil {
-			continue
+			return
 		}
 		exprRead := sym.IsReactive() && sym.SourceID == nil
 		if !sym.Reassigned && !exprRead && !sym.IsComputed() && !sym.IsSequenceInput() {
-			continue
+			return
 		}
 		// A channel-coupled var lifts as its value type. A channel parameter stays one.
 		t := sym.Type
 		if t.Kind == types.KindChan && !sym.IsSequenceInput() {
 			t = t.Unwrap()
 		}
-		if _, err = fn.Add(ctx, symbol.Symbol{
+		if _, err := fn.Add(ctx, symbol.Symbol{
 			Name:     name,
 			Kind:     symbol.KindInput,
 			Type:     t,
@@ -175,6 +169,23 @@ func LiftVarReads[T antlr.ParserRuleContext](
 			panic(err)
 		}
 		fn.Type.Inputs = append(fn.Type.Inputs, types.Param{Name: name, Type: t})
+	}
+	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
+		n := parser.PrimaryName(pe)
+		sym, err := fn.ResolveName(ctx, n)
+		if err != nil {
+			continue
+		}
+		if !sym.HoldsStruct() {
+			lift(n.String(), sym)
+			continue
+		}
+		// A call that takes the struct reads each field by the name of the field.
+		for _, field := range sym.Struct.Type.Inputs {
+			if fieldSym := sym.Field(field.Name); fieldSym != nil {
+				lift(symbol.FieldName(n.String(), field.Name), fieldSym)
+			}
+		}
 	}
 }
 

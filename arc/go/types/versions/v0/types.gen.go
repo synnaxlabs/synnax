@@ -74,13 +74,15 @@ const (
 	KindVarRef Kind = 22
 	// KindBool is a boolean.
 	KindBool Kind = 23
+	// KindStruct is a struct, a group of named fields.
+	KindStruct Kind = 24
 )
 
 // IsValid reports whether k is one of the defined Kind
 // values.
 func (k Kind) IsValid() bool {
 	switch k {
-	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindI8, KindI16, KindI32, KindI64, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindI8, KindI16, KindI32, KindI64, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
 		return true
 	default:
 		return false

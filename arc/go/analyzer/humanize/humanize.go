@@ -39,7 +39,7 @@ func Type(t types.Type) string {
 		types.KindF64, types.KindString, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
@@ -60,7 +60,7 @@ func constraint(c types.Type) string {
 		types.KindI8, types.KindI16, types.KindI32, types.KindI64, types.KindF32,
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + c.Kind.String())
 	}

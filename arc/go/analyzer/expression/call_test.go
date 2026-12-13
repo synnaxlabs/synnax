@@ -232,9 +232,8 @@ var _ = Describe("AnalyzeCallSite", func() {
 		expr := MustSucceed(parser.ParseExpression("ch"))
 		arg.Expr, arg.AST = expr, expr
 		ctx := context.NewRoot(bCtx, expr, root).WithScope(caller)
-		expression.AnalyzeCallSite(
-			ctx, callee, "callee", callee.Type, []symbol.Argument{arg}, expr,
-		)
+		args := []symbol.Argument{arg}
+		expression.AnalyzeCallSite(ctx, callee, "callee", callee.Type, args, args, expr)
 		return ctx
 	}
 	mapping := context.ChannelMapping{ChannelID: 10, ChannelName: "ch"}

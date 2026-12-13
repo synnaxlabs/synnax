@@ -224,7 +224,7 @@ func (c Context[AST]) RejectStruct(sym *symbol.Symbol, name string) bool {
 	case sym.Kind == symbol.KindStruct:
 		c.Diagnostics.Add(codes.StructValue.Atf(c.AST,
 			"'%s' is a struct, and a struct is not a value", name))
-	case sym.IsStructVariable():
+	case sym.HoldsStruct():
 		c.Diagnostics.Add(codes.StructValue.Atf(c.AST,
 			"'%s' holds a struct, use one of its fields", name))
 	default:

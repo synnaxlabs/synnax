@@ -17,7 +17,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
@@ -197,4 +199,340 @@ export tank_a := tank{pt = a_pt, out = a_out, limit = 2 * 150}
 			),
 		)
 	})
+})
+
+var _ = Describe("Struct parameters", func() {
+	// A key above the count of local symbols is never the ID of a parameter.
+	const (
+		trig uint32 = 1048577
+		aPt  uint32 = 1048578
+		aOut uint32 = 1048579
+		bPt  uint32 = 1048580
+		bOut uint32 = 1048581
+	)
+	resolver := channelSymbols(map[string]channelDef{
+		"trig":  {types.U8(), int(trig)},
+		"a_pt":  {types.F32(), int(aPt)},
+		"a_out": {types.I64(), int(aOut)},
+		"b_pt":  {types.F32(), int(bPt)},
+		"b_out": {types.I64(), int(bOut)},
+	})
+	digests := []channels.Digest{
+		{Key: trig, DataType: telem.Uint8T},
+		{Key: aPt, DataType: telem.Float32T},
+		{Key: aOut, DataType: telem.Int64T},
+		{Key: bPt, DataType: telem.Float32T},
+		{Key: bOut, DataType: telem.Int64T},
+	}
+	const tank = `
+struct tank {
+    pt    chan f32
+    out   chan i64
+    limit f32
+}
+`
+	// run starts the program with a pressure for each tank and returns what it wrote.
+	run := func(ctx SpecContext, source string) telem.Frame[uint32] {
+		GinkgoHelper()
+		h := newRuntimeHarness(ctx, tank+source, resolver, digests...)
+		defer h.Close(ctx)
+		h.Ingest(trig, telem.NewSeriesV[uint8](1))
+		// A copy reads the pressure when it starts and each time that it changes.
+		for i := range 3 {
+			h.Ingest(aPt, telem.NewSeriesV[float32](5))
+			h.Ingest(bPt, telem.NewSeriesV[float32](7))
+			h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+			h.channelState.ClearReads()
+		}
+		out, _ := h.Flush()
+		return out
+	}
+
+	It("Should give each copy of a sequence the fields of its struct", func(
+		ctx SpecContext,
+	) {
+		out := run(ctx, `
+tank_a := tank{pt = a_pt, out = a_out, limit = 300}
+
+sequence fill(t tank) {
+    stage open {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+
+a_run := fill(tank_a)
+b_run := fill(tank{pt = b_pt, out = b_out, limit = 2 * 200})
+
+trig => a_run
+trig => b_run
+`)
+		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
+		Expect(lastI64(out, bOut)).To(Equal(int64(407)))
+	})
+
+	It("Should give a function the fields of the struct that a stage passes on", func(
+		ctx SpecContext,
+	) {
+		out := run(ctx, `
+tank_a := tank{pt = a_pt, out = a_out, limit = 300}
+
+func report(t tank) {
+    t.out = i64(t.pt + t.limit)
+}
+
+sequence fill(t tank) {
+    stage open {
+        report(t)
+    }
+}
+
+a_run := fill(tank_a)
+b_run := fill(tank{pt = b_pt, out = b_out, limit = 400})
+
+trig => a_run
+trig => b_run
+`)
+		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
+		Expect(lastI64(out, bOut)).To(Equal(int64(407)))
+	})
+
+	It("Should pass a struct from a function to the function that uses it", func(
+		ctx SpecContext,
+	) {
+		out := run(ctx, `
+func level(t tank) f32 {
+    return t.pt + t.limit
+}
+
+func relay(t tank, extra f32) {
+    t.out = i64(level(t) + level(tank{pt = b_pt, out = b_out, limit = extra}))
+}
+
+sequence fill(t tank) {
+    stage open {
+        relay(t, 400)
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 300})
+
+trig => a_run
+`)
+		Expect(lastI64(out, aOut)).To(Equal(int64(712)))
+	})
+
+	It("Should give the nodes of the same program with one parameter for each field",
+		func(ctx SpecContext) {
+			channelsOf := func(prog arc.Program) []string {
+				nodes := make([]string, 0, len(prog.IR.Nodes))
+				for _, n := range prog.IR.Nodes {
+					// The name of an expression has a number that depends on the
+					// program.
+					nodeType, _, _ := strings.Cut(n.Type, "_")
+					nodes = append(nodes, fmt.Sprintf(
+						"%s read=%v write=%v",
+						nodeType,
+						slices.Sorted(maps.Keys(n.Channels.Read)),
+						slices.Sorted(maps.Keys(n.Channels.Write)),
+					))
+				}
+				slices.Sort(nodes)
+				return nodes
+			}
+			withStruct := compileWithModules(ctx, tank+`
+sequence fill(t tank) {
+    stage open {
+        i64(t.pt + t.limit) -> t.out
+        t.pt > t.limit => next
+    }
+    stage done {
+        i64(t.limit) -> t.out
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 300})
+b_run := fill(tank{pt = b_pt, out = b_out, limit = 400})
+
+trig => a_run
+trig => b_run
+`, nil, resolver)
+			plain := compileWithModules(ctx, `
+sequence fill(pt chan f32, out chan i64, limit f32) {
+    stage open {
+        i64(pt + limit) -> out
+        pt > limit => next
+    }
+    stage done {
+        i64(limit) -> out
+    }
+}
+
+a_run := fill(a_pt, a_out, 300)
+b_run := fill(b_pt, b_out, 400)
+
+trig => a_run
+trig => b_run
+`, nil, resolver)
+			Expect(channelsOf(withStruct)).To(Equal(channelsOf(plain)))
+			Expect(channelsOf(withStruct)).ToNot(BeEmpty())
+		},
+	)
+
+	It("Should give a function only the fields of a large struct that it uses", func(
+		ctx SpecContext,
+	) {
+		var decl, value strings.Builder
+		decl.WriteString("struct rig {\n")
+		value.WriteString("rig{")
+		for i := range 120 {
+			fmt.Fprintf(&decl, "    v%d f32\n", i)
+			fmt.Fprintf(&value, "v%d = %d, ", i, i)
+		}
+		prog := compileWithModules(ctx, decl.String()+`    out chan i64
+}
+
+func last(r rig) {
+    r.out = i64(r.v119 + r.v7)
+}
+
+func relay(r rig) {
+    last(r)
+}
+
+sequence main(r rig) {
+    stage open {
+        relay(r)
+    }
+}
+
+run := main(`+value.String()+`out = a_out})
+
+trig => run
+`, nil, resolver)
+		inputs := func(key string) []string {
+			fn, _ := lo.Find(prog.IR.Functions, func(f ir.Function) bool {
+				return f.Key == key
+			})
+			return lo.Map(
+				fn.Inputs,
+				func(p types.Param, _ int) string { return p.Name },
+			)
+		}
+		Expect(inputs("last")).To(Equal([]string{"r.v7", "r.v119", "r.out"}))
+		Expect(inputs("relay")).To(Equal([]string{"r.v7", "r.v119", "r.out"}))
+	})
+
+	It("Should take the struct and the sequence that a module exports", func(
+		ctx SpecContext,
+	) {
+		h := newModuleRuntimeHarness(ctx, `
+import lib
+
+func level(t lib.tank) f32 {
+    return t.pt + t.limit
+}
+
+tank_a := lib.tank{pt = a_pt, out = a_out, limit = 300}
+a_run := lib.fill(tank_a)
+
+trig => a_run
+i64(level(tank_a)) -> b_out
+`, map[string]string{"lib": "export " + tank[1:] + `
+export sequence fill(t tank) {
+    stage open {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+`}, resolver, digests...)
+		defer h.Close(ctx)
+		h.Ingest(trig, telem.NewSeriesV[uint8](1))
+		for i := range 3 {
+			h.Ingest(aPt, telem.NewSeriesV[float32](5))
+			h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+			h.channelState.ClearReads()
+		}
+		out, _ := h.Flush()
+		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
+		Expect(lastI64(out, bOut)).To(Equal(int64(305)))
+	})
+
+	DescribeTable("Should reject",
+		func(ctx SpecContext, source, want string) {
+			const fill = `
+struct pump {
+    pt chan f32
+}
+
+sequence fill(t tank) {
+    stage open {
+        i64(t.limit) -> t.out
+    }
+}
+`
+			root := moduleRoot(nil, resolver)
+			Expect(arc.CompileText(ctx, arc.Text{Raw: tank + fill + source}, root)).
+				Error().To(MatchError(ContainSubstring(want)))
+		},
+		Entry(
+			"a variable of a different struct",
+			"p := pump{pt = a_pt}\nr := fill(p)",
+			"argument for parameter 't' of sequence 'fill' must be a 'tank' struct",
+		),
+		Entry(
+			"a value of a different struct",
+			"r := fill(pump{pt = a_pt})",
+			"argument for parameter 't' of sequence 'fill' must be a 'tank' struct",
+		),
+		Entry(
+			"a channel for a struct parameter",
+			"r := fill(a_pt)",
+			"argument for parameter 't' of sequence 'fill' must be a 'tank' struct",
+		),
+		Entry(
+			"no argument for a struct parameter",
+			"r := fill()",
+			"missing required argument: parameter 't' of sequence 'fill'",
+		),
+		Entry(
+			"a struct value with no value for a field",
+			"r := fill(tank{pt = a_pt, out = a_out})",
+			"struct 'tank' needs a value for field 'limit'",
+		),
+		Entry(
+			"a value for a chan field",
+			"r := fill(tank{pt = 1, out = a_out, limit = 1})",
+			"field 'pt' of struct 'tank' must be a channel",
+		),
+		Entry(
+			"a default for a struct parameter",
+			"stage hold(t tank = 1) {\n    i64(t.limit) -> t.out\n}",
+			"struct parameter 't' cannot have a default",
+		),
+		Entry(
+			"a parameter type that is not a struct",
+			"stage hold(t a_pt) {\n    1 -> a_out\n}",
+			"'a_pt' is not a struct",
+		),
+		Entry(
+			"a write to a value field",
+			"func f(t tank) {\n    t.limit = 5\n}",
+			"cannot assign to 't.limit': a value field can only be read",
+		),
+		Entry(
+			"a struct parameter as a value",
+			"func f(t tank) f32 {\n    return t\n}",
+			"'t' holds a struct, use one of its fields",
+		),
+		Entry(
+			"a struct for a parameter that takes a value",
+			"func g(x f32) f32 {\n    return x\n}\n"+
+				"func f(t tank) f32 {\n    return g(t)\n}",
+			"'t' holds a struct, use one of its fields",
+		),
+		Entry(
+			"a field that the struct does not have",
+			"func f(t tank) f32 {\n    return t.size\n}",
+			"struct 'tank' has no field 'size'",
+		),
+	)
 })

@@ -92,7 +92,7 @@ func markExports(ctx acontext.Context[parser.IProgramContext]) {
 			continue
 		}
 		sym.Exported = true
-		if sym.IsStructVariable() {
+		if sym.HoldsStruct() {
 			for _, param := range sym.Struct.Type.Inputs {
 				if field := sym.Field(param.Name); field != nil {
 					field.Exported = true

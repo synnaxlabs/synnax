@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -952,8 +953,15 @@ func bindArgs[T antlr.ParserRuleContext](
 	}
 	args := make(map[*symbol.Symbol]argument, len(body.Type.Inputs))
 	for _, param := range body.Type.Inputs {
+		expr, bound := exprs[param.Name]
+		if param.Type.Kind == types.KindStruct {
+			if !bound || !bindStruct(ctx, expr, body, name, param, args, kg, shell) {
+				return nil, false
+			}
+			continue
+		}
 		arg := argument{value: param.Value}
-		if expr, bound := exprs[param.Name]; bound {
+		if bound {
 			var ok bool
 			if arg, ok = bindArg(ctx, expr, body, name, param, kg, shell); !ok {
 				return nil, false
@@ -962,6 +970,49 @@ func bindArgs[T antlr.ParserRuleContext](
 		args[body.FindChild(param.Name)] = arg
 	}
 	return args, true
+}
+
+// bindStruct binds each field of the struct parameter param of body to what expr gives.
+func bindStruct[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	body *symbol.Symbol,
+	name string,
+	param types.Param,
+	args map[*symbol.Symbol]argument,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) bool {
+	var (
+		holder = structs.Holder(ctx, expr)
+		values = make(map[string]parser.IExpressionContext)
+	)
+	if value := parser.StructValueOf(expr); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			values[v.IDENTIFIER().GetText()] = v.Expression()
+		}
+	}
+	for _, f := range param.Type.Inputs {
+		var (
+			field = types.Param{
+				Name: symbol.FieldName(param.Name, f.Name),
+				Type: f.Type,
+			}
+			sym = body.FindChild(field.Name)
+			arg argument
+			ok  bool
+		)
+		if value, given := values[f.Name]; given {
+			arg, ok = bindArg(ctx, value, body, name, field, kg, shell)
+		} else if holder != nil && holder.Field(f.Name) != nil {
+			arg, ok = bindNamed(ctx, expr, holder.Field(f.Name), sym, field, kg, shell)
+		}
+		if !ok {
+			return false
+		}
+		args[sym] = arg
+	}
+	return true
 }
 
 // bindArg returns what a call of body, written as name, binds to param for expr.
@@ -987,13 +1038,7 @@ func bindArg[T antlr.ParserRuleContext](
 	}
 	sym := body.FindChild(param.Name)
 	if named := namedSymbol(ctx, expr); named != nil {
-		if param.Type.Kind == types.KindChan {
-			return argument{
-				channel: shell.channelKey(named),
-				name:    shell.channelName(named),
-			}, true
-		}
-		return bindVariable(ctx, expr, named, sym, kg, shell)
+		return bindNamed(ctx, expr, named, sym, param, kg, shell)
 	}
 	if value, ok := ctx.FloatConstant(expr); ok {
 		return argument{value: types.EncodeFloat(value)}, true
@@ -1012,6 +1057,24 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{}, false
 	}
 	return argument{value: parsed.Value}, true
+}
+
+// bindNamed returns what the call binds to param, with the symbol sym, for named.
+func bindNamed[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	named, sym *symbol.Symbol,
+	param types.Param,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (argument, bool) {
+	if param.Type.Kind == types.KindChan {
+		return argument{
+			channel: shell.channelKey(named),
+			name:    shell.channelName(named),
+		}, true
+	}
+	return bindVariable(ctx, expr, named, sym, kg, shell)
 }
 
 // boundBody returns what the call of this copy of the body passed to param, at tail.
@@ -1225,7 +1288,7 @@ func instantiate[T antlr.ParserRuleContext](
 	}
 	scope.Key, scope.Label = key, body.QualifiedName()
 	finishDispatchers(ctx.WithScope(body), bodyDispatchers(body, shell), kg, shell)
-	for _, param := range body.Type.Inputs {
+	for _, param := range symbol.FlatParams(body.Type.Inputs) {
 		if init := args[body.FindChild(param.Name)].init; init != nil {
 			shell.bodyNodes = append(shell.bodyNodes, *init)
 		}
@@ -1271,7 +1334,7 @@ func checkDeclaration[T identifierAST](
 		return false
 	}
 	args := make(map[*symbol.Symbol]argument, len(body.Type.Inputs))
-	for _, param := range body.Type.Inputs {
+	for _, param := range symbol.FlatParams(body.Type.Inputs) {
 		sym := body.FindChild(param.Name)
 		args[sym] = argument{
 			value:   types.Zero(param.Type),
@@ -1350,7 +1413,7 @@ func moveSlots(
 	free *uint32,
 ) {
 	keys := map[uint32]uint32{}
-	for _, param := range body.Type.Inputs {
+	for _, param := range symbol.FlatParams(body.Type.Inputs) {
 		if param.Type.Kind != types.KindChan {
 			continue
 		}
@@ -2576,7 +2639,7 @@ func analyzeFunctionNode(
 		Key:      key,
 		Type:     nodeType,
 		Channels: sym.Channels.Copy(),
-		Inputs:   slices.Clone(freshType.Inputs),
+		Inputs:   slices.Clone(symbol.FlatParams(freshType.Inputs)),
 		Outputs:  slices.Clone(freshType.Outputs),
 	}
 	inputs, args, ok := extractInputValues(
@@ -2895,7 +2958,7 @@ func collectFunctions(scope *symbol.Symbol) []ir.Function {
 		fns = append(fns, ir.Function{
 			Key:      c.QualifiedName(),
 			Body:     ir.Body{Raw: bodyAst.GetText(), AST: bodyAst},
-			Inputs:   c.Type.Inputs,
+			Inputs:   symbol.FlatParams(c.Type.Inputs),
 			Outputs:  c.Type.Outputs,
 			Channels: c.Channels,
 			Symbol:   c,
@@ -3623,6 +3686,14 @@ func (p *inputParser) parseNamed(
 			continue
 		}
 		key := cv.IDENTIFIER().GetText()
+		if param, _ := p.fnSym.Type.Inputs.Get(
+			key,
+		); param.Type.Kind == types.KindStruct {
+			if !p.parseStruct(expr, param, input) {
+				return false
+			}
+			continue
+		}
 		idx := input.GetIndex(key)
 		value, typ, ok := p.parse(expr, input[idx].Type, key)
 		if !ok {
@@ -3634,26 +3705,91 @@ func (p *inputParser) parseNamed(
 	return true
 }
 
+// parseStruct parses expr, the argument for param, into the input of each field.
+func (p *inputParser) parseStruct(
+	expr parser.IExpressionContext,
+	param types.Param,
+	input types.Params,
+) bool {
+	var (
+		holder = structs.Holder(p.ctx, expr)
+		values = make(map[string]parser.IExpressionContext)
+	)
+	if value := parser.StructValueOf(expr); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			values[v.IDENTIFIER().GetText()] = v.Expression()
+		}
+	}
+	for _, f := range param.Type.Inputs {
+		var (
+			name  = symbol.FieldName(param.Name, f.Name)
+			idx   = input.GetIndex(name)
+			value any
+			typ   types.Type
+			ok    bool
+		)
+		if fieldExpr, given := values[f.Name]; given {
+			value, typ, ok = p.parse(fieldExpr, input[idx].Type, name)
+		} else if holder != nil && holder.Field(f.Name) != nil {
+			value, typ, ok = p.parseField(
+				expr, holder.Field(f.Name), input[idx].Type, name,
+			)
+		}
+		if !ok {
+			return false
+		}
+		input[idx].Value, input[idx].Type = value, typ
+	}
+	return true
+}
+
+// parseField parses the input paramName that takes sym, a field of a struct.
+func (p *inputParser) parseField(
+	expr parser.IExpressionContext,
+	sym *symbol.Symbol,
+	paramType types.Type,
+	paramName string,
+) (any, types.Type, bool) {
+	if paramType.Kind == types.KindChan {
+		return p.parseChannelSymbol(expr, sym, paramType, paramName)
+	}
+	value, typ, ok, done := p.parseSymbol(expr, sym, paramType, paramName)
+	if !done {
+		p.ctx.Diagnostics.Add(codes.NotConstant.Atf(
+			expr, "input value for '%s' is not fixed at compile time", paramName,
+		))
+	}
+	return value, typ, ok && done
+}
+
 func (p *inputParser) parseAnonymous(
 	anon parser.IAnonymousInputValuesContext,
 	input types.Params,
 ) bool {
 	exprs := anon.AllExpression()
 	pos := 0
-	for i := range input {
-		if input[i].Name == p.fnSym.Trigger.Target {
+	for _, param := range p.fnSym.Type.Inputs {
+		if param.Name == p.fnSym.Trigger.Target {
 			continue
 		}
 		if pos >= len(exprs) {
 			break
 		}
-		value, typ, ok := p.parse(exprs[pos], input[i].Type, input[i].Name)
+		expr := exprs[pos]
+		pos++
+		if param.Type.Kind == types.KindStruct {
+			if !p.parseStruct(expr, param, input) {
+				return false
+			}
+			continue
+		}
+		i := input.GetIndex(param.Name)
+		value, typ, ok := p.parse(expr, input[i].Type, input[i].Name)
 		if !ok {
 			return false
 		}
 		input[i].Value = value
 		input[i].Type = typ
-		pos++
 	}
 	return true
 }
@@ -3708,6 +3844,16 @@ func (p *inputParser) parseName(
 	if err != nil {
 		return nil, paramType, false, false
 	}
+	return p.parseSymbol(expr, sym, paramType, paramName)
+}
+
+// parseSymbol parses an input that takes the value of sym, if a known form fits.
+func (p *inputParser) parseSymbol(
+	expr parser.IExpressionContext,
+	sym *symbol.Symbol,
+	paramType types.Type,
+	paramName string,
+) (value any, typ types.Type, ok, done bool) {
 	if arg, bound := p.shell.args[sym]; bound && sym.Type.Kind != types.KindChan {
 		value, ok = p.convertArgument(expr, sym, arg.value, paramType)
 		return value, paramType, ok, true
@@ -3810,6 +3956,16 @@ func (p *inputParser) parseChannel(
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, paramType, false
 	}
+	return p.parseChannelSymbol(expr, sym, paramType, paramName)
+}
+
+// parseChannelSymbol parses the channel input paramName that takes the channel of sym.
+func (p *inputParser) parseChannelSymbol(
+	expr parser.IExpressionContext,
+	sym *symbol.Symbol,
+	paramType types.Type,
+	paramName string,
+) (any, types.Type, bool) {
 	if isExprReadVar(sym) {
 		p.ctx.Diagnostics.Add(codes.ChannelExpected.Atf(
 			expr,

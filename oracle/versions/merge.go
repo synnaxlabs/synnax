@@ -780,7 +780,7 @@ func (x *liveExtractor) enumDef(
 	}
 	x.liveOwnedAll(body.AllDomain(), name, addType)
 	for _, v := range body.AllEnumValue() {
-		valueName := v.IDENT().GetText()
+		valueName := v.VariantName().GetText()
 		path := name + "." + valueName
 		x.lc.declared.Add(path)
 		add := func(line string) {

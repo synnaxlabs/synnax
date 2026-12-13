@@ -204,7 +204,7 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
+		types.KindStage, types.KindVarRef, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
@@ -310,7 +310,7 @@ func emitZeroValue[ASTNode antlr.ParserRuleContext](
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 		ctx.Writer.WriteI32Const(0)
 	default:
 		panic("unknown type kind " + t.Kind.String())

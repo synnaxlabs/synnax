@@ -72,7 +72,7 @@ var _ = Describe("Struct variables", func() {
 		aCtx := analyze(ctx, `tank_a := tank{log = a_log, pt = a_pt, limit = 300}`)
 		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
 		variable := MustSucceed(aCtx.Scope.Resolve(ctx, "tank_a"))
-		Expect(variable.IsStructVariable()).To(BeTrue())
+		Expect(variable.HoldsStruct()).To(BeTrue())
 		Expect(variable.Struct.Name).To(Equal("tank"))
 		pt := variable.Field("pt")
 		Expect(pt.Name).To(Equal("tank_a.pt"))

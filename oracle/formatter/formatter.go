@@ -1581,7 +1581,7 @@ func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
 
 	maxNameLen := 0
 	for _, val := range values {
-		nameLen := len(val.IDENT().GetText())
+		nameLen := len(val.VariantName().GetText())
 		if nameLen > maxNameLen {
 			maxNameLen = nameLen
 		}
@@ -1605,7 +1605,7 @@ func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
 
 func (f *formatter) formatEnumValue(ctx parser.IEnumValueContext, alignTo int) {
 	f.writeIndent()
-	name := ctx.IDENT().GetText()
+	name := ctx.VariantName().GetText()
 	f.write(name)
 
 	if ctx.EQUALS() != nil {

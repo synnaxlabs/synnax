@@ -554,7 +554,10 @@ func MarkStructBraces(tokens []antlr.Token) {
 	for i := range visible {
 		forHead := isType(i-2, ArcLexerFOR) ||
 			(isType(i-2, ArcLexerCOMMA) && isType(i-4, ArcLexerFOR))
-		if !isType(i, ArcLexerDECLARE) || forHead || !isType(i+1, ArcLexerIDENTIFIER) {
+		declares := isType(i, ArcLexerDECLARE) && !forHead
+		argument := isType(i, ArcLexerLPAREN) || isType(i, ArcParserCALL_LPAREN) ||
+			isType(i, ArcLexerCOMMA) || isType(i, ArcLexerASSIGN)
+		if (!declares && !argument) || !isType(i+1, ArcLexerIDENTIFIER) {
 			continue
 		}
 		name := i + 1

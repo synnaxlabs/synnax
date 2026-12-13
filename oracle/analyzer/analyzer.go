@@ -2125,7 +2125,7 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 			form.IsIntEnum = vals[0].INT_LIT() != nil
 		}
 		for _, v := range vals {
-			member := v.IDENT().GetText()
+			member := v.VariantName().GetText()
 			if !form.Narrows() {
 				checkEnumValueKind(c, name, vals[0], v)
 			}
@@ -2188,16 +2188,16 @@ func checkEnumValueKind(
 		v,
 		"enum %s: member %s is %s, but member %s is %s",
 		name,
-		v.IDENT().GetText(),
+		v.VariantName().GetText(),
 		kind(v),
-		first.IDENT().GetText(),
+		first.VariantName().GetText(),
 		kind(first),
 	))
 }
 
 func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.EnumValue {
 	ev := resolution.EnumValue{
-		Name:    v.IDENT().GetText(),
+		Name:    v.VariantName().GetText(),
 		Domains: make(map[string]resolution.Domain),
 	}
 	if i := v.INT_LIT(); i != nil {

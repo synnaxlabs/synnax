@@ -613,7 +613,7 @@ func emitOutputStore(w *wasm.Writer, t types.Type) error {
 	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
+		types.KindStage, types.KindVarRef, types.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("unsupported output type %v", t)

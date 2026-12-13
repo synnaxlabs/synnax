@@ -1744,7 +1744,13 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		return
 	}
 
-	if target.Tail != "" && varScope.Kind != symbol.KindChannel {
+	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
+		ctx.Diagnostics.Add(codes.StructValue.Atf(
+			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
+		))
+		return
+	}
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel && !varScope.IsField() {
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
 			ctx.AST, "cannot assign to module member '%s'", name,
 		))
@@ -2037,7 +2043,7 @@ func defaultLiteralType(t types.Type) types.Type {
 		types.KindU64, types.KindI8, types.KindI16, types.KindI32, types.KindI64,
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
@@ -2165,7 +2171,7 @@ func getTypeBits(t types.Type) int {
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
@@ -2192,7 +2198,7 @@ func resolveTypeVariableWithContext(
 		types.KindU64, types.KindI8, types.KindI16, types.KindI32, types.KindI64,
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + tv.Constraint.Kind.String())
 	}
