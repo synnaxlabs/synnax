@@ -814,7 +814,18 @@ func (w *logWriter) commitWith(
 	if len(w.batch) == 0 {
 		return w.lastCommit, held, nil
 	}
-	err := w.stampBatch()
+	var (
+		ended bool
+		err   error
+	)
+	if w.stamps != nil {
+		// The end comes first: a stretch gets no stamp after it, so no later commit can
+		// store what stampBatch then finds no stamp for.
+		ended, err = w.stamps.ended()
+	}
+	if err == nil {
+		err = w.stampBatch()
+	}
 	if err == nil && !w.unstored {
 		var stores bool
 		if stores, err = w.prefix(); err == nil && stores {
@@ -829,10 +840,9 @@ func (w *logWriter) commitWith(
 	for _, lk := range w.batch {
 		left = max(left, w.keep(lk))
 	}
-	if left > 0 {
-		if left, err = w.dropFinal(left); err != nil {
-			return 0, false, err
-		}
+	if left > 0 && w.stamps != nil && (ended || w.stamps.misplaced) {
+		w.dropFinal()
+		left = 0
 	}
 	// A commit leaves out of samples the keys that skip held, so a later commit of such
 	// a key can raise the end of a writer of data with no write since.
@@ -1461,20 +1471,8 @@ func (w *logWriter) commitAsked() error {
 // dropFinal drops the held samples of each key of batch, for a stored writer that does
 // not write its clock, once none of them can store, as its Close would, so they take no
 // room until then. It counts them for the report at Close. A key that skip held keeps
-// its samples for its next commit, since some of them can lie on stamps. It returns
-// left, the most samples that a key of batch holds, or zero when it drops them or
-// fails.
-func (w *logWriter) dropFinal(left uint32) (uint32, error) {
-	if w.stamps == nil || w.unstored {
-		return left, nil
-	}
-	final, err := w.stamps.final()
-	if err != nil {
-		return 0, err
-	}
-	if !final {
-		return left, nil
-	}
+// its samples for its next commit, since some of them can lie on stamps.
+func (w *logWriter) dropFinal() {
 	for _, lk := range w.batch {
 		if lk.w != nil {
 			lk.w.PutBack()
@@ -1484,7 +1482,6 @@ func (w *logWriter) dropFinal(left uint32) (uint32, error) {
 		}
 		lk.ranges, lk.asked = lk.ranges[:0], 0
 	}
-	return 0, nil
 }
 
 // askedSamples returns the most samples of one key that commits asked to store and

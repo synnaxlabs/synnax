@@ -139,6 +139,8 @@ type Writer struct {
 	done chan error
 	// commit is the request of each Commit. The owner's answer is its last use of it.
 	commit commitRequest
+	// ended is the request of each Ended, as commit is of each Commit.
+	ended endedRequest
 	// next is the alignment that Publish set last. It is atomic because the owner reads
 	// it for the Cursor of another writer while the writer writes.
 	next atomic.Uint64
@@ -1329,11 +1331,11 @@ func (r *endedRequest) run(s *State) {
 // writer of n until it takes another number, so Ended can return false for a stretch
 // that has ended, but never true for one that has not.
 func (w *Writer) Ended(n uint32) (bool, error) {
-	r := &endedRequest{w: w, number: n}
-	if err := w.call(r); err != nil {
+	w.ended = endedRequest{w: w, number: n}
+	if err := w.call(&w.ended); err != nil {
 		return false, err
 	}
-	return r.ended, nil
+	return w.ended.ended, nil
 }
 
 type handOnRequest struct {

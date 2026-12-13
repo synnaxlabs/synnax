@@ -228,14 +228,10 @@ func (p *placer) locate(ctx context.Context) error {
 	return nil
 }
 
-// final returns true when no held sample can store: a commit found another stamp at
-// the anchor, or the samples are ahead on a stretch that no writer of the clock can
-// stamp again.
-func (p *placer) final() (bool, error) {
-	if p.misplaced {
-		return true, nil
-	}
-	if !p.ahead {
+// ended returns true when the samples are ahead on a stretch that no writer of the
+// clock can stamp again. Every stamp of that stretch is then visible.
+func (p *placer) ended() (bool, error) {
+	if !p.stored || !p.ahead || p.misplaced {
 		return false, nil
 	}
 	return p.st.Ended(p.next.DomainIndex())
