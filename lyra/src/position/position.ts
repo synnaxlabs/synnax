@@ -16,9 +16,7 @@ export interface Preference {
   dialogCorner?: Location;
 }
 
-// LocationPreference can be either:
-// 1. A Location (treated as target corner preference)
-// 2. A paired preference (target and dialog corners)
+// A bare Location sets only the target corner.
 export type LocationPreference = Location | Preference;
 
 export interface Params {

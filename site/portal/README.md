@@ -34,7 +34,7 @@ pnpm --filter @synnaxlabs/portal dev
 - `PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`: the Clerk development instance.
 - `STAFF_ORG_ID`: the "Synnax Labs" organization in the development instance.
 - `LICENSE_KMS_KEY_ARN`: the signing key. The portal signs as your AWS CLI identity,
-  which needs `kms:Sign` on it.
+  which needs `kms:Sign` and `kms:GetPublicKey` on it.
 - `CLERK_WEBHOOK_SIGNING_SECRET`, `CRON_SECRET`: any random strings.
 
 ## Setup
@@ -53,6 +53,14 @@ site/portal/scripts/create_signing_role.sh
 ```
 
 It prints `AWS_ROLE_ARN` and `LICENSE_KMS_KEY_ARN` for production and preview.
+
+The key spec of the KMS key sets the algorithm in the header of each license key, and
+`LICENSE_KID` names the public key that the Core checks it with. A Core accepts
+`ML_DSA_87` and `ML_DSA_44` keys. Make a new key with `--key-spec ML_DSA_87`. Before the
+portal signs with a new key, add its public key to the anchors in
+`core/pkg/service/license/key.go` under a new `LICENSE_KID`, and release that Core. An
+older Core refuses a key that the new key signs, so switch the portal only after
+customers run a Core that trusts it.
 
 ### Neon
 

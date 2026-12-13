@@ -341,11 +341,8 @@ const createConverter = (
       let value = anyObj[key];
       const nkey = f(key);
 
-      // Look up schema using BOTH original key and converted key since:
-      // - For snakeToCamel: schema has camelCase keys, input has snake_case, nkey is
-      //   camelCase (matches)
-      // - For camelToSnake: schema has camelCase keys, input has camelCase, nkey is
-      //   snake_case (key matches)
+      // The schema keys are camelCase, so key matches in camelToSnake and nkey matches
+      // in snakeToCamel.
       const propSchema: z.ZodType | undefined =
         shape != null ? (shape[key] ?? shape[nkey] ?? undefined) : undefined;
       const decode = decoderOf(

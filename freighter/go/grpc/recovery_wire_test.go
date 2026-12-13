@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 )
@@ -39,41 +40,46 @@ var _ = Describe("Recovery (wire)", Ordered, Serial, func() {
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
 		ins := alamos.Instrumentation{}
-		addr = StartServer(func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
-			uServer := newUnaryServer()
-			uServer.BindHandler(
-				func(_ context.Context, req testutil.Request) (testutil.Response, error) {
-					if req.ID == panicID {
-						panic("boom in unary handler")
-					}
-					return testutil.Response(req), nil
-				},
-			)
-			uServer.BindTo(reg)
-
-			sServer := newStreamServer()
-			sServer.BindHandler(func(
-				_ context.Context,
-				server freighter.ServerStream[testutil.Request, testutil.Response],
-			) error {
-				req, err := server.Receive()
-				if err != nil {
-					return err
-				}
-				if req.ID == panicID {
-					panic("boom in stream handler")
-				}
-				return server.Send(
-					testutil.Response{ID: req.ID + 1, Message: req.Message},
+		addr = StartServer(
+			func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
+				uServer := newUnaryServer()
+				uServer.BindHandler(
+					func(_ context.Context, req testutil.Request) (testutil.Response, error) {
+						if req.ID == panicID {
+							panic("boom in unary handler")
+						}
+						return testutil.Response(req), nil
+					},
 				)
-			})
-			sServer.BindTo(reg)
+				uServer.BindTo(reg)
 
-			unaryClient = newUnaryClient(pool)
-			streamClient = newStreamClient(pool)
-		},
-			grpc.ChainUnaryInterceptor(fgrpc.RecoveryUnaryServerInterceptor(ins)),
-			grpc.ChainStreamInterceptor(fgrpc.RecoveryStreamServerInterceptor(ins)),
+				sServer := newStreamServer()
+				sServer.BindHandler(func(
+					_ context.Context,
+					server freighter.ServerStream[testutil.Request, testutil.Response],
+				) error {
+					req, err := server.Receive()
+					if err != nil {
+						return err
+					}
+					if req.ID == panicID {
+						panic("boom in stream handler")
+					}
+					return server.Send(
+						testutil.Response{ID: req.ID + 1, Message: req.Message},
+					)
+				})
+				sServer.BindTo(reg)
+
+				unaryClient = newUnaryClient(pool)
+				streamClient = newStreamClient(pool)
+			},
+			grpc.ChainUnaryInterceptor(
+				fgrpc.RecoveryUnaryServerInterceptor(ins, fault.Guard{}),
+			),
+			grpc.ChainStreamInterceptor(
+				fgrpc.RecoveryStreamServerInterceptor(ins, fault.Guard{}),
+			),
 		)
 	})
 

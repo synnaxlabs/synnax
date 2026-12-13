@@ -38,6 +38,9 @@ type Ranges interface {
 	Alignment() telem.Alignment
 	// Size returns the bytes of the current range.
 	Size() telem.Size
+	// Clock returns the key of the clock that the segment of the current range names,
+	// or 0 when the layout names no clock per range.
+	Clock() uint32
 	// Location returns the location of the current range, and false when the layout
 	// gives its ranges no location.
 	Location() (Location, bool)
@@ -98,7 +101,7 @@ var (
 // OpenCursor implements Source.
 func (db *DB) OpenCursor(cfg IteratorConfig) Cursor {
 	db.resourceCount.Add(1)
-	c := Cursor{it: Iterator{db: db}}
+	c := Cursor{it: Iterator{db: db, idx: db.idx}}
 	c.it.SetBounds(cfg.Bounds)
 	return c
 }
@@ -161,6 +164,17 @@ func (c *Cursor) Prev() bool {
 	return c.ranges.Prev()
 }
 
+// Reload repeats the last move of the cursor, from where that move started, against the
+// DB as it is now. A move that a delete raced then loads the domain that the DB holds
+// now. Reload returns what the move returns, and false after SetBounds or before the
+// first move. It panics on a cursor of other ranges.
+func (c *Cursor) Reload(ctx context.Context) bool {
+	if c.ranges != nil {
+		panic("domain: Reload of a cursor of other ranges")
+	}
+	return c.it.reload(ctx)
+}
+
 // Valid returns true when the cursor is at a range in its bounds.
 func (c *Cursor) Valid() bool {
 	if c.ranges == nil {
@@ -173,6 +187,17 @@ func (c *Cursor) Valid() bool {
 func (c *Cursor) TimeRange() telem.TimeRange {
 	if c.ranges == nil {
 		return c.it.TimeRange()
+	}
+	return c.ranges.TimeRange()
+}
+
+// ReadRange returns the part of the current range that a read takes, so that a read
+// gets each instant once. On the old layout it is all of the domain after a seek, and
+// the part that the cursor did not pass after Next or Prev. On the pointer log layout
+// it is all of the range, as the steps of a cursor stay in one load.
+func (c *Cursor) ReadRange() telem.TimeRange {
+	if c.ranges == nil {
+		return c.it.readRange
 	}
 	return c.ranges.TimeRange()
 }
@@ -191,6 +216,15 @@ func (c *Cursor) Size() telem.Size {
 		return c.it.Size()
 	}
 	return c.ranges.Size()
+}
+
+// Clock returns the key of the clock of the current range, or 0 when its layout names
+// no clock per range.
+func (c *Cursor) Clock() uint32 {
+	if c.ranges == nil {
+		return c.it.Clock()
+	}
+	return c.ranges.Clock()
 }
 
 // Location returns the location of the current range, and false when its layout gives
@@ -228,3 +262,6 @@ func (i *Iterator) Alignment() telem.Alignment {
 // Location implements Ranges. A garbage collection of the old layout moves committed
 // bytes, so its ranges have no location.
 func (*Iterator) Location() (Location, bool) { return Location{}, false }
+
+// Clock implements Ranges. The layout names no clock per range.
+func (*Iterator) Clock() uint32 { return 0 }

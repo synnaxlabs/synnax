@@ -9,12 +9,16 @@
 
 import { ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { id, uuid } from "@synnaxlabs/x";
-import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
+import { createTypedNIDevice } from "@/feature/ni/task/testutil";
+import { Device } from "@/platform/device";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -26,20 +30,13 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { CaptureStatuses } from "@/testutil";
 
 const client = createTestClient();
 
 describe("NI device tree item", async () => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
-  const renderDeviceTree = async (identifier?: string): Promise<string> => {
-    const name = uniqueName("ni_dev");
-    await client.ni.devices.create({
-      rack: rack.key,
-      name,
-      resourceName: id.create(),
-      model: "PXIe-4300",
-      identifier,
-    });
+  const renderRackTree = async (extra?: ReactNode): Promise<void> => {
     await renderLiveTree({
       client,
       root: HOST_ID,
@@ -53,7 +50,20 @@ describe("NI device tree item", async () => {
         ]),
         ...NI.TREE_ITEMS,
       },
+      extra,
     });
+  };
+
+  const renderDeviceTree = async (identifier?: string): Promise<string> => {
+    const name = uniqueName("ni_dev");
+    await client.ni.devices.create({
+      rack: rack.key,
+      name,
+      resourceName: id.create(),
+      model: "PXIe-4300",
+      identifier,
+    });
+    await renderRackTree();
     return name;
   };
 
@@ -156,6 +166,37 @@ describe("NI device tree item", async () => {
     );
   });
 
+  it("should report a delete that a task config refuses", async () => {
+    const dev = await createTypedNIDevice(client, rack.key);
+    const tsk = await rack.createTask(
+      {
+        name: uniqueName("read"),
+        type: NI.Task.ANALOG_READ_TYPE,
+        config: NI.Task.ANALOG_READ_SCHEMAS.config.parse({
+          channels: [{ ...NI.Task.createAIChannel(), device: dev.key, port: 0 }],
+        }),
+      },
+      NI.Task.ANALOG_READ_SCHEMAS,
+    );
+    let statuses: Status.NotificationSpec[] = [];
+    await renderRackTree(
+      createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
+    );
+    await openTreeRowContextMenu(dev.name);
+    fireEvent.click(await screen.findByText("Delete"));
+    await screen.findByText(`Are you sure you want to delete ${dev.name}?`);
+    fireEvent.click(findLastButton("Delete"));
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          message: "Failed to delete NI device",
+          description: `cannot delete ni_device ${dev.name} because task ${tsk.name} uses it`,
+        }),
+      ),
+    );
+    expect((await client.ni.devices.retrieve(dev.key)).key).toBe(dev.key);
+  });
+
   it("should preview a dragged device with its type name", () => {
     const key = uuid.create();
     render(
@@ -168,5 +209,61 @@ describe("NI device tree item", async () => {
     );
     expect(screen.getByText("Device A")).toBeTruthy();
     expect(screen.getByText("NI device")).toBeTruthy();
+  });
+
+  describe("group selection", () => {
+    const renderGroupMenu = async (d: ni.device.Device): Promise<void> => {
+      const { ContextMenu } = NI.TREE_ITEMS.ni_device;
+      assertDefined(ContextMenu);
+      await renderTreeContextMenu(ContextMenu, {
+        client,
+        resources: [createResource(ni.device.resourceID(d.key), d.name)],
+        rootID: Device.SCOPE_RESOURCE_ID,
+        parentID: { type: "rack", key: String(rack.key) },
+      });
+    };
+
+    it("should offer to group a device that no chassis holds", async () => {
+      await renderGroupMenu(await createDevice(rack.key));
+      expect(await screen.findByText("Group selection")).toBeTruthy();
+    });
+
+    it("should not offer to group a module that a chassis holds", async () => {
+      const chassis = await client.ni.chassis.create({
+        rack: rack.key,
+        name: uniqueName("ni_chassis"),
+        resourceName: id.create(),
+        model: "cDAQ-9178",
+      });
+      const module = await client.ni.devices.create({
+        rack: rack.key,
+        chassis: chassis.key,
+        name: uniqueName("ni_mod"),
+        resourceName: id.create(),
+        model: "NI 9205",
+      });
+      await renderGroupMenu(module);
+      await screen.findByText("Rename");
+      await expectAlways(() =>
+        expect(screen.queryByText("Group selection")).toBeNull(),
+      );
+    });
+  });
+
+  it("should list a device in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const dev = await client.ni.devices.create({
+      rack: rack.key,
+      name: uniqueName("ni_dev"),
+      resourceName: id.create(),
+      model: "PXIe-4300",
+      group: g.key,
+    });
+    const children = NI.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([dev.name]);
   });
 });

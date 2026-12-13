@@ -31,6 +31,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
@@ -100,7 +101,7 @@ func execBatch(
 var _ = Describe("Layer", func() {
 	DescribeTable("Should refuse a batch request that writes channel storage",
 		func(ctx SpecContext, endpoint string) {
-			Expect(apiLayer.Batch.Exec(ctx, db, batch.ExecRequest{
+			Expect(apiLayer.Batch.Exec(ctx, db, nil, batch.ExecRequest{
 				Requests: []batch.Request{{Endpoint: endpoint}},
 			})).Error().To(MatchError(ContainSubstring(fmt.Sprintf(
 				"requests.0.endpoint: %q cannot run in a batch",
@@ -951,14 +952,15 @@ var _ = Describe("BindTo", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &source)
 		})).To(Succeed())
-		calc := channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float64T,
-			Virtual:    true,
-			Expression: "return " + source.Name + " * 2",
-		}
+		var calc channel.Channel
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &calc)
+			c := calculation.Calculation{Expression: "return " + source.Name + " * 2"}
+			created, err := svc.Calculation.NewWriter(tx).
+				CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+			if err == nil {
+				calc = created[0]
+			}
+			return err
 		})).To(Succeed())
 		status, body := readFrames(calc.Key())
 		Expect(status).To(Equal(http.StatusBadRequest))
@@ -1037,4 +1039,25 @@ var _ = Describe("BindTo", func() {
 		Expect(spent.Command).To(Equal(cmd))
 		Expect(values).To(Equal(map[secret.Key][]byte{s.Base().Key: []byte("value")}))
 	})
+})
+
+var _ = Describe("Auth reads", func() {
+	DescribeTable(
+		"Should serve each auth read to the root user over HTTP",
+		func(path string, req any, field string) {
+			var res map[string]any
+			Expect(post(rootToken, path, req, &res)).To(Succeed())
+			Expect(res).To(HaveKey(field))
+		},
+		Entry("sessions", "/api/v1/auth/session/retrieve", struct{}{}, "sessions"),
+		Entry("API keys", "/api/v1/auth/api-key/retrieve", struct{}{}, "keys"),
+		Entry("provider links", "/api/v1/auth/oidc/retrieve", struct{}{}, "links"),
+		Entry("invites", "/api/v1/auth/oidc/invite/retrieve", struct{}{}, "invites"),
+		Entry(
+			"passwords",
+			"/api/v1/auth/password/retrieve",
+			map[string][]string{"usernames": {"root"}},
+			"passwords",
+		),
+	)
 })

@@ -117,7 +117,7 @@ var (
 )
 
 // danglingServers clears each config reference to a server that did not move into the
-// server table, such as a quarantined device.
+// server table, such as a dropped device.
 const danglingServers = "v63_modbus_config_dangling_servers"
 
 // cutover moves the legacy devices into the server table. It first brings the stored
@@ -150,9 +150,9 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 	})
 }
 
-// OpenService opens the Modbus service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the Modbus service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {

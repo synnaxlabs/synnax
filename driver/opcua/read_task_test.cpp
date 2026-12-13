@@ -153,8 +153,7 @@ protected:
             .position = {.x = 1.5F, .y = 2.5F},
         };
         server = std::make_unique<testutil::Server>(server_cfg);
-        server->start();
-        ASSERT_TRUE(server->wait_until_ready());
+        ASSERT_TRUE(server->start_and_wait());
 
         connection::Config conn_cfg;
         conn_cfg.endpoint = server->endpoint();
@@ -273,6 +272,36 @@ protected:
         conn_pool = std::make_shared<connection::Pool>(testutil::create_store());
     }
 
+    /// @returns the config of a task on the test server that reads channels with
+    /// sampling.
+    [[nodiscard]] x::json::json create_cfg(
+        const x::json::json &channels,
+        const x::json::json &sampling = {{"type", "unary"}}
+    ) const {
+        return {
+            {"data_saving_disabled", false},
+            {"device", this->opc_server.key.to_string()},
+            {"channels", channels},
+            {"sample_rate", 50},
+            {"sampling", sampling},
+            {"stream_rate", 25}
+        };
+    }
+
+    /// @returns the config of a channel that reads TestFloat into the float channel.
+    [[nodiscard]] x::json::json float_channel_cfg(const bool disabled = false) const {
+        return {
+            {"key", "NS=2;I=1"},
+            {"name", "float_test"},
+            {"node_name", "TestFloat"},
+            {"node_id", "NS=1;S=TestFloat"},
+            {"channel", this->float_channel.key},
+            {"disabled", disabled},
+            {"is_index", false},
+            {"data_type", "float32"}
+        };
+    }
+
     /// @returns a read task of cfg that reads through a source of type Source.
     template<typename Source>
     std::unique_ptr<common::ReadTask> create_task(ReadTaskConfig &&cfg) {
@@ -370,6 +399,40 @@ protected:
             {"sampling", {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}},
             {"stream_rate", ARRAY_SAMPLE_RATE.hz()}
         };
+    }
+
+    /// @brief reads channel_cfg from a server of invalid data through a source of type
+    /// Source for a moment, and checks that the task wrote no frame or an empty one.
+    template<typename Source>
+    void expect_invalid_data_cleared(
+        const std::string &rack_name,
+        const x::json::json &channel_cfg,
+        const x::json::json &sampling
+    ) {
+        auto invalid_server = std::make_unique<testutil::Server>(
+            testutil::ServerConfig::create_with_invalid_data()
+        );
+        ASSERT_TRUE(invalid_server->start_and_wait());
+        x::defer::defer stop_server([&] { invalid_server->stop(); });
+        const auto rack = ASSERT_NIL_P(ctx->client->racks.create(rack_name));
+        const auto dev = ASSERT_NIL_P(
+            testutil::create_server(
+                *ctx->client,
+                rack.key,
+                {.endpoint = invalid_server->endpoint()}
+            )
+        );
+        auto cfg_json = this->create_cfg(x::json::json::array({channel_cfg}), sampling);
+        cfg_json["device"] = dev.key.to_string();
+        auto p = x::json::Parser(cfg_json);
+        const auto rt = this->create_task<Source>(ReadTaskConfig(ctx->client, p));
+        rt->start("start_cmd", this->cancel);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        rt->stop("stop_cmd", true);
+        const auto writes = mock_factory->writes->snapshot();
+        EXPECT_TRUE(writes.empty() || std::ranges::any_of(writes, [](const auto &fr) {
+                        return fr.empty();
+                    }));
     }
 
     std::unique_ptr<common::ReadTask> create_task() {
@@ -494,8 +557,7 @@ TEST_F(TestReadTask, testUnknownFieldSkipsIndex) {
 TEST_F(TestReadTask, testReadsFieldOfAddedNode) {
     server->stop();
     server->cfg.motor.reset();
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto source = this->create_source(this->motor_cfg({"Speed"}));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
@@ -658,8 +720,7 @@ TEST_F(TestReadTask, testNamespaceReorderAcrossRestart) {
     server_cfg.namespaces = {"urn:a", "urn:b"};
     server_cfg.test_nodes = {shared_node(2, 1.0f), shared_node(3, 2.0f)};
     server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto source = this->create_source({
         {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
@@ -682,8 +743,7 @@ TEST_F(TestReadTask, testNamespaceReorderAcrossRestart) {
     server_cfg.namespaces = {"urn:b", "urn:a"};
     server_cfg.test_nodes = {shared_node(2, 2.0f), shared_node(3, 1.0f)};
     server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(source->read(breaker, fr).error);
     EXPECT_FLOAT_EQ(fr.at<float>(this->float_channel.key, 0), 2.0f);
     EXPECT_EQ(conn_pool->size(), 1);
@@ -728,8 +788,7 @@ TEST_F(TestReadTask, testNamespaceAddedAfterStart) {
 TEST_F(TestReadTask, testSplitsReadAtServerLimit) {
     server->stop();
     server->cfg.max_nodes_per_read = 3;
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto source = this->create_source(task_cfg_json);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
@@ -753,8 +812,7 @@ TEST_F(TestReadTask, testRecoversAfterServerRestart) {
     ASSERT_NIL(source->read(breaker, fr).error);
     server->stop();
     ASSERT_MATCHES(source->read(breaker, fr).error, errors::UNREACHABLE);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(source->read(breaker, fr).error);
     EXPECT_EQ(fr.size(), 11);
     EXPECT_EQ(conn_pool->size(), 1);
@@ -769,8 +827,7 @@ TEST_F(TestReadTask, testStartsWhileServerOff) {
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
     ASSERT_MATCHES(source->read(breaker, fr).error, errors::UNREACHABLE);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(source->read(breaker, fr).error);
     EXPECT_EQ(fr.size(), 11);
     ASSERT_NIL(source->stop());
@@ -781,8 +838,7 @@ TEST_F(TestReadTask, testStartsWhileServerOff) {
 TEST_F(TestReadTask, testReconnectUsesUpdatedServer) {
     auto moved_server_cfg = testutil::ServerConfig::create_default();
     testutil::Server moved_server(moved_server_cfg);
-    moved_server.start();
-    ASSERT_TRUE(moved_server.wait_until_ready());
+    ASSERT_TRUE(moved_server.start_and_wait());
     const std::string endpoint = moved_server.endpoint();
     const auto source = this->create_source(task_cfg_json);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
@@ -821,8 +877,7 @@ TEST_F(TestReadTask, testServerOutageWarns) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto writes = mock_factory->writes->size();
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         mock_factory->writes->size(),
@@ -853,24 +908,9 @@ TEST_F(TestReadTask, testEmptyChannelList) {
 
 /// @brief it should return error when all channels are disabled.
 TEST_F(TestReadTask, testDisabledChannels) {
-    x::json::json disabled_cfg{
-        {"data_saving_disabled", false},
-        {"device", this->opc_server.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"key", "NS=2;I=1"},
-               {"name", "float_test"},
-               {"node_name", "TestFloat"},
-               {"node_id", "NS=1;S=TestFloat"},
-               {"channel", this->float_channel.key},
-               {"disabled", true},
-               {"is_index", false},
-               {"data_type", "float32"}}}
-         )},
-        {"sample_rate", 50},
-        {"sampling", {{"type", "unary"}}},
-        {"stream_rate", 25}
-    };
+    const auto disabled_cfg = this->create_cfg(
+        x::json::json::array({this->float_channel_cfg(true)})
+    );
 
     auto p = x::json::Parser(disabled_cfg);
     auto disabled_config = std::make_unique<ReadTaskConfig>(ctx->client, p);
@@ -880,25 +920,11 @@ TEST_F(TestReadTask, testDisabledChannels) {
 /// @brief it should configure when a disabled channel has no node id or Synnax
 /// channel bound to it.
 TEST_F(TestReadTask, testUnboundDisabledChannel) {
-    x::json::json cfg{
-        {"data_saving_disabled", false},
-        {"device", this->opc_server.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"key", "NS=2;I=1"},
-               {"name", "float_test"},
-               {"node_name", "TestFloat"},
-               {"node_id", "NS=1;S=TestFloat"},
-               {"channel", this->float_channel.key},
-               {"disabled", false},
-               {"is_index", false},
-               {"data_type", "float32"}},
-              {{"key", "blank"}, {"disabled", true}}}
-         )},
-        {"sample_rate", 50},
-        {"sampling", {{"type", "unary"}}},
-        {"stream_rate", 25}
-    };
+    const auto cfg = this->create_cfg(
+        x::json::json::array(
+            {this->float_channel_cfg(), {{"key", "blank"}, {"disabled", true}}}
+        )
+    );
 
     auto p = x::json::Parser(cfg);
     const auto parsed = std::make_unique<ReadTaskConfig>(ctx->client, p);
@@ -1030,8 +1056,7 @@ TEST_F(TestReadTask, testConnectionPoolReuse) {
 TEST_F(TestReadTask, testStartUsesUpdatedServer) {
     auto moved_server_cfg = testutil::ServerConfig::create_default();
     testutil::Server moved_server(moved_server_cfg);
-    moved_server.start();
-    ASSERT_TRUE(moved_server.wait_until_ready());
+    ASSERT_TRUE(moved_server.start_and_wait());
     const std::string endpoint = moved_server.endpoint();
     const auto rt = create_task();
     ASSERT_NIL(
@@ -1060,8 +1085,7 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     secured_cfg.identity = server_id;
     secured_cfg.trusted_clients = {old.certificate};
     auto secured = std::make_unique<testutil::Server>(secured_cfg);
-    secured->start();
-    ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_TRUE(secured->start_and_wait());
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *ctx->client,
@@ -1088,8 +1112,7 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     secured_cfg.port = secured->port();
     secured_cfg.trusted_clients = {next.certificate};
     secured = std::make_unique<testutil::Server>(secured_cfg);
-    secured->start();
-    ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_TRUE(secured->start_and_wait());
     ASSERT_NIL(source.read(breaker, fr).error);
     ASSERT_NIL(source.stop());
 }
@@ -1101,8 +1124,7 @@ TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
     secured_cfg.identity = server_id;
     secured_cfg.users = {{"user", x::x509::testutil::KEY}};
     const auto secured = std::make_unique<testutil::Server>(secured_cfg);
-    secured->start();
-    ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_TRUE(secured->start_and_wait());
     auto conn = testutil::secured_connection(
         secured->endpoint(),
         secret::testutil::create_certificate(*ctx->client, server_id.certificate.pem())
@@ -1161,24 +1183,10 @@ TEST_F(TestReadTask, testConnectionPoolConcurrentTasks) {
 TEST_F(TestReadTask, testInvalidDataHandlingInArrayMode) {
     // Test that ArrayReadTaskSource properly handles invalid data from OPC UA server
     // by clearing the frame and returning a warning
-    x::json::json array_task_cfg{
-        {"data_saving_disabled", false},
-        {"device", this->opc_server.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"key", "NS=2;I=1"},
-               {"name", "float_test"},
-               {"node_name", "TestFloat"},
-               {"node_id", "NS=1;S=TestFloat"},
-               {"channel", this->float_channel.key},
-               {"disabled", false},
-               {"is_index", false},
-               {"data_type", "float32"}}}
-         )},
-        {"sample_rate", 50},
-        {"sampling", {{"type", "array"}, {"size", 10}}},
-        {"stream_rate", 25}
-    };
+    const auto array_task_cfg = this->create_cfg(
+        x::json::json::array({this->float_channel_cfg()}),
+        {{"type", "array"}, {"size", 10}}
+    );
 
     auto p = x::json::Parser(array_task_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
@@ -1346,32 +1354,20 @@ TEST_F(TestReadTask, testUnsignedIntegerChannelDataHandling) {
 /// @brief it should aggregate errors from multiple channels in array mode.
 TEST_F(TestReadTask, testErrorAggregationInArrayMode) {
     // Test that ArrayReadTaskSource aggregates multiple errors from different channels
-    x::json::json multi_channel_array_cfg{
-        {"data_saving_disabled", false},
-        {"device", this->opc_server.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"key", "NS=2;I=1"},
-               {"name", "float_test"},
-               {"node_name", "TestFloat"},
-               {"node_id", "NS=1;S=TestFloat"},
-               {"channel", this->float_channel.key},
-               {"disabled", false},
-               {"is_index", false},
-               {"data_type", "float32"}},
-              {{"key", "NS=2;I=2"},
-               {"name", "double_test"},
-               {"node_name", "TestDouble"},
-               {"node_id", "NS=1;S=TestDouble"},
-               {"channel", this->double_channel.key},
-               {"disabled", false},
-               {"is_index", false},
-               {"data_type", "float64"}}}
-         )},
-        {"sample_rate", 50},
-        {"sampling", {{"type", "array"}, {"size", 10}}},
-        {"stream_rate", 25}
-    };
+    const auto multi_channel_array_cfg = this->create_cfg(
+        x::json::json::array(
+            {this->float_channel_cfg(),
+             {{"key", "NS=2;I=2"},
+              {"name", "double_test"},
+              {"node_name", "TestDouble"},
+              {"node_id", "NS=1;S=TestDouble"},
+              {"channel", this->double_channel.key},
+              {"disabled", false},
+              {"is_index", false},
+              {"data_type", "float64"}}}
+        ),
+        {{"type", "array"}, {"size", 10}}
+    );
 
     auto p = x::json::Parser(multi_channel_array_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
@@ -1405,210 +1401,50 @@ TEST_F(TestReadTask, testWarningMessagesContainChannelInfo) {
 
 /// @brief it should skip samples with invalid boolean data.
 TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
-    // Test that UnaryReadTaskSource skips samples when boolean data is invalid
-    // Uses a separate mock server on different port with invalid data
-    auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
-    auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
-    invalid_server->start();
-    ASSERT_TRUE(invalid_server->wait_until_ready());
-
-    // Create a separate rack and device for the invalid data server
-    auto invalid_rack = ASSERT_NIL_P(
-        ctx->client->racks.create("opc_invalid_bool_rack")
+    this->expect_invalid_data_cleared<UnaryReadTaskSource>(
+        "opc_invalid_bool_rack",
+        {{"key", "NS=2;I=1"},
+         {"name", "invalid_bool_test"},
+         {"node_name", "InvalidBoolean"},
+         {"node_id", "NS=1;S=InvalidBoolean"},
+         {"channel", this->bool_channel.key},
+         {"disabled", false},
+         {"is_index", false},
+         {"data_type", "uint8"}},
+        {{"type", "unary"}}
     );
-
-    connection::Config invalid_conn_cfg;
-    invalid_conn_cfg.endpoint = invalid_server->endpoint();
-    invalid_conn_cfg.security_mode = "None";
-    invalid_conn_cfg.security_policy = "None";
-
-    const auto invalid_dev = ASSERT_NIL_P(
-        testutil::create_server(
-            *ctx->client,
-            invalid_rack.key,
-            {.endpoint = invalid_conn_cfg.endpoint}
-        )
-    );
-
-    // Create a task that reads from the invalid boolean node
-    x::json::json invalid_bool_cfg{
-        {"data_saving_disabled", false},
-        {"device", invalid_dev.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"key", "NS=2;I=1"},
-               {"name", "invalid_bool_test"},
-               {"node_name", "InvalidBoolean"},
-               {"node_id", "NS=1;S=InvalidBoolean"},
-               {"channel", this->bool_channel.key},
-               {"disabled", false},
-               {"is_index", false},
-               {"data_type", "uint8"}}}
-         )},
-        {"sample_rate", 50},
-        {"sampling", {{"type", "unary"}}},
-        {"stream_rate", 25}
-    };
-
-    auto p = x::json::Parser(invalid_bool_cfg);
-    auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
-
-    auto rt = this->create_task<UnaryReadTaskSource>(std::move(*cfg));
-
-    rt->start("start_cmd", this->cancel);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    rt->stop("stop_cmd", true);
-
-    // Verify that frames were cleared due to invalid data
-    bool has_empty_frames = false;
-    if (!mock_factory->writes->empty()) {
-        for (const auto &fr: mock_factory->writes->snapshot()) {
-            if (fr.empty()) {
-                has_empty_frames = true;
-                break;
-            }
-        }
-    }
-    EXPECT_TRUE(mock_factory->writes->empty() || has_empty_frames);
-
-    invalid_server->stop();
 }
 
 /// @brief it should skip samples with invalid float data.
 TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
-    // Test that UnaryReadTaskSource skips samples when float data has null pointer
-    auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
-    auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
-    invalid_server->start();
-    ASSERT_TRUE(invalid_server->wait_until_ready());
-
-    // Create a separate rack and device for the invalid data server
-    auto invalid_rack = ASSERT_NIL_P(
-        ctx->client->racks.create("opc_invalid_float_rack")
+    this->expect_invalid_data_cleared<UnaryReadTaskSource>(
+        "opc_invalid_float_rack",
+        {{"key", "NS=2;I=2"},
+         {"name", "invalid_float_test"},
+         {"node_name", "InvalidFloat"},
+         {"node_id", "NS=1;S=InvalidFloat"},
+         {"channel", this->float_channel.key},
+         {"disabled", false},
+         {"is_index", false},
+         {"data_type", "float32"}},
+        {{"type", "unary"}}
     );
-
-    connection::Config invalid_conn_cfg;
-    invalid_conn_cfg.endpoint = invalid_server->endpoint();
-    invalid_conn_cfg.security_mode = "None";
-    invalid_conn_cfg.security_policy = "None";
-
-    const auto invalid_dev = ASSERT_NIL_P(
-        testutil::create_server(
-            *ctx->client,
-            invalid_rack.key,
-            {.endpoint = invalid_conn_cfg.endpoint}
-        )
-    );
-
-    x::json::json invalid_float_cfg{
-        {"data_saving_disabled", false},
-        {"device", invalid_dev.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"key", "NS=2;I=2"},
-               {"name", "invalid_float_test"},
-               {"node_name", "InvalidFloat"},
-               {"node_id", "NS=1;S=InvalidFloat"},
-               {"channel", this->float_channel.key},
-               {"disabled", false},
-               {"is_index", false},
-               {"data_type", "float32"}}}
-         )},
-        {"sample_rate", 50},
-        {"sampling", {{"type", "unary"}}},
-        {"stream_rate", 25}
-    };
-
-    auto p = x::json::Parser(invalid_float_cfg);
-    auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
-
-    auto rt = this->create_task<UnaryReadTaskSource>(std::move(*cfg));
-
-    rt->start("start_cmd", this->cancel);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    rt->stop("stop_cmd", true);
-
-    bool has_empty_frames = false;
-    if (!mock_factory->writes->empty()) {
-        for (const auto &fr: mock_factory->writes->snapshot()) {
-            if (fr.empty()) {
-                has_empty_frames = true;
-                break;
-            }
-        }
-    }
-    EXPECT_TRUE(mock_factory->writes->empty() || has_empty_frames);
-
-    invalid_server->stop();
 }
 
 /// @brief it should clear frame with invalid double array data.
 TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
-    // Test that ArrayReadTaskSource clears frames with zero-length arrays
-    auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
-    auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
-    invalid_server->start();
-    ASSERT_TRUE(invalid_server->wait_until_ready());
-
-    // Create a separate rack and device for the invalid data server
-    auto invalid_rack = ASSERT_NIL_P(
-        ctx->client->racks.create("opc_invalid_double_rack")
+    this->expect_invalid_data_cleared<ArrayReadTaskSource>(
+        "opc_invalid_double_rack",
+        {{"key", "NS=2;I=3"},
+         {"name", "invalid_double_test"},
+         {"node_name", "InvalidDouble"},
+         {"node_id", "NS=1;S=InvalidDouble"},
+         {"channel", this->double_channel.key},
+         {"disabled", false},
+         {"is_index", false},
+         {"data_type", "float64"}},
+        {{"type", "array"}, {"size", 5}}
     );
-
-    connection::Config invalid_conn_cfg;
-    invalid_conn_cfg.endpoint = invalid_server->endpoint();
-    invalid_conn_cfg.security_mode = "None";
-    invalid_conn_cfg.security_policy = "None";
-
-    const auto invalid_dev = ASSERT_NIL_P(
-        testutil::create_server(
-            *ctx->client,
-            invalid_rack.key,
-            {.endpoint = invalid_conn_cfg.endpoint}
-        )
-    );
-
-    x::json::json invalid_double_cfg{
-        {"data_saving_disabled", false},
-        {"device", invalid_dev.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"key", "NS=2;I=3"},
-               {"name", "invalid_double_test"},
-               {"node_name", "InvalidDouble"},
-               {"node_id", "NS=1;S=InvalidDouble"},
-               {"channel", this->double_channel.key},
-               {"disabled", false},
-               {"is_index", false},
-               {"data_type", "float64"}}}
-         )},
-        {"sample_rate", 50},
-        {"sampling", {{"type", "array"}, {"size", 5}}},
-        {"stream_rate", 25}
-    };
-
-    auto p = x::json::Parser(invalid_double_cfg);
-    auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
-
-    auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
-
-    rt->start("start_cmd", this->cancel);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    rt->stop("stop_cmd", true);
-
-    // Verify frames were cleared - tests read_task.h line 268
-    bool has_empty_frames = false;
-    if (!mock_factory->writes->empty()) {
-        for (const auto &fr: mock_factory->writes->snapshot()) {
-            if (fr.empty()) {
-                has_empty_frames = true;
-                break;
-            }
-        }
-    }
-    EXPECT_TRUE(mock_factory->writes->empty() || has_empty_frames);
-
-    invalid_server->stop();
 }
 
 /// Regression test to ensure enable_auto_commit is set to true in WriterConfig.

@@ -13,7 +13,7 @@ import (
 	"cmp"
 	"time"
 
-	"github.com/cockroachdb/cmux"
+	"github.com/soheilhy/cmux"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
@@ -83,10 +83,10 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 			MinTime: keepaliveMinTime,
 		}),
 		grpc.ChainUnaryInterceptor(
-			fgrpc.RecoveryUnaryServerInterceptor(ctx.Instrumentation),
+			fgrpc.RecoveryUnaryServerInterceptor(ctx.Instrumentation, ctx.FaultGuard),
 		),
 		grpc.ChainStreamInterceptor(
-			fgrpc.RecoveryStreamServerInterceptor(ctx.Instrumentation),
+			fgrpc.RecoveryStreamServerInterceptor(ctx.Instrumentation, ctx.FaultGuard),
 		),
 	)
 	for _, t := range g.Transports {

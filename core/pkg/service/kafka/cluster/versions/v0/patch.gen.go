@@ -38,6 +38,8 @@ func (cv *Cluster) Patch(c patch.Cursor) error {
 		return cv.Auth.Patch(c)
 	case "reads":
 		return patch.Value(&cv.Reads, c.Next())
+	case "group":
+		return patch.OptionalValue(&cv.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

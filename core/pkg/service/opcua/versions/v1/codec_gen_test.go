@@ -146,6 +146,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.ReadConfig]()).To(Equal("opc_read_config"))
+			Expect(types.Name[*v1.ReadConfig]()).To(Equal("opc_read_config"))
 		})
 	})
 	Describe("ScanConfig", func() {
@@ -172,6 +173,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.ScanConfig]()).To(Equal("opc_scan_config"))
+			Expect(types.Name[*v1.ScanConfig]()).To(Equal("opc_scan_config"))
 		})
 	})
 	Describe("WriteChannel", func() {
@@ -250,6 +252,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.WriteConfig]()).To(Equal("opc_write_config"))
+			Expect(types.Name[*v1.WriteConfig]()).To(Equal("opc_write_config"))
 		})
 	})
 })

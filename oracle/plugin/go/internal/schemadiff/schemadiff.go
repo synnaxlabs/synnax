@@ -231,8 +231,6 @@ func refsMatch(
 	return same(oldResolved, newResolved)
 }
 
-// --- Schema diff (used by auto-copy generation) ---
-
 type TypeChangeKind int
 
 const (

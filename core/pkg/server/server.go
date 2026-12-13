@@ -20,12 +20,13 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/cockroachdb/cmux"
 	"github.com/samber/lo"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -80,6 +81,10 @@ type Config struct {
 	Listeners []Listener
 	// Branches is a list of branches to serve.
 	Branches []Branch
+	// FaultGuard checks each panic that a branch recovers from a request handler.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
 }
 
 // Report implements the alamos.ReportProvider interface.
@@ -132,6 +137,8 @@ func (c Config) Override(other Config) Config {
 	c.Branches = override.Slice(c.Branches, other.Branches)
 	c.Debug = override.Nil(c.Debug, other.Debug)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
+	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
+	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	return c
 }
 
@@ -350,14 +357,12 @@ func (s *Server) baseBranchContext(l Listener) BranchContext {
 		Security:        s.Security,
 		ServerName:      l.Address.Host(),
 		TLS:             l.TLS,
+		FaultGuard:      s.FaultGuard,
 	}
 }
 
 func filterCloserError(err error) error {
-	if errors.Is(err, cmux.ErrListenerClosed) || errors.Is(err, net.ErrClosed) {
-		return nil
-	}
-	return err
+	return errors.Skip(err, cmux.ErrListenerClosed, cmux.ErrServerClosed, net.ErrClosed)
 }
 
 func branchKeys(branches []Branch) []string {

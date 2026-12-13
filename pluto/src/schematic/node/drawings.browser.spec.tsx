@@ -79,10 +79,16 @@ interface Fingerprint {
   cases: Record<string, Drawn>;
 }
 
+// An alias has no item in the toolbar, but the nodes that store it still draw it.
+const aliasesOf = (symbols: string[]): string[] =>
+  [...Node.ALIASES].flatMap(([alias, name]) => (symbols.includes(name) ? [alias] : []));
+
 const FAMILIES = Node.GROUPS.filter(({ key }) => key !== EXCLUDED_GROUP).map(
   ({ key, symbols }) => ({
     key,
-    variants: symbols.filter((v) => !EXCLUDED_VARIANTS.has(v)),
+    variants: [...symbols, ...aliasesOf(symbols)].filter(
+      (v) => !EXCLUDED_VARIANTS.has(v),
+    ),
   }),
 );
 

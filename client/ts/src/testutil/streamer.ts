@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { EOF } from "@synnaxlabs/freighter";
-import { disposable, sleep, TimeSpan } from "@synnaxlabs/x";
+import { disposable } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
@@ -25,20 +25,32 @@ export class PushStreamer implements framer.Streamer {
   private readonly frames: framer.Frame[] = [];
   private done = false;
   private dropped = false;
+  // A read waits for a push, drop, or close and sets no timer, so a spec on fake timers
+  // advances them with no reads in between.
+  private wakers: Array<() => void> = [];
+
+  private wake(): void {
+    const wakers = this.wakers;
+    this.wakers = [];
+    wakers.forEach((wake) => wake());
+  }
 
   push(frame: framer.Frame): void {
     this.frames.push(frame);
+    this.wake();
   }
 
   /** Fails the read after the pushed frames, so the cache opens a new stream. */
   drop(): void {
     this.dropped = true;
+    this.wake();
   }
 
   async update(): Promise<void> {}
 
   close(): void {
     this.done = true;
+    this.wake();
   }
 
   async next(): Promise<IteratorResult<framer.Frame>> {
@@ -46,7 +58,7 @@ export class PushStreamer implements framer.Streamer {
       const frame = this.frames.shift();
       if (frame != null) return { done: false, value: frame };
       if (this.dropped) throw new Error("stream dropped");
-      await sleep.sleep(TimeSpan.milliseconds(5));
+      await new Promise<void>((resolve) => this.wakers.push(resolve));
     }
     return { done: true, value: undefined };
   }

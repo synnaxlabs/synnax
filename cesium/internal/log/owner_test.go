@@ -728,9 +728,9 @@ var _ = Describe("Log", func() {
 				open(logSize)
 				closeLog()
 				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).Error().
-					To(MatchError("log is closed"))
+					To(MatchError(log.ErrClosed))
 				Expect(hook.refusals()).
-					To(HaveExactElements(MatchError("log is closed")))
+					To(HaveExactElements(MatchError(log.ErrClosed)))
 			})
 
 			It("Should refuse the first Commit that does not fit and each later one, "+
@@ -822,6 +822,62 @@ var _ = Describe("Log", func() {
 				},
 			)
 
+			DescribeTable(
+				"Should refuse each entry of a step after the failed write of a "+
+					"frame ahead of it",
+				func(size, first, second int64) {
+					Expect(log.Prepare(fs, generation, size)).To(Succeed())
+					Expect(log.Prepare(fs, generation+1, size)).To(Succeed())
+					fault := errors.New("disk full")
+					var (
+						l       *log.Log
+						durable []uint64
+					)
+					l = MustSucceed(log.Start(log.Config{
+						FS:       fs,
+						Executor: goExec,
+						OnDurable: func(seq uint64, _ []log.Record) {
+							durable = append(durable, seq)
+						},
+						// The disk frees space once the log refuses the first
+						// frame.
+						OnRefused: func([]log.Record, error) { fs.FailWrite(nil) },
+						Prepare: func(next uint64) {
+							if next == generation+1 {
+								l.Prepared(next, nil)
+							}
+						},
+						OnSwitched:    func(uint64) {},
+						DB:            db,
+						Generation:    generation,
+						Sequence:      5,
+						DeleteReserve: reserve,
+					}))
+					a := l.Append(bigEntry(int(first)))
+					b := l.Append(commitEntry(int(second)))
+					fs.FailWrite(fault)
+					ran := make(chan error, 1)
+					go func() { ran <- l.Run(context.Background()) }()
+					Expect(a.Wait()).Error().To(MatchError(fault))
+					Expect(b.Wait()).Error().To(MatchError(fault))
+					Expect(l.Close()).To(Succeed())
+					Eventually(ran).Should(Receive(BeNil()))
+					Expect(durable).To(BeEmpty())
+				},
+				Entry(
+					"a frame past MaxFrame",
+					int64(64<<20),
+					int64(9<<20),
+					int64(9<<20),
+				),
+				Entry(
+					"a switch to the next log",
+					int64(logSize),
+					int64(100<<10),
+					int64(300<<10),
+				),
+			)
+
 			It("Should write queued entries and a clean mark at Close, then refuse "+
 				"entries", func() {
 				open(logSize)
@@ -832,7 +888,7 @@ var _ = Describe("Log", func() {
 				Expect(last.Clean).To(BeTrue())
 				Expect(last.Sequence).To(Equal(uint64(6)))
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
-					To(MatchError("log is closed"))
+					To(MatchError(log.ErrClosed))
 			})
 
 			DescribeTable(

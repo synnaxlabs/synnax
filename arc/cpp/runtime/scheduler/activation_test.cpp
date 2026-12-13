@@ -111,7 +111,7 @@ TEST_F(SchedulerTest, AnonymousTopLevelAlwaysScopeAutoActivates) {
 // external trigger.
 TEST_F(SchedulerTest, NamedTopLevelGatedScopeWithoutHandleStaysInert) {
     auto &n = mock("n");
-    auto gated = parallel_scope("main", {stratum_of({ir::node_member("n")})});
+    auto gated = node_scope("main", "n");
     auto ir = program_of(
         {ir_node("n")},
         {},
@@ -177,11 +177,11 @@ TEST_F(SchedulerTest, IndependentTopLevelGatedScopes) {
     mock("trigger_b");
     auto &a = mock("A");
     auto &b = mock("B");
-    auto stage_a = parallel_scope("stage_a", {stratum_of({ir::node_member("A")})});
+    auto stage_a = node_scope("stage_a", "A");
     stage_a.activations = {
         {.on = ir::Handle{"trigger_a", "output"}, .kind = ir::EdgeKind::Conditional}
     };
-    auto stage_b = parallel_scope("stage_b", {stratum_of({ir::node_member("B")})});
+    auto stage_b = node_scope("stage_b", "B");
     stage_b.activations = {
         {.on = ir::Handle{"trigger_b", "output"}, .kind = ir::EdgeKind::Conditional}
     };

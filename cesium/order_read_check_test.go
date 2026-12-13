@@ -31,6 +31,8 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 		idx, num, str  cesium.ChannelKey
 		keys, readKeys []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	// value is the string of sample n, whose length changes with n.
 	value := func(n int) string { return strings.Repeat("x", n%7) + strconv.Itoa(n) }
 	BeforeEach(func(ctx SpecContext) {

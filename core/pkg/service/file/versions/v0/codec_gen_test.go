@@ -40,6 +40,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.BrowserConfig]()).To(Equal("file_browser_config"))
+			Expect(types.Name[*v0.BrowserConfig]()).To(Equal("file_browser_config"))
 		})
 	})
 })

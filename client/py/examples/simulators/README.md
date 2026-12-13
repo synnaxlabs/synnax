@@ -133,9 +133,7 @@ if __name__ == "__main__":
 Extend `DeviceSim` for simulators that expose a network protocol endpoint:
 
 ```python
-import synnax as sy
 from examples.simulators.device_sim import DeviceSim
-from synnax import modbus
 
 
 class MyDeviceSim(DeviceSim):
@@ -147,15 +145,6 @@ class MyDeviceSim(DeviceSim):
     async def _run_server(self) -> None:
         # Start your async server here
         ...
-
-    @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> modbus.Device:
-        return modbus.Device(
-            host=MyDeviceSim.host,
-            port=MyDeviceSim.port,
-            name=MyDeviceSim.device_name,
-            rack=rack_key,
-        )
 ```
 
 ## Usage in tests

@@ -32,6 +32,7 @@ describe("Bus.createIntegration", () => {
       prefix: "bus_spec",
       name: "spec",
       network: NETWORK,
+      retrieveDevices: async () => await Promise.resolve([]),
       read: READ,
       write: WRITE,
     });

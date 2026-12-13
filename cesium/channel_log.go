@@ -187,7 +187,6 @@ func channelPasses(db uint64, key ChannelKey, b []byte) bool {
 	return binary.LittleEndian.Uint32(b[4:]) == channelSum(db, key, b)
 }
 
-// readFile reads the whole file name.
 func (db *DB) readFile(name string) (b []byte, err error) {
 	f, err := db.fs.Open(name, os.O_RDONLY)
 	if err != nil {

@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/can/frame.h"
@@ -41,7 +41,7 @@ const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 /// bus-off, and transport::CONFIG_ERROR when its settings differ from props.
 using Open = std::function<
     std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>(
-        const synnax::can::Properties &props,
+        const synnax::can::bus::Bus &props,
         const std::vector<Filter> &filters
     )>;
 

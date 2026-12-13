@@ -24,6 +24,7 @@ import {
   Face,
   LIGHT,
   METAL,
+  Pipe,
   type Point,
   Wire,
 } from "@/components/IndustrialGeometry";
@@ -73,13 +74,6 @@ const Taper = ({
     </g>
   );
 };
-
-const Pipe = ({ vertices }: { vertices: readonly Point[] }): ReactElement => (
-  <g>
-    <Wire vertices={vertices} className="scene-pipe-shadow" />
-    <Wire vertices={vertices} className="scene-pipe" />
-  </g>
-);
 
 const ServiceTower = (): ReactElement => (
   <g>

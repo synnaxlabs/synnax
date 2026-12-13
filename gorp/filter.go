@@ -422,9 +422,8 @@ func Or[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 
 	f.keys = keyset.Union(filterKeys(filters)...)
 
-	// raw composition: pre-screen survives only when every child is
-	// raw-only. In that case the raw OR is the full predicate and we
-	// don't need an eval closure.
+	// When every child is raw-only, the raw OR is the full predicate, so f needs no
+	// eval closure.
 	if len(filters) > 0 && allRawOnly(filters) {
 		f.raw = func(key, value []byte) (bool, error) {
 			for _, child := range filters {
@@ -441,9 +440,8 @@ func Or[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 		return f
 	}
 
-	// If the union composed successfully AND every child was keys-only,
-	// we can skip the eval closure: execKeys will fetch exactly the
-	// union and match() can short-circuit to true.
+	// When the union composes and every child is keys-only, execKeys fetches exactly
+	// the union, so f needs no eval closure and match can return true.
 	allKeysOnly := f.keys.Bounded()
 	if allKeysOnly {
 		for _, child := range filters {

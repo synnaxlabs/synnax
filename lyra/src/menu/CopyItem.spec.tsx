@@ -98,6 +98,22 @@ describe("CopyItem", () => {
     expect(onChange).toHaveBeenCalledWith("copyDiag");
   });
 
+  it("should call its own onClick when clicked", async () => {
+    const onClick = vi.fn();
+    const c = render(
+      <Menu.Menu>
+        <Menu.CopyItem itemKey="copy" text="hello" onClick={onClick}>
+          Copy
+        </Menu.CopyItem>
+      </Menu.Menu>,
+    );
+    await act(async () => {
+      fireEvent.click(c.getByText("Copy"));
+    });
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(writeText).toHaveBeenCalledWith("hello");
+  });
+
   it("should apply the menu-item class", () => {
     const c = render(
       <Menu.Menu>

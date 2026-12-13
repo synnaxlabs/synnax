@@ -89,6 +89,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v3.ReadConfig]()).To(Equal("http_read_config"))
+			Expect(types.Name[*v3.ReadConfig]()).To(Equal("http_read_config"))
 		})
 	})
 })

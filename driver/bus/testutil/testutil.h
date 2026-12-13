@@ -13,6 +13,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -26,6 +28,11 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/sender.h"
+#include "driver/bus/tasks.h"
+#include "driver/common/common.h"
+#include "driver/common/write_task.h"
+#include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 
 namespace driver::bus::testutil {
@@ -137,6 +144,36 @@ create_setpoints(const synnax::Synnax &client, const synnax::channel::Key key) {
     return write_target(ic, v, key);
 }
 
+/// @returns a write task named name that sends commands, the frames of the channel
+/// with key, through sender to the device that acquire opens.
+inline std::unique_ptr<common::WriteTask> write_task(
+    const std::shared_ptr<task::Context> &ctx,
+    const std::string &name,
+    Acquire acquire,
+    Sender sender,
+    const synnax::channel::Key key,
+    std::vector<x::telem::Frame> commands
+) {
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = name;
+    return std::make_unique<common::WriteTask>(
+        t,
+        ctx,
+        common::unlimited_retry_config(t.name),
+        std::make_unique<Sink>(
+            std::move(acquire),
+            std::move(sender),
+            std::vector<synnax::channel::Key>{key}
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory(
+            {key},
+            std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
+        )
+    );
+}
+
 /// @returns the task that factory configures from t for the command with cmd_key, or
 /// nullptr when the configure fails.
 inline std::unique_ptr<task::Task> configure(
@@ -151,5 +188,39 @@ inline std::unique_ptr<task::Task> configure(
     cancel.stop();
     EXPECT_TRUE(handled);
     return std::move(tsk);
+}
+
+/// @brief expects factory to refuse an empty read task of read_type and an empty write
+/// task of write_type, with a status that names each missing field.
+inline void expect_missing_fields(
+    task::Factory &factory,
+    const std::string &read_type,
+    const std::string &write_type
+) {
+    x::breaker::Breaker cancel;
+    for (const auto &[type, description]:
+         std::vector<std::pair<std::string, std::string>>{
+             {read_type,
+              "device: this field is required\nentries: at least one entry must be "
+              "enabled"},
+             {write_type,
+              "device: this field is required\ntargets: at least one target must be "
+              "enabled"},
+         }) {
+        const auto ctx = std::make_shared<task::MockContext>(nullptr);
+        ASSERT_EQ(
+            configure(
+                factory,
+                ctx,
+                cancel,
+                synnax::task::Task{.name = "t", .type = type}
+            ),
+            nullptr
+        );
+        const auto statuses = ctx->snapshot();
+        ASSERT_EQ(statuses.size(), 1);
+        ASSERT_EQ(statuses[0].message, "Failed to configure task");
+        ASSERT_EQ(statuses[0].description, description);
+    }
 }
 }
