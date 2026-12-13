@@ -109,10 +109,15 @@ const pnpm = (args: string[], cwd: string): string =>
 interface Renderer {
   name: string;
   launch: () => Promise<Browser>;
-  /** The renderer string that the worker's WebGL2 context must report. */
+  /** The renderer string that Pluto's WebGL2 context must report. */
   matches: RegExp;
   /** True when the browser speaks CDP, so main-thread time can be read. */
   cdp: boolean;
+}
+
+/** A renderer, with the renderer string that its probe read from Pluto's context. */
+interface ProbedRenderer extends Renderer {
+  glRenderer: string;
 }
 
 const NO_SWIFTSHADER = ["--enable-unsafe-swiftshader"];
@@ -515,7 +520,7 @@ type Sample = Pick<Pass, "browser" | "renderer" | "timer" | "measures">;
 
 /** One fresh browser, one page, one arm, and one case. */
 const measure = async (
-  r: Renderer,
+  r: ProbedRenderer,
   url: string,
   c: Case,
   random: Random,
@@ -528,8 +533,11 @@ const measure = async (
     await page.goto(url);
     await until(page, "window.bench?.ready === true && window.bench.renderer != null");
     const info = await page.evaluate<RendererInfo>("window.bench.renderer");
-    if (!r.matches.test(info.renderer))
-      throw new Error(`the ${r.name} arm drew with "${info.renderer}"`);
+    // The floors are of the probe's GPU, so a pass on another GPU cannot use them.
+    if (info.renderer !== r.glRenderer)
+      throw new Error(
+        `the ${r.name} arm drew with "${info.renderer}", not "${r.glRenderer}"`,
+      );
     if (!(await page.evaluate<boolean>("self.crossOriginIsolated")))
       throw new Error("the page is not cross-origin isolated");
     await until(page, "window.bench.stats(false).then((s) => s.frames.length > 0)");
@@ -576,7 +584,7 @@ const measure = async (
 /** Runs a pass until the host keeps it, at most {@link TRIES} times. */
 const keptPass = async (
   host: Host,
-  r: Renderer,
+  r: ProbedRenderer,
   url: string,
   c: Case,
   arm: Arm,
@@ -622,7 +630,7 @@ interface CaseResult {
 const measureAll = async (
   host: Host,
   port: number,
-  renderers: Renderer[],
+  renderers: ProbedRenderer[],
   cases: Case[],
   pairs: number,
   into: CaseResult[],
@@ -699,11 +707,32 @@ const covers = (floors: Floors, cases: Case[]): boolean =>
 const resultName = (): string =>
   path.join(RESULTS, new Date().toISOString().replace(/[:.]/g, "-"));
 
-const browserOf = async (r: Renderer): Promise<string> => {
+interface Probe {
+  browser: string;
+  glRenderer: string;
+}
+
+/**
+ * Loads the page once in the renderer's browser.
+ * @returns the browser's version and the renderer string of Pluto's context.
+ * @throws if the renderer string does not match the renderer.
+ */
+const probe = async (r: Renderer, url: string): Promise<Probe> => {
   const browser = await r.launch();
-  const version = `${browser.browserType().name()} ${browser.version()}`;
-  await browser.close();
-  return version;
+  try {
+    const page = await browser.newPage({ viewport: VIEWPORT });
+    await page.goto(url);
+    await until(page, "window.bench?.renderer != null");
+    const info = await page.evaluate<RendererInfo>("window.bench.renderer");
+    if (!r.matches.test(info.renderer))
+      throw new Error(`the ${r.name} arm drew with "${info.renderer}"`);
+    return {
+      browser: `${browser.browserType().name()} ${browser.version()}`,
+      glRenderer: info.renderer,
+    };
+  } finally {
+    await browser.close();
+  }
 };
 
 // The largest floor of each measure and the case it came from.
@@ -785,18 +814,22 @@ const main = async (): Promise<void> => {
   const aaResults: CaseResult[] = [];
   const results: CaseResult[] = [];
   try {
-    // A host needs a noise floor of each case for each browser version and count of
-    // pairs before it compares builds.
+    // A host needs a noise floor of each case for each browser version, GPU, and count
+    // of pairs before it compares builds. Arm b serves the head in both modes.
+    const probed: ProbedRenderer[] = [];
     for (const r of renderers) {
-      const browser = await browserOf(r);
-      const key = { host: host.name, browser, renderer: r.name, pairs };
+      const url = `http://127.0.0.1:${port}/b/${queryOf(cases[0])}`;
+      const { browser, glRenderer } = await probe(r, url);
+      const p = { ...r, glRenderer };
+      probed.push(p);
+      const key = { host: host.name, browser, renderer: r.name, glRenderer, pairs };
       const known = readFloors(FLOORS, key);
       if (!values.aa && covers(known, cases)) {
         rendererFloors[r.name] = known;
         continue;
       }
-      console.log(`A/A check: ${r.name} on ${key.browser}`);
-      const measured = await measureAll(host, port, [r], cases, pairs, aaResults);
+      console.log(`A/A check: ${r.name} (${glRenderer}) on ${browser}`);
+      const measured = await measureAll(host, port, [p], cases, pairs, aaResults);
       const rows = compareAll(measured, {});
       aaRows.push(...rows);
       const check = checkAA(rows, createRandom(START_VALUE));
@@ -809,7 +842,7 @@ const main = async (): Promise<void> => {
     let compared: Row[] = [];
     if (!values.aa && values.base != null) {
       arms.a = buildBase(values.base);
-      await measureAll(host, port, renderers, cases, pairs, results);
+      await measureAll(host, port, probed, cases, pairs, results);
       compared = compareAll(results, rendererFloors);
     }
     const passes = [...aaResults, ...results].flatMap((r) => r.passes);
@@ -817,7 +850,8 @@ const main = async (): Promise<void> => {
       `host: ${host.name}`,
       ...aaChecks.map(
         (f) =>
-          `A/A ${f.renderer} on ${f.browser}: ${f.check.noisy ? "too noisy" : "quiet"}, ` +
+          `A/A ${f.renderer} (${f.glRenderer}) on ${f.browser}: ` +
+          `${f.check.noisy ? "too noisy" : "quiet"}, ` +
           `false rate ${(f.check.falseRate * 100).toFixed(1)}%, floors ${floorsOf(f.check)}`,
       ),
       ...report(compared),

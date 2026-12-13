@@ -12,11 +12,17 @@ package calculation_test
 import (
 	"context"
 	"slices"
+	"strings"
+	"sync"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	dnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -28,9 +34,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -52,11 +60,15 @@ var _ = Describe("Writer", func() {
 		node     disttestutil.Node
 		groups   *group.Service
 		channels *channel.Service
+		statuses *status.Service
 		svc      *calculation.Service
+		// handled holds each error that svc gives to its error handler.
+		handled []error
 	)
 	BeforeEach(func(ctx SpecContext) {
+		handled = nil
 		node = disttestutil.NewNode(ctx)
-		statuses := MustSucceed(
+		statuses = MustSucceed(
 			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 		)
 		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
@@ -83,8 +95,10 @@ var _ = Describe("Writer", func() {
 		}))
 		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
 		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
+			DB:           node.DB,
+			Channel:      channels,
+			Framer:       node.Framer,
+			ErrorHandler: func(err error) { handled = append(handled, err) },
 		}))
 		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
 	})
@@ -387,7 +401,7 @@ var _ = Describe("Writer", func() {
 			}
 		}
 
-		It("Should store the result and return a set of its new reads",
+		It("Should store the result and return a set of its new reads and primary",
 			func(ctx SpecContext) {
 				createVirtual(ctx, "first")
 				second := createVirtual(ctx, "second")
@@ -414,6 +428,10 @@ var _ = Describe("Writer", func() {
 					calculation.NewSetAction(calculation.SetPayload{
 						Path:  []string{"reads"},
 						Value: []channel.Key{second.Key()},
+					}),
+					calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"primary"},
+						Value: second.Key(),
 					}),
 				}))
 			},
@@ -845,6 +863,727 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("Primary", func() {
+		// stored creates a stored channel and its index, and writes each of stretches
+		// to the index with its own writer, so each is a stretch of its own.
+		stored := func(
+			ctx SpecContext,
+			name string,
+			stretches ...[]telem.TimeStamp,
+		) channel.Channel {
+			GinkgoHelper()
+			index := createChannel(ctx, channel.Channel{
+				Name:     name + "_time",
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			})
+			for _, stamps := range stretches {
+				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           channel.Keys{index.Key()},
+					Start:          stamps[0],
+					Sync:           new(true),
+					ControlSubject: control.Subject{Name: "primary"},
+				}))
+				Expect(w.Write(frame.NewUnary(
+					index.Key(),
+					telem.NewSeriesV(stamps...),
+				))).To(BeTrue())
+				_, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			return createChannel(ctx, channel.Channel{
+				Name:       name,
+				DataType:   telem.Float32T,
+				LocalIndex: index.LocalKey,
+			})
+		}
+		// clearPrimary stores the calculation of key with no primary, as before the
+		// upgrade.
+		clearPrimary := func(ctx SpecContext, key calculation.Key) {
+			GinkgoHelper()
+			Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
+				Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](key)).
+				Change(func(
+					_ gorp.Context,
+					c calculation.Calculation,
+				) calculation.Calculation {
+					c.Primary = nil
+					return c
+				}).
+				Exec(ctx, node.DB)).To(Succeed())
+		}
+		// every returns n stamps, span apart, from start.
+		every := func(
+			start telem.TimeStamp,
+			span telem.TimeSpan,
+			n int,
+		) []telem.TimeStamp {
+			stamps := make([]telem.TimeStamp, n)
+			for i := range stamps {
+				stamps[i] = start.Add(span * telem.TimeSpan(i))
+			}
+			return stamps
+		}
+		// primaryOf creates a calculation of expression and returns its primary.
+		primaryOf := func(ctx SpecContext, expression string) *channel.Key {
+			GinkgoHelper()
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: expression}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(c.Primary).To(Equal(retrieve(ctx, out.Key())[0].Primary))
+			return c.Primary
+		}
+		// calculated creates a calculation of expression and returns its output.
+		calculated := func(ctx SpecContext, name, expression string) channel.Channel {
+			GinkgoHelper()
+			var created []channel.Channel
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				created, err = svc.NewWriter(tx).CreateOutput(
+					ctx,
+					&calculation.Calculation{Expression: expression},
+					channel.Channel{Name: name},
+				)
+				return err
+			})).To(Succeed())
+			return created[0]
+		}
+		// apply applies acts to the calculation with key in one transaction, and
+		// returns the actions it computed and the Repicks of its commit.
+		apply := func(
+			ctx SpecContext,
+			key calculation.Key,
+			acts ...calculation.Action,
+		) ([]calculation.Action, []calculation.Repick) {
+			GinkgoHelper()
+			var (
+				mu      sync.Mutex
+				repicks []calculation.Repick
+			)
+			disconnect := node.DB.Observe().OnChange(
+				func(_ context.Context, c gorp.Commit) {
+					mu.Lock()
+					defer mu.Unlock()
+					repicks = append(repicks, svc.Repicks(c)...)
+				},
+			)
+			var computed []calculation.Action
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				computed, err = svc.NewWriter(tx).Apply(ctx, key, acts...)
+				return err
+			})).To(Succeed())
+			disconnect()
+			mu.Lock()
+			defer mu.Unlock()
+			return computed, repicks
+		}
+		setExpression := func(expression string) calculation.Action {
+			return calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"expression"},
+				Value: expression,
+			})
+		}
+		start := 10 * telem.SecondTS
+
+		It("Should pick the input with the smallest median interval", func(
+			ctx SpecContext,
+		) {
+			slow := stored(ctx, "slow", every(start, telem.Second, 17))
+			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			Expect(slow.Key()).To(BeNumerically("<", fast.Key()))
+			Expect(primaryOf(ctx, "return slow + fast")).To(Equal(new(fast.Key())))
+		})
+
+		It("Should pick the first input in the text on a tie, though its key is larger",
+			func(ctx SpecContext) {
+				a := stored(ctx, "a", every(start, telem.Second, 17))
+				b := stored(ctx, "b", every(start, telem.Second, 17))
+				Expect(b.Key()).To(BeNumerically(">", a.Key()))
+				Expect(primaryOf(ctx, "return b + a")).To(Equal(new(b.Key())))
+			})
+
+		It("Should rate an input by its newest 17 samples", func(ctx SpecContext) {
+			// The 20 samples at 100 ms before the newest 17 at 1 s would make the
+			// median of all of them 100 ms.
+			recent := slices.Concat(
+				every(start, 100*telem.Millisecond, 20),
+				every(start.Add(3*telem.Second), telem.Second, 17),
+			)
+			stored(ctx, "recent", recent)
+			steady := stored(ctx, "steady", every(start, 500*telem.Millisecond, 17))
+			Expect(primaryOf(ctx, "return recent + steady")).
+				To(Equal(new(steady.Key())))
+		})
+
+		It("Should rate an input with fewer than 17 samples", func(ctx SpecContext) {
+			stored(ctx, "slow", every(start, telem.Second, 17))
+			few := stored(ctx, "few", every(start, 100*telem.Millisecond, 3))
+			Expect(primaryOf(ctx, "return slow + few")).To(Equal(new(few.Key())))
+		})
+
+		It("Should rate an input by the samples of its newest stretch", func(
+			ctx SpecContext,
+		) {
+			// 14 samples at 1 Hz, then 3 at 10 Hz in a new stretch, have a median of
+			// 100 ms, and of 1 s when the stretches mix.
+			restarted := stored(
+				ctx,
+				"restarted",
+				every(start, telem.Second, 14),
+				every(start.Add(60*telem.Second), 100*telem.Millisecond, 3),
+			)
+			stored(ctx, "steady", every(start, 500*telem.Millisecond, 17))
+			Expect(primaryOf(ctx, "return steady + restarted")).
+				To(Equal(new(restarted.Key())))
+		})
+
+		It("Should count an input whose newest stretch holds 1 sample as having no "+
+			"stored data", func(ctx SpecContext) {
+			stored(
+				ctx,
+				"restarted",
+				every(start, 100*telem.Millisecond, 17),
+				every(start.Add(60*telem.Second), telem.Second, 1),
+			)
+			slow := stored(ctx, "slow", every(start, telem.Second, 17))
+			Expect(primaryOf(ctx, "return restarted + slow")).
+				To(Equal(new(slow.Key())))
+		})
+
+		It("Should pick the first stored input when no input has stored data", func(
+			ctx SpecContext,
+		) {
+			createVirtual(ctx, "live")
+			s := stored(ctx, "empty")
+			Expect(primaryOf(ctx, "return live + empty")).To(Equal(new(s.Key())))
+		})
+
+		It("Should count a calculated input as virtual", func(ctx SpecContext) {
+			createVirtual(ctx, "live")
+			calculated(ctx, "inner", "return live * 2")
+			s := stored(ctx, "empty")
+			Expect(primaryOf(ctx, "return inner + empty")).To(Equal(new(s.Key())))
+		})
+
+		It("Should pick the first calculation that reads a stored channel when every "+
+			"input is virtual", func(ctx SpecContext) {
+			createVirtual(ctx, "live")
+			stored(ctx, "empty")
+			inner := calculated(ctx, "inner", "return empty * 2")
+			Expect(primaryOf(ctx, "return live + inner")).To(Equal(new(inner.Key())))
+		})
+
+		Describe("Calculated inputs", func() {
+			// chains creates calculations whose reads reach a stored channel or not,
+			// and returns each channel by name.
+			chains := func(ctx SpecContext) map[string]channel.Channel {
+				GinkgoHelper()
+				createVirtual(ctx, "a")
+				createVirtual(ctx, "b")
+				stored(ctx, "empty")
+				resetIndex := createChannel(ctx, channel.Channel{
+					Name:     "level_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				})
+				level := createChannel(ctx, channel.Channel{
+					Name:       "level",
+					DataType:   telem.BooleanT,
+					LocalIndex: resetIndex.LocalKey,
+				})
+				var reset []channel.Channel
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					reset, err = svc.NewWriter(tx).CreateOutput(
+						ctx,
+						&calculation.Calculation{
+							Expression: "return a * 2",
+							Operations: []calculation.Operation{{
+								Variant: calculation.MaxOperation{
+									Window: calculation.Window{Reset: new(level.Key())},
+								},
+							}},
+						},
+						channel.Channel{Name: "sum_reset"},
+					)
+					return err
+				})).To(Succeed())
+				chs := map[string]channel.Channel{"sum_reset": reset[0]}
+				chs["live"] = createVirtual(ctx, "live")
+				chs["sum_virtual"] = calculated(ctx, "sum_virtual", "return a + b")
+				chs["calc_stored"] = calculated(ctx, "calc_stored", "return empty * 2")
+				chs["calc_nested"] = calculated(
+					ctx,
+					"calc_nested",
+					"return calc_stored + 1",
+				)
+				chs["via_index"] = calculated(
+					ctx,
+					"via_index",
+					"return f32(calc_stored_time)",
+				)
+				return chs
+			}
+
+			DescribeTable(
+				"Should pick by whether the reads of a calculated input "+
+					"reach a stored channel",
+				func(ctx SpecContext, expression, want string) {
+					chs := chains(ctx)
+					Expect(primaryOf(ctx, expression)).To(Equal(new(chs[want].Key())))
+				},
+				Entry("a calculation that reaches one beside one that does not",
+					"return sum_virtual + calc_stored", "calc_stored"),
+				Entry("the first input when no calculation reaches one",
+					"return live + sum_virtual", "live"),
+				Entry("a calculation that reaches one through another calculation",
+					"return sum_virtual + calc_nested", "calc_nested"),
+				Entry("not by a stored channel that only resets an operation",
+					"return live + sum_reset", "live"),
+				Entry(
+					"not by a calculation that reads only the index of a calculation "+
+						"that reaches one",
+					"return via_index + calc_stored",
+					"calc_stored",
+				),
+			)
+
+			DescribeTable(
+				"Should give no clock to each calculation whose reads reach no "+
+					"stored channel, or to its index",
+				func(
+					ctx SpecContext,
+					names []string,
+					want []string,
+				) {
+					chs := chains(ctx)
+					// keysOf names the index of a calculation by the suffix _time.
+					keysOf := func(names []string) channel.Keys {
+						keys := make(channel.Keys, len(names))
+						for i, name := range names {
+							if calc, ok := strings.CutSuffix(name, "_time"); ok {
+								keys[i] = chs[calc].Index()
+							} else {
+								keys[i] = chs[name].Key()
+							}
+						}
+						return keys
+					}
+					Expect(MustSucceed(svc.Unclocked(ctx, node.DB, keysOf(names)))).
+						To(Equal(set.New(keysOf(want)...)))
+				},
+				Entry(
+					"among calculations and their indexes",
+					[]string{
+						"live",
+						"sum_virtual",
+						"sum_virtual_time",
+						"calc_stored",
+						"calc_stored_time",
+						"calc_nested",
+						"sum_reset",
+					},
+					[]string{"sum_virtual", "sum_virtual_time", "sum_reset"},
+				),
+				Entry(
+					"among indexes whose calculations are not keys",
+					[]string{"sum_virtual_time", "calc_stored_time"},
+					[]string{"sum_virtual_time"},
+				),
+			)
+
+			It(
+				"Should refuse a named calculated primary that reaches no stored channel "+
+					"beside an input with stored timestamps",
+				func(ctx SpecContext) {
+					chs := chains(ctx)
+					out := createVirtual(ctx, "out")
+					c := calculation.Calculation{
+						Output:     out.Key(),
+						Expression: "return sum_virtual + calc_stored",
+						Primary:    new(chs["sum_virtual"].Key()),
+					}
+					Expect(create(ctx, &c)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"channel sum_virtual has no stored timestamps, so it cannot time "+
+								"the calculation while channel calc_stored has them",
+						)),
+					))
+					Expect(retrieve(ctx, out.Key())).To(BeEmpty())
+				},
+			)
+
+			It("Should pick by the reads of calculated inputs in the migration", func(
+				ctx SpecContext,
+			) {
+				chs := chains(ctx)
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return sum_virtual + calc_stored",
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				clearPrimary(ctx, c.Key)
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         node.DB,
+					Namespace:  "primary_chain_spec",
+					Migrations: []gorp.Migration{svc.PrimaryMigration()},
+				})).To(Succeed())
+				Expect(retrieve(ctx, out.Key())[0].Primary).
+					To(Equal(new(chs["calc_stored"].Key())))
+			})
+		})
+
+		It("Should pick the first input when no input has an index", func(
+			ctx SpecContext,
+		) {
+			createVirtual(ctx, "a")
+			b := createVirtual(ctx, "b")
+			Expect(primaryOf(ctx, "return b + a")).To(Equal(new(b.Key())))
+		})
+
+		It("Should pick an index that the same transaction creates", func(
+			ctx SpecContext,
+		) {
+			out := createVirtual(ctx, "out")
+			var (
+				index channel.Channel
+				c     calculation.Calculation
+			)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				index = channel.Channel{
+					Name:     "fresh_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				if err := channels.NewWriter(tx).Create(ctx, &index); err != nil {
+					return err
+				}
+				c = calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return fresh_time",
+				}
+				return svc.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(index.Key())))
+		})
+
+		It("Should pick no primary for an expression that reads no channel", func(
+			ctx SpecContext,
+		) {
+			Expect(primaryOf(ctx, "return 2")).To(BeNil())
+		})
+
+		It("Should keep a named primary", func(ctx SpecContext) {
+			slow := stored(ctx, "slow", every(start, telem.Second, 17))
+			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return fast + slow",
+				Primary:    new(slow.Key()),
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
+		})
+
+		It("Should refuse a named primary with no stored timestamps beside an input "+
+			"with them",
+			func(ctx SpecContext) {
+				live := createVirtual(ctx, "live")
+				stored(ctx, "empty")
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return live + empty",
+					Primary:    new(live.Key()),
+				}
+				err := create(ctx, &c)
+				Expect(err).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"channel live has no stored timestamps, so it cannot time the "+
+							"calculation while channel empty has them",
+					)),
+				))
+				Expect(MustBeOk(errors.AsType[validate.PathError](err)).Path).
+					To(Equal([]string{"primary"}))
+				Expect(retrieve(ctx, out.Key())).To(BeEmpty())
+			})
+
+		It("Should pick again, set the primary, and announce it when the text no "+
+			"longer reads the primary", func(ctx SpecContext) {
+			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			slow := stored(ctx, "slow", every(start, telem.Second, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return fast + slow",
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			computed, repicks := apply(ctx, c.Key, setExpression("return slow * 2"))
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
+			Expect(computed).To(ContainElement(calculation.NewSetAction(
+				calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: slow.Key(),
+				},
+			)))
+			Expect(repicks).To(Equal([]calculation.Repick{{
+				Output: out.Key(),
+				From:   *c.Primary,
+				To:     new(slow.Key()),
+			}}))
+		})
+
+		It("Should pick again when a kept primary has no stored timestamps beside an "+
+			"input with them", func(ctx SpecContext) {
+			live := createVirtual(ctx, "live")
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return live"}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(c.Primary).To(Equal(new(live.Key())))
+			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			computed, repicks := apply(ctx, c.Key, setExpression("return live + fast"))
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(fast.Key())))
+			Expect(computed).To(ContainElement(calculation.NewSetAction(
+				calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: fast.Key(),
+				},
+			)))
+			Expect(repicks).To(Equal([]calculation.Repick{{
+				Output: out.Key(),
+				From:   live.Key(),
+				To:     new(fast.Key()),
+			}}))
+		})
+
+		It("Should mark a re-pick to no primary when the expression reads no channel",
+			func(ctx SpecContext) {
+				live := createVirtual(ctx, "live")
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return live",
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				_, repicks := apply(ctx, c.Key, setExpression("return 1.0"))
+				Expect(retrieve(ctx, out.Key())[0].Primary).To(BeNil())
+				Expect(repicks).To(Equal([]calculation.Repick{{
+					Output: out.Key(),
+					From:   live.Key(),
+				}}))
+			})
+
+		It("Should mark no re-pick when the save names the new primary", func(
+			ctx SpecContext,
+		) {
+			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			slow := stored(ctx, "slow", every(start, telem.Second, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(c.Primary).To(Equal(new(fast.Key())))
+			_, repicks := apply(
+				ctx,
+				c.Key,
+				setExpression("return slow * 2"),
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: new(slow.Key()),
+				}),
+			)
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
+			Expect(repicks).To(BeEmpty())
+		})
+
+		DescribeTable("Should refuse a save that sets the stored primary",
+			func(ctx SpecContext, expression, primary, next, message string) {
+				inputs := map[string]channel.Channel{
+					"live": createVirtual(ctx, "live"),
+					"fast": stored(
+						ctx,
+						"fast",
+						every(start, 100*telem.Millisecond, 17),
+					),
+					"slow": stored(ctx, "slow", every(start, telem.Second, 17)),
+				}
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: expression,
+					Primary:    new(inputs[primary].Key()),
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				err := node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(
+						ctx,
+						c.Key,
+						setExpression(next),
+						calculation.NewSetAction(calculation.SetPayload{
+							Path:  []string{"primary"},
+							Value: new(inputs[primary].Key()),
+						}),
+					)
+					return err
+				})
+				Expect(err).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+				Expect(MustBeOk(errors.AsType[validate.PathError](err)).Path).
+					To(Equal([]string{"primary"}))
+				Expect(retrieve(ctx, out.Key())[0].Expression).To(Equal(expression))
+			},
+			Entry("when the new expression no longer reads it",
+				"return fast + slow", "slow", "return fast * 2",
+				"not a channel that the expression reads"),
+			Entry("when it has no stored timestamps beside an input with them",
+				"return live", "live", "return live + fast",
+				"channel live has no stored timestamps, so it cannot time the "+
+					"calculation while channel fast has them"),
+		)
+
+		It("Should mark no re-pick for the first primary of a calculation", func(
+			ctx SpecContext,
+		) {
+			live := createVirtual(ctx, "live")
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return 1.0"}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(c.Primary).To(BeNil())
+			computed, repicks := apply(ctx, c.Key, setExpression("return live"))
+			Expect(computed).To(ContainElement(calculation.NewSetAction(
+				calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: live.Key(),
+				},
+			)))
+			Expect(repicks).To(BeEmpty())
+		})
+
+		It("Should keep a named primary in the migration", func(ctx SpecContext) {
+			slow := stored(ctx, "slow", every(start, telem.Second, 17))
+			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return fast + slow",
+				Primary:    new(slow.Key()),
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         node.DB,
+				Namespace:  "primary_spec",
+				Migrations: []gorp.Migration{svc.PrimaryMigration()},
+			})).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
+		})
+
+		DescribeTable("Should refuse a save whose context ended with the error of the "+
+			"context", func(
+			ctx SpecContext,
+			end func(context.Context) (context.Context, context.CancelFunc),
+			expected error,
+		) {
+			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			ended, cancel := end(ctx)
+			cancel()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ended, &calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return fast",
+				})
+			})).To(MatchError(expected))
+			Expect(retrieve(ctx, out.Key())).To(BeEmpty())
+			Expect(handled).To(BeEmpty())
+		},
+			Entry("when it was cancelled", context.WithCancel, context.Canceled),
+			Entry("when its deadline passed", func(
+				ctx context.Context,
+			) (context.Context, context.CancelFunc) {
+				return context.WithDeadline(ctx, time.Now())
+			}, context.DeadlineExceeded),
+		)
+
+		It("Should stop the upgrade with the error of its context, changing no "+
+			"calculation", func(ctx SpecContext) {
+			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
+			Expect(create(ctx, &c)).To(Succeed())
+			clearPrimary(ctx, c.Key)
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.PrimaryMigration().Run(ended, tx, alamos.Instrumentation{})
+			})).To(MatchError(context.Canceled))
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(BeNil())
+			Expect(handled).To(BeEmpty())
+		})
+
+		It("Should make no Repick when the upgrade picks a primary", func(
+			ctx SpecContext,
+		) {
+			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
+			Expect(create(ctx, &c)).To(Succeed())
+			clearPrimary(ctx, c.Key)
+			var (
+				mu      sync.Mutex
+				repicks []calculation.Repick
+			)
+			disconnect := node.DB.Observe().OnChange(
+				func(_ context.Context, cm gorp.Commit) {
+					mu.Lock()
+					defer mu.Unlock()
+					repicks = append(repicks, svc.Repicks(cm)...)
+				},
+			)
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         node.DB,
+				Namespace:  "primary_repick_spec",
+				Migrations: []gorp.Migration{svc.PrimaryMigration()},
+			})).To(Succeed())
+			disconnect()
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(fast.Key())))
+			mu.Lock()
+			defer mu.Unlock()
+			Expect(repicks).To(BeEmpty())
+		})
+
+		It("Should keep a primary that the new text still reads", func(
+			ctx SpecContext,
+		) {
+			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
+			Expect(create(ctx, &c)).To(Succeed())
+			stored(ctx, "faster", every(start, 10*telem.Millisecond, 17))
+			var computed []calculation.Action
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				computed, err = svc.NewWriter(tx).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"expression"},
+						Value: "return faster + fast",
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(fast.Key())))
+			for _, a := range computed {
+				Expect(a.Set).To(Or(BeNil(), HaveField("Path", Not(Equal(
+					[]string{"primary"},
+				)))))
+			}
+		})
+	})
+
 	Describe("Compile", func() {
 		apply := func(ctx SpecContext, key calculation.Key, path string, value any) error {
 			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -903,6 +1642,23 @@ var _ = Describe("Writer", func() {
 			))
 			c.Primary = new(read.Key())
 			Expect(create(ctx, &c)).To(Succeed())
+		})
+
+		It("Should fail on an applied primary that the expression does not read", func(
+			ctx SpecContext,
+		) {
+			read, other := createVirtual(ctx, "read"), createVirtual(ctx, "other")
+			out := createVirtual(ctx, "doubled")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return read * 2",
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(apply(ctx, c.Key, "primary", other.Key())).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("not a channel that the expression reads")),
+			))
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(read.Key())))
 		})
 
 		It("Should give the output the data type of the expression", func(
