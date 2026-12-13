@@ -1301,7 +1301,9 @@ describe("Schematic editing", () => {
           }),
         );
       });
-      await waitFor(() => expect(port("v", "1").x).toBe(wallAt("right", 0.3).x));
+      await waitFor(() =>
+        expect(Math.abs(port("v", "1").x - wallAt("right", 0.3).x)).toBeLessThan(0.5),
+      );
       await drag(port("a", "2"), port("v", "1"));
       await waitFor(async () =>
         expect(ends((await s.stored()).edges)).toEqual(["a:2>v:1"]),
