@@ -311,9 +311,9 @@ func BenchmarkRetrieveByKeys(b *testing.B) {
 	})
 }
 
-// BenchmarkRetrieveByKey exercises the single-entry Retrieve path
-// (.Entry(&out) instead of .Entries(&slice)). The key is pre-allocated and
-// spread into MatchKeys so the variadic call doesn't allocate.
+// BenchmarkRetrieveByKey reads one entry into a value with BindValue. The key is
+// allocated before the loop and spread into MatchKeys, so the variadic call does not
+// allocate.
 func BenchmarkRetrieveByKey(b *testing.B) {
 	t, db := openBenchTable[int32, *benchEntry](b)
 	ctx := b.Context()
@@ -322,11 +322,11 @@ func BenchmarkRetrieveByKey(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		var result *benchEntry
-		if err := t.NewRetrieve().
-			Where(gorp.MatchKeys[int32, *benchEntry](keys...)).
-			Entry(&result).
-			Exec(ctx, db); err != nil {
+		var result benchEntry
+		if err := gorp.BindValue(
+			t.NewRetrieve().Where(gorp.MatchKeys[int32, *benchEntry](keys...)),
+			&result,
+		).Exec(ctx, db); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -471,11 +471,12 @@ func BenchmarkWithTx(b *testing.B) {
 					Exec(ctx, tx); err != nil {
 					return err
 				}
-				var result *benchEntry
-				return gorp.NewRetrieve[int32, *benchEntry]().
-					Where(gorp.MatchKeys[int32, *benchEntry](key)).
-					Entry(&result).
-					Exec(ctx, tx)
+				var result benchEntry
+				return gorp.BindValue(
+					gorp.NewRetrieve[int32, *benchEntry]().
+						Where(gorp.MatchKeys[int32, *benchEntry](key)),
+					&result,
+				).Exec(ctx, tx)
 			}); err != nil {
 				b.Fatal(err)
 			}
@@ -493,11 +494,12 @@ func BenchmarkWithTx(b *testing.B) {
 				Exec(ctx, db); err != nil {
 				b.Fatal(err)
 			}
-			var result *benchEntry
-			if err := gorp.NewRetrieve[int32, *benchEntry]().
-				Where(gorp.MatchKeys[int32, *benchEntry](key)).
-				Entry(&result).
-				Exec(ctx, db); err != nil {
+			var result benchEntry
+			if err := gorp.BindValue(
+				gorp.NewRetrieve[int32, *benchEntry]().
+					Where(gorp.MatchKeys[int32, *benchEntry](key)),
+				&result,
+			).Exec(ctx, db); err != nil {
 				b.Fatal(err)
 			}
 		}
