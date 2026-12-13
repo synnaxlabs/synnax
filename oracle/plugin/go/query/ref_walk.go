@@ -1234,7 +1234,8 @@ func (rd *renderer) inlineBody(ref *walkedRef) (string, error) {
 		fmt.Fprintf(
 			&b,
 			"var target %s\nif err := gorp.BindValue(\n"+
-				"gorp.NewRetrieve[%s, *%s]().Where(gorp.MatchKeys[%s, *%s](t)),\n"+
+				"gorp.NewRetrieve[%s, *%s]().\n"+
+				"Where(gorp.MatchKeys[%s, *%s](t)),\n"+
 				"&target,\n).Exec(ctx, tx); err != nil {\nreturn err\n}\n",
 			rd.info.TargetGoType,
 			rd.info.ElemGoType,

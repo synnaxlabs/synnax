@@ -172,13 +172,20 @@ var _ = Describe("Pointer entries", func() {
 		}
 	`
 
+	// squash joins the words of s with single spaces, so that a match does not depend
+	// on how gofmt aligns or indents the code.
+	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+	// contain matches content that holds code, however gofmt laid it out.
+	contain := func(code string) OmegaMatcher { return ContainSubstring(squash(code)) }
+
 	// generate returns the retrieve file that p generates from source, formatted as
-	// oracle sync formats it.
+	// oracle sync formats it, with its words joined by single spaces.
 	generate := func(p plugin.Plugin, source, namespace string) string {
 		GinkgoHelper()
 		resp := MustGenerate(source, namespace, loader, p)
 		raw := MustContentOf(resp, "retrieve.gen.go")
-		return string(MustSucceed(format.Source([]byte(raw))))
+		return squash(string(MustSucceed(format.Source([]byte(raw)))))
 	}
 
 	// expectDerefs expects each function that Gorp passes a pointer to an entry of the
@@ -187,44 +194,44 @@ var _ = Describe("Pointer entries", func() {
 		GinkgoHelper()
 		params := strings.Count(content, "pe **"+name)
 		Expect(params).To(BeNumerically(">", 0))
-		Expect(strings.Count(content, "e := *pe\n")).To(Equal(params))
+		Expect(strings.Count(content, "e := *pe")).To(Equal(params))
 	}
 
 	It("Should hold pointer entries in every Gorp type", func() {
 		content := generate(pointer, device, "device")
 		Expect(content).To(And(
-			ContainSubstring("gorp gorp.Retrieve[Key, *Device]"),
-			ContainSubstring("name     *gorp.SortedIndex[Key, *Device, string]"),
-			ContainSubstring("username *gorp.LookupIndex[Key, *Device, string]"),
-			ContainSubstring("serial   *gorp.UniqueIndex[Key, *Device, string]"),
-			ContainSubstring("rack     *gorp.KeyReference[Key, *Device, rack.Key]"),
-			ContainSubstring("owners   *gorp.TargetReference[Key, *Device]"),
-			ContainSubstring("search   *gorp.SearchIndex[Key, *Device]"),
-			ContainSubstring("sibling  *gorp.UniqueIndex[Key, *Device, group.Sibling]"),
-			ContainSubstring("sibling: group.NewMemberIndex[Key, *Device]("),
-			ContainSubstring(
+			contain("gorp gorp.Retrieve[Key, *Device]"),
+			contain("name     *gorp.SortedIndex[Key, *Device, string]"),
+			contain("username *gorp.LookupIndex[Key, *Device, string]"),
+			contain("serial   *gorp.UniqueIndex[Key, *Device, string]"),
+			contain("rack     *gorp.KeyReference[Key, *Device, rack.Key]"),
+			contain("owners   *gorp.TargetReference[Key, *Device]"),
+			contain("search   *gorp.SearchIndex[Key, *Device]"),
+			contain("sibling  *gorp.UniqueIndex[Key, *Device, group.Sibling]"),
+			contain("sibling: group.NewMemberIndex[Key, *Device]("),
+			contain(
 				"gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, rack.Key]{",
 			),
-			ContainSubstring(
+			contain(
 				"gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, *Device]{",
 			),
-			ContainSubstring("search: gorp.NewWeightedSearchIndex[Key, *Device]("),
-			ContainSubstring("func (i indexes) all() []gorp.Index[Key, *Device] {"),
-			ContainSubstring(
+			contain("search: gorp.NewWeightedSearchIndex[Key, *Device]("),
+			contain("func (i indexes) all() []gorp.Index[Key, *Device] {"),
+			contain(
 				"func (i indexes) references() []gorp.Reference[Key, *Device] {",
 			),
-			ContainSubstring(
+			contain(
 				"type Order func(r Retrieve) gorp.OrderQuery[Key, *Device]",
 			),
-			ContainSubstring("type Filter = gorp.BoundFilter[Retrieve, Key, *Device]"),
-			ContainSubstring("return gorp.MatchKeys[Key, *Device](keys...)"),
-			ContainSubstring("return gorp.AndBound[Retrieve, Key, *Device](fs...)"),
-			ContainSubstring("table *gorp.Table[Key, *Device],"),
-			ContainSubstring(") gorp.Update[Key, *Device] {"),
+			contain("type Filter = gorp.BoundFilter[Retrieve, Key, *Device]"),
+			contain("return gorp.MatchKeys[Key, *Device](keys...)"),
+			contain("return gorp.AndBound[Retrieve, Key, *Device](fs...)"),
+			contain("table *gorp.Table[Key, *Device],"),
+			contain(") gorp.Update[Key, *Device] {"),
 		))
 		Expect(content).ToNot(Or(
-			ContainSubstring("[Key, Device"),
-			ContainSubstring("func(e *Device"),
+			contain("[Key, Device"),
+			contain("func(e *Device"),
 		))
 		expectDerefs(content, "Device")
 	})
@@ -232,36 +239,40 @@ var _ = Describe("Pointer entries", func() {
 	It("Should read each entry in its callbacks through a pointer", func() {
 		content := generate(pointer, device, "device")
 		Expect(content).To(And(
-			ContainSubstring(`func(pe **Device) string {
+			contain(`func(pe **Device) string {
 				e := *pe
 				return compare.TextKey(string(e.Name))
 			},`),
-			ContainSubstring(`func(pe **Device) (string, bool) {
+			contain(`func(pe **Device) string {
+				e := *pe
+				return e.Username
+			},`),
+			contain(`func(pe **Device) (string, bool) {
 				e := *pe
 				if e.Serial == nil {`),
-			ContainSubstring(`func(pe **Device) (string, bool) {
+			contain(`func(pe **Device) (string, bool) {
 				e := *pe
 				return e.Resource, true
 			},`),
-			ContainSubstring(`Targets: func(pe **Device) []rack.Key {
+			contain(`Targets: func(pe **Device) []rack.Key {
 				e := *pe
 				return []rack.Key{e.Rack}
 			},`),
-			ContainSubstring(`Detach: func(pe **Device, _ rack.Key) {
+			contain(`Detach: func(pe **Device, _ rack.Key) {
 				e := *pe
 				e.Shelf = nil
 			},`),
-			ContainSubstring(`Locate: func(pe **Device, t gorp.Target) []string {
+			contain(`Locate: func(pe **Device, t gorp.Target) []string {
 				e := *pe
 				for i, v := range e.Owners {`),
-			ContainSubstring(`				pe **Device,
+			contain(`				pe **Device,
 				to map[rack.Key]rack.Key,
 			) error {
 				e := *pe`),
-			ContainSubstring(`func(pe **Device) group.Sibling {
+			contain(`func(pe **Device) group.Sibling {
 				e := *pe
 				var s group.Sibling`),
-			ContainSubstring(
+			contain(
 				`return gorp.Match(func(_ gorp.Context, pe **Device) (bool, error) {
 			e := *pe
 			return e.Internal == v, nil
@@ -271,7 +282,7 @@ var _ = Describe("Pointer entries", func() {
 	})
 
 	It("Should edit an entry in place in a generated update", func() {
-		Expect(generate(pointer, device, "device")).To(ContainSubstring(
+		Expect(generate(pointer, device, "device")).To(contain(
 			`Change(func(_ gorp.Context, e *Device) *Device {
 			e.Shelf = v
 			return e
@@ -281,7 +292,7 @@ var _ = Describe("Pointer entries", func() {
 
 	It("Should keep values at the Retrieve methods", func() {
 		Expect(generate(pointer, device, "device")).To(And(
-			ContainSubstring(
+			contain(
 				`func Match(f func(ctx gorp.Context, r Retrieve, e *Device) (bool, error)) Filter {
 	return gorp.MatchBound[Retrieve, Key, *Device](
 		func(ctx gorp.Context, r Retrieve, e **Device) (bool, error) {
@@ -290,11 +301,11 @@ var _ = Describe("Pointer entries", func() {
 	)
 }`,
 			),
-			ContainSubstring(`func (r Retrieve) Entry(e *Device) Retrieve {
+			contain(`func (r Retrieve) Entry(e *Device) Retrieve {
 	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }`),
-			ContainSubstring(`func (r Retrieve) Entries(es *[]Device) Retrieve {
+			contain(`func (r Retrieve) Entries(es *[]Device) Retrieve {
 	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }`),
@@ -304,18 +315,18 @@ var _ = Describe("Pointer entries", func() {
 	It("Should keep value entries when the flag is off", func() {
 		content := generate(value, device, "device")
 		Expect(content).To(And(
-			ContainSubstring("gorp gorp.Retrieve[Key, Device]"),
-			ContainSubstring(`Targets: func(e *Device) []rack.Key {
+			contain("gorp gorp.Retrieve[Key, Device]"),
+			contain(`Targets: func(e *Device) []rack.Key {
 				return []rack.Key{e.Rack}
 			},`),
-			ContainSubstring("return gorp.MatchBound[Retrieve, Key, Device](f)"),
-			ContainSubstring("r.gorp = r.gorp.Entry(e)"),
-			ContainSubstring("r.gorp = r.gorp.Entries(es)"),
+			contain("return gorp.MatchBound[Retrieve, Key, Device](f)"),
+			contain("r.gorp = r.gorp.Entry(e)"),
+			contain("r.gorp = r.gorp.Entries(es)"),
 		))
 		Expect(content).ToNot(Or(
-			ContainSubstring("*Device]"),
-			ContainSubstring("pe **"),
-			ContainSubstring("BindValue"),
+			contain("*Device]"),
+			contain("pe **"),
+			contain("BindValue"),
 		))
 	})
 
@@ -334,24 +345,25 @@ var _ = Describe("Pointer entries", func() {
 			}
 		`, "modbus")
 		Expect(content).To(And(
-			ContainSubstring(
+			contain(
 				"func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {",
 			),
-			ContainSubstring(
+			contain(
 				"gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, swatch.Key]{",
 			),
-			ContainSubstring(`				pe **ReadConfig,
+			contain(`				pe **ReadConfig,
 				t swatch.Key,
 			) error {
 				e := *pe
 				var target swatch.Swatch
 				if err := gorp.BindValue(
-					gorp.NewRetrieve[swatch.Key, *swatch.Swatch]().Where(gorp.MatchKeys[swatch.Key, *swatch.Swatch](t)),
+					gorp.NewRetrieve[swatch.Key, *swatch.Swatch]().
+						Where(gorp.MatchKeys[swatch.Key, *swatch.Swatch](t)),
 					&target,
 				).Exec(ctx, tx); err != nil {
 					return err
 				}`),
-			ContainSubstring("e.Fill.Variant = target.Inline()"),
+			contain("e.Fill.Variant = target.Inline()"),
 		))
 		expectDerefs(content, "ReadConfig")
 	})
@@ -368,13 +380,13 @@ var _ = Describe("Pointer entries", func() {
 			}
 		`, "event")
 		Expect(content).To(And(
-			ContainSubstring(
+			contain(
 				"type Order[D any] func(r Retrieve[D]) gorp.OrderQuery[uuid.UUID, *Event[D]]",
 			),
-			ContainSubstring(
+			contain(
 				"return func(r Retrieve[any]) gorp.OrderQuery[uuid.UUID, *Event[any]] {",
 			),
-			ContainSubstring("name *gorp.SortedIndex[uuid.UUID, *Event[any], string]"),
+			contain("name *gorp.SortedIndex[uuid.UUID, *Event[any], string]"),
 		))
 		expectDerefs(content, "Event[any]")
 	})

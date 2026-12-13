@@ -345,10 +345,11 @@ func (f entryForm) Deref() string {
 	return ""
 }
 
-// DerefInline is Deref for a body on the line of its brace.
+// DerefInline is Deref for a body on the line of its brace. It breaks the body into
+// lines.
 func (f entryForm) DerefInline() string {
 	if f.pointer {
-		return "e := *pe; "
+		return "\ne := *pe\n"
 	}
 	return ""
 }
