@@ -3954,8 +3954,8 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					)
 					DescribeTable(
-						"Should move the samples past the stamps of the index to the next "+
-							"file at a file switch, and read every sample back",
+						"Should move the samples past the stamps of the index to the "+
+							"next file at a file switch, and read every sample back",
 						func(ctx SpecContext, sample func(i int) telem.Series) {
 							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
 								cesium.WithFS(fs),

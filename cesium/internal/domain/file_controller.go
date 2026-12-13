@@ -297,9 +297,9 @@ func (fc *fileController) newWriter(
 }
 
 // openWriterFile opens the file and adds its handle to writers.open. The caller must
-// hold the writers lock. The file stays closed and unregistered on an error. flag opens
-// the file for reading too, since a writer reads back the bytes past its last commit at
-// a file switch.
+// hold the writers lock. The file stays closed and unregistered on an error. flag must
+// open the file for reading too, since a writer reads back the bytes past its last
+// commit at a file switch.
 func (fc *fileController) openWriterFile(
 	key uint16,
 	flag int,

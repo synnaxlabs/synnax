@@ -497,8 +497,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					Entry("before the bytes of an earlier commit", int64(3), int64(2)),
 				)
 				It(
-					"Should move the bytes past a commit that fills its file to the next "+
-						"file",
+					"Should move the bytes past a commit that fills its file to the "+
+						"next file",
 					func(ctx SpecContext) {
 						fs2 := openFS()
 						db2 := MustOpen(domain.Open(domain.Config{

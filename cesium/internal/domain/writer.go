@@ -434,8 +434,8 @@ func (w *Writer) index(
 	return nil
 }
 
-// uncommitted reads back the written bytes of the file past the first size bytes of
-// the domain.
+// uncommitted reads back the written bytes of the file past the first size bytes of the
+// domain.
 func (w *Writer) uncommitted(size int64) ([]byte, error) {
 	n := w.internal.Len() - size
 	if n == 0 {
