@@ -202,12 +202,14 @@ type cut struct {
 func (db *DB) findCuts(ctx context.Context) (cuts []cut, err error) {
 	iter := db.domain.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 	defer func() { err = errors.Combine(err, iter.Close()) }()
+	deletes := db.domain.Deletes()
 	for ok := iter.SeekFirst(ctx); ok; ok = iter.Next() {
 		var (
 			c     cut
 			found bool
 		)
-		if c, found, err = db.findCut(ctx, &iter); err != nil {
+		at := deleteCount{n: deletes, known: db.domain.Deletes() == deletes}
+		if c, found, err = db.findCut(ctx, &iter, at); err != nil {
 			return nil, errors.Wrapf(err, "domain %v", iter.TimeRange())
 		}
 		if found {
@@ -217,7 +219,13 @@ func (db *DB) findCuts(ctx context.Context) (cuts []cut, err error) {
 	return cuts, nil
 }
 
-func (db *DB) findCut(ctx context.Context, iter *domain.Cursor) (cut, bool, error) {
+// findCut returns the cut of the domain of iter, which iter loaded at the count of
+// deletes at, and false when the domain needs none.
+func (db *DB) findCut(
+	ctx context.Context,
+	iter *domain.Cursor,
+	at deleteCount,
+) (cut, bool, error) {
 	tr := iter.TimeRange()
 	end, covered, err := db.index().Coverage(ctx, tr)
 	if err != nil {
@@ -228,11 +236,11 @@ func (db *DB) findCut(ctx context.Context, iter *domain.Cursor) (cut, bool, erro
 	if tr.End <= end {
 		return cut{}, false, nil
 	}
-	count, err := db.resolver.domainSampleCount(ctx, iter)
+	count, err := db.resolver.domainSampleCount(ctx, iter, at)
 	if err != nil || count <= covered {
 		return cut{}, false, err
 	}
-	offset, err := db.resolver.byteOffset(ctx, iter, covered)
+	offset, err := db.resolver.byteOffset(ctx, iter, at, covered)
 	if err != nil {
 		return cut{}, false, err
 	}

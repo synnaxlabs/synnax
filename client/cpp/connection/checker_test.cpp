@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -255,5 +256,67 @@ TEST(TestChecker, ForgetsTheCoreVersionOnAFailedCheck) {
     checker.check();
     EXPECT_TRUE(versions->skewed());
     checker.stop();
+}
+
+/// @brief returns a check response with hash that lists a keyed create and a read
+/// when listed is true.
+grpc::connectivity::CheckResponse
+replay_response(const std::string &hash, const bool listed = true) {
+    auto res = make_response();
+    res.set_replayable_hash(hash);
+    if (!listed) return res;
+    auto *create = res.add_replayable_routes();
+    create->set_path("/label/create");
+    create->set_keyed(true);
+    res.add_replayable_routes()->set_path("/label/retrieve");
+    return res;
+}
+
+const std::unordered_map<std::string, std::string> NO_REPLAY_PARAMS;
+const std::string REPLAY_HASH = "aaaaaaaaaaaaaaaa";
+
+/// @brief it should allow no request when the Core leaves out the routes.
+TEST(TestChecker, OldCoreAllowsNoReplay) {
+    Checker checker(
+        mock_client(make_response()),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.0.0")
+    );
+    EXPECT_FALSE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
+}
+
+/// @brief it should take the routes of the check response.
+TEST(TestChecker, TakesTheReplayRoutes) {
+    Checker checker(
+        mock_client(replay_response(REPLAY_HASH)),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.0.0")
+    );
+    EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
+    EXPECT_TRUE(checker.routes()->allows(
+        "/label/create",
+        {{"idempotency-key", "\"8e03978e-40d5-43e8-bc93-6e0a2d1b6d4b\""}}
+    ));
+}
+
+/// @brief it should send the hash it holds and keep its routes when the Core leaves
+/// them out.
+TEST(TestChecker, KeepsTheReplayRoutesOnAHit) {
+    auto client = std::make_unique<MockClient>(
+        std::vector{replay_response(REPLAY_HASH), replay_response(REPLAY_HASH, false)},
+        std::vector(2, x::errors::NIL)
+    );
+    const auto *sent = client.get();
+    Checker checker(
+        std::move(client),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.0.0")
+    );
+    checker.check();
+    const auto requests = sent->sent();
+    ASSERT_EQ(requests.size(), 2);
+    EXPECT_EQ(requests[0].replayable_hash(), "");
+    EXPECT_EQ(requests[1].replayable_hash(), REPLAY_HASH);
+    EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
 }
 }

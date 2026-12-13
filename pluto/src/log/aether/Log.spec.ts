@@ -118,6 +118,21 @@ const setup = (
   return { h, leaf: h.component, source, recorder, updateState };
 };
 
+// A live update of a visible log that has drawn nothing yet.
+const LIVE = {
+  region: REGION_500,
+  wheelPos: 0,
+  scrolling: false,
+  empty: true,
+  visible: true,
+};
+
+// Scrolls a live log back by a wheel position of 100.
+const enterScrollback = (updateState: (overrides: Record<string, unknown>) => void) => {
+  updateState(LIVE);
+  updateState({ ...LIVE, wheelPos: 100, scrolling: true, empty: false });
+};
+
 describe("log/aether/Log", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -302,21 +317,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      enterScrollback(updateState);
 
       expect(leaf.scrollState.offset).toBe(entries.length);
       expect(leaf.scrollState.tail).toBe(0);
@@ -712,21 +713,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      enterScrollback(updateState);
 
       const initialOffset = leaf.scrollState.offset;
       expect(initialOffset).toBe(entries.length);
@@ -747,21 +734,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      enterScrollback(updateState);
 
       updateState({
         region: REGION_500,
@@ -780,15 +753,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-        selectionStart: 5,
-        selectionEnd: 10,
-      });
+      updateState({ ...LIVE, selectionStart: 5, selectionEnd: 10 });
 
       source.setEntries(entries.slice(3));
       source.notify();
@@ -801,15 +766,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-        selectionStart: 0,
-        selectionEnd: 2,
-      });
+      updateState({ ...LIVE, selectionStart: 0, selectionEnd: 2 });
 
       source.setEntries(entries.slice(5));
       source.notify();
@@ -823,15 +780,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-        selectionStart: 5,
-        selectionEnd: 10,
-      });
+      updateState({ ...LIVE, selectionStart: 5, selectionEnd: 10 });
 
       source.notify();
 
@@ -843,15 +792,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-        selectionStart: 2,
-        selectionEnd: 8,
-      });
+      updateState({ ...LIVE, selectionStart: 2, selectionEnd: 8 });
 
       // Evict 4 entries — start goes negative, end stays positive
       source.setEntries(entries.slice(4));
@@ -864,15 +805,7 @@ describe("log/aether/Log", () => {
     it("should anchor a selection end past the last entry to the last entry", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-        selectionStart: 5,
-        selectionEnd: 30,
-      });
+      updateState({ ...LIVE, selectionStart: 5, selectionEnd: 30 });
       source.setEntries(entries.slice(3));
       source.notify();
       expect(leaf.state.selectionStart).toBe(2);
@@ -991,15 +924,7 @@ describe("log/aether/Log", () => {
     it("should follow the selected entries when an entry lands before them", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-        selectionStart: 5,
-        selectionEnd: 10,
-      });
+      updateState({ ...LIVE, selectionStart: 5, selectionEnd: 10 });
       const earlier = { ...makeEntry(2), value: "earlier" };
       source.setEntries([...entries.slice(0, 3), earlier, ...entries.slice(3)]);
       source.notify();
@@ -1013,21 +938,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      enterScrollback(updateState);
 
       const offsetBeforeEviction = leaf.scrollState.offset;
 
@@ -1040,20 +951,7 @@ describe("log/aether/Log", () => {
     it("should keep the paused view on its entries when an entry lands before them", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      enterScrollback(updateState);
       const before = leaf.scrollState.offset;
       const earlier = { ...makeEntry(10), value: "earlier" };
       source.setEntries([...entries.slice(0, 11), earlier, ...entries.slice(11)]);
@@ -1313,21 +1211,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
 
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      enterScrollback(updateState);
 
       leaf.wheel(-10 * leaf.lineHeight);
       leaf.render();

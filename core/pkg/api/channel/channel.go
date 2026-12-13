@@ -1147,8 +1147,33 @@ func (s *Service) editedInputs(
 	}})
 }
 
-// Dispatch applies the action sequence to the target channel atomically, and heals the
-// tombstone at each new path that it gives with the defaults. Subscribers to the
+// PrepareDispatch prepares the text part of a dispatch, outside the write lock, for
+// DispatchPrepared. It returns nil when req edits only the calculation. It returns an
+// error that wraps access.ErrDenied, and reads no channel, when the subject cannot
+// update the channel of req, whether or not it exists.
+func (s *Service) PrepareDispatch(
+	ctx context.Context,
+	req DispatchRequest,
+) (*tree.TextPass, error) {
+	chanActs, _ := splitActions(req.Actions)
+	if len(chanActs) == 0 {
+		return nil, nil
+	}
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{channel.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return s.tree.PrepareDispatch(ctx, req.Key, chanActs...)
+}
+
+// Dispatch applies the action sequence to the target channel atomically. When it
+// changes a channel's path, it edits the Arc and calculation text that names the old
+// path, and heals the tombstone at each new path with the defaults. Subscribers to the
 // channel action channel receive the sequence after the transaction commits. An error
 // names a channel that allowed refuses only when the request names that channel.
 func (s *Service) Dispatch(
@@ -1157,10 +1182,23 @@ func (s *Service) Dispatch(
 	allowed bind.Retrievable,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
+	return s.DispatchPrepared(ctx, tx, allowed, req, nil)
+}
+
+// DispatchPrepared applies the action sequence as Dispatch does, with the text part
+// that PrepareDispatch prepared, or nil.
+func (s *Service) DispatchPrepared(
+	ctx context.Context,
+	tx gorp.Tx,
+	allowed bind.Retrievable,
+	req DispatchRequest,
+	pass *tree.TextPass,
+) (DispatchResponse, error) {
 	computed, err := s.applyChannel(
 		ctx,
 		tx,
 		allowed,
+		pass,
 		req.DispatchKey,
 		req.Key,
 		req.Actions,

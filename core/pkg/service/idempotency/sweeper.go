@@ -111,7 +111,7 @@ func (s *Sweeper) sweep(ctx context.Context) error {
 	})
 }
 
-// Run sweeps when it starts, then every 24th of the TTL, and at least every second,
+// Run sweeps when it starts, then every 24th of the TTL but at most once a second,
 // until ctx ends, then returns nil. It logs the error of a failed sweep and keeps
 // running.
 func (s *Sweeper) Run(ctx context.Context) error {

@@ -548,10 +548,10 @@ export const restoreWindows = (current: SliceState, stored: SliceState): SliceSt
 };
 
 /**
- * Raises nextOrdinal past every assigned ordinal so new windows never collide,
- * and gives reserved windows missing one (state persisted before ordinals
- * existed) the next available number. Replaces entries in s.windows; never
- * mutates the window objects themselves.
+ * Raises nextOrdinal past every assigned ordinal so new windows never collide, and
+ * gives reserved windows missing one (state persisted before ordinals existed) the next
+ * available number. Replaces entries in s.windows; never mutates the window objects
+ * themselves.
  */
 export const ensureOrdinals = (s: SliceState): void => {
   let next = s.nextOrdinal ?? 1;

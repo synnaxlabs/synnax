@@ -161,8 +161,9 @@ export const synnaxParamsZ = z.object({
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
     .optional(),
   /**
-   * Receives each failed attempt the client retries: a request to an unreachable Core,
-   * or a stream reconnect. Defaults to console.warn.
+   * Receives each failed attempt the client retries: a request that did not reach the
+   * Core, a request that the Core lists as safe to send again, or a stream reconnect.
+   * Defaults to console.warn.
    */
   onRetry: z
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })

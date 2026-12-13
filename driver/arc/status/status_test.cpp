@@ -12,7 +12,6 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -30,6 +29,7 @@
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/testutil/testutil.h"
 #include "driver/arc/status/status.h"
+#include "driver/arc/testutil/testutil.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/pb/call.pb.h"
 
@@ -38,6 +38,10 @@ namespace {
 
 using ::arc::stl::testutil::make_context;
 using ::arc::stl::testutil::str_input;
+using testutil::noopReporter;
+using testutil::recordingReporter;
+using testutil::Reports;
+using testutil::unique_name;
 
 // make_set_ir_node builds a `set` IR node with the {key_or_name, message, variant}
 // config.
@@ -85,42 +89,6 @@ using ::arc::stl::testutil::str_input;
     spec.inputs.push_back(str_input("message"));
     spec.inputs.push_back(str_input("variant"));
     return spec;
-}
-
-/// @brief a report captured by recordingReporter.
-struct Report {
-    std::string message;
-    std::string description;
-};
-
-/// @brief the reports of a recording reporter, which the outbox thread writes.
-struct Reports {
-    std::mutex mu;
-    std::vector<Report> reports;
-
-    std::vector<Report> snapshot() {
-        std::lock_guard lock(this->mu);
-        return this->reports;
-    }
-};
-
-/// @brief returns a reporter that appends each report to out.
-Reporter recordingReporter(const std::shared_ptr<Reports> &out) {
-    return [out](const std::string &message, const std::string &description) {
-        std::lock_guard lock(out->mu);
-        out->reports.push_back({message, description});
-    };
-}
-
-Reporter noopReporter() {
-    return [](const std::string &, const std::string &) {};
-}
-
-// Unique per test to avoid cross-run contamination on a shared cluster.
-std::string unique_name(const std::string &prefix) {
-    return prefix + std::to_string(
-                        static_cast<unsigned>(x::telem::Timestamp::now().nanoseconds())
-                    );
 }
 
 // build_ir wraps a node in a minimal ir::IR so state::State can be built.

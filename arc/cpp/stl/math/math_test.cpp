@@ -51,12 +51,7 @@ struct TestSetup {
             output_kind == types::Kind::Invalid ? kind : output_kind,
             extra_nodes
         )),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_target_node() {
         return ASSERT_NIL_P(this->state->node("target"));
@@ -1247,13 +1242,7 @@ struct BinaryTestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     BinaryTestSetup(types::Kind kind, const std::string &node_type):
-        ir(build_ir(kind, node_type)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(kind, node_type)), state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_target_node() {
         return ASSERT_NIL_P(this->state->node("target"));
@@ -1703,12 +1692,7 @@ ir::IR build_literal_ir(const bool literal_lhs) {
 
 TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
     const auto prog = build_literal_ir(false);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1727,12 +1711,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
 
 TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
     const auto prog = build_literal_ir(true);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1774,12 +1753,7 @@ class MathLiteralInputTest : public testing::TestWithParam<std::string> {};
 
 TEST_P(MathLiteralInputTest, StampsTheCycleWhenTheInputIsALiteral) {
     const auto prog = build_literal_input_ir(GetParam());
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1988,32 +1962,16 @@ TEST(MathModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
 TEST(MathConstructionTest, ErrorsWhenInputMissing) {
     for (const auto *node_type: {"avg", "min", "max", "derivative", "neg", "add"}) {
         SCOPED_TRACE(node_type);
-        types::Param out;
-        out.name = ir::default_output_param;
-        out.type = types::Type{.kind = types::Kind::F32};
-        ir::Node n;
-        n.key = "math";
-        n.type = node_type;
-        n.outputs.push_back(out);
-        ir::IR ir;
-        ir.nodes.push_back(n);
-        const auto state = ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
+        const auto f = testutil::fixture_of(
+            testutil::make_node(
+                "math",
+                node_type,
+                {},
+                {testutil::param(ir::default_output_param, types::Kind::F32)}
             )
         );
         Module module;
-        ASSERT_OCCURRED_AS_P(
-            module.create(
-                runtime::node::Config(
-                    ir,
-                    ir.nodes[0],
-                    ASSERT_NIL_P(state->node("math"))
-                )
-            ),
-            x::errors::NOT_FOUND
-        );
+        ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
     }
 }
 

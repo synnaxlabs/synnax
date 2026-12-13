@@ -56,8 +56,8 @@ type IteratorConfig struct {
 type Iterator struct {
 	internal []*unary.Iterator
 	// cache is shared by every iterator in internal, so channels on one index resolve
-	// each index lookup once. It is reset before each call and each chunk, because
-	// writes can change the index between them.
+	// each index lookup once. It is reset before each seek, Next, Prev, and chunk,
+	// because writes can change the index between them.
 	cache *index.Cache
 	// stamps is shared by every iterator in internal, so timed channels on one clock
 	// read the stamps of each segment once. It is nil when no channel is timed. Only a
@@ -162,9 +162,18 @@ func (i *Iterator) SeekGE(ts telem.TimeStamp) bool {
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
 }
 
-// Valid returns true if any channel's iterator points to data.
+// Valid returns true if any channel's iterator points to data. It returns false once
+// the iterator is closed.
 func (i *Iterator) Valid() bool {
-	return i.each(func(u *unary.Iterator) bool { return u.Valid() })
+	if i.closed {
+		return false
+	}
+	for _, u := range i.internal {
+		if u.Valid() {
+			return true
+		}
+	}
+	return false
 }
 
 // Error returns the error of the last Next or Prev, or else the first error of a
@@ -173,7 +182,6 @@ func (i *Iterator) Error() error {
 	if i.closed {
 		return ErrIteratorClosed
 	}
-	i.frame = Frame{}
 	if i.err != nil {
 		return i.err
 	}
@@ -185,8 +193,9 @@ func (i *Iterator) Error() error {
 	return nil
 }
 
-// SetBounds sets the iterator's bounds. The iterator is invalidated, and will not be
-// valid until a seeking call is made.
+// SetBounds sets the iterator's bounds and empties its frame, so Valid returns false
+// until a Next or Prev reads data. Next and Prev read from the view, which SetBounds
+// puts at the end of the bounds.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	i.guard.check()
 	i.seek(func(u *unary.Iterator) bool { u.SetBounds(bounds); return true })
@@ -225,16 +234,11 @@ func (i *Iterator) reset() {
 	}
 }
 
-// seek runs f on the iterator of each channel as each does, and clears the error of the
-// last Next or Prev.
-func (i *Iterator) seek(f func(*unary.Iterator) bool) bool {
+// seek runs f on the iterator of each channel and returns true if f returned true for
+// any of them, or false once the iterator is closed. It empties the frame, clears the
+// error of the last Next or Prev, and logs the error of each channel whose seek failed.
+func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 	i.err = nil
-	return i.each(f)
-}
-
-// each runs f on the iterator of each channel and returns true if f returned true for
-// any of them. It returns false once the iterator is closed.
-func (i *Iterator) each(f func(*unary.Iterator) bool) (ok bool) {
 	if i.closed {
 		return false
 	}
@@ -243,15 +247,16 @@ func (i *Iterator) each(f func(*unary.Iterator) bool) (ok bool) {
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
+		} else {
+			i.report(u)
 		}
 	}
 	return ok
 }
 
-// report logs the read error of the iterator at index j of internal. A read skips a
-// channel whose iterator holds an error, so each error is logged once.
-func (i *Iterator) report(j int) {
-	u := i.internal[j]
+// report logs the error of the iterator u of a channel. A read skips a channel whose
+// iterator holds an error, so each error is logged once.
+func (i *Iterator) report(u *unary.Iterator) {
 	if err := u.Error(); err != nil {
 		i.ins.L.Error(
 			"read of a channel failed",
@@ -288,7 +293,7 @@ func (i *Iterator) read(
 		fr, stamps Frame
 		ok         bool
 	)
-	for j, u := range i.internal {
+	for _, u := range i.internal {
 		if u.Error() != nil {
 			continue
 		}
@@ -299,7 +304,7 @@ func (i *Iterator) read(
 			moved = u.Next(ctx, span)
 		}
 		if !moved {
-			i.report(j)
+			i.report(u)
 			continue
 		}
 		ok = true
@@ -356,7 +361,7 @@ func (i *Iterator) readInChunks(
 			}
 			if !u.Continue(ctx, stop) {
 				if u.Error() != nil {
-					i.report(j)
+					i.report(u)
 					ends[j] = 0
 				}
 				continue

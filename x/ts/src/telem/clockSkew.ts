@@ -11,7 +11,7 @@ import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@/telem/time";
 
 /**
  * Calculates and tracks clock skew between two systems using a midpoint synchronization
- * algorithm. Useful for distributed systems where clock synchronization is critical.
+ * algorithm.
  */
 export class ClockSkewCalculator {
   private readonly now: () => TimeStamp;

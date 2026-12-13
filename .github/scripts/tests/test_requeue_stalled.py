@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+import requeue_stalled
 from requeue_stalled import Lost, requeue, stalled, sweep
 
 REPO = "synnaxlabs/synnax"
@@ -30,6 +31,7 @@ def entry(
     created: str = "2026-12-02T17:06:11Z",
     suites: int = 7,
     actions: int = 0,
+    base: str = "main",
 ) -> dict[str, Any]:
     return {
         "position": position,
@@ -38,6 +40,7 @@ def entry(
             "id": f"PR_{number}",
             "number": number,
             "headRefOid": f"{number:040d}",
+            "baseRefName": base,
         },
         "headCommit": {
             "oid": f"{position:040x}",
@@ -118,6 +121,12 @@ def test_stalled_skips_entries_not_awaiting_checks() -> None:
     assert stalled([unbuilt], NOW) is None
 
 
+def test_stalled_skips_a_stacked_pull_request() -> None:
+    child = entry(1, 9065, base="parent")
+    later = entry(2, 8476)
+    assert stalled([child, later], NOW) is later
+
+
 def test_stalled_returns_the_lowest_position() -> None:
     later = entry(2, 8476)
     assert stalled([entry(3, 9000), later, STARTED], NOW) is later
@@ -136,7 +145,10 @@ def test_requeue_does_not_jump_a_later_entry() -> None:
     api = Api("{}", "{}")
     line = requeue(Api(), api, REPO, entry(2, 8476))
     assert "jump=false" in api.calls[1]
-    assert line.startswith("Requeued #8476 at the back:")
+    assert line == (
+        "Requeued #8476 at the back: no CI run started in 20 minutes. "
+        f"https://github.com/{REPO}/pull/8476"
+    )
 
 
 def test_requeue_retries_a_failed_add() -> None:
@@ -208,3 +220,19 @@ def test_sweep_requeues_the_stalled_group() -> None:
     assert line is not None
     assert line.startswith("Requeued #8476")
     assert "owner=synnaxlabs" in read.calls[0]
+
+
+def test_main_prints_a_link_to_a_lost_pull_request(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def lost(*_: Any) -> None:
+        raise Lost(9065)
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setattr(requeue_stalled, "sweep", lost)
+    with pytest.raises(SystemExit):
+        requeue_stalled.main()
+    assert capsys.readouterr().out == (
+        "Could not requeue #9065: it may be out of the merge queue. Check it and add "
+        f"it again by hand. https://github.com/{REPO}/pull/9065\n"
+    )
