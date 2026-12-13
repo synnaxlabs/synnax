@@ -95,6 +95,20 @@ describe("Lines.layout", () => {
     expect(laid.get("ab")?.fittings).toEqual([{ look: "flanged", at: 1 }, undefined]);
   });
 
+  it("should start a fitting at the point its end gives, from where the line ends", () => {
+    const welded = {
+      ...end("a", 40, 20, "right"),
+      fitting: "welded" as const,
+      start: { x: 49, y: 20 },
+    };
+    const ab = layout([A, B], [pipe("ab", welded, end("b", 400, 20, "left"))]).get(
+      "ab",
+    )!;
+    // The line runs on under the symbol's outline, so the look starts further in.
+    expect(ab.points[0].y).toBe(20);
+    expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 49 - ab.points[0].x });
+  });
+
   it("should draw a straight line between two facing handles", () => {
     expect(layout([A, B], [A_TO_B]).get("ab")?.points).toEqual([
       { x: 38, y: 20 },
