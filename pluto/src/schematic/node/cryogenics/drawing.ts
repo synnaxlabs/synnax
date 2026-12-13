@@ -26,7 +26,7 @@ const STUB = 12;
 const NECK = 2.5;
 /** FLANGED is how far past its outline a flanged nozzle's line meets it: at the seam
  * of its flange pair, as a radar meets its flange. */
-const FLANGED = Sketch.FILLET + NECK + Part.FACE + Part.SEAM / 2;
+const FLANGED = Sketch.FILLET + NECK + Part.FLANGE / 2;
 /** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */
 const LIQUID = 0.3;
 const GAS = 0.1;
@@ -194,41 +194,27 @@ const chord = (pts: Point[], y: number): string => {
 
 // ---- Bodies
 
-/** OUT is the way out of a body through each of its sides. */
-const OUT: Record<location.Outer, Point> = {
-  left: [-1, 0],
-  right: [1, 0],
-  top: [0, -1],
-  bottom: [0, 1],
-};
-
-/** Flanges are the rings and seams of flange pairs, so all of them draw in two
- * paths. */
-interface Flanges {
-  rings: string;
-  seams: string;
+/** Flange places a flange pair: the point of its seam, the side its pipe leaves a body
+ * through, and the half width of its pipe. */
+interface Flange {
+  at: Point;
+  side: location.Outer;
+  a: number;
 }
 
-/** flangeAt is the flange pair whose seam is at (x, y), on a pipe of half width a that
- * leaves a body through side. */
-const flangeAt = ([x, y]: Point, side: location.Outer, a: number): Flanges => {
-  const [dx, dy] = OUT[side];
-  const across = a + Part.OUT;
-  const k = Part.SEAM / 2 + Part.FACE / 2;
-  const piece = (o: number, len: number, r: number): string =>
-    dx === 0
-      ? rect(x - across, y + dy * o - len / 2, x + across, y + dy * o + len / 2, r)
-      : rect(x + dx * o - len / 2, y - across, x + dx * o + len / 2, y + across, r);
-  return {
-    rings: piece(-k, Part.FACE, 0.75) + piece(k, Part.FACE, 0.75),
-    seams: piece(0, Part.SEAM, 0),
-  };
-};
-
-/** flanges draws flange pairs: their rings in c, and their seams in the ground. */
-const flanges = (list: Flanges[], c: string): string =>
-  Sketch.fill(list.map((f) => f.rings).join(""), c) +
-  Sketch.fill(list.map((f) => f.seams).join(""), GROUND);
+/** flanges draws flange pairs in the hollow gray, each in the drawing that every flange
+ * takes, with its seam in the ground. */
+const flanges = (list: Flange[]): string =>
+  list
+    .map(({ at: [x, y], side, a }) => {
+      const { rings, seam } = Part.flange(-Part.FLANGE / 2, a);
+      const turn = side === "top" || side === "bottom" ? " rotate(90)" : "";
+      return Sketch.group(
+        ` transform="translate(${n(x)} ${n(y)})${turn}"`,
+        Sketch.fill(rings.join(""), HOLLOW) + Sketch.fill(seam, GROUND),
+      );
+    })
+    .join("");
 
 /** Nozzle is a pipe that leaves a body square to one side. */
 interface Nozzle {
@@ -254,7 +240,7 @@ interface Body {
   points: Point[];
   /** ports are where the lines of its open nozzles meet it, in order. */
   ports: Point[];
-  flanges: Flanges[];
+  flanges: Flange[];
 }
 
 /**
@@ -276,7 +262,7 @@ const body = (pts: Point[], nozzles: Nozzle[]): Body => {
     ports: opened.ports.filter((_, i) => nozzles[i].blind !== true),
     flanges: nozzles.flatMap((z, i) =>
       z.blind === true || z.flanged === true
-        ? [flangeAt(opened.ports[i], z.side, (z.size ?? PIPE) / 2)]
+        ? [{ at: opened.ports[i], side: z.side, a: (z.size ?? PIPE) / 2 }]
         : [],
     ),
   };
@@ -286,20 +272,16 @@ const body = (pts: Point[], nozzles: Nozzle[]): Body => {
  * its axis, such as the wall of a jacket around it. */
 const reachTo = (pts: Point[], z: Nozzle, at: number): number => {
   const [port] = Sketch.open(pts, [{ ...z, reach: 0 }]).ports;
-  const [dx, dy] = OUT[z.side];
+  const [dx, dy] = Sketch.OUT[z.side];
   return (dx + dy) * (at - (dx === 0 ? port[1] : port[0]));
 };
 
 /** evacuated draws a body that holds a vacuum: its hollow wall around a dark inside,
  * with its flanges and any others in the same gray. */
-const evacuated = (b: Body, others: Flanges[] = []): string => {
-  const all = [...b.flanges, ...others];
-  return (
-    Sketch.fill(b.inside, VACUUM) +
-    Sketch.stroke(b.walls, HOLLOW, WALL) +
-    (all.length > 0 ? flanges(all, HOLLOW) : "")
-  );
-};
+const evacuated = (b: Body, others: Flange[] = []): string =>
+  Sketch.fill(b.inside, VACUUM) +
+  Sketch.stroke(b.walls, HOLLOW, WALL) +
+  flanges([...b.flanges, ...others]);
 
 interface Held {
   /** surface is the height of the liquid's top, or absent when the body holds gas. */
@@ -361,9 +343,9 @@ const shell = (d: string): string =>
   Sketch.stroke(d, Sketch.STEEL.edge, 3.6) + Sketch.stroke(d, Sketch.STEEL.fill, 1.6);
 
 /** FLANGE_REACH is how far past its outline a flanged nozzle reaches. */
-const FLANGE_REACH = FLANGED + Part.SEAM / 2 + Part.FACE;
+const FLANGE_REACH = FLANGED + Part.FLANGE / 2;
 /** BLIND_REACH is how far past its outline a blind nozzle reaches. */
-const BLIND_REACH = STUB + Part.SEAM / 2 + Part.FACE;
+const BLIND_REACH = STUB + Part.FLANGE / 2;
 
 // ---- Vacuum
 
@@ -397,7 +379,7 @@ const chamber = (): Sketch.Sketch => {
   return {
     shapes:
       F(...saddles) +
-      evacuated(b, [flangeAt([w / 2 - dome, 0], "right", a)]) +
+      evacuated(b, [{ at: [w / 2 - dome, 0], side: "right", a }]) +
       Sketch.fill(glass, KEY, undefined, ' fill-opacity="0.28"'),
     x0: -w / 2 - BLIND_REACH,
     x1: w / 2 + BLIND_REACH,
@@ -418,7 +400,7 @@ const gauge = (): Sketch.Sketch => {
   return {
     shapes:
       F(plate(-5.5, -15, 11, 14, 1)) +
-      flanges([flangeAt([0, 0], "bottom", 5)], HOLLOW) +
+      flanges([{ at: [0, 0], side: "bottom", a: 5 }]) +
       F(plate(-11, -48, 22, 34, 3.5), plate(-3.5, -52, 7, 4, 1)) +
       screen(x, y, w, h) +
       Sketch.fill(lit, QUIET) +
@@ -427,7 +409,7 @@ const gauge = (): Sketch.Sketch => {
     x0: -11.5,
     x1: 11.5,
     y0: -52.5,
-    y1: Part.SEAM / 2 + Part.FACE,
+    y1: Part.FLANGE / 2,
     handles: [["1", "bottom", [0, 0]]],
   };
 };
@@ -654,10 +636,10 @@ const rga = (): Sketch.Sketch => {
       Sketch.stroke("M-1.6 -11V-37M1.6 -11V-37", REST, 1, { cap: "butt" }) +
       Sketch.stroke(rect(-2.9, -11, 2.9, -3, 1), REST, 0.9) +
       Sketch.stroke("M-1.6 -6.4Q0 -4.6 1.6 -6.4", KEY, 1.2, { className: GLOW_CLASS }) +
-      flanges(
-        [flangeAt([0, 0], "bottom", 5), flangeAt([0, -40], "bottom", 5)],
-        HOLLOW,
-      ) +
+      flanges([
+        { at: [0, 0], side: "bottom", a: 5 },
+        { at: [0, -40], side: "bottom", a: 5 },
+      ]) +
       F(plate(-12, -92, 24, 49, 3.5)) +
       screen(-8.5, -86, 17, 18) +
       Sketch.stroke("M-7.5 -70H7.5", QUIET, 0.8) +
@@ -666,7 +648,7 @@ const rga = (): Sketch.Sketch => {
     x0: -12.5,
     x1: 12.5,
     y0: -92.5,
-    y1: Part.SEAM / 2 + Part.FACE,
+    y1: Part.FLANGE / 2,
     handles: [["1", "bottom", [0, 0]]],
   };
 };
@@ -704,14 +686,14 @@ const leakDetector = (): Sketch.Sketch => {
       passage(`M${xp} -28V-7M${xp} 7V21`, 8) +
       solid(dot(xp, 0, 9.2), GROUND, HOLLOW, WALL) +
       Sketch.stroke(blades + dot(xp, 0, 2.6), REST, 1.1, { className: ROTOR }) +
-      flanges([flangeAt([xp, -35], "top", 4.5)], HOLLOW) +
+      flanges([{ at: [xp, -35], side: "top", a: 4.5 }]) +
       screen(x, y, w, h) +
       Sketch.fill(segments(x, y, w, h, 8, [5, 8]), QUIET) +
       Sketch.fill(segments(x, y, w, h, 8, [0, 5]) + dot(1, 7, 2), QUIET, LAMP) +
       Sketch.stroke("M-4 -3H34", Sketch.STEEL.edge, 1),
     x0: -42.5,
     x1: 42.5,
-    y0: -35 - Part.SEAM / 2 - Part.FACE,
+    y0: -35 - Part.FLANGE / 2,
     y1: 30.5,
     handles: [["1", "top", [xp, -35]]],
   };

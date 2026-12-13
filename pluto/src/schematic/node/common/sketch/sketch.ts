@@ -161,7 +161,7 @@ export const boxPoints = (
 // ---- Openings
 
 /** OUT is the way out of a body through each of its sides. */
-const OUT: Record<location.Outer, Point> = {
+export const OUT: Record<location.Outer, Point> = {
   left: [-1, 0],
   right: [1, 0],
   top: [0, -1],

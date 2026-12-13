@@ -16,9 +16,9 @@ import { Primitive } from "@/schematic/node/common/primitive";
 /** WALL is the width of a pipe's wall, and of the walls of a part's body. */
 const WALL = 1.5;
 /** FACE is the thickness of one flange ring. */
-export const FACE = 2.5;
+const FACE = 2.5;
 /** SEAM is the gap between the two rings of a flange pair, as wide as a ring. */
-export const SEAM = 2.5;
+const SEAM = 2.5;
 /** HALF is half the length of a flange pair, from its seam to an outer face. */
 const HALF = FACE + SEAM / 2;
 /** FLANGE is the length of a flange pair along its pipe: two rings and their seam. */
