@@ -10,12 +10,12 @@
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import type { Group } from "@/schematic/node/group";
-import { BUILTINS } from "@/schematic/node/valves/symbols";
+import { ALIASES, BUILTINS } from "@/schematic/node/valves/symbols";
 
 export const GROUP: Group = {
   key: "valves",
   scope: "schematic_symbol",
   name: "Valves",
   Icon: Icon.Valve,
-  symbols: Object.keys(BUILTINS),
+  symbols: Object.keys(BUILTINS).filter((name) => !Object.hasOwn(ALIASES, name)),
 };

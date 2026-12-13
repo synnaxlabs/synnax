@@ -147,11 +147,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		stop := StartRun(db.Run)
 		clock, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{clock, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, clock, data, telem.Int64T)
 		// session writes and commits seconds, and arms c before its writer closes.
 		// The close syncs the segment files, then logs the commit.
 		session := func(arm bool, seconds ...telem.TimeStamp) {

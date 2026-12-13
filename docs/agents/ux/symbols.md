@@ -96,6 +96,59 @@
 - Each type has one drawing. The old names of one type, such as the two check valves and
   the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
   stays in the ISO set.
+- The symbols toolbar offers one item per drawing. An old name that draws the same as
+  another item with the same handles, such as `valve` or `check_valve_with_arrow`, stays
+  valid for the nodes that store it but has no item. `ALIASES` in `valves/symbols.ts`
+  names each one. Change symbol marks the item that the old name draws, and Select same
+  kind takes it as that item's kind. The electric regulator with a motor keeps its own
+  item, since its handles differ.
+- The Style tab of a grid valve starts with a Valve section: a Body select and an
+  Actuator select, with None for no actuator. `valve` and `butterfly_valve_two` show
+  them too, since each draws a pair of the grid. A pick swaps the built-in name to the
+  new pair, as one undo step. The node keeps each binding whose state the new valve has
+  and drops the rest. A label that still reads the old valve's label takes the new
+  valve's label, as Change symbol does. A pick that keeps the pair changes nothing.
+- With several items selected, the Valve section edits each grid valve, and says "N of
+  M" when other items are selected too. A part that the valves do not share shows Mixed.
+  A pick sets that part on each valve, and each keeps its other part.
+- A Body pick never moves a pipe: Body lists only the bodies whose ports sit where the
+  ports of every selected valve sit, and is disabled when those differ. Change symbol
+  changes the port layout.
+- A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
+  center. It keeps the box valves had before, so a stored position keeps its meaning,
+  and its body's center stays put as its pipe changes width. While a person views the
+  schematic, only the drawing takes a press: a press beside it, in its box, reaches the
+  pipe or canvas under the box. While a person edits, a press anywhere in the box
+  selects and moves the valve, and no press sends it a command.
+- A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
+  or self-acting valve, so one on the thinnest pipe still reads and takes a click.
+- The body of an open valve fills at 40% of its color, and its actuator fills while it
+  is driven, so a normally open valve fills only its body while open and only its
+  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
+  unless its shut state has a color of its own. A valve whose channel has no data draws
+  as shut, in its color and its looks, a custom symbol's too. A valve whose state has no
+  source draws its rest state in its color: a valve hollow, a normally open valve with
+  its body filled.
+
+## Pumps
+
+- A pump's casing is its pipe: the pipe walls swell around the part that works, through
+  3 px fillets, and meet the walls of its pipe at any width and scale. Each port opens
+  to the pipe on its handle, so suction and discharge can differ in size, and a port
+  with no pipe opens to the widest pipe the pump holds. A casing that cannot hold a wide
+  pipe keeps its size.
+- A centrifugal pump is a volute. The pipe curls around the impeller and leaves at a
+  tangent 18 px above suction, with the impeller in the middle of the casing. Other
+  pumps take a round, long, or chambered casing, with both ports on the suction line.
+- Each kind shows the part that moves in the real machine, as its own part: an impeller,
+  a rotor, screws, a piston, a diaphragm, or a jet.
+- A pump draws at 1.1 times the sizes in these rules, so it reads larger than its lines.
+  It keeps the box pumps had before, centered on the suction line, so a stored position
+  keeps its meaning.
+- A running pump fills its casing at 40% of its color and draws its moving part in the
+  theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
+  line gray with an empty casing, unless its stopped state has a color of its own. An
+  ejector's jet shows only while it runs.
 
 ## Schematic editing
 
@@ -212,8 +265,9 @@
   it. A drag on the end grip pulls the end off the tee.
 - A pulled end starts from the corners the line shows. A pulled end let go on empty
   canvas goes back. A new line let go there places a corner, and the pen goes on.
-- A connection point holds one line. A line dropped on a connection point in use joins
-  that point's line through a new tee 24 px out, one major grid step.
+- A connection point holds one line. Handles of one symbol at one point are one
+  connection point. A line dropped on a connection point in use joins that point's line
+  through a new tee 24 px out, one major grid step.
 - An old schematic's shared connection points become tees 24 px out when an editor first
   turns on edit mode, in one change that undo does not take back. A viewer never
   converts.

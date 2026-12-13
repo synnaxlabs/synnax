@@ -72,8 +72,7 @@ type Calculator struct {
 	failed bool
 	// budget limits the loop iterations and function calls of each step.
 	budget runtime.Budget
-	// join is what the join node reads and reports during a step.
-	join *joinState
+	join   *joinState
 	// stale holds the inputs of the last "Input stale" status that Group saved, until a
 	// clean step with output.
 	stale []join.Stale
@@ -87,7 +86,6 @@ type joinState struct {
 	stale []join.Stale
 }
 
-// addStale adds each of stale that s does not hold yet.
 func (s *joinState) addStale(stale []join.Stale) {
 	for _, st := range stale {
 		if !slices.ContainsFunc(s.stale, func(held join.Stale) bool {

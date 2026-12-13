@@ -20,6 +20,7 @@ import { label } from "@/label";
 import { query } from "@/query";
 import {
   createTestClient,
+  dispatchesTo,
   expectDeleted,
   expectLive,
   holdRequests,
@@ -420,9 +421,7 @@ describe("dispatch", () => {
     tx.add(label.set({ path: ["color"], value: { type: "fixed", value: "#ff0000" } }));
     expect(expectLive(client.labels.watch(lbl.key).getCached()).name).toBe("Anomaly");
     expect(await tx.commit()).toBe(true);
-    expect(
-      send.mock.calls.filter(([target]) => target === "/label/dispatch"),
-    ).toHaveLength(1);
+    expect(dispatchesTo(send, "/label/dispatch", lbl.key)).toHaveLength(1);
     const stored = await createTestClient().labels.retrieve(lbl.key);
     expect(stored.name).toBe("Anomaly");
     expect(stored.color).toEqual({ type: "fixed", value: color.construct("#ff0000") });

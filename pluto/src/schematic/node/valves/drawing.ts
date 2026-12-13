@@ -8,12 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { location } from "@synnaxlabs/x";
+import type { dimensions, location, xy } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
+import { Primitive } from "@/schematic/node/common/primitive";
 
 /** L is the half length of a valve body, from its center to a line port. */
 const L = 41.5;
+/** REACH is a valve's half length over the outer width of its pipe. */
+const REACH = 1.75;
 /** H is half the height of an arm's base. */
 const H = L * 0.506;
 /** STEM is the height of an actuator's stem above the body's center. */
@@ -29,8 +32,9 @@ const MOTOR = 14;
 const S = L / 17.5;
 /** SENSE is how far past the body a regulator's sense line meets the pipe. */
 const SENSE = 14 * S;
-/** PIPE is half the width of the pipe a sense line drops onto. */
-const PIPE = 6.25;
+/** PIPE is half the outer width of the pipe a sense line drops onto, for a node at a
+ * scale of 1. A valve sizes to its pipe, so it is one share of L at every width. */
+const PIPE = L / (2 * REACH);
 
 const COLOR = "var(--pluto-symbol-display)";
 const GROUND = "var(--pluto-gray-l0)";
@@ -101,9 +105,15 @@ const BODY = "pluto-valve__body";
 const ACTUATOR = "pluto-valve__actuator";
 const SOLID = "pluto--solid";
 
+/** OPEN is how strong a valve's fill draws while it is open: 1.35 times the tint of a
+ * liquid's bore, so a driven part stands out from the line it sits on. */
+const OPEN = 0.4;
+
 /** Markup builds the shapes of a valve by their role. */
-const body = (d: string): string => `<path class="${BODY}" d="${d}" />`;
-const actuated = (d: string): string => `<path class="${ACTUATOR}" d="${d}" />`;
+const body = (d: string): string =>
+  `<path class="${BODY}" d="${d}" fill-opacity="${OPEN}" />`;
+const actuated = (d: string): string =>
+  `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
 const ink = (d: string): string =>
   `<path class="${SOLID}" d="${d}" fill="${COLOR}" stroke="none" />`;
@@ -286,14 +296,15 @@ const dome = (y0: number, top: number): Drive => ({
 });
 
 /** sense draws a regulator's sense line from the point at, out to side, and down to
- * the top wall of the pipe there. */
-const sense = (at: Point, side: 1 | -1): string =>
-  `M${n(at.x)} ${n(at.y)}H${n(side * (L + SENSE))}V${n(-PIPE)}`;
+ * the top wall of the pipe there, pipe above the pipe's center. */
+const sense = (at: Point, side: 1 | -1, pipe: number): string =>
+  `M${n(at.x)} ${n(at.y)}H${n(side * (L + SENSE))}V${n(-pipe)}`;
 
+// The box keeps the drop for a node at a scale of 1, so the frame keeps one size.
 const senseBox = (side: 1 | -1): Box =>
   side === 1
-    ? { x0: 0, x1: L + SENSE, y0: 0, y1: -PIPE }
-    : { x0: -(L + SENSE), x1: 0, y0: 0, y1: -PIPE };
+    ? { x0: 0, x1: L + SENSE, y0: -PIPE, y1: 0 }
+    : { x0: -(L + SENSE), x1: 0, y0: -PIPE, y1: 0 };
 
 const spring = (y0: number): string => {
   const p = (dx: number, dy: number): string => `l${n(dx * S)} ${n(dy * S)}`;
@@ -303,7 +314,8 @@ const spring = (y0: number): string => {
   );
 };
 
-/** ACTUATORS draw what drives a valve, above a stem that leaves the body at y0. */
+/** ACTUATORS draw what drives a valve, above a stem that leaves the body at y0. pipe is
+ * how far the top wall of the valve's pipe sits above the body's center. */
 const ACTUATORS = {
   none: (): Drive | null => null,
   solenoid: (y0: number): Drive => coil(y0, -STEM),
@@ -382,28 +394,28 @@ const ACTUATORS = {
     box: { x0: -4 * S, x1: 4 * S, y0: y0 - 18 * S, y1: y0 },
     handles: {},
   }),
-  regulator: (y0: number): Drive => {
+  regulator: (y0: number, pipe: number): Drive => {
     const drive = dome(y0, -STEM);
     const at = { x: DOME * Math.sqrt(0.75), y: -STEM - DOME * 0.45 };
     return {
       ...drive,
-      lines: drive.lines + sense(at, 1),
+      lines: drive.lines + sense(at, 1, pipe),
       box: union(drive.box, senseBox(1)),
       handles: { top: drive.handles.top },
     };
   },
-  backPressure: (y0: number): Drive => {
+  backPressure: (y0: number, pipe: number): Drive => {
     const drive = dome(y0, -STEM);
     const at = { x: -DOME * Math.sqrt(0.75), y: -STEM - DOME * 0.45 };
     return {
       ...drive,
-      lines: drive.lines + sense(at, -1),
+      lines: drive.lines + sense(at, -1, pipe),
       box: union(drive.box, senseBox(-1)),
       handles: { top: drive.handles.top },
     };
   },
-  manualRegulator: (y0: number): Drive => {
-    const drive = ACTUATORS.regulator(y0);
+  manualRegulator: (y0: number, pipe: number): Drive => {
+    const drive = ACTUATORS.regulator(y0, pipe);
     const lift = -STEM - DOME * 0.9;
     const top = lift - 6 * S;
     return {
@@ -415,20 +427,42 @@ const ACTUATORS = {
       handles: { top: { x: 0, y: top } },
     };
   },
-  electronic: (y0: number): Drive => {
+  electronic: (y0: number, pipe: number): Drive => {
     const drive = coil(y0, -STEM);
     const at = { x: COIL.width / 2, y: -STEM - COIL.height / 2 };
     return {
       ...drive,
-      lines: drive.lines + sense(at, 1),
+      lines: drive.lines + sense(at, 1, pipe),
       box: union(drive.box, senseBox(1)),
     };
   },
   head: (y0: number): Drive => coil(y0, -STEM),
-} as const satisfies Record<string, (y0: number) => Drive | null>;
+} as const satisfies Record<string, (y0: number, pipe: number) => Drive | null>;
 
 /** ActuatorKind names what drives a valve. */
 export type ActuatorKind = keyof typeof ACTUATORS;
+
+/** DRIVEN are the actuators that a signal drives. */
+const DRIVEN: ReadonlySet<ActuatorKind> = new Set([
+  "solenoid",
+  "pneumatic",
+  "motor",
+  "proportional",
+  "cryogenic",
+  "electronic",
+  "head",
+]);
+
+/** SENSED are the actuators whose sense line drops to the wall of the pipe. */
+const SENSED: ReadonlySet<ActuatorKind> = new Set([
+  "regulator",
+  "backPressure",
+  "manualRegulator",
+  "electronic",
+]);
+
+/** DRAWN is how many drawings of one valve a sized valve keeps, newest first. */
+const DRAWN = 8;
 
 /** Keys sets the key of a valve's handles, by where each sits. A valve whose handles
  * had other keys before it was drawn from a body and actuator keeps them. */
@@ -518,17 +552,25 @@ const looksOf = (
 /** MARGIN is the room around a drawing for half its stroke. */
 const MARGIN = 1.5;
 
+/** Drawn is a valve drawn at one size. */
+interface Drawn {
+  spec: schematic.symbol.Spec;
+  dimensions: dimensions.Dimensions;
+  /** anchor is the center of the body, as a share of the drawing's size. */
+  anchor: xy.XY;
+}
+
 /**
- * draw returns the spec of a built-in valve: its body's arms, its mark, and its
- * actuator, with a handle at the end of each arm and on each side of the actuator.
+ * layout draws a valve's body's arms, its mark, and its actuator, k times their size,
+ * with a handle at the end of each arm and on each side of the actuator. pipe is how
+ * far the top wall of its pipe sits above the body's center, in the units of a body
+ * of half length L. Strokes keep their width at any size.
  */
-export const draw = ({
-  body: kind,
-  actuator,
-  family,
-  keys = {},
-  extra = {},
-}: Valve): schematic.symbol.Spec => {
+const layout = (
+  { body: kind, actuator, family, keys = {}, extra = {} }: Valve,
+  k: number,
+  pipe: number = PIPE,
+): Drawn => {
   const b: Body = BODIES[kind];
   const l = L * (b.scale ?? 1);
   const angles = [...b.ports.map(([a]) => a), ...(b.arms ?? [])];
@@ -540,7 +582,7 @@ export const draw = ({
     shapes = body(rounded(0, 0, 2 * L, 2 * h, 3)) + shapes;
     box = union(box, { x0: -L, x1: L, y0: -h, y1: h });
   }
-  const drive = ACTUATORS[actuator](b.stem ?? 0);
+  const drive = ACTUATORS[actuator](b.stem ?? 0, pipe);
   if (drive != null) {
     shapes += line(drive.lines);
     if (drive.shape != null) shapes += actuated(drive.shape);
@@ -552,12 +594,22 @@ export const draw = ({
     shapes += mark.markup;
     if (mark.box != null) box = union(box, mark.box);
   }
-  const x0 = box.x0 - MARGIN;
-  const y0 = box.y0 - MARGIN;
-  const [w, h] = [box.x1 - box.x0 + 2 * MARGIN, box.y1 - box.y0 + 2 * MARGIN];
+  // The drawing's box is its box at size 1, grown or shrunk about the body's center
+  // just enough to hold the shapes and half their stroke. The body's center then sits
+  // at the same share of the box at every size, where the frame anchors it.
+  const fit = (lo: number, hi: number): [number, number] => {
+    const f = Math.max(
+      (MARGIN - lo * k) / (MARGIN - lo),
+      (hi * k + MARGIN) / (hi + MARGIN),
+    );
+    return [f * (lo - MARGIN), f * (hi + MARGIN)];
+  };
+  const [x0, x1] = fit(box.x0, box.x1);
+  const [y0, y1] = fit(box.y0, box.y1);
+  const [w, h] = [x1 - x0, y1 - y0];
   const at = (x: number, y: number) => ({
-    x: n(((x - x0) / w) * 1e6) / 1e6,
-    y: n(((y - y0) / h) * 1e6) / 1e6,
+    x: n(((x * k - x0) / w) * 1e6) / 1e6,
+    y: n(((y * k - y0) / h) * 1e6) / 1e6,
   });
   const handles: schematic.symbol.Handle[] = b.ports.map(([a, key]) => {
     const rad = (a * Math.PI) / 180;
@@ -592,13 +644,64 @@ export const draw = ({
         });
     }
   }
+  const scaled = k === 1 ? "" : ` scale(${n(k * 1e4) / 1e4})`;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}">` +
-    `<g transform="translate(${n(-x0)} ${n(-y0)})">${shapes}</g></svg>`;
-  return Custom.createBuiltin({
-    svg,
-    handles,
-    family,
-    ...looksOf(family, shapes),
-  });
+    `<g transform="translate(${n(-x0)} ${n(-y0)})${scaled}">${shapes}</g></svg>`;
+  return {
+    spec: Custom.createBuiltin({
+      svg,
+      handles,
+      family,
+      ...looksOf(family, shapes),
+    }),
+    dimensions: { width: n(w), height: n(h) },
+    anchor: at(0, 0),
+  };
+};
+
+/** PIPE_WIDTH is the outer width of the pipe a valve draws for when none holds it. */
+const PIPE_WIDTH = 10;
+
+/**
+ * LEAST is the least half length of a valve in pixels, so that it reads and takes a
+ * click on the thinnest pipe: 30 across with a driven actuator, 26 for a hand, check,
+ * or self-acting valve.
+ */
+const LEAST = { driven: 15, other: 13 };
+
+/** scaleFor returns the size a valve draws at on a pipe of outer width tube, with a
+ * half length of at least least pixels. Built-in drawings show at BASE_SCALE of their
+ * units. */
+const scaleFor = (tube: number, least: number): number =>
+  Math.max(REACH * tube, least) / (L * Primitive.BASE_SCALE);
+
+/** sized returns a valve that draws for the width of its pipe. The body's center stays
+ * at the same point of the box valves had before they sized to their pipes. */
+export const sized = (valve: Valve): Custom.Sized => {
+  const full = layout(valve, 1);
+  const least = DRIVEN.has(valve.actuator) ? LEAST.driven : LEAST.other;
+  const sensed = SENSED.has(valve.actuator);
+  // A valve draws for few pipe widths, so it keeps its last few drawings. A resize
+  // drag changes the scale on each step, and only a sense line draws for the scale.
+  const drawn = new Map<string, schematic.symbol.Spec>();
+  return {
+    frame: { dimensions: full.dimensions, anchor: full.anchor },
+    draw: (tubes, scale = 1) => {
+      const tube = Custom.widest(tubes) ?? PIPE_WIDTH;
+      const k = scaleFor(tube, least);
+      // A sense line drops to the wall of the pipe, which keeps its width at any scale.
+      const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
+      const pipe = sensed ? n(tube / (2 * px)) : PIPE;
+      const key = `${tube} ${pipe}`;
+      let spec = drawn.get(key);
+      if (spec == null) {
+        spec = layout(valve, k, pipe).spec;
+        const oldest = drawn.keys().next();
+        if (drawn.size >= DRAWN && oldest.done !== true) drawn.delete(oldest.value);
+      } else drawn.delete(key);
+      drawn.set(key, spec);
+      return spec;
+    },
+  };
 };

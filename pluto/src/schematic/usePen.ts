@@ -174,6 +174,10 @@ export const usePen = (
     // An ⌥-press on a pipe body branches from it. A press on a pipe end moves that end.
     let press: { client: xy.XY; pipe: string; end: End | null } | null = null;
     const nodes = () => store.nodesStore.getState().nodeLookup;
+    const portsOf = (node: string): Base.Port[] => {
+      const internals = nodes().get(node)?.internals;
+      return internals == null ? [] : Base.portsOf(internals);
+    };
     const dom = () => store.optionsStore.getState().domNode;
     const scale = (px: number): number => px / flow.getZoom();
     const pipeOf = (key: string): schematic.Edge | undefined =>
@@ -295,16 +299,19 @@ export const usePen = (
     const handleNear = (s: Session, free: boolean): Target | null => {
       let best: Target | null = null;
       let reach = scale(REACH);
-      for (const node of nodes().values())
-        for (const { param, ...handle } of Base.portsOf(node.internals)) {
+      const moving = s.edit?.pipe.key;
+      for (const node of nodes().values()) {
+        const ports = Base.portsOf(node.internals);
+        for (const { param, ...handle } of ports) {
           const d = xy.distance(handle.position, s.cursor);
           if (d >= reach) continue;
           const at = { node: node.id, param };
-          if (port.free(edges.current, s.source.node, at, s.edit?.pipe.key) !== free)
+          if (port.free(edges.current, s.source.node, at, ports, moving) !== free)
             continue;
           reach = d;
           best = { node: node.id, handle, param };
         }
+      }
       return best;
     };
 
@@ -325,18 +332,16 @@ export const usePen = (
       });
 
     // joinAt returns where a line dropped on a handle in use joins: a tap on the pipe
-    // that holds the handle, one major grid step out from it.
+    // that holds its port, one major grid step out from it.
     const joinAt = (s: Session, at: Target): tee.Tap | null => {
       if (at.node === s.source.node) return null;
-      const holds = (h: schematic.Handle): boolean =>
-        h.node === at.node && h.param === at.param;
-      const pipe = joinable(s).find((e) => holds(e.source) || holds(e.target));
-      const line = pipe == null ? undefined : lines.line(pipe.key);
-      if (pipe == null || line == null) return null;
+      const [held] = port.endsAt(joinable(s), at, portsOf(at.node));
+      const line = held == null ? undefined : lines.line(held.pipe.key);
+      if (held == null || line == null) return null;
       return tee.away({
-        pipe,
+        pipe: held.pipe,
         points: line.points,
-        from: at,
+        from: held.pipe[held.end],
         position: at.handle.position,
         margin: stub,
       });
@@ -570,17 +575,12 @@ export const usePen = (
       if (handle != null) {
         const node = handle.getAttribute("data-nodeid");
         const param = handle.getAttribute("data-handleid");
-        const held = edges.current.flatMap((edge): [string, End][] => {
-          if (edge.source.node === node && edge.source.param === param)
-            return [[edge.key, "source"]];
-          if (edge.target.node === node && edge.target.param === param)
-            return [[edge.key, "target"]];
-          return [];
-        });
+        if (node == null || param == null) return;
+        const held = port.endsAt(edges.current, { node, param }, portsOf(node));
         if (held.length !== 1) return;
         stop(e);
-        const [[pipe, end]] = held;
-        press = { client, pipe, end };
+        const [{ pipe, end }] = held;
+        press = { client, pipe: pipe.key, end };
         return;
       }
       if (e.target.closest(HANDLES) != null || !e.altKey) return;
@@ -697,7 +697,8 @@ export const usePen = (
         drag.source = c.source;
         drag.cursor = c.cursor;
         const free =
-          c.target != null && port.free(edges.current, c.source.node, c.target);
+          c.target != null &&
+          port.free(edges.current, c.source.node, c.target, portsOf(c.target.node));
         drag.target = free ? c.target : null;
         drag.tap =
           c.target == null ? tapNear(drag) : free ? null : joinAt(drag, c.target);
