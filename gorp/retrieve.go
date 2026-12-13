@@ -200,7 +200,9 @@ func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 		return err
 	}
 	if r.hasOrderBy() {
-		return r.execOrdered(ctx, snap)
+		// A copy, so that only an ordered read moves the query to the heap.
+		ordered := r
+		return ordered.execOrdered(ctx, snap)
 	}
 	if r.HasFilterKeys() {
 		notFound, err := r.execKeys(ctx, snap)
