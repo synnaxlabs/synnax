@@ -194,7 +194,6 @@ export const usePen = (
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
   snapRef: RefObject<Base.snap.State | undefined>,
-  claims: RefObject<boolean> | null = null,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
@@ -884,16 +883,10 @@ export const usePen = (
           wallNear(drag),
           offWall(drag, free ? c.target : null, free ? null : c.target),
         ));
-        // The pen joins a tank's wall and a pipe itself, so React Flow must not connect
-        // the handle it finds on the same release.
-        if (claims != null)
-          claims.current =
-            drag.target?.wall === true || (drag.target == null && drag.tap != null);
         settle(drag);
         show(drag);
         return;
       }
-      if (claims != null) claims.current = false;
       const last = drag;
       drag = null;
       if (last == null) return;
@@ -936,5 +929,5 @@ export const usePen = (
       detach();
       clear();
     };
-  }, [lines, edges, configs, flow, store, dispatch, hits, snapRef, claims]);
+  }, [lines, edges, configs, flow, store, dispatch, hits, snapRef]);
 };

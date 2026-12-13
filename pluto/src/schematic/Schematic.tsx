@@ -29,7 +29,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { useClipboard } from "@/schematic/clipboard";
 import { Commands } from "@/schematic/Commands";
-import { ClaimContext, Diagram, FocusContext, SnapContext } from "@/schematic/Diagram";
+import { Diagram, FocusContext, SnapContext } from "@/schematic/Diagram";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
@@ -197,9 +197,7 @@ export const Schematic = ({
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
     dispatch(Gesture.edgeChangesToActions(changes));
 
-  const claims = useRef(false);
   const isValidConnection: IsValidConnection = (c) =>
-    !claims.current &&
     port.free(edgesRef.current, c.source, {
       node: c.target,
       param: c.targetHandle ?? "",
@@ -624,88 +622,86 @@ export const Schematic = ({
     <Tooltip.HideProvider value={hideTooltip}>
       <FocusContext value={focused}>
         <SnapContext value={props.snap}>
-          <ClaimContext value={claims}>
-            <Diagram
-              ref={ref}
-              className={CSS.cls(
-                CSS.B("schematic"),
-                multi && CSS.BM("schematic", "multi"),
-                className,
-              )}
-              dragHandleSelector={DRAG_HANDLE_SELECTOR}
-              onNodesChange={handleNodesChange}
-              onEdgesChange={handleEdgesChange}
-              viewport={viewport}
-              onSelectionChange={handleSelectionChange}
-              edgesReconnectable={false}
-              elevateNodesOnSelect={false}
-              isValidConnection={isValidConnection}
-              onDelete={handleDelete}
+          <Diagram
+            ref={ref}
+            className={CSS.cls(
+              CSS.B("schematic"),
+              multi && CSS.BM("schematic", "multi"),
+              className,
+            )}
+            dragHandleSelector={DRAG_HANDLE_SELECTOR}
+            onNodesChange={handleNodesChange}
+            onEdgesChange={handleEdgesChange}
+            viewport={viewport}
+            onSelectionChange={handleSelectionChange}
+            edgesReconnectable={false}
+            elevateNodesOnSelect={false}
+            isValidConnection={isValidConnection}
+            onDelete={handleDelete}
+            editable={editable}
+            onDoubleClick={onDoubleClick}
+            onNodeDoubleClick={handleNodeDoubleClick}
+            onNodeMouseMove={handleNodeMouseMove}
+            onNodeMouseLeave={clearHovered}
+            onNodeDragStart={handleNodeDragStart}
+            onNodeDragStop={duplicating.onDragStop}
+            onSelectionDragStart={handleSelectionDragStart}
+            onSelectionDragStop={duplicating.onDragStop}
+            onContextMenu={handleContextMenu}
+            pointedNode={pointedAt}
+            onCopy={onCopy}
+            onCut={onCut}
+            onPaste={onPaste}
+            nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
+            edges={editable === true ? Group.pinLines(edges, pinned) : edges}
+            selected={selected}
+            {...dropProps}
+            {...props}
+          >
+            <Placement.Placer ref={placerRef} onLand={handlePlace} />
+            <Commands
+              onSelectAll={handleSelectAll}
+              onDuplicate={duplicating.duplicate}
+              onSelectKind={handleSelectKind}
+              onClearSelection={hasSelection ? handleClearSelection : undefined}
+              onUndo={undo}
+              onRedo={redo}
+              onGroup={handleGroup}
+              onUngroup={handleUngroup}
+              onToggleLock={handleToggleLock}
               editable={editable}
-              onDoubleClick={onDoubleClick}
-              onNodeDoubleClick={handleNodeDoubleClick}
-              onNodeMouseMove={handleNodeMouseMove}
-              onNodeMouseLeave={clearHovered}
-              onNodeDragStart={handleNodeDragStart}
-              onNodeDragStop={duplicating.onDragStop}
-              onSelectionDragStart={handleSelectionDragStart}
-              onSelectionDragStop={duplicating.onDragStop}
-              onContextMenu={handleContextMenu}
-              pointedNode={pointedAt}
-              onCopy={onCopy}
-              onCut={onCut}
-              onPaste={onPaste}
-              nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
-              edges={editable === true ? Group.pinLines(edges, pinned) : edges}
-              selected={selected}
-              {...dropProps}
-              {...props}
-            >
-              <Placement.Placer ref={placerRef} onLand={handlePlace} />
-              <Commands
-                onSelectAll={handleSelectAll}
-                onDuplicate={duplicating.duplicate}
-                onSelectKind={handleSelectKind}
-                onClearSelection={hasSelection ? handleClearSelection : undefined}
-                onUndo={undo}
-                onRedo={redo}
-                onGroup={handleGroup}
-                onUngroup={handleUngroup}
-                onToggleLock={handleToggleLock}
-                editable={editable}
-                menuKeys={editable ? (selected ?? []) : []}
-                onOpenMenu={menu == null ? undefined : handleOpenMenu}
-              />
-              <SelectionClicks
-                ref={hitsRef}
-                editable={editable === true}
-                onClick={handleSelectionClick}
-              />
-              <SelectContext value={handleSelect}>
-                <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
-              </SelectContext>
-              {editable && <Convert />}
-              {!editable &&
-                !tooltipsDisabled &&
-                hiders === 0 &&
-                hovered != null &&
-                !contextMenu.visible &&
-                hoveredConfig != null &&
-                Node.isConfig(hoveredConfig) && (
-                  <Tooltip.Panel
-                    key={hovered.nodeKey}
-                    anchor={hovered.anchor}
-                    config={hoveredConfig}
-                  />
-                )}
-              {nodes.length === 0 && emptyContent != null && (
-                <Flex.Box center className={CSS.BE("schematic", "empty")}>
-                  {emptyContent}
-                </Flex.Box>
+              menuKeys={editable ? (selected ?? []) : []}
+              onOpenMenu={menu == null ? undefined : handleOpenMenu}
+            />
+            <SelectionClicks
+              ref={hitsRef}
+              editable={editable === true}
+              onClick={handleSelectionClick}
+            />
+            <SelectContext value={handleSelect}>
+              <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
+            </SelectContext>
+            {editable && <Convert />}
+            {!editable &&
+              !tooltipsDisabled &&
+              hiders === 0 &&
+              hovered != null &&
+              !contextMenu.visible &&
+              hoveredConfig != null &&
+              Node.isConfig(hoveredConfig) && (
+                <Tooltip.Panel
+                  key={hovered.nodeKey}
+                  anchor={hovered.anchor}
+                  config={hoveredConfig}
+                />
               )}
-              <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
-            </Diagram>
-          </ClaimContext>
+            {nodes.length === 0 && emptyContent != null && (
+              <Flex.Box center className={CSS.BE("schematic", "empty")}>
+                {emptyContent}
+              </Flex.Box>
+            )}
+            <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
+          </Diagram>
         </SnapContext>
       </FocusContext>
     </Tooltip.HideProvider>
