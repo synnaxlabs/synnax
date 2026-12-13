@@ -151,21 +151,21 @@ func (w *Writer) Close() error {
 // EnableAutoCommit, Write commits right after it writes, and the bool is also true when
 // that commit skips. Write validates the series of the channels of the writer, and
 // returns the series of other channels unwritten. On the pointer log layout, a Write of
-// a frame with a series of a channel that another writer claims fails with that claim's
-// HeldError, writes nothing, and leaves the writer as it was. A writer of channels
-// without their clock takes its clock at the first write that holds a series of it,
-// unless skip returns true for the clock. The take commits the samples that the writer
-// wrote before, of every channel and with no skip, then claims the clock. It fails
-// where that commit fails, or where an open of the clock at the write's first stamp
-// fails. When ctx ends in the wait for stamps of that commit, Write writes nothing and
-// returns the error, the commit stays visible, and the next write that holds a series
-// of the clock takes it. The writer took its clock when Write returns no error and a
-// frame that holds a series of the clock. Skip refused the take when Write returns true
-// and a frame that holds no series of the channels of the writer. A call to skip with
-// no lock held that returns true skips at once. Otherwise, Write calls skip again under
-// the lock of the channel's claim. A nil skip skips nothing. An auto commit that syncs
-// ends as Sync does when ctx ends in the wait for stamps: Write returns the written
-// frame with the error, and its commit stays visible.
+// a frame with a series of a channel that another writer claims, and that skip does not
+// skip, fails with that claim's HeldError, writes nothing, and leaves the writer as it
+// was. A writer of channels without their clock takes its clock at the first write that
+// holds a series of it, unless skip returns true for the clock. The take commits the
+// samples that the writer wrote before, of every channel and with no skip, then claims
+// the clock. It fails where that commit fails, or where an open of the clock at the
+// write's first stamp fails. When ctx ends in the wait for stamps of that commit, Write
+// writes nothing and returns the error, the commit stays visible, and the next write
+// that holds a series of the clock takes it. The writer took its clock when Write
+// returns no error and a frame that holds a series of the clock. Skip refused the take
+// when Write returns true and a frame that holds no series of the channels of the
+// writer. A call to skip with no lock held that returns true skips at once. Otherwise,
+// Write calls skip again under the lock of the channel's claim. A nil skip skips
+// nothing. An auto commit that syncs ends as Sync does when ctx ends in the wait for
+// stamps: Write returns the written frame with the error, and its commit stays visible.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -177,7 +177,7 @@ func (w *Writer) Write(
 	}
 	skip = w.guardSkip(skip)
 	if w.log != nil {
-		if err := w.log.checkClaimed(fr); err != nil {
+		if err := w.log.checkClaimed(fr, skip); err != nil {
 			return Frame{}, false, err
 		}
 		fr, skipped, err := w.log.write(ctx, fr, skip)

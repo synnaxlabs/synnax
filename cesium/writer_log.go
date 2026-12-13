@@ -270,6 +270,7 @@ func (w *logWriter) openState(
 		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
 	}
 	stateCfg.Bounded = cfg.Bounded
+	stateCfg.Inheriting = cfg.Inheriting
 	stateCfg.Holder = cfg.Holder
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
@@ -1203,7 +1204,8 @@ func (w *logWriter) breakStretch() error {
 }
 
 // checkHandoff returns the refusal of a handoff of w to to: when w has uncommitted
-// samples or does not claim one of its keys, or when to does not write a key of w.
+// samples or does not claim one of its keys, when to does not write a key of w, or when
+// to does not claim a key that w does not write.
 func (w *logWriter) checkHandoff(to *logWriter) error {
 	if w.samples > 0 {
 		return errors.Wrapf(
@@ -1236,6 +1238,17 @@ func (w *logWriter) checkHandoff(to *logWriter) error {
 			return errors.Wrapf(
 				errors.ErrUnsupported,
 				"the next writer of clock %d does not write channel %d",
+				w.clock,
+				lk.ch.Key,
+			)
+		}
+	}
+	for _, lk := range to.keys {
+		if _, ok := w.byKey[lk.ch.Key]; !ok && lk.unclaimed != nil {
+			return errors.Wrapf(
+				errors.ErrUnsupported,
+				"the next writer of clock %d does not claim channel %d, which the writer "+
+					"of the clock does not write",
 				w.clock,
 				lk.ch.Key,
 			)
@@ -1289,13 +1302,18 @@ func (w *logWriter) readUnclaimed() {
 	}
 }
 
-// checkClaimed returns the refusal of the first key of fr that another writer claims.
-func (w *logWriter) checkClaimed(fr Frame) error {
+// checkClaimed returns the refusal of the first key of fr that another writer claims
+// and that skip does not skip.
+func (w *logWriter) checkClaimed(fr Frame, skip func(ChannelKey) bool) error {
 	if w.unclaimed == 0 {
 		return nil
 	}
 	for i, k := range fr.RawKeys() {
-		if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil && !fr.ShouldExcludeRaw(i) {
+		lk, ok := w.byKey[k]
+		if !ok || lk.unclaimed == nil || fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		if skip == nil || !skip(k) {
 			return lk.unclaimed
 		}
 	}

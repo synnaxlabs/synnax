@@ -209,10 +209,10 @@ func (e *clockEntry) syncOwn(ctx context.Context) error {
 	return err
 }
 
-// handTo opens a writer of cfg for leader, and a handoff gives it every key of the
-// writer of e, with its open segments and the records that the old writer did not log.
-// The old writer then closes with nothing to sync, so the marks of the members stay
-// until the next sync of the new writer. On a failure, each writer closes, and the
+// handTo opens an inheriting writer of cfg for leader, and a handoff gives it every key
+// of the writer of e, with its open segments and the records that the old writer did
+// not log. The old writer then closes with nothing to sync, so the marks of the members
+// stay until the next sync of the new writer. On a failure, each writer closes, and the
 // close of the old writer counts as a sync: a close that fails records its error as the
 // loss of each marked member. The samples of an owner that left with uncommitted
 // samples drop. After a refusal, leader opens a writer of its own, and after any other
@@ -224,7 +224,9 @@ func (e *clockEntry) handTo(
 	cfg cesium.WriterConfig,
 ) {
 	owner, old := e.owner, e.w
-	w, err := ts.OpenWriter(ctx, cfg)
+	inheriting := cfg
+	inheriting.Inheriting = true
+	w, err := ts.OpenWriter(ctx, inheriting)
 	if err == nil {
 		if err = ts.Handoff(ctx, old, w); err != nil {
 			err = errors.Join(err, w.Close())

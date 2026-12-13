@@ -69,6 +69,12 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Bounded bool
+	// Inheriting opens the writer with no claim on a key that another writer that is
+	// not bounded holds, so that a handoff can give it the key. Without Inheriting, the
+	// open fails on such a key.
+	//
+	// [OPTIONAL]
+	Inheriting bool
 	// Drops is the value of State.Drops when the caller read the channels of Keys and
 	// Clock. The open fails with a not-found error when a later Drop dropped one of
 	// them.
@@ -300,14 +306,17 @@ func (s *State) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{}
 }
 
 // checkReach returns an error when w, which claims from start to end, starts inside the
-// stored data of one of its keys, or when its bounded claim reaches the claim of
-// another writer. Each key that another writer holds goes to w.unclaimed with its
-// refusal.
+// stored data of one of its keys, or when its claim reaches the claim of another
+// writer. For an inheriting w, each key that another writer that is not bounded holds
+// goes to w.unclaimed with its refusal instead.
 func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 	for _, k := range w.cfg.Keys {
 		held, err := s.checkKeyReach(w, k.Key, start, end)
 		if err != nil {
 			return err
+		}
+		if held != nil && !w.cfg.Inheriting {
+			return held
 		}
 		if held != nil {
 			w.unclaimed[k.Key] = held
