@@ -258,8 +258,10 @@
   fills from the left with the flow, a number state, over a quiet track. The orifice,
   the flow nozzle, and the venturi run two impulse tubes from taps up to a capsule block
   under the head.
-- A Coriolis meter's line climbs through a bent tube as wide as its pipe. A venturi is
-  the pipe itself, narrowing to a throat.
+- A Coriolis meter's line climbs through a bent tube as wide as its pipe while its bends
+  hold it. On a node scaled below that, about 83% on a default pipe, the tube narrows to
+  its bends, so it never folds over one or leaves its housing. A venturi is the pipe
+  itself, narrowing to a throat.
 - A rotameter always stands upright. Its pipe runs in at the bottom, at handles 1 and 4,
   and out at the top, at handles 2 and 3. Its float rises 22 px from its seat over the
   range of the flow. A variable area meter's cone moves 7 px downstream over that range.
