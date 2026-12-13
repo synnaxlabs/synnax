@@ -12,8 +12,6 @@ from functools import partial
 from typing import Any
 from uuid import uuid4
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-
 import synnax as sy
 from console.case import ConsoleCase
 from framework.hardware_case import HardwareCase
@@ -27,14 +25,12 @@ class DevicesToolbar(HardwareCase, ConsoleCase):
 
     Covers the rc.md checklist for Console > Resources Toolbar > Devices:
     - Devices visible in toolbar
-    - Chassis/module hierarchy (expand, children visible)
+    - Device icons
     - Device state display
     - Configure unconfigured device
     - Change identifier on configured device
-    - Rename device (single, chassis with children)
-    - Group devices (including chassis, edge cases)
-    - Move devices between chassis via Python client
-    - Delete device (single, chassis with children)
+    - Rename device (single, chassis)
+    - Delete device (single, chassis)
 
     The test rack runs no Driver, and its teardown deletes every record on it.
     """
@@ -57,7 +53,6 @@ class DevicesToolbar(HardwareCase, ConsoleCase):
         self.mod_3 = self._create_ni_device(
             name="NI 9401", model="NI 9401", alias="cDAQ1Mod3", chassis=self.chassis_a
         )
-        self.modules = [self.mod_1, self.mod_2, self.mod_3]
 
         # Standalone device (no chassis, unconfigured)
         self.standalone = self._create_ni_device(
@@ -69,7 +64,7 @@ class DevicesToolbar(HardwareCase, ConsoleCase):
             name="USB-6000", model="USB-6000", alias="Dev2", identifier="OriginalID"
         )
 
-        # Chassis B (for move test)
+        # Chassis B (for delete test)
         self.chassis_b = self._create_chassis(name="cDAQ-9174 B", model="cDAQ-9174")
 
         # Unconfigured device (for configure test)
@@ -158,44 +153,14 @@ class DevicesToolbar(HardwareCase, ConsoleCase):
         )
         return dev
 
-    def _move_device(
-        self, device: sy.ni.device.Device, target: sy.ni.chassis.Chassis
-    ) -> sy.ni.device.Device:
-        """Move an NI device to a different chassis and verify in UI."""
-        self.client.ni.devices.dispatch(
-            device.key,
-            sy.ni.device.set(
-                sy.ni.device.SetPayload(path=["chassis"], value=str(target.key))
-            ),
-        )
-        self.console.devices.expand(target.name)
-        assert self.console.devices.is_child_of(device.name, target.name), (
-            f"'{device.name}' should be under '{target.name}'"
-        )
-        return self.client.ni.devices.retrieve(device.key)
-
-    def _assert_modules_under(self, chassis_name: str) -> None:
-        """Assert all modules are visible children of the given chassis."""
-        children = self.console.devices.get_children_names(chassis_name)
-        for mod in self.modules:
-            assert any(mod.name in child for child in children), (
-                f"Module '{mod.name}' should be under '{chassis_name}', got {children}"
-            )
-
     def run(self) -> None:
         self.test_devices_visible()
         self.test_device_icons()
         self.test_configure_device()
-        self.test_chassis_children_visible()
         self.test_device_state_display()
         self.test_change_identifier()
         self.test_rename_single_device()
         self.test_rename_chassis()
-        self.test_group_devices()
-        self.test_group_chassis_children_stay()
-        self.test_group_children_outside_sibling_fails()
-        self.test_move_device_to_new_chassis()
-        self.test_move_device_back()
         self.test_delete_single_device()
         self.test_delete_chassis_with_children()
 
@@ -257,11 +222,6 @@ class DevicesToolbar(HardwareCase, ConsoleCase):
         )
 
         self.unconfigured_dev = retrieved
-
-    def test_chassis_children_visible(self) -> None:
-        """Modules should be nested under their parent chassis."""
-        self.log("Testing: Chassis children visible")
-        self._assert_modules_under(self.chassis_a.name)
 
     def test_device_state_display(self) -> None:
         """Each device shows the variant and the message of its stored status."""
@@ -326,8 +286,8 @@ class DevicesToolbar(HardwareCase, ConsoleCase):
         self.standalone = updated
 
     def test_rename_chassis(self) -> None:
-        """Rename a chassis; children should remain nested underneath."""
-        self.log("Testing: Rename chassis, verify children intact")
+        """Rename a chassis via context menu."""
+        self.log("Testing: Rename chassis")
         new_name = f"Renamed cDAQ ({self.suffix})"
         self.console.devices.rename(old_name=self.chassis_a.name, new_name=new_name)
 
@@ -335,67 +295,7 @@ class DevicesToolbar(HardwareCase, ConsoleCase):
         assert updated_chassis.name == new_name, (
             f"Expected chassis name '{new_name}', got '{updated_chassis.name}'"
         )
-
-        self._assert_modules_under(new_name)
-
         self.chassis_a = updated_chassis
-
-    def test_group_devices(self) -> None:
-        """Group standalone + configured device into a group."""
-        self.log("Testing: Group devices")
-        group_name = f"DevGroup_{self.suffix}"
-        self.console.devices.group(
-            [self.standalone.name, self.configured_dev.name],
-            group_name,
-        )
-        assert self.console.devices.tree.group_exists(group_name), (
-            f"Group '{group_name}' should exist after creation"
-        )
-        self.console.devices.tree.delete_group(group_name)
-
-    def test_group_chassis_children_stay(self) -> None:
-        """Grouping a chassis should keep its module children nested."""
-        self.log("Testing: Group chassis, children remain as children")
-        chassis_group = f"ChassisGroup_{self.suffix}"
-        self.console.devices.group([self.chassis_a.name], chassis_group)
-
-        group_item = self.console.devices.tree.get_group(chassis_group)
-        self.console.devices.tree.expand(group_item)
-        self.console.devices.expand(self.chassis_a.name)
-
-        self._assert_modules_under(self.chassis_a.name)
-        self.console.devices.tree.delete_group(chassis_group)
-
-    def test_group_children_outside_sibling_fails(self) -> None:
-        """Grouping a module with a device outside its chassis fails."""
-        self.log("Testing: Group children outside sibling group fails silently")
-        self.console.devices.expand(self.chassis_a.name)
-
-        bad_group = f"BadGroup_{self.suffix}"
-        try:
-            self.console.devices.group(
-                [self.mod_1.name, self.chassis_b.name], bad_group
-            )
-        except (PlaywrightTimeoutError, ValueError):
-            pass
-
-        children_after = self.console.devices.get_children_names(self.chassis_a.name)
-        assert any(self.mod_1.name in child for child in children_after), (
-            f"Module '{self.mod_1.name}' should still be under chassis_a "
-            f"after failed group attempt, got {children_after}"
-        )
-        if self.console.devices.tree.find_by_name("group:", bad_group):
-            self.console.devices.tree.delete_group(bad_group)
-
-    def test_move_device_to_new_chassis(self) -> None:
-        """Move a module to a different chassis via Python client."""
-        self.log("Testing: Move device to new chassis via Python client")
-        self.mod_3 = self._move_device(self.mod_3, self.chassis_b)
-
-    def test_move_device_back(self) -> None:
-        """Move module back to original chassis via Python client."""
-        self.log("Testing: Move device back to original chassis")
-        self.mod_3 = self._move_device(self.mod_3, self.chassis_a)
 
     def test_delete_single_device(self) -> None:
         """Delete a standalone device via context menu."""

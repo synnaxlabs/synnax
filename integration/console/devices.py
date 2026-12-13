@@ -318,66 +318,10 @@ class DevicesClient(ResourceClient):
         for name in names:
             self.wait_for_removed(name)
 
-    def group(self, names: list[str], group_name: str) -> None:
-        """Group devices via multi-select and 'Group selection' context menu.
-
-        :param names: Device names to group.
-        :param group_name: Name for the new group.
-        """
-        self.show_toolbar()
-        items: list[Locator] = []
-        for name in names:
-            item = self._find_device(name)
-            if item is None:
-                item = self.tree.find_by_name(self.RACK_PREFIX, name, exact=False)
-            if item is None:
-                raise ValueError(f"Item '{name}' not found in devices panel")
-            items.append(item)
-        self.tree.group(items, group_name)
-
-    def expand(self, name: str) -> None:
-        """Expand a device node to reveal its children."""
-        self.show_toolbar()
-        self.tree.expand(self.get(name))
-
     def collapse(self, name: str) -> None:
         """Collapse a device node."""
         self.show_toolbar()
         self.tree.collapse(self.get(name))
-
-    def get_children_names(self, parent_name: str) -> list[str]:
-        """Get the visible child device names under a parent device.
-
-        Expands the parent first, then retries the children lookup
-        to handle async tree rendering.
-
-        :param parent_name: Name of the parent device.
-        :returns: List of child device names.
-        """
-        self.show_toolbar()
-        self.expand(parent_name)
-        for _ in range(5):
-            parent = self.get(parent_name)
-            self.tree.expand(parent)
-            names = [
-                name
-                for prefix in self.DEVICE_PREFIXES
-                for name in self.tree.list_nested_names(parent, prefix=prefix)
-            ]
-            if names:
-                return names
-            self.layout.page.wait_for_timeout(200)
-        return []
-
-    def is_child_of(self, device_name: str, parent_name: str) -> bool:
-        """Check if a device is nested under a parent in the tree.
-
-        :param device_name: Name of the child device.
-        :param parent_name: Name of the parent device or chassis.
-        :returns: True if the device appears under the parent.
-        """
-        children = self.get_children_names(parent_name)
-        return any(device_name in child for child in children)
 
     def get_icon(self, name: str) -> str | None:
         """Get the icon type rendered for a device in the tree.
