@@ -446,6 +446,9 @@ class Forwarder {
     /// @brief the Spill at the end of the queue, which takes the writes while the
     /// queue is full. Null when writes go to the queue.
     std::shared_ptr<Spill> spill;
+    /// @brief true while spill is set, so a write skips mu when it is not. It changes
+    /// only under mu with spill, and only the task thread sets it to true.
+    std::atomic<bool> spilling = false;
     /// @brief the spills whose spill thread may still filter frames, until end_spill
     /// joins it. An authority change pins its before filter on each of them.
     std::vector<std::shared_ptr<Spill>> filtering;
@@ -1282,7 +1285,10 @@ class Forwarder {
     void end_spill(Spill &run) {
         {
             std::lock_guard lock(this->mu);
-            if (this->spill.get() == &run) this->spill = nullptr;
+            if (this->spill.get() == &run) {
+                this->spill = nullptr;
+                this->spilling.store(false, std::memory_order_relaxed);
+            }
         }
         {
             std::lock_guard lock(run.mu);
@@ -2146,7 +2152,7 @@ private:
         const auto bytes = frame_bytes(fr);
         while (true) {
             std::shared_ptr<Spill> run;
-            {
+            if (this->spilling.load(std::memory_order_relaxed)) {
                 std::lock_guard lock(this->mu);
                 if (this->err) return this->err;
                 run = this->spill;
@@ -2206,6 +2212,7 @@ private:
                 this->spool != nullptr && (!this->spool_refused || this->reachable)
             ) {
                 this->spill = std::make_shared<Spill>();
+                this->spilling.store(true, std::memory_order_relaxed);
                 run = this->spill;
                 // Started before the forwarder thread can reach the spill to end it.
                 run->thread = std::thread([this, r = run.get()] {
@@ -2291,6 +2298,7 @@ public:
             if (this->err) return this->err;
             this->budget->reserve(entry.bytes, true);
             this->spill = nullptr;
+            this->spilling.store(false, std::memory_order_relaxed);
             if (kept) runs = this->filtering;
             wake = this->push_locked(std::move(entry));
         }
