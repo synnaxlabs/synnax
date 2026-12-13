@@ -26,9 +26,17 @@ var _ = Describe("Check: the end by a writer of data while no writer holds the c
 	func() {
 		for fsName, openFS := range FileSystems {
 			Context("FS: "+fsName, func() {
-				It("Should refuse the end, and change nothing that is stored, when "+
-					"another writer controls the data channel", func(ctx SpecContext) {
-					db := mustOpenDBOnFS(ctx, openFS())
+				DescribeTable("Should refuse the end, and change nothing that is "+
+					"stored, when another writer controls the data channel", func(
+					ctx SpecContext,
+					pointerLog bool,
+				) {
+					var db *testDB
+					if pointerLog {
+						db = mustOpenLogDBOnFS(ctx, openFS())
+					} else {
+						db = mustOpenDBOnFS(ctx, openFS())
+					}
 					idx, data := GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(
 						ctx,
@@ -104,7 +112,10 @@ var _ = Describe("Check: the end by a writer of data while no writer holds the c
 					Expect(series).To(HaveLen(1))
 					Expect(series[0].Data).
 						To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12).Data))
-				})
+				},
+					Entry("default layout", false),
+					Entry("pointer log", true),
+				)
 			})
 		}
 	},

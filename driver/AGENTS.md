@@ -5,7 +5,7 @@ Status text: @../docs/agents/status.md
 # Driver system
 
 C++ real-time hardware integration connecting industrial hardware (LabJack, NI, OPC UA,
-Modbus TCP/IP, EtherCAT, HTTP, serial, TCP, UDP, CAN) to Synnax.
+Modbus TCP/IP, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to Synnax.
 
 ## Architecture (4 layers)
 

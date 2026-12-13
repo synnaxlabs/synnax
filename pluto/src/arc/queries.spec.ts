@@ -10,13 +10,14 @@
 import { arc, query, status, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   expectLive,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { crdt, deep, id } from "@synnaxlabs/x";
-import { act, renderHook, waitFor, within } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { FC, PropsWithChildren } from "react";
 import {
   afterEach,
   assert,
@@ -34,8 +35,9 @@ import {
   createAsyncSynnaxWrapper,
   expectMultiple,
   expectMultipleRename,
+  expectNoSuspend,
   renderHookSuspended,
-  renderSuspendable,
+  renderResolved,
 } from "@/testutil";
 
 const path = Arc.formPath;
@@ -90,19 +92,12 @@ describe("Arc queries", () => {
       ...overrides,
     });
 
-  // Populates the client cache with the arc at `key` via the suspending useEnsure. A
-  // single-hook bootstrap component keeps the suspending hook from being followed by
-  // additional hooks, which trips a React 19 concurrent-replay warning.
+  // Populates the client cache with the arc at `key` via the suspending useEnsure.
   const loadArc = async (
     key: string,
     Wrapper: FC<PropsWithChildren> = wrapper,
   ): Promise<void> => {
-    const Bootstrap = (): ReactElement => {
-      Arc.useEnsure({ key });
-      return <div data-testid="loaded" />;
-    };
-    const utils = await renderSuspendable(<Bootstrap />, Wrapper);
-    await within(utils.container).findByTestId("loaded");
+    await renderResolved(() => Arc.useEnsure({ key }), Wrapper);
   };
 
   const createAndLoadArc = async (
@@ -521,8 +516,7 @@ describe("Arc queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(inputs.key_or_name, "pressure"));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/arc/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/arc/dispatch", a.key);
       expect(req).toMatchObject({
         actions: [
           {
@@ -593,19 +587,8 @@ describe("Arc queries", () => {
       const a = await createTestArc();
       await loadArc(a.key);
 
-      const Wrapper = wrapper;
       // With the store warm, the fast-path resolves without suspending.
-      const Probe = (): ReactElement => {
-        Arc.useEnsure({ key: a.key });
-        return <div data-testid="ready" />;
-      };
-      const utils = await renderSuspendable(
-        <Probe />,
-        Wrapper,
-        <div data-testid="fallback" />,
-      );
-      expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("ready")).toBeTruthy();
+      await expectNoSuspend(() => Arc.useEnsure({ key: a.key }), wrapper);
     });
   });
 
