@@ -180,7 +180,9 @@ var _ = Describe("Leftovers of the old layout", func() {
 		func(ctx SpecContext) {
 			before := filesOf(disk)
 			id := convert(ctx)
-			Expect(cesium.UndoPointerLog(disk)).To(Equal(id))
+			Expect(
+				cesium.UndoPointerLog(disk),
+			).To(Equal(fmt.Sprintf(".%016x.undone", id)))
 			convert(ctx)
 			after := filesOf(disk)
 			for _, name := range append(slices.Clone(removable), leftovers...) {
