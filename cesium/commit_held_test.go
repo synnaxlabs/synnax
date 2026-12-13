@@ -48,6 +48,20 @@ var _ = Describe("Writer CommitHeld", func() {
 					DataType: telem.Int64T,
 				})).To(Succeed())
 			})
+			// openIn opens a writer of keys on db at 10 s, with the index as its clock.
+			// The caller closes it.
+			openIn := func(
+				ctx SpecContext,
+				db *cesium.DB,
+				keys ...cesium.ChannelKey,
+			) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    idx,
+					Start:    10 * telem.SecondTS,
+				}))
+			}
 			// openClock opens a writer of the index and keys at 10 s. The caller closes
 			// it.
 			openClock := func(
@@ -55,11 +69,7 @@ var _ = Describe("Writer CommitHeld", func() {
 				keys ...cesium.ChannelKey,
 			) *cesium.Writer {
 				GinkgoHelper()
-				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: append([]cesium.ChannelKey{idx}, keys...),
-					Clock:    idx,
-					Start:    10 * telem.SecondTS,
-				}))
+				return openIn(ctx, db, append([]cesium.ChannelKey{idx}, keys...)...)
 			}
 			// clockFrame returns a frame of the stamp at second s and the sample s of
 			// each of keys.
@@ -357,11 +367,7 @@ var _ = Describe("Writer CommitHeld", func() {
 				) {
 					reportDB, reports := openReportDB(ctx)
 					keys := []cesium.ChannelKey{idx, data}
-					clock := MustSucceed(reportDB.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: keys,
-						Clock:    idx,
-						Start:    10 * telem.SecondTS,
-					}))
+					clock := openIn(ctx, reportDB, keys...)
 					mustWrite(ctx, clock, clockFrame(10, data))
 					if committed {
 						_, refused := MustSucceed2(clock.Commit(ctx, skipData))
@@ -396,23 +402,13 @@ var _ = Describe("Writer CommitHeld", func() {
 				) {
 					reportDB, reports := openReportDB(ctx)
 					if stamped.Len() > 0 {
-						clock := MustSucceed(
-							reportDB.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{idx},
-								Clock:    idx,
-								Start:    10 * telem.SecondTS,
-							}),
-						)
+						clock := openIn(ctx, reportDB, idx)
 						mustWrite(ctx, clock, telem.UnaryFrame(idx, stamped))
 						mustCommit(ctx, clock)
 						Expect(clock.Close()).To(Succeed())
 					}
 					keys := []cesium.ChannelKey{data, other}
-					values := MustSucceed(reportDB.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: keys,
-						Clock:    idx,
-						Start:    10 * telem.SecondTS,
-					}))
+					values := openIn(ctx, reportDB, keys...)
 					mustWrite(ctx, values, telem.MultiFrame(keys, []telem.Series{
 						telem.NewSeriesV[int64](100, 110, 120),
 						telem.NewSeriesV[int64](100, 110, 120),
@@ -441,30 +437,18 @@ var _ = Describe("Writer CommitHeld", func() {
 					"after the held commit, while another writer holds the channel",
 				func(ctx SpecContext) {
 					reportDB, reports := openReportDB(ctx)
-					clock := MustSucceed(reportDB.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{idx},
-						Clock:    idx,
-						Start:    10 * telem.SecondTS,
-					}))
+					clock := openIn(ctx, reportDB, idx)
 					mustWrite(ctx, clock, telem.UnaryFrame(
 						idx,
 						telem.NewSeriesSecondsTSV(10, 11),
 					))
 					mustCommit(ctx, clock)
-					values := MustSucceed(reportDB.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{data},
-						Clock:    idx,
-						Start:    10 * telem.SecondTS,
-					}))
+					values := openIn(ctx, reportDB, data)
 					mustWrite(ctx, values, telem.UnaryFrame(
 						data,
 						telem.NewSeriesV[int64](100, 110, 120),
 					))
-					holder := MustSucceed(reportDB.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{data},
-						Clock:    idx,
-						Start:    10 * telem.SecondTS,
-					}))
+					holder := openIn(ctx, reportDB, data)
 					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
 					Expect(storedIn(ctx, reportDB, data)).To(Equal([]int64{100, 110}))
@@ -557,11 +541,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					"skipped one, and drop the rest at Close with one report",
 				func(ctx SpecContext) {
 					reportDB, reports := openReportDB(ctx)
-					clock := MustSucceed(reportDB.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{idx},
-						Clock:    idx,
-						Start:    10 * telem.SecondTS,
-					}))
+					clock := openIn(ctx, reportDB, idx)
 					mustWrite(ctx, clock, telem.UnaryFrame(
 						idx,
 						telem.NewSeriesSecondsTSV(10, 11),
@@ -569,11 +549,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					mustCommit(ctx, clock)
 					Expect(clock.Close()).To(Succeed())
 					keys := []cesium.ChannelKey{data, other}
-					values := MustSucceed(reportDB.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: keys,
-						Clock:    idx,
-						Start:    10 * telem.SecondTS,
-					}))
+					values := openIn(ctx, reportDB, keys...)
 					mustWrite(ctx, values, telem.MultiFrame(keys, []telem.Series{
 						telem.NewSeriesV[int64](100, 110),
 						telem.NewSeriesV[int64](100, 110),

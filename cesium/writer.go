@@ -316,11 +316,10 @@ func (w *Writer) EndDomain(
 // first samples of a data channel, or none of them yet, CommitHeld stores those and
 // returns no error. Close then stores the rest that the clock stamps by then, and
 // reports the others as it does after Commit. When no commit of that clock can stamp
-// the first sample, CommitHeld still commits the other channels, then returns an error
-// that wraps index.ErrDiscontinuous and breaks the writer. An unstored writer returns
-// no such error. A key that is not a channel of the writer is a validation error, and
-// CommitHeld then commits nothing. On the pointer log layout, CommitHeld commits
-// nothing.
+// the first sample, CommitHeld returns an error that wraps index.ErrDiscontinuous and
+// breaks the writer. An unstored writer returns no such error. A key that is not a
+// channel of the writer is a validation error, and CommitHeld then commits nothing. On
+// the pointer log layout, CommitHeld commits nothing.
 func (w *Writer) CommitHeld(ctx context.Context, keys []ChannelKey) error {
 	w.guard.check()
 	if err := w.check(); err != nil {

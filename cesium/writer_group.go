@@ -754,8 +754,8 @@ func (w *idxWriter) validateHeld(keys []ChannelKey) error {
 }
 
 // commitHeld commits the samples of each channel of keys as CommitHeld does. A channel
-// that it stores in full keeps no promise of a held commit, as after a commit. It
-// commits every data channel, and returns the first error.
+// that it commits keeps no promise of a held commit, as after a commit. It commits
+// every data channel, and returns the first error.
 func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 	clock := w.idx.ch.Key
 	withClock := slices.Contains(keys, clock) && w.internal[clock].Wrote()
@@ -783,10 +783,7 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 		if key == clock || !chW.Wrote() {
 			continue
 		}
-		var (
-			cErr error
-			full bool
-		)
+		var cErr error
 		switch {
 		case ownStamps:
 			// The clock does not commit here, so the channel stores only the samples
@@ -794,16 +791,16 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 			ref, n := chW.WrittenTo()
 			cErr = chW.CommitThrough(ctx, ref, n, &w.group)
 		case !w.writingToIdx && !w.unstored:
-			full, cErr = w.commitStamped(ctx, chW)
+			cErr = w.commitStamped(ctx, chW)
 		default:
 			// A zero end commits only the samples that the clock stamps, so the channel
 			// commits only once the clock stamps its last sample.
-			if cErr = w.lastSampleStamped(ctx, chW); cErr == nil {
+			if cErr = w.lastSampleStamped(ctx); cErr == nil {
 				_, _, cErr = chW.CommitHeldUnless(ctx, 0, &w.group, nil)
-				full = true
 			}
 		}
-		if cErr == nil && full {
+		// Uncommitted stamps of the writer's own clock can leave samples uncommitted.
+		if cErr == nil && !ownStamps {
 			chW.uncommitted = false
 			delete(w.promised, key)
 		}
@@ -825,44 +822,37 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 
 // commitStamped commits the samples of chW through the last of them that the index
 // stamps, in a stored group that does not write its index, and asks Close to store the
-// rest that the index stamps by then. It returns true when the index stamps them all.
-// It fails as Commit does when no commit of the index can stamp the first of them.
-func (w *idxWriter) commitStamped(
-	ctx context.Context,
-	chW *unaryWriterState,
-) (bool, error) {
+// rest that the index stamps by then. It fails as Commit does when no commit of the
+// index can stamp the first of them.
+func (w *idxWriter) commitStamped(ctx context.Context, chW *unaryWriterState) error {
 	ref, n := chW.WrittenTo()
-	_, count, err := w.lastStamp(ctx, ref, n)
-	if err != nil {
+	if _, _, err := w.lastStamp(ctx, ref, n); err != nil {
 		if err = w.unstampedYet(ctx, ref, n, err); err != nil {
-			return false, err
+			return err
 		}
 	}
-	if err = chW.CommitThrough(ctx, ref, n, &w.group); err != nil {
-		return false, err
+	if err := chW.CommitThrough(ctx, ref, n, &w.group); err != nil {
+		return err
 	}
 	chW.askedRef, chW.askedTo = ref, n
-	return count == n, nil
+	return nil
 }
 
 // lastSampleStamped returns an error that wraps index.ErrDiscontinuous unless the clock
-// stamps the last sample that a commit of chW stores, as heldStored looks it up. A
-// group that writes its index stamps its samples itself, and an unstored group counts
-// its samples from its start, as resolveCommitEnd does.
-func (w *idxWriter) lastSampleStamped(
-	ctx context.Context,
-	chW *unaryWriterState,
-) error {
+// stamps the last sample that an unstored group wrote, counted from its start as
+// resolveCommitEnd counts it. A group that writes its index stamps its samples itself.
+func (w *idxWriter) lastSampleStamped(ctx context.Context) error {
 	if w.writingToIdx {
 		return nil
 	}
-	ref, n := chW.WrittenTo()
-	if w.unstored {
-		ref, n = w.start, w.landedCount
-	}
-	approx, ok, err := w.idx.LookupStamp(ctx, ref, n-1, index.MustBeContinuous)
+	approx, ok, err := w.idx.LookupStamp(
+		ctx,
+		w.start,
+		w.landedCount-1,
+		index.MustBeContinuous,
+	)
 	if err == nil && (!ok || !approx.Exact()) {
-		err = index.NewDiscontinuousStampError(ref)
+		err = index.NewDiscontinuousStampError(w.start)
 	}
 	return err
 }
