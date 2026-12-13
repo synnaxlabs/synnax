@@ -261,6 +261,53 @@ describe("caseconv", () => {
     });
   });
 
+  describe("arrays in arrays", () => {
+    const pairZ = caseconv.encodeWith(
+      z.tuple([z.number(), z.number()]),
+      ([a, b]) => `${a}:${b}`,
+    );
+    const cellZ = z.object({
+      data: caseconv.preserveCase(z.record(z.string(), z.number())),
+    });
+
+    it("should keep the schema of an array in an array of a field", () => {
+      const schema = z.object({ grid: z.array(z.array(cellZ)) });
+      expect(
+        caseconv.camelToSnake({ grid: [[{ data: { myKey: 1 } }]] }, { schema }),
+      ).toEqual({ grid: [[{ data: { myKey: 1 } }]] });
+      expect(
+        caseconv.snakeToCamel({ grid: [[{ data: { my_key: 1 } }]] }, { schema }),
+      ).toEqual({ grid: [[{ data: { my_key: 1 } }]] });
+    });
+
+    it("should encode marked values in an array in an array of a field", () => {
+      const schema = z.object({ pairGrid: z.array(z.array(pairZ)) });
+      expect(caseconv.camelToSnake({ pairGrid: [[[1, 2]]] }, { schema })).toEqual({
+        pair_grid: [["1:2"]],
+      });
+    });
+
+    it("should encode marked values in the arrays of a record with kept keys", () => {
+      const schema = z.object({
+        pairs: caseconv.preserveKeys(z.record(z.string(), z.array(pairZ))),
+      });
+      expect(
+        caseconv.camelToSnake({ pairs: { someKey: [[1, 2]] } }, { schema }),
+      ).toEqual({ pairs: { someKey: ["1:2"] } });
+    });
+
+    it("should convert the objects in arrays in a record with kept keys", () => {
+      const schema = z.object({
+        grids: caseconv.preserveKeys(
+          z.record(z.string(), z.array(z.array(z.object({ fooBar: z.number() })))),
+        ),
+      });
+      expect(
+        caseconv.snakeToCamel({ grids: { some_key: [[{ foo_bar: 1 }]] } }, { schema }),
+      ).toEqual({ grids: { some_key: [[{ fooBar: 1 }]] } });
+    });
+  });
+
   describe("encodeWith", () => {
     const pairZ = caseconv.encodeWith(
       z.tuple([z.number(), z.number()]),
