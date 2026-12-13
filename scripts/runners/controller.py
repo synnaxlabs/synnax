@@ -97,7 +97,8 @@ common.secret).
 Needs AWS credentials from the boto3 chain that may DescribeInstances, DescribeVolumes,
 DescribeSpotPriceHistory, StartInstances and tag the seats, cloudwatch:GetMetricData,
 ce:GetCostAndUsage, ce:GetCostForecast, pricing:GetProducts, ssm:GetParameter on
-/runners/*, iam:GetRole on the seat role, and list and tag the logins in Secrets Manager.
+/runners/*, iam:GetRole on the seat role, and list and tag the logins in Secrets
+Manager.
 """
 
 import argparse
