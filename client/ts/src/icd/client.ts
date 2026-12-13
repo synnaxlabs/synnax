@@ -123,11 +123,7 @@ export class Client extends query.Retriever<
     // Every write to an ICD reaches the client as actions.
     const dispatcher = new actions.Controller<Key, ICD, Action>({
       store,
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/icd/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,

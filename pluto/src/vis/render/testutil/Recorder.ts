@@ -159,6 +159,11 @@ export class RecordingCanvas extends draw2d.Canvas {
     return () => {};
   }
 
+  override clipPath(d: string, origin: xy.XY = xy.ZERO): destructor.Destructor {
+    this.calls.push({ op: "clipPath", args: [d, origin] });
+    return () => {};
+  }
+
   override clip(boxes: readonly box.Box[]): destructor.Destructor {
     this.calls.push({ op: "clip", args: [boxes] });
     return () => {};
