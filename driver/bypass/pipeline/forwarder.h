@@ -318,6 +318,9 @@ class Forwarder {
         std::uint64_t mark = 0;
         /// @brief for an authority change, when the task made it.
         x::telem::Timestamp changed_at{0};
+        /// @brief for an authority change, true when it lowers the authority of a
+        /// channel.
+        bool releases = false;
         /// @brief for a frame of which the task held some channels at the write,
         /// those channels.
         x::telem::Frame held;
@@ -359,6 +362,8 @@ class Forwarder {
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     synnax::framer::WriterConfig config;
+    /// @brief config with each authority change that the task queued. Requires mu.
+    synnax::framer::WriterConfig requested;
     const std::shared_ptr<Budget> budget;
     const std::chrono::nanoseconds drop_report_interval;
     const std::chrono::nanoseconds drain_timeout;
@@ -403,6 +408,9 @@ class Forwarder {
     /// @brief the segment header once segment_header gives one, for the timestamps
     /// of live frames.
     std::optional<spool::Header> index_header;
+    /// @brief the sample time of the last frame that the forwarder thread took from
+    /// the queue, or nullopt when it does not know it.
+    std::optional<x::telem::Timestamp> last_frame_at;
     /// @brief the error of the last replay or live frame that the Core refused, which
     /// the task status shows until drop_report_interval passes.
     x::errors::Error refused_err;
@@ -895,9 +903,10 @@ class Forwarder {
         const auto kept = this->kept_frames();
         for (size_t i = 0; i < this->batch.size(); i++) {
             const auto &entry = this->batch[i];
-            if (std::holds_alternative<x::telem::Frame>(entry.op)) {
+            if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
                 const auto err = kept[i].empty() ? x::errors::NIL
                                                  : this->store(kept[i]);
+                if (!err || never_spooled(err)) this->took_frame(*fr);
                 if (err && !err.matches(SPOOL_UNREADY)) {
                     if (!this->spool_err)
                         LOG(WARNING)
@@ -912,6 +921,8 @@ class Forwarder {
             } else if (
                 const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry.op)
             ) {
+                // The spill does not tell the time of its last frame.
+                this->last_frame_at = std::nullopt;
                 this->close_segment();
                 this->end_spill(**run);
                 this->hold((*run)->keys);
@@ -936,8 +947,7 @@ class Forwarder {
                     mark = this->order->mark_change(
                         this->owner,
                         this->changed_channels(auth),
-                        entry.extra != nullptr ? entry.extra->changed_at
-                                               : x::telem::Timestamp(0)
+                        this->change_time(entry)
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
@@ -1330,6 +1340,25 @@ class Forwarder {
         );
     }
 
+    /// @returns the time of the authority change of entry. A change that lowers an
+    /// authority takes the sample time of the last frame before it, at most the time
+    /// of the change, so a writer that takes the channel goes after that frame. Any
+    /// other change takes the time when the task made it.
+    [[nodiscard]] x::telem::Timestamp change_time(const Entry &entry) const {
+        if (entry.extra == nullptr) return x::telem::Timestamp(0);
+        const auto at = entry.extra->changed_at;
+        if (!entry.extra->releases || !this->last_frame_at) return at;
+        return std::min(at, *this->last_frame_at);
+    }
+
+    /// @brief records the sample time of fr, the last frame that the forwarder thread
+    /// took from the queue.
+    void took_frame(const x::telem::Frame &fr) {
+        const auto *header = this->channel_header();
+        this->last_frame_at = header != nullptr ? spool::first_timestamp(*header, fr)
+                                                : std::nullopt;
+    }
+
     /// @brief waits until the frames and authority changes of other writers that come
     /// before the op of entry reach the Core. A replay waits at each frame.
     bool wait_turn(const Entry &entry) {
@@ -1341,8 +1370,7 @@ class Forwarder {
         const auto *auth = std::get_if<::driver::pipeline::Authorities>(&entry.op);
         if (auth == nullptr) return true;
         const auto channels = this->changed_channels(*auth);
-        auto time = entry.extra != nullptr ? entry.extra->changed_at
-                                           : x::telem::Timestamp(0);
+        auto time = this->change_time(entry);
         if (const auto mark = entry.mark(); mark != 0)
             time = this->order->change_time(mark);
         return this->wait_turn(
@@ -2182,6 +2210,12 @@ class Forwarder {
             const auto start = this->clock();
             const auto err = this->apply(writer, op);
             if (err) return err;
+            // Only the order reads the time of a frame, so an empty order skips it.
+            const auto *fr = std::get_if<x::telem::Frame>(&op);
+            if (fr != nullptr && this->order != nullptr && !this->order->empty())
+                this->took_frame(*fr);
+            else if (!std::holds_alternative<::driver::pipeline::Authorities>(op))
+                this->last_frame_at = std::nullopt;
             if (const auto mark = this->batch.front().mark(); mark != 0)
                 this->order->remove_change(mark);
             const auto end = this->clock();
@@ -2461,6 +2495,7 @@ public:
     ):
         server(std::move(server)),
         config(std::move(config)),
+        requested(this->config),
         budget(cfg.budget),
         drop_report_interval(cfg.drop_report_interval.chrono()),
         drain_timeout(cfg.drain_timeout.chrono()),
@@ -2726,6 +2761,12 @@ public:
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
+            const auto prior = per_channel(this->requested);
+            authorities.apply(this->requested);
+            const auto next = per_channel(this->requested);
+            if (entry.extra != nullptr)
+                for (size_t i = 0; i < next.size(); i++)
+                    if (next[i] < prior[i]) entry.extra->releases = true;
             this->budget->reserve(entry.bytes, true);
             this->spill = nullptr;
             if (kept) runs = this->filtering;

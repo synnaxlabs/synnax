@@ -4899,6 +4899,68 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayThatTheCoreRefuses) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
+/// @brief it should mark an outage change that lowers an authority at the sample time
+/// of the frame before it, so a writer that takes the channel goes after that frame.
+TEST_F(ForwarderSpoolTest, MarksAReleaseAtTheTimeOfTheFrameBeforeIt) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1, 2}, .authorities = {200, 200}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(forwarder.write(at(1, base)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {2}, .authorities = {0}}));
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    ASSERT_EVENTUALLY_TRUE(order.blocked(probe, {2}, base + x::telem::MILLISECOND));
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should mark an outage change that lowers one authority and raises another
+/// at the earlier of the time of the frame before it and the time of the change.
+TEST_F(ForwarderSpoolTest, MarksAMixedChangeAtTheEarlierTime) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1, 2}, .authorities = {100, 200}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(forwarder.write(at(1, base)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1, 2}, .authorities = {200, 0}}));
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    ASSERT_EVENTUALLY_TRUE(order.blocked(probe, {2}, base + x::telem::MILLISECOND));
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should mark an outage change that only raises authorities at the time
+/// of the change, so it takes no channel before the frames of other writers.
+TEST_F(ForwarderSpoolTest, MarksATakeAtTheTimeOfTheChange) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1, 2}, .authorities = {100, 100}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(forwarder.write(at(1, base)));
+    const auto before = x::telem::Timestamp::now();
+    ASSERT_NIL(forwarder.set_authority({.keys = {2}, .authorities = {200}}));
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    ASSERT_EVENTUALLY_TRUE(order.blocked(probe, {2}, x::telem::Timestamp::now()));
+    ASSERT_FALSE(order.blocked(probe, {2}, before));
+    ASSERT_NIL(forwarder.close());
+}
+
 /// @brief it should keep the marks of a replayed segment at its first frame that the
 /// Core has not confirmed, when the Core goes away before a commit.
 TEST_F(ForwarderSpoolTest, KeepsTheMarksOfUnconfirmedReplayedFrames) {
