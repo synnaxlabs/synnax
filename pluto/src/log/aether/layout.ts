@@ -109,14 +109,20 @@ const lineTime = (stamp: TimeStamp, precision: number, timeZone: TimeZone): stri
   return `${time}.${String(nanos).padStart(9, "0").slice(0, precision)}`;
 };
 
+const DAY_OPTIONS: Intl.DateTimeFormatOptions = {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+};
+
+const DAY_FORMATS: Record<TimeZone, Intl.DateTimeFormat> = {
+  local: new Intl.DateTimeFormat("en-US", DAY_OPTIONS),
+  UTC: new Intl.DateTimeFormat("en-US", { ...DAY_OPTIONS, timeZone: "UTC" }),
+};
+
 const dayText = ({ timestamp }: LogEntry, timeZone: TimeZone): string =>
-  new Date(new TimeStamp(timestamp).milliseconds).toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: timeZone === "UTC" ? "UTC" : undefined,
-  });
+  DAY_FORMATS[timeZone].format(new TimeStamp(timestamp).milliseconds);
 
 const sameDay = (a: LogEntry, b: LogEntry, timeZone: TimeZone): boolean =>
   new TimeStamp(a.timestamp).isSameDay(new TimeStamp(b.timestamp), timeZone);
