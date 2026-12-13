@@ -9,8 +9,8 @@
 
 // Package oldlayout writes and reads the files of the old Cesium layout, the format of
 // v0.62, for the specs of its conversion. It writes no sync, so a crash image of a
-// fault file system can lose any of its writes. meta.json takes the shape and the
-// encoding of v0.62.
+// fault file system can lose any of its writes. meta.json takes the encoding of v0.62,
+// and its shape when the channel has a name.
 package oldlayout
 
 import (
@@ -56,8 +56,8 @@ type Pointer struct {
 
 // Channel is meta.json of a channel, in the shape that v0.62 writes.
 type Channel struct {
-	// Name is the name of the channel. v0.62 refuses an empty name, and main writes
-	// none, so meta.json holds no name when it is empty.
+	// Name is the name of the channel. v0.62 refuses an empty name, and Cesium after
+	// v0.62 writes none, so meta.json holds no name when it is empty.
 	Name string `json:"name,omitempty"`
 	// DataType is the type of the samples of the channel.
 	DataType telem.DataType `json:"data_type"`
