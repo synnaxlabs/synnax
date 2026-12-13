@@ -42,16 +42,17 @@ class Connection:
 
 
 class Case(WriterOpenCloseStress):
-    """The case with no Core."""
+    """The case with no Core. It takes the fake as Any, since it is not a Synnax
+    connection."""
 
-    def __init__(self) -> None:
+    def __init__(self, connection: Any) -> None:
         self.name = "case"
         self._status = STATUS.INITIALIZING
         self._error_message = None
         self.metrics = {}
         self.log_client = LogClient(name=self.name)
-        self.synnax_connection = Connection()  # type: ignore[assignment]
-        self.client = Client()  # type: ignore[assignment]
+        self.synnax_connection = connection
+        self.client = connection.create_client()
 
 
 class TestRun:
@@ -62,4 +63,4 @@ class TestRun:
             writer_open_close_stress, "TEST_DURATION", sy.TimeSpan.SECOND
         )
         with pytest.raises(RuntimeError, match="writer failed"):
-            Case().run()
+            Case(Connection()).run()
