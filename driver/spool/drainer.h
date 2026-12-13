@@ -76,11 +76,13 @@ struct DrainerConfig {
         [](const Losses &, const std::vector<BadSegment> &) {};
 };
 
-/// @brief sends the closed segments of a spool to the Core on its own thread, in the
-/// order of their next frames, whenever the Core is reachable. It writes each segment
-/// through a PersistOnly writer that starts at the first timestamp of the segment, with
-/// auto commit off, and moves the read offset of the segment only after a commit
-/// succeeds. It removes each segment once the Core has all of it.
+/// @brief sends the closed segments of a spool to the Core on its own thread, oldest
+/// first, whenever the Core is reachable. When segments share a channel, it sends
+/// their frames in time order, and switches between their writers where their times
+/// cross. It writes each segment through a PersistOnly
+/// writer that starts at the first timestamp of the segment, with auto commit off, and
+/// moves the read offset of the segment only after a commit succeeds. It removes each
+/// segment once the Core has all of it.
 ///
 /// It retries a transient or interrupted Core error, and a refusal for control that an
 /// old live writer holds, with no limit. When the Core refuses a commit for any other
@@ -110,16 +112,13 @@ class Drainer {
     /// @returns the head of each segment of keys that the drainer can read now.
     [[nodiscard]] std::map<std::uint64_t, Head>
     heads(const std::vector<std::uint64_t> &keys) const;
-    /// @brief sorts the segments of the keys from first to last by the time of their
-    /// next frames. A segment without a frame to read goes first. A spill segment has
-    /// a smaller key than the outage segment of its run, but newer frames, so the
-    /// drainer sends the older segment first and a task can claim the newer one.
-    void sort(
-        std::vector<std::uint64_t>::iterator first,
-        std::vector<std::uint64_t>::iterator last
-    ) const;
-    /// @brief sends the segment, and removes or sets it aside when done.
-    x::errors::Error drain(std::uint64_t key);
+    /// @brief sends the segment, and removes or sets it aside when done. Stops before
+    /// the first frame later than bound, and sets paused to its time.
+    x::errors::Error drain(
+        std::uint64_t key,
+        std::optional<x::telem::Timestamp> bound,
+        std::optional<x::telem::Timestamp> &paused
+    );
     /// @returns an error when the Core that the client reaches is not the cluster of
     /// the drainer.
     [[nodiscard]] x::errors::Error check_cluster() const;
