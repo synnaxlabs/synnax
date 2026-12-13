@@ -13,15 +13,6 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
-  "client/py/synnax/device/client.py": [
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'"
-  ],
   "client/py/synnax/lineplot/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",
