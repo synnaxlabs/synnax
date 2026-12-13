@@ -410,6 +410,34 @@ var _ = Describe("Signal", func() {
 			wg.Wait()
 			Eventually(done).Should(BeClosed())
 		})
+
+		It("Should report a restarted routine as running", func() {
+			var (
+				attempts atomic.Int32
+				running  = make(chan struct{})
+			)
+			ctx, cancel := signal.Isolated()
+			ctx.Go(
+				func(ctx context.Context) error {
+					if attempts.Add(1) == 1 {
+						panic("panicking once")
+					}
+					close(running)
+					<-ctx.Done()
+					return ctx.Err()
+				},
+				signal.WithKey("retried"),
+				signal.WithRetryOnPanic(),
+				signal.WithBaseRetryInterval(time.Millisecond),
+			)
+			Eventually(running).Should(BeClosed())
+			Expect(ctx.Routines()).To(ConsistOf(And(
+				HaveField("Key", "retried"),
+				HaveField("State", signal.RoutineStateRunning),
+			)))
+			cancel()
+			Expect(ctx.Wait()).To(MatchError(context.Canceled))
+		})
 	})
 
 	Describe("Breaker configuration", func() {
