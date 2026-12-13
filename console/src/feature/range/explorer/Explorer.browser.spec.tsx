@@ -920,6 +920,23 @@ describe("range/explorer/Explorer", () => {
       expect(screen.queryAllByText(/^\d{4}$/)).toEqual([]);
     });
 
+    it("should not call a planned range with no end running", async () => {
+      const token = uniqueToken();
+      const rng = await createTestRange(client, {
+        name: `${token} planned`,
+        timeRange: new TimeRange(TimeStamp.now().add(TimeSpan.HOUR), TimeStamp.MAX),
+      });
+      await renderExplorer();
+      await search(token);
+      fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+      fireEvent.pointerOver(await screen.findByLabelText(`Zoom to ${rng.name}`), {
+        pointerType: "mouse",
+      });
+      const tip = await screen.findByRole("tooltip", undefined, { timeout: 3000 });
+      expect(tip.textContent).toContain(rng.name);
+      expect(tip.textContent).not.toContain("Running for");
+    });
+
     it("should zoom to a range on a click of its bar", async () => {
       const token = uniqueToken();
       const rng = await createRange(`${token} zoomed`);

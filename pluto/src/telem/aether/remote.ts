@@ -25,6 +25,7 @@ import {
   primitive,
   resolveWindow,
   type Series,
+  staticWindow,
   sync,
   TimeRange,
   TimeStamp,
@@ -39,6 +40,7 @@ import {
   DELETED_STATUS,
   type Edge,
   LOADING_STATUS,
+  type LookBack,
   type NumberSourceSpec,
   type Result,
   type SeriesSource,
@@ -163,6 +165,8 @@ class ChannelValue<V>
   private readonly conversion: Conversion<V>;
   private readonly onStatusChange?: status.Adder;
   private readonly failures: FailureReporter;
+  private readonly retryNotifier = new sync.Notifier();
+  private readonly breaker: breaker.Breaker;
   private subscription: framer.Subscription | null = null;
   private unwatch: destructor.Destructor | null = null;
   private key: channel.Key | null = null;
@@ -179,12 +183,14 @@ class ChannelValue<V>
     props: unknown,
     conversion: Conversion<V>,
     options?: CreateOptions,
+    breakerConfig?: breaker.Config,
   ) {
     super(props);
     this.client = client;
     this.conversion = conversion;
     this.onStatusChange = options?.onStatusChange;
     this.failures = new FailureReporter(this.onStatusChange);
+    this.breaker = framer.retry.createBreaker(this.retryNotifier, breakerConfig);
   }
 
   value(): Result<V> {
@@ -202,6 +208,7 @@ class ChannelValue<V>
 
   override cleanup(): void {
     this.generation++;
+    this.retryNotifier.notify();
     this.subscription?.close();
     this.subscription = null;
     this.unwatch?.();
@@ -245,8 +252,9 @@ class ChannelValue<V>
   }
 
   /**
-   * Never rejects. A failure invalidates the source and reaches onStatusChange. A
-   * deleted channel leaves the source valid and posts nothing.
+   * Never rejects. A connectivity failure retries under the breaker, and a definitive
+   * rejection parks the source. Every distinct failure reaches onStatusChange, except
+   * a deleted channel, which posts nothing.
    */
   private async resolve(): Promise<void> {
     const generation = this.generation;
@@ -257,33 +265,46 @@ class ChannelValue<V>
       this.onStatusChange?.(DISCONNECTED_STATUS);
       return;
     }
-    try {
-      const { key } = await client.channels.retrieve(this.props.channel);
-      if (generation !== this.generation) return;
-      const subscription = client.feed.subscribe({
-        keys: [key],
-        limit: { variant: "latest", count: 1 },
-      });
-      [this.subscription, this.key] = [subscription, key];
-      this.unwatch = client.channels.watch(key).onChange((r) => {
-        if (query.Deleted.matches(r)) this.delete();
-      });
-      subscription.onChange(() => {
-        const snapshot = subscription.value(key);
-        this.failures.observe(snapshot.status);
-        this.convert(snapshot);
-        // A history change that rewrites the newest sample notifies too, so the value
-        // redraws. Consumers that count arrivals compare its appended count.
-        if (this.converted === this.notified) return;
-        this.notified = this.converted;
-        this.observer.notify();
-      });
-    } catch (e) {
-      if (generation !== this.generation) return;
-      this.loading = false;
-      this.valid = this.failures.report(e, "Failed to stream channel value");
-      if (this.valid) this.observer.notify();
-    }
+    let key: channel.Key | undefined;
+    while (key == null)
+      try {
+        ({ key } = await client.channels.retrieve(this.props.channel));
+      } catch (e) {
+        if (generation !== this.generation) return;
+        const deleted = this.failures.report(e, "Failed to stream channel value");
+        // Retries never hold loading, so a failure wakes observers of the status.
+        if (this.loading || deleted) {
+          this.loading = false;
+          this.observer.notify();
+        }
+        if (deleted || framer.retry.isDefinitive(e) || !(await this.breaker.wait()))
+          return;
+        if (generation !== this.generation) return;
+      }
+    if (generation !== this.generation) return;
+    this.breaker.reset();
+    const failed = this.failures.status != null;
+    this.failures.reset();
+    const subscription = client.feed.subscribe({
+      keys: [key],
+      limit: { variant: "latest", count: 1 },
+    });
+    [this.subscription, this.key] = [subscription, key];
+    // Listeners heard of the failure, and a channel with no samples never notifies.
+    if (failed) this.observer.notify();
+    this.unwatch = client.channels.watch(key).onChange((r) => {
+      if (query.Deleted.matches(r)) this.delete();
+    });
+    subscription.onChange(() => {
+      const snapshot = subscription.value(key);
+      this.failures.observe(snapshot.status);
+      this.convert(snapshot);
+      // A history change that rewrites the newest sample notifies too, so the value
+      // redraws. Consumers that count arrivals compare its appended count.
+      if (this.converted === this.notified) return;
+      this.notified = this.converted;
+      this.observer.notify();
+    });
   }
 }
 
@@ -325,6 +346,16 @@ const spanRange = (span: bounds.Bounds): TimeRange | undefined => {
   );
 };
 
+// Acquires each series of next, then releases each series of prev, so a series in both
+// keeps its GPU buffer.
+const swap = (
+  next: (MultiSeries | undefined)[],
+  prev: (MultiSeries | undefined)[],
+): void => {
+  next.forEach((m) => m?.series.forEach((s) => s.acquire()));
+  prev.forEach((m) => m?.series.forEach((s) => s.release()));
+};
+
 /**
  * A series source that draws a channel across the view passed to value(), or across
  * the home view when none is passed. A live line draws its newest samples at full
@@ -361,11 +392,21 @@ export class ChannelData
   private boundsPoints = 0;
   // boundsRead is true when a bounds read ran since the last draw.
   private boundsRead = false;
+  // back serves the samples before the draw's first sample, read up to its stamp, and
+  // backAsked is true when a value call asked for them since the last draw. lookBack is
+  // the last look-back that back served, and the source holds its series.
+  private back: framer.Subscription | null = null;
+  private backFirst: bigint | null = null;
+  private backCount = 0;
+  private backAsked = false;
+  private lookBack: LookBack | undefined = undefined;
   // streaming is true when the last snapshot said the window takes streamed samples.
   private streaming = false;
-  // drawn holds the series of the last draw snapshot. The line buffers them to the GPU,
-  // and releasing a series' last reference frees its buffer.
+  // drawn holds the series that the last draw snapshot serves, and drawnTime holds
+  // their time. The line buffers them to the GPU, and releasing a series' last
+  // reference frees its buffer.
   private drawn = new MultiSeries();
+  private drawnTime: MultiSeries | undefined = undefined;
   // loading is true until the channel resolves or its retrieval fails.
   private loading = true;
   private readonly failures: FailureReporter;
@@ -408,9 +449,13 @@ export class ChannelData
     return this.props.window.variant === "dynamic";
   }
 
-  value({ bounds: view, points, extremesKept = false, span }: ValueProps = {}): Result<
-    [bounds.Bounds, MultiSeries]
-  > {
+  value({
+    bounds: view,
+    points,
+    extremesKept = false,
+    span,
+    lookBack,
+  }: ValueProps = {}): Result<[bounds.Bounds, MultiSeries]> {
     if (points != null) this.points = points;
     if (primitive.isZero(this.props.channel))
       return success([bounds.INVALID, new MultiSeries()]);
@@ -422,6 +467,7 @@ export class ChannelData
         status: sourceStatus(this.loading, this.failures),
         aggregation: this.aggregation(),
       };
+    if (lookBack != null) this.backAsked = true;
     const snapshot =
       extremesKept && !this.xy
         ? this.readBounds(client, ch.key, view)
@@ -438,9 +484,14 @@ export class ChannelData
       data: [timestamps ? this.windowBounds(end) : series.bounds, series],
       status,
       aggregation: this.aggregation(),
-      sorted: time || ch.isIndex,
+      stamps: time || ch.isIndex,
       edge: timestamps ? this.edge() : undefined,
       stretches,
+      time: snapshot.time,
+      lookBack:
+        lookBack == null
+          ? undefined
+          : this.readLookBack(client, ch.key, snapshot, lookBack),
     };
   }
 
@@ -469,14 +520,16 @@ export class ChannelData
       this.drawSettling = settling;
       this.drawSpan = targetSpan && { ...targetSpan };
     }
-    // A line that stops reading its bounds closes them at its next draw.
+    // A line that stops reading its bounds or look-back closes them at its next draw.
     if (draws) {
       if (!this.boundsRead) this.closeBounds();
+      if (!this.backAsked) this.closeLookBack();
       this.boundsRead = false;
+      this.backAsked = false;
     }
     const snapshot = this.draw.value(key);
     this.drawStatus = snapshot.status;
-    this.hold(this.served(snapshot));
+    this.hold(this.served(snapshot), snapshot.time);
     return snapshot;
   }
 
@@ -574,6 +627,45 @@ export class ChannelData
     return { keys: [key], window: this.props.window, limit };
   }
 
+  // Reads the count samples before the draw's first sample, up to its stamp, so they
+  // never hold a sample the draw holds. It reads again when that sample changes, and
+  // serves the last look-back until that read lands.
+  private readLookBack(
+    client: Client,
+    key: channel.Key,
+    { time }: framer.Snapshot,
+    count: number,
+  ): LookBack | undefined {
+    const first = time?.series.find((s) => s.length > 0);
+    if (first == null) return undefined;
+    const stamp = (first.data as BigInt64Array)[0];
+    if (this.back == null || stamp !== this.backFirst || count !== this.backCount) {
+      const request: framer.LatestRequest = {
+        keys: [key],
+        window: staticWindow(new TimeRange(TimeStamp.MIN, new TimeStamp(stamp))),
+        limit: { variant: "latest", count },
+      };
+      if (this.back == null) this.back = this.subscribe(client, request);
+      else this.back.update(request);
+      [this.backFirst, this.backCount] = [stamp, count];
+    }
+    const { series, time: backTime, status } = this.back.value(key);
+    if (
+      status.variant === "success" &&
+      backTime != null &&
+      (this.lookBack?.data !== series || this.lookBack.time !== backTime)
+    )
+      this.holdLookBack({ data: series, time: backTime, end: new TimeStamp(stamp) });
+    return this.lookBack;
+  }
+
+  private closeLookBack(): void {
+    this.back?.close();
+    this.back = null;
+    this.backFirst = null;
+    this.holdLookBack(undefined);
+  }
+
   private closeBounds(): void {
     this.bounds?.close();
     this.bounds = null;
@@ -582,18 +674,22 @@ export class ChannelData
 
   private subscribe(
     client: Client,
-    request: framer.PointsRequest,
+    request: framer.SubscribeRequest,
   ): framer.Subscription {
     const subscription = client.feed.subscribe(request);
     subscription.onChange(() => this.observer.notify());
     return subscription;
   }
 
-  private hold(series: MultiSeries): void {
-    if (series === this.drawn) return;
-    series.series.forEach((s) => s.acquire());
-    this.drawn.series.forEach((s) => s.release());
-    this.drawn = series;
+  private hold(series: MultiSeries, time: MultiSeries | undefined): void {
+    if (series === this.drawn && time === this.drawnTime) return;
+    swap([series, time], [this.drawn, this.drawnTime]);
+    [this.drawn, this.drawnTime] = [series, time];
+  }
+
+  private holdLookBack(lookBack: LookBack | undefined): void {
+    swap([lookBack?.data, lookBack?.time], [this.lookBack?.data, this.lookBack?.time]);
+    this.lookBack = lookBack;
   }
 
   private status(): cstatus.Status {
@@ -670,8 +766,10 @@ export class ChannelData
     this.drawStatus = undefined;
     this.closeBounds();
     this.boundsRead = false;
+    this.closeLookBack();
+    this.backAsked = false;
     this.streaming = false;
-    this.hold(new MultiSeries());
+    this.hold(new MultiSeries(), undefined);
     this.valid = false;
     this.channel = null;
     this.loading = true;
@@ -679,26 +777,36 @@ export class ChannelData
   }
 }
 
-type Create = (client: Client | null, props: unknown, options?: CreateOptions) => Telem;
+type Create = (
+  client: Client | null,
+  props: unknown,
+  options?: CreateOptions,
+  breakerConfig?: breaker.Config,
+) => Telem;
 
 const REGISTRY: Record<string, Create> = {
-  [ChannelData.TYPE]: (client, props, options) =>
-    new ChannelData(client, props, options),
-  [ChannelValue.NUMBER_TYPE]: (client, props, options) =>
-    new ChannelValue(client, props, NUMBER, options),
-  [ChannelValue.STRING_TYPE]: (client, props, options) =>
-    new ChannelValue(client, props, STRING, options),
+  [ChannelData.TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelData(client, props, options, breakerConfig),
+  [ChannelValue.NUMBER_TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelValue(client, props, NUMBER, options, breakerConfig),
+  [ChannelValue.STRING_TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelValue(client, props, STRING, options, breakerConfig),
 };
 
 export class RemoteFactory {
   type = "remote";
   private readonly client: Client | null;
-  constructor(client: Client | null) {
+  private readonly breakerConfig?: breaker.Config;
+  constructor(client: Client | null, breakerConfig?: breaker.Config) {
     this.client = client;
+    this.breakerConfig = breakerConfig;
   }
 
   create(spec: Spec, options?: CreateOptions): Telem | null {
-    return REGISTRY[spec.type]?.(this.client, spec.props, options) ?? null;
+    return (
+      REGISTRY[spec.type]?.(this.client, spec.props, options, this.breakerConfig) ??
+      null
+    );
   }
 }
 

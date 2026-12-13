@@ -173,7 +173,6 @@ class TestController:
         stop = threading.Event()
 
         def sequence(ev: threading.Event) -> None:
-            # Wait for the simulated DAQ to boot up
             ev.wait()
             try:
                 with client.control.acquire(
@@ -233,7 +232,6 @@ class TestController:
         stop = threading.Event()
 
         def sequence(ev: threading.Event) -> None:
-            # Wait for the simulated DAQ to boot up
             ev.wait()
             try:
                 with client.control.acquire(
@@ -289,7 +287,6 @@ class TestController:
         stop = threading.Event()
 
         def sequence(ev: threading.Event) -> None:
-            # Wait for the simulated DAQ to boot up
             ev.wait()
             try:
                 with client.control.acquire(
@@ -374,7 +371,6 @@ class TestController:
         assertions: dict[str, bool | int] = {}
 
         def sequence(ev: threading.Event) -> None:
-            # Wait for the simulated DAQ to boot up
             ev.wait()
             with client.control.acquire(
                 name="Basic Valve Toggle",

@@ -68,7 +68,7 @@ var _ = Describe("Sparkplug B host session", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		factory = newTimedFactory(testRebirthInterval, testBirthGrace)
 	})
@@ -321,22 +321,21 @@ var _ = Describe("Sparkplug B host session", func() {
 				))
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(1))
-				port := broker.port
-				broker.stop()
+				births, requests := node.births(), len(node.rebirthRequests())
+				broker.refusing.Store(true)
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read data"))
 					g.Expect(stat.Description).To(Equal("broker is not connected"))
 				}, 5*time.Second).Should(Succeed())
-				broker = startBroker(port)
-				// An edge node belongs to one broker, so a new one takes its place.
-				restarted := startEdgeNode(broker, "plant", "line1")
-				restarted.setTags("", tagValue{
+				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 2.0, timestamp: 1700000001000,
 				})
-				Eventually(restarted.births, 10*time.Second).Should(Equal(1))
-				Expect(restarted.rebirthRequests()).To(HaveLen(1))
+				broker.refusing.Store(false)
+				Eventually(node.births, 10*time.Second).Should(Equal(births + 1))
+				Expect(node.rebirthRequests()).To(HaveLen(requests + 1))
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(2))
 				Expect(stored(ctx, data[0])).

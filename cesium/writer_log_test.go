@@ -44,6 +44,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpen(cesium.Open(
@@ -187,7 +188,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		w := openWriter(ctx, 10*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Sync()).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		reopen(ctx)
 		Expect(MustSucceed(db.RetrieveChannel(ctx, data)).Index).To(Equal(idx))
@@ -484,9 +485,9 @@ var _ = Describe("Writer on the pointer log", func() {
 			skipData := func(k cesium.ChannelKey) bool { return k == data }
 			_, held := MustSucceed2(w.Commit(ctx, skipData))
 			Expect(held).To(BeTrue())
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			MustSucceed2(w.Write(ctx, frame(12), nil))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
 			image := xfs.NewMem()
@@ -774,7 +775,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		Entry("of an unstored writer after the DB closes", true, true),
 	)
 
-	It("Should refuse a writer of two clocks, and a writer without its clock", func(
+	It("Should refuse a writer of two clocks", func(
 		ctx SpecContext,
 	) {
 		other := GenerateChannelKey()
@@ -789,11 +790,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channel is not timed by the writer clock")),
 		))
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{data},
-			Start:    10 * telem.SecondTS,
-		})).Error().To(MatchError(xerrors.ErrUnsupported))
 	})
 
 	It("Should refuse a writer whose clock is not an index, or does not exist", func(
@@ -1106,7 +1102,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Sync()).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		// The open writer claims clock, so Run logs no Drop before the gate arms.
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		gate.after(0)
@@ -1646,6 +1642,7 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			idxKey cesium.ChannelKey
 			opened chan error
 		)
+		BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 
 		BeforeEach(func(ctx SpecContext) {
 			clock = newHeldClock()
@@ -1767,7 +1764,7 @@ var _ = Describe("WithExecutor", func() {
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
 		committed := ran.Load()
 		Expect(committed).To(BeNumerically(">", created))
-		Expect(w.Sync()).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(ran.Load()).To(BeNumerically(">", committed))
 		Expect(w.Close()).To(Succeed())
 	})

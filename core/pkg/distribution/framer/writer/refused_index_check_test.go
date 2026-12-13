@@ -26,17 +26,8 @@ var _ = Describe("Check: a commit whose index another writer holds", func() {
 	It("Should commit none of the data until the index commits its stamps",
 		func(ctx SpecContext) {
 			host := testutil.NewNode(ctx)
-			idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:     "held_index_time",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}}))[0]
-			data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:       "held_index_data",
-				DataType:   telem.Int64T,
-				LocalIndex: idx.LocalKey,
-			}}))[0]
-			keys := channel.Keys{idx.Key(), data.Key()}
+			idx, data := createClock(ctx, host, "held_index")
+			keys := channel.Keys{idx, data}
 			open := func(
 				key string,
 				authority control.Authority,

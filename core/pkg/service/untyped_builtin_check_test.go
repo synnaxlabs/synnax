@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -20,7 +22,6 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,6 +33,8 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		c.DataType = ""
 		c.Expression = "x f32 := 1.0"
 	}
+	// expectBuiltin expects the top-level channel named name to be built in. A channel
+	// in a folder can hold the name too.
 	expectBuiltin := func(
 		ctx SpecContext,
 		n testutil.Node,
@@ -39,12 +42,17 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		name string,
 	) {
 		GinkgoHelper()
-		var ch channel.Channel
+		var chs []channel.Channel
 		Expect(l.Channel.NewRetrieve().
 			Where(channel.MatchNames(name)).
-			Entry(&ch).
+			Entries(&chs).
 			Exec(ctx, n.DB)).To(Succeed())
-		Expect(l.Channel.IsBuiltin(ch.Key())).To(BeTrue())
+		top := slices.DeleteFunc(
+			chs,
+			func(ch channel.Channel) bool { return ch.Group != nil },
+		)
+		Expect(top).To(HaveLen(1))
+		Expect(l.Channel.IsBuiltin(top[0].Key())).To(BeTrue())
 	}
 
 	It("Should start on untyped calculations that hold two built-in names",
@@ -106,14 +114,13 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		),
 	)
 
-	// layout places an untyped calculation that holds taskCmd, and the names around it.
+	// layout places an untyped calculation that holds taskCmd at the top level, and the
+	// names around it.
 	type layout struct {
-		// nested puts the holder in a folder of its own.
-		nested bool
-		// beside names folders beside the holder.
+		// beside names folders at the top level, beside the holder.
 		beside []string
-		// top names folders at the top level.
-		top []string
+		// below names folders in a top-level folder.
+		below []string
 		// channels names other channels at the top level.
 		channels []string
 		// want is the name that the holder must take.
@@ -122,33 +129,24 @@ var _ = Describe("Untyped built-in holders at start", func() {
 	DescribeTable("Free names past folders and channels",
 		func(ctx SpecContext, at layout) {
 			n := testutil.NewNode(ctx)
-			home := folder(UniqueChannelName())
-			var (
-				folders []groupv1.Group
-				parent  *resource.ID
-			)
-			if at.nested {
-				folders = append(folders, home)
-				parent = new(group.ResourceID(home.Key))
-			}
+			folders := make([]groupv1.Group, 0, len(at.beside)+len(at.below)+1)
 			for _, name := range at.beside {
-				f := folder(name)
-				f.Parent = parent
-				folders = append(folders, f)
-			}
-			for _, name := range at.top {
 				folders = append(folders, folder(name))
+			}
+			if len(at.below) > 0 {
+				home := folder(UniqueChannelName())
+				folders = append(folders, home)
+				for _, name := range at.below {
+					f := folder(name)
+					f.Parent = new(group.ResourceID(home.Key))
+					folders = append(folders, f)
+				}
 			}
 			stored := storeV062(
 				ctx,
 				n,
 				append([]string{taskCmd}, at.channels...),
-				func(cs []channelv1.Channel) {
-					untypedCalc(&cs[0])
-					if at.nested {
-						cs[0].Group = &home.Key
-					}
-				},
+				func(cs []channelv1.Channel) { untypedCalc(&cs[0]) },
 				folders...,
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
@@ -166,17 +164,37 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			channels: []string{taskCmd + "_3"},
 			want:     taskCmd + "_4",
 		}),
-		Entry("Should skip a folder beside a holder in a folder", layout{
-			nested: true,
-			beside: []string{taskCmd + "_2"},
-			want:   taskCmd + "_3",
-		}),
 		Entry("Should take a name that only a folder at another level holds", layout{
-			nested: true,
-			top:    []string{taskCmd + "_2"},
-			want:   taskCmd + "_2",
+			below: []string{taskCmd + "_2"},
+			want:  taskCmd + "_2",
 		}),
 	)
+
+	// Names are unique in a folder, so a holder in a folder keeps the name of a
+	// built-in.
+	It("Should keep the name of an untyped calculation in a folder", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		home := folder(UniqueChannelName())
+		next := folder(taskCmd + "_2")
+		next.Parent = new(group.ResourceID(home.Key))
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{taskCmd},
+			func(cs []channelv1.Channel) {
+				untypedCalc(&cs[0])
+				cs[0].Group = &home.Key
+			},
+			home,
+			next,
+		)
+		l := MustOpenContext(layer.Open(ctx, n))
+		expectBuiltin(ctx, n, l, taskCmd)
+		Expect(namesOf(ctx, n, stored)).To(HaveKeyWithValue(stored[0].Key(), taskCmd))
+		Expect(renameStatuses(ctx, n)).To(BeEmpty())
+	})
 
 	It("Should start on an untyped calculation that holds the metrics folder name",
 		func(ctx SpecContext) {

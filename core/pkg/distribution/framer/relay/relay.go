@@ -177,6 +177,10 @@ func (r *Relay) Run(ctx context.Context) error {
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }
 
+// StreamerBufferSize returns the most frames that the relay holds for each streamer
+// before it drops them.
+func (r *Relay) StreamerBufferSize() int { return r.cfg.StreamerBufferSize }
+
 // Stopped returns a channel that closes when Run returns, or at a Close with no Run.
 func (r *Relay) Stopped() <-chan struct{} { return r.stopped }
 

@@ -439,6 +439,7 @@ func (r *runSync) sync(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	r.forgetDeleted(labeled, unlabeled)
 	if err = r.putLabeled(ctx, ranges, changed, start, sent, since); err != nil {
 		return err
 	}
@@ -509,6 +510,23 @@ func (r *runSync) retrieveUnlabeled(
 		return nil, err
 	}
 	return unlabeled, nil
+}
+
+// forgetDeleted drops the rejection of each range that is neither labeled nor
+// unlabeled, as it was deleted. A range delete dispatches no action, so no change
+// clears the rejection.
+func (r *runSync) forgetDeleted(
+	labeled set.Set[ranger.Key],
+	unlabeled []ranger.Range,
+) {
+	for key := range r.rejected {
+		if !labeled.Contains(key) && !slices.ContainsFunc(
+			unlabeled,
+			func(rng ranger.Range) bool { return rng.Key == key },
+		) {
+			delete(r.rejected, key)
+		}
+	}
 }
 
 // putLabeled sets the run of each labeled range whose data Sift has.

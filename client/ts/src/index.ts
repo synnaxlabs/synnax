@@ -42,6 +42,7 @@ export {
   DisconnectedError,
   ExpiredLicenseError,
   ExpiredTokenError,
+  InProgressError,
   InternalError,
   InvalidCredentialsError,
   InvalidLicenseError,
@@ -64,6 +65,7 @@ export {
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
+  UnsupportedRuntimeError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
@@ -103,6 +105,7 @@ export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
+export { websocket } from "@/websocket";
 export {
   type CrudeDataType,
   type CrudeDensity,

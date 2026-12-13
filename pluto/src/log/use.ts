@@ -10,7 +10,13 @@
 import type { log as clientLog } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import { box, type color as xcolor, type optional, TimeSpan } from "@synnaxlabs/x";
+import {
+  box,
+  type color as xcolor,
+  type optional,
+  TimeSpan,
+  type xy,
+} from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
 import type { z } from "zod";
 
@@ -33,14 +39,8 @@ export interface UseProps
         | "scrollback"
         | "empty"
         | "scrolling"
-        | "resumedAt"
-        | "wheelPos"
         | "selectionStart"
         | "selectionEnd"
-        | "selecting"
-        | "visibleStart"
-        | "rowEntries"
-        | "computedLineHeight"
         | "channelNames"
         | "channelDataTypes"
         | "channelColors"
@@ -52,9 +52,10 @@ export interface UseProps
   channels?: clientLog.ChannelEntry[];
   /** Controlled pause state. When set, the log pauses scrolling while true. */
   hold?: boolean;
-  /** Called when the pause state changes from inside the log: a scroll up or the H
-   * trigger pauses it, scrolling back to the bottom resumes it. Controlled callers
-   * must reflect the value back through hold. */
+  /** Called when the log pauses or resumes itself: a scroll up, a drag past the top,
+   * or the H trigger pauses it, and a scroll back to the bottom resumes it. A change
+   * of hold does not call it. Controlled callers must reflect the value back through
+   * hold. */
   onHold?: (hold: boolean) => void;
   /** Where a log that mounts paused opens, as reported to onLeave. */
   position?: string;
@@ -68,7 +69,16 @@ export type LogState = z.output<typeof log.logStateZ>;
 export interface UseReturn {
   state: LogState;
   setState: Dispatch<SetStateAction<LogState>>;
-  methods: { selection: () => Promise<log.Selection> };
+  methods: {
+    selection: () => Promise<log.Selection>;
+    hold: (paused: boolean) => Promise<boolean>;
+    wheel: (deltaY: number) => void;
+    press: (position: xy.XY, shift: boolean) => void;
+    drag: (position: xy.XY) => void;
+    release: () => void;
+    selectAll: () => void;
+    clearSelection: () => void;
+  };
 }
 
 export const use = ({
@@ -119,17 +129,22 @@ export const use = ({
     channelDataTypes,
     channelColors,
     channels,
-    ...(hold != null && { scrolling: hold }),
   });
 
-  const holdRef = useSyncedRef(hold);
-  const resumedAtRef = useRef(0);
-  // The worker stamps resumedAt when it resumes on its own. Its pushes can still echo
-  // a stale scrolling value after a hold change, so the stamp is the only signal.
-  const handleAetherChange = ({ resumedAt }: LogState) => {
-    if (resumedAt <= resumedAtRef.current) return;
-    resumedAtRef.current = resumedAt;
-    if (holdRef.current != null) onHold?.(false);
+  // The worker alone pauses and resumes the view, so each change of scrolling it pushes
+  // reports the hold. While a hold the caller set is on its way, pushes the worker sent
+  // before it applied the hold are stale, so they wait for its reply.
+  const scrollingRef = useRef(hold ?? false);
+  const pushedRef = useRef(hold ?? false);
+  const pendingRef = useRef(0);
+  const reportHold = () => {
+    if (pendingRef.current > 0 || pushedRef.current === scrollingRef.current) return;
+    scrollingRef.current = pushedRef.current;
+    onHold?.(pushedRef.current);
+  };
+  const handleAetherChange = ({ scrolling }: LogState) => {
+    pushedRef.current = scrolling;
+    reportHold();
   };
 
   const [, state, setState, methods] = Aether.use({
@@ -141,8 +156,7 @@ export const use = ({
     initialState: {
       empty: true,
       region: box.ZERO,
-      scrolling: false,
-      wheelPos: 0,
+      scrolling: hold ?? false,
       position,
       ...memoProps,
     },
@@ -152,6 +166,24 @@ export const use = ({
   useEffect(() => {
     setState((s) => ({ ...s, ...memoProps }));
   }, [memoProps, setState]);
+
+  // A hold the caller sets does not report back to the caller. A reply that times out
+  // also ends the wait: the worker applies its calls in order, and its next push
+  // reports its state. Only the reply to the newest hold of a mounted log reports.
+  useEffect(() => {
+    if (hold == null || hold === scrollingRef.current) return;
+    scrollingRef.current = hold;
+    pendingRef.current++;
+    let current = true;
+    const settle = () => {
+      pendingRef.current--;
+      if (current) reportHold();
+    };
+    void methods.hold(hold).then(settle, settle);
+    return () => {
+      current = false;
+    };
+  }, [hold, methods]);
 
   const stateRef = useSyncedRef(state);
   const onLeaveRef = useSyncedRef(onLeave);

@@ -460,6 +460,12 @@ func writeWorkspace(dir string, modules []string) (string, error) {
 		}
 	}
 	b.WriteString(")\n")
+	// cockroachdb/errors requires a genproto from before its googleapis packages moved
+	// to their own modules. A workspace sees that module next to the new ones, and an
+	// import of a moved package is then ambiguous. A version after the move holds none
+	// of them.
+	b.WriteString("\nreplace google.golang.org/genproto => " +
+		"google.golang.org/genproto v0.0.0-20250324211829-b45e905df463\n")
 	work := filepath.Join(dir, "go.work")
 	if err := os.WriteFile(work, []byte(b.String()), 0o644); err != nil {
 		return "", errors.Wrap(err, "exports: write go.work")
@@ -637,7 +643,6 @@ func (l *loadFiles) add(f *token.File) {
 	l.files = append(l.files, f)
 }
 
-// remove removes the files of l from fset.
 func (l *loadFiles) remove(fset *token.FileSet) {
 	for _, f := range l.files {
 		fset.RemoveFile(f)

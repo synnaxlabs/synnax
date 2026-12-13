@@ -45,20 +45,19 @@ type OrderQuery[K Key, E Entry[K]] interface {
 }
 
 // SortedQuery is the handle returned by SortedIndex.Ordered. Pass it to
-// Retrieve.OrderBy to drive an ordered walk; chain After to set a
-// resume cursor for pagination.
+// Retrieve.OrderBy to drive an ordered walk; chain After to set a resume cursor for
+// pagination.
 type SortedQuery[K Key, E Entry[K], V cmp.Ordered] struct {
 	// sorted is the index being walked.
 	sorted *SortedIndex[K, E, V]
-	// dir is the walk direction.
-	dir Direction
+	dir    Direction
 	// after is the resume cursor for paginated walks. Nil starts the walk at the first
 	// entry.
 	after *index.Entry[K, V]
 }
 
-// Ordered constructs a SortedQuery for an ordered walk of the index in the
-// given direction. The returned handle is passed to Retrieve.OrderBy.
+// Ordered constructs a SortedQuery for an ordered walk of the index in the given
+// direction. The returned handle is passed to Retrieve.OrderBy.
 func (s *SortedIndex[K, E, V]) Ordered(dir Direction) SortedQuery[K, E, V] {
 	return SortedQuery[K, E, V]{sorted: s, dir: dir}
 }

@@ -25,8 +25,8 @@ var (
 	_ json.MarshalerTo     = (*Alignment)(nil)
 )
 
-// NewAlignment takes the given array index and sample index within that array and
-// returns a new Alignment (see Alignment for more information).
+// NewAlignment returns the Alignment of the sample at sampleIdx in the domain at
+// domainIdx.
 func NewAlignment(domainIdx, sampleIdx uint32) Alignment {
 	return Alignment(domainIdx)<<32 | Alignment(sampleIdx)
 }
@@ -34,16 +34,15 @@ func NewAlignment(domainIdx, sampleIdx uint32) Alignment {
 // MaxAlignment is the maximum possible value for an alignment.
 const MaxAlignment = Alignment(math.MaxUint64)
 
-// DomainIndex returns the domain index of the Alignment. This is the index
-// in the array of arrays.
+// DomainIndex returns the domain index of the Alignment. This is the index in the array
+// of arrays.
 func (a Alignment) DomainIndex() uint32 { return uint32(a >> 32) }
 
-// SampleIndex returns the sample index of the Alignment. This is the index within
-// a particular array.
+// SampleIndex returns the sample index of the Alignment. This is the index within a
+// particular array.
 func (a Alignment) SampleIndex() uint32 { return uint32(a) }
 
-// String implements fmt.Stringer to return a nicely formatted string representing the
-// alignment.
+// String implements fmt.Stringer.
 func (a Alignment) String() string {
 	return fmt.Sprintf("%v-%v", a.DomainIndex(), a.SampleIndex())
 }

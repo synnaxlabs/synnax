@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/synnaxlabs/gorp"
@@ -65,7 +66,7 @@ func describeBenchChannels(b *testing.B, env *benchEnv) {
 	if err := env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
 		w := env.svc.NewWriter(tx)
 		for i, ch := range all {
-			if ch.Expression == "" {
+			if ch.IsIndex || !strings.HasPrefix(ch.Name, "bench_calc_") {
 				continue
 			}
 			if _, err := w.Apply(b.Context(), ch.Key(), channel.NewSetAction(
