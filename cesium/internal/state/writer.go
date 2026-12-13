@@ -1354,10 +1354,12 @@ func (r *handToRequest) run(s *State) {
 
 // handTo moves every claim of w, and each open segment that w holds, to to, which
 // claims them from its start, after the checks of an open of to. It moves nothing when
-// w holds a pin, when to does not write a key of w or claims it, or when a segment of w
-// does not end before the start of to.
+// w holds a pin or is bounded, when to does not write a key of w or claims it, or when
+// a segment of w does not end before the start of to.
 func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
-	if w.pin != nil {
+	// Another writer that is not bounded can claim the keys of a bounded w, and the
+	// move would then give each key two claims that are not bounded.
+	if w.pin != nil || w.cfg.Bounded {
 		return nil, false, nil
 	}
 	if err := s.core.liveIntent(slices.Collect(maps.Keys(w.claims))); err != nil {
@@ -1405,9 +1407,10 @@ func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
 // HandTo moves every claim of w, and each open segment that w holds, to to, which
 // writes each key of w and claims it from its start. It checks and waits as an open of
 // to does, and returns the errors of that open. It returns false, and moves nothing,
-// when w holds a pin, when to does not write a key of w or claims it, or when a segment
-// of w does not end before the start of to. Unclaimed then returns the refusal of a
-// write of each moved key on w. Neither writer may be in use during HandTo.
+// when w holds a pin or is bounded, when to does not write a key of w or claims it, or
+// when a segment of w does not end before the start of to. After a move, Unclaimed
+// returns the refusal of a write of each moved key on w. Neither writer may be in use
+// during HandTo.
 func (w *Writer) HandTo(ctx context.Context, to *Writer) (bool, error) {
 	for {
 		r := &handToRequest{w: w, to: to}

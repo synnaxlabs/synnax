@@ -1428,6 +1428,13 @@ var _ = Describe("Writer", func() {
 			),
 			Entry("to a writer that claims a key of the writer",
 				func() (*state.Writer, *state.Writer) {
+					first := committed(false, 5)
+					return first, open(clockWriter(50, true, 5))
+				},
+			),
+			Entry("from a bounded writer",
+				func() (*state.Writer, *state.Writer) {
+					open(clockWriter(300, false, 5))
 					return committed(true, 5), next(120, 5)
 				},
 			),

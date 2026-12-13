@@ -238,6 +238,28 @@ var _ = Describe("Handoff", func() {
 			Expect(w.Close()).To(Succeed())
 		})
 
+	It("Should refuse a second handoff from a writer whose keys moved, and keep the "+
+		"open segments of the next writer", func(ctx SpecContext) {
+		first := committedFirst(ctx, clock, data)
+		w := MustSucceed(db.OpenWriter(ctx, next(clock, data)))
+		Expect(db.Handoff(ctx, first, w)).To(Succeed())
+		Expect(db.Handoff(ctx, first, w)).Error().To(SatisfyAll(
+			MatchError(ContainSubstring("does not claim channel")),
+			beMarked(cesium.ErrHandoffRefused),
+		))
+		Expect(first.Close()).To(Succeed())
+		mustWrite(ctx, w, telem.MultiFrame(
+			[]cesium.ChannelKey{clock, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(14),
+				telem.NewSeriesV[int64](5),
+			},
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		Expect(stored(ctx, data)).To(Equal(int64(5)))
+	})
+
 	It("Should go on after a handoff as a writer that opened at its start",
 		func(ctx SpecContext) {
 			cfg := config(clock)
@@ -414,6 +436,26 @@ var _ = Describe("Handoff", func() {
 				return w, next(clock), 0
 			},
 			MatchError(ContainSubstring("index out of order")),
+		),
+		Entry("from a bounded writer",
+			func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig, int64) {
+				live := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{clock},
+					Clock:    clock,
+					Start:    100 * telem.SecondTS,
+				}))
+				DeferClose(live)
+				cfg := config(clock)
+				cfg.Bounded = true
+				w := MustSucceed(db.OpenWriter(ctx, cfg))
+				mustWrite(ctx, w, telem.UnaryFrame(
+					clock,
+					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+				))
+				MustSucceed2(w.Commit(ctx, nil))
+				return w, next(clock), 4
+			},
+			MatchError(ContainSubstring("or is bounded")),
 		),
 	)
 

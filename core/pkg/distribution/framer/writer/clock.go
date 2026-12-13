@@ -209,17 +209,14 @@ func (e *clockEntry) syncOwn(ctx context.Context) error {
 	return err
 }
 
-// handTo hands the writer of e to leader through a writer of cfg, which a handoff gives
-// every key of the old writer, with its open segments and the records that the old
-// writer did not log. The old writer then closes with nothing to sync, and the marks of
-// the members stay until the next sync of the new writer. When the handoff fails, the
-// new writer and then the old writer close. The close of the old writer syncs it, so it
-// clears the marks of every member as sync does, and a close that fails records its
-// error as the loss of each marked member. A handoff that fails drops the samples of an
-// owner that left with uncommitted samples, and logs a warning for them or for a
-// failure that it did not refuse. When the handoff refused the move, leader then opens
-// a writer of its own. Otherwise, leader keeps the errors of the handoff and the close.
-// The caller holds e.mu.
+// handTo opens a writer of cfg for leader, and a handoff gives it every key of the
+// writer of e, with its open segments and the records that the old writer did not log.
+// The old writer then closes with nothing to sync, so the marks of the members stay
+// until the next sync of the new writer. On a failure, each writer closes, and the
+// close of the old writer counts as a sync: a close that fails records its error as the
+// loss of each marked member. The samples of an owner that left with uncommitted
+// samples drop. After a refusal, leader opens a writer of its own, and after any other
+// failure, leader keeps the errors of the handoff and the close. The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -256,7 +253,7 @@ func (e *clockEntry) handTo(
 		)
 	case refused:
 		e.ins.L.Debug(
-			"opened a writer for the next holder of a clock",
+			"refused to hand the writer of a clock to its next holder",
 			zap.Uint32("clock", e.clock),
 			zap.Error(err),
 		)

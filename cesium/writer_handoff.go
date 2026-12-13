@@ -24,11 +24,12 @@ import (
 // with a validation error when the writers write other clocks, when one of them does
 // not write its clock, or when one stores samples and the other does not, and as an
 // open of to does when its start lies in the stored data of a moved key. It refuses the
-// move when from has uncommitted samples, which the caller commits first, when to does
-// not write every key of from, when a moved segment holds a sample at or after the
-// start of to, when a writer failed or closed, and on the old layout. An error that
-// refuses the move is marked with ErrHandoffRefused. Handoff moves nothing on an error,
-// and closes neither writer. Neither writer may be in use during Handoff.
+// move when from has uncommitted samples, which the caller commits first, when from is
+// bounded or does not claim every one of its keys, when to does not write every key of
+// from, when a moved segment holds a sample at or after the start of to, when a writer
+// failed or closed, and on the old layout. An error that refuses the move is marked
+// with ErrHandoffRefused. Handoff moves nothing on an error, and closes neither writer.
+// Neither writer may be in use during Handoff.
 func (db *DB) Handoff(ctx context.Context, from, to *Writer) error {
 	from.guard.check()
 	to.guard.check()
@@ -57,7 +58,8 @@ func (db *DB) Handoff(ctx context.Context, from, to *Writer) error {
 	return errors.Mark(errors.Wrapf(
 		errors.ErrUnsupported,
 		"the writer of clock %d holds a pin, a key that the next writer claims, or a "+
-			"segment that does not end before the start of the next writer",
+			"segment that does not end before the start of the next writer, or is "+
+			"bounded",
 		from.cfg.Clock,
 	), ErrHandoffRefused)
 }

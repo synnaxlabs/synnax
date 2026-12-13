@@ -1162,7 +1162,7 @@ func (w *logWriter) breakStretch() error {
 }
 
 // checkHandoff returns the refusal of a handoff of w to to: when w has uncommitted
-// samples, or when to does not write a key of w.
+// samples or does not claim one of its keys, or when to does not write a key of w.
 func (w *logWriter) checkHandoff(to *logWriter) error {
 	if w.samples > 0 {
 		return errors.Wrapf(
@@ -1174,6 +1174,14 @@ func (w *logWriter) checkHandoff(to *logWriter) error {
 		)
 	}
 	for _, lk := range w.keys {
+		if lk.unclaimed != nil {
+			return errors.Wrapf(
+				errors.ErrUnsupported,
+				"the writer of clock %d does not claim channel %d",
+				w.clock,
+				lk.ch.Key,
+			)
+		}
 		if len(lk.ranges) > 0 {
 			return errors.Wrapf(
 				errors.ErrUnsupported,
