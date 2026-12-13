@@ -276,15 +276,20 @@ const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
 
 /**
  * wallOf returns the wall of a container as lines see it, centered on the box of its
- * node, or undefined for any other node.
+ * node, or undefined for any other node. A custom outline takes the trace of what it
+ * draws.
  */
-const wallOf = (config: Node.Config, at: box.Box): Edge.Lines.Wall | undefined => {
+const wallOf = (
+  config: Node.Config,
+  at: box.Box,
+  trace: Node.GroupBox.Trace | undefined,
+): Edge.Lines.Wall | undefined => {
   if (config.variant !== Node.GroupBox.VARIANT || config.wall == null) return undefined;
   const { width, height } = config.wall.dimensions;
   const origin = xy.translate(box.center(at), { x: -width / 2, y: -height / 2 });
   return {
     kind: config.wall.kind,
-    ring: Node.GroupBox.boundaryOf(config.wall, origin),
+    rings: Node.GroupBox.boundaryOf(config.wall, origin, trace),
   };
 };
 
@@ -306,6 +311,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const { nodesStore } = useReactFlowStoreApi();
   const [lines] = useState(Edge.Lines.createStore);
   const [keepouts] = useState(Keepout.createStore);
+  const [traces] = useState(Node.GroupBox.createTraceStore);
   const [starts] = useState(Node.Handle.createStarts);
   const [cache] = useState(Edge.Route.createCache);
   const theme = Theming.use();
@@ -339,6 +345,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();
     const reported = keepouts.get();
+    const traced = traces.get();
     const started = starts.get();
     const bodies = new Map<string, Edge.Lines.Body>();
     for (const node of nodeLookup.values()) {
@@ -352,7 +359,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         routing: Node.routingOf(config),
         keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
         fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
-        wall: wallOf(config, nodeBox),
+        wall: wallOf(config, nodeBox, traced.get(node.id)),
       });
     }
     // Corners of a path between two symbols that move together move with them.
@@ -550,6 +557,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const unsubscribers = [
       nodesStore.subscribe(onGeometry),
       keepouts.subscribe(onInput),
+      traces.subscribe(onInput),
       starts.subscribe(onInput),
       lines.subscribeInput(onInput),
     ];
@@ -558,7 +566,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       unsubscribers.forEach((u) => u());
       if (frame != null) cancelAnimationFrame(frame);
     };
-  }, [nodesStore, keepouts, starts, lines, recomputeRef, cache]);
+  }, [nodesStore, keepouts, traces, starts, lines, recomputeRef, cache]);
   // A change to a line or a symbol lays lines out before paint, within the frame
   // budget, and the scheduler routes the lines the pass left owed. A drag of joined
   // symbols changes pipe configs on each frame, so this pass needs the budget too.
@@ -569,17 +577,19 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
 
   return (
     <Keepout.Context value={keepouts}>
-      <Edge.Lines.Context value={lines}>
-        <Node.Handle.OccupiedProvider value={occupied}>
-          <Node.Handle.EndsProvider value={ends}>
-            <Node.Handle.StartsProvider value={starts}>
-              <Edge.Lines.Layer drawOf={drawOf} />
-              <FormingTees />
-              {children}
-            </Node.Handle.StartsProvider>
-          </Node.Handle.EndsProvider>
-        </Node.Handle.OccupiedProvider>
-      </Edge.Lines.Context>
+      <Node.GroupBox.TraceContext value={traces}>
+        <Edge.Lines.Context value={lines}>
+          <Node.Handle.OccupiedProvider value={occupied}>
+            <Node.Handle.EndsProvider value={ends}>
+              <Node.Handle.StartsProvider value={starts}>
+                <Edge.Lines.Layer drawOf={drawOf} />
+                <FormingTees />
+                {children}
+              </Node.Handle.StartsProvider>
+            </Node.Handle.EndsProvider>
+          </Node.Handle.OccupiedProvider>
+        </Edge.Lines.Context>
+      </Node.GroupBox.TraceContext>
     </Keepout.Context>
   );
 };

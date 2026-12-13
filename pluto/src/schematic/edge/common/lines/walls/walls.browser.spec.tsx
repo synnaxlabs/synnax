@@ -95,7 +95,7 @@ const linesOf = (kind: schematic.WallKind): Lines.Line[] => {
     dimensions: DIMS,
   };
   const through = walls.cross(PATHS, [
-    { key: "c", kind, ring: GroupBox.boundaryOf(wall, ORIGIN) },
+    { key: "c", kind, rings: GroupBox.boundaryOf(wall, ORIGIN) },
   ]);
   return PATHS.map(({ key, points, wire }) => ({
     key,
@@ -244,7 +244,7 @@ describe("Wall crossings", () => {
           const fill = p.getAttribute("fill");
           return fill != null && fill !== "none" && fill !== "var(--pluto-gray-l0)";
         });
-        const ring = GroupBox.boundaryOf({
+        const [ring] = GroupBox.boundaryOf({
           kind,
           outline: { type: "builtin", name: outline },
           dimensions: dims,

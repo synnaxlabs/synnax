@@ -15,8 +15,10 @@ import { GroupBox } from "@/schematic/node/groupBox";
 /** Wall is the wall of a container, as lines see it. */
 export interface Wall {
   kind: schematic.WallKind;
-  /** ring is the line along the middle of the wall, in diagram units. */
-  ring: GroupBox.Ring;
+  /** rings are the lines along the middle of the wall, in diagram units. The container
+   * holds what any ring encloses, so a ring inside another, such as a window in a
+   * hull, crosses nothing. */
+  rings: GroupBox.Ring[];
 }
 
 /** Keyed is a wall and the key of its container. */
@@ -80,24 +82,47 @@ const join = (a: Bounds, b: Bounds): Bounds => ({
 const overlaps = (a: Bounds, b: Bounds): boolean =>
   a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
 
-/** Prepared is a wall with the bounds of its ring and of each of its segments. */
-interface Prepared extends Keyed {
+/** CHUNK is how many segments of a ring share one box, so a test skips whole stretches
+ * of a long ring, such as the trace of a custom outline. */
+const CHUNK = 16;
+
+/** Chunk is a run of segments of a ring, from from up to to, and their box. */
+interface Chunk {
+  from: number;
+  to: number;
   bounds: Bounds;
-  segments: Bounds[];
 }
 
-const prepare = (wall: Keyed): Prepared => {
-  const { points } = wall.ring;
-  const segments = points.map((p, j) =>
-    boundsOf(p, points[(j + 1) % points.length], ON),
-  );
-  return { ...wall, segments, bounds: segments.reduce(join) };
+/** Prepared is a wall with the bounds of its rings and the chunks of each ring. */
+interface Prepared extends Keyed {
+  bounds: Bounds;
+  chunks: Chunk[][];
+}
+
+const chunksOf = ({ points }: GroupBox.Ring): Chunk[] => {
+  const chunks: Chunk[] = [];
+  for (let from = 0; from < points.length; from += CHUNK) {
+    const to = Math.min(from + CHUNK, points.length);
+    let bounds = boundsOf(points[from], points[(from + 1) % points.length], ON);
+    for (let j = from + 1; j < to; j++)
+      bounds = join(bounds, boundsOf(points[j], points[(j + 1) % points.length], ON));
+    chunks.push({ from, to, bounds });
+  }
+  return chunks;
+};
+
+const prepare = (wall: Keyed): Prepared[] => {
+  const chunks = wall.rings.map(chunksOf);
+  const all = chunks.flat();
+  if (all.length === 0) return [];
+  return [{ ...wall, chunks, bounds: all.map((c) => c.bounds).reduce(join) }];
 };
 
 /** Hit is where a line meets a ring: s counts the line's segments, so the point lies
  * a share s - i along segment i, and seg is the segment of the ring. */
 interface Hit {
   s: number;
+  ring: number;
   seg: number;
 }
 
@@ -110,6 +135,7 @@ const meet = (
   i: number,
   p: xy.XY,
   q: xy.XY,
+  ring: number,
   j: number,
   hits: Hit[],
 ): void => {
@@ -128,14 +154,14 @@ const meet = (
     const t1 = ((q.x - a.x) * rx + (q.y - a.y) * ry) / (r * r);
     const lo = Math.max(0, Math.min(t0, t1));
     const hi = Math.min(1, Math.max(t0, t1));
-    if (lo <= hi) hits.push({ s: i + lo, seg: j }, { s: i + hi, seg: j });
+    if (lo <= hi) hits.push({ s: i + lo, ring, seg: j }, { s: i + hi, ring, seg: j });
     return;
   }
   const t = (dx * sy - dy * sx) / den;
   const u = (dx * ry - dy * rx) / den;
   const [et, eu] = [ON / r, ON / s];
   if (t < -et || t > 1 + et || u < -eu || u > 1 + eu) return;
-  hits.push({ s: i + Math.min(1, Math.max(0, t)), seg: j });
+  hits.push({ s: i + Math.min(1, Math.max(0, t)), ring, seg: j });
 };
 
 /** pointAt returns the point a share s along the segments of points. */
@@ -158,72 +184,80 @@ const directionAt = (points: xy.XY[], s: number, past: boolean): xy.XY => {
 
 const distance = (a: xy.XY, b: xy.XY): number => Math.hypot(b.x - a.x, b.y - a.y);
 
-/** onRing returns whether p lies within ON of the ring. */
-const onRing = (p: xy.XY, { points }: GroupBox.Ring): boolean => {
-  for (let j = 0; j < points.length; j++) {
-    const a = points[j];
-    const b = points[(j + 1) % points.length];
-    const [vx, vy] = [b.x - a.x, b.y - a.y];
-    const len2 = vx * vx + vy * vy;
-    const t =
-      len2 === 0
-        ? 0
-        : Math.min(1, Math.max(0, ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2));
-    if (Math.hypot(a.x + vx * t - p.x, a.y + vy * t - p.y) <= ON) return true;
-  }
-  return false;
-};
+const holds = (b: Bounds, p: xy.XY): boolean =>
+  p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
 
-/** inside returns whether p lies inside the ring, by the even-odd rule. */
-const inside = (p: xy.XY, { points }: GroupBox.Ring): boolean => {
+/** onRing returns whether p lies within ON of a segment of a ring of wall. */
+const onRing = (p: xy.XY, wall: Prepared): boolean =>
+  wall.rings.some(({ points }, r) =>
+    wall.chunks[r].some(({ from, to, bounds }) => {
+      if (!holds(bounds, p)) return false;
+      for (let j = from; j < to; j++) {
+        const a = points[j];
+        const b = points[(j + 1) % points.length];
+        const [vx, vy] = [b.x - a.x, b.y - a.y];
+        const len2 = vx * vx + vy * vy;
+        const t =
+          len2 === 0
+            ? 0
+            : Math.min(1, Math.max(0, ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2));
+        if (Math.hypot(a.x + vx * t - p.x, a.y + vy * t - p.y) <= ON) return true;
+      }
+      return false;
+    }),
+  );
+
+/** inside returns whether p lies inside ring r of wall, by the even-odd rule along a
+ * ray to the right of p. A chunk wholly above, below, or left of p cannot meet it. */
+const inside = (p: xy.XY, wall: Prepared, r: number): boolean => {
+  const { points } = wall.rings[r];
   let within = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const [a, b] = [points[i], points[j]];
-    if (
-      a.y > p.y !== b.y > p.y &&
-      p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
-    )
-      within = !within;
+  for (const { from, to, bounds } of wall.chunks[r]) {
+    if (bounds.y0 > p.y || bounds.y1 < p.y || bounds.x1 < p.x) continue;
+    for (let j = from; j < to; j++) {
+      const a = points[j];
+      const b = points[(j + 1) % points.length];
+      if (
+        a.y > p.y !== b.y > p.y &&
+        p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
+      )
+        within = !within;
+    }
   }
   return within;
 };
 
 type Side = "in" | "out" | "on";
 
-const sideOf = (p: xy.XY, ring: GroupBox.Ring): Side => {
-  if (onRing(p, ring)) return "on";
-  return inside(p, ring) ? "in" : "out";
+const sideOf = (p: xy.XY, wall: Prepared): Side => {
+  if (onRing(p, wall)) return "on";
+  return wall.rings.some((_, r) => inside(p, wall, r)) ? "in" : "out";
 };
 
 /**
- * passes calls through for each point where points pass into or out of the ring of
- * wall: the hit, and whether the line leaves there. Each stretch of the line between
- * two hits lies inside, outside, or along the ring, and the line passes through the
- * wall where it goes from one side to the other, over any stretch along the ring. So a
- * line that touches the ring, or runs along it, and turns back passes nothing.
+ * passes calls through for each point where points pass into or out of what the rings
+ * of wall enclose: the hit, and whether the line leaves there. Each stretch of the line
+ * between two hits lies inside, outside, or along a ring, and the line passes through
+ * the wall where it goes from one side to the other, over any stretch along a ring. So
+ * a line that touches a ring, or runs along it, and turns back passes nothing.
  */
 const passes = (
   points: xy.XY[],
   wall: Prepared,
   through: (hit: Hit, leaving: boolean) => void,
 ): void => {
-  const { ring } = wall;
   const hits: Hit[] = [];
   for (let i = 0; i + 1 < points.length; i++) {
     const [a, b] = [points[i], points[i + 1]];
     const span = boundsOf(a, b, ON);
     if (!overlaps(span, wall.bounds)) continue;
-    for (let j = 0; j < ring.points.length; j++)
-      if (overlaps(span, wall.segments[j]))
-        meet(
-          a,
-          b,
-          i,
-          ring.points[j],
-          ring.points[(j + 1) % ring.points.length],
-          j,
-          hits,
-        );
+    wall.rings.forEach(({ points: ring }, r) => {
+      for (const { from, to, bounds } of wall.chunks[r]) {
+        if (!overlaps(span, bounds)) continue;
+        for (let j = from; j < to; j++)
+          meet(a, b, i, ring[j], ring[(j + 1) % ring.length], r, j, hits);
+      }
+    });
   }
   if (hits.length === 0) return;
   hits.sort((x, y) => x.s - y.s);
@@ -240,7 +274,7 @@ const passes = (
     const s0 = k === 0 ? 0 : merged[k - 1].s;
     const s1 = k === merged.length ? end : merged[k].s;
     const short = distance(pointAt(points, s0), pointAt(points, s1)) <= ON;
-    const side = short ? "on" : sideOf(pointAt(points, (s0 + s1) / 2), ring);
+    const side = short ? "on" : sideOf(pointAt(points, (s0 + s1) / 2), wall);
     if (side === "on") continue;
     if (before != null && side !== before) through(merged[stretch], before === "in");
     before = side;
@@ -307,7 +341,7 @@ const clean = (points: xy.XY[]): xy.XY[] =>
  */
 export const cross = (runs: Run[], walls: Keyed[]): Map<string, Crossing[]> => {
   const out = new Map<string, Crossing[]>();
-  const marked = walls.filter((w) => GroupBox.marks(w.kind)).map(prepare);
+  const marked = walls.filter((w) => GroupBox.marks(w.kind)).flatMap(prepare);
   if (marked.length === 0) return out;
   const found: Found[] = [];
   for (const run of runs) {
@@ -321,11 +355,11 @@ export const cross = (runs: Run[], walls: Keyed[]): Map<string, Crossing[]> => {
       if (!overlaps(bounds, wall.bounds)) continue;
       const mark = GroupBox.markOf(wall.kind, run.wire);
       if (mark == null) continue;
-      passes(points, wall, ({ s, seg }, leaving) => {
+      passes(points, wall, ({ s, ring: r, seg }, leaving) => {
         const toward = directionAt(points, s, leaving);
         // 0 - v keeps a zero positive, so a turned direction equals its twin.
         const dir = leaving ? toward : { x: 0 - toward.x, y: 0 - toward.y };
-        const { points: ring, halves } = wall.ring;
+        const { points: ring, halves } = wall.rings[r];
         const [p, q] = [ring[seg], ring[(seg + 1) % ring.length]];
         const len = distance(p, q);
         const sin =

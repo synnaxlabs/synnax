@@ -859,7 +859,7 @@ describe("Lines.layout", () => {
       };
       return {
         ...body("c", { x: 200, y: -60 }, "through", { width: 120, height: 160 }),
-        wall: { kind, ring: GroupBox.boundaryOf(wall, { x: 200, y: -60 }) },
+        wall: { kind, rings: GroupBox.boundaryOf(wall, { x: 200, y: -60 }) },
       };
     };
 

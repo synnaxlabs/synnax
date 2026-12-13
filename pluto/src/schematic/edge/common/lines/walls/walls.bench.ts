@@ -40,9 +40,26 @@ const createWalls = (): walls.Keyed[] =>
       dimensions: DIMS,
     };
     const origin = { x: (i % 5) * 400, y: Math.floor(i / 5) * 300 };
-    return { key: `c${i}`, kind, ring: GroupBox.boundaryOf(wall, origin) };
+    return { key: `c${i}`, kind, rings: GroupBox.boundaryOf(wall, origin) };
   });
 const WALLS = createWalls();
+
+/** HULL_POINTS is how many points a trace takes along an ellipse that fills a
+ * container 300 by 200, at one every 2 pixels. */
+const HULL_POINTS = 400;
+
+/** HULLS are the same containers with custom outlines, each traced as an ellipse. */
+const HULLS: walls.Keyed[] = WALLS.map(({ key, kind }, i) => {
+  const origin = { x: (i % 5) * 400, y: Math.floor(i / 5) * 300 };
+  const points = Array.from({ length: HULL_POINTS }, (_, k) => {
+    const a = (2 * Math.PI * k) / HULL_POINTS;
+    return {
+      x: origin.x + 150 + 140 * Math.cos(a),
+      y: origin.y + 100 + 90 * Math.sin(a),
+    };
+  });
+  return { key, kind, rings: [{ points, halves: points.map(() => 1) }] };
+});
 
 /** Lines that run across, then down, then across, between points spread over the
  * containers, as routed lines do. Half are wires. */
@@ -74,6 +91,7 @@ test(`cross the walls of ${CONTAINERS} containers with ${LINES} lines`, async ({
   console.log(`${count} wall crossings on ${found.size} lines`);
   await bench.compare(
     bench("wall crossings", () => void walls.cross(RUNS, WALLS)),
+    bench("wall crossings, traced custom hulls", () => void walls.cross(RUNS, HULLS)),
     bench("rings of the walls", () => void createWalls()),
     bench("line crossings, for scale", () => void Crossings.cross(CROSSING_RUNS)),
   );

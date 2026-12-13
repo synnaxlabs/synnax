@@ -28,7 +28,13 @@ const wall = (
 ): walls.Keyed => ({
   key,
   kind,
-  ring: GroupBox.boundaryOf({ kind, outline, dimensions }, origin),
+  rings: GroupBox.boundaryOf({ kind, outline, dimensions }, origin),
+});
+
+/** ring is a closed ring through points with a wall 1 wide. */
+const ring = (...points: xy.XY[]): GroupBox.Ring => ({
+  points,
+  halves: points.map(() => 0.5),
 });
 
 const pipe = (key: string, ...points: xy.XY[]): walls.Run => ({
@@ -207,6 +213,62 @@ describe("walls.cross", () => {
       expect(c.at).toEqual({ x: 200, y: 105.5 });
       expect(c.out).toEqual(UP);
       expect(c.depth).toBe(5);
+    });
+  });
+
+  describe("drawn rings", () => {
+    /** HULL is a diamond whose corners touch the middle of each side of the box from
+     * (0, 0) to (200, 100), and WINDOW a square inside it. */
+    const HULL = ring(
+      { x: 0, y: 50 },
+      { x: 100, y: 0 },
+      { x: 200, y: 50 },
+      {
+        x: 100,
+        y: 100,
+      },
+    );
+    const WINDOW = ring(
+      { x: 90, y: 40 },
+      { x: 110, y: 40 },
+      { x: 110, y: 60 },
+      {
+        x: 90,
+        y: 60,
+      },
+    );
+
+    it("should mark a line where it crosses an angled edge, away from the box", () => {
+      const [c] =
+        walls
+          .cross(
+            [pipe("p", { x: 50, y: 50 }, { x: 50, y: -50 })],
+            [{ key: "c", kind: "sealed", rings: [HULL] }],
+          )
+          .get("p") ?? [];
+      // The edge from (0, 50) to (100, 0) passes x = 50 at y = 25.
+      expect(c.at).toEqual({ x: 50, y: 25 });
+      expect(c.out).toEqual(UP);
+      expect(c.depth).toBeCloseTo(0.5 / Math.sin(Math.atan2(100, 50)), 2);
+    });
+
+    it("should mark a line where it leaves a hull, not at a window in it", () => {
+      const found =
+        walls
+          .cross(
+            [pipe("p", { x: 100, y: 50 }, { x: 100, y: 200 })],
+            [{ key: "c", kind: "sealed", rings: [HULL, WINDOW] }],
+          )
+          .get("p") ?? [];
+      expect(found.map((c) => c.at)).toEqual([{ x: 100, y: 100 }]);
+    });
+
+    it("should mark nothing for a wall with no ring", () => {
+      const out = walls.cross(
+        [pipe("p", { x: 50, y: 50 }, { x: 50, y: -50 })],
+        [{ key: "c", kind: "sealed", rings: [] }],
+      );
+      expect(out.size).toBe(0);
     });
   });
 
