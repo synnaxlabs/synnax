@@ -436,11 +436,10 @@ jobs:
       coverage_flag: cesium
       directory: cesium
       full_sweep: *full
+      # Overrides -p: 4 processes run a 16 GB runner out of memory until SY-7683 lands.
+      ginkgo_flags: --procs=2
       lint_inputs_moved: *lint
       macos: *full
-      # Each Ginkgo process of the Cesium suite grows to about 7 GB, so 4 of them run a
-      # 16 GB runner out of memory. It runs on 2 until SY-7683 fixes the growth.
-      procs: 2
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

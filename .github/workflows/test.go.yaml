@@ -29,13 +29,6 @@ on:
         required: false
         type: number
         default: 1
-      procs:
-        description:
-          Ginkgo processes for the Test step on Ubuntu and Windows, where 0 lets -p
-          pick. macOS always runs 2.
-        required: false
-        type: number
-        default: 0
       coverage_flag:
         description: The codecov flag for this module
         required: true
@@ -755,9 +748,8 @@ jobs:
         shell: bash
         env:
           FLAGS:
-            ${{ runner.os == 'macOS' && '--procs=2' || inputs.procs > 0 &&
-            format('--procs={0} --cover --coverprofile=cover.out', inputs.procs) || '-p
-            --cover --coverprofile=cover.out' }} ${{ inputs.ginkgo_flags }}
+            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover
+            --coverprofile=cover.out' }} ${{ inputs.ginkgo_flags }}
           COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
           REPORT: ginkgo.json
           SUITES: ${{ steps.build.outputs.suites }}
