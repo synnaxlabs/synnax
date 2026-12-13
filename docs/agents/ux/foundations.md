@@ -67,6 +67,9 @@ in a color picker has no "+".
   square ends, corner radii of 1 unit or less, and filled shapes cut by clean gaps.
 - An icon centers on its ink, not its box. A star moves up 3.6% of its box, so it lines
   up with the text and the icons next to it.
+- A third-party logo takes the text color. Only an identity provider logo, on the login
+  screen and in the linked logins, takes its brand colors (`Icon.Colored`). Device
+  integrations and the search palette stay in the text color.
 
 ## Compound icons
 

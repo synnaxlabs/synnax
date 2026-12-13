@@ -34,6 +34,17 @@ describe("Colored", () => {
       expect(svg.style.color).toEqual("");
     });
 
+    it("should draw every logo in the text color outside a colored region", () => {
+      for (const [name, Logo] of Object.entries(Icon.Logo)) {
+        const svg = renderSVG(<Logo />);
+        for (const el of [svg, ...svg.querySelectorAll<SVGElement>("*")]) {
+          expect(el.getAttribute("fill") ?? "", name).not.toMatch(/^#/);
+          expect(el.getAttribute("stroke") ?? "", name).not.toMatch(/^#/);
+          expect(el.style.color, name).toEqual("");
+        }
+      }
+    });
+
     it("should take the brand's light color in the light theme", () => {
       const svg = renderSVG(
         <Icon.Colored>
