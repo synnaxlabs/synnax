@@ -77,6 +77,7 @@ def run(
     conclusion: str = "failure",
     attempt: int = 2,
     updated_at: str = OLD,
+    started: str = OLD,
     id: int = 43090120253,
 ) -> dict[str, Any]:
     return {
@@ -86,6 +87,7 @@ def run(
         "conclusion": conclusion,
         "run_attempt": attempt,
         "updated_at": updated_at,
+        "run_started_at": started,
     }
 
 
@@ -431,10 +433,29 @@ class TestSweep:
         assert line is not None
         assert line.startswith("#10002 holds the merge queue at position 2.")
 
-    def test_should_flag_a_stacked_entry_that_waits_too_long(self) -> None:
-        parent = entry(1, "AWAITING_CHECKS", head="a")
-        child = entry(2, "UNMERGEABLE", base="a", enqueued="2026-12-07T06:00:00Z")
-        api = FakeAPI([parent, child], {})
+    def test_should_skip_a_stack_that_waits_hours_for_a_build_slot(self) -> None:
+        hours_ago = "2026-12-07T02:00:00Z"
+        root = entry(20, "AWAITING_CHECKS", head="a", enqueued=hours_ago)
+        child = entry(21, "UNMERGEABLE", base="a", enqueued=hours_ago)
+        api = FakeAPI([root, child], {})
+        assert sweep(api.read, api.write, REPO, NOW) is None
+        assert api.writes == []
+
+    def test_should_skip_a_stack_whose_root_started_to_build_recently(self) -> None:
+        root = entry(1, "AWAITING_CHECKS", head="a", enqueued="2026-12-07T02:00:00Z")
+        child = entry(2, "UNMERGEABLE", base="a", enqueued="2026-12-07T02:00:00Z")
+        building = run(status="in_progress", conclusion="", started=RECENT)
+        api = FakeAPI([root, child], {"sha1": building})
+        assert sweep(api.read, api.write, REPO, NOW) is None
+        assert api.writes == []
+
+    def test_should_flag_a_stack_whose_root_builds_past_the_limit(self) -> None:
+        root = entry(1, "AWAITING_CHECKS", head="a")
+        child = entry(2, "UNMERGEABLE", base="a")
+        building = run(
+            status="in_progress", conclusion="", started="2026-12-07T06:00:00Z"
+        )
+        api = FakeAPI([root, child], {"sha1": building})
         line = sweep(api.read, api.write, REPO, NOW)
         assert line is not None
         assert line.startswith("#10002 holds the merge queue at position 2.")
