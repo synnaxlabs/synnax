@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -78,9 +79,9 @@ protected:
         write_domain(client, time, data, start, {10, 11, 12}, {10, 11, 12});
     }
 
-    [[nodiscard]] IteratorConfig config(const std::vector<channel::Key> &keys) const {
+    [[nodiscard]] IteratorConfig config(std::vector<channel::Key> keys) const {
         return IteratorConfig{
-            .channels = keys,
+            .channels = std::move(keys),
             .bounds = x::telem::TimeRange(start, start + x::telem::SECOND * 20),
         };
     }
