@@ -97,7 +97,7 @@ export const connectScript = (
 /** A device of the serial, TCP, or UDP docs, which a task shot creates off camera. */
 export interface Device {
   /** The integration of the device, which is also its make and model. */
-  make: "serial" | "tcp" | "udp";
+  make: "serial" | "tcp" | "udp" | "can";
   name: string;
   /** The prefix of the id of the device's tree item. Defaults to `device:`. */
   treePrefix?: string;
