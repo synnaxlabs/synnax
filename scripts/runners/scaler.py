@@ -213,17 +213,22 @@ class Scaler:
         # After every pool starts its own instances, so none is borrowed twice.
         for pool, n, covered, spare, starting in demand:
             borrowed: list[str] = []
-            if not spare and not leaving.get(pool) and n > covered:
-                borrowed = [
-                    r
-                    for other in POOLS
-                    if other != pool
-                    for r in offline.get(other, [])
-                    if r in ready
-                    and r not in commands
-                    and not self.holding(r, now=now)
-                    and pool in labels.get(r, set())
-                ][: n - covered]
+            # A held spare cannot start, so it does not stop the pool from borrowing.
+            own = [r for r in spare if not self.holding(r, now=now)]
+            if not own and not leaving.get(pool) and n > covered:
+                borrowed = sorted(
+                    (
+                        r
+                        for other in POOLS
+                        if other != pool
+                        for r in offline.get(other, [])
+                        if r in ready
+                        and r not in commands
+                        and not self.holding(r, now=now)
+                        and pool in labels.get(r, set())
+                    ),
+                    key=lambda r: r not in spot,
+                )[: n - covered]
                 commands.update(dict.fromkeys(borrowed, True))
             self.announce(
                 pool,
@@ -294,15 +299,18 @@ class Scaler:
         return {r for runners in booting.values() for r in runners}
 
     def hold(self, runner: str, *, started: sy.TimeStamp, now: sy.TimeStamp) -> None:
-        """Holds a runner whose instance is still stopped after the start at started,
-        once per start."""
+        """Holds a runner whose instance is stopped although its last command was the
+        start at started, once per start. It either never started, or it ran and
+        stopped outside the scaler, such as by a spot interruption, which only EC2 can
+        start again."""
         if (held := self.held.get(runner)) is not None and held[0] == started:
             return
         self.held[runner] = (started, now + START_HOLD)
-        self.log(
-            f"{runner} still stopped {RECOMMAND_DELAY} after its start, "
-            f"skipping it for {START_HOLD}"
-        )
+        if self.online.get(runner) == started:
+            why = "stopped outside the scaler after its start"
+        else:
+            why = f"still stopped {RECOMMAND_DELAY} after its start"
+        self.log(f"{runner} {why}, skipping it for {START_HOLD}")
 
     def holding(self, runner: str, *, now: sy.TimeStamp) -> bool:
         return (held := self.held.get(runner)) is not None and now < held[1]

@@ -166,6 +166,19 @@ class TestScaler:
         offline_pair_step(s, found)
         assert started(client) == [A]
 
+    def test_should_log_a_runner_stopped_outside_the_scaler(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        at = sy.TimeStamp.now() - sy.TimeSpan.HOUR
+        s.commander.commanded[A] = (at, True)
+        s.online[A] = at
+        offline_pair_step(s, found)
+        assert started(client) == [B]
+        logged = [str(f) for f in client.written("log")]
+        assert any("stopped outside the scaler" in f for f in logged)
+
     def test_should_not_hold_an_instance_the_scaler_stopped(
         self, client: Client
     ) -> None:
@@ -655,6 +668,36 @@ class TestScalerBorrow:
         s = scaler(client)
         self.step(s, queued={CPP_POOL: 1}, labels={A: LABELS, B: LABELS})
         assert started(client) == []
+
+    def test_should_not_borrow_a_held_build_bot(self, client: Client) -> None:
+        s = scaler(client)
+        s.held[A] = (LONG_AGO, sy.TimeStamp.now() + sy.TimeSpan.HOUR)
+        self.step(s, queued={CPP_POOL: 1})
+        assert started(client) == [B]
+
+    def test_should_borrow_spot_build_bots_first(self, client: Client) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            found={"i-0bbb": instance("stopped") | {"spot": True}},
+        )
+        assert started(client) == [B]
+
+    def test_should_borrow_while_every_cpp_instance_is_held(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.held[C] = (LONG_AGO, sy.TimeStamp.now() + sy.TimeSpan.HOUR)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            status={C: OFFLINE},
+            found={"i-0ccc": instance("stopped")},
+            running=set(),
+        )
+        assert started(client) == [A]
+        assert instance_commands(client, C) == []
 
     def test_should_count_a_borrowed_build_bot_while_it_boots(
         self, client: Client
