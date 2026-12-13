@@ -1130,15 +1130,21 @@ var _ = Describe("Writer Behavior", func() {
 									Start:    10 * telem.SecondTS,
 								}
 								if pointerLog {
-									Expect(
-										db.OpenWriter(ctx, second),
-									).Error().
+									wB := MustSucceed(db.OpenWriter(ctx, second))
+									Expect(wB.Write(ctx, telem.MultiFrame(
+										[]cesium.ChannelKey{idx, d1},
+										[]telem.Series{
+											telem.NewSeriesSecondsTSV(10),
+											telem.NewSeriesV[int64](1),
+										},
+									), nil)).Error().
 										To(SatisfyAll(
 											MatchError(claim.ErrHeld),
 											MatchError(ContainSubstring(
 												"reaches the claim of another writer",
 											)),
 										), "the framer keeps one Cesium writer per clock")
+									Expect(wB.Close()).To(Succeed())
 									Expect(wA.Close()).To(Succeed())
 									return
 								}
