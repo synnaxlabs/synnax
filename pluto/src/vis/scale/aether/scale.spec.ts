@@ -11,6 +11,7 @@ import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, scale as xScale, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
@@ -345,6 +346,30 @@ describe("scale/aether/Scale", () => {
         [x, box.top(HORIZONTAL)],
         [x, box.bottom(HORIZONTAL)],
       ]);
+    });
+
+    it.each([
+      ["before the source has a value", {}, NaN],
+      ["when the bounds have no span", { bounds: { lower: 50, upper: 50 } }, 50],
+    ])("should draw no surface %s", (_, state, value) => {
+      const { recorder } = setup(
+        { showSurface: true, externalScale: true, ...state },
+        value,
+      );
+      expect(surface(recorder)).toEqual([]);
+    });
+
+    it("should draw no surface once the channel is deleted", () => {
+      const { recorder, source, draw } = setup(
+        { showSurface: true, externalScale: true },
+        50,
+      );
+      expect(surface(recorder)).not.toEqual([]);
+      recorder.clear();
+      source.status = telem.DELETED_STATUS;
+      source.setValue(50);
+      draw();
+      expect(surface(recorder)).toEqual([]);
     });
 
     it("should draw no surface unless asked", () => {

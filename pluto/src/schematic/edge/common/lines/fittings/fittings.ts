@@ -34,8 +34,9 @@ const dot = (x: number, y: number, r: number): string =>
   `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
 
 /** Look is what a line draws where it meets a part: the ends look of a symbol or a tee,
- * or the body of an olet or block tee. */
-export type Look = schematic.Ends | "olet" | "block";
+ * a mate, or the body of an olet or block tee. A mate is the pipe's own ring of a
+ * flange whose face the symbol draws. */
+export type Look = schematic.Ends | "mate" | "olet" | "block";
 
 /** Fitting is the look a line draws at one of its ends, and where. */
 export interface Fitting {
@@ -101,6 +102,12 @@ export const shapes = (look: Look, a: number): Shapes => {
       return { ...NONE, over: box(-a, a, -a, a, 2) };
     case "plain":
       return NONE;
+    case "mate": {
+      // The pipe ends under the part's outline, short of the face, so a seam from the
+      // pipe's end shows from the face out, with no pipe between them.
+      const { ring, seam } = Part.mate(-STANDOFF, a);
+      return { ...NONE, over: ring, ground: seam };
+    }
     case "welded":
       return { ...NONE, over: box(0, 1.5, -a - 0.75, a + 0.75, 0.75) };
     case "flanged": {

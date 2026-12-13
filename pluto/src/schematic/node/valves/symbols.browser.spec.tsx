@@ -12,7 +12,7 @@ import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import type { location, xy } from "@synnaxlabs/x";
+import { type location, xy } from "@synnaxlabs/x";
 import {
   type Edge,
   type EdgeProps,
@@ -24,7 +24,7 @@ import {
   ReactFlowProvider,
 } from "@xyflow/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
@@ -205,14 +205,126 @@ describe("Valve symbols", () => {
     expect(Math.abs(end.y - center.y)).toBeLessThan(TOLERANCE);
   });
 
-  describe("on a pipe", () => {
-    /** ports returns the centers of a valve's line ports on a pipe of outer width
-     * tube, from the top left of its node. */
-    const ports = async (name: string, tube: number) => {
+  describe("with a label", () => {
+    /** drawn renders a built-in symbol with a label on side, and returns the boxes of
+     * its node, its drawing, and its label on the screen. */
+    const drawn = async (name: string, side: location.Outer, selected = false) => {
       const SymbolNode = Node.REGISTRY.symbol.Node;
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name },
+        label: { label: "XV-101", orientation: side },
+      });
+      const nodeTypes: NodeTypes = {
+        symbol: ({ id }) => (
+          <SymbolNode
+            nodeKey={id}
+            selected={selected}
+            config={config}
+            onConfigChange={NOOP}
+          />
+        ),
+      };
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <ReactFlow
+                  className={CSS.cls(CSS.B("schematic"), CSS.editable(true))}
+                  nodes={[
+                    {
+                      id: "v",
+                      type: "symbol",
+                      position: { x: 300, y: 300 },
+                      data: {},
+                      selected,
+                    },
+                  ]}
+                  nodeTypes={nodeTypes}
+                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                />
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      const node = await vi.waitUntil(() =>
+        container.querySelector<HTMLElement>(".react-flow__node"),
+      );
+      const svg = await vi.waitUntil(() =>
+        node.querySelector<SVGSVGElement>(".pluto-symbol-primitive svg"),
+      );
+      const label = await vi.waitUntil(() =>
+        node.querySelector<HTMLElement>(`.${CSS.BE("symbol", "label")}`),
+      );
+      return {
+        node,
+        svg,
+        box: {
+          node: node.getBoundingClientRect(),
+          drawing: svg.getBoundingClientRect(),
+          label: label.getBoundingClientRect(),
+        },
+      };
+    };
+
+    /** gap returns how far a label on side sits from the drawing, and how far its
+     * center sits off the drawing's center along that side. */
+    const gap = async (name: string, side: location.Outer) => {
+      const { box } = await drawn(name, side);
+      const { drawing: d, label: l } = box;
+      const across = {
+        top: d.top - l.bottom,
+        bottom: l.top - d.bottom,
+        left: d.left - l.right,
+        right: l.left - d.right,
+      }[side];
+      const off =
+        side === "top" || side === "bottom"
+          ? l.left + l.width / 2 - (d.left + d.width / 2)
+          : l.top + l.height / 2 - (d.top + d.height / 2);
+      return { across, off };
+    };
+
+    it.each(["top", "bottom", "left", "right"] as const)(
+      "should keep a label on the %s as far from a framed drawing as from one with no frame",
+      async (side) => {
+        // The ISO check valve draws with no frame.
+        const plain = await gap("iso_check_valve", side);
+        const framed = await gap("solenoid_valve", side);
+        expect(framed.across).toBeCloseTo(plain.across, 0);
+        expect(framed.off).toBeCloseTo(0, 0);
+      },
+    );
+
+    it("should ring and fill a selected framed drawing, not its box", async () => {
+      const { node, svg, box } = await drawn("solenoid_valve", "top", true);
+      expect(box.drawing.height).toBeLessThan(box.node.height - 10);
+      expect(getComputedStyle(node).outlineStyle).toBe("none");
+      expect(getComputedStyle(svg).outlineStyle).toBe("solid");
+      expect(getComputedStyle(svg).boxShadow).not.toBe("none");
+      const primitive = svg.closest(".pluto-symbol-primitive");
+      assert(primitive != null);
+      expect(getComputedStyle(primitive).boxShadow).toBe("none");
+    });
+  });
+
+  describe("on a pipe", () => {
+    interface Placement {
+      orientation?: location.Outer;
+      scale?: number;
+      mirrored?: boolean;
+    }
+
+    /** ports returns the centers of a valve's line ports on a pipe of outer width
+     * tube, and the end of a regulator's sense line, from the top left of its node. */
+    const ports = async (name: string, tube: number, placement: Placement = {}) => {
+      const SymbolNode = Node.REGISTRY.symbol.Node;
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+        ...placement,
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (
@@ -267,28 +379,83 @@ describe("Valve symbols", () => {
         const n = node.getBoundingClientRect();
         return { x: r.x + r.width / 2 - n.x, y: r.y + r.height / 2 - n.y };
       };
-      return { left: center("1"), right: center("2") };
+      // The sense line is the one path that ends with a run out and a drop.
+      const SENSE = /H(-?[\d.]+)V(-?[\d.]+)$/;
+      const sense = [...node.querySelectorAll("path")].find((p) =>
+        SENSE.test(p.getAttribute("d") ?? ""),
+      );
+      let senseEnd: xy.XY | undefined;
+      if (sense != null) {
+        const [, x, y] = SENSE.exec(sense.getAttribute("d") ?? "")!;
+        const p = new DOMPoint(Number(x), Number(y)).matrixTransform(
+          sense.getScreenCTM()!,
+        );
+        const n = node.getBoundingClientRect();
+        senseEnd = { x: p.x - n.x, y: p.y - n.y };
+      }
+      return { left: center("1"), right: center("2"), senseEnd };
     };
 
-    it.each([6, 10, 20])(
-      "should reach 1.75 pipe widths each side of its body on a pipe %i wide",
-      async (tube) => {
-        const { left, right } = await ports("solenoid_valve", tube);
-        expect(right.x - left.x).toBeCloseTo(2 * 1.75 * tube, 0);
+    /** WAS is the outer width of the pipe a valve draws at the size it had before it
+     * sized to its pipe: a half length of 41.5 at the built-in scale of 0.8. */
+    const WAS = (HALF * 0.8) / 1.75;
+
+    it.each([
+      ["solenoid_valve", 30],
+      ["manual_valve", 26],
+    ])(
+      "should draw %s at least %i px across on the thinnest pipe",
+      async (name, across) => {
+        const { left, right } = await ports(name, 6);
+        expect(xy.distance(left, right)).toBeCloseTo(across, 0);
       },
     );
 
-    it("should keep its body's center where it was at every width", async () => {
-      const at = async (tube: number) => {
-        const { left, right } = await ports("solenoid_valve", tube);
-        return { x: (left.x + right.x) / 2, y: left.y };
-      };
-      const rest = await at(10);
-      for (const tube of [6, 20]) {
-        const p = await at(tube);
-        expect(p.x).toBeCloseTo(rest.x, 0);
-        expect(p.y).toBeCloseTo(rest.y, 0);
-      }
+    it.each([1, 2])(
+      "should drop a regulator's sense line onto the top wall of its pipe at scale %d",
+      async (scale) => {
+        for (const tube of [6, 10, 20]) {
+          const { left, senseEnd } = await ports("regulator", tube, { scale });
+          expect(senseEnd?.y).toBeCloseTo(left.y - tube / 2, 0);
+        }
+      },
+    );
+
+    /** LEAST is the least half length of each valve the specs place, in pixels. */
+    const LEAST: Record<string, number> = { solenoid_valve: 15, regulator: 13 };
+
+    const PLACEMENTS: Array<[name: string, placement: Placement]> = [
+      ["solenoid_valve", {}],
+      ["solenoid_valve", { orientation: "top" }],
+      ["solenoid_valve", { orientation: "right", scale: 2 }],
+      ["solenoid_valve", { orientation: "bottom", scale: 2 }],
+      ["regulator", { mirrored: true }],
+      ["regulator", { orientation: "top", mirrored: true, scale: 2 }],
+    ];
+
+    describe.each(PLACEMENTS)("%s at %o", (name, placement) => {
+      const scale = placement.scale ?? 1;
+
+      it("should reach 1.75 pipe widths times its scale each side of its body", async () => {
+        for (const tube of [6, 10, 20]) {
+          const { left, right } = await ports(name, tube, placement);
+          const half = Math.max(1.75 * tube, LEAST[name]);
+          expect(xy.distance(left, right)).toBeCloseTo(2 * half * scale, 0);
+        }
+      });
+
+      it("should keep its body's center and its ports' line where they were", async () => {
+        const at = async (tube: number) => {
+          const { left, right } = await ports(name, tube, placement);
+          return xy.scale(xy.translate(left, right), 0.5);
+        };
+        const was = await at(WAS);
+        for (const tube of [6, 10, 20]) {
+          const p = await at(tube);
+          expect(p.x).toBeCloseTo(was.x, 1);
+          expect(p.y).toBeCloseTo(was.y, 1);
+        }
+      });
     });
   });
 });

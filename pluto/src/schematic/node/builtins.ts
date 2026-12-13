@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { NotFoundError, schematic } from "@synnaxlabs/client";
 
 import type { Custom } from "@/schematic/node/common/custom";
 import { Fittings } from "@/schematic/node/fittings";
@@ -34,6 +34,14 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
 );
 
 /**
+ * ALIASES maps each old built-in name that draws the same symbol as another built-in to
+ * that built-in. The symbols toolbar offers only the built-in that an alias stands for.
+ */
+export const ALIASES: ReadonlyMap<string, string> = new Map(
+  Object.entries(Valves.ALIASES),
+);
+
+/**
  * PARTS maps the name of each line part to the function that draws it for a pipe of a
  * given outer width. A line part sits on a pipe, sizes itself to it, and takes the pipe
  * to its center. BUILTINS holds each part at the default width.
@@ -57,6 +65,14 @@ export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
 export const fixedEnds = (name: string): boolean =>
   PARTS.has(name) || Vessels.TEE_BODIES.has(name);
 
+/**
+ * flangeFaced returns whether the ends of the built-in symbol with the given name are
+ * flange faces, as the flat ends of each valve's body are. A flanged pipe adds only its
+ * own ring there.
+ */
+export const flangeFaced = (name: string): boolean =>
+  Object.hasOwn(Valves.BUILTINS, name);
+
 /** Names holds the name that the symbols toolbar shows and the label of a new node. */
 export interface Names {
   name: string;
@@ -76,3 +92,31 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
     ...Vessels.NAMES,
   }),
 );
+
+/**
+ * changeBuiltin returns the config of a symbol node changed to draw the built-in with
+ * the name. The node keeps each binding whose state or command the new symbol has, and
+ * drops the rest. A label that reads the label of the old built-in takes the label of
+ * the new one.
+ * @throws {NotFoundError} if no built-in has the name.
+ */
+export const changeBuiltin = (
+  config: schematic.SymbolNodeConfig,
+  name: string,
+): schematic.SymbolNodeConfig => {
+  const { spec } = config;
+  if (spec.type === "builtin" && spec.name === name) return config;
+  const next = BUILTINS.get(name);
+  if (next == null) throw new NotFoundError(`No built-in symbol is named ${name}`);
+  const changed = schematic.dropOrphans(
+    { ...config, spec: { type: "builtin", name } },
+    next.states,
+    next.commands,
+  );
+  const label = spec.type === "builtin" ? NAMES.get(spec.name)?.label : undefined;
+  if (label == null || config.label.label !== label) return changed;
+  return {
+    ...changed,
+    label: { ...changed.label, label: NAMES.get(name)?.label ?? label },
+  };
+};

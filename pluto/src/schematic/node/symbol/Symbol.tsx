@@ -202,6 +202,17 @@ export const Node = ({
     tubes.length === 0 ? undefined : Math.max(...tubes.map(({ width }) => width)),
     scale,
   );
+  // The label sits around the drawing, which a frame can hold smaller than its box.
+  const placed =
+    resolved.spec == null
+      ? null
+      : Custom.placeInFrame({
+          spec: resolved.spec,
+          frame: resolved.frame,
+          scale,
+          orientation,
+          mirrored,
+        });
   const bound = bindStates(resolved, states);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
@@ -253,6 +264,7 @@ export const Node = ({
       nodeKey={nodeKey}
       orientation={orientation}
       onRotate={onConfigChange}
+      inset={placed?.inset}
       {...scaleResize}
     >
       <Label.Label config={label} onChange={onConfigChange} />

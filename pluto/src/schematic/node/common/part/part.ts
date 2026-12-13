@@ -17,8 +17,8 @@ import { Primitive } from "@/schematic/node/common/primitive";
 const WALL = 1.5;
 /** FACE is the thickness of one flange ring. */
 const FACE = 2.5;
-/** SEAM is the gap between the two rings of a flange pair. */
-const SEAM = 1.5;
+/** SEAM is the gap between the two rings of a flange pair, as wide as a ring. */
+const SEAM = 2.5;
 /** HALF is half the length of a flange pair, from its seam to an outer face. */
 const HALF = FACE + SEAM / 2;
 /** OUT is how far a flange ring stands out of the pipe's walls. */
@@ -102,12 +102,28 @@ export interface Flange {
   seam: string;
 }
 
+/** Mate is the half of a flange pair that a pipe draws against a flange face that a
+ * symbol draws, as path data along x on a pipe centered on y = 0. */
+export interface Mate {
+  /** ring is the pipe's ring. Fill it in the pipe's color. */
+  ring: string;
+  /** seam is the gap between the face and the ring. Fill it with the ground. */
+  seam: string;
+}
+
+/** mate returns the half of a flange pair that meets a flange face at x0, on a pipe of
+ * half width a: the seam, then one ring. */
+export const mate = (x0: number, a: number): Mate => ({
+  ring: ring(x0 + SEAM, x0 + SEAM + FACE, a),
+  seam: box(x0, x0 + SEAM, -a - OUT, a + OUT),
+});
+
 /** flange returns the flange pair that starts at x0 on a pipe of half width a, the
  * drawing that every flange takes: on a part, at the end of a pipe, and on a nozzle. */
-export const flange = (x0: number, a: number): Flange => ({
-  rings: [ring(x0, x0 + FACE, a), ring(x0 + FACE + SEAM, x0 + 2 * FACE + SEAM, a)],
-  seam: box(x0 + FACE, x0 + FACE + SEAM, -a - OUT, a + OUT),
-});
+export const flange = (x0: number, a: number): Flange => {
+  const { ring: second, seam } = mate(x0 + FACE, a);
+  return { rings: [ring(x0, x0 + FACE, a), second], seam };
+};
 
 /** flanges draws a flange pair centered at x on a pipe of half width a. */
 const flanges = (x: number, a: number): string => {
@@ -194,7 +210,7 @@ const arrestor =
     };
   };
 
-/** PARTS draws each line part by its kind, after the D19 and D26 boards. */
+/** PARTS draws each line part by its kind. */
 const PARTS = {
   flange: (a) => ({ shapes: flanges(0, a), ...around(a, HALF) }),
   cap: (a) => {
@@ -243,10 +259,12 @@ const PARTS = {
   },
   sight: (a) => {
     const r = a - WALL;
+    // Each pair's inner ring laps the glass by 0.25, so the glass meets it.
+    const x = 4.75 + HALF;
     return {
       shapes:
-        flanges(-8, a) +
-        flanges(8, a) +
+        flanges(-x, a) +
+        flanges(x, a) +
         fill(box(-5, 5, -a, -r), true) +
         fill(box(-5, 5, r, a), true) +
         stroke(`M-5 ${n(-r + 0.4)}H5M-5 ${n(r - 0.4)}H5`, 0.75, {
@@ -254,7 +272,7 @@ const PARTS = {
           cap: "butt",
         }) +
         stroke(`M-5 ${n(-a - 1.75)}H5M-5 ${n(a + 1.75)}H5`, 1, { cap: "butt" }),
-      ...around(a, 8 + HALF),
+      ...around(a, x + HALF),
     };
   },
   vent: (a) => {
@@ -345,8 +363,10 @@ const PARTS = {
   }),
   orifice: (a) => {
     const r = a - WALL;
+    // The lips leave a 3 px opening, or half the bore of a pipe too thin for one.
+    const open = Math.min(1.5, r / 2);
     const lip = (s: number): string =>
-      `M-6 ${n(-s * r)}Q0 ${n(s * (r - 3))} 6 ${n(-s * r)}Z`;
+      `M-6 ${n(-s * r)}Q0 ${n(s * (r - 2 * open))} 6 ${n(-s * r)}Z`;
     return { shapes: fill(lip(1) + lip(-1)), x0: -6, x1: 6, y0: -a, y1: a };
   },
   plate: (a) => {

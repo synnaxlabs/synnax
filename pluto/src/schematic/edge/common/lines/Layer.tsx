@@ -244,7 +244,7 @@ export const Drawing = ({
         <path
           key={key}
           d={Strokes.ribs(
-            ln.points,
+            ln.drawn ?? ln.points,
             radius,
             tube / 2 - joints.WALL,
             RIB * Math.sqrt(ln.strokeWidth / 2),
@@ -264,7 +264,12 @@ export const Drawing = ({
       />,
     );
     if (fill != null) {
-      const tint = joints.centerline(ln.points, radius, ln.joint?.ends, true);
+      const tint = joints.centerline(
+        ln.drawn ?? ln.points,
+        radius,
+        ln.joint?.ends,
+        true,
+      );
       into.tints.push(
         <path
           key={key}
@@ -328,7 +333,7 @@ export const Drawing = ({
   const drawnOf = ({ line: ln, draw, look, selected: isSelected }: Input): Drawn => {
     // Signal lines turn on the corners of a tube of their stroke width.
     const radius = cornerRadius(tubular(draw) ? ln.width : tubeWidth(ln.strokeWidth));
-    const d = joints.centerline(ln.points, radius, ln.joint?.ends);
+    const d = joints.centerline(ln.drawn ?? ln.points, radius, ln.joint?.ends);
     const passes = newPasses();
     drawInto(passes, ln, draw, look, d, radius, ln.key);
     const labels = ln.labels.map((label, i) => (

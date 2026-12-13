@@ -54,15 +54,15 @@ export interface Body {
   keepouts: box.Box[];
   /** fitting is the look of a tee that lines meet at the center of: its ends look, or
    * its olet or block body. */
-  fitting?: fittings.Look;
+  fitting?: Exclude<fittings.Look, "mate">;
 }
 
 /** End is one end of a pipe: the symbol it connects to and the handle it uses. */
 export interface End {
   node: string;
   handle: diagram.EdgeEndpoint;
-  /** fitting is how the part at the end joins pipes, which the pipe draws there. */
-  fitting?: schematic.Ends;
+  /** fitting is what the pipe draws where it meets the part at the end. */
+  fitting?: fittings.Look;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -100,6 +100,8 @@ export interface Pipe {
 /** Line is a pipe laid out for drawing. */
 export interface Line {
   key: string;
+  /** points is the path of the line from handle to handle. A tee, a grip, or a label
+   * that goes on the line goes on these points. */
   points: xy.XY[];
   /** bridges are the points where this line passes over another. */
   bridges: Crossings.Bridge[];
@@ -123,6 +125,9 @@ export interface Line {
   /** fittings are the looks the line draws at its first and last points, where it
    * meets a symbol or a tee. */
   fittings?: [fittings.Fitting | undefined, fittings.Fitting | undefined];
+  /** drawn is the path the line draws, where it differs from points: it runs on past a
+   * handle to the center of a line part, under the part. It is for drawing alone. */
+  drawn?: xy.XY[];
 }
 
 export interface LayoutParams {
@@ -342,9 +347,9 @@ const legOf = (
   };
 };
 
-/** atSymbol returns the fitting a line draws where it meets a symbol that joins pipes
- * with look, just outside the symbol's outline. */
-const atSymbol = (look: schematic.Ends | undefined): fittings.Fitting | undefined =>
+/** atSymbol returns the fitting a line draws where it meets a symbol with look, just
+ * outside the symbol's outline. */
+const atSymbol = (look: End["fitting"]): fittings.Fitting | undefined =>
   look == null || look === "plain" ? undefined : { look, at: fittings.STANDOFF };
 
 /** directionOf returns the direction a line leaves its first or last point, or null for
@@ -547,13 +552,16 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   const joined = Route.join(square, tees);
   const lines: Line[] = [];
   for (const { pipe, source, target } of resolved) {
-    const routed = joined.get(pipe.key);
-    if (routed == null) continue;
-    const points = [...routed];
+    const path = joined.get(pipe.key);
+    if (path == null) continue;
+    const points = [...path];
     const last = points.length - 1;
-    points[0] = under(points[0], pipe.source, source);
-    points[last] = under(points[last], pipe.target, target);
+    const drawn = [...path];
+    drawn[0] = under(path[0], pipe.source, source);
+    drawn[last] = under(path[last], pipe.target, target);
+    const runs = !xy.equals(drawn[0], path[0]) || !xy.equals(drawn[last], path[last]);
     lines.push({
+      ...(runs ? { drawn } : {}),
       key: pipe.key,
       points,
       bridges: [],
@@ -573,7 +581,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       .filter((ln) => ln.tubular)
       .map((ln) => ({
         key: ln.key,
-        points: ln.points,
+        points: ln.drawn ?? ln.points,
         width: ln.width,
         inner: Math.min(ln.width, tubeWidth(ln.strokeWidth)),
         radius: cornerRadius(ln.width),
