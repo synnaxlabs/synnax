@@ -817,19 +817,33 @@ var _ = Describe("Takeover check", func() {
 		closed := make(chan error, 1)
 		go func() { closed <- w.Close() }()
 		Eventually(entered).Should(Receive())
-		opened := make(chan error, 1)
+		secondStart := telem.TimeStamp(second.ID) * telem.SecondTS
+		// The writer gets no claim of the keys that the closing session holds, so its
+		// write is refused.
+		next := make(chan *cesium.Writer, 1)
+		refused := make(chan error, 1)
 		go func() {
-			_, err := e.db.OpenWriter(ctx, cesium.WriterConfig{
-				Start:    telem.TimeStamp(second.ID) * telem.SecondTS,
+			defer GinkgoRecover()
+			later := MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
+				Start:    secondStart,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
-			})
-			opened <- err
+			}))
+			next <- later
+			_, _, err := later.Write(
+				ctx,
+				takeoverFrame(secondStart, second.Payload),
+				nil,
+			)
+			refused <- err
 		}()
 		var err error
-		Eventually(opened).Should(Receive(&err))
+		Eventually(refused).Should(Receive(&err))
 		armed.Store(false)
 		close(release)
+		var later *cesium.Writer
+		Eventually(next).Should(Receive(&later))
+		Expect(later.Close()).To(Succeed())
 		held := telem.TimeRange{Start: 2 * telem.SecondTS, End: telem.TimeStampMax}
 		Expect(err).To(SatisfyAll(
 			MatchError(MatchRegexp(`^writer of key 1[123] starting at 2000000000 `+
