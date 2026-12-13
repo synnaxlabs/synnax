@@ -15,7 +15,7 @@ import { type color, type location, narrow } from "@synnaxlabs/x";
 import { type Node as RFNode, type NodeProps, ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { server } from "vitest/browser";
+import { commands, server } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
@@ -129,6 +129,36 @@ const Drawing = ({
 const NODE_TYPES = { drawing: Drawing };
 
 const round = (value: number): number => Math.round(value * 100) / 100;
+
+// WebKit bounds an arc a few thousandths of a pixel differently on some hosts, which
+// can round a box one step off. A number within one step keeps its recorded value.
+const STEP_TOLERANCE = 0.015;
+const NUMBER = /(-?\d+(?:\.\d+)?)/;
+
+/** @returns the received text with each number near its recorded value set to it. */
+const settle = (received: string, recorded: string | null): string => {
+  if (recorded == null) return received;
+  const now = received.split(NUMBER);
+  const then = recorded.split(NUMBER);
+  if (now.length !== then.length) return received;
+  return now
+    .map((part, i) =>
+      i % 2 === 1 && Math.abs(Number(part) - Number(then[i])) <= STEP_TOLERANCE
+        ? then[i]
+        : part,
+    )
+    .join("");
+};
+
+// The read command resolves a path from the package root, not from this file.
+const readRecord = async (path: string): Promise<string | null> => {
+  try {
+    return await commands.readFile(`src/schematic/node/${path}`);
+  } catch (e) {
+    if (e instanceof Error && e.message.includes("ENOENT")) return null;
+    throw e;
+  }
+};
 
 // A computed color has more digits than its math keeps the same on each platform.
 const roundAll = (text: string): string =>
@@ -244,9 +274,9 @@ describe("Drawings", () => {
         variants.flatMap((v) => createCases(v)),
         record,
       );
-      await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-        `__snapshots__/drawings/${key}.${server.browser}.json`,
-      );
+      const path = `__snapshots__/drawings/${key}.${server.browser}.json`;
+      const received = `${JSON.stringify(record, sortKeys, 2)}\n`;
+      await expect(settle(received, await readRecord(path))).toMatchFileSnapshot(path);
     },
   );
 });
