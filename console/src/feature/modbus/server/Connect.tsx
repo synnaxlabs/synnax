@@ -31,6 +31,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/modbus/server/queries";
+import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -153,14 +154,16 @@ const Connect = ({
                     path={tcp.address.host}
                     label="Host"
                     padHelpText={false}
+                    grow
                     inputProps={HOST_INPUT_PROPS}
                   />
-                  <Form.NumericField
+                  <Form.Field<number>
                     path={tcp.address.port}
                     label="Port"
                     padHelpText={false}
-                    inputProps={PORT_INPUT_PROPS}
-                  />
+                  >
+                    {(p) => <Address.PortInput {...p} />}
+                  </Form.Field>
                 </Flex.Box>
               ) : (
                 <>
@@ -292,12 +295,6 @@ const NAME_INPUT_PROPS = {
 } as const;
 
 const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "localhost" } as const;
-
-const PORT_INPUT_PROPS = {
-  bounds: { lower: 1, upper: 65535 },
-  integer: true,
-  showDragHandle: false,
-} as const;
 
 const SERIAL_PORT_INPUT_PROPS = {
   autoFocus: true,

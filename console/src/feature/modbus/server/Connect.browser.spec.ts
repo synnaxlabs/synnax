@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
+import { expectNarrowPort } from "@/platform/address/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
@@ -280,5 +281,36 @@ describe("Modbus.Server.useConnectModal", () => {
     await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
     await screen.findByText("Timing");
     expect(screen.queryByText("Diagnostics")).toBeNull();
+  });
+
+  it("should hold a typed port to the TCP port range", async () => {
+    const { server, scan } = await createServer();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    const input = await screen.findByDisplayValue<HTMLInputElement>("1502");
+    commitFieldInput(input, "70000");
+    await waitFor(() => expect(input.value).toBe("65535"));
+    await testAndSubmit(scan);
+    expect(await result()).toBe(server.key);
+    const stored = await client.modbus.servers.retrieve({ key: server.key });
+    expect(stored.connection).toMatchObject({ address: { port: 65535 } });
+  });
+
+  it("should make the port field only as wide as the top port", async () => {
+    const { server } = await createServer();
+    await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      {
+        client,
+      },
+    );
+    const input = await screen.findByDisplayValue<HTMLInputElement>("1502");
+    commitFieldInput(input, "65535");
+    await waitFor(() => expect(input.value).toBe("65535"));
+    expectNarrowPort(input);
   });
 });

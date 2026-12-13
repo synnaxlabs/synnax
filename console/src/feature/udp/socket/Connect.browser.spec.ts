@@ -10,10 +10,11 @@
 import { type rack, udp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
+import { expectNarrowPort } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
@@ -23,6 +24,9 @@ import { getSwitchInput } from "@/testutil";
 const client = createTestClient();
 
 const REMOTE_CHECKBOX = "Remote address";
+
+const portInputs = (): HTMLInputElement[] =>
+  screen.getAllByLabelText<HTMLInputElement>("Port");
 
 const createSocket = async (rack: rack.Key): Promise<udp.socket.Socket> =>
   await client.udp.sockets.create({
@@ -80,7 +84,7 @@ describe("UDP.Socket.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("All interfaces"), {
       target: { value: " 127.0.0.1\n" },
     });
-    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    commitFieldInput(portInputs()[0], "5032");
     const socket = await saveAndRetrieve(result);
     expect(socket.rack).toBe(rack.key);
     expect(socket.local).toEqual({ host: "127.0.0.1", port: 5032 });
@@ -89,7 +93,7 @@ describe("UDP.Socket.useConnectModal", () => {
 
   it("should store a status that says nothing monitors the connection", async () => {
     const { result, rack } = await openNew();
-    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    commitFieldInput(portInputs()[0], "5032");
     const socket = await saveAndRetrieve(result);
     expect(socket.status).toMatchObject({
       variant: "disabled",
@@ -104,7 +108,7 @@ describe("UDP.Socket.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("192.168.1.20"), {
       target: { value: " 10.0.0.7\n" },
     });
-    commitFieldInput(screen.getAllByDisplayValue<HTMLInputElement>("0")[1], "5031");
+    commitFieldInput(portInputs()[1], "5031");
     const socket = await saveAndRetrieve(result);
     expect(socket.local).toEqual({});
     expect(socket.remote).toEqual({ host: "10.0.0.7", port: 5031 });
@@ -158,7 +162,7 @@ describe("UDP.Socket.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("All interfaces"), {
       target: { value: "localhost" },
     });
-    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    commitFieldInput(portInputs()[0], "5032");
     pressSubmit();
     await expectFieldError(
       screen.getByPlaceholderText("All interfaces"),
@@ -170,7 +174,7 @@ describe("UDP.Socket.useConnectModal", () => {
     await openNew();
     pressSubmit();
     await expectFieldError(
-      screen.getByDisplayValue("0"),
+      screen.getByPlaceholderText("Any"),
       "Local port is required when the device has no remote",
     );
   });
@@ -180,7 +184,7 @@ describe("UDP.Socket.useConnectModal", () => {
     fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
     const host = await screen.findByPlaceholderText("192.168.1.20");
     fireEvent.change(host, { target: { value: "plc:502" } });
-    commitFieldInput(screen.getAllByDisplayValue<HTMLInputElement>("0")[1], "5031");
+    commitFieldInput(portInputs()[1], "5031");
     pressSubmit();
     await expectFieldError(
       host,
@@ -193,7 +197,7 @@ describe("UDP.Socket.useConnectModal", () => {
     fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
     const host = await screen.findByPlaceholderText("192.168.1.20");
     fireEvent.change(host, { target: { value: "  " } });
-    commitFieldInput(screen.getAllByDisplayValue<HTMLInputElement>("0")[1], "5031");
+    commitFieldInput(portInputs()[1], "5031");
     pressSubmit();
     await expectFieldError(host, "Host is required");
   });
@@ -233,7 +237,7 @@ describe("UDP.Socket.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("udp") },
     });
-    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    commitFieldInput(portInputs()[0], "5032");
     await saveAndRetrieve(result);
     expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
       integration: "udp",
@@ -255,5 +259,50 @@ describe("UDP.Socket.useConnectModal", () => {
       "device_connected",
       expect.anything(),
     );
+  });
+
+  it("should hold typed ports to the UDP port range", async () => {
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
+    const created = await createSocket(rack.key);
+    const { result } = await renderModalOpener(
+      UDP.Socket.useConnectModal,
+      [{ deviceKey: created.key }],
+      { client },
+    );
+    await screen.findByDisplayValue(created.name);
+    const [local, remote] = portInputs();
+    commitFieldInput(local, "0");
+    commitFieldInput(remote, "70000");
+    const saved = await saveAndRetrieve(result);
+    expect(saved.local.port).toBe(1);
+    expect(saved.remote?.port).toBe(65535);
+  });
+
+  it("should let the operating system pick a cleared local port", async () => {
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
+    const created = await createSocket(rack.key);
+    const { result } = await renderModalOpener(
+      UDP.Socket.useConnectModal,
+      [{ deviceKey: created.key }],
+      { client },
+    );
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5032"), "");
+    expect(screen.getByPlaceholderText("Any")).toBe(portInputs()[0]);
+    const saved = await saveAndRetrieve(result);
+    expect(saved.local).toEqual({ host: "127.0.0.1" });
+  });
+
+  it("should make each port field only as wide as the top port", async () => {
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
+    const created = await createSocket(rack.key);
+    await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: created.key }], {
+      client,
+    });
+    await screen.findByDisplayValue(created.name);
+    for (const input of portInputs()) {
+      commitFieldInput(input, "65535");
+      await waitFor(() => expect(input.value).toBe("65535"));
+      expectNarrowPort(input);
+    }
   });
 });
