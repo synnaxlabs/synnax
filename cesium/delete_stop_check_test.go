@@ -114,14 +114,14 @@ var _ = Describe(
 					return out
 				}
 
-				It("Should end a channel Delete that starts during the stop with "+
-					"ErrDBClosed, and keep the channel", func(ctx SpecContext) {
-					other := GenerateChannelKey()
-					Expect(db.CreateChannel(ctx, cesium.Channel{
-						Key:      other,
-						Index:    idx,
-						DataType: telem.Int64T,
-					})).To(Succeed())
+				It("Should end a channel Delete that waits behind a held Delete at "+
+					"the stop with ErrDBClosed, and keep the channel", func(ctx SpecContext) {
+					first, other := GenerateChannelKey(), GenerateChannelKey()
+					Expect(db.CreateChannel(
+						ctx,
+						cesium.Channel{Key: first, Index: idx, DataType: telem.Int64T},
+						cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
+					)).To(Succeed())
 					hold := &syncHold{
 						held:    make(chan struct{}),
 						release: make(chan struct{}),
@@ -130,35 +130,34 @@ var _ = Describe(
 					DeferCleanup(release)
 					hold.armed.Store(true)
 					faults.logHold.Store(hold)
-					ranged := make(chan error, 1)
-					go func() {
-						ranged <- db.DeleteTimeRange(
-							ctx,
-							[]cesium.ChannelKey{data},
-							(11 * telem.SecondTS).Range(13*telem.SecondTS),
-						)
-					}()
+					firstDone := make(chan error, 1)
+					go func() { firstDone <- db.Delete([]cesium.ChannelKey{first}) }()
 					Eventually(hold.held).Should(BeClosed())
 					cancel()
-					// The DeleteTimeRange ends once the state closes, while the close
-					// of
-					// the log waits for the held sync.
-					Eventually(ranged).Should(Receive())
 					deleted := make(chan error, 1)
 					go func() { deleted <- db.Delete([]cesium.ChannelKey{other}) }()
-					var delErr error
-					Eventually(deleted).
-						WithTimeout(2 * time.Second).
-						Should(Receive(&delErr))
+					By(
+						"Holding the second Delete behind the first, which waits on the log",
+					)
+					Consistently(deleted).
+						WithTimeout(100 * time.Millisecond).
+						ShouldNot(Receive())
 					release()
+					var firstErr, delErr error
+					Eventually(firstDone).Should(Receive(&firstErr))
+					Eventually(deleted).Should(Receive(&delErr))
 					Expect(stop()).To(Succeed())
 					faults.logHold.Store(nil)
 					live = false
 					Expect(db.Close()).To(Succeed())
 					open(ctx)
+					_, firstFind := db.RetrieveChannel(ctx, first)
 					_, findErr := db.RetrieveChannel(ctx, other)
 					GinkgoWriter.Printf(
-						"probe delete in the stop: delete %v; channel %v\n",
+						"probe delete behind a held delete: first %v, channel %v; "+
+							"second %v, channel %v\n",
+						firstErr,
+						firstFind,
 						delErr,
 						findErr,
 					)
