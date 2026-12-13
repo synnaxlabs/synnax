@@ -140,6 +140,9 @@ type logKey struct {
 	// to store.
 	ranges []keyRange
 	asked  int
+	// dropped counts the samples of the key that a commit asked to store and that a
+	// drop took out once none of them could store, for the report at Close.
+	dropped uint32
 	// whole counts the first ranges that the commit in progress stores whole, and split
 	// the stored samples of the next range. When those samples end before the written
 	// bytes of the segment, cut is true and point is their end.
@@ -1433,10 +1436,11 @@ func (w *logWriter) commitAsked() error {
 	return err
 }
 
-// dropFinal drops every held sample of a stored writer that does not write its clock
-// once none of them can store, as its Close would, so they take no room until then. It
-// counts the samples that a commit asked to store for the report at Close. It returns
-// left, the most samples that a key holds, or zero when it drops them.
+// dropFinal drops the held samples of each key of batch, for a stored writer that does
+// not write its clock, once none of them can store, as its Close would, so they take no
+// room until then. It counts them for the report at Close. A key that skip held keeps
+// its samples for its next commit, since some of them can lie on stamps. It returns
+// left, the most samples that a key of batch holds, or zero when it drops them.
 func (w *logWriter) dropFinal(left uint32) (uint32, error) {
 	if w.stamps == nil || w.unstored {
 		return left, nil
@@ -1445,22 +1449,24 @@ func (w *logWriter) dropFinal(left uint32) (uint32, error) {
 	if err != nil || !final {
 		return left, err
 	}
-	w.stamps.dropped += w.askedSamples()
-	for _, lk := range w.keys {
+	for _, lk := range w.batch {
 		if lk.w != nil {
 			lk.w.PutBack()
+		}
+		for _, r := range lk.ranges[:lk.asked] {
+			lk.dropped += r.samples
 		}
 		lk.ranges, lk.asked = lk.ranges[:0], 0
 	}
 	return 0, nil
 }
 
-// askedSamples returns the most samples of one key that the last commits asked to
-// store.
+// askedSamples returns the most samples of one key that commits asked to store and
+// that no commit stored: those that a drop took out, and those that the key holds.
 func (w *logWriter) askedSamples() uint32 {
 	var most uint32
 	for _, lk := range w.keys {
-		var n uint32
+		n := lk.dropped
 		for _, r := range lk.ranges[:lk.asked] {
 			n += r.samples
 		}
@@ -1472,9 +1478,12 @@ func (w *logWriter) askedSamples() uint32 {
 // dropHeld drops the samples that a writer that does not write its clock holds, and
 // reports to the error handler the samples that a commit asked to store.
 func (w *logWriter) dropHeld() {
-	dropped := w.stamps.asked + w.stamps.dropped + w.askedSamples()
+	dropped := w.stamps.asked + w.askedSamples()
 	w.putBack()
-	w.stamps.unplaced, w.stamps.asked, w.stamps.dropped = 0, 0, 0
+	for _, lk := range w.keys {
+		lk.dropped = 0
+	}
+	w.stamps.unplaced, w.stamps.asked = 0, 0
 	if dropped > 0 {
 		w.e.errorHandler(errors.Wrapf(
 			index.ErrDiscontinuous,

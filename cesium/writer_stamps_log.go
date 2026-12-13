@@ -63,9 +63,6 @@ type placer struct {
 	// sample had an alignment. They stream on a number that is never stored. asked
 	// counts those of them that a commit asked to store.
 	unplaced, asked uint32
-	// dropped counts the samples that a commit asked to store and that a drop took out
-	// once none of them could store, for the report at Close.
-	dropped uint32
 	// stored is true for a writer that stores its samples.
 	stored bool
 	// stopped is true once a sample can have no place on the stamps of the clock, and

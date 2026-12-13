@@ -348,6 +348,48 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		},
 	)
 
+	It("Should keep the samples of a key that skip holds out of a commit that drops "+
+		"the final samples of the other keys, and store them at the next commit of "+
+		"the key", func(ctx SpecContext) {
+		held := GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		writeClock(ctx, 10, 11)
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{data, held},
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{data, held},
+			[]telem.Series{
+				telem.NewSeriesV[int64](1, 2, 3, 4),
+				telem.NewSeriesV[int64](5, 6, 7, 8),
+			},
+		), nil))
+		end := 11*telem.SecondTS + 1
+		commitHeld := func() {
+			GinkgoHelper()
+			last, skipped := MustSucceed2(w.Commit(
+				ctx,
+				func(key cesium.ChannelKey) bool { return key == held },
+			))
+			Expect(last).To(Equal(end))
+			Expect(skipped).To(BeTrue())
+		}
+		commitHeld()
+		writeClock(ctx, 20, 21)
+		commitHeld()
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(end))
+		Expect(w.Close()).To(Succeed())
+		Expect(reports).To(Receive(dropped(2)))
+		Expect(reports).ToNot(Receive())
+		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
+		Expect(read(ctx, held)).To(ConsistOf(MatchSeriesDataV[int64](5, 6)))
+	})
+
 	DescribeTable("Should store a write past the stamps in parts as the clock stamps "+
 		"it, and read it back after a reopen", func(
 		ctx SpecContext,
@@ -832,6 +874,56 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			int64(2),
 		),
 	)
+
+	It("Should keep the samples of a key that skip holds out of a commit that seals "+
+		"a segment of a writer of the clock at the file size cap, and read them back "+
+		"after the next commit of the key", func(ctx SpecContext) {
+		stop()
+		Expect(db.Close()).To(Succeed())
+		open(ctx, cesium.WithFileSizeCap(16))
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx, data},
+			Start:    10 * telem.SecondTS,
+		}))
+		write := func(second telem.TimeStamp) {
+			GinkgoHelper()
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(second),
+					telem.NewSeriesV(int64(second)),
+				},
+			), nil))
+		}
+		write(10)
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
+		for s := telem.TimeStamp(11); s < 14; s++ {
+			write(s)
+			end, skipped := MustSucceed2(w.Commit(
+				ctx,
+				func(key cesium.ChannelKey) bool { return key == data },
+			))
+			Expect(end).To(Equal(s*telem.SecondTS + 1))
+			Expect(skipped).To(BeTrue())
+		}
+		write(14)
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(14*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+		Expect(reports).ToNot(Receive())
+		var stored []int64
+		for _, s := range read(ctx, data) {
+			stored = append(stored, s.Unmarshal[int64]()...)
+		}
+		Expect(stored).To(Equal([]int64{10, 11, 12, 13, 14}))
+		sealed := 0
+		for _, name := range entryNames(fs, fmt.Sprint(idx)) {
+			if strings.HasSuffix(name, ".seg") {
+				sealed++
+			}
+		}
+		Expect(sealed).To(BeNumerically(">", 1))
+	})
 
 	It("Should keep the writer open when the context ends in the wait for stamps of "+
 		"the commit before a take, and take the clock at the next write", func(
