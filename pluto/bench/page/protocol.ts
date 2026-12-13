@@ -59,12 +59,12 @@ export const coreProps = (c: Case): SyntheticCoreProps => ({
   channels: channelCount(c),
 });
 
-/** What the worker reads from its own WebGL2 context at start. */
+/** What the worker reads from the WebGL2 context of Pluto's canvas once it has one. */
 export interface RendererInfo {
   type: "renderer";
-  /** The unmasked renderer string, or "none" when the worker has no WebGL2. */
+  /** The unmasked renderer string, or "none" when the canvas has no WebGL2 context. */
   renderer: string;
-  /** True when the worker's context has the GPU timer extension. */
+  /** True when the canvas's context has the GPU timer extension. */
   timer: boolean;
   /** The worker's time origin, so the driver can put its frames on the page's clock. */
   origin: number;

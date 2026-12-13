@@ -65,6 +65,7 @@ var _ = Describe("Text holder", func() {
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channels,
+			Framer:  node.Framer,
 		}))
 	})
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {

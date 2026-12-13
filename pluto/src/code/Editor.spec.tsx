@@ -336,7 +336,7 @@ describe("Editor", () => {
       renderEditor({ initialValue: "y", isBlock: true });
       expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
       const uri = monaco.Uri.parse.mock.calls[0][0];
-      expect(uri).toMatch(/^arc:\/\/block\//);
+      expect(uri).toMatch(/^arc:\/\/block\/[^?#]+#/);
       expect(monaco.editor.createModel).toHaveBeenCalledWith(
         "y",
         "arc",
@@ -363,14 +363,26 @@ describe("Editor", () => {
     it.each([
       {
         name: "an automation",
+        isBlock: false,
         isModule: false,
         uri: /^arc:\/\/automation\/[^?]+\?stored$/,
       },
-      { name: "a module", isModule: true, uri: /^arc:\/\/module\/[^?]+\?stored$/ },
+      {
+        name: "a module",
+        isBlock: false,
+        isModule: true,
+        uri: /^arc:\/\/module\/[^?]+\?stored$/,
+      },
+      {
+        name: "a block",
+        isBlock: true,
+        isModule: false,
+        uri: /^arc:\/\/block\/[^?#]+\?stored#[\w-]+$/,
+      },
     ])(
       "should mark the uri of the stored text of $name for the language server",
-      ({ isModule, uri }) => {
-        renderEditor({ initialValue: "w", isModule, stored: true });
+      ({ isBlock, isModule, uri }) => {
+        renderEditor({ initialValue: "w", isBlock, isModule, stored: true });
         expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
         expect(monaco.Uri.parse.mock.calls[0][0]).toMatch(uri);
         expect(monaco.editor.createModel).toHaveBeenCalledWith(
