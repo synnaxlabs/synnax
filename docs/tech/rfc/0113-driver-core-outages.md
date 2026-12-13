@@ -56,8 +56,21 @@ Driver that restarts while the Core is down still starts with no tasks.
 
 `bypass::pipeline::Writer::write` (`driver/bypass/pipeline/writer.h:43-61`) publishes to
 the bus and hands the frame to a `bypass::pipeline::Forwarder` (NEW), which opens,
-writes, and reopens the task's Core writer on its own thread. `open_writer` returns at
-once. The handoff queue holds 64 MB.
+writes, and reopens the task's Core writer on its own thread. `open_writer` waits for
+the first open, and returns once it succeeds, fails for good, or fails with a transient
+error, such as an unreachable Core or a missing license. All forwarders share one queue
+budget, the Driver setting `outage.queue_size`, 256 MB by default. The forwarder sends
+each frame at once. Frames that come during a send go together in the next one. A stop
+sends what the queue holds for at most `outage.drain_timeout`, 5 s by default, then
+cancels the Core stream, and drops and counts the rest. A stop during a backoff drops
+and counts the queue at once, because the Core is down and the forwarder does not try it
+again. A stop cancels a Core open in progress at the drain deadline.
+
+The forwarder retrieves the channels of a writer before its first Core open. A task that
+starts while the Core is already unreachable therefore publishes to the bus with clock 0
+until that retrieve succeeds. For the outage, Arc pairs those series with synthetic
+timestamps, and the clocks change when the Core returns. Only local pairing is affected:
+the Core sets the clocks of stored data. SY-7139 tracks a fix.
 
 After a transient or interrupted Core error (§3.8), the forwarder closes the live
 writer, spools the queued frames in order, and reopens the live writer only after the
@@ -67,9 +80,25 @@ queue is empty. Every spooled frame therefore comes before the next live session
 gRPC finds a silent network loss only when a keepalive ping goes unanswered, so the
 Driver pings the Core every 10 s and closes a connection whose ping goes 20 s without an
 answer. That fails every call on the connection, the forwarder's included, in about 30
-s. The Core accepts pings as often as every 5 s. The 64 MB queue covers that time at up
-to about 2 MB/s. A reachable Core too slow for the task fills it, and `write` then drops
-the frame and counts it.
+s. The Core accepts pings as often as every 5 s. The 256 MB budget covers that time at
+up to about 8 MB/s for all tasks together. A reachable Core too slow for a task makes
+`write` wait, as a direct Core writer does, so no frame drops. It waits while the Core
+has queued frames to send. Frames that queued during an outage do not count, so a task
+does not wait for the backlog to drain. It also waits for space when the budget is full.
+The stall bound is 2 ms, or 8 times the average time the Core takes per frame when that
+is longer. Until the Core takes its second frame, it is 50 ms, since a first frame can
+be slow. A frame that takes the stall bound or longer stays out of the average, but
+three such frames in a row show a slower Core, and the last one sets the average. A Core
+that takes no frame for the stall bound counts as stalled, and `write` does not wait on
+it. One `write` waits at most the stall bound for the Core, and then the frames it
+waited behind stop counting. A stop ends the wait. While the Core is unreachable,
+`write` drops the frame and counts it.
+
+After a short network loss, the Core can still hold the old writer's control subject and
+refuse the reopened one with `sy.control.subject_taken`. The forwarder keeps its queue
+and reopens for up to 1 min from the first refusal, as the acquisition pipeline does
+(`pipeline::SubjectRefusals`), then stops with the refusal. Two Drivers on one rack
+therefore still fail.
 
 Any other Core error, such as a deleted channel, closes the forwarder; the next `write`
 returns it and the task stops as today (`acquisition.cpp:162-167`).
@@ -82,6 +111,11 @@ applies decreases and closes too, so two tasks on one Driver can hand off a chan
 forwarder opens each Core writer with the authorities in effect. On reconnect, the
 forwarders open before the task manager retrieves control states
 (`driver/task/manager.cpp:260-271`).
+
+Authority changes go through the forwarder queue in order with the frames. While the
+Core is up, only an increase applies to the local mirror at once. A decrease reaches the
+Core and the other writers only after the frames queued before it, which can take
+seconds when the Core is slow.
 
 ### 3.2 Streamers read the bus without the Core
 
