@@ -95,14 +95,10 @@ class ChannelGroups(ConsoleCase):
         self.console.channels.expand_group(METRICS_GROUP)
         group_item = self.console.channels.tree.get_group(self.group_a)
         self.console.channels.tree.expand(group_item)
-
-        found = [
-            self.console.channels.tree.find_by_name("channel:", n)
-            for n in [self.channels[0], self.channels[1]]
-        ]
-        items = [item for item in found if item is not None]
-        assert len(items) == 2, "Expected to find both channels for nested group"
-        self.console.channels.tree.group(items, self.group_b)
+        # The channels show inside the expanded group_a.
+        self.console.channels.group(
+            names=[self.channels[0], self.channels[1]], group_name=self.group_b
+        )
         self.console.channels.hide_channels()
 
         # Verify nested group is visible.

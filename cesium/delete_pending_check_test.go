@@ -35,6 +35,8 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			idx, data, str cesium.ChannelKey
 			keys           []cesium.ChannelKey
 		)
+		// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+		BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 		open := func(ctx context.Context) {
 			GinkgoHelper()
 			db = MustOpen(cesium.Open(
