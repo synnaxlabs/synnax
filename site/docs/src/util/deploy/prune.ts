@@ -23,16 +23,7 @@ export interface Deployment {
   version: string | null;
 }
 
-/** The longest that the client waits for Vercel's rate limit to reset. */
-export const MAX_WAIT = 60 * 1000;
-
-/** How many times the client waits for Vercel's rate limit before it gives up. */
-export const MAX_WAITS = 3;
-
-/**
- * Vercel's rate limit stopped a request, and the limit resets later than `MAX_WAIT`
- * from now, or the request waited `MAX_WAITS` times.
- */
+/** Vercel's rate limit stopped a request. */
 export class RateLimitError extends Error {
   constructor(method: string, path: string) {
     super(`Vercel returned 429 for ${method} ${path}`);
@@ -65,8 +56,8 @@ export interface PruneOptions {
  * host can roll back. A deploy in progress serves no domain yet, so `keep` must be
  * longer than a deploy takes. It reads what the domains serve again every
  * `RECHECK_EVERY` removals, so a rollback during a run does not lose its deployment.
- * When Vercel's rate limit stops a removal, it stops and leaves the rest to the next
- * run.
+ * When Vercel's rate limit stops a request after the first read, it returns what it
+ * removed and leaves the rest to the next run.
  */
 export const prune = async (
   vercel: Vercel,
@@ -90,16 +81,15 @@ export const prune = async (
     .sort((a, b) => a.created - b.created)
     .slice(0, limit);
   const removed: string[] = [];
-  for (const [i, { id }] of stale.entries()) {
-    if (i > 0 && i % RECHECK_EVERY === 0) served = await vercel.served();
-    if (served.has(id)) continue;
-    try {
+  try {
+    for (const [i, { id }] of stale.entries()) {
+      if (i > 0 && i % RECHECK_EVERY === 0) served = await vercel.served();
+      if (served.has(id)) continue;
       await vercel.remove(id);
-    } catch (e) {
-      if (e instanceof RateLimitError) break;
-      throw e as Error;
+      removed.push(id);
     }
-    removed.push(id);
+  } catch (e) {
+    if (!(e instanceof RateLimitError)) throw e as Error;
   }
   return removed;
 };
@@ -111,9 +101,6 @@ export interface VercelOptions {
   team: string;
   project: string;
   fetch?: typeof fetch;
-  /** Returns the current time, in milliseconds since the Unix epoch. */
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
 }
 
 interface Page {
@@ -134,33 +121,21 @@ export const createVercel = ({
   team,
   project,
   fetch: fetcher = globalThis.fetch,
-  now = Date.now,
-  sleep = async (ms) => await new Promise((resolve) => setTimeout(resolve, ms)),
 }: VercelOptions): Vercel => {
-  const call = async (path: string, method = "GET"): Promise<Response> => {
+  const send = async (path: string, method: string): Promise<Response> => {
     const separator = path.includes("?") ? "&" : "?";
     return await fetcher(`${VERCEL_URL}${path}${separator}teamId=${team}`, {
       method,
       headers: { Authorization: `Bearer ${token}` },
     });
   };
-  // Returns how long to wait before Vercel's rate limit lets a request through.
-  const wait = (response: Response): number => {
-    const retryAfter = Number(response.headers.get("Retry-After"));
-    if (retryAfter > 0) return retryAfter * 1000;
-    const reset = Number(response.headers.get("X-RateLimit-Reset"));
-    if (reset > 0) return reset * 1000 - now();
-    return Infinity;
+  const call = async (path: string, method = "GET"): Promise<Response> => {
+    const response = await send(path, method);
+    if (response.status === 429) throw new RateLimitError(method, path);
+    return response;
   };
   const request = async (path: string, method = "GET"): Promise<Response> => {
-    let response = await call(path, method);
-    for (let waits = 0; response.status === 429; waits++) {
-      const ms = wait(response);
-      if (waits === MAX_WAITS || !(ms <= MAX_WAIT))
-        throw new RateLimitError(method, path);
-      await sleep(Math.max(ms, 0));
-      response = await call(path, method);
-    }
+    const response = await call(path, method);
     if (!response.ok)
       throw new Error(`Vercel returned ${response.status} for ${method} ${path}`);
     return response;

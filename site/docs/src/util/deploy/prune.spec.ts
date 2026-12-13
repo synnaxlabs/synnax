@@ -12,8 +12,6 @@ import { describe, expect, it, type Mock, vi } from "vitest";
 import {
   createVercel,
   type Deployment,
-  MAX_WAIT,
-  MAX_WAITS,
   prune,
   RateLimitError,
   RECHECK_EVERY,
@@ -139,6 +137,20 @@ describe("prune", () => {
     expect(removed).toEqual(["a"]);
   });
 
+  it("should stop when the rate limit stops a recheck of the domains", async () => {
+    const stale = Array.from({ length: RECHECK_EVERY + 2 }, (_, i) =>
+      daysAgo(`d${i}`, 100 - i),
+    );
+    const { vercel, removed } = fake([...stale, daysAgo("newest", 1)]);
+    let reads = 0;
+    vercel.served = async () => {
+      if (reads++ > 0) throw new RateLimitError("GET", "/v4/aliases/docs.x");
+      return new Set();
+    };
+    expect(await prune(vercel, OPTIONS)).toHaveLength(RECHECK_EVERY);
+    expect(removed).toHaveLength(RECHECK_EVERY);
+  });
+
   it("should throw when a removal fails for another reason", async () => {
     const { vercel } = fake([daysAgo("old", 9), daysAgo("newer", 8)]);
     vercel.remove = async () => {
@@ -240,6 +252,12 @@ describe("createVercel", () => {
       );
     });
 
+    it("should throw a RateLimitError when an alias lookup is limited", async () => {
+      const fetch = responses(json({ domains: [{ name: "docs.x" }] }), json({}, 429));
+      const vercel = createVercel({ ...options, fetch });
+      await expect(vercel.served()).rejects.toThrow(RateLimitError);
+    });
+
     it("should throw when the project has no domains", async () => {
       const vercel = createVercel({
         ...options,
@@ -259,49 +277,11 @@ describe("createVercel", () => {
       expect(fetch.mock.calls[0][1]?.method).toEqual("DELETE");
     });
 
-    const limited = (headers: Record<string, string>): Response =>
-      json({}, 429, headers);
-
-    it("should wait for Retry-After and try again", async () => {
-      const fetch = responses(limited({ "Retry-After": "2" }), json({}));
-      const sleep = vi.fn(async () => {});
-      await createVercel({ ...options, fetch, sleep }).remove("dpl_1");
-      expect(sleep.mock.calls).toEqual([[2000]]);
-      expect(fetch).toHaveBeenCalledTimes(2);
-    });
-
-    it("should wait until X-RateLimit-Reset and try again", async () => {
-      const fetch = responses(limited({ "X-RateLimit-Reset": "105" }), json({}));
-      const sleep = vi.fn(async () => {});
-      const now = () => 100_000;
-      await createVercel({ ...options, fetch, sleep, now }).remove("dpl_1");
-      expect(sleep.mock.calls).toEqual([[5000]]);
-      expect(fetch).toHaveBeenCalledTimes(2);
-    });
-
-    it("should throw a RateLimitError when the limit resets too late", async () => {
-      const reset = String((MAX_WAIT + 1000) / 1000);
-      const fetch = responses(limited({ "X-RateLimit-Reset": reset }));
-      const sleep = vi.fn(async () => {});
-      const vercel = createVercel({ ...options, fetch, sleep, now: () => 0 });
+    it("should throw a RateLimitError when Vercel limits the rate", async () => {
+      const fetch = responses(json({}, 429, { "Retry-After": "2" }));
+      const vercel = createVercel({ ...options, fetch });
       await expect(vercel.remove("dpl_1")).rejects.toThrow(RateLimitError);
-      expect(sleep).not.toHaveBeenCalled();
-    });
-
-    it("should throw a RateLimitError when Vercel gives no reset time", async () => {
-      const vercel = createVercel({ ...options, fetch: responses(limited({})) });
-      await expect(vercel.remove("dpl_1")).rejects.toThrow(RateLimitError);
-    });
-
-    it("should throw a RateLimitError after it waits MAX_WAITS times", async () => {
-      const fetch = vi.fn(async () => limited({ "Retry-After": "1" }));
-      const sleep = vi.fn(async () => {});
-      const vercel = createVercel({ ...options, fetch, sleep });
-      await expect(vercel.remove("dpl_1")).rejects.toThrow(
-        "Vercel returned 429 for DELETE /v13/deployments/dpl_1",
-      );
-      expect(sleep).toHaveBeenCalledTimes(MAX_WAITS);
-      expect(fetch).toHaveBeenCalledTimes(MAX_WAITS + 1);
+      expect(fetch).toHaveBeenCalledTimes(1);
     });
   });
 });
