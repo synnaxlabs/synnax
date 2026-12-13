@@ -74,25 +74,25 @@ WriteChannel struct {
 }
 
 State enum {
-    error_active = "error_active" {
+    error_active    = "error_active" {
         @doc value "is a controller that sends and receives with few errors."
     }
-    error_warning = "error_warning" {
+    error_warning   = "error_warning" {
         @doc value "is a controller whose error counter reached 96."
     }
-    error_passive = "error_passive" {
+    error_passive   = "error_passive" {
         @doc value """
             is a controller whose error counter reached 128, so it no longer signals
             errors to the other nodes.
         """
     }
-    bus_off = "bus_off" {
+    bus_off         = "bus_off" {
         @doc value "is a controller that left the bus after too many errors."
     }
     adapter_missing = "adapter_missing" {
         @doc value "is a bus whose adapter the host of the Driver does not have."
     }
-    closed = "closed" {
+    closed          = "closed" {
         @doc value "is a bus whose adapter the Driver does not have open."
     }
 
@@ -143,7 +143,9 @@ StatusDetails struct {
         """
     }
 
-    @doc value "identifies the bus and rack of a status, and holds the health of the bus."
+    @doc value """
+        identifies the bus and rack of a status, and holds the health of the bus.
+    """
 }
 
 Status = status.Status<StatusDetails> {
