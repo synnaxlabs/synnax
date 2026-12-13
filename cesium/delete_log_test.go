@@ -150,6 +150,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		// once.
 		changesMu sync.Mutex
 	)
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
@@ -227,6 +228,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			all  []cesium.ChannelKey
 			iter *cesium.Iterator
 		)
+		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		// writeOn writes the stamps from second from, ten of them, to idx, and the
 		// seconds as values to each key of on after idx, its first.
 		writeOn := func(ctx context.Context, from int, on ...cesium.ChannelKey) {
@@ -626,12 +628,17 @@ var _ = Describe("Delete on the pointer log", func() {
 		})
 	})
 
-	It("Should refuse a delete after Close", func(ctx SpecContext) {
+	DescribeTable("Should refuse a delete", func(ctx SpecContext, closed bool) {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		if closed {
+			Expect(db.Close()).To(Succeed())
+		}
 		Expect(db.DeleteTimeRange(ctx, keys, span(0, 1))).
 			To(MatchError(cesium.ErrDBClosed))
-	})
+	},
+		Entry("after the stop of Run", false),
+		Entry("after Close", true),
+	)
 
 	DescribeTable(
 		"Should change nothing for a range with no data",
@@ -793,6 +800,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	Describe("An open read across a delete of one key", func() {
 		var iter *cesium.Iterator
+		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11, 12, 13)
 			iter = MustOpen(db.OpenIterator(cesium.IteratorConfig{
@@ -1044,6 +1052,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			iter *cesium.Iterator
 			dir  string
 		)
+		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11)
 			iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
