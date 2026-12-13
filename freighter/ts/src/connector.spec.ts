@@ -56,6 +56,9 @@ import {
 
 const messageZ = z.object({ message: z.string() });
 
+// The Bun defaults, then MLKEM1024.
+const BUN_GROUPS = "X25519MLKEM768:X25519:P-256:P-384:MLKEM1024";
+
 const KEY_ARGS = "-newkey rsa:2048 -nodes -days 1";
 
 const openssl = (dir: string, args: string): void => {
@@ -312,62 +315,66 @@ describe("trustCA", () => {
     });
   });
 
-  describe("with a server that offers only X25519MLKEM768", () => {
-    let hybrid: Server;
-    let hybridWSS: WebSocketServer;
-    let hybridEndpoint: url.URL;
+  // The second list is the groups of a Core in cnsa2 mode.
+  describe.each(["X25519MLKEM768", "SecP384r1MLKEM1024:MLKEM1024"])(
+    "with a server that offers only %s",
+    (groups) => {
+      let limited: Server;
+      let limitedWSS: WebSocketServer;
+      let limitedEndpoint: url.URL;
 
-    beforeAll(async () => {
-      hybrid = createServer(
-        {
-          key: readFileSync(join(dir, "server.key")),
-          cert: readFileSync(join(dir, "server.crt")),
-          ecdhCurve: "X25519MLKEM768",
-        },
-        (req, res) => {
-          res.setHeader("Content-Type", "application/json");
-          req.pipe(res);
-        },
-      );
-      hybridWSS = new WebSocketServer({ server: hybrid });
-      hybridWSS.on("connection", (ws) => {
-        ws.send(Buffer.from(JSON.stringify({ type: "open" })));
+      beforeAll(async () => {
+        limited = createServer(
+          {
+            key: readFileSync(join(dir, "server.key")),
+            cert: readFileSync(join(dir, "server.crt")),
+            ecdhCurve: groups,
+          },
+          (req, res) => {
+            res.setHeader("Content-Type", "application/json");
+            req.pipe(res);
+          },
+        );
+        limitedWSS = new WebSocketServer({ server: limited });
+        limitedWSS.on("connection", (ws) => {
+          ws.send(Buffer.from(JSON.stringify({ type: "open" })));
+        });
+        await new Promise<void>((resolve) => limited.listen(0, "127.0.0.1", resolve));
+        const address = limited.address();
+        if (address == null || typeof address === "string")
+          throw new Error("the server has no TCP address");
+        limitedEndpoint = new url.URL({ host: "127.0.0.1", port: address.port });
       });
-      await new Promise<void>((resolve) => hybrid.listen(0, "127.0.0.1", resolve));
-      const address = hybrid.address();
-      if (address == null || typeof address === "string")
-        throw new Error("the server has no TCP address");
-      hybridEndpoint = new url.URL({ host: "127.0.0.1", port: address.port });
-    });
 
-    afterAll(async () => {
-      hybridWSS.clients.forEach((ws) => ws.terminate());
-      hybrid.closeAllConnections();
-      await new Promise((resolve) => hybrid.close(resolve));
-    });
-
-    it("should negotiate the hybrid group for a request", async () => {
-      const client = new HTTPClient({
-        endpoint: hybridEndpoint,
-        codec: binary.JSON_CODEC,
-        secure: true,
-        connector: trustCA(ca),
+      afterAll(async () => {
+        limitedWSS.clients.forEach((ws) => ws.terminate());
+        limited.closeAllConnections();
+        await new Promise((resolve) => limited.close(resolve));
       });
-      const res = await client.send("/", { message: "hi" }, messageZ, messageZ);
-      expect(res).toEqual({ message: "hi" });
-    });
 
-    it("should negotiate the hybrid group for a stream", async () => {
-      const client = new WebSocketClient({
-        endpoint: hybridEndpoint,
-        codec: binary.JSON_CODEC,
-        secure: true,
-        connector: trustCA(ca),
+      it("should negotiate a group for a request", async () => {
+        const client = new HTTPClient({
+          endpoint: limitedEndpoint,
+          codec: binary.JSON_CODEC,
+          secure: true,
+          connector: trustCA(ca),
+        });
+        const res = await client.send("/", { message: "hi" }, messageZ, messageZ);
+        expect(res).toEqual({ message: "hi" });
       });
-      const stream = await client.stream("/", messageZ, messageZ);
-      stream.closeSend();
-    });
-  });
+
+      it("should negotiate a group for a stream", async () => {
+        const client = new WebSocketClient({
+          endpoint: limitedEndpoint,
+          codec: binary.JSON_CODEC,
+          secure: true,
+          connector: trustCA(ca),
+        });
+        const stream = await client.stream("/", messageZ, messageZ);
+        stream.closeSend();
+      });
+    },
+  );
 
   describe("in runtimes without a CA option for WebSockets", () => {
     afterEach(() => {
@@ -390,7 +397,7 @@ describe("trustCA", () => {
       vi.unstubAllGlobals();
     });
 
-    it("should give only the CA to fetch", async () => {
+    it("should give the CA and the key exchange groups to fetch", async () => {
       vi.stubGlobal("Bun", {});
       const fetch = vi.fn(async () => new Response("ok"));
       vi.stubGlobal("fetch", fetch);
@@ -398,11 +405,23 @@ describe("trustCA", () => {
       await trustCA(ca).fetch("https://127.0.0.1", init);
       expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", {
         ...init,
-        tls: { ca: [ca] },
+        tls: { ecdhCurve: BUN_GROUPS, ca: [ca] },
       });
     });
 
-    it("should give only the CA to a WebSocket", async () => {
+    it("should give the key exchange groups to fetch without a CA", async () => {
+      vi.stubGlobal("Bun", {});
+      const fetch = vi.fn(async () => new Response("ok"));
+      vi.stubGlobal("fetch", fetch);
+      const init = { method: "POST", body: new Uint8Array(), headers: {} };
+      await defaultConnector().fetch("https://127.0.0.1", init);
+      expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", {
+        ...init,
+        tls: { ecdhCurve: BUN_GROUPS },
+      });
+    });
+
+    it("should give the CA and the key exchange groups to a WebSocket", async () => {
       vi.stubGlobal("Bun", {});
       const args: unknown[] = [];
       class FakeWebSocket {
@@ -413,7 +432,10 @@ describe("trustCA", () => {
       vi.stubGlobal("WebSocket", FakeWebSocket);
       const headers = { Authorization: "Bearer token" };
       await trustCA(ca).dial("wss://127.0.0.1", headers);
-      expect(args).toEqual(["wss://127.0.0.1", { headers, tls: { ca: [ca] } }]);
+      expect(args).toEqual([
+        "wss://127.0.0.1",
+        { headers, tls: { ecdhCurve: BUN_GROUPS, ca: [ca] } },
+      ]);
     });
   });
 });

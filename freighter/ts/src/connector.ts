@@ -111,11 +111,22 @@ const trustedCAs = (ca?: string): string[] => {
   return [...getCACertificates("default"), ...getCACertificates("system")];
 };
 
+// The OpenSSL defaults, then the ML-KEM-1024 groups that a Core in cnsa2 mode accepts.
+// The defaults keep their order and key shares, so only a cnsa2 Core adds a round trip.
+const OPENSSL_GROUPS = "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024";
+
+// OpenSSL 3.5 added the ML-KEM groups and the DEFAULT group list.
+const hasMLKEM = (openssl: string): boolean => {
+  const [major, minor] = openssl.split(".").map(Number);
+  return major > 3 || (major === 3 && minor >= 5);
+};
+
 // A CA list in the TLS options makes Node parse every CA again for each connection,
 // so the connector builds each context once.
 const secureContext = (ca?: string) => {
   const { createSecureContext } = process.getBuiltinModule("node:tls");
-  return { secureContext: createSecureContext({ ca: trustedCAs(ca) }) };
+  const ecdhCurve = hasMLKEM(process.versions.openssl) ? OPENSSL_GROUPS : undefined;
+  return { secureContext: createSecureContext({ ca: trustedCAs(ca), ecdhCurve }) };
 };
 
 const loadUndici = async (ca?: string) => {
@@ -194,8 +205,12 @@ const nodeConnector = (ca?: string): Connector => {
   };
 };
 
-const bunConnector = (ca: string): Connector => {
-  const tls = { ca: [ca] };
+// The BoringSSL of Bun has no SecP384r1MLKEM1024. These are the Bun defaults, then
+// MLKEM1024, which a Core in cnsa2 mode also accepts.
+const BUN_GROUPS = "X25519MLKEM768:X25519:P-256:P-384:MLKEM1024";
+
+const bunConnector = (ca?: string): Connector => {
+  const tls = { ecdhCurve: BUN_GROUPS, ...(ca == null ? {} : { ca: [ca] }) };
   return {
     fetch: async (target, init) => {
       const req: RequestInit & { tls: object } = { ...init, tls };
@@ -237,15 +252,20 @@ const isNode = (): boolean =>
  * connector uses the runtime's global fetch and WebSocket. In Node, the connector
  * trusts the operating system certificate store and Node's default certificates, and
  * sends connections through the proxy that HTTP_PROXY or HTTPS_PROXY names, except to
- * the hosts in NO_PROXY.
+ * the hosts in NO_PROXY. In Node with OpenSSL 3.5 or later and in Bun, the connector
+ * also offers the ML-KEM-1024 key exchange groups that a Core in cnsa2 mode accepts.
  * @throws {Error} in Node, if a proxy variable is not an http or https URL.
  */
-export const defaultConnector = (): Connector =>
-  isNode() ? nodeConnector() : GLOBAL_CONNECTOR;
+export const defaultConnector = (): Connector => {
+  if (isNode()) return nodeConnector();
+  if ("Bun" in globalThis) return bunConnector();
+  return GLOBAL_CONNECTOR;
+};
 
 /**
  * Returns a connector that trusts the CA certificate. In Node and Bun, it trusts no
- * other certificate. In Node, the connector uses the proxy that HTTP_PROXY,
+ * other certificate, and it offers the key exchange groups of
+ * {@link defaultConnector}. In Node, the connector uses the proxy that HTTP_PROXY,
  * HTTPS_PROXY, and NO_PROXY name. In Deno, the connector also trusts Deno's default
  * certificates, and its dial throws, because a Deno WebSocket cannot trust a CA
  * certificate of its own.
