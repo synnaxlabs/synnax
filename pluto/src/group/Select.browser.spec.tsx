@@ -9,7 +9,7 @@
 
 import { group } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { clickInPage } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";

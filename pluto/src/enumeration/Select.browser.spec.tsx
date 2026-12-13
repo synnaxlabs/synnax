@@ -9,7 +9,8 @@
 
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { clickInPage, renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import {
   act,

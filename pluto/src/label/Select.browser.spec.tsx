@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { clickInPage, fillInPage } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { color, id } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";

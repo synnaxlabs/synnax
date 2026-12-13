@@ -17,7 +17,7 @@ import {
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
-import { pressInPage } from "@synnaxlabs/lyra/styletest";
+import { pressInPage } from "@synnaxlabs/lyra/testutil";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";

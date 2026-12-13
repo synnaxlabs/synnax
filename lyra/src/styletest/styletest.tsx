@@ -8,10 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { fireEvent } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach } from "vitest";
-import { type Locator, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 import { render, type RenderResult } from "vitest-browser-react";
 
 import { Theming } from "@/theming";
@@ -95,44 +94,6 @@ const Themed = ({ children }: PropsWithChildren): ReactElement => (
  */
 export const renderThemed = (element: ReactNode): Promise<RenderResult> =>
   render(element, { wrapper: Themed });
-
-/**
- * Clicks the target once it is in the document. The click runs in the page. A
- * Playwright click waits on the Vitest server, which a busy machine can hold for the
- * whole spec timeout. Use it where a spec checks what a click does, not how a real
- * pointer reaches the element.
- */
-export const clickInPage = async (target: Locator | Element): Promise<void> => {
-  fireEvent.click(target instanceof Element ? target : await target.findElement());
-};
-
-/**
- * Focuses the input once it is in the document and sets its value, in the page as
- * {@link clickInPage} clicks.
- */
-export const fillInPage = async (
-  target: Locator | HTMLElement,
-  value: string,
-): Promise<void> => {
-  const el = target instanceof HTMLElement ? target : await target.findElement();
-  el.focus();
-  fireEvent.change(el, { target: { value } });
-};
-
-/**
- * Focuses the target once it is in the document and presses the key on it, in the page
- * as {@link clickInPage} clicks.
- * @param key - The key as `KeyboardEvent.key` names it, such as "Enter".
- */
-export const pressInPage = async (
-  target: Locator | HTMLElement,
-  key: string,
-): Promise<void> => {
-  const el = target instanceof HTMLElement ? target : await target.findElement();
-  el.focus();
-  fireEvent.keyDown(el, { key });
-  fireEvent.keyUp(el, { key });
-};
 
 /**
  * @returns the computed value of a CSS property set to the value, such as a theme

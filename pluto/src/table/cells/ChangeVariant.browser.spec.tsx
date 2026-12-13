@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { clickInPage, renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { Cell } from "@/table/cells";

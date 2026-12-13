@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { Status as Base } from "@synnaxlabs/lyra/status";
-import { clickInPage, fillInPage, renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 

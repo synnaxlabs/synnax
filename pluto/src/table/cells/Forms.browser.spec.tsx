@@ -9,7 +9,8 @@
 
 import { table } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { clickInPage, fillInPage, renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { deep, TimeSpan } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";

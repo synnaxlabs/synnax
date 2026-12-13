@@ -14,7 +14,8 @@ import { describe, expect, it, type Mock, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { useResize, type UseResizeHandler } from "@/hooks";
-import { clickInPage, renderThemed } from "@/styletest";
+import { renderThemed } from "@/styletest";
+import { clickInPage } from "@/testutil";
 
 const BOX = { width: 100, height: 50 };
 

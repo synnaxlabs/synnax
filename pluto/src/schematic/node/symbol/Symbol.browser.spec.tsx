@@ -12,12 +12,8 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import {
-  clickInPage,
-  fillInPage,
-  pressInPage,
-  renderThemed,
-} from "@synnaxlabs/lyra/styletest";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
