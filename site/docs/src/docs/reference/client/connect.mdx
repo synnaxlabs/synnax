@@ -594,8 +594,8 @@ When the client also offers it, the connection uses it. This protects recorded t
 from decryption by a quantum computer in the future. A client that does not offer it
 uses X25519. That connection is encrypted, but it has no post-quantum protection.
 
-The runtime of the client sets the key exchange, not the Synnax client library. These
-runtimes offer X25519MLKEM768:
+The runtime of the client sets the default key exchange. These runtimes offer
+X25519MLKEM768:
 
 | Client     | Runtime                   | X25519MLKEM768 from                                     |
 | ---------- | ------------------------- | ------------------------------------------------------- |
