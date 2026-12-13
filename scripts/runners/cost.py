@@ -20,7 +20,7 @@ import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any, NotRequired, Protocol, TypedDict, cast
+from typing import Any, NotRequired, Protocol, TypedDict
 
 import synnax as sy
 from mypy_boto3_ce.literals import GranularityType, MetricType
@@ -269,7 +269,7 @@ class Prices:
         key = ("spot", info["type"], info["zone"], product)
         if key not in self.cache:
             history = self.ec2[info["region"]].describe_spot_price_history(
-                InstanceTypes=[cast(InstanceTypeType, info["type"])],
+                InstanceTypes=[info["type"]],
                 ProductDescriptions=[product],
                 AvailabilityZone=info["zone"],
                 StartTime=at,
