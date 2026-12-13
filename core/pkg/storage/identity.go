@@ -36,8 +36,8 @@ var (
 	// start while it holds.
 	ErrConverted = errors.New("an undo goes back to before the conversion")
 	// ErrUnread marks a warning of the error handler: the conversion could not read old
-	// time-series files, so their samples are not in the pointer log. The message names
-	// each file.
+	// time-series files or channel directories, so their samples are not in the pointer
+	// log. The message names each one.
 	ErrUnread = errors.New("the conversion left old time-series files unread")
 	// ErrMovedAside marks a warning of the error handler: the Cesium directory holds
 	// files of an earlier conversion that an undo moved aside. The message names their
@@ -200,22 +200,30 @@ func undoneSuffixes(cfg LayerConfig, fs xfs.FS) ([]string, error) {
 	return cesium.UndoneSuffixes(ts)
 }
 
-// reportUnread sends the error handler of cfg the old files that a conversion left
-// unread.
+// reportUnread sends the error handler of cfg the old files and channel directories
+// that a conversion left unread.
 func reportUnread(cfg LayerConfig, unread []cesium.UnreadFile) {
 	if len(unread) == 0 {
 		return
 	}
 	files := make([]string, len(unread))
 	for i, f := range unread {
+		switch {
+		case f.Cause != nil:
+			files[i] = fmt.Sprintf(
+				"the directory %s (channel %d, skipped: %v)",
+				f.Name,
+				f.Channel,
+				f.Cause,
+			)
 		// An unread index file has no time range: its pointers are unread.
-		if f.TimeRange.IsZero() {
+		case f.TimeRange.IsZero():
 			files[i] = fmt.Sprintf(
 				"%s (channel %d, time range unknown)",
 				f.Name,
 				f.Channel,
 			)
-		} else {
+		default:
 			files[i] = fmt.Sprintf(
 				"%s (channel %d, from %s to %s)",
 				f.Name,

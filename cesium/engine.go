@@ -119,7 +119,7 @@ type engine struct {
 	// layout again unless an undo comes first. The orphan pass then removes leftovers
 	// that the old layout never reads, so an undo after it loses no sample.
 	loaded bool
-	// unread holds the old files that the conversion left unread.
+	// unread holds the old files and channel directories that the conversion left unread.
 	unread []UnreadFile
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
@@ -253,8 +253,8 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 // create makes a new database in a root with no head that passes: it removes the head
 // and log files that a cut-short create left, and draws the identity. In a root of the
 // old layout, it converts the old layout into segments of at most pointers pointers.
-// It returns the state of head 1, which commit writes, and the old files that the
-// conversion left unread.
+// It returns the state of head 1, which commit writes, and the old files and channel
+// directories that the conversion left unread.
 func (e *engine) create(
 	o *options,
 	r *recovery,

@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -497,6 +498,32 @@ var _ = Describe("Read", func() {
 			Expect(s.Limits).To(Equal(state.Limits{Segments: 1, Alignments: 1}))
 		},
 	)
+
+	It("Should list each channel directory that it skips, with the reason, in rising "+
+		"order of key", func() {
+		// Key 10 sorts before key 2 in a listing of the root.
+		root.channel(channel.Channel{Key: 10, DataType: telem.Int64T, Index: 9})
+		root.channel(channel.Channel{Key: 3, DataType: telem.Float32T, Virtual: true})
+		root.channel(idx(4))
+		root.write("2/1.domain", []byte{1})
+		root.write("5/meta.json", []byte("{"))
+		root.channel(idx(6))
+		fs = unsteadyFS{FS: fs, name: "6/meta.json"}
+		p := MustSucceed(convert.Read(cfg()))
+		Expect(p.Channels).To(HaveExactElements(HaveField("Key", channel.Key(4))))
+		skipped := func(key uint32, cause any) types.GomegaMatcher {
+			return SatisfyAll(
+				HaveField("Key", key),
+				HaveField("Cause", MatchError(cause)),
+			)
+		}
+		Expect(p.Skipped).To(HaveExactElements(
+			skipped(2, "no meta.json"),
+			skipped(5, ContainSubstring("decode of 5/meta.json")),
+			skipped(6, "its meta.json has no two agreeing reads in three"),
+			skipped(10, "its index, channel 9, does not convert"),
+		))
+	})
 
 	It("Should carry the delete intents in rising order", func() {
 		p := MustSucceed(convert.Read(convert.Config{
