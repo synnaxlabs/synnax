@@ -16,12 +16,14 @@ from typing import Any
 
 from failure_log import FailedTest
 from triage_failures import (
+    HOLD_TTL,
     MAX_TESTS,
     RATE,
     Result,
     Sweep,
     digest,
     failed_jobs,
+    holds,
     summary,
     sweep,
     unread,
@@ -111,6 +113,7 @@ EMPTY = {
     r"^search/issues": "",
     r"rerun-failed-jobs$": "",
     r"annotations\?": "",
+    r"compare/main\.\.\.": "",
 }
 
 
@@ -168,6 +171,17 @@ class TestUnread:
 
     def test_should_find_none_before_the_first_sweep(self) -> None:
         assert unread(Api({r"report\.": ""}), REPO) == {}
+
+    def test_should_read_the_held_tests_of_the_last_sweep(self) -> None:
+        held = {"a > b": {"prs": [10735], "since": SINCE.isoformat()}}
+        fake = Api(
+            {
+                r"report\.ci-failures\.yaml/runs\?status": "40\n",
+                r"runs/40/jobs": "7\n",
+                r"check-runs/7/annotations": json.dumps(held) + "\n",
+            }
+        )
+        assert holds(fake, REPO) == held
 
 
 class TestWatched:
@@ -292,8 +306,8 @@ class TestSweep:
             (
                 "new",
                 None,
-                "seen once, from #10735's merge groups; no issue until a second source"
-                " fails it",
+                "no issue yet: each merge group that failed it holds #10735, and its CI"
+                " does not run this job",
             )
         ]
 
@@ -589,9 +603,10 @@ class TestHold:
     """A test that failed only in a job the pull request's CI does not run."""
 
     NAME = "Integration / Test (ubuntu) / console-2"
+    KEY = "integration task/ni_counter_read_forms"
     OTHER = "gh-readonly-queue/main/pr-10736-f00"
 
-    def sweep(self, *runs: dict[str, Any], **routes: str) -> Api:
+    def sweep(self, *runs: dict[str, Any], **routes: str | Exception) -> Api:
         """Returns a sweep where the job NAME failed in each of runs. Run 2 is the
         newest CI run of each pull request, which has no NAME job."""
         return api(
@@ -615,6 +630,9 @@ class TestHold:
             },
         )
 
+    def held(self, *prs: int, since: datetime = SINCE) -> dict[str, Any]:
+        return {self.KEY: {"prs": list(prs), "since": since.isoformat()}}
+
     def test_should_file_no_issue_for_one_pull_requests_merge_groups(self) -> None:
         fake = self.sweep(run(1), run(3))
         _, result = run_sweep(fake)
@@ -624,7 +642,8 @@ class TestHold:
         ]
         assert fake.posted("issues") == []
         assert digest(result, SINCE, URL) is None
-        assert "seen once, from #10735's merge groups" in summary(result)
+        assert "each merge group that failed it holds #10735" in summary(result)
+        assert result.holds == {self.KEY: {"prs": [10735], "since": UNTIL.isoformat()}}
 
     def test_should_file_when_main_also_failed_it(self) -> None:
         main = run(
@@ -638,23 +657,60 @@ class TestHold:
         ]
         assert len(fake.posted(r"issues$")) == 1
         assert len(fake.posted(r"issues/77/comments$")) == 1
+        assert "only #10735" not in summary(result)
+        assert result.holds == {}
 
     def test_should_file_when_another_pull_requests_group_failed_it(self) -> None:
-        fake = self.sweep(run(1), run(3, head_branch=self.OTHER))
+        fake = self.sweep(run(1), run(3, head_branch=self.OTHER, head_sha="f00"))
+        _, result = run_sweep(fake)
+        assert [f.held for f in result.failures] == [False, False]
+        assert len(fake.posted(r"issues$")) == 1
+        assert "only #10735" not in summary(result)
+
+    def test_should_hold_a_group_queued_behind_the_pull_request(self) -> None:
+        behind = run(3, head_branch=self.OTHER, head_sha="f00")
+        subjects = "SY-1: Break it (#10735)\nSY-2: Other (#10736)\n"
+        fake = self.sweep(run(1), behind, **{r"compare/main\.\.\.f00$": subjects})
+        _, result = run_sweep(fake)
+        assert [f.blamed for f in result.failures] == [(10735,), (10735,)]
+        assert fake.posted("issues") == []
+
+    def test_should_file_when_a_merge_group_cannot_be_read(self) -> None:
+        behind = run(3, head_branch=self.OTHER, head_sha="f00")
+        fake = self.sweep(run(1), behind, **{r"compare/main\.\.\.f00$": MISSING})
         _, result = run_sweep(fake)
         assert [f.held for f in result.failures] == [False, False]
         assert len(fake.posted(r"issues$")) == 1
 
-    def test_should_file_when_another_group_failed_it_before_the_window(self) -> None:
-        before = run(
-            3,
-            head_branch=self.OTHER,
-            updated_at=(SINCE - timedelta(hours=1)).isoformat(),
-        )
-        fake = self.sweep(run(1), before)
-        _, result = run_sweep(fake)
+    def test_should_file_when_an_earlier_sweep_held_another_pull_request(
+        self,
+    ) -> None:
+        fake = self.sweep(run(1))
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        result = sweep(sweeper, SINCE, UNTIL, held=self.held(10736))
         assert [(f.held, f.issue) for f in result.failures] == [(False, 77)]
         assert len(fake.posted(r"issues$")) == 1
+        assert result.holds == {}
+
+    def test_should_keep_a_hold_that_an_earlier_sweep_made(self) -> None:
+        fake = self.sweep(run(1))
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        result = sweep(sweeper, SINCE, UNTIL, held=self.held(10735))
+        assert [f.held for f in result.failures] == [True]
+        assert result.holds == self.held(10735)
+
+    def test_should_keep_a_hold_through_a_sweep_with_no_failure(self) -> None:
+        fake = self.sweep()
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        result = sweep(sweeper, SINCE, UNTIL, held=self.held(10736))
+        assert result.holds == self.held(10736)
+
+    def test_should_forget_a_hold_after_the_ttl(self) -> None:
+        fake = self.sweep()
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        old = UNTIL - HOLD_TTL
+        result = sweep(sweeper, SINCE, UNTIL, held=self.held(10736, since=old))
+        assert result.holds == {}
 
     def test_should_file_a_job_that_the_pull_requests_ci_runs(self) -> None:
         name = "console / Test (ubuntu-latest, 2/5)"
