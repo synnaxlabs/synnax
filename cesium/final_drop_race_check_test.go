@@ -69,12 +69,7 @@ var _ = Describe("Check: a commit of data past the stamps while the clock ends i
 
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
-		var stored []int64
-		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).
-			Get(data).Series {
-			stored = append(stored, s.Unmarshal[int64]()...)
-		}
-		Expect(stored).To(Equal([]int64{1, 2, 3}))
+		Expect(waitCheckValues(ctx, db, data)).To(Equal([]int64{1, 2, 3}))
 	},
 		Entry("at an end of the domain and a later write", func(
 			ctx context.Context,
