@@ -43,16 +43,12 @@ func optionalEntries(n int) []optionalEntry {
 	return entries
 }
 
-func evenID[E interface{ GorpKey() int32 }](_ gorp.Context, e *E) (bool, error) {
-	return (*e).GorpKey()%2 == 0, nil
+func evenID[E interface{ GorpKey() int32 }](_ gorp.Context, e E) (bool, error) {
+	return e.GorpKey()%2 == 0, nil
 }
 
 func hasNoOptional(_ gorp.Context, e *optionalEntry) (bool, error) {
 	return e.Optional == "", nil
-}
-
-func pointerHasNoOptional(_ gorp.Context, e **optionalEntry) (bool, error) {
-	return (*e).Optional == "", nil
 }
 
 var _ = Describe("Decoding into the caller's values", func() {
@@ -66,12 +62,16 @@ var _ = Describe("Decoding into the caller's values", func() {
 		db = DeferClose(OpenGorpMsgpackDB())
 		StartRun(db.Run)
 		stored = optionalEntries(40)
-		Expect(gorp.NewCreate[int32, optionalEntry]().
-			Entries(&stored).
+		seeded := make([]*optionalEntry, len(stored))
+		for i := range stored {
+			seeded[i] = &stored[i]
+		}
+		Expect(gorp.NewCreate[int32, *optionalEntry]().
+			Entries(&seeded).
 			Exec(ctx, db)).To(Succeed())
 		score = gorp.NewSortedIndex(
 			"score",
-			func(e **optionalEntry) int64 { return (*e).Score },
+			func(e *optionalEntry) int64 { return e.Score },
 		)
 		pointers = MustOpen(gorp.OpenTable(
 			ctx,
@@ -82,6 +82,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 		))
 	})
 	keys := gorp.MatchKeys[int32, *optionalEntry]
+	noOptional := gorp.Match(hasNoOptional)
 
 	Describe("BindValues", func() {
 		It("Should decode a read by keys into the values", func(ctx SpecContext) {
@@ -195,8 +196,8 @@ var _ = Describe("Decoding into the caller's values", func() {
 				var e *optionalEntry
 				Expect(pointers.NewRetrieve().
 					Where(keys(1, 2, 3)).
-					Where(gorp.Match(func(_ gorp.Context, e **optionalEntry) (bool, error) {
-						return (*e).ID != 3, nil
+					Where(gorp.Match(func(_ gorp.Context, e *optionalEntry) (bool, error) {
+						return e.ID != 3, nil
 					})).
 					Entry(&e).
 					Exec(ctx, db)).To(Succeed())
@@ -207,31 +208,35 @@ var _ = Describe("Decoding into the caller's values", func() {
 
 	Describe("Entry", func() {
 		It("Should leave the entry as it was on a one-key miss", func(ctx SpecContext) {
-			e := optionalEntry{ID: 7, Optional: "before"}
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.MatchKeys[int32, optionalEntry](99)).
+			before := &optionalEntry{ID: 7, Optional: "before"}
+			e := before
+			Expect(pointers.NewRetrieve().
+				Where(keys(99)).
 				Entry(&e).
 				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-			Expect(e).To(Equal(optionalEntry{ID: 7, Optional: "before"}))
+			Expect(e).To(BeIdenticalTo(before))
+			Expect(*e).To(Equal(optionalEntry{ID: 7, Optional: "before"}))
 		})
 
-		It("Should decode a one-key read into the entry", func(ctx SpecContext) {
-			e := optionalEntry{Optional: "before"}
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.MatchKeys[int32, optionalEntry](2)).
+		It("Should decode a one-key read into a new entry", func(ctx SpecContext) {
+			before := &optionalEntry{Optional: "before"}
+			e := before
+			Expect(pointers.NewRetrieve().
+				Where(keys(2)).
 				Entry(&e).
 				Exec(ctx, db)).To(Succeed())
-			Expect(e).To(Equal(stored[1]))
+			Expect(*e).To(Equal(stored[1]))
+			Expect(*before).To(Equal(optionalEntry{Optional: "before"}))
 		})
 
 		It("Should keep the first entry of a read with a limit", func(ctx SpecContext) {
-			var e optionalEntry
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.MatchKeys[int32, optionalEntry](1, 2)).
+			var e *optionalEntry
+			Expect(pointers.NewRetrieve().
+				Where(keys(1, 2)).
 				Limit(1).
 				Entry(&e).
 				Exec(ctx, db)).To(Succeed())
-			Expect(e).To(Equal(stored[0]))
+			Expect(*e).To(Equal(stored[0]))
 		})
 
 		It("Should keep the first entry of an ordered read", func(ctx SpecContext) {
@@ -276,7 +281,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 				Expect(out).To(Equal(optionalEntry{ID: 7, Optional: "before"}))
 				Expect(gorp.BindValue(
 					pointers.NewRetrieve().Where(gorp.Match(
-						func(gorp.Context, **optionalEntry) (bool, error) {
+						func(gorp.Context, *optionalEntry) (bool, error) {
 							return false, nil
 						},
 					)),
@@ -293,7 +298,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 				Expect(gorp.BindValue(
 					pointers.NewRetrieve().
 						Where(keys(2, 3, 4, 5)).
-						Where(gorp.Match(pointerHasNoOptional)),
+						Where(noOptional),
 					&out,
 				).Exec(ctx, db)).To(Succeed())
 				Expect(out).To(Equal(stored[3]))
@@ -392,36 +397,36 @@ var _ = Describe("Decoding into the caller's values", func() {
 
 	Describe("Count and exists with a filter", func() {
 		It("Should count by keys", func(ctx SpecContext) {
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.MatchKeys[int32, optionalEntry](1, 2, 3, 4)).
-				Where(gorp.Match(evenID[optionalEntry])).
+			Expect(pointers.NewRetrieve().
+				Where(keys(1, 2, 3, 4)).
+				Where(gorp.Match(evenID[*optionalEntry])).
 				Count(ctx, db)).To(Equal(2))
 		})
 
 		It("Should report whether a key exists", func(ctx SpecContext) {
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.MatchKeys[int32, optionalEntry](1, 3)).
-				Where(gorp.Match(evenID[optionalEntry])).
+			Expect(pointers.NewRetrieve().
+				Where(keys(1, 3)).
+				Where(gorp.Match(evenID[*optionalEntry])).
 				Exists(ctx, db)).To(BeFalse())
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.MatchKeys[int32, optionalEntry](1, 4)).
-				Where(gorp.Match(evenID[optionalEntry])).
+			Expect(pointers.NewRetrieve().
+				Where(keys(1, 4)).
+				Where(gorp.Match(evenID[*optionalEntry])).
 				Exists(ctx, db)).To(BeTrue())
 		})
 
 		It("Should count by a scan", func(ctx SpecContext) {
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.Match(evenID[optionalEntry])).
+			Expect(pointers.NewRetrieve().
+				Where(gorp.Match(evenID[*optionalEntry])).
 				Count(ctx, db)).To(Equal(20))
 		})
 
 		It("Should report whether a scan finds an entry", func(ctx SpecContext) {
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
+			Expect(pointers.NewRetrieve().
 				Where(gorp.Match(func(_ gorp.Context, e *optionalEntry) (bool, error) {
 					return e.ID > 40, nil
 				})).
 				Exists(ctx, db)).To(BeFalse())
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
+			Expect(pointers.NewRetrieve().
 				Where(gorp.Match(func(_ gorp.Context, e *optionalEntry) (bool, error) {
 					return e.ID == 40, nil
 				})).
@@ -430,47 +435,47 @@ var _ = Describe("Decoding into the caller's values", func() {
 	})
 
 	Describe("Rejected candidates", func() {
-		matchKeys := gorp.MatchKeys[int32, optionalEntry](1, 2)
-		noOptional := gorp.Match(hasNoOptional)
+		matchKeys := keys(1, 2)
 		DescribeTable(
 			"Should zero a rejected candidate before the next decode",
 			func(ctx SpecContext, read func(context.Context) ([]optionalEntry, error)) {
 				Expect(read(ctx)).To(HaveExactElements(stored[1]))
 			},
 			Entry(
-				"a scan into values",
+				"a read by keys into bound values",
 				func(ctx context.Context) ([]optionalEntry, error) {
 					var out []optionalEntry
-					err := gorp.NewRetrieve[int32, optionalEntry]().
-						Where(noOptional).
-						Limit(1).
-						Entries(&out).
-						Exec(ctx, db)
+					err := gorp.BindValues(
+						pointers.NewRetrieve().Where(matchKeys).Where(noOptional),
+						&out,
+					).Exec(ctx, db)
 					return out, err
 				},
 			),
 			Entry(
-				"a read by keys into values",
+				"a read by keys into a bound value",
 				func(ctx context.Context) ([]optionalEntry, error) {
-					var out []optionalEntry
-					err := gorp.NewRetrieve[int32, optionalEntry]().
-						Where(matchKeys).
-						Where(noOptional).
-						Entries(&out).
-						Exec(ctx, db)
-					return out, err
+					var e optionalEntry
+					err := gorp.BindValue(
+						pointers.NewRetrieve().Where(keys(1, 2, 3)).Where(noOptional),
+						&e,
+					).Exec(ctx, db)
+					return []optionalEntry{e}, err
 				},
 			),
 			Entry(
 				"a read by keys into an entry",
 				func(ctx context.Context) ([]optionalEntry, error) {
-					var e optionalEntry
-					err := gorp.NewRetrieve[int32, optionalEntry]().
-						Where(gorp.MatchKeys[int32, optionalEntry](1, 2, 3)).
+					var e *optionalEntry
+					err := pointers.NewRetrieve().
+						Where(keys(1, 2, 3)).
 						Where(noOptional).
 						Entry(&e).
 						Exec(ctx, db)
-					return []optionalEntry{e}, err
+					if e == nil {
+						return nil, err
+					}
+					return []optionalEntry{*e}, err
 				},
 			),
 			Entry(
@@ -478,7 +483,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 				func(ctx context.Context) ([]optionalEntry, error) {
 					var out []*optionalEntry
 					err := pointers.NewRetrieve().
-						Where(gorp.Match(pointerHasNoOptional)).
+						Where(noOptional).
 						Limit(1).
 						Entries(&out).
 						Exec(ctx, db)
@@ -494,7 +499,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 					var out []optionalEntry
 					err := gorp.BindValues(
 						pointers.NewRetrieve().
-							Where(gorp.Match(pointerHasNoOptional)).
+							Where(noOptional).
 							Limit(1),
 						&out,
 					).Exec(ctx, db)
@@ -507,8 +512,8 @@ var _ = Describe("Decoding into the caller's values", func() {
 					var out []optionalEntry
 					err := gorp.BindValues(
 						pointers.NewRetrieve().
-							Where(gorp.MatchKeys[int32, *optionalEntry](1, 2)).
-							Where(gorp.Match(pointerHasNoOptional)).
+							Where(matchKeys).
+							Where(noOptional).
 							OrderBy(score.Ordered(gorp.DirectionDesc)).
 							Limit(1),
 						&out,
@@ -521,45 +526,34 @@ var _ = Describe("Decoding into the caller's values", func() {
 		It(
 			"Should zero a rejected candidate in a count by keys",
 			func(ctx SpecContext) {
-				Expect(gorp.NewRetrieve[int32, optionalEntry]().
-					Where(gorp.MatchKeys[int32, optionalEntry](optionalIDs()...)).
+				Expect(pointers.NewRetrieve().
+					Where(keys(optionalIDs()...)).
 					Where(noOptional).
 					Count(ctx, db)).To(Equal(20))
 			},
 		)
 
 		It("Should zero a rejected candidate in a count scan", func(ctx SpecContext) {
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
+			Expect(pointers.NewRetrieve().
 				Where(noOptional).
 				Count(ctx, db)).To(Equal(20))
 		})
-
-		It(
-			"Should zero a rejected pointer candidate in a count",
-			func(ctx SpecContext) {
-				Expect(pointers.NewRetrieve().
-					Where(gorp.Match(pointerHasNoOptional)).
-					Count(ctx, db)).To(Equal(20))
-			},
-		)
 	})
 
 	Describe("Create", func() {
 		It("Should create one bound entry", func(ctx SpecContext) {
 			Expect(pointers.NewCreate().
-				Entry(new(&optionalEntry{ID: 41})).
+				Entry(&optionalEntry{ID: 41}).
 				Exec(ctx, db)).To(Succeed())
 			var e optionalEntry
-			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.MatchKeys[int32, optionalEntry](41)).
-				Entry(&e).
+			Expect(gorp.BindValue(pointers.NewRetrieve().Where(keys(41)), &e).
 				Exec(ctx, db)).To(Succeed())
 			Expect(e).To(Equal(optionalEntry{ID: 41}))
 		})
 
 		It("Should refuse one nil bound entry", func(ctx SpecContext) {
 			Expect(pointers.NewCreate().
-				Entry(new(*optionalEntry)).
+				Entry(nil).
 				Exec(ctx, db)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("entry 0 is nil")),
