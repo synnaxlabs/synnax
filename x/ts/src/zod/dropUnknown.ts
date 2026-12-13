@@ -12,7 +12,7 @@ import * as z from "zod";
 /** DropUnknown is the schema that dropUnknown returns for the enum schema E. */
 export type DropUnknown<E extends z.ZodEnum> = z.ZodPipe<
   z.ZodArray<z.ZodString>,
-  z.ZodTransform<Array<z.infer<E>>, string[]>
+  z.ZodTransform<Array<z.output<E>>, string[]>
 >;
 
 /**
@@ -21,8 +21,9 @@ export type DropUnknown<E extends z.ZodEnum> = z.ZodPipe<
  * not know.
  */
 export const dropUnknown = <E extends z.ZodEnum>(schema: E): DropUnknown<E> =>
-  z
-    .array(z.string())
-    .transform((items) =>
-      items.filter((item): item is z.infer<E> => schema.safeParse(item).success),
-    );
+  z.array(z.string()).transform((items) =>
+    items.flatMap((item) => {
+      const parsed = schema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  );
