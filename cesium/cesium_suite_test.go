@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,8 +21,10 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -66,6 +67,14 @@ func createWithIndex(
 	)).To(Succeed())
 }
 
+// skipping returns a filter that skips keys, or nil when keys is empty.
+func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
+	if len(keys) == 0 {
+		return nil
+	}
+	return set.New(keys...).Contains
+}
+
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 
 // beMarked matches an error that ref marks.
@@ -91,9 +100,7 @@ func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
 
 func TestCesium(t *testing.T) {
 	RegisterFailHandler(Fail)
-	// Specs wait on work that Run, Close, and unlinks do in the background. The race
-	// build on a loaded CI runner can stall that work past the 1 s default of Gomega.
-	SetDefaultEventuallyTimeout(10 * time.Second)
+	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
 	RunSpecs(t, "Cesium Suite", SuiteConfig())
 }
 

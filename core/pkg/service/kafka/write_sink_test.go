@@ -303,7 +303,7 @@ var _ = Describe("Write task with targets", func() {
 
 	It("Should warn and keep running when the cluster does not take a record",
 		func(ctx SpecContext) {
-			lost := MustSucceed(kfake.NewCluster(
+			lost := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.AllowAutoTopicCreation(),
 			))

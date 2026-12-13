@@ -7,5 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export { Fields, type FieldsProps } from "@/schematic/node/valves/Fields";
 export { GROUP } from "@/schematic/node/valves/group";
-export { BUILTINS, NAMES } from "@/schematic/node/valves/symbols";
+export {
+  ALIASES,
+  BUILTINS,
+  NAMES,
+  type Pair,
+  pairOf,
+  pick,
+  SIZED,
+} from "@/schematic/node/valves/symbols";

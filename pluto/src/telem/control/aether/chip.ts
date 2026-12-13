@@ -75,6 +75,4 @@ export class Chip
     this.internal.source.cleanup?.();
     this.internal.sink.cleanup?.();
   }
-
-  render(): void {}
 }

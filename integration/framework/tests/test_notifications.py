@@ -12,11 +12,15 @@ from console.notifications import NotificationsClient
 
 
 class FakeToastsClient(NotificationsClient):
-    def __init__(self) -> None:
-        """Holds no page: the fake read never reaches one."""
+    def __init__(self, color: str = "var(--pluto-error-z)") -> None:
+        """Holds no page: the fake read never reaches one.
+
+        :param color: The color on the style of the toast's indicator, as Lyra sets it.
+        """
+        self.color = color
 
     def _read(self) -> object:
-        return [{"variant": "error", "message": "Failed", "description": "No Core"}]
+        return [{"color": self.color, "message": "Failed", "description": "No Core"}]
 
 
 class TestCheck:
@@ -26,3 +30,14 @@ class TestCheck:
         assert status.variant == "error"
         assert status.message == "Failed"
         assert status.description == "No Core"
+
+    def test_should_read_the_variant_from_the_indicator_color(self) -> None:
+        assert FakeToastsClient("var(--pluto-warning-m1)").check()[0].variant == (
+            "warning"
+        )
+        assert FakeToastsClient("var(--pluto-primary-z)").check()[0].variant == (
+            "success"
+        )
+
+    def test_should_read_an_indicator_without_a_variant_color_as_info(self) -> None:
+        assert FakeToastsClient("var(--pluto-text-color)").check()[0].variant == "info"

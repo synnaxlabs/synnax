@@ -63,5 +63,6 @@ jobs:
               *) exit 0 ;;
             esac
           fi
-          gh workflow run dismiss.sedosaur.yaml --ref "$REF" -f pr="$PR" \
-            -f comment="$COMMENT"
+          gh api -X POST \
+            "repos/$GH_REPO/actions/workflows/dismiss.sedosaur.yaml/dispatches" \
+            -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[comment]=$COMMENT"

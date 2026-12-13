@@ -50,7 +50,7 @@ judge() {
     local verdict state description
     [ "$QUEUED" = "$SHA" ] || return 1
     verdict=$("$(dirname "$0")/check_review.sh" "$PR") || return 1
-    IFS=$'\t' read -r state description <<< "$verdict"
+    IFS=$'\t' read -r state description _ <<< "$verdict"
     [ "$state" = success ] || state=failure
     printf '%s\t%s\n' "$state" "$description"
 }

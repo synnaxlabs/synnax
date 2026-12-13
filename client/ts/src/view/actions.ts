@@ -28,8 +28,6 @@ const BASE = {
   color: zod.nullToUndefined(color.colorZ),
 };
 
-// The fields that path actions edit for each type of view, checked for shape only. The
-// Core validates them.
 const DOCUMENTS: Record<Type, z.ZodObject> = {
   range: z.object({
     ...BASE,

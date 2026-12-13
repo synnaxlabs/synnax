@@ -51,6 +51,9 @@ ConnectionConfig from_server(const srv::Connection &conn) {
 RequestConfig from_server(const srv::RequestPolicy &policy) {
     RequestConfig cfg;
     cfg.max_registers = policy.max_read_registers;
+    cfg.max_write_registers = policy.max_write_registers;
+    cfg.max_read_bits = policy.max_read_bits;
+    cfg.max_write_bits = policy.max_write_bits;
     cfg.max_gap = policy.max_gap;
     cfg.write_codes = policy.write_function == srv::WRITE_FUNCTION_SINGLE
                         ? WriteCodes::Single

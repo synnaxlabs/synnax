@@ -118,7 +118,7 @@ func keepsStoredNames[T gorp.Entry[int32], P forms[T]](
 }
 
 var _ = Describe("Pointer entries", func() {
-	Describe("Stored names", func() {
+	Describe("Stored names of value entries", func() {
 		It("Should keep the stored names of a plain type", func(ctx SpecContext) {
 			keepsStoredNames[pointerEntry](ctx, func(k int32) pointerEntry {
 				return pointerEntry{ID: k, Name: "a"}
@@ -299,11 +299,11 @@ var _ = Describe("Pointer entries", func() {
 		func(ctx SpecContext, loaded bool) {
 			kvs := DeferClose(memkv.New())
 			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
-			Expect(gorp.NewCreate[uint32, refRack]().
-				Entries(&[]refRack{{Key: 1}, {Key: 2}}).
+			Expect(gorp.NewCreate[uint32, *refRack]().
+				Entries(&[]*refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, pre)).To(Succeed())
-			Expect(gorp.NewCreate[string, refDevice]().
-				Entry(&refDevice{Key: "d", Rack: 1}).
+			Expect(gorp.NewCreate[string, *refDevice]().
+				Entry(new(&refDevice{Key: "d", Rack: 1})).
 				Exec(ctx, pre)).To(Succeed())
 			store := kvs
 			if !loaded {
@@ -327,7 +327,7 @@ var _ = Describe("Pointer entries", func() {
 					References: []gorp.Reference[string, *refDevice]{rack},
 				}),
 			)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
 				DB:   db,
 				Name: "rack",
 			}))
@@ -386,6 +386,48 @@ var _ = Describe("Pointer entries", func() {
 		})
 	})
 
+	It(
+		"Should read the links of a stored value entry before a delete",
+		func(ctx SpecContext) {
+			kvs := DeferClose(memkv.New())
+			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+			Expect(gorp.NewCreate[string, refDevice]().
+				Entry(&refDevice{Key: "d", Rack: 1}).
+				Exec(ctx, pre)).To(Succeed())
+			store := &failOnceDB{DB: kvs, err: errors.New("populate failed")}
+			db := gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
+			StartRun(db.Run)
+			rack := gorp.NewKeyReference(
+				gorp.KeyReferenceConfig[string, refDevice, uint32]{
+					Name:     "rack",
+					Table:    "rack",
+					OnDelete: gorp.Restrict,
+					Kind:     gorp.Place,
+					Targets:  func(d *refDevice) []uint32 { return []uint32{d.Rack} },
+				},
+			)
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refDevice]{
+				DB:         db,
+				Name:       "device",
+				References: []gorp.Reference[string, refDevice]{rack},
+			}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
+				DB:   db,
+				Name: "rack",
+			}))
+			Expect(rack.Get(ctx, nil, 1)).Error().To(MatchError(gorp.ErrIndexInvalid))
+			tx := DeferClose(db.OpenTx())
+			Expect(gorp.WrapWriter[string, refDevice](tx).Delete(ctx, "d")).
+				To(Succeed())
+			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(gorp.Change{
+				Record:  gorp.NewTarget("device", "d"),
+				Kind:    gorp.ChangeDelete,
+				Removed: []gorp.Link{rackLink(1)},
+				Links:   []gorp.Link{rackLink(1)},
+			}))
+		},
+	)
+
 	Describe("Mixed forms", func() {
 		var db *gorp.DB
 		BeforeEach(func() {
@@ -437,14 +479,14 @@ var _ = Describe("Pointer entries", func() {
 			func(ctx SpecContext) {
 				idx := gorp.NewLookupIndex(
 					"id",
-					func(e *sharedEntry[any]) int32 { return e.ID },
+					func(e **sharedEntry[any]) int32 { return (*e).ID },
 				)
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, sharedEntry[any]]{
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *sharedEntry[any]]{
 					DB:      db,
-					Indexes: []gorp.Index[int32, sharedEntry[any]]{idx},
+					Indexes: []gorp.Index[int32, *sharedEntry[any]]{idx},
 				}))
-				Expect(gorp.NewCreate[int32, sharedEntry[string]]().
-					Entry(&sharedEntry[string]{ID: 1, Value: "a"}).
+				Expect(gorp.NewCreate[int32, *sharedEntry[string]]().
+					Entry(new(&sharedEntry[string]{ID: 1, Value: "a"})).
 					Exec(ctx, db)).To(Succeed())
 			},
 		)

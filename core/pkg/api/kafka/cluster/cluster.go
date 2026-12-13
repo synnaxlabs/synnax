@@ -82,6 +82,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Clusters, func(e cluster.Cluster, _ int) resource.ID {
+		return cluster.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the Kafka clusters of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, cluster.Key] {
+	return bind.Replay[CreateResponse, cluster.Key]{
+		Index: s.cfg.Cluster.Idempotency(),
+		Keys: func(res CreateResponse) []cluster.Key {
+			return lo.Map(
+				res.Clusters,
+				func(e cluster.Cluster, _ int) cluster.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[cluster.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Cluster.NewRetrieve().
+				Where(cluster.MatchKeys(rec.Keys...)).
+				Entries(&res.Clusters).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Clusters {
+				res.Clusters[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given clusters.
 func (s *Service) Create(
 	ctx context.Context,

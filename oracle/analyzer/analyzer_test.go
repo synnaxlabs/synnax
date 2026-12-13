@@ -1023,9 +1023,10 @@ Node union on variant {
 		)
 
 		It(
-			"Should keep an output alive through the actions of a union",
+			"Should error when only omitted types declare actions",
 			func() {
 				source := `
+				@go output "out"
 				@ts output "ts/out"
 				Entry union on type {
 					a {}
@@ -1034,11 +1035,14 @@ Node union on variant {
 						name string
 					}
 
+					@go omit
 					@ts omit
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring("remove the @go output"))
+				Expect(diag.String()).To(ContainSubstring("remove the @ts output"))
 			},
 		)
 

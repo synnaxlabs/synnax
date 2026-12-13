@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
+import type { xy } from "@synnaxlabs/x";
 
 import { Viewport } from "@/viewport";
 import { diagram } from "@/vis/diagram/aether";
@@ -34,6 +35,12 @@ export interface ContextValue {
   /** How drags snap, or undefined when the diagram does not snap. */
   snap?: snap.State;
   onSnapChange: (state: snap.State) => void;
+  /**
+   * shiftResize sets how far the diagram shifts the position that a resize of the node
+   * gives it, while the node takes a box other than the one the resize gives. null
+   * clears it.
+   */
+  shiftResize: (key: string, shift: xy.XY | null) => void;
 }
 
 export const [Context, useContext] = context.create<ContextValue>({
@@ -48,6 +55,7 @@ export const [Context, useContext] = context.create<ContextValue>({
     onSnapChange: () => {},
     onViewportModeChange: () => {},
     setFitViewOnResize: () => {},
+    shiftResize: () => {},
     viewportMode: "select",
     visible: true,
     zoom: () => {},

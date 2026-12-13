@@ -113,3 +113,20 @@ export const commandStatePairZ = z.object({
 
 export type CommandStatePair = z.infer<typeof commandStatePairZ>;
 export const ZERO_COMMAND_STATE_PAIR: CommandStatePair = { command: 0, state: 0 };
+
+/**
+ * @returns the first idea that gives no taken channel name prefix. A taken idea takes
+ * the lowest free number first, such as `iol_2`.
+ */
+export const firstFreeIdentifier = (
+  ideas: string[],
+  taken: ReadonlySet<string>,
+): string | undefined => {
+  for (const idea of ideas)
+    for (let n = 1; ; n++) {
+      const candidate = n === 1 ? idea : `${idea}_${n}`;
+      if (!identifierZ.safeParse(candidate).success) break;
+      if (!taken.has(channel.escapeInvalidName(candidate))) return candidate;
+    }
+  return undefined;
+};

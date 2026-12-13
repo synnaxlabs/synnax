@@ -546,6 +546,47 @@ var _ = Describe("AlertTask", func() {
 				)
 			},
 		)
+
+		It("Should use the source as the summary when the status has no message",
+			func(ctx context.Context) {
+				tsk := configureAndStart(ctx, validConfig(
+					pd.Alert{Status: "no-message"},
+				))
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+
+				setStatus(ctx, "no-message", status.VariantError, "", nil)
+
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(BeNumerically(">=", 1))
+				Expect(sender.getEvents()[0].Payload.Summary).To(Equal("Test Source"))
+			},
+		)
+
+		It("Should use only the description as the summary when the message is empty",
+			func(ctx context.Context) {
+				tsk := configureAndStart(ctx, validConfig(
+					pd.Alert{Status: "desc-only"},
+				))
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+
+				tx := db.OpenTx()
+				defer func() { Expect(tx.Close()).To(Succeed()) }()
+				Expect(statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Key:         "desc-only",
+					Name:        "Test Source",
+					Variant:     status.VariantError,
+					Description: "Valve stuck",
+					Time:        telem.Now(),
+				})).To(Succeed())
+				Expect(tx.Commit(ctx)).To(Succeed())
+
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(BeNumerically(">=", 1))
+				Expect(sender.getEvents()[0].Payload.Summary).To(Equal("Valve stuck"))
+			},
+		)
 	})
 
 	Describe("Stop", func() {

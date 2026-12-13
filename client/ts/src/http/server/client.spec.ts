@@ -10,11 +10,17 @@
 import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { group } from "@/group";
 import { http } from "@/http";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  describeNameOrder,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -151,43 +157,13 @@ describe("HTTP server", async () => {
     });
   });
 
-  describe("order", () => {
-    const createNamed = async (
-      r: number,
-      names: string[],
-    ): Promise<http.server.Server[]> =>
-      await client.http.servers.create(
-        names.map((name) => ({
-          rack: r,
-          name,
-          address: { host: "order.example.com" },
-        })),
-      );
-
-    it("should retrieve servers by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: "http-order" });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
-      const servers = await client.http.servers.retrieve({
-        rack: r.key,
-        order: { field: "name" },
-      });
-      expect(servers.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
-    });
-
-    it("should place a created server in a watched list by name", async () => {
-      const r = await client.racks.create({ name: "http-order-watch" });
-      await createNamed(r.key, ["alpha", "Gamma"]);
-      const list = client.http.servers.watch({
-        rack: r.key,
-        order: { field: "name", descending: true },
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
-    });
+  describeNameOrder(client, client.http.servers, {
+    prefix: "http",
+    createNew: (rack, name): http.server.New => ({
+      rack,
+      name,
+      address: { host: "order.example.com" },
+    }),
   });
 
   describe("dispatch", () => {
@@ -351,6 +327,29 @@ describe("HTTP server", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${name} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a server into a group of its rack and back out", async () => {
+      const rackID = { type: "rack" as const, key: String(rack.key) };
+      const g = await client.groups.create({ name: "Pumps", parent: rackID });
+      const { key } = await create();
+      const id = http.server.resourceID(key);
+      await client.batch.send(
+        client.groups.moveRequests([id], group.resourceID(g.key)),
+      );
+      expect((await client.http.servers.retrieve({ key })).group).toEqual(g.key);
+      const grouped = await client.http.servers.retrieve({
+        where: { groups: [g.key] },
+      });
+      expect(grouped.map((r) => r.key)).toEqual([key]);
+      const loose = await client.http.servers.retrieve({
+        where: { rack: { eq: rack.key }, grouped: false },
+      });
+      expect(loose.map((r) => r.key)).not.toContain(key);
+      await client.batch.send(client.groups.moveRequests([id], rackID));
+      expect((await client.http.servers.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

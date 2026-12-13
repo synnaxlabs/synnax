@@ -28,6 +28,11 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/sender.h"
+#include "driver/bus/tasks.h"
+#include "driver/common/common.h"
+#include "driver/common/write_task.h"
+#include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 
 namespace driver::bus::testutil {
@@ -137,6 +142,36 @@ create_setpoints(const synnax::Synnax &client, const synnax::channel::Key key) {
     );
     EXPECT_NIL(client.icds.create(ic));
     return write_target(ic, v, key);
+}
+
+/// @returns a write task named name that sends commands, the frames of the channel
+/// with key, through sender to the device that acquire opens.
+inline std::unique_ptr<common::WriteTask> write_task(
+    const std::shared_ptr<task::Context> &ctx,
+    const std::string &name,
+    Acquire acquire,
+    Sender sender,
+    const synnax::channel::Key key,
+    std::vector<x::telem::Frame> commands
+) {
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = name;
+    return std::make_unique<common::WriteTask>(
+        t,
+        ctx,
+        common::unlimited_retry_config(t.name),
+        std::make_unique<Sink>(
+            std::move(acquire),
+            std::move(sender),
+            std::vector<synnax::channel::Key>{key}
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory(
+            {key},
+            std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
+        )
+    );
 }
 
 /// @returns the task that factory configures from t for the command with cmd_key, or

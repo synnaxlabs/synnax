@@ -87,7 +87,7 @@ jobs:
           REVIEWER: ${{ github.event.review.user.login }}
         run: |
           echo "Review from $REVIEWER"
-          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"
           [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \

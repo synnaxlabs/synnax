@@ -139,6 +139,48 @@ describe("http", () => {
         await expect(failWith(code)).rejects.toThrow(Unreachable);
       },
     );
+
+    test.each(["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"])(
+      "marks %s as not delivered",
+      async (code) => {
+        await expect(failWith(code)).rejects.toHaveProperty("delivered", false);
+      },
+    );
+
+    test.each(["ECONNRESET", "ETIMEDOUT", "EPIPE", "UND_ERR_SOCKET"])(
+      "marks %s as possibly delivered",
+      async (code) => {
+        await expect(failWith(code)).rejects.toHaveProperty("delivered", true);
+      },
+    );
+  });
+
+  describe("proxy tunnel failures", () => {
+    test.each(["502", "503", "504"])(
+      "marks a proxy that answers %s as not delivered",
+      async (status) => {
+        const err = await new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          secure: true,
+          connector: {
+            fetch: async () => {
+              const cause = new Error(
+                `Proxy response (${status}) !== 200 when HTTP Tunneling`,
+              );
+              throw new TypeError("fetch failed", { cause });
+            },
+            dial: async () => {
+              throw new Error("unused");
+            },
+          },
+        })
+          .send("/echo", {}, messageZ, messageZ)
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(Unreachable);
+        expect(err).toHaveProperty("delivered", false);
+      },
+    );
   });
 
   describe("deno fetch errors", () => {
@@ -163,6 +205,15 @@ describe("http", () => {
             "(Connect): tcp connect error: Connection refused (os error 61)",
         ),
       ).rejects.toThrow(Unreachable);
+    });
+
+    test("marks a refused connection as not delivered", async () => {
+      await expect(
+        failWith(
+          "error sending request for url (http://127.0.0.1:9311/x): client error " +
+            "(Connect): tcp connect error: Connection refused (os error 61)",
+        ),
+      ).rejects.toHaveProperty("delivered", false);
     });
 
     test("throws an untrusted certificate for an unknown issuer", async () => {
@@ -190,9 +241,10 @@ describe("http", () => {
     const sendWith = (
       fetch: () => Promise<FetchResponse>,
       secure: boolean,
+      host: string = ENDPOINT.host,
     ): Promise<unknown> =>
       new HTTPClient({
-        endpoint: ENDPOINT,
+        endpoint: ENDPOINT.replace({ host }),
         codec: new binary.JSONCodec(),
         secure,
         connector: {
@@ -213,12 +265,67 @@ describe("http", () => {
       expect(err).toHaveProperty("message", expect.stringContaining("certificate"));
     });
 
+    test("mark the request as possibly delivered", async () => {
+      const err = await sendWith(async () => {
+        throw browserFailure();
+      }, false);
+      expect(err).toHaveProperty("delivered", true);
+    });
+
     test("do not name a certificate without TLS", async () => {
       const err = await sendWith(async () => {
         throw browserFailure();
       }, false);
       expect(Unreachable.matches(err)).toBe(true);
       expect(err).toHaveProperty("message", "Unreachable");
+    });
+
+    describe("from a page over HTTPS", () => {
+      beforeEach(() => vi.stubGlobal("location", { protocol: "https:" }));
+      afterEach(() => vi.unstubAllGlobals());
+
+      const reject = async () => {
+        throw browserFailure();
+      };
+
+      test("name mixed content for a remote host without TLS", async () => {
+        const err = await sendWith(reject, false, "core.example.com");
+        expect(Unreachable.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "Unreachable. The page uses HTTPS, so the browser may block a connection " +
+            "without TLS. Connect with TLS, or load the page over HTTP",
+        );
+      });
+
+      test.each(["localhost", "127.0.0.1", "::1", "[::1]", "core.localhost"])(
+        "do not name mixed content for the loopback host %s",
+        async (host) => {
+          const err = await sendWith(reject, false, host);
+          expect(err).toHaveProperty("message", "Unreachable");
+        },
+      );
+
+      test("name a certificate, not mixed content, with TLS", async () => {
+        const err = await sendWith(reject, true, "core.example.com");
+        expect(err).toHaveProperty("message", expect.stringContaining("certificate"));
+      });
+    });
+
+    test("do not name mixed content from a page over HTTP", async () => {
+      vi.stubGlobal("location", { protocol: "http:" });
+      try {
+        const err = await sendWith(
+          async () => {
+            throw browserFailure();
+          },
+          false,
+          "core.example.com",
+        );
+        expect(err).toHaveProperty("message", "Unreachable");
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     test("do not name a certificate while the body is read", async () => {
@@ -465,6 +572,42 @@ describe("http", () => {
         }, 20);
       }, timeout);
       expect(await c.send("/slow", {}, messageZ, messageZ)).toEqual({ id: 1 });
+    });
+  });
+
+  describe("close before the response", () => {
+    let server: Server;
+    let requests: number;
+
+    beforeEach(async () => {
+      requests = 0;
+      server = createServer((req) => {
+        requests++;
+        req.socket.destroy();
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    });
+
+    afterEach(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+
+    test("the breaker does not resend a request the server received", async () => {
+      const { port } = server.address() as AddressInfo;
+      const c = new HTTPClient({
+        endpoint: new url.URL({ host: "127.0.0.1", port }),
+        codec: new binary.JSONCodec(),
+      });
+      const unary = unaryWithBreaker(c, {
+        maxRetries: 2,
+        baseInterval: TimeSpan.milliseconds(1),
+      });
+      const err = await unary
+        .send("/close", {}, messageZ, messageZ)
+        .catch((e: unknown) => e);
+      expect(Unreachable.matches(err)).toBe(true);
+      expect(requests).toBe(1);
     });
   });
 

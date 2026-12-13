@@ -9,15 +9,7 @@
 
 import type { ComponentType, ReactElement } from "react";
 
-import { FIND_HARDWARE, type Findable, HARDWARE } from "@/feature/device/integrations";
-import { Modals } from "@/platform/modals";
-import type { Session } from "@/session";
-
-export interface ConfigureModalParams {
-  deviceKey: string;
-  /** The key of an entry in {@link HARDWARE}. */
-  integration: string;
-}
+import { FIND_HARDWARE, type Findable } from "@/feature/device/integrations";
 
 interface HardwareProps {
   deviceKey: string;
@@ -68,11 +60,11 @@ const createConfigure = ({
 };
 
 const CONFIGURES = new Map<Findable, ComponentType<HardwareProps>>(
-  [...HARDWARE, ...FIND_HARDWARE].map((entry) => [entry, createConfigure(entry)]),
+  FIND_HARDWARE.map((entry) => [entry, createConfigure(entry)]),
 );
 
 export interface ConfigureHardwareProps extends HardwareProps {
-  /** An entry in {@link HARDWARE} or {@link FIND_HARDWARE}. */
+  /** An entry in {@link FIND_HARDWARE}. */
   hardware: Findable;
 }
 
@@ -85,16 +77,3 @@ export const ConfigureHardware = ({
   if (Entry == null) throw new Error(`No hardware integration named ${hardware.key}`);
   return <Entry {...rest} />;
 };
-
-const Configure = ({
-  deviceKey,
-  integration,
-  close,
-}: Session.Modals.ContentProps<ConfigureModalParams, void>): ReactElement => {
-  const hardware = HARDWARE.find(({ key }) => key === integration);
-  if (hardware == null) throw new Error(`No hardware integration named ${integration}`);
-  return <ConfigureHardware hardware={hardware} deviceKey={deviceKey} close={close} />;
-};
-
-/** Opens {@link ConfigureHardware} in a modal. */
-export const useConfigureModal = Modals.create<ConfigureModalParams>(Configure);

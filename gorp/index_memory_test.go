@@ -68,35 +68,35 @@ var _ = Describe(
 				MustOpen(
 					gorp.OpenTable(
 						ctx,
-						gorp.TableConfig[string, txLabel]{DB: db, Name: "txlabel"},
+						gorp.TableConfig[string, *txLabel]{DB: db, Name: "txlabel"},
 					),
 				)
 				labels := gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[int32, txItem, string]{
+					gorp.KeyReferenceConfig[int32, *txItem, string]{
 						Name:     "labels",
 						Table:    "txlabel",
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
-						Targets:  func(e *txItem) []string { return e.Labels },
+						Targets:  func(e **txItem) []string { return (*e).Labels },
 					},
 				)
-				items := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, txItem]{
+				items := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *txItem]{
 					DB:         db,
 					Name:       "txitem",
-					References: []gorp.Reference[int32, txItem]{labels},
+					References: []gorp.Reference[int32, *txItem]{labels},
 				}))
 				// Four times the room that an index keeps for staged changes between
 				// transactions. Each structure that would pin these keys alone holds
 				// more than the 16 KiB limit below.
 				const n = 4096
-				entries := make([]txItem, n)
+				entries := make([]*txItem, n)
 				keys := make([]int32, n)
 				for i := range n {
 					keys[i] = int32(i)
-					entries[i] = txItem{Key: int32(i), Name: "x"}
+					entries[i] = &txItem{Key: int32(i), Name: "x"}
 				}
 				Expect(items.NewCreate().Entries(&entries).Exec(ctx, db)).To(Succeed())
-				var none []txItem
+				var none []*txItem
 				Expect(
 					items.NewRetrieve().
 						Where(labels.FilterHolding(false)).
@@ -107,7 +107,7 @@ var _ = Describe(
 				before := inUseFrom("gorp/internal/index.")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := items.NewDelete().
-						Where(gorp.MatchKeys[int32, txItem](keys...)).
+						Where(gorp.MatchKeys[int32, *txItem](keys...)).
 						Exec(ctx, tx); err != nil {
 						return err
 					}
@@ -116,7 +116,7 @@ var _ = Describe(
 				for i := range 3 {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						if err := items.NewDelete().
-							Where(gorp.MatchKeys[int32, txItem](int32(i))).
+							Where(gorp.MatchKeys[int32, *txItem](int32(i))).
 							Exec(ctx, tx); err != nil {
 							return err
 						}

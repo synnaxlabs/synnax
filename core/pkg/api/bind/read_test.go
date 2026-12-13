@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	fmock "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -189,6 +191,53 @@ var _ = Describe("Read", func() {
 				return []label.Label{{Name: "partial", Color: labelColor}}, fail
 			},
 		)(AuthedCtx(ctx, u), labelQuery{})).Error().To(MatchError(fail))
+	})
+})
+
+var _ = Describe("Retrieve", func() {
+	var (
+		subject resource.ID
+		server  *fmock.UnaryServer[namedQuery, []label.Label]
+		client  *fmock.UnaryClient[namedQuery, []label.Label]
+	)
+	BeforeEach(func() {
+		network := fmock.NewNetwork[namedQuery, []label.Label]()
+		server = network.UnaryServer("")
+		bind.Retrieve(binder, server, func(
+			ctx context.Context,
+			snap bind.Snapshot,
+			q namedQuery,
+		) ([]label.Label, error) {
+			return retrieveLabels(ctx, snap, q.labelQuery)
+		})
+		client = network.UnaryClient()
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			ctx.Set("Subject", subject)
+			return next(ctx)
+		}))
+	})
+
+	It("Should bind a read that returns what the subject can retrieve", func(
+		ctx SpecContext,
+	) {
+		labels := createLabels(ctx, 2)
+		u := newUser(ctx)
+		subject = u.ResourceID()
+		grant(ctx, u, access.ActionRetrieve, labels[0].ResourceID())
+		res := MustSucceed(client.Send(
+			ctx,
+			server.Address(),
+			namedQuery{labelQuery{keys: labelKeys(labels[:1])}},
+		))
+		Expect(labelKeys(res)).To(Equal(labelKeys(labels[:1])))
+		Expect(client.Send(
+			ctx,
+			server.Address(),
+			namedQuery{labelQuery{keys: labelKeys(labels)}},
+		)).Error().To(denied(u, access.ActionRetrieve, labels[1].ResourceID()))
 	})
 })
 

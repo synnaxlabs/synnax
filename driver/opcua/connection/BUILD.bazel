@@ -57,6 +57,7 @@ cc_test(
         "//driver/opcua/testutil",
         "//driver/opcua/types",
         "//vendor/open62541",
+        "//x/cpp/defer",
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/telem",

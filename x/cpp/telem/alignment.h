@@ -16,8 +16,8 @@ namespace x::telem {
 // selects the array, and a sample index, which selects the sample in it. The 15th
 // sample of the second array is Alignment(1, 14). One number that counts the samples of
 // the arrays before it needs the size of each array, which is not always known.
-// Alignment packs both indexes into a uint64, so a larger value always comes after a
-// smaller one.
+// Alignment packs both indexes into a uint64, so in one domain a larger value comes
+// after a smaller one. Domains have no order in time: a stream can step to a lower one.
 class Alignment {
     std::uint64_t value;
 
@@ -30,14 +30,12 @@ public:
     /// @returns the value of the Alignment as a uint64_t.
     [[nodiscard]] std::uint64_t uint64() const { return this->value; }
 
-    /// @returns the domain index of the Alignment. This is the index in
-    /// the array of arrays.
+    /// @returns the domain index of the Alignment.
     [[nodiscard]] std::uint32_t domain_index() const {
         return static_cast<uint32_t>(this->value >> 32);
     }
 
-    /// @returns the sample index of the Alignment. This is the index
-    /// inside a particular array.
+    /// @returns the sample index of the Alignment.
     [[nodiscard]] std::uint32_t sample_index() const {
         return static_cast<uint32_t>(this->value);
     }

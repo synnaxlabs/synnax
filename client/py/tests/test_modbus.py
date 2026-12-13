@@ -306,7 +306,6 @@ class TestModbusReadTask:
 
         payload = task.to_payload()
 
-        # Verify the config is properly serialized in the payload
         assert payload.config is not None
         assert isinstance(payload.config, dict)
         assert payload.config["sample_rate"] == 50
@@ -516,7 +515,6 @@ class TestModbusWriteTask:
 
         payload = task.to_payload()
 
-        # Verify the config is properly serialized in the payload
         assert payload.config is not None
         assert isinstance(payload.config, dict)
         assert payload.config["device"] == "c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"
@@ -593,7 +591,6 @@ class TestModbusWriteTask:
             ],
         )
 
-        # Create task in database
         task_targets.attach(original_task.config)
         created_task = client.tasks.create(
             rack=task_targets.rack,
@@ -602,10 +599,8 @@ class TestModbusWriteTask:
             config=original_task.config,
         )
 
-        # Deserialize from database
         retrieved_task = sy.modbus.WriteTask(created_task)
 
-        # Verify all fields match
         assert retrieved_task.config.device == original_task.config.device
         assert retrieved_task.config.auto_start == original_task.config.auto_start
         assert len(retrieved_task.config.channels) == len(original_task.config.channels)
