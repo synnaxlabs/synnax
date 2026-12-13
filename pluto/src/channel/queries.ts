@@ -267,8 +267,6 @@ const updateForm = async ({
     values,
     ["description"],
   );
-  if (stored?.name !== values.name)
-    channelEdits.unshift(channel.rename({ name: values.name }));
   const edits = calculationEdits(stored, base, values);
   if (edits.length === 0) {
     if (channelEdits.length > 0)
@@ -298,6 +296,10 @@ const formMountListeners: Flux.CreateFormParams<
     if (query.isLive(result)) reset(channelToFormValues(result));
   });
 
+/**
+ * A form that creates a channel or edits one. The save of an edit leaves the name, so
+ * the caller can show what a rename changes before it renames the channel.
+ */
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
@@ -310,6 +312,10 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   mountListeners: formMountListeners,
 });
 
+/**
+ * A form that creates a calculated channel or edits one. The save of an edit leaves the
+ * name, so the caller can show what a rename changes before it renames the channel.
+ */
 export const useCalculatedForm = Flux.createForm<
   FormQuery,
   typeof calculatedFormSchema

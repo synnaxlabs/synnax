@@ -47,6 +47,8 @@ func (re *ReadEntry) Patch(c patch.Cursor) error {
 		return patch.Value(&re.ICD, c.Next())
 	case "messages":
 		return patch.Value(&re.Messages, c.Next())
+	case "start_request":
+		return patch.Value(&re.StartRequest, c.Next())
 	case "poll":
 		if c = c.Next(); c.Done() || re.Poll == nil {
 			return patch.OptionalValue(&re.Poll, c)
@@ -73,6 +75,7 @@ func (re *ReadEntry) HashContent(h *content.Hash) {
 	for i0 := range re.Messages {
 		re.Messages[i0].HashContent(h)
 	}
+	h.Bytes(re.StartRequest)
 	if re.Poll == nil {
 		h.Bool(false)
 	} else {
