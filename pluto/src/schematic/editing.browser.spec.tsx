@@ -1251,6 +1251,23 @@ describe("Schematic editing", () => {
       },
     );
 
+    it("should keep a new nozzle clear of the fillets of a wider pipe", async () => {
+      const nozzles = { n: { edge: "left", at: 0.5, blind: false } } as const;
+      const s = await renderSchematic(
+        [...VALVES, tank("t", { x: 400, y: 60 }, nozzles)],
+        [pipe("e", ["c", "2"], ["t", "n"], { strokeWidth: 4 })],
+      );
+      // The drop lands 22 px from the nozzle: clear of a 10 px pipe, but inside the
+      // fillets of the 20 px pipe that holds it.
+      const at = wallAt("left", 0.5);
+      await drag(port("a", "2"), xy.translate(at, { x: 0, y: -22 }));
+      await waitFor(async () => {
+        const stored = await s.stored();
+        expect(stored.edges.some((e) => e.source.node === "a")).toBe(true);
+        expect(Object.keys(nozzlesOf(stored))).toEqual(["n"]);
+      });
+    });
+
     it("should snap a nozzle to the middle of a side", async () => {
       const s = await renderSchematic([
         ...VALVES,

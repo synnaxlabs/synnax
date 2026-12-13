@@ -420,14 +420,11 @@ export const usePen = (
     // a nozzle that forms there, else a handle of the tank where the nozzle would form,
     // or the pipe that holds that handle in a tee. It returns null away from a wall.
     const wallNear = (s: Session): Aimed | null => {
+      const halfOf = (e: schematic.Edge): number =>
+        Edge.resolveSpec(e.config.variant).renderedWidth(e.config.strokeWidth) / 2;
       // The line takes the width of the pipe it redraws or branches from.
       const kin = s.edit?.pipe ?? s.origin?.pipe;
-      const half =
-        (kin == null
-          ? width
-          : Edge.resolveSpec(kin.config.variant).renderedWidth(
-              kin.config.strokeWidth,
-            )) / 2;
+      const half = kin == null ? width / 2 : halfOf(kin);
       const grid = snapRef.current?.disabled === false ? Base.snap.GRID : undefined;
       let nearest = Infinity;
       let found: { node: string; spot: Node.Tank.Spot; at: xy.XY } | null = null;
@@ -472,7 +469,14 @@ export const usePen = (
           free &&
           (Object.keys(stored).length === 0 ||
             (left && stored[p.param]?.blind !== true));
-        const radius = goes ? scale(PULL) : Node.Tank.clearance(half, half);
+        // A new nozzle keeps clear of the fillets of the pipe that holds the handle.
+        const holder = edges.current.find(
+          (e) =>
+            (e.source.node === node && e.source.param === p.param) ||
+            (e.target.node === node && e.target.param === p.param),
+        );
+        const held = holder == null ? half : halfOf(holder);
+        const radius = goes ? scale(PULL) : Node.Tank.clearance(half, held);
         const d = xy.distance(p.position, at);
         if (d <= radius && (best == null || d < best.d)) best = { at: p, free, d };
       }
