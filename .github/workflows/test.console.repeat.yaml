@@ -140,7 +140,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/diagnostics"
           if timeout 30 docker inspect synnax &> /dev/null; then
-            timeout 60 docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log"
+            timeout 60 docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log" || true
           fi
           if [ -d console/.vitest/attachments ]; then
             cp -R console/.vitest/attachments "$RUNNER_TEMP/diagnostics/attachments"
