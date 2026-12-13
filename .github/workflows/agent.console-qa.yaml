@@ -112,6 +112,12 @@ jobs:
           last=$(.github/scripts/last_attempt.sh) || last=true
           echo "last=$last" >> "$GITHUB_OUTPUT"
 
+      # Agent - Requeue looks for this step, and runs this job again when it runs
+      # no job of the run again.
+      - name: Hold the report for a later attempt
+        if: steps.last.outputs.last == 'false'
+        run: echo "A job of this run can run again."
+
       - name: Post the issue link
         if: env.SLACK_WEBHOOK_URL != '' && steps.last.outputs.last == 'true'
         env:

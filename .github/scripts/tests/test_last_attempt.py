@@ -30,13 +30,21 @@ POSTS = {
 }
 
 
+HOLD = "Hold the report for a later attempt"
+
+
 def agent_job(
-    conclusion: str, *steps: dict[str, str], runner: str = "host-agent-1-r1"
+    conclusion: str,
+    *steps: dict[str, str],
+    runner: str = "host-agent-1-r1",
+    attempt: int = 1,
 ) -> dict[str, Any]:
     return {
         "id": 2,
         "name": "Agent (core-1) / Run (claude)",
+        "status": "completed",
         "conclusion": conclusion,
+        "run_attempt": attempt,
         "runner_name": runner,
         "steps": list(steps),
     }
@@ -91,6 +99,17 @@ class TestLastAttempt:
     ) -> None:
         assert harness.run(agent_job("failure", DRAINED), attempt=3) == "true"
 
+    def test_should_not_be_the_last_when_requeue_ran_the_stopped_job_again(
+        self, harness: Harness
+    ) -> None:
+        job = agent_job("failure", DRAINED, attempt=2)
+        assert harness.run(job, attempt=2) == "false"
+
+    def test_should_be_the_last_when_requeue_ran_only_the_report_job_again(
+        self, harness: Harness
+    ) -> None:
+        assert harness.run(agent_job("failure", DRAINED), attempt=2) == "true"
+
 
 class TestWorkflows:
     @pytest.mark.parametrize("workflow", POSTS)
@@ -102,3 +121,14 @@ class TestWorkflows:
         assert ".github/scripts/last_attempt.sh" in check["run"]
         [post] = [s for s in steps if s.get("name") == name]
         assert "steps.last.outputs.last == 'true'" in post["if"]
+        [hold] = [s for s in steps if s.get("name") == HOLD]
+        assert hold["if"] == "steps.last.outputs.last == 'false'"
+
+    def test_should_run_the_job_that_held_the_report_when_requeue_runs_none(
+        self,
+    ) -> None:
+        text = (GITHUB / "workflows" / "agent.requeue.yaml").read_text()
+        steps = yaml.safe_load(text)["jobs"]["requeue"]["steps"]
+        [release] = [s for s in steps if HOLD in s.get("run", "")]
+        assert release["if"] == "always() && steps.requeue.outputs.rerun != 'true'"
+        assert "/rerun" in release["run"]

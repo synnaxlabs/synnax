@@ -12,8 +12,10 @@
 # Tells whether this attempt of a run is its last, so a job that posts the run's report
 # posts it one time. Agent - Requeue runs a stopped agent job again, and GitHub then
 # runs the jobs that need it again too. Prints true when no job of the run is one that
-# Agent - Requeue runs again, or when the attempt is MAX_ATTEMPTS, where Agent - Requeue
-# stops. Else prints false. Call it from a job that needs every agent job of the run.
+# Agent - Requeue runs again, when the attempt is MAX_ATTEMPTS, where Agent - Requeue
+# stops, or when this job is the only one the attempt runs again. Else prints false.
+# Call it from a job that needs every agent job of the run, and hold the report in a
+# step named "Hold the report for a later attempt", which Agent - Requeue looks for.
 # Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, and GITHUB_RUN_ATTEMPT.
 
 set -euo pipefail
@@ -22,6 +24,16 @@ set -euo pipefail
 MAX_ATTEMPTS=3
 
 if [ "${GITHUB_RUN_ATTEMPT:?}" -ge "$MAX_ATTEMPTS" ]; then
+    echo true
+    exit 0
+fi
+# When Agent - Requeue runs no job again, it runs the job that held the report again,
+# alone. No other job of the run then finished in this attempt.
+ran=$(gh api --paginate \
+    "repos/${GITHUB_REPOSITORY:?}/actions/runs/${GITHUB_RUN_ID:?}/jobs?filter=latest" \
+    --jq ".jobs[] | select(.status == \"completed\"
+      and .run_attempt == $GITHUB_RUN_ATTEMPT) | .id")
+if [ -z "$ran" ]; then
     echo true
     exit 0
 fi

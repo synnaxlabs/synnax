@@ -165,6 +165,12 @@ jobs:
           last=$(.github/scripts/last_attempt.sh) || last=true
           echo "last=$last" >> "$GITHUB_OUTPUT"
 
+      # Agent - Requeue looks for this step, and runs this job again when it runs
+      # no job of the run again.
+      - name: Hold the report for a later attempt
+        if: steps.last.outputs.last == 'false'
+        run: echo "A job of this run can run again."
+
       # The agents open their own PRs, so the run finds them by the run ID each PR body
       # ends with. Every attempt of the run lists them all. The plan and progress of
       # the run show the units left for the next run, apart from the jobs that failed.
