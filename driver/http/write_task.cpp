@@ -297,22 +297,38 @@ x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &
         r.request.reset();
         r.dropped = x::errors::NIL;
     }
+    this->held_err = x::errors::NIL;
     return x::errors::NIL;
 }
 
-x::errors::Error WriteTaskSink::stop() {
-    std::unique_lock lock(this->mu);
+void WriteTaskSink::drop_retries(std::unique_lock<std::mutex> &lock) {
     for (auto &r: this->retries)
         r.request.reset();
     // A retry that is on the wire would land after the task stops.
     this->cv.wait(lock, [this] {
         return std::ranges::none_of(this->retries, &Retry::sending);
     });
+}
+
+x::errors::Error WriteTaskSink::flush() {
+    std::unique_lock lock(this->mu);
+    this->drop_retries(lock);
+    return std::exchange(this->held_err, x::errors::NIL);
+}
+
+x::errors::Error WriteTaskSink::stop() {
+    std::unique_lock lock(this->mu);
+    this->drop_retries(lock);
     return x::errors::NIL;
 }
 
 common::Warning WriteTaskSink::held_warning() {
     std::lock_guard lock(this->mu);
+    if (this->held_err)
+        return {
+            .message = "Failed to write commands",
+            .description = sentence(this->held_err),
+        };
     std::vector<std::string> dropped;
     std::vector<std::string> waiting;
     for (const auto &r: this->retries)
@@ -359,8 +375,9 @@ void WriteTaskSink::run_retries() {
         lock.lock();
         due->sending = false;
         this->cv.notify_all();
-        // stop() forgets a retry that was sending.
-        if (!due->request) continue;
+        const bool fatal = err && !err.matches(errors::TEMPORARY_ERROR);
+        // stop() forgets a retry that was sending, but flush() returns its error.
+        if (!due->request && !fatal) continue;
         const auto now = Clock::now();
         if (err.matches(errors::TEMPORARY_ERROR) &&
             now + due->wait.chrono() < due->deadline) {
@@ -370,7 +387,10 @@ void WriteTaskSink::run_retries() {
             continue;
         }
         due->request.reset();
-        due->dropped = err;
+        if (fatal)
+            this->held_err = err;
+        else
+            due->dropped = err;
         lock.unlock();
         this->warning_changed();
         lock.lock();
@@ -402,6 +422,10 @@ WriteTaskSink::build_body(const Endpoint &ep, const x::json::json &sample_val) {
 }
 
 x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
+    {
+        std::lock_guard lock(this->mu);
+        if (this->held_err) return std::exchange(this->held_err, x::errors::NIL);
+    }
     struct PendingRequest {
         Request request;
         size_t ep_idx;

@@ -2454,6 +2454,82 @@ TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
     EXPECT_GE(x::telem::TimeStamp::now() - start, delay / 2);
 }
 
+/// @brief a retry that gets a 4xx should show the error, and the next write should
+/// return it, without a send, so that the task stops.
+TEST(HTTPWriteTask, RetryClientErrorFailsNextWrite) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 1,
+                .recovered_status_code = 404,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg("number");
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND}
+    );
+
+    x::telem::Frame first;
+    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(first));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return sink->held_warning().message; },
+        std::string("Failed to write commands"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+
+    x::telem::Frame second;
+    second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
+    ASSERT_OCCURRED_AS(sink->write(second), errors::CRITICAL_ERROR);
+    EXPECT_EQ(server.received_requests().size(), 2);
+    EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief a flush should return the error of a retry that got a 4xx, so the stop
+/// status shows it.
+TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 1,
+                .recovered_status_code = 404,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg("number");
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND}
+    );
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(frame));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return server.received_requests().size(); },
+        size_t(2),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    ASSERT_OCCURRED_AS(sink->flush(), errors::CRITICAL_ERROR);
+    ASSERT_NIL(sink->flush());
+}
+
 /// @brief a command that times out for the whole retry window should show a status
 /// that names the endpoint, and the task should keep running.
 TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
