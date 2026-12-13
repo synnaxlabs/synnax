@@ -57,6 +57,11 @@ export interface MountCanvasOptions extends Omit<ProviderOptions, "render"> {
   os?: runtime.OS;
   /** The region of the canvas, in CSS pixels. */
   region?: box.Box;
+  /**
+   * Replaces the return values of the recording GL context's methods, by name, from
+   * the mount on. See {@link MountedCanvas.returns}.
+   */
+  returns?: Record<string, (...args: unknown[]) => unknown>;
 }
 
 /** Handle returned by {@link mountCanvas}. */
@@ -98,11 +103,11 @@ export const mountCanvas = ({
   gpuMissing = false,
   os = "macOS",
   region = box.construct(0, 0, 100, 100),
+  returns = {},
   ...options
 }: MountCanvasOptions = {}): MountedCanvas => {
   canvasTest.stubCanvas2D();
   pendingTeardowns.add(() => vi.unstubAllGlobals());
-  const returns: Record<string, (...args: unknown[]) => unknown> = {};
   const { gl, calls } = canvasTest.createGL(returns);
   const glCanvas = new FakeCanvas(gpuMissing ? null : gl);
   const recorder = canvasTest.record();

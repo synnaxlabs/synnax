@@ -266,6 +266,63 @@ var _ = Describe("Writes across a handoff", func() {
 		Entry("on a stored channel on the pointer log", layout{pointerLog: true}),
 	)
 
+	DescribeTable(
+		"Should store the data of two sessions on one index as transfers move the "+
+			"index between them",
+		func(ctx SpecContext, pointerLog bool) {
+			db := mustOpenRelayDB(ctx, pointerLog, newTestRelay(10))
+			other := GenerateChannelKey()
+			firstKeys := channel.Keys{channel.Key(idx), channel.Key(data)}
+			secondKeys := channel.Keys{channel.Key(idx), channel.Key(other)}
+			createClock(ctx, db, firstKeys, control.ConcurrencyExclusive)
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      other,
+				Index:    idx,
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			// commit commits w, which holds the index, and returns the end.
+			commit := func(w *writer.Writer) telem.TimeStamp {
+				GinkgoHelper()
+				end, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeTrue())
+				return end
+			}
+			first := MustSucceed(open(ctx, db, "first", 1, firstKeys))
+			Expect(first.Write(frameOf(firstKeys, 10, 1))).To(BeTrue())
+			Expect(commit(first)).To(Equal(10*telem.SecondTS + 1))
+			second := MustSucceed(open(ctx, db, "second", 2, secondKeys))
+			// second takes the index, so first lacks control until second closes.
+			Expect(first.Write(frameOf(firstKeys, 11, 9))).To(BeFalse())
+			_, authorized := MustSucceed2(first.Commit())
+			Expect(authorized).To(BeFalse())
+			Expect(second.Write(frameOf(secondKeys, 11, 2))).To(BeTrue())
+			Expect(commit(second)).To(Equal(11*telem.SecondTS + 1))
+			Expect(second.Close()).To(Succeed())
+			Expect(first.Write(frameOf(firstKeys, 12, 3))).To(BeTrue())
+			Expect(commit(first)).To(Equal(12*telem.SecondTS + 1))
+			Expect(first.Close()).To(Succeed())
+			Expect(storedValues(ctx, db, channel.Key(idx))).To(Equal([]int64{
+				int64(10 * telem.SecondTS),
+				int64(11 * telem.SecondTS),
+				int64(12 * telem.SecondTS),
+			}))
+			// read returns the series of key over [start, end) in seconds.
+			read := func(key cesium.ChannelKey, start, end telem.TimeStamp) []telem.Series {
+				GinkgoHelper()
+				tr := (start * telem.SecondTS).Range(end * telem.SecondTS)
+				return MustSucceed(db.Read(ctx, tr, key)).Get(key).Series
+			}
+			Expect(read(data, 10, 11)).To(HaveExactElements(MatchSeriesDataV[int64](1)))
+			Expect(
+				read(other, 11, 12),
+			).To(HaveExactElements(MatchSeriesDataV[int64](2)))
+			Expect(read(data, 11, 12)).To(BeEmpty())
+			Expect(read(data, 12, 13)).To(HaveExactElements(MatchSeriesDataV[int64](3)))
+		},
+		Entry("on the old layout", false),
+		Entry("on the pointer log", true),
+	)
+
 	cancelWriter := func(_ *testRelay, cancel context.CancelFunc) { cancel() }
 	stopRelay := func(r *testRelay, _ context.CancelFunc) { close(r.stopped) }
 	expectClosed := func(w *writer.Writer, fr frame.Frame) {

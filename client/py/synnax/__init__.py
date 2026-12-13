@@ -77,6 +77,7 @@ from synnax import (
     tcp,
     tls,
     udp,
+    websocket,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -315,4 +316,5 @@ __all__ = [
     "tcp",
     "tls",
     "udp",
+    "websocket",
 ]
