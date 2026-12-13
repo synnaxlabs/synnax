@@ -13,6 +13,7 @@ export type { Reading } from "@/schematic/node/common/custom/motion";
 export { MotionProvider } from "@/schematic/node/common/custom/MotionProvider";
 export {
   applies,
+  drawn,
   matched,
   type Paint,
   type StateValues,

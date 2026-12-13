@@ -203,6 +203,7 @@ markers = [
     "telem: mark test as a telem test",
     "timing: mark test as a timing test",
     "udp: mark test as a udp test",
+    "websocket: mark test as a WebSocket test",
     "reader: mark test as a frame reader test",
     "writer: mark test as a frame writer test",
     "streamer: mark test as a frame streamer test",

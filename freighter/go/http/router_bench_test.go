@@ -99,13 +99,7 @@ func BenchmarkStreamWrite(b *testing.B) {
 			}
 		})
 	addr := serveBench(b, router) + "/write"
-	client, err := fhttp.NewStreamClient[testutil.Request, testutil.Response](
-		fhttp.StreamClientConfig{Codec: json.Codec, Errors: errorCodec()},
-	)
-	if err != nil {
-		b.Fatal(err)
-	}
-	stream, err := client.Stream(b.Context(), addr)
+	stream, err := (&plainStreamClient{}).Stream(b.Context(), addr)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -145,13 +139,7 @@ func BenchmarkStreamEcho(b *testing.B) {
 			}
 		})
 	addr := serveBench(b, router) + "/echo"
-	client, err := fhttp.NewStreamClient[testutil.Request, testutil.Response](
-		fhttp.StreamClientConfig{Codec: json.Codec, Errors: errorCodec()},
-	)
-	if err != nil {
-		b.Fatal(err)
-	}
-	stream, err := client.Stream(b.Context(), addr)
+	stream, err := (&plainStreamClient{}).Stream(b.Context(), addr)
 	if err != nil {
 		b.Fatal(err)
 	}

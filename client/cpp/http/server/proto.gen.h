@@ -17,6 +17,8 @@
 #include <utility>
 #include <variant>
 
+#include "client/cpp/http/auth/json.gen.h"
+#include "client/cpp/http/auth/proto.gen.h"
 #include "client/cpp/http/server/json.gen.h"
 #include "client/cpp/http/server/types.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -373,7 +375,7 @@ Server::to_proto() const {
     pb.set_timeout(this->timeout.to_proto());
     pb.set_max_concurrent_requests(this->max_concurrent_requests);
     {
-        auto [v, err] = ::synnax::http::server::to_proto(this->auth);
+        auto [v, err] = ::synnax::http::auth::to_proto(this->auth);
         if (err) return {{}, err};
         *pb.mutable_auth() = v;
     }
@@ -424,7 +426,7 @@ Server::from_proto(const ::service::http_server::pb::Server &pb) {
     cpp.timeout = ::x::telem::TimeSpan::from_proto(pb.timeout());
     cpp.max_concurrent_requests = pb.max_concurrent_requests();
     {
-        auto [v, err] = ::synnax::http::server::auth_from_proto(pb.auth());
+        auto [v, err] = ::synnax::http::auth::auth_from_proto(pb.auth());
         if (err) return {{}, err};
         cpp.auth = v;
     }
@@ -636,100 +638,6 @@ RetrieveResponse::from_proto(const ::api::http_server::pb::RetrieveResponse &pb)
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::http_server::pb::AuthNonePayload, x::errors::Error>
-NoneAuth::to_proto() const {
-    ::service::http_server::pb::AuthNonePayload pb;
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<NoneAuth, x::errors::Error>
-NoneAuth::from_proto(const ::service::http_server::pb::AuthNonePayload &pb) {
-    NoneAuth cpp;
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::AuthBearerPayload, x::errors::Error>
-BearerAuth::to_proto() const {
-    ::service::http_server::pb::AuthBearerPayload pb;
-    pb.set_token(this->token.to_string());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<BearerAuth, x::errors::Error>
-BearerAuth::from_proto(const ::service::http_server::pb::AuthBearerPayload &pb) {
-    BearerAuth cpp;
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.token());
-        if (err) return {{}, err};
-        cpp.token = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::AuthBasicPayload, x::errors::Error>
-BasicAuth::to_proto() const {
-    ::service::http_server::pb::AuthBasicPayload pb;
-    pb.set_username(this->username);
-    pb.set_password(this->password.to_string());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<BasicAuth, x::errors::Error>
-BasicAuth::from_proto(const ::service::http_server::pb::AuthBasicPayload &pb) {
-    BasicAuth cpp;
-    cpp.username = pb.username();
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.password());
-        if (err) return {{}, err};
-        cpp.password = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::AuthApiKeyHeaderPayload, x::errors::Error>
-APIKeyHeaderAuth::to_proto() const {
-    ::service::http_server::pb::AuthApiKeyHeaderPayload pb;
-    pb.set_key(this->key.to_string());
-    pb.set_header(this->header);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<APIKeyHeaderAuth, x::errors::Error> APIKeyHeaderAuth::from_proto(
-    const ::service::http_server::pb::AuthApiKeyHeaderPayload &pb
-) {
-    APIKeyHeaderAuth cpp;
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.key());
-        if (err) return {{}, err};
-        cpp.key = v;
-    }
-    cpp.header = pb.header();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::
-    pair<::service::http_server::pb::AuthApiKeyQueryParamPayload, x::errors::Error>
-    APIKeyQueryParamAuth::to_proto() const {
-    ::service::http_server::pb::AuthApiKeyQueryParamPayload pb;
-    pb.set_key(this->key.to_string());
-    pb.set_parameter(this->parameter);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<APIKeyQueryParamAuth, x::errors::Error>
-APIKeyQueryParamAuth::from_proto(
-    const ::service::http_server::pb::AuthApiKeyQueryParamPayload &pb
-) {
-    APIKeyQueryParamAuth cpp;
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.key());
-        if (err) return {{}, err};
-        cpp.key = v;
-    }
-    cpp.parameter = pb.parameter();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::http_server::pb::ResponseStringPayload, x::errors::Error>
 StringResponse::to_proto() const {
     ::service::http_server::pb::ResponseStringPayload pb;
@@ -785,64 +693,6 @@ inline std::pair<NullResponse, x::errors::Error>
 NullResponse::from_proto(const ::service::http_server::pb::ResponseNullPayload &pb) {
     NullResponse cpp;
     return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::Auth, x::errors::Error>
-to_proto(const Auth &value) {
-    ::service::http_server::pb::Auth pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, NoneAuth>)
-                *pb.mutable_none() = inner;
-            else if constexpr (std::is_same_v<V, BearerAuth>)
-                *pb.mutable_bearer() = inner;
-            else if constexpr (std::is_same_v<V, BasicAuth>)
-                *pb.mutable_basic() = inner;
-            else if constexpr (std::is_same_v<V, APIKeyHeaderAuth>)
-                *pb.mutable_api_key_header() = inner;
-            else if constexpr (std::is_same_v<V, APIKeyQueryParamAuth>)
-                *pb.mutable_api_key_query_param() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Auth, x::errors::Error>
-auth_from_proto(const ::service::http_server::pb::Auth &pb) {
-    switch (pb.variant_case()) {
-        case ::service::http_server::pb::Auth::kNone: {
-            auto [v, err] = NoneAuth::from_proto(pb.none());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::http_server::pb::Auth::kBearer: {
-            auto [v, err] = BearerAuth::from_proto(pb.bearer());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::http_server::pb::Auth::kBasic: {
-            auto [v, err] = BasicAuth::from_proto(pb.basic());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::http_server::pb::Auth::kApiKeyHeader: {
-            auto [v, err] = APIKeyHeaderAuth::from_proto(pb.api_key_header());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::http_server::pb::Auth::kApiKeyQueryParam: {
-            auto [v, err] = APIKeyQueryParamAuth::from_proto(pb.api_key_query_param());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {{}, x::errors::Error(x::errors::DECODE, "Auth: no variant set")};
-    }
 }
 
 inline std::pair<::service::http_server::pb::Response, x::errors::Error>
