@@ -899,6 +899,35 @@ describe("Schematic toolbar Properties", () => {
         )
         .toEqual(["welded", "welded", undefined]);
     });
+
+    it("sets the pipe ends of T and cross tees but no olet or block tee", async () => {
+      const names: Record<string, string> = {
+        n1: "t_junction",
+        n2: "cross_junction",
+        n3: "olet_tee",
+        n4: "block_tee",
+      };
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3", "n4"],
+        createConfig: (k) => createSymbolConfig(names[k])(),
+      });
+      await openTab("Style");
+      await screen.findByText("Pipe ends");
+      const section = sectionOf("Pipe ends");
+      expect(within(section).getByText("2 of 4")).toBeTruthy();
+      fireEvent.click(within(section).getByText("Schematic default"));
+      fireEvent.click(await screen.findByText("Welded"));
+      await expect
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2", "n3", "n4"].map(
+                async (k) => (await retrieveConfig(key, k)).ends,
+              ),
+            ),
+        )
+        .toEqual(["welded", "welded", undefined, undefined]);
+    });
   });
 
   describe("edges", () => {

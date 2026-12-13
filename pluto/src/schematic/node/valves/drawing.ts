@@ -371,9 +371,10 @@ const ACTUATORS = {
     };
   },
   cryogenic: (y0: number): Drive => {
-    // A long bonnet lifts the actuator clear of the cold body.
+    // A long bonnet lifts the actuator clear of the cold body. It starts no lower than
+    // the stem, which a diaphragm moves up to the top of its arc.
     const [top, b] = [-STEM * 2, 4];
-    const base = -L * 0.32;
+    const base = Math.min(-L * 0.32, y0);
     const drive = dome(y0, top);
     return {
       ...drive,

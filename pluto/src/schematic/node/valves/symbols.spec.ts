@@ -60,6 +60,19 @@ const SHIPPED: Record<string, Handles> = {
 };
 
 describe("Valves.BUILTINS", () => {
+  const cryogenic = Object.keys(Valves.BUILTINS).filter((n) =>
+    n.endsWith("_cryogenic"),
+  );
+
+  it.each(cryogenic)("should start the bonnet of %s no lower than its stem", (name) => {
+    const { drawing } = Valves.BUILTINS[name];
+    const markup = drawing.type === "svg" ? drawing.markup : "";
+    // The stem runs from y0 to the bonnet's base, then the bonnet's sides rise.
+    const match = /M0 (-?[\d.]+)V(-?[\d.]+)M-4 \2V/.exec(markup);
+    expect(match).not.toBeNull();
+    expect(Number(match![2])).toBeLessThanOrEqual(Number(match![1]));
+  });
+
   it.each(Object.entries(SHIPPED))(
     "should keep the handle keys and sides of %s",
     (name, handles) => {
