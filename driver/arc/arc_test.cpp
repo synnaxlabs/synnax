@@ -5526,12 +5526,9 @@ TEST_F(OutageTest, KeepsCalculationsWhenReloadFails) {
     this->start(*task);
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
-    // The Arc names the channel, so it no longer compiles.
-    this->dispatch(
-        doubled,
-        {{"type", "rename"},
-         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
-    );
+    // The Arc names the deleted channel, so it no longer compiles. A rename would not
+    // do, as the Core edits the Arc text to the new name.
+    this->post("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}});
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
     this->publish(a.key, 4.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 8.0f));
@@ -5562,20 +5559,18 @@ TEST_F(OutageTest, DropsCalculationNoLongerRead) {
 TEST_F(OutageTest, KeepsCalculationThatNoLongerCompiles) {
     const auto a = this->create_channel("a", x::telem::FLOAT32_T);
     const auto out = this->create_channel("out", x::telem::FLOAT32_T);
-    const auto doubled = this->create_calculated("doubled", a.name + " * 2");
-    const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key});
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + " + a.name);
+    const auto task = this->create_task(outer.name + " -> " + out.name, {a.key});
     this->start(*task);
     this->publish(a.key, 1.0f);
-    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
-    // The expression names the input, so it no longer compiles.
-    this->dispatch(
-        a,
-        {{"type", "rename"},
-         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
-    );
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+    // outer adds a float32 to the int64 that inner now returns, so it no longer
+    // compiles.
+    this->set_expression(inner, "i64(" + a.name + ") * 2");
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
     this->publish(a.key, 4.0f);
-    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 8.0f));
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 12.0f));
     task->stop("test_stop", true);
 }
 
@@ -5631,12 +5626,8 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
     );
     task->start("test_start");
     ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
-    // The expression names the input, so it no longer compiles.
-    this->dispatch(
-        a,
-        {{"type", "rename"},
-         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
-    );
+    // The Arc names the deleted channel, so it no longer compiles.
+    this->post("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}});
     ASSERT_EVENTUALLY_EQ(this->warnings("Failed to reload calculations"), 1);
     control->fail = true;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
