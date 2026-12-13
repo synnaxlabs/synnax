@@ -528,20 +528,17 @@ describe("Symbol node", () => {
     });
   });
 
-  it.each(["nozzle", "light"])(
-    "should stroke the built-in %s in the node color",
-    async (name) => {
-      const { container } = renderNode({
-        spec: { type: "builtin", name },
-        color: COLOR,
-      });
-      await vi.waitFor(() =>
-        expect(container.querySelector<SVGElement>("path, circle")?.style.stroke).toBe(
-          STROKED,
-        ),
-      );
-    },
-  );
+  it("should stroke the built-in nozzle in the node color", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "nozzle" },
+      color: COLOR,
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector<SVGElement>("path, circle")?.style.stroke).toBe(
+        STROKED,
+      ),
+    );
+  });
 
   it.each([
     ["t_junction", "path.pluto--solid"],

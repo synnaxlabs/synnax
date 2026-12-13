@@ -34,8 +34,14 @@ func static(name string) Builtin {
 }
 
 func active(enum enumeration.Key) State {
+	return enumerated(BaseState{Key: activeState, Name: "State"}, enum)
+}
+
+// enumerated returns a state that shows the entry of enum that a value from 0.9 up to
+// 1.1 reads as.
+func enumerated(base BaseState, enum enumeration.Key) State {
 	return State{Variant: EnumerationState{
-		BaseState:   BaseState{Key: activeState, Name: "State"},
+		BaseState:   base,
 		Enumeration: &enum,
 		Match: Matcher{
 			Variant: WithinMatcher{Bounds: spatial.Bounds{Lower: 0.9, Upper: 1.1}},
@@ -94,7 +100,8 @@ var (
 	}
 	// gridActuators are the actuators that every grid body takes.
 	gridActuators = []string{
-		"solenoid", "pneumatic", "motor", "proportional", "cryogenic", "manual",
+		"solenoid", "pneumatic", "piston", "positioner", "motor", "proportional",
+		"cryogenic", "manual",
 	}
 	// sensors are the sensors and instrument bubbles whose number state holds the value
 	// that they measure.
@@ -121,6 +128,21 @@ var (
 	// command: a quick disconnect is on while mated, a flare stack while lit, and a
 	// superconducting magnet while it carries current.
 	reports = []string{"quick_disconnect", "flare_stack", "superconducting_magnet"}
+	// devices are the control hardware and safety devices that report a state of the
+	// switch enumeration and take no command. Hardware is on while it runs, an arm
+	// switch while armed, a horn while it sounds, and every other safety device while
+	// it trips: an emergency stop while pressed, a guard switch while its door is open.
+	devices = []string{
+		"daq_chassis", "daq_module", "plc", "remote_io", "network_switch", "computer",
+		"emergency_stop", "interlock", "arm_switch", "safety_controller",
+		"guard_switch", "horn",
+	}
+	// tiers are the lamps of a stack light from the top down, each a state of its own.
+	tiers = []BaseState{
+		{Key: "red", Name: "Red"},
+		{Key: "amber", Name: "Amber"},
+		{Key: "green", Name: "Green"},
+	}
 	// gridNamed are the body and actuator pairs that kept the name of the valve they
 	// draw for.
 	gridNamed = map[string]string{
@@ -217,8 +239,17 @@ func Builtins() []Builtin {
 	}
 	// A linear actuator's number state holds the position that its rod follows.
 	out = append(out, reading("linear_actuator"))
-	for _, name := range slices.Concat(contacts, reports) {
+	for _, name := range slices.Concat(contacts, reports, devices) {
 		out = append(out, indicator(name, enumeration.SwitchKey))
 	}
-	return append(out, indicator("light", enumeration.LightKey))
+	lamps := make([]State, len(tiers))
+	for i, tier := range tiers {
+		lamps[i] = enumerated(tier, enumeration.LightKey)
+	}
+	return append(
+		out,
+		indicator("light", enumeration.LightKey),
+		indicator("beacon", enumeration.LightKey),
+		Builtin{Name: "stack_light", States: lamps, Commands: []Command{}},
+	)
 }

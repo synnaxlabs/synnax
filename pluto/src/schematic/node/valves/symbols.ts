@@ -39,6 +39,8 @@ export const GRID_ACTUATORS = {
   none: "None",
   solenoid: "Solenoid",
   pneumatic: "Pneumatic",
+  piston: "Piston",
+  positioner: "Positioner",
   motor: "Motor",
   proportional: "Proportional",
   cryogenic: "Cryogenic",

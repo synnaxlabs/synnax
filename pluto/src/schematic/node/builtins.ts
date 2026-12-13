@@ -10,6 +10,7 @@
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 
 import type { Custom } from "@/schematic/node/common/custom";
+import { Control } from "@/schematic/node/control";
 import { Cryogenics } from "@/schematic/node/cryogenics";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
@@ -26,6 +27,7 @@ import { Vessels } from "@/schematic/node/vessels";
 /** BUILTINS maps the name of each built-in symbol to its spec. */
 export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   Object.entries({
+    ...Control.BUILTINS,
     ...Cryogenics.BUILTINS,
     ...Exchangers.BUILTINS,
     ...Fittings.BUILTINS,
@@ -69,11 +71,12 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
 /**
  * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
  * it draws: each valve, pump, and flowmeter, which draws for the width of its pipe,
- * and the thruster and the heat exchangers, whose redrawn drawings are larger than the
- * boxes they had.
+ * and the thruster, the heat exchangers, and the light, whose redrawn drawings differ
+ * from the boxes they had.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries({
+    ...Control.SIZED,
     ...Exchangers.SIZED,
     ...Flowmeters.SIZED,
     ...Pumps.SIZED,
@@ -117,6 +120,7 @@ export interface Names {
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES: ReadonlyMap<string, Names> = new Map(
   Object.entries({
+    ...Control.NAMES,
     ...Cryogenics.NAMES,
     ...Exchangers.NAMES,
     ...Fittings.NAMES,
