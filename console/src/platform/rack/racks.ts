@@ -18,14 +18,14 @@ export const isReady = (r: rack.Payload): boolean =>
 
 export interface BlockedReasonArgs {
   /** The integration the rack must run, such as "opc". */
-  integration: string;
+  integration: rack.Integration;
   /** The integration's display name, such as "OPC UA". */
   name: string;
   /** Checks only this rack. */
   rack?: rack.Key;
 }
 
-const canConnect = (r: rack.Payload, integration: string): boolean =>
+const canConnect = (r: rack.Payload, integration: rack.Integration): boolean =>
   isReady(r) && r.integrations.includes(integration);
 
 /**
@@ -34,7 +34,7 @@ const canConnect = (r: rack.Payload, integration: string): boolean =>
  */
 export const getDefault = (
   racks: rack.Payload[],
-  integration: string,
+  integration: rack.Integration,
 ): rack.Key | undefined => {
   const usable = racks.filter((r) => canConnect(r, integration));
   return usable.length === 1 ? usable[0].key : undefined;
@@ -56,7 +56,7 @@ interface PlatformLimit {
 }
 
 /** The integrations that a Driver on some platforms is built without. */
-const PLATFORM_LIMITS: Record<string, PlatformLimit> = {
+const PLATFORM_LIMITS: Partial<Record<rack.Integration, PlatformLimit>> = {
   can: { sentence: "Only a Driver on Linux can run CAN.", fits: "runs on Linux" },
   ni: { sentence: "A Driver on macOS cannot run NI.", fits: "does not run on macOS" },
   labjack: {
