@@ -59,6 +59,7 @@ interface RenderPropertiesParams {
   parents?: Record<string, string>;
   /** The keys of the locked nodes. */
   locked?: string[];
+  edges?: schematic.New["edges"];
 }
 
 const renderProperties = async ({
@@ -68,6 +69,7 @@ const renderProperties = async ({
   createConfig = createValveConfig,
   parents = {},
   locked = [],
+  edges = [],
 }: RenderPropertiesParams) => {
   const Harness = (): ReactElement => (
     <>
@@ -84,6 +86,7 @@ const renderProperties = async ({
         parent: parents[key],
         locked: locked.includes(key),
       })),
+      edges,
     },
     sessionState: {
       editable: true,
@@ -1069,6 +1072,44 @@ describe("Schematic toolbar Properties", () => {
       await expect
         .poll(async () => await namesOf(key, ["n1", "n2"]))
         .toEqual(["gate_valve_motor", "three_way_valve_motor"]);
+    });
+
+    it("keeps a line on an actuator handle that a pick of None removes", async () => {
+      // Change symbol keeps a line whose handle the new symbol lacks, as a pick does.
+      const handleOf = (name: string): boolean =>
+        PSchematic.Node.BUILTINS.get(name)?.handles.some((h) => h.key === "4") === true;
+      expect([handleOf("solenoid_valve"), handleOf("gate_valve")]).toEqual([
+        true,
+        false,
+      ]);
+      const line = {
+        key: "e1",
+        source: { node: "n1", param: "4" },
+        target: { node: "n2", param: "1" },
+      };
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBuiltinConfig({ n1: "solenoid_valve", n2: "gate_valve" }),
+        sessionState: { selected: ["n1"] },
+        edges: [{ ...line, config: schematic.edgeConfigZ.parse({ variant: "pipe" }) }],
+      });
+      const lineOf = async () => {
+        const { edges } = await client.schematics.retrieve(key);
+        return edges.map(({ key, source, target }) => ({ key, source, target }));
+      };
+      await openTab("Style");
+      await screen.findByText("Body");
+      fireEvent.click(triggerOf("Actuator"));
+      fireEvent.click(await screen.findByRole("option", { name: "None" }));
+      await expect.poll(async () => await namesOf(key, ["n1"])).toEqual(["gate_valve"]);
+      expect(await lineOf()).toEqual([line]);
+      await waitFor(() => expect(triggerOf("Actuator").textContent).toContain("None"));
+      fireEvent.click(triggerOf("Actuator"));
+      fireEvent.click(await screen.findByRole("option", { name: "Solenoid" }));
+      await expect
+        .poll(async () => await namesOf(key, ["n1"]))
+        .toEqual(["solenoid_valve"]);
+      expect(await lineOf()).toEqual([line]);
     });
   });
 
