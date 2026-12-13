@@ -57,6 +57,14 @@ export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
 export const fixedEnds = (name: string): boolean =>
   PARTS.has(name) || Vessels.TEE_BODIES.has(name);
 
+/**
+ * flangeFaced returns whether the ends of the built-in symbol with the given name are
+ * flange faces, as the flat ends of each valve's body are. A flanged pipe adds only its
+ * own ring there.
+ */
+export const flangeFaced = (name: string): boolean =>
+  Object.hasOwn(Valves.BUILTINS, name);
+
 /** Names holds the name that the symbols toolbar shows and the label of a new node. */
 export interface Names {
   name: string;
