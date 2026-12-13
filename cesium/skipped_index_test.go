@@ -12,6 +12,7 @@ package cesium_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -26,13 +27,21 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 		other    cesium.ChannelKey = 4
 	)
 	var (
+		// indexOf holds the index of each data channel, and stampsOf the stamps of each
+		// index.
+		indexOf  = map[cesium.ChannelKey]cesium.ChannelKey{data: idx, other: otherIdx}
+		stampsOf = map[cesium.ChannelKey][]telem.TimeStamp{
+			idx:      {10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS},
+			otherIdx: {10 * telem.SecondTS, 12 * telem.SecondTS, 14 * telem.SecondTS},
+		}
 		s    fs.FS
 		db   *cesium.DB
-		stop func() error
+		stop func()
 	)
+	BeforeEach(func() { DeferCleanup(func() { s, db, stop = nil, nil, nil }) })
 	shut := func() {
 		GinkgoHelper()
-		Expect(stop()).To(Succeed())
+		stop()
 		Expect(db.Close()).To(Succeed())
 	}
 	// reopen opens the DB on s and expects it to skip and report idx only.
@@ -40,51 +49,46 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 		GinkgoHelper()
 		var errs <-chan error
 		db, errs = openReporting(ctx, s, cesium.WithPointerLog())
-		stop = GoRun(GinkgoT().Context(), db.Run)
+		DeferClose(db)
+		stop = StartRun(db.Run)
 		Expect(errs).To(Receive(SatisfyAll(
+			HaveField("Key", idx),
 			beMarked(cesium.ErrMetaInvalid),
-			MatchError(ContainSubstring("<1>")),
 		)))
 		Expect(errs).ToNot(Receive())
 	}
 	BeforeEach(func(ctx SpecContext) {
 		s = fs.NewMem()
-		db = openDBOnFS(ctx, s, cesium.WithPointerLog())
-		// The context of a setup node ends with the node, so Run takes the spec's.
-		stop = GoRun(GinkgoT().Context(), db.Run)
-		for index, key := range map[cesium.ChannelKey]cesium.ChannelKey{
-			idx:      data,
-			otherIdx: other,
-		} {
+		db = DeferClose(openDBOnFS(ctx, s, cesium.WithPointerLog()))
+		stop = StartRun(db.Run)
+		for key, index := range indexOf {
 			createWithIndex(ctx, db, index, key, telem.Int64T)
 			first := int64(key) * 10
 			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{index, key},
 				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeries(stampsOf[index]),
 					telem.NewSeriesV(first, first+1, first+2),
 				},
 			))).To(Succeed())
 		}
 		shut()
-		failCheck(s, idx)
+		damageChannelFile(s, idx)
 		reopen(ctx)
-		DeferCleanup(shut)
 	})
-	// values reads keys in tr and returns the samples of key.
+	// values reads key with the channels of beside in tr, and returns the samples of
+	// key.
 	values := func(
 		ctx SpecContext,
 		tr telem.TimeRange,
 		key cesium.ChannelKey,
-		keys ...cesium.ChannelKey,
+		beside ...cesium.ChannelKey,
 	) []int64 {
 		GinkgoHelper()
-		var v []int64
-		read := MustSucceed(db.Read(ctx, tr, append(keys, key)...))
-		for _, series := range read.Get(key).Series {
-			v = append(v, series.Unmarshal[int64]()...)
-		}
-		return v
+		return lo.FlatMap(
+			MustSucceed(db.Read(ctx, tr, append(beside, key)...)).Get(key).Series,
+			func(series telem.Series, _ int) []int64 { return series.Unmarshal[int64]() },
+		)
 	}
 
 	It("Should read the samples of the channel", func(ctx SpecContext) {
@@ -107,16 +111,15 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 				cesium.IteratorConfig{Channels: keys, Timed: keys},
 				backward,
 			)
-			for i := range keys {
-				index := []cesium.ChannelKey{idx, otherIdx}[i]
+			for _, key := range keys {
+				index := indexOf[key]
 				Expect(fr.Get(index).Series).To(HaveLen(1))
 				stamps := fr.Get(index).Series[0]
-				Expect(stamps.Unmarshal[telem.TimeStamp]()).To(Equal([]telem.TimeStamp{
-					10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
-				}))
-				Expect(fr.Get(keys[i]).Series).To(HaveLen(1))
-				Expect(fr.Get(keys[i]).Series[0].AlignmentBounds()).
-					To(Equal(stamps.AlignmentBounds()))
+				Expect(stamps.Unmarshal[telem.TimeStamp]()).To(Equal(stampsOf[index]))
+				Expect(fr.Get(key).Series).To(HaveLen(1))
+				samples := fr.Get(key).Series[0]
+				Expect(samples.Clock).To(Equal(index))
+				Expect(samples.AlignmentBounds()).To(Equal(stamps.AlignmentBounds()))
 			}
 			Expect(fr.KeysSlice()).To(HaveLen(2 * len(keys)))
 		},
@@ -159,6 +162,8 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 	It("Should keep the files of the deleted index until the channel is deleted",
 		func(ctx SpecContext) {
 			Expect(db.Delete([]cesium.ChannelKey{idx})).To(Succeed())
+			Consistently(s.Exists).WithArguments(channelKeyToPath(idx)).
+				Should(BeTrue())
 			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{20, 21, 22}))
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 			for _, key := range []cesium.ChannelKey{idx, data} {

@@ -233,7 +233,7 @@ var _ = Describe("Open", func() {
 						)).To(Succeed())
 						Expect(stop()).To(Succeed())
 						Expect(db.Close()).To(Succeed())
-						name := failCheck(s, key)
+						name := damageChannelFile(s, key)
 						db, errs := openReporting(ctx, s, cesium.WithPointerLog())
 						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
 						Expect(errs).ToNot(Receive())
@@ -877,9 +877,9 @@ func setMeta(s fs.FS, key cesium.ChannelKey, fields map[string]any) {
 	Expect(w.Close()).To(Succeed())
 }
 
-// failCheck damages the channel file of key in s on the pointer log layout, so that it
-// fails its check, and returns its name.
-func failCheck(s fs.FS, key cesium.ChannelKey) string {
+// damageChannelFile makes the channel file of key in s, on the pointer log layout, fail
+// its check, and returns the name of the file.
+func damageChannelFile(s fs.FS, key cesium.ChannelKey) string {
 	GinkgoHelper()
 	name := channelKeyToPath(key) + "/channel"
 	f := MustSucceed(s.Open(name, os.O_RDWR))

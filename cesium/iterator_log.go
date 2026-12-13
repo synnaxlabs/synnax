@@ -181,8 +181,8 @@ func (v *logView) addClocks() bool {
 	return added
 }
 
-// clockChannel returns the channel of the stamps of clock, whose own channel Open may
-// have skipped.
+// clockChannel returns the index channel of clock. It builds the channel from the key,
+// since a data channel stays readable after Open skips its index or a Delete takes it.
 func clockChannel(clock ChannelKey) Channel {
 	return Channel{Key: clock, IsIndex: true, Index: clock, DataType: telem.TimestampT}
 }
