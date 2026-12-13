@@ -1066,12 +1066,12 @@ describe("Schematic editing", () => {
         );
       };
 
-      /** dot returns the fill of a port's dot, which lights for a free target. */
-      const dot = (node: string, param: string): string =>
-        getComputedStyle(
-          query(`.react-flow__handle[data-nodeid="${node}"][data-handleid="${param}"]`),
-          "::after",
-        ).backgroundColor;
+      /** lit returns whether a port lights as a free target while a line is drawn. */
+      const lit = (node: string, param: string): boolean =>
+        query(".react-flow").classList.contains(CSS.BM("lines", "connecting")) &&
+        !query(
+          `.react-flow__handle[data-nodeid="${node}"][data-handleid="${param}"]`,
+        ).classList.contains(CSS.BM("handle", "occupied"));
 
       it("should join a pipe dropped there through a new tee 24 out, and not light the point", async () => {
         const s = await renderTwin();
@@ -1079,8 +1079,9 @@ describe("Schematic editing", () => {
         const to = port("b", "3");
         await step("pointerdown", from, 1);
         await glide(from, to, 1);
-        expect(dot("a", "1")).not.toEqual(dot("b", "1"));
-        expect(dot("b", "3")).toEqual(dot("b", "1"));
+        expect(lit("a", "1")).toBe(true);
+        expect(lit("b", "1")).toBe(false);
+        expect(lit("b", "3")).toBe(false);
         expect(document.querySelector(`.${CSS.BM("tee", "forming")}`)).not.toBeNull();
         await step("pointerup", to, 0);
         await waitFor(async () => {
