@@ -83,7 +83,7 @@ type scanner struct {
 	ins     alamos.Instrumentation
 	pool    *pool
 	brokers brokers
-	// rack is the rack of the scan task. A command names a broker on this rack.
+	// rack is the rack that each broker a command names must be on.
 	rack rack.Key
 	// operationTimeout bounds one connect, subscribe, or publish of a probe, a test, or
 	// a browse.

@@ -51,7 +51,6 @@ interface Held {
   stale: boolean;
 }
 
-// Returns s with the time range tr.
 const retime = (s: Series, tr: TimeRange): Series =>
   new Series({
     data: s.data,

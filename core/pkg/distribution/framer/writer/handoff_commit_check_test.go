@@ -332,7 +332,7 @@ var _ = Describe("Leave transfer check", func() {
 		Expect(ok).To(BeTrue())
 		return e, disk, channels
 	}
-	// recover expects the crash image to hold the stamps want and the data payload.
+	// expectImage expects the crash image to hold the stamps want and the data payload.
 	expectImage := func(
 		ctx SpecContext,
 		channels *handoffChannels,

@@ -149,6 +149,56 @@ func advanceAlignment(f frame.Frame) {
 	}
 }
 
+// closeBench closes the calculator or group c, and reports a failure to close as an
+// error of b.
+func closeBench(b *testing.B, c interface{ Close() error }) {
+	b.Helper()
+	if err := c.Close(); err != nil {
+		b.Errorf("failed to close calculator: %v", err)
+	}
+}
+
+// runCalculator runs c on input b.N times and reports the samples per second, given
+// samples per frame.
+func (e *benchEnv) runCalculator(
+	b *testing.B,
+	c *calculator.Calculator,
+	input frame.Frame,
+	samples int,
+) {
+	b.Helper()
+	output := frame.Frame{}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		advanceAlignment(input)
+		if _, _, err := c.Next(e.ctx, input, output); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(samples*b.N)/b.Elapsed().Seconds(), "samples/sec")
+}
+
+// runGroup runs g on input b.N times and reports the samples per second, given samples
+// per frame.
+func (e *benchEnv) runGroup(
+	b *testing.B,
+	g calculator.Group,
+	input frame.Frame,
+	samples int,
+) {
+	b.Helper()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		advanceAlignment(input)
+		_, _ = g.Next(e.ctx, input, saveReport)
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(samples*b.N)/b.Elapsed().Seconds(), "samples/sec")
+}
+
 func BenchmarkCalculator_SingleInput(b *testing.B) {
 	env := newBenchEnv(b)
 	defer env.close(b)
@@ -161,25 +211,10 @@ func BenchmarkCalculator_SingleInput(b *testing.B) {
 	}
 
 	c := env.openCalculator(b, base, calc)
-	defer func() {
-		if err := c.Close(); err != nil {
-			b.Errorf("failed to close calculator: %v", err)
-		}
-	}()
+	defer closeBench(b, c)
 
 	inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](10, 20, 30))
-	outputFrame := frame.Frame{}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		advanceAlignment(inputFrame)
-		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
-			b.Fatal(err)
-		}
-	}
-	b.StopTimer()
-	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	env.runCalculator(b, c, inputFrame, 3)
 }
 
 // BenchmarkCalculator_TypeChange runs a float64 calculation on an input whose series
@@ -196,25 +231,10 @@ func BenchmarkCalculator_TypeChange(b *testing.B) {
 	}
 
 	c := env.openCalculator(b, base, calc)
-	defer func() {
-		if err := c.Close(); err != nil {
-			b.Errorf("failed to close calculator: %v", err)
-		}
-	}()
+	defer closeBench(b, c)
 
 	inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int32](10, 20, 30))
-	outputFrame := frame.Frame{}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		advanceAlignment(inputFrame)
-		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
-			b.Fatal(err)
-		}
-	}
-	b.StopTimer()
-	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	env.runCalculator(b, c, inputFrame, 3)
 }
 
 func BenchmarkCalculator_TwoInputs_Add(b *testing.B) {
@@ -232,11 +252,7 @@ func BenchmarkCalculator_TwoInputs_Add(b *testing.B) {
 	}
 
 	c := env.openCalculator(b, bases, calc)
-	defer func() {
-		if err := c.Close(); err != nil {
-			b.Errorf("failed to close calculator: %v", err)
-		}
-	}()
+	defer closeBench(b, c)
 
 	inputFrame := frame.NewMulti(
 		[]channel.Key{bases[0].Key(), bases[1].Key()},
@@ -245,18 +261,7 @@ func BenchmarkCalculator_TwoInputs_Add(b *testing.B) {
 			telem.NewSeriesV[float32](4.0, 5.0, 6.0),
 		},
 	)
-	outputFrame := frame.Frame{}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		advanceAlignment(inputFrame)
-		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
-			b.Fatal(err)
-		}
-	}
-	b.StopTimer()
-	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	env.runCalculator(b, c, inputFrame, 3)
 }
 
 func BenchmarkCalculator_MultipleInputs(b *testing.B) {
@@ -276,11 +281,7 @@ func BenchmarkCalculator_MultipleInputs(b *testing.B) {
 	}
 
 	c := env.openCalculator(b, bases, calc)
-	defer func() {
-		if err := c.Close(); err != nil {
-			b.Errorf("failed to close calculator: %v", err)
-		}
-	}()
+	defer closeBench(b, c)
 
 	inputFrame := frame.NewMulti(
 		[]channel.Key{bases[0].Key(), bases[1].Key(), bases[2].Key(), bases[3].Key()},
@@ -291,18 +292,7 @@ func BenchmarkCalculator_MultipleInputs(b *testing.B) {
 			telem.NewSeriesV(10.0, 11.0, 12.0),
 		},
 	)
-	outputFrame := frame.Frame{}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		advanceAlignment(inputFrame)
-		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
-			b.Fatal(err)
-		}
-	}
-	b.StopTimer()
-	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	env.runCalculator(b, c, inputFrame, 3)
 }
 
 func BenchmarkCalculator_NestedTwoLevel(b *testing.B) {
@@ -325,22 +315,11 @@ func BenchmarkCalculator_NestedTwoLevel(b *testing.B) {
 	c2 := env.openCalculator(b, nil, calc2)
 
 	group := calculator.Group{c1, c2}
-	defer func() {
-		if err := group.Close(); err != nil {
-			b.Errorf("failed to close calculator group: %v", err)
-		}
-	}()
+	defer closeBench(b, group)
 
 	inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](10, 20, 30))
 
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		advanceAlignment(inputFrame)
-		_, _ = group.Next(env.ctx, inputFrame, saveReport)
-	}
-	b.StopTimer()
-	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	env.runGroup(b, group, inputFrame, 3)
 }
 
 func BenchmarkCalculator_SampleCount(b *testing.B) {
@@ -360,11 +339,7 @@ func BenchmarkCalculator_SampleCount(b *testing.B) {
 			}
 
 			c := env.openCalculator(b, bases, calc)
-			defer func() {
-				if err := c.Close(); err != nil {
-					b.Errorf("failed to close calculator: %v", err)
-				}
-			}()
+			defer closeBench(b, c)
 
 			aData := make([]float64, count)
 			bData := make([]float64, count)
@@ -377,18 +352,7 @@ func BenchmarkCalculator_SampleCount(b *testing.B) {
 				[]channel.Key{bases[0].Key(), bases[1].Key()},
 				[]telem.Series{telem.NewSeriesV(aData...), telem.NewSeriesV(bData...)},
 			)
-			outputFrame := frame.Frame{}
-
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				advanceAlignment(inputFrame)
-				if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
-					b.Fatal(err)
-				}
-			}
-			b.StopTimer()
-			b.ReportMetric(float64(count*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			env.runCalculator(b, c, inputFrame, count)
 		})
 	}
 }
@@ -408,11 +372,7 @@ func BenchmarkCalculator_ComplexExpression(b *testing.B) {
 	}
 
 	c := env.openCalculator(b, bases, calc)
-	defer func() {
-		if err := c.Close(); err != nil {
-			b.Errorf("failed to close calculator: %v", err)
-		}
-	}()
+	defer closeBench(b, c)
 
 	inputFrame := frame.NewMulti(
 		[]channel.Key{bases[0].Key(), bases[1].Key()},
@@ -421,18 +381,7 @@ func BenchmarkCalculator_ComplexExpression(b *testing.B) {
 			telem.NewSeriesV(5.0, 10.0, 10.0),
 		},
 	)
-	outputFrame := frame.Frame{}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		advanceAlignment(inputFrame)
-		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
-			b.Fatal(err)
-		}
-	}
-	b.StopTimer()
-	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	env.runCalculator(b, c, inputFrame, 3)
 }
 
 func BenchmarkCalculator_GroupScaling(b *testing.B) {
@@ -461,25 +410,14 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 				group = append(group, c)
 				prevName = calcCh.Name
 			}
-			defer func() {
-				if err := group.Close(); err != nil {
-					b.Errorf("failed to close calculator group: %v", err)
-				}
-			}()
+			defer closeBench(b, group)
 
 			inputFrame := frame.NewUnary(
 				base[0].Key(),
 				telem.NewSeriesV[int64](10, 20, 30),
 			)
 
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				advanceAlignment(inputFrame)
-				_, _ = group.Next(env.ctx, inputFrame, saveReport)
-			}
-			b.StopTimer()
-			b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			env.runGroup(b, group, inputFrame, 3)
 		})
 	}
 }
@@ -511,24 +449,13 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 					})
 					prev = name
 				}
-				defer func() {
-					if err := group.Close(); err != nil {
-						b.Errorf("failed to close calculator group: %v", err)
-					}
-				}()
+				defer closeBench(b, group)
 				data := make([]int64, count)
 				for i := range count {
 					data[i] = int64(i)
 				}
 				inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV(data...))
-				b.ReportAllocs()
-				b.ResetTimer()
-				for range b.N {
-					advanceAlignment(inputFrame)
-					_, _ = group.Next(env.ctx, inputFrame, saveReport)
-				}
-				b.StopTimer()
-				b.ReportMetric(float64(count*b.N)/b.Elapsed().Seconds(), "samples/sec")
+				env.runGroup(b, group, inputFrame, count)
 			})
 		}
 	}
@@ -599,11 +526,7 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 		DataType:   telem.Float32T,
 		Expression: "return fast + slow",
 	}, calculator.Config{Now: func() telem.TimeStamp { return now }})
-	defer func() {
-		if err := c.Close(); err != nil {
-			b.Errorf("failed to close calculator: %v", err)
-		}
-	}()
+	defer closeBench(b, c)
 	frames := newClockFrames(indexes, bases, rate, twoClocks)
 	var (
 		outputFrame frame.Frame
