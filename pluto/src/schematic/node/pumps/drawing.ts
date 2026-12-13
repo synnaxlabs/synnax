@@ -640,10 +640,12 @@ const axial = (s: number): Pump => {
     `L-19 ${n(drum(-19))}Q-21 0 -19 ${n(-drum(-19))}Z`;
   return {
     markup:
-      `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}` +
+      // The drum's fills sit between its rotor's two groups, so the running look
+      // strokes only the blades and the drum's outline.
+      `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}</g>` +
       `<path d="${d}" fill="${GROUND}" stroke="none" />` +
       `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
-      `stroke="none" />${stroke(d, width(1.4))}</g>`,
+      `stroke="none" /><g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
     ports: { ...ports(sh), top: [0, -11.75], bottom: [0, 11.75] },
     points: sh.outline,
   };
@@ -759,7 +761,8 @@ export const sized = (name: KindName, frame: number): Custom.Sized => {
   return {
     frame: { dimensions: { width: frame, height: frame } },
     draw: (tube = PIPE_WIDTH, scale = 1) => {
-      const s = n(Math.min(kind.room, (tube / 2 - WALL / 2) / (SIZE * scale)));
+      const px = SIZE * Primitive.resolveScale(scale);
+      const s = n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));
       let spec = drawn.get(s);
       if (spec == null) {
         spec = layout(kind, s);
