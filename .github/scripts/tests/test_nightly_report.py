@@ -214,6 +214,15 @@ class TestSlackMessage:
         kept = sum(line.startswith("• ") for line in lines)
         assert lines[-3] == f"…and {101 - kept} more PRs, listed in the run summary."
 
+    def test_should_put_the_dropped_count_above_the_bot_count(self) -> None:
+        """Should not let the dropped PRs read as more review/bot PRs."""
+        prs = [pr(n, tier="") for n in range(100, 200)] + [pr(1), pr(2)]
+        text = slack_message(prs, ["slop"], {"slop": "success"}, RUN, "success")
+        lines = text.split("\n")
+        bot = lines.index("2 review/bot PRs merge on their own.")
+        assert lines[bot - 2].startswith("…and ")
+        assert lines[bot - 3].startswith("• ")
+
     def test_should_stop_when_no_pr_is_left_to_drop(self) -> None:
         """Should keep every theme line even past the limit."""
         themes = [f"theme-{n:04}" for n in range(400)]

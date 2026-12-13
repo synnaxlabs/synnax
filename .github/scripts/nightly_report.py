@@ -11,8 +11,7 @@
 
 The Slack message has one line per PR the run opened that needs a person, grouped by
 review tier, one line that counts the review/bot PRs, and one line per theme that
-opened no PR or did not finish. The step summary holds the full
-report of each theme.
+opened no PR or did not finish. The step summary holds the full report of each theme.
 
 Usage: nightly_report.py --run-id <id> --run-url <url> --themes <json> --prs <json>
        --reports <dir> --prompt-result <result> [--since <time>] [--summary <file>]
@@ -139,8 +138,7 @@ def slack_message(
         if lines:
             groups.append(["", title, *lines])
     bots = sum(p.tier == _BOT for p in prs)
-    if bots:
-        groups.append(["", bot_line(bots)])
+    bot_group = ["", bot_line(bots)] if bots else []
     statuses = [
         s
         for t in themes
@@ -149,7 +147,7 @@ def slack_message(
     if not themes:
         statuses = [_no_agent(prompt_result)]
     tail = ["", *statuses] if statuses else []
-    lines = [head, *(line for g in groups for line in g), *tail]
+    lines = [head, *(line for g in groups for line in g), *bot_group, *tail]
     dropped = 0
     # Drops PRs from the end of the lowest tier first, so the PRs that need a person
     # stay in the message.
@@ -161,7 +159,7 @@ def slack_message(
         dropped += 1
     if dropped:
         more = f"…and {dropped} more PRs, listed in the run summary."
-        lines.insert(len(lines) - len(tail), more)
+        lines.insert(len(lines) - len(bot_group) - len(tail), more)
     return "\n".join(lines)
 
 

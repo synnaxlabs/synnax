@@ -30,6 +30,7 @@ from agent_progress import (
     plan,
     slices,
     start,
+    step_summary,
     summary,
     unfinished,
     week,
@@ -504,6 +505,23 @@ class TestSummary:
         text = summary(self.SAVED, self.DONE, prs, [], "https://run")
         assert text.split("\n")[-1] == "24 review/bot PRs merge on their own."
         assert "• " not in text
+
+
+class TestStepSummary:
+    """Tests for the step summary of a bug hunt run."""
+
+    def test_should_list_every_pr_with_its_tier(self) -> None:
+        prs = [_pr(1, "Fix a", "review/bot"), _pr(2, "Fix b", "core")]
+        assert step_summary(prs).split("\n") == [
+            "# Bug hunt",
+            "",
+            "- [#1](https://pr/1) Fix a (review/bot)",
+            "- [#2](https://pr/2) Fix b (no tier)",
+            "",
+        ]
+
+    def test_should_say_when_no_pr_opened(self) -> None:
+        assert "No PRs opened." in step_summary([])
 
 
 class TestPlan:
