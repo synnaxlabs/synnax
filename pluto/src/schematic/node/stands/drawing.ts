@@ -552,9 +552,9 @@ const igniter = (): Sketch.Sketch => {
   const [w, h] = [30, 22];
   const x0 = -w / 2;
   const { walls, outline, ports } = Sketch.open(Sketch.capsulePoints(0, 0, w, h), [
-    { side: "top", at: -2, size: 6 },
-    { side: "bottom", at: -2, size: 6 },
-    { side: "right", at: 0, size: 8 },
+    { side: "top", at: -2, size: 6, fillet: Sketch.VESSEL_FILLET },
+    { side: "bottom", at: -2, size: 6, fillet: Sketch.VESSEL_FILLET },
+    { side: "right", at: 0, size: 8, fillet: Sketch.VESSEL_FILLET },
   ]);
   const [ox, fuel, torch] = ports;
   const spark = "M-7 0L-5.6 -2L-4.2 1.6L-2.8 -1.4L-1.6 0";
@@ -1164,8 +1164,8 @@ const chiller = (): Sketch.Sketch => {
   const win = box(84, 12, 56, 88, 3);
   const [cx, cy] = [112, 56];
   const evap = Sketch.open(Sketch.boxPoints(cx, cy, 26, 66, 8), [
-    { side: "right", at: cy - 20, reach: W - cx - 13 },
-    { side: "right", at: cy + 20, reach: W - cx - 13 },
+    { side: "right", at: cy - 20, reach: W - cx - 13, fillet: Sketch.VESSEL_FILLET },
+    { side: "right", at: cy + 20, reach: W - cx - 13, fillet: Sketch.VESSEL_FILLET },
   ]);
   const slot = Sketch.rounded(70, -7, 76, 8, 1);
   const [supply, back] = evap.ports;

@@ -192,6 +192,18 @@ describe("Sketch", () => {
       expect(ports).toEqual([[4, -20 - Sketch.FILLET]]);
     });
 
+    it("should turn the outline into the pipe through the opening's fillet", () => {
+      const at = (fillet?: number): number[] =>
+        Sketch.open(BOX, [{ side: "top", at: 0, fillet }]).ports[0];
+      expect(at(Sketch.VESSEL_FILLET)).toEqual([0, -20 - Sketch.VESSEL_FILLET]);
+      const { walls } = Sketch.open(BOX, [
+        { side: "top", at: 0, fillet: Sketch.VESSEL_FILLET },
+      ]);
+      // The pipe wall curves into the outline, which it meets VESSEL_FILLET along.
+      expect(walls.startsWith("M4.25 -25L4.25 -25Q4.25 -20 9.25 -20")).toBe(true);
+      expect(at()).toEqual([0, -20 - Sketch.FILLET]);
+    });
+
     it("should run the walls of an opening out to its reach", () => {
       const { ports, walls } = Sketch.open(BOX, [{ side: "right", at: 0, reach: 9 }]);
       expect(ports).toEqual([[29, 0]]);

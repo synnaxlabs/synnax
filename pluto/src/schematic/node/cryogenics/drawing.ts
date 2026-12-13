@@ -22,11 +22,12 @@ const PIPE = 10;
 /** STUB is how far a blind nozzle stands out of its wall, to the seam of its blind
  * flange, as a tank's does. */
 const STUB = 12;
-/** NECK is the length of pipe between a nozzle's fillets and its flange. */
+/** NECK is the length of pipe between a nozzle's fillets and its flange, as a tank's
+ * is. */
 const NECK = 2.5;
 /** FLANGED is how far past its outline a flanged nozzle's line meets it: at the seam
  * of its flange pair, as a radar meets its flange. */
-const FLANGED = Sketch.FILLET + NECK + Part.FLANGE / 2;
+const FLANGED = Sketch.VESSEL_FILLET + NECK + Part.FLANGE / 2;
 /** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */
 const LIQUID = 0.3;
 const GAS = 0.1;
@@ -244,16 +245,23 @@ interface Body {
 }
 
 /**
- * body cuts each nozzle into the closed outline pts, which runs clockwise. A plain
- * nozzle's line meets it past its fillets, a flanged nozzle's at the seam of its
- * flange pair, and a blind nozzle ends in a blind flange.
+ * body cuts each nozzle into the closed outline pts, which runs clockwise, through the
+ * fillets of a vessel's wall. A plain nozzle's line meets it past its fillets, a
+ * flanged nozzle's at the seam of its flange pair, and a blind nozzle ends in a blind
+ * flange.
  */
 const body = (pts: Point[], nozzles: Nozzle[]): Body => {
   const reach = (z: Nozzle): number | undefined =>
     z.reach ?? (z.blind === true ? STUB : z.flanged === true ? FLANGED : undefined);
   const opened = Sketch.open(
     pts,
-    nozzles.map((z) => ({ side: z.side, at: z.at, size: z.size, reach: reach(z) })),
+    nozzles.map((z) => ({
+      side: z.side,
+      at: z.at,
+      size: z.size,
+      fillet: Sketch.VESSEL_FILLET,
+      reach: reach(z),
+    })),
   );
   return {
     inside: opened.outline,

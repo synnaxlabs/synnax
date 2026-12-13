@@ -172,8 +172,10 @@
 - Steel is in the sensors' grays. The node's color shows only where a medium is inside:
   propellant, gas, or a fluid. A part with two propellants fills both in that color.
   Burning gas is in the theme's grays.
-- A line ends under the body. A port opens the wall through 3 px fillets, as a pipe
-  meets a tank, and a pipe into a cabinet crosses its steel to the part inside.
+- A line ends under the body. A port into a vessel's wall, such as an igniter's chamber
+  or a chiller's evaporator, opens it through 5 px fillets, as a pipe meets a tank. A
+  casing that is its pipe, such as a turbopump's housing, joins its pipe through 3 px
+  fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
 - The thruster keeps the box it had before, with its injector end and its axis where
   they were, so a stored position keeps its meaning. The longer engine reaches past the
   box downstream.
@@ -203,8 +205,9 @@
   or the mixture in a dilution unit. A part with two media fills both in it.
 - Solid parts are steel in the sensors' grays: plates, shields, magnets, and housings.
   Frost is the theme's brightest ink at 20%.
-- A flanged port meets its line at the seam of its flange pair, as a radar does. A blind
-  port stands 12 px out of the wall to the seam of its blind flange, as a tank's does.
+- A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port
+  meets its line at the seam of its flange pair, as a radar does. A blind port stands 12
+  px out of the wall to the seam of its blind flange, as a tank's does.
 - A cryopump, an ion pump, a leak detector, and a cold head read the pump enumeration
   and click to start and stop. While one runs, a cryopump's arrays frost, an ion pump's
   cells glow, and the leak detector's turbo and the cold head's displacer draw in the
