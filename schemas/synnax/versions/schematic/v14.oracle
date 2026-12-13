@@ -403,7 +403,7 @@ NodeConfig union on variant extends v13.NodeConfig {
         name string = "" {
             @doc value "is the name of the group. Empty shows the default name."
         }
-        wall Wall?       {
+        wall Wall?  {
             @doc value """
                 is the wall that makes the group a container of a fixed size. Absent,
                 the box fits its members.
@@ -678,7 +678,9 @@ WallKind enum {
         """
     }
     shield    = "shield" {
-        @doc value "is a thin wall, such as a thermal shield, that lines cross unmarked."
+        @doc value """
+            is a thin wall, such as a thermal shield, that lines cross unmarked.
+        """
     }
     enclosure = "enclosure" {
         @doc value "is a cabinet wall. Cables cross it at a gland."
