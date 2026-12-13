@@ -125,8 +125,9 @@ export interface Line {
   /** fittings are the looks the line draws at its first and last points, where it
    * meets a symbol or a tee. */
   fittings?: [fittings.Fitting | undefined, fittings.Fitting | undefined];
-  /** drawn is the path the line draws, where it differs from points: it runs on past a
-   * handle to the center of a line part, under the part. It is for drawing alone. */
+  /** drawn is the path the line draws, where it differs from points: a tube runs on
+   * past a handle to the center of a line part, under the part. It is for drawing
+   * alone. */
   drawn?: xy.XY[];
 }
 

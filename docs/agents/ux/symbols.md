@@ -63,7 +63,8 @@
 
 - A line part sits on its pipe and takes the width of the widest pipe at its ports. It
   draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
-  handle to its center, with no seam.
+  handle to its center, with no seam. Only a tube runs on: a line with no tube, such as
+  a signal or connection line, stops at the part's handle.
 - A part draws in the symbol's color. A closed body, such as a filter, fills its inside
   with the ground, so no flow shows in it.
 - A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
@@ -161,8 +162,7 @@
   Change symbol moves a label that reads the old symbol's label inside a bubble, and
   moves a label inside a symbol that cannot hold it above the symbol.
 - A field bubble joins its process through a connection line to the top of an instrument
-  tap, the tap's handle 3. Only a tube runs on under a line part. A line with no tube
-  stops at the part's handle.
+  tap, the tap's handle 3, and the line stops at the top of the tap.
 
 ## Test stands
 
