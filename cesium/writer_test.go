@@ -974,9 +974,14 @@ var _ = Describe("Writer Behavior", func() {
 									Start:    10 * telem.SecondTS,
 								}
 								if pointerLog {
-									Expect(
-										db.OpenWriter(ctx, both),
-									).Error().
+									wBoth := MustSucceed(db.OpenWriter(ctx, both))
+									Expect(wBoth.Write(ctx, telem.MultiFrame(
+										[]cesium.ChannelKey{idx, data},
+										[]telem.Series{
+											telem.NewSeriesSecondsTSV(10),
+											telem.NewSeriesV[int64](1),
+										},
+									), nil)).Error().
 										To(SatisfyAll(
 											MatchError(claim.ErrHeld),
 											MatchError(ContainSubstring(
@@ -984,6 +989,7 @@ var _ = Describe("Writer Behavior", func() {
 											)),
 										), "the framer, not Cesium, joins a second writer "+
 											"to the region")
+									Expect(wBoth.Close()).To(Succeed())
 									return
 								}
 								wBoth := MustSucceed(db.OpenWriter(ctx, both))

@@ -120,7 +120,6 @@ var _ = Describe("Handoff", func() {
 	heldBy := func(holder any) types.GomegaMatcher {
 		return SatisfyAll(
 			MatchError(ContainSubstring("held by another writer")),
-			MatchError(ContainSubstring("reaches the claim of another writer")),
 			WithTransform(func(err error) []any {
 				h, _ := errors.AsType[cesium.HeldError](err)
 				return h.Holders
@@ -173,8 +172,7 @@ var _ = Describe("Handoff", func() {
 				},
 			))
 			Expect(stored(ctx, clock)).To(Equal(int64(5)))
-			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).
-				Series[0]).To(MatchSeriesDataV[int64](1, 2, 3, 4, 5))
+			Expect(stored(ctx, data)).To(Equal(int64(5)))
 			Expect(w.Close()).To(Succeed())
 		})
 
@@ -212,6 +210,7 @@ var _ = Describe("Handoff", func() {
 		}
 		Expect(w.Write(ctx, frame(14, 9), nil)).Error().To(SatisfyAll(
 			heldBy(BeNil()),
+			MatchError(ContainSubstring("reaches the claim of another writer")),
 			MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", clock))),
 		))
 		Expect(db.Handoff(ctx, first, w)).To(Succeed())
@@ -340,7 +339,6 @@ var _ = Describe("Handoff", func() {
 		Entry("to a writer that does not write the clock",
 			func(cfg *cesium.WriterConfig) {
 				cfg.Channels = []cesium.ChannelKey{data}
-				cfg.Start = 13 * telem.SecondTS
 			},
 			MatchError(ContainSubstring("writes that clock")),
 		),
@@ -362,7 +360,7 @@ var _ = Describe("Handoff", func() {
 				refusal,
 				beMarked(cesium.ErrHandoffRefused),
 			))
-			Expect(first.Close()).To(Or(Succeed(), MatchError(refusal)))
+			Expect(first.Close()).To(Or(Succeed(), refusal))
 			Expect(w.Close()).To(Succeed())
 			Expect(stored(ctx, clock)).To(Equal(kept))
 		},

@@ -903,16 +903,21 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			))
 		})
 
-		It("Should take the free claim of the clock, which refuses a writer of the "+
-			"clock that opens after it", func(ctx SpecContext) {
+		It("Should take the free claim of the clock, which refuses the writes of a "+
+			"writer of the clock that opens after it", func(ctx SpecContext) {
 			writeClock(ctx, 10, 11)
 			w := openHeld(ctx, "switched writer", false, data)
 			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20, 21}, 1, 2), nil))
-			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			late := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock:    idx,
 				Channels: []cesium.ChannelKey{idx},
 				Start:    30 * telem.SecondTS,
-			})).Error().To(heldBy("switched writer", fromSecond(30)))
+			}))
+			Expect(late.Write(ctx, telem.UnaryFrame(
+				idx,
+				telem.NewSeriesSecondsTSV(30),
+			), nil)).Error().To(heldBy("switched writer", fromSecond(30)))
+			Expect(late.Close()).To(Succeed())
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close()).To(Succeed())
 		})
