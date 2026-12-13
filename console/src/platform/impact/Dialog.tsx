@@ -1489,7 +1489,12 @@ const Dialog = ({
   }, [ready, painted]);
   const drawn = Modals.usePending(!painted);
   const updating = useSpinner(planning && view != null);
-  const plural = names.length > 1;
+  // A "Delete too" pick adds its channel to the change.
+  const added =
+    view?.plan.entries.filter(
+      (e) => e.record.type === "channel" && picks[recordKey(e)] === "delete",
+    ).length ?? 0;
+  const plural = names.length + added > 1;
   // After the Core refused a stale plan, the text names the records as they are now.
   const heading = view?.heading;
   const named = heading?.names ?? names;
