@@ -193,9 +193,10 @@ export const usePen = (
       const { pipe, reversed } = s.edit;
       const left = (reversed ? pipe.source : pipe.target).node;
       const config = configs.current.get(left) as Node.Config | undefined;
-      if (config == null || !Node.heals(config) || s.target?.node === left)
-        return undefined;
-      return tee.vanishes(edges.current, left, pipe.key) ? left : undefined;
+      if (config == null || Node.routingOf(config) !== "center") return undefined;
+      if (s.target?.node === left) return undefined;
+      const joins = Node.heals(config);
+      return tee.vanishes(edges.current, left, pipe.key, joins) ? left : undefined;
     };
 
     const preview = (s: Session): Preview => {
