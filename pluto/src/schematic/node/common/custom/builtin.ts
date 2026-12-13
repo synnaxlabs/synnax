@@ -181,11 +181,6 @@ const createBehavior = (key: FamilyKey): Behavior => {
   };
 };
 
-/**
- * Sized is a built-in symbol that draws for the width of its pipe, inside a box that
- * keeps the size the symbol had before, so the positions schematics stored keep their
- * meaning.
- */
 /** Tubes holds the outer width of the pipe on each handle of a symbol, by its key. */
 export type Tubes = ReadonlyMap<string, number>;
 
@@ -193,6 +188,11 @@ export type Tubes = ReadonlyMap<string, number>;
 export const widest = (tubes?: Tubes): number | undefined =>
   tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
 
+/**
+ * Sized is a built-in symbol that draws for the pipes on its handles, inside a box that
+ * keeps the size the symbol had before, so the positions schematics stored keep their
+ * meaning.
+ */
 export interface Sized {
   frame: Frame;
   /**
