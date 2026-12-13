@@ -70,10 +70,10 @@ var _ = Describe("gRPC stages across key updates", func() {
 		}
 		first := MustSucceed(dec.Decode(res[0].Buffer))
 		Expect(channel.Keys(first.KeysSlice())).To(Equal(a))
-		Expect(first.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](1)))
+		Expect(SeriesAt(first, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](1)))
 		second := MustSucceed(dec.Decode(res[1].Buffer))
 		Expect(channel.Keys(second.KeysSlice())).To(Equal(a))
-		Expect(second.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+		Expect(SeriesAt(second, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 		third := MustSucceed(dec.Decode(res[2].Buffer))
 		Expect(channel.Keys(third.KeysSlice())).To(Equal(both))
 		Expect(third.Get(a[0]).Series[0]).

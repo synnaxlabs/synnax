@@ -90,9 +90,8 @@ protected:
     /// fails.
     synnax::task::Status configure(const std::vector<synnax::bus::ReadEntry> &entries) {
         EXPECT_EQ(this->configure_task(entries), nullptr);
-        const auto statuses = this->ctx->snapshot();
-        EXPECT_FALSE(statuses.empty());
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
+        EXPECT_FALSE(this->ctx->snapshot().empty());
+        return this->ctx->last_status();
     }
 
     /// @returns the task of a commanded configure of a write task with targets, or
@@ -311,7 +310,7 @@ TEST_F(SerialConfigure, WritesPortStatusToCore) {
         ASSERT_NIL_P(retrieve(*this->client, this->port.key.to_string()))
     );
     report(transport::Reach::REACHED, x::errors::NIL);
-    const auto reported = this->ctx->resource_snapshot();
+    const auto reported = this->ctx->device_snapshot();
     ASSERT_EQ(reported.size(), 1);
     task::DeviceStatusCache cache(this->client, this->port.rack);
     cache.set(reported[0]);

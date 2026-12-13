@@ -407,7 +407,6 @@ class ConfigClient:
                         and issubclass(obj, TestCase)
                         and obj is not TestCase
                         and obj.__module__ == module.__name__
-                        # skip classes with unimplemented @abstractmethod
                         and not inspect.isabstract(obj)
                     )
                 except (AttributeError, TypeError):

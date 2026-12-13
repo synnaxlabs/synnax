@@ -97,7 +97,6 @@ class ArcClient(ResourceClient):
         """Wait for an Arc item to appear in the panel by name.
 
         :param name: The name of the Arc to wait for.
-        :param timeout: Maximum time to wait in milliseconds.
         :returns: Locator for the Arc item.
         """
         self._show_arc_panel()
@@ -232,9 +231,8 @@ class ArcClient(ResourceClient):
         """Rename an Arc via context menu inline edit.
 
         Right-clicks the item, selects "Rename" which triggers an inline text
-        edit on the list item. Types the new name and presses Enter. If the Arc
-        is currently running, a confirmation dialog will appear warning that the
-        Arc will be stopped and reconfigured.
+        edit on the list item. Types the new name and presses Enter. A rename does
+        not stop a running Arc.
 
         :param old_name: The current name of the Arc.
         :param new_name: The new name for the Arc.
@@ -244,14 +242,6 @@ class ArcClient(ResourceClient):
         self.ctx_menu.action(item, "Rename")
         self.layout.select_all_and_type(new_name)
         self.layout.press_enter()
-        # If running, a confirmation dialog appears warning about redeployment
-        confirm_modal = self.layout.page.locator(self.layout.MODAL_SELECTOR)
-        try:
-            confirm_modal.wait_for(state="visible", timeout=1000)
-        except PlaywrightTimeoutError:
-            return
-        confirm_modal.get_by_role("button", name="Rename", exact=True).click()
-        confirm_modal.wait_for(state="hidden", timeout=5000)
 
     def delete(self, name: str) -> None:
         """Delete an Arc via context menu.

@@ -665,7 +665,7 @@ class TestHTTPServerResource:
         assert server.base_path == ""
         assert server.timeout == sy.TimeSpan.SECOND
         assert server.max_concurrent_requests == 6
-        assert isinstance(server.auth, sy.http.server.NoneAuth)
+        assert isinstance(server.auth, sy.http.auth.NoneAuth)
         assert server.health_check.method == "GET"
         assert server.health_check.response is None
         assert server.reads == []
@@ -728,7 +728,7 @@ class TestHTTPServerResource:
                 "auth": {"type": "api_key_header", "key": key, "header": "X-Key"},
             }
         )
-        assert isinstance(server.auth, sy.http.server.APIKeyHeaderAuth)
+        assert isinstance(server.auth, sy.http.auth.APIKeyHeaderAuth)
         assert server.auth.key == key
         assert server.auth.header == "X-Key"
 

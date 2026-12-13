@@ -28,13 +28,21 @@ cc_library(
 
 cc_library(
     name = "connection",
-    srcs = ["checker.cpp"],
-    hdrs = ["checker.h"],
+    srcs = [
+        "checker.cpp",
+        "replay.cpp",
+    ],
+    hdrs = [
+        "checker.h",
+        "replay.h",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":versions",
+        "//client/cpp/errors",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
+        "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/telem",
         "@abseil-cpp//absl/log",
@@ -47,11 +55,13 @@ cc_test(
     srcs = [
         "checked_test.cpp",
         "checker_test.cpp",
+        "replay_test.cpp",
         "versions_test.cpp",
     ],
     deps = [
         ":connection",
         ":versions",
+        "//client/cpp/errors",
         "//core/pkg/api/channel:channel_grpc",
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
@@ -66,6 +76,29 @@ cc_binary(
     deps = [
         ":versions",
         "//core/pkg/api/channel:channel_grpc",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark",
+    ],
+)
+
+cc_test(
+    name = "replay_core_test",
+    srcs = ["replay_core_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":connection",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "replay_bench",
+    srcs = ["replay_bench.cpp"],
+    deps = [
+        ":connection",
+        "//freighter/cpp:freighter",
         "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark",
     ],

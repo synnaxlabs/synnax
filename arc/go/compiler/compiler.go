@@ -7,27 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package compiler implements the Arc language compiler, translating Arc intermediate
-// representation (IR) into WebAssembly bytecode.
-//
-// The compiler follows a multi-stage pipeline:
-//  1. Expression compilation (recursive descent with operator precedence)
-//  2. Statement compilation (control flow, variables, assignments)
-//  3. WebAssembly module generation (types, imports, functions, exports)
-//  4. Bytecode emission (WASM instruction encoding)
-//
-// The compiler maintains type information through the compilation process and
-// generates calls to host functions for channel operations, series manipulation,
-// and state persistence.
-//
-// Example usage:
-//
-//	output, err := compiler.Compile(ctx, program)
-//	if err != nil {
-//	    return err
-//	}
-//	// output.WASM contains the compiled WebAssembly bytecode
-//	// output.OutputMemoryBases contains memory addresses for multi-output functions
+// Package compiler compiles the IR of an Arc program to a WebAssembly module that calls
+// host functions for channels, series, and state.
 package compiler
 
 import (
@@ -78,7 +59,11 @@ func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error)
 		resolver.RegisterLocal(f.Key, uint32(i))
 	}
 
-	mem := &outputMemory{next: 0x1000, bases: make(map[string]uint32)}
+	mem, err := layOutOutputMemory(program.Functions)
+	if err != nil {
+		return Output{}, err
+	}
+	compCtx.Module.Reserve(mem.next)
 
 	var (
 		compiled     []compiledFunction
@@ -95,7 +80,7 @@ func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error)
 			compiled = append(compiled, cf)
 			continue
 		}
-		cf, err := compileUserFunction(compCtx, i, mem)
+		cf, err := compileUserFunction(compCtx, i, mem.bases[i.Key])
 		if err != nil {
 			return Output{}, err
 		}
@@ -137,6 +122,12 @@ func generateModule(
 	return m.Generate()
 }
 
+// isSynthetic reports whether the analyzer synthesized fn.
+func isSynthetic(fn ir.Function) bool {
+	return strings.HasPrefix(fn.Key, ir.DispatcherSyntheticPrefix) ||
+		strings.HasPrefix(fn.Key, ScaleSyntheticPrefix)
+}
+
 // compileSynthetic compiles fn when the analyzer synthesized it. It returns false when
 // fn is a user-written function.
 func compileSynthetic(
@@ -156,32 +147,47 @@ func compileSynthetic(
 	}
 }
 
-// outputMemory hands out the memory regions that hold the named outputs of each
-// function.
+// outputMemory holds the memory regions that hold the named outputs of each function.
+// The regions end at next.
 type outputMemory struct {
 	next  uint32
 	bases map[string]uint32
 }
 
+// hasNamedOutputs reports whether fn writes its outputs to memory, not to a return
+// value.
+func hasNamedOutputs(fn ir.Function) bool {
+	_, hasDefaultOutput := fn.Outputs.Get(ir.DefaultOutputParam)
+	return len(fn.Outputs) > 1 || (len(fn.Outputs) == 1 && !hasDefaultOutput)
+}
+
+// layOutOutputMemory gives a memory region to each user function with named outputs.
+func layOutOutputMemory(functions ir.Functions) (*outputMemory, error) {
+	mem := &outputMemory{next: 0x1000, bases: make(map[string]uint32)}
+	for _, fn := range functions {
+		if isSynthetic(fn) || !hasNamedOutputs(fn) {
+			continue
+		}
+		size, err := outputMemorySize(fn)
+		if err != nil {
+			return nil, err
+		}
+		mem.bases[fn.Key] = mem.next
+		mem.next += size
+	}
+	return mem, nil
+}
+
 func compileUserFunction(
 	rootCtx ccontext.Context[antlr.ParserRuleContext],
 	fn ir.Function,
-	mem *outputMemory,
+	outputMemoryBase uint32,
 ) (compiledFunction, error) {
-	defaultOutput, hasDefaultOutput := fn.Outputs.Get(ir.DefaultOutputParam)
-	hasNamedOutputs := len(fn.Outputs) > 1 ||
-		(len(fn.Outputs) == 1 && !hasDefaultOutput)
-	if !hasNamedOutputs {
+	if !hasNamedOutputs(fn) {
+		defaultOutput, _ := fn.Outputs.Get(ir.DefaultOutputParam)
 		return compileItem(rootCtx, fn, fn.Inputs, defaultOutput.Type, 0)
 	}
-	base := mem.next
-	mem.bases[fn.Key] = base
-	size, err := outputMemorySize(fn)
-	if err != nil {
-		return compiledFunction{}, err
-	}
-	mem.next += size
-	return compileItem(rootCtx, fn, fn.Inputs, types.Type{}, base)
+	return compileItem(rootCtx, fn, fn.Inputs, types.Type{}, outputMemoryBase)
 }
 
 // outputMemorySize returns the bytes that the named outputs of fn take in memory,

@@ -36,11 +36,9 @@ namespace driver::opcua {
 struct OutputChan {
     /// @brief the OPC UA node id.
     types::NodeId node;
-    /// @brief the corresponding channel key to write the variable for the node
-    /// from.
+    /// @brief the channel whose commands the task writes to the node.
     const synnax::channel::Key cmd_channel;
-    /// @brief the channel fetched from the Synnax server. This does not need to
-    /// be provided via the JSON configuration.
+    /// @brief the channel of cmd_channel, which the task retrieves from the Core.
     synnax::channel::Channel ch;
 
     OutputChan(const ::synnax::opcua::WriteChannel &parsed, x::json::Parser &parser):

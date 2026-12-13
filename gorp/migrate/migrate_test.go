@@ -55,22 +55,22 @@ var _ = Describe("Migrate", func() {
 		It("Should provide a working gorp.Tx for read/write", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
-			Expect(w.Set(ctx, entryV1{ID: 1, Data: "raw"})).To(Succeed())
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
+			Expect(w.Set(ctx, &entryV1{ID: 1, Data: "raw"})).To(Succeed())
 			migration := migrate.New(
 				"raw_transform",
 				func(_ context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-					r := gorp.WrapReader[int32, entryV1](tx)
+					r := gorp.WrapReader[int32, *entryV1](tx)
 					e := MustSucceed(r.Get(ctx, 1))
 					e.Data = "raw_migrated"
-					w := gorp.WrapWriter[int32, entryV1](tx)
+					w := gorp.WrapWriter[int32, *entryV1](tx)
 					return w.Set(ctx, e)
 				},
 			)
 			Expect(
 				migrateWithEntryV1(ctx, testDB, []gorp.Migration{migration}),
 			).To(Succeed())
-			r := gorp.WrapReader[int32, entryV1](testDB)
+			r := gorp.WrapReader[int32, *entryV1](testDB)
 			Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("raw_migrated"))
 		})
 	})
@@ -81,9 +81,9 @@ var _ = Describe("Migrate", func() {
 			func(ctx SpecContext) {
 				testDB := OpenGorpMsgpackDB()
 				defer func() { Expect(testDB.Close()).To(Succeed()) }()
-				w := gorp.WrapWriter[int32, entryV1](testDB)
-				Expect(w.Set(ctx, entryV1{ID: 1, Data: "one"})).To(Succeed())
-				Expect(w.Set(ctx, entryV1{ID: 2, Data: "two"})).To(Succeed())
+				w := gorp.WrapWriter[int32, *entryV1](testDB)
+				Expect(w.Set(ctx, &entryV1{ID: 1, Data: "one"})).To(Succeed())
+				Expect(w.Set(ctx, &entryV1{ID: 2, Data: "two"})).To(Succeed())
 				migration := migrate.NewEntry(
 					"add_suffix",
 					func(_ context.Context, old entryV1) (entryV1, error) {
@@ -93,7 +93,7 @@ var _ = Describe("Migrate", func() {
 				Expect(
 					migrateWithEntryV1(ctx, testDB, []gorp.Migration{migration}),
 				).To(Succeed())
-				r := gorp.WrapReader[int32, entryV1](testDB)
+				r := gorp.WrapReader[int32, *entryV1](testDB)
 				Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("one_migrated"))
 				Expect(MustSucceed(r.Get(ctx, 2)).Data).To(Equal("two_migrated"))
 			},
@@ -102,8 +102,8 @@ var _ = Describe("Migrate", func() {
 		It("Should apply the transform function to each entry", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
-			Expect(w.Set(ctx, entryV1{ID: 1, Data: "one"})).To(Succeed())
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
+			Expect(w.Set(ctx, &entryV1{ID: 1, Data: "one"})).To(Succeed())
 			migration := migrate.NewEntry(
 				"post_transform",
 				func(_ context.Context, old entryV1) (entryV1, error) {
@@ -113,7 +113,7 @@ var _ = Describe("Migrate", func() {
 			Expect(
 				migrateWithEntryV1(ctx, testDB, []gorp.Migration{migration}),
 			).To(Succeed())
-			r := gorp.WrapReader[int32, entryV1](testDB)
+			r := gorp.WrapReader[int32, *entryV1](testDB)
 			Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("post:one"))
 		})
 	})
@@ -124,8 +124,8 @@ var _ = Describe("Migrate", func() {
 		) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
-			Expect(w.Set(ctx, entryV1{ID: 1, Data: "one"})).To(Succeed())
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
+			Expect(w.Set(ctx, &entryV1{ID: 1, Data: "one"})).To(Succeed())
 			var received alamos.Instrumentation
 			migration := migrate.NewInstrumentedEntry(
 				"observe",
@@ -152,8 +152,8 @@ var _ = Describe("Migrate", func() {
 		It("Should chain two entry migrations sequentially", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
-			Expect(w.Set(ctx, entryV1{ID: 1, Data: "chain"})).To(Succeed())
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
+			Expect(w.Set(ctx, &entryV1{ID: 1, Data: "chain"})).To(Succeed())
 			m1 := migrate.NewEntry(
 				"add_suffix",
 				func(_ context.Context, old entryV1) (entryV1, error) {
@@ -169,7 +169,7 @@ var _ = Describe("Migrate", func() {
 			Expect(
 				migrateWithEntryV1(ctx, testDB, []gorp.Migration{m1, m2}),
 			).To(Succeed())
-			r := gorp.WrapReader[int32, entryV1](testDB)
+			r := gorp.WrapReader[int32, *entryV1](testDB)
 			Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("chain_v2_v3"))
 		})
 
@@ -178,8 +178,8 @@ var _ = Describe("Migrate", func() {
 			func(ctx SpecContext) {
 				testDB := OpenGorpMsgpackDB()
 				defer func() { Expect(testDB.Close()).To(Succeed()) }()
-				w := gorp.WrapWriter[int32, entryV1](testDB)
-				Expect(w.Set(ctx, entryV1{ID: 1, Data: "mixed"})).To(Succeed())
+				w := gorp.WrapWriter[int32, *entryV1](testDB)
+				Expect(w.Set(ctx, &entryV1{ID: 1, Data: "mixed"})).To(Succeed())
 				m1 := migrate.NewEntry(
 					"typed_transform",
 					func(_ context.Context, old entryV1) (entryV1, error) {
@@ -191,16 +191,16 @@ var _ = Describe("Migrate", func() {
 					tx gorp.Tx,
 					ins alamos.Instrumentation,
 				) error {
-					r := gorp.WrapReader[int32, entryV1](tx)
+					r := gorp.WrapReader[int32, *entryV1](tx)
 					e := MustSucceed(r.Get(ctx, 1))
 					e.Data += "_raw"
-					w := gorp.WrapWriter[int32, entryV1](tx)
+					w := gorp.WrapWriter[int32, *entryV1](tx)
 					return w.Set(ctx, e)
 				})
 				Expect(
 					migrateWithEntryV1(ctx, testDB, []gorp.Migration{m1, m2}),
 				).To(Succeed())
-				r := gorp.WrapReader[int32, entryV1](testDB)
+				r := gorp.WrapReader[int32, *entryV1](testDB)
 				Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("mixed_typed_raw"))
 			},
 		)
@@ -210,15 +210,15 @@ var _ = Describe("Migrate", func() {
 		It("Should re-encode all entries without changing data", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
-			Expect(w.Set(ctx, entryV1{ID: 1, Data: "one"})).To(Succeed())
-			Expect(w.Set(ctx, entryV1{ID: 2, Data: "two"})).To(Succeed())
-			Expect(w.Set(ctx, entryV1{ID: 3, Data: "three"})).To(Succeed())
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
+			Expect(w.Set(ctx, &entryV1{ID: 1, Data: "one"})).To(Succeed())
+			Expect(w.Set(ctx, &entryV1{ID: 2, Data: "two"})).To(Succeed())
+			Expect(w.Set(ctx, &entryV1{ID: 3, Data: "three"})).To(Succeed())
 			migration := migrate.Codec[int32, entryV1]("codec_v1")
 			Expect(
 				migrateWithEntryV1(ctx, testDB, []gorp.Migration{migration}),
 			).To(Succeed())
-			r := gorp.WrapReader[int32, entryV1](testDB)
+			r := gorp.WrapReader[int32, *entryV1](testDB)
 			Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("one"))
 			Expect(MustSucceed(r.Get(ctx, 2)).Data).To(Equal("two"))
 			Expect(MustSucceed(r.Get(ctx, 3)).Data).To(Equal("three"))
@@ -241,9 +241,9 @@ var _ = Describe("Migrate", func() {
 
 				// Write entries using JSON codec.
 				jsonDB := gorp.Wrap(kvDB, gorp.WithCodec(json.Codec))
-				w := gorp.WrapWriter[int32, entryV1](jsonDB)
-				Expect(w.Set(ctx, entryV1{ID: 1, Data: "one"})).To(Succeed())
-				Expect(w.Set(ctx, entryV1{ID: 2, Data: "two"})).To(Succeed())
+				w := gorp.WrapWriter[int32, *entryV1](jsonDB)
+				Expect(w.Set(ctx, &entryV1{ID: 1, Data: "one"})).To(Succeed())
+				Expect(w.Set(ctx, &entryV1{ID: 2, Data: "two"})).To(Succeed())
 
 				// Run CodecMigration with MessagePack primary + JSON fallback. This
 				// reads entries via JSON fallback and writes them back as MessagePack.
@@ -263,7 +263,7 @@ var _ = Describe("Migrate", func() {
 				// Verify entries are now readable with plain MessagePack (no fallback
 				// needed).
 				msgpackDB := gorp.Wrap(kvDB, gorp.WithCodec(msgpack.Codec))
-				r := gorp.WrapReader[int32, entryV1](msgpackDB)
+				r := gorp.WrapReader[int32, *entryV1](msgpackDB)
 				Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("one"))
 				Expect(MustSucceed(r.Get(ctx, 2)).Data).To(Equal("two"))
 			},
@@ -272,13 +272,13 @@ var _ = Describe("Migrate", func() {
 		It("Should be skipped on re-run", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
-			Expect(w.Set(ctx, entryV1{ID: 1, Data: "stable"})).To(Succeed())
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
+			Expect(w.Set(ctx, &entryV1{ID: 1, Data: "stable"})).To(Succeed())
 			migration := migrate.Codec[int32, entryV1]("codec_idempotent")
 			migrations := []gorp.Migration{migration}
 			Expect(migrateWithEntryV1(ctx, testDB, migrations)).To(Succeed())
 			Expect(migrateWithEntryV1(ctx, testDB, migrations)).To(Succeed())
-			r := gorp.WrapReader[int32, entryV1](testDB)
+			r := gorp.WrapReader[int32, *entryV1](testDB)
 			Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("stable"))
 		})
 	})
@@ -287,9 +287,9 @@ var _ = Describe("Migrate", func() {
 		func(ctx SpecContext, migration gorp.Migration) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
 			for i := range 2000 {
-				Expect(w.Set(ctx, entryV1{ID: int32(i), Data: "data"})).To(Succeed())
+				Expect(w.Set(ctx, &entryV1{ID: int32(i), Data: "data"})).To(Succeed())
 			}
 			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -318,8 +318,8 @@ var _ = Describe("Migrate", func() {
 		It("Should include entry key in transform error", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
-			w := gorp.WrapWriter[int32, entryV1](testDB)
-			Expect(w.Set(ctx, entryV1{ID: 42, Data: "bad"})).To(Succeed())
+			w := gorp.WrapWriter[int32, *entryV1](testDB)
+			Expect(w.Set(ctx, &entryV1{ID: 42, Data: "bad"})).To(Succeed())
 			migration := migrate.NewEntry(
 				"fail_transform",
 				func(_ context.Context, old entryV1) (entryV1, error) {

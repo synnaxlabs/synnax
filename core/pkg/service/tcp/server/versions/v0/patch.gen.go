@@ -39,6 +39,8 @@ func (s *Server) Patch(c patch.Cursor) error {
 			})
 		}
 		return patch.Map(&s.Writes, c)
+	case "group":
+		return patch.OptionalValue(&s.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

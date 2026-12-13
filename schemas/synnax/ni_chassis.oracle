@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/group"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -23,13 +24,13 @@ Chassis struct {
         @doc value "uniquely identifies the chassis."
         @key
     }
-    rack          rack.Key {
+    rack          rack.Key   {
         @doc value     "is the key of the rack the chassis is connected to."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name          string   {
+    name          string     {
         @doc value    "is a human-readable name for the chassis."
         @filter
         @index sorted
@@ -44,7 +45,7 @@ Chassis struct {
         @index lookup
         @patch
     }
-    resource_name string   {
+    resource_name string     {
         @doc value    """
             is the NI-MAX resource name of the chassis, a GUID that survives renames.
         """
@@ -52,15 +53,24 @@ Chassis struct {
         @index lookup
         @patch
     }
-    model         string   {
+    model         string     {
         @doc value "is the product name of the chassis."
         @filter
         @patch
     }
-    status        Status?  {
+    status        Status?    {
         @doc value  "is the current operational status of the chassis."
         @go marshal omit
         @include
+    }
+    group         group.Key? {
+        @cpp omit
+        @doc value     "is the group the chassis sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
     }
 
     action Create {
@@ -100,6 +110,15 @@ Where filter Chassis {
     resource_name
     model
     rack
+    groups        group.Key[] {
+        @cpp omit
+        @doc value "matches the chassis in any of the given groups."
+    }
+    grouped       bool        {
+        @cpp omit
+        @doc value "matches the chassis in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
 
     @doc value         "is a filter that selects NI chassis."
     @go request_output "core/pkg/api/ni/chassis"

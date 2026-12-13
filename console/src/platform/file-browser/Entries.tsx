@@ -14,6 +14,7 @@ import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import {
   type ComponentPropsWithRef,
@@ -160,15 +161,8 @@ const DATE = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
-const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-
-const formatModified = (modified: TimeStamp | undefined, now: TimeStamp): string => {
-  if (modified == null) return "";
-  const date = modified.date();
-  return date.getFullYear() === now.date().getFullYear()
-    ? DAY.format(date)
-    : DATE.format(date);
-};
+const formatModified = (modified: TimeStamp | undefined, now: TimeStamp): string =>
+  modified == null ? "" : Telem.Text.formatDate(modified, now);
 
 const SIZE_UNITS = ["kB", "MB", "GB", "TB"];
 

@@ -101,6 +101,7 @@ export const TankForm = ({
           <Form.RadiusFields path={path.borderRadius} />
         )}
         {showStrokeWidth && <Form.StrokeWidthField />}
+        {!showBorderRadius && <Form.EndsField />}
       </Base.Section>
       <Base.Section title="Dimensions">
         <Base.NumericField

@@ -29,8 +29,8 @@ In this example, `vlv_open` is a `boolean` channel:
 
 ```arc channels="vlv_open, open_cmd, close_cmd"
 vlv_open -> select() -> {
-    true: 1 -> open_cmd,
-    false: 1 -> close_cmd
+    true: open_cmd,
+    false: close_cmd
 }
 ```
 

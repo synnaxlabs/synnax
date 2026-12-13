@@ -123,11 +123,9 @@ func count_intervals_chan() {
 }
 time.interval(period=i64 hz(interval_rate_in)) -> count_intervals_chan()
 // ──────────────────────────── time.wait ─────────────────────────────
-// Regression test: wait{3s} previously took 5-7s due to a runtime bug.
-// 3 seconds was chosen because it's long enough to measure accurately
-// with wall-clock timers but short enough to keep test runtime low.
-// The [2.5, 4.0]s tolerance window accounts for OS scheduling jitter
-// and Arc's 5ms minimum timer tolerance.
+// wait{3s} must take about 3 s. 3 s is long enough to measure with wall-clock timers
+// and short enough to keep the test fast. The [2.5, 4.0] s window allows for OS
+// scheduling jitter and the 5 ms minimum timer tolerance of Arc.
 // standalone
 sequence main_standalone {
     stage stage1 {
