@@ -411,6 +411,36 @@ describe("impact dialog", () => {
       expect(footer()).not.toContain(UPDATE_FAILED);
       expect(screen.queryByText(task.name)).toBeNull();
     });
+
+    it("titles a group by every deleted channel once a pick deletes one more", async () => {
+      // Arc cannot read a path with a space, so the move keeps the bare name.
+      const folder = await client.groups.create({
+        scope: "channel",
+        name: `rig ${uniqueName("folder")}`,
+      });
+      const index = await createIndex();
+      const data = await createData(index);
+      const program = await client.arcs.create({
+        name: uniqueName("program"),
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `func a() u8 {\n    return ${data.name}\n}` },
+        },
+      });
+      await expect
+        .poll(async () => (await client.arcs.retrieve(program.key)).reads)
+        .toEqual([data.key]);
+      const move = impact.moveChannels([data.key], folder.key);
+      const { token } = await client.impact.plan(move);
+      await client.impact.apply(move, { token });
+      await openDelete(client, [index]);
+      fireEvent.click(await findPickOf(data.name));
+      const kept = await screen.findByRole("region", {
+        name: "Text that still names them",
+      });
+      await within(kept).findByText(program.name);
+    });
   });
 
   describe("task stops", () => {
