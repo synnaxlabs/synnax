@@ -236,7 +236,8 @@ type Log struct {
 	written bool
 	// fencedFull is true once a fenced entry did not fit in this log file. The log then
 	// refuses every later fenced entry in this file, so the durable entries stay a
-	// prefix of the queue. The rule holds within one file only.
+	// prefix of the queue, and switches at the next entry once the next file is ready.
+	// The rule holds within one file only.
 	fencedFull bool
 	buf        []byte
 	wbuf       []byte
@@ -341,7 +342,9 @@ func (l *Log) open(generation uint64) error {
 		PrevCRC:    l.prevCRC,
 	}
 	if err = WriteHeader(file, h); err == nil {
-		err = file.Sync()
+		if err = file.Sync(); err != nil {
+			err = errors.Join(ErrSyncFailed, err)
+		}
 	}
 	if err != nil {
 		return errors.Join(err, file.Close())
@@ -540,14 +543,13 @@ func (l *Log) write(queue []pending) {
 			flush()
 			size = int64(FrameHeaderSize + len(p.entry))
 		}
-		if failed == nil && start+size > l.size/4*3 && size <= MaxFrame {
-			switched, err := l.switchIfReady(flush)
-			if err != nil {
+		due := l.fencedFull || start+size > l.size/4*3
+		if failed == nil && due && size <= MaxFrame {
+			if err := l.switchIfReady(flush); err != nil {
 				failed = err
 			}
-			if switched {
-				start, size = l.nextStart(), int64(FrameHeaderSize+len(p.entry))
-			}
+			start = l.nextStart()
+			size = int64(FrameHeaderSize + len(l.buf) + len(p.entry))
 		}
 		// A failed flush refuses each later entry, as one of them can commit after a
 		// refused Commit of the same segments.
