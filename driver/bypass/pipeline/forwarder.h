@@ -403,8 +403,8 @@ class Forwarder {
     /// @brief the Spill at the end of the queue, which takes the writes while the
     /// queue is full. Null when writes go to the queue.
     std::shared_ptr<Spill> spill;
-    /// @brief true while spill is set, so a write skips mu when it is not. Only the
-    /// task thread sets it.
+    /// @brief true while spill is set, so a write skips mu when it is not. It changes
+    /// only under mu with spill, and only the task thread sets it to true.
     std::atomic<bool> spilling = false;
     /// @brief the spills whose spill thread may still filter frames, until end_spill
     /// joins it. An authority change pins its before filter on each of them.
