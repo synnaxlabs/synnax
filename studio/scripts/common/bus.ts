@@ -94,7 +94,7 @@ export const connectScript = (
 ): ((session: capture.CaptureSession) => Promise<void>) =>
   connectServerScript(connection, openWide);
 
-/** A device of the serial, TCP, or UDP docs, which a task shot creates off camera. */
+/** A device of the bus docs, which a task shot creates off camera. */
 export interface Device {
   /** The integration of the device, which is also its make and model. */
   make: "serial" | "tcp" | "udp" | "can";

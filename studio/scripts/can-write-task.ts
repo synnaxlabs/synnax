@@ -9,6 +9,7 @@
 
 import { busTaskScript } from "./common/bus";
 import { canBus, canMessage, INTEGRATIONS } from "./common/can";
+import { selectMessage } from "./common/icd";
 import { choose, setText } from "./common/task";
 
 export const driver = true;
@@ -34,6 +35,7 @@ export default busTaskScript(canBus("Engine"), {
         await setText(s, pane, "Scale", "0.1");
       },
     })(session, form);
+    await selectMessage(session, form);
     await setText(session, form, "Period", "10");
   },
 });
