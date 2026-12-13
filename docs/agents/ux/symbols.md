@@ -151,6 +151,49 @@
   line gray with an empty casing, unless its stopped state has a color of its own. An
   ejector's jet shows only while it runs.
 
+## Vessels
+
+- A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
+  in a square box.
+- Heads close the ends of a tank: at the top and bottom when it stands, and at the left
+  and right when it lies down. Flat heads have 8 px corners. Dished heads are 2:1
+  ellipses, a quarter of the width deep. Round heads are half spheres. A cone has a
+  dished head at the top and a straight cone at the bottom, 0.9 of half the width tall,
+  that ends in a 12 px flat for a drain. A tank that lies down draws a cone as dished
+  heads. Heads that are too deep for the tank get shallower until both fit.
+- A tank with no heads draws its corners from its border radius, as before heads.
+  Properties show the border radius only while the tank has no heads, and show no heads
+  and no border radius for a sphere.
+- The level, its line, the fill, and the selection tint follow the outline. The level of
+  a tank that lies down rises across its round section, and the level line of a sphere
+  is a chord.
+- The wall opens where a pipe meets it on every shape and head, and the corner nozzles
+  sit on the outline a quarter of the width in from each side.
+- When a tank lies down or stands up in Properties, its box and its corners turn a
+  quarter turn. A sphere squares its box to its shorter side. A tank that lies down
+  offers no cone, and takes dished heads in place of one.
+- A tank that stands up stands on legs, a skirt, or lugs, a sphere on legs or a skirt,
+  and a tank that lies down on saddles. Supports a shape does not take draw as the
+  nearest that it does: saddles on a tank that lies down, else legs. Properties offers
+  only the supports of the shape, and a change of shape writes the nearest fit.
+- Supports are steel in the theme's grays, so they read in both themes: members in front
+  fill gray l4 with a gray l6 edge, members behind the tank fill gray l2 with a gray l4
+  edge, and a gray l8 line marks each lit upper edge. A skirt's door fills with the
+  ground.
+- Supports draw behind the tank: nothing of them shows inside its outline. A pipe that
+  leaves the tank passes in front of them, as they give way across its width. A skirt's
+  door moves clear of the pipes that leave the bottom, or hides when none fits.
+- Legs and a skirt stand 18 px below the tank, and saddles 16 px. The node's box grows
+  down by that much and keeps its top left, so a stored position keeps its meaning, the
+  handles stay on the tank, and a bottom label sits under the supports. A resize changes
+  the tank, not its supports. Lugs, and feet and base rings that reach past the sides,
+  stay outside the box. Lines keep clear of every support.
+- Legs have a pad 26 px above the bottom head, or 4 px above the middle of a sphere, and
+  rear legs under the head braced to them. A sphere's skirt is 0.7 of its width. Lugs
+  sit 0.12 of the height above the middle, at least 24 px above it so a side pipe passes
+  under them, and below the top head. Saddles sit 0.28 of the length from the middle, on
+  the shell clear of the heads.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,

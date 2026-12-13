@@ -72,8 +72,9 @@ export interface Flange extends Part.Flange {
 
 /** Opening is what a vessel draws where a pipe enters it. */
 export interface Opening {
-  /** covers hide the vessel wall across the pipe, and the pipe walls where the fillets
-   * replace them. Fill them with the ground, then with the vessel's fill. */
+  /** covers are where the vessel wall opens across the pipe, and where the fillets
+   * replace the pipe walls. Cut them from the wall. Outside what the vessel holds, fill
+   * them with the ground, then with the vessel's fill. */
   covers: string[];
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */

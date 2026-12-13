@@ -48,11 +48,8 @@ class StreamTask(
         labels: list[label.Key] | None = None,
         auto_start: bool = False,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = StreamConfig.model_validate(internal.config)
+        if self._wrap(internal, name, StreamConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = StreamConfig(
             device=device,
             asset=asset,

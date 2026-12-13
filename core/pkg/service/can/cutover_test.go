@@ -129,11 +129,12 @@ var _ = Describe("Cutover", func() {
 		})
 		svc := open(ctx)
 		Expect(retrieve(ctx, svc, key)).To(Equal(canbus.Bus{
-			Key:        key,
-			Rack:       racks.EmbeddedKey,
-			Name:       "Engine bus",
-			Backend:    canbus.BackendSocketcan,
-			Interface:  "can1",
+			Key:  key,
+			Rack: racks.EmbeddedKey,
+			Name: "Engine bus",
+			Adapter: canbus.Adapter{
+				Variant: canbus.SocketcanAdapter{Interface: "can1"},
+			},
 			Bitrate:    250000,
 			Fd:         &canbus.FD{DataBitrate: 4000000},
 			ListenOnly: true,
@@ -185,7 +186,8 @@ var _ = Describe("Cutover", func() {
 			"fd":   map[string]any{},
 		})
 		b := retrieve(ctx, open(ctx), key)
-		Expect(b.Backend).To(Equal(canbus.BackendSocketcan))
+		Expect(b.Adapter).
+			To(Equal(canbus.Adapter{Variant: canbus.SocketcanAdapter{Interface: "can0"}}))
 		Expect(b.Bitrate).To(BeEquivalentTo(500000))
 		Expect(b.Fd).To(Equal(&canbus.FD{DataBitrate: 2000000}))
 	})
@@ -229,6 +231,10 @@ var _ = Describe("Cutover", func() {
 			"port": 5,
 		}),
 		Entry("with no interface", uuid.New().String(), map[string]any{"port": ""}),
+		Entry("with an unknown backend", uuid.New().String(), map[string]any{
+			"backend": "pcan",
+			"port":    "can0",
+		}),
 	)
 
 	It("Should warn that a device in a group leaves it", func(ctx SpecContext) {
