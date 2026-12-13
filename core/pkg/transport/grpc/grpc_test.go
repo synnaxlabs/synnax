@@ -109,6 +109,8 @@ var expectedServiceNames = []string{
 	"grpc.tcp_server.TCPServerRetrieveService",
 	"grpc.udp_socket.UDPSocketCreateService",
 	"grpc.udp_socket.UDPSocketRetrieveService",
+	"grpc.websocket_server.WebSocketServerCreateService",
+	"grpc.websocket_server.WebSocketServerRetrieveService",
 }
 
 var _ = Describe("GRPC", func() {

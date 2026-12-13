@@ -53,7 +53,11 @@ var _ = Describe("Creator", Ordered, func() {
 			Channel: svc,
 			Calculation: MustOpen(calculation.OpenService(
 				ctx,
-				calculation.ServiceConfig{DB: dist.DB, Channel: svc},
+				calculation.ServiceConfig{
+					DB:      dist.DB,
+					Channel: svc,
+					Framer:  dist.Framer,
+				},
 			)),
 		}
 		keys := MustSucceed(channeltestutil.CreateVirtual(ctx, dist.DB, svc, 1))
@@ -128,7 +132,7 @@ var _ = Describe("Creator", Ordered, func() {
 					{Name: names[0], Expression: "return " + input + " + 1"},
 					{Name: names[1], Expression: "return " + input + " + 2"},
 				}))
-				Expect(channel.Names(outs)).To(Equal(names))
+				Expect(channeltestutil.Names(outs)).To(Equal(names))
 				Expect(outs).To(HaveEach(HaveField("Virtual", BeTrue())))
 			},
 		)
@@ -155,7 +159,7 @@ var _ = Describe("Creator", Ordered, func() {
 				Expect(channel.KeysFromChannels(indexes)).
 					To(Equal(channel.Keys{outs[0].Index(), outs[1].Index()}))
 				Expect(indexes).To(HaveEach(HaveField("IsIndex", BeTrue())))
-				Expect(channel.Names(indexes)).
+				Expect(channeltestutil.Names(indexes)).
 					To(Equal([]string{outs[0].Name + "_time", outs[1].Name + "_time"}))
 			},
 		)

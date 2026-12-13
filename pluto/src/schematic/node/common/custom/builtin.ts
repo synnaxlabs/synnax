@@ -181,18 +181,25 @@ const createBehavior = (key: FamilyKey): Behavior => {
   };
 };
 
+/** Tubes holds the outer width of the pipe on each handle of a symbol, by its key. */
+export type Tubes = ReadonlyMap<string, number>;
+
+/** @returns the outer width of the widest pipe in tubes, or undefined for none. */
+export const widest = (tubes?: Tubes): number | undefined =>
+  tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
+
 /**
- * Sized is a built-in symbol that draws for the width of its pipe, inside a box that
+ * Sized is a built-in symbol that draws for the pipes on its handles, inside a box that
  * keeps the size the symbol had before, so the positions schematics stored keep their
  * meaning.
  */
 export interface Sized {
   frame: Frame;
   /**
-   * draw returns the spec of the symbol on a pipe of outer width tube, for a node
-   * drawn at scale.
+   * draw returns the spec of the symbol for the pipes on its handles, for a node drawn
+   * at scale.
    */
-  draw: (tube?: number, scale?: number) => schematic.symbol.Spec;
+  draw: (tubes?: Tubes, scale?: number) => schematic.symbol.Spec;
 }
 
 export interface BuiltinParams

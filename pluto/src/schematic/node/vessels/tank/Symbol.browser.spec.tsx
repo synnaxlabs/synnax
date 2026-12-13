@@ -13,7 +13,7 @@ import "@xyflow/react/dist/base.css";
 import type { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box, type location, type xy } from "@synnaxlabs/x";
+import { box, type dimensions, type location, type xy } from "@synnaxlabs/x";
 import {
   type Node as RFNode,
   type NodeTypes,
@@ -267,6 +267,21 @@ describe("Tank supports", () => {
     expect(label.top).toBeGreaterThan(node.bottom);
   });
 
+  it.each([["left"], ["right"]] as const)(
+    "should center a %s label on a tank on legs, not on its legs",
+    async (orientation) => {
+      const { container } = await renderTank({
+        supports: "legs",
+        heads: "dished",
+        label: { label: "TK-101", orientation },
+      });
+      const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
+      const tank = rectOf(container, `.${CSS.B("tank")}`);
+      const off = label.y + label.height / 2 - (tank.y + tank.height / 2);
+      expect(Math.abs(off)).toBeLessThan(1.5);
+    },
+  );
+
   it.each([
     ["no pipe leaves the bottom", [], 0.75],
     ["a pipe leaves the right of the bottom", ["6"], 0.25],
@@ -318,24 +333,30 @@ describe("Tank supports", () => {
     expectNear(await pixel(node, { x: SIZE.width / 2 + 9, y: below }), steel);
   });
 
-  /** resized drags the bottom edge of a selected tank down by px, and returns the
-   * dimensions the tank stores. */
-  const resized = async (input: Input, by = 20): Promise<unknown> => {
+  /** resized drags a resize control of a selected tank, the bottom edge unless control
+   * names another, down by px, and right by px for a control on the right. It returns
+   * the dimensions the tank stores. */
+  const resized = async (
+    input: Input,
+    by = 20,
+    control = "bottom",
+  ): Promise<unknown> => {
     const onConfigChange = vi.fn();
     const { container } = await renderTank(input, { selected: true, onConfigChange });
-    const control = container.querySelector<HTMLElement>(
-      ".react-flow__resize-control.bottom",
+    const el = container.querySelector<HTMLElement>(
+      `.react-flow__resize-control.${control}`,
     );
-    if (control == null) throw new Error("no resize control");
-    const { x, y, width, height } = control.getBoundingClientRect();
+    if (el == null) throw new Error("no resize control");
+    const { x, y, width, height } = el.getBoundingClientRect();
+    const across = control.includes("right") ? 1 : 0;
     const drag = (type: string, dy: number): void => {
-      const target = type === "mousedown" ? control : window;
+      const target = type === "mousedown" ? el : window;
       target.dispatchEvent(
         new MouseEvent(type, {
           bubbles: true,
           view: window,
           button: 0,
-          clientX: x + width / 2,
+          clientX: x + width / 2 + across * dy,
           clientY: y + height / 2 + dy,
         }),
       );
@@ -353,6 +374,29 @@ describe("Tank supports", () => {
     expect(bare).toMatchObject({ dimensions: { height: expect.any(Number) } });
     expect(await resized({ heads: "dished", supports: "legs" })).toEqual(bare);
   });
+
+  it.each([
+    ["a sphere on legs", { shape: "sphere", dimensions: { width: 125, height: 125 } }],
+    ["a tank on legs", {}],
+    [
+      "a lying tank on saddles",
+      { shape: "horizontal", dimensions: { width: 200, height: 125 } },
+    ],
+  ] as const)(
+    "should keep the aspect of %s when a corner is dragged",
+    async (_, input) => {
+      const { width, height } = "dimensions" in input ? input.dimensions : SIZE;
+      const supports =
+        "shape" in input && input.shape === "horizontal" ? "saddles" : "legs";
+      const { dimensions: stored } = (await resized(
+        { heads: "dished", supports, ...input },
+        60,
+        "bottom.right",
+      )) as { dimensions: dimensions.Dimensions };
+      expect(stored.width).toBeGreaterThan(width);
+      expect(stored.height / stored.width).toBeCloseTo(height / width, 2);
+    },
+  );
 
   it("should stop a tank on its legs at the height it stops a tank with none", async () => {
     const bare = await resized({ heads: "dished" }, -400);
