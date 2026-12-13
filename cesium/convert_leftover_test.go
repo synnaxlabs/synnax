@@ -40,8 +40,7 @@ func afterOrphans(ctx context.Context, db *cesium.DB) error {
 }
 
 // writeInPlace writes b to the file name of fs with no temporary file, as the old
-// layout
-// wrote its files.
+// layout wrote its files.
 func writeInPlace(fs xfs.FS, name string, b []byte) {
 	GinkgoHelper()
 	dir := MustSucceed(fs.Sub(path.Dir(name)))
@@ -189,6 +188,21 @@ var _ = Describe("Leftovers of the old layout", func() {
 				Expect(after).To(HaveKeyWithValue(name, before[name]), name)
 			}
 		})
+
+	It("Should leave every sample to the old layout at an undo after the leftover "+
+		"removal", func(ctx SpecContext) {
+		// The old layout refuses a root with an invalid meta.json.
+		Expect(disk.Remove("50")).To(Succeed())
+		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+		reopen(ctx, convert(ctx))
+		for _, name := range removable {
+			Expect(disk.Exists(name)).To(BeFalse(), name)
+		}
+		MustSucceed(cesium.UndoPointerLog(disk))
+		old := openDBOnFS(ctx, disk)
+		Expect(bytesOf(ctx, old, keys)).To(Equal(want))
+		Expect(old.Close(ctx)).To(Succeed())
+	})
 
 	It("Should read an old data file that only the file of its compaction holds, and "+
 		"move that file into place at an open that holds the identity",

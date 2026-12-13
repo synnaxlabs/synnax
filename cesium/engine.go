@@ -115,9 +115,9 @@ type engine struct {
 	orphanHead *state.Snapshot
 	// converted is true when the open converted the old layout.
 	converted bool
-	// loaded is true when the open loaded a head. The open refuses a head whose
-	// identity the caller does not hold, so the caller stored the identity, and no undo
-	// needs the leftovers of the old layout.
+	// loaded is true when the open loaded a head, so no later open converts the old
+	// layout again unless an undo comes first. The orphan pass then removes leftovers
+	// that the old layout never reads, so an undo after it loses no sample.
 	loaded bool
 	// unread holds the old files that the conversion left unread.
 	unread []UnreadFile
