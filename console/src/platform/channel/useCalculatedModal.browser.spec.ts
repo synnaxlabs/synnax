@@ -118,12 +118,7 @@ interface Rename {
  */
 const openRename = async (): Promise<Rename> => {
   const name = uniqueName("calc");
-  const ch = await client.channels.create({
-    name,
-    dataType: DataType.FLOAT32,
-    virtual: true,
-    expression: "return 2",
-  });
+  const ch = await newCalculatedChannel(client, "return 2", name);
   const program = await client.arcs.create({
     name: uniqueName("program"),
     type: "automation",
@@ -367,9 +362,8 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       fireEvent.click(findLastButton("Cancel"));
       await waitFor(() => expect(screen.queryByText(title)).toBeNull());
       expect(input.value).toBe(next);
-      const kept = await client.channels.retrieve(ch.key);
-      expect(kept.name).toBe(name);
-      expect(kept.expression).toBe("return 2");
+      expect((await client.channels.retrieve(ch.key)).name).toBe(name);
+      expect(await expressionOf(client, ch.key)).toBe("return 2");
       expect(await textOf(program)).toBe(programOf(name));
       await pressSave();
       await screen.findByText(title);
@@ -378,9 +372,8 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
       await waitFor(async () => {
-        const saved = await client.channels.retrieve(ch.key);
-        expect(saved.name).toBe(next);
-        expect(saved.expression).toBe("return 2 + 1");
+        expect((await client.channels.retrieve(ch.key)).name).toBe(next);
+        expect(await expressionOf(client, ch.key)).toBe("return 2 + 1");
         expect(await textOf(program)).toBe(programOf(next));
       });
     });
@@ -394,9 +387,8 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitFor(() => expect(screen.queryByText(title)).toBeNull());
       await screen.findAllByText("Failed to update calculated channel");
       expect(input.value).toBe(next);
-      const kept = await client.channels.retrieve(ch.key);
-      expect(kept.name).toBe(name);
-      expect(kept.expression).toBe("return 5");
+      expect((await client.channels.retrieve(ch.key)).name).toBe(name);
+      expect(await expressionOf(client, ch.key)).toBe("return 5");
       expect(await textOf(program)).toBe(programOf(name));
     });
 
@@ -423,12 +415,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should save an edit that keeps the name with no dialog", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("calc"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 2",
-      });
+      const ch = await newCalculatedChannel(client, "return 2", uniqueName("calc"));
       await openModal({ channelKey: ch.key });
       const input = screen.getByPlaceholderText<HTMLInputElement>("Channel name");
       await waitFor(() => expect(input.value).toBe(ch.name));
@@ -438,19 +425,13 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      const saved = await client.channels.retrieve(ch.key);
-      expect(saved.name).toBe(ch.name);
-      expect(saved.expression).toBe("return 2 + 1");
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+      expect(await expressionOf(client, ch.key)).toBe("return 2 + 1");
     });
 
     it("should save the other edits with a rename that changes nothing else", async () => {
       const name = uniqueName("calc");
-      const ch = await client.channels.create({
-        name,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 2",
-      });
+      const ch = await newCalculatedChannel(client, "return 2", name);
       await openModal({ channelKey: ch.key });
       const input = screen.getByPlaceholderText<HTMLInputElement>("Channel name");
       await waitFor(() => expect(input.value).toBe(name));
@@ -462,9 +443,8 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      const saved = await client.channels.retrieve(ch.key);
-      expect(saved.name).toBe(next);
-      expect(saved.expression).toBe("return 2 + 1");
+      expect((await client.channels.retrieve(ch.key)).name).toBe(next);
+      expect(await expressionOf(client, ch.key)).toBe("return 2 + 1");
     });
 
     it("should not report an edited channel as created", async () => {
