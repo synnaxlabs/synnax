@@ -96,7 +96,8 @@ type Key struct {
 // when the directory lacks one, since the old layout writes it once at the create of
 // the channel, then counter.domain, index.domain, each data file in rising order of N,
 // and each leftover in rising order of name. The directory of a virtual channel gets
-// meta.json and its leftovers alone. It syncs nothing.
+// meta.json and its leftovers alone, and Write fails on a virtual key that holds a
+// counter, pointers, or data files. It syncs nothing.
 func Write(fs xfs.FS, keys ...Key) error {
 	for _, k := range keys {
 		if err := writeKey(fs, k); err != nil {

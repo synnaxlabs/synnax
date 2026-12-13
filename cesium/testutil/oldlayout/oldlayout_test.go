@@ -155,11 +155,33 @@ var _ = Describe("Old layout", func() {
 			Expect(keys[2].Channel.Virtual).To(BeTrue())
 		})
 
-	It("Should refuse to write a virtual key that holds a counter", func() {
-		Expect(oldlayout.Write(xfs.NewMem(), oldlayout.Key{
+	DescribeTable("Should refuse to write a virtual key that holds data", func(
+		k oldlayout.Key,
+	) {
+		k.Channel = oldlayout.Channel{Key: 3, Virtual: true, DataType: telem.Float64T}
+		mem := xfs.NewMem()
+		Expect(oldlayout.Write(mem, k)).
+			To(MatchError("virtual key 3 holds a counter, pointers, or data files"))
+		Expect(files(mem)).To(BeEmpty())
+	},
+		Entry("a counter", oldlayout.Key{Counter: 1}),
+		Entry("pointers", oldlayout.Key{Pointers: []oldlayout.Pointer{{File: 1}}}),
+		Entry("data files", oldlayout.Key{Files: map[uint16][]byte{1: {1}}}),
+	)
+
+	It("Should read each other file of a virtual key as a leftover", func() {
+		mem := xfs.NewMem()
+		virtual := oldlayout.Key{
 			Channel: oldlayout.Channel{Key: 3, Virtual: true, DataType: telem.Float64T},
-			Counter: 1,
-		})).To(MatchError("virtual key 3 holds a counter, pointers, or data files"))
+			Files:   map[uint16][]byte{},
+			Leftovers: map[string][]byte{
+				"1.domain":       {1},
+				"counter.domain": {1, 0, 0, 0},
+				"index.domain":   {2},
+			},
+		}
+		Expect(oldlayout.Write(mem, virtual)).To(Succeed())
+		Expect(oldlayout.Read(mem)).To(Equal([]oldlayout.Key{virtual}))
 	})
 
 	It("Should read the channels, counters, pointers, and files of the fixture",
