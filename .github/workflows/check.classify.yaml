@@ -69,7 +69,7 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 .github/scripts/pick_surfaces.py "$BASE" "$HEAD_SHA"
+        run: python3 -I .github/scripts/pick_surfaces.py "$BASE" "$HEAD_SHA"
 
   surface:
     name: Compare ${{ matrix.title }}
