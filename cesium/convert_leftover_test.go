@@ -189,20 +189,41 @@ var _ = Describe("Leftovers of the old layout", func() {
 			}
 		})
 
-	It("Should leave every sample to the old layout at an undo after the leftover "+
-		"removal", func(ctx SpecContext) {
-		// The old layout refuses a root with an invalid meta.json.
-		Expect(disk.Remove("50")).To(Succeed())
-		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
-		reopen(ctx, convert(ctx))
-		for _, name := range removable {
-			Expect(disk.Exists(name)).To(BeFalse(), name)
-		}
-		MustSucceed(cesium.UndoPointerLog(disk))
-		old := openDBOnFS(ctx, disk)
-		Expect(bytesOf(ctx, old, keys)).To(Equal(want))
-		Expect(old.Close(ctx)).To(Succeed())
-	})
+	DescribeTable(
+		"Should leave every sample and each file of an old compaction to the "+
+			"old layout at an undo after the leftover removal",
+		func(
+			ctx SpecContext,
+			compact func(),
+			files ...string,
+		) {
+			// The old layout refuses a root with an invalid meta.json.
+			Expect(disk.Remove("50")).To(Succeed())
+			compact()
+			before := filesOf(disk)
+			reopen(ctx, convert(ctx))
+			for _, name := range removable {
+				Expect(disk.Exists(name)).To(BeFalse(), name)
+			}
+			MustSucceed(cesium.UndoPointerLog(disk))
+			after := filesOf(disk)
+			for _, name := range files {
+				Expect(after).To(HaveKeyWithValue(name, before[name]), name)
+			}
+			old := openDBOnFS(ctx, disk)
+			Expect(bytesOf(ctx, old, keys)).To(Equal(want))
+			Expect(old.Close(ctx)).To(Succeed())
+		},
+		Entry("a _gc or a _temp file beside its data file", func() {},
+			"2/1.domain", "2/2.domain_gc", "3/1.domain", "3/1.domain_temp"),
+		Entry("a _temp file with no data file", func() {
+			Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+		}, "2/2.domain_gc", "3/1.domain_temp"),
+		Entry("a _temp and a _gc file with no data file", func() {
+			Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+			writeInPlace(disk, "2/1.domain_gc", []byte{7, 8, 9})
+		}, "2/1.domain_gc", "2/2.domain_gc", "3/1.domain_temp"),
+	)
 
 	It("Should read an old data file that only the file of its compaction holds, and "+
 		"move that file into place at an open that holds the identity",
