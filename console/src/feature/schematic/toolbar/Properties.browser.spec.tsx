@@ -1044,6 +1044,32 @@ describe("Schematic toolbar Properties", () => {
       await screen.findByText("Symbol size");
       expect(screen.queryByText("Body")).toBeNull();
     });
+
+    const namesOf = async (key: string, nodeKeys: string[]): Promise<string[]> =>
+      (await Promise.all(nodeKeys.map(async (k) => await retrieveConfig(key, k)))).map(
+        (config) => PSchematic.Node.symbolKey(schematic.nodeConfigZ.parse(config)),
+      );
+
+    it("disables Body when the valves put their ports in different places", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBuiltinConfig({
+          n1: "solenoid_valve",
+          n2: "three_way_valve_solenoid",
+        }),
+      });
+      await openTab("Style");
+      await screen.findByText("Body");
+      expect({
+        disabled: triggerOf("Body").getAttribute("aria-disabled"),
+        body: triggerOf("Body").textContent,
+      }).toEqual({ disabled: "true", body: expect.stringContaining("Mixed") });
+      fireEvent.click(triggerOf("Actuator"));
+      fireEvent.click(await screen.findByRole("option", { name: "Motor" }));
+      await expect
+        .poll(async () => await namesOf(key, ["n1", "n2"]))
+        .toEqual(["gate_valve_motor", "three_way_valve_motor"]);
+    });
   });
 
   describe("edges", () => {

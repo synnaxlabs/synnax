@@ -13,23 +13,28 @@ import { record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import {
+  bodiesFor,
   GRID_ACTUATORS,
   GRID_BODIES,
   type Pair,
 } from "@/schematic/node/valves/symbols";
 
 interface PartSelectProps<K extends string> {
-  /** The name that each option shows, in the order of the options. */
+  /** The name that each option shows. */
   names: Record<K, string>;
+  /** The parts that a person can pick, in order. */
+  options: K[];
   /** The part of each valve. */
   values: K[];
   onChange: (value: K) => void;
   resourceName: string;
 }
 
-// PartSelect marks no option and shows Mixed when the parts of the valves differ.
+// PartSelect marks no option and shows Mixed when the parts of the valves differ. With
+// no option to pick, it is disabled.
 const PartSelect = <K extends string>({
   names,
+  options,
   values,
   onChange,
   resourceName,
@@ -39,11 +44,12 @@ const PartSelect = <K extends string>({
     <Select.Simple<K>
       resourceName={resourceName}
       allowNone={false}
+      disabled={options.length === 0}
       value={mixed ? undefined : values[0]}
       onChange={onChange}
       triggerProps={mixed ? { placeholder: "Mixed" } : undefined}
     >
-      {record.keys(names).map((key) => (
+      {options.map((key) => (
         <Select.Item<K> key={key} itemKey={key}>
           {names[key]}
         </Select.Item>
@@ -59,12 +65,16 @@ export interface FieldsProps {
   onChange: (change: Partial<Pair>) => void;
 }
 
-/** Fields picks the body and the actuator of valves of the grid. */
+/**
+ * Fields picks the body and the actuator of valves of the grid. Body offers only the
+ * bodies with the same ports as every valve, so a pick never moves a pipe.
+ */
 export const Fields = ({ pairs, onChange }: FieldsProps): ReactElement => (
   <>
     <Input.Item label="Body" align="start" padHelpText={false}>
       <PartSelect
         names={GRID_BODIES}
+        options={bodiesFor(pairs)}
         values={pairs.map((p) => p.body)}
         onChange={(body) => onChange({ body })}
         resourceName="body"
@@ -73,6 +83,7 @@ export const Fields = ({ pairs, onChange }: FieldsProps): ReactElement => (
     <Input.Item label="Actuator" align="start" padHelpText={false}>
       <PartSelect
         names={GRID_ACTUATORS}
+        options={record.keys(GRID_ACTUATORS)}
         values={pairs.map((p) => p.actuator)}
         onChange={(actuator) => onChange({ actuator })}
         resourceName="actuator"

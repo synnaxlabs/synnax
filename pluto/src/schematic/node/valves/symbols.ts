@@ -205,6 +205,26 @@ export const BUILTINS: Record<string, schematic.symbol.Spec> = {
   iso_check_valve: ISO_CHECK,
 };
 
+// PORTS holds the key and side of each pipe port of each grid body. A pipe holds its
+// port by key, so bodies with the same ports swap without moving a pipe.
+const PORTS: Record<GridBody, string> = record.map(GRID_BODIES, (_, body) =>
+  BUILTINS[nameOf(body, "none")].handles
+    .map(({ key, orientation }) => `${key}:${orientation}`)
+    .join(" "),
+);
+
+/**
+ * @returns the bodies that every valve with one of the pairs can take without moving a
+ * pipe: those whose ports sit where the ports of each valve's body sit. The list is
+ * empty when the valves' bodies put their ports in different places.
+ */
+export const bodiesFor = (pairs: Pair[]): GridBody[] => {
+  const ports = new Set(pairs.map(({ body }) => PORTS[body]));
+  if (ports.size !== 1) return [];
+  const [shared] = ports;
+  return record.keys(GRID_BODIES).filter((body) => PORTS[body] === shared);
+};
+
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES: Record<string, Names> = {
   ...GRID_NAMES,

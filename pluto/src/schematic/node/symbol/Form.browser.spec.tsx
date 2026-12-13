@@ -217,5 +217,23 @@ describe("Symbol form", () => {
       await screen.findByRole("button", { name: /^Body/ });
       expect(value(path.spec)).toEqual(VALVE);
     });
+
+    // bodiesOffered opens the Body select and returns the names of its options.
+    const bodiesOffered = async (): Promise<string[]> => {
+      fireEvent.click(await screen.findByRole("button", { name: /^Body/ }));
+      return (await screen.findAllByRole("option")).map((o) => o.textContent);
+    };
+
+    it.each<[string, string[]]>([
+      [
+        "solenoid_valve",
+        ["Gate", "Ball", "Globe", "Butterfly", "Plug", "Diaphragm", "Needle"],
+      ],
+      ["three_way_valve_motor", ["Three way", "Three way ball"]],
+      ["angled_valve", ["Angled"]],
+    ])("should offer %s only the bodies with its ports", async (name, bodies) => {
+      await render({ spec: builtin(name) });
+      expect(await bodiesOffered()).toEqual(bodies);
+    });
   });
 });

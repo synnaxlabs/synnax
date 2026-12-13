@@ -97,6 +97,9 @@
 - With several items selected, the Valve section edits each grid valve, and says "N of
   M" when other items are selected too. A part that the valves do not share shows Mixed.
   A pick sets that part on each valve, and each keeps its other part.
+- A Body pick never moves a pipe: Body lists only the bodies whose ports sit where the
+  ports of every selected valve sit, and is disabled when those differ. Change symbol
+  changes the port layout.
 - A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
   center. It keeps the box valves had before, so a stored position keeps its meaning,
   and its body's center stays put as its pipe changes width.
