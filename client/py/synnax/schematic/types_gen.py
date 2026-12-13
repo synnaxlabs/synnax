@@ -48,6 +48,25 @@ FLEX_ALIGNMENT_STRETCH: Literal["stretch"] = "stretch"
 
 FlexAlignment = Literal["start", "center", "end", "stretch"]
 
+ENDS_PLAIN: Literal["plain"] = "plain"
+
+ENDS_WELDED: Literal["welded"] = "welded"
+
+ENDS_FLANGED: Literal["flanged"] = "flanged"
+
+ENDS_SOCKET_WELD: Literal["socket_weld"] = "socket_weld"
+
+ENDS_TRI_CLAMP: Literal["tri_clamp"] = "tri_clamp"
+
+ENDS_GROOVED: Literal["grooved"] = "grooved"
+
+ENDS_COMPRESSION: Literal["compression"] = "compression"
+
+
+Ends = Literal[
+    "plain", "welded", "flanged", "socket_weld", "tri_clamp", "grooved", "compression"
+]
+
 PAGE_TYPE_SCHEMATIC: Literal["schematic"] = "schematic"
 
 PAGE_TYPE_LINEPLOT: Literal["lineplot"] = "lineplot"
@@ -714,6 +733,7 @@ class TankNodeConfig(LabeledConfig):
     caret_visible: bool = False
     scale_visible: bool = False
     side: spatial.OuterLocation = "left"
+    ends: Ends | None = None
 
 
 class GroupBoxNodeConfig(BaseModel):
@@ -730,6 +750,7 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
 
     variant: Literal["symbol"] = "symbol"
     spec: symbol.Ref
+    ends: Ends | None = None
     color: color_.Ref | None = None
     disabled: bool = False
     motion_disabled: bool = False
@@ -898,6 +919,8 @@ class Schematic(BaseModel):
         edges: Contains all connections between nodes.
         group: Is the group the schematic sits in, if any.
         project: Is the project that holds the schematic.
+        ends: Is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -906,6 +929,7 @@ class Schematic(BaseModel):
     edges: list[Edge] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
+    ends: Ends | None = None
 
     @_override
     def __hash__(self) -> int:

@@ -122,6 +122,15 @@ export const stringSourceSpec = (source: TestSource<string>): StringSourceSpec =
   valueType: "string",
 });
 
+export const seriesSourceSpec = (
+  source: TestSource<[bounds.Bounds, MultiSeries]>,
+): SeriesSourceSpec => ({
+  type: TestSource.TYPE,
+  props: { testId: source.id },
+  variant: "source",
+  valueType: "series",
+});
+
 export const colorSourceSpec = (source: TestSource<color.Color>): ColorSourceSpec => ({
   type: TestSource.TYPE,
   props: { testId: source.id },
@@ -135,11 +144,7 @@ export const seriesSpec = (data: number[]): SeriesSourceSpec => {
     data: new Float64Array(data),
     timeRange: new TimeRange(0, 1),
   });
-  const src = source<[bounds.Bounds, MultiSeries]>([s.bounds, new MultiSeries([s])]);
-  return {
-    type: TestSource.TYPE,
-    props: { testId: src.id },
-    variant: "source",
-    valueType: "series",
-  };
+  return seriesSourceSpec(
+    source<[bounds.Bounds, MultiSeries]>([s.bounds, new MultiSeries([s])]),
+  );
 };

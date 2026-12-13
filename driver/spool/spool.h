@@ -61,6 +61,9 @@ inline const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
 inline const x::errors::Error NOT_FOUND = BASE_ERROR.sub("not_found");
 /// @brief a running task holds the segment.
 inline const x::errors::Error HELD = BASE_ERROR.sub("held");
+/// @brief a frame has a channel that is not in the header of its segment, or a data
+/// type that differs from the header.
+inline const x::errors::Error MISMATCH = BASE_ERROR.sub("mismatch");
 /// @brief a setting of the config is out of its range.
 inline const x::errors::Error INVALID_CONFIG = BASE_ERROR.sub("invalid_config");
 
@@ -205,11 +208,12 @@ public:
     /// @param frame the frame to append. Each of its channels must be in the header,
     /// with the data type of the header.
     /// @returns FULL when the spool has no room for the frame now. TOO_LARGE when the
-    /// encoded frame is larger than Config::max_payload or Config::cap. BASE_ERROR when
-    /// the frame does not match the header or the writer is closed. After a write fails
-    /// to store a valid frame, the writer returns the same error for every later frame.
-    /// Spool::refused counts each of these frames. When only the sync after the frame
-    /// fails, the frame stays in the segment, and readers can read it.
+    /// encoded frame is larger than Config::max_payload or Config::cap. MISMATCH when
+    /// the frame does not match the header. BASE_ERROR when the writer is closed or the
+    /// disk fails. After a write fails to store a valid frame, the writer returns the
+    /// same error for every later frame. Spool::refused counts each of these frames.
+    /// When only the sync after the frame fails, the frame stays in the segment, and
+    /// readers can read it.
     x::errors::Error write(const x::telem::Frame &frame);
 
     /// @returns true when the last write put its frame in the segment, also when it
@@ -252,6 +256,8 @@ class Reader {
     std::unique_ptr<journal::Reader> file;
     std::uint64_t pos = 0;
     x::errors::Error failed;
+    /// @brief true when a claim skips the segment while the reader is open.
+    bool counted = true;
 
     Reader(Spool &spool, std::uint64_t key);
 
@@ -337,7 +343,7 @@ class Spool {
     std::vector<BadSegment> bad;
 
     std::pair<std::unique_ptr<Reader>, x::errors::Error>
-    open_reader(std::uint64_t key, bool shared);
+    open_reader(std::uint64_t key, bool shared, bool counted = true);
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
     [[nodiscard]] std::filesystem::path segment_path(std::uint64_t key) const;
     [[nodiscard]] std::filesystem::path offset_path(std::uint64_t key) const;
@@ -414,6 +420,12 @@ public:
     /// @returns HELD when the segment is held, or the errors of open_reader.
     std::pair<std::unique_ptr<Reader>, x::errors::Error>
     open_shared_reader(std::uint64_t key);
+
+    /// @brief opens a reader as open_shared_reader does, but a claim ignores it. Use it
+    /// only for a short read that commits nothing, so a claim never takes an older
+    /// segment of a task because of the read.
+    std::pair<std::unique_ptr<Reader>, x::errors::Error>
+    open_peek_reader(std::uint64_t key);
 
     /// @brief deletes a closed segment and its read offset. On Windows, a reader of the
     /// segment must first read to the end or be destroyed.

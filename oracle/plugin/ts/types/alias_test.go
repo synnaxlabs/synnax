@@ -239,6 +239,21 @@ var _ = Describe("TS aliases", func() {
 			"span: telem.numericTimeSpanZ.check(z.gte(1), z.lte(9)).default(5),",
 		),
 		Entry(
+			"a required timespan, which compares its value",
+			"span telem.TimeSpan {\n@validate required\n}",
+			`span: telem.timeSpanZ.refine((v) => Number(v.valueOf()) !== 0, "Span is required"),`,
+		),
+		Entry(
+			"a required alias of a timespan, which compares its value",
+			"span Span {\n@validate required\n}",
+			`span: spanZ.refine((v) => Number(v.valueOf()) !== 0, "Span is required"),`,
+		),
+		Entry(
+			"bounds on an alias of a timespan",
+			"span Span {\n@validate min 1\n}",
+			"span: spanZ.check(z.gte(1)),",
+		),
+		Entry(
 			"a step on a timespan, which divides its nanoseconds",
 			"span telem.TimeSpan {\n@validate multiple_of 1s\n}",
 			`span: telem.timeSpanZ.refine((v) => (typeof v.valueOf() === "bigint" || Number.isInteger(v.valueOf())) && BigInt(v.valueOf()) % 1000000000n === 0n, "must be a multiple of 1000000000")`,

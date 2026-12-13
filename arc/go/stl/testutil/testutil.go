@@ -171,7 +171,7 @@ type funcImport struct {
 
 // buildPassthroughWASM generates a minimal WASM binary that imports every
 // function listed in imports (from moduleName) and defines a wrapper
-// function for each that simply forwards all parameters and returns.
+// function for each that forwards all parameters and returns.
 func buildPassthroughWASM(moduleName string, imports []funcImport) []byte {
 	var buf bytes.Buffer
 

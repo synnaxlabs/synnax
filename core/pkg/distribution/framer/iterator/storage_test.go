@@ -137,7 +137,7 @@ var _ = Describe("Storage stream", func() {
 				Expect(res.Ack).To(BeFalse())
 				break
 			}
-			lens = append(lens, res.Frame.SeriesAt(0).Len())
+			lens = append(lens, SeriesAt(res.Frame, 0).Len())
 			Eventually(responses.Outlet()).Should(Receive(&res))
 			Expect(res.Variant).To(Equal(iterator.ResponseVariantAck))
 			Expect(res.Ack).To(BeTrue())

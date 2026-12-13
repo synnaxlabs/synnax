@@ -510,21 +510,8 @@ describe("Streamer", () => {
             await sleep.sleep(TimeSpan.milliseconds(5));
           }
 
-          const receivedFrames: framer.Frame[] = [];
-          const deadline = TimeStamp.now().add(TimeSpan.milliseconds(500));
-          while (TimeStamp.now().before(deadline))
-            try {
-              const frame = await Promise.race([
-                streamer.read(),
-                sleep.sleep(TimeSpan.milliseconds(100)).then(() => null),
-              ]);
-              if (frame) receivedFrames.push(frame);
-              else break;
-            } catch {
-              break;
-            }
-
-          expect(receivedFrames.length).toBeGreaterThan(0);
+          const frame = await streamer.read();
+          expect(frame.get(ch.key).length).toBeGreaterThan(0);
           // Should take at least the throttle period
           expect(TimeStamp.since(start).milliseconds).toBeGreaterThanOrEqual(16); // ~1/60Hz
         } finally {

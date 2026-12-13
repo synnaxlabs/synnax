@@ -78,8 +78,6 @@ TEST(ToSampleValue, IgnoresTimeFormatForNumber) {
     ASSERT_EQ(std::get<std::int64_t>(sv), 1);
 }
 
-// --- ToSampleValue (Number) ---
-
 TEST(ToSampleValue, NumberToFloat64) {
     const auto sv = ASSERT_NIL_P(
         x::json::to_sample_value(json(42.5), x::telem::FLOAT64_T)
@@ -415,8 +413,6 @@ TEST(ToSampleValue, NumberToJSON) {
     ASSERT_EQ(std::get<std::string>(sv), "42");
 }
 
-// --- ToSampleValue (String) ---
-
 TEST(ToSampleValue, StringToString) {
     const auto sv = ASSERT_NIL_P(
         x::json::to_sample_value(json("hello"), x::telem::STRING_T)
@@ -477,8 +473,6 @@ TEST(ToSampleValue, InvalidStringToBytes) {
         );
     }
 }
-
-// --- String → Numeric ---
 
 TEST(ToSampleValue, StringToFloat64) {
     const auto sv = ASSERT_NIL_P(
@@ -550,8 +544,6 @@ TEST(ToSampleValue, StringEmptyToInt64Error) {
     );
 }
 
-// --- String exponent notation ---
-
 TEST(ToSampleValue, StringExponentToFloat64) {
     const auto sv = ASSERT_NIL_P(
         x::json::to_sample_value(json("1e5"), x::telem::FLOAT64_T)
@@ -601,8 +593,6 @@ TEST(ToSampleValue, StringExponentToInt64TruncationError) {
         x::json::CONVERSION_ERROR
     );
 }
-
-// --- String large integer precision ---
 
 TEST(ToSampleValue, StringLargeInt64PreservesPrecision) {
     // 2^53 + 1: would lose precision through double
@@ -690,8 +680,6 @@ TEST(ToSampleValue, StringNegativeZeroToFloat64) {
     ASSERT_EQ(std::signbit(value), true);
     ASSERT_DOUBLE_EQ(value, -0.0);
 }
-
-// --- ToSampleValue (Boolean) ---
 
 TEST(ToSampleValue, BooleanTrueToInt64) {
     const auto sv = ASSERT_NIL_P(
@@ -792,8 +780,6 @@ TEST(ToSampleValue, BooleanFalseToTimestamp) {
         x::json::CONVERSION_ERROR
     );
 }
-
-// --- ToSampleValue (Null) ---
 
 TEST(ToSampleValue, NullToFloat64) {
     ASSERT_OCCURRED_AS_P(
@@ -987,8 +973,6 @@ TEST(ToSampleValue, ArrayToUUID) {
     );
 }
 
-// --- Strings → Timestamps ---
-
 TEST(ToSampleValue, StringToTimestampUnixNanosecond) {
     const int64_t value = 1000000000000000000;
     const auto sv = ASSERT_NIL_P(
@@ -1112,8 +1096,6 @@ TEST(ToSampleValue, StringToTimestampISO8601WithoutSubSecond) {
         x::telem::Timestamp(1000000000000000000)
     );
 }
-
-// --- ISO8601 parsing edge cases ---
 
 TEST(ToSampleValue, StringToTimestampISO8601Epoch) {
     const auto sv = ASSERT_NIL_P(
@@ -1341,8 +1323,6 @@ TEST(ToSampleValue, StringToTimestampISO8601LeapSecondRejected) {
         x::json::CONVERSION_ERROR
     );
 }
-
-// --- Invalid ISO8601 inputs ---
 
 TEST(ToSampleValue, StringToTimestampISO8601EmptyString) {
     ASSERT_OCCURRED_AS_P(

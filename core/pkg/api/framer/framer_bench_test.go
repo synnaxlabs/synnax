@@ -12,6 +12,7 @@ package framer_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 	"uuid"
@@ -28,10 +29,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
@@ -74,34 +77,41 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 	return layer, node.DB
 }
 
-// createCalculatedChannels creates a virtual channel and n calculated channels that
-// read it. It returns the keys of all of them, the virtual channel first.
+// createCalculatedChannels creates raw virtual channels and calculated channels that
+// read the first of them. It returns the keys of all of them, the raw channels first.
 func createCalculatedChannels(
 	ctx context.Context,
 	layer *service.Layer,
 	db *gorp.DB,
-	n int,
+	raw, calculated int,
 ) channel.Keys {
-	base := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
-		DataType: telem.Float32T,
-		Virtual:  true,
+	bases := make([]channel.Channel, raw)
+	for i := range bases {
+		bases[i] = channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
 	}
-	calculations := make([]calctestutil.Calculation, n)
+	calculations := make([]calctestutil.Calculation, calculated)
 	for i := range calculations {
 		calculations[i] = calctestutil.Calculation{
 			Name:       channeltestutil.UniqueChannelName(),
 			DataType:   telem.Float32T,
-			Expression: "return " + base.Name + " * 2",
+			Expression: "return " + bases[0].Name + " * 2",
 		}
 	}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return layer.Channel.NewWriter(tx).Create(ctx, &base)
+		return layer.Channel.NewWriter(tx).CreateMany(ctx, &bases)
 	})).To(gomega.Succeed())
-	creator := calctestutil.Creator{DB: db, Channel: layer.Channel}
+	creator := calctestutil.Creator{
+		DB:          db,
+		Channel:     layer.Channel,
+		Calculation: layer.Calculation,
+	}
 	calcs := xtestutil.MustSucceed(creator.CreateMany(ctx, calculations))
 	calcs = append(calcs, xtestutil.MustSucceed(creator.Indexes(ctx, calcs))...)
-	return channel.KeysFromChannels(append([]channel.Channel{base}, calcs...))
+	return channel.KeysFromChannels(slices.Concat(bases, calcs))
 }
 
 // subjectContext creates a user that may retrieve keys and returns a Freighter context
@@ -134,8 +144,8 @@ func subjectContext(
 }
 
 // BenchmarkStreamKeyChange measures a streamer request that resends the same keys and
-// waits for its ack. The keys are one virtual channel and the calculated channels that
-// read it.
+// waits for its ack. The keys are raw virtual channels and the calculated channels that
+// read the first of them.
 func BenchmarkStreamKeyChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
 	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
@@ -144,21 +154,33 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 		RBAC:    layer.RBAC,
 	}))
 	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		Namer:    namer,
-		DB:       db,
-		Framer:   layer.Framer,
-		Channel:  layer.Channel,
-		RBAC:     layer.RBAC,
-		Errors:   errors.NewCodec(),
-		User:     layer.User,
-		APIKey:   layer.APIKey,
-		Password: layer.Password,
-		Rack:     layer.Rack,
+		Namer:       namer,
+		DB:          db,
+		Framer:      layer.Framer,
+		Channel:     layer.Channel,
+		Calculation: layer.Calculation,
+		RBAC:        layer.RBAC,
+		Errors:      errors.NewCodec(),
+		User:        layer.User,
+		APIKey:      layer.APIKey,
+		Password:    layer.Password,
+		Rack:        layer.Rack,
 	}))
-	for _, calculated := range []int{0, 1, 10, 100} {
-		b.Run(fmt.Sprintf("calculated=%d", calculated), func(b *testing.B) {
+	cases := []struct {
+		name            string
+		raw, calculated int
+	}{
+		{"calculated=0", 1, 0},
+		{"calculated=1", 1, 1},
+		{"calculated=10", 1, 10},
+		{"calculated=100", 1, 100},
+		{"raw=100", 100, 0},
+		{"raw=1000", 1000, 0},
+	}
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
 			ctx := b.Context()
-			keys := createCalculatedChannels(ctx, layer, db, calculated)
+			keys := createCalculatedChannels(ctx, layer, db, c.raw, c.calculated)
 			fCtx := subjectContext(ctx, layer, db, keys)
 			client, server := freightertestutil.NewStreams[
 				apiframer.StreamerRequest,
@@ -189,4 +211,193 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 				Should(gomega.Receive(gomega.Succeed()))
 		})
 	}
+}
+
+// BenchmarkCalculationChange measures an edit of the expression of a calculation and
+// its delivery to each streamer of a calculation change channel, as a subject that
+// reads the calculation.
+func BenchmarkCalculationChange(b *testing.B) {
+	layer, db := openServiceLayer(b)
+	// The signals service writes the calculation change channels.
+	stop := xtestutil.GoRun(b.Context(), layer.Signals.Run)
+	b.Cleanup(func() {
+		if err := stop(); err != nil {
+			b.Error(err)
+		}
+	})
+	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+		DB:      db,
+		Channel: layer.Channel,
+		RBAC:    layer.RBAC,
+	}))
+	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+		Namer:       namer,
+		DB:          db,
+		Framer:      layer.Framer,
+		Channel:     layer.Channel,
+		Calculation: layer.Calculation,
+		RBAC:        layer.RBAC,
+		Errors:      errors.NewCodec(),
+		User:        layer.User,
+		APIKey:      layer.APIKey,
+		Password:    layer.Password,
+		Rack:        layer.Rack,
+		Records:     layer.Signals.Records(),
+	}))
+	for _, name := range []string{"sy_calculation_set", "sy_calculation_action_set"} {
+		for _, subscribers := range []int{1, 10, 100} {
+			b.Run(
+				fmt.Sprintf("%s/subscribers=%d", name, subscribers),
+				func(b *testing.B) {
+					benchCalculationChange(b, layer, db, api, name, subscribers)
+				},
+			)
+		}
+	}
+}
+
+type calculationStream = freighter.ClientStream[
+	apiframer.StreamerRequest,
+	apiframer.StreamerResponse,
+]
+
+func benchCalculationChange(
+	b *testing.B,
+	layer *service.Layer,
+	db *gorp.DB,
+	api *apiframer.Service,
+	name string,
+	subscribers int,
+) {
+	b.Helper()
+	ctx := b.Context()
+	input := channel.Channel{
+		Name:     channeltestutil.UniqueChannelName(),
+		DataType: telem.Float32T,
+		Virtual:  true,
+	}
+	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return layer.Channel.NewWriter(tx).Create(ctx, &input)
+	})).To(gomega.Succeed())
+	creator := calctestutil.Creator{
+		DB:          db,
+		Channel:     layer.Channel,
+		Calculation: layer.Calculation,
+	}
+	output := xtestutil.MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+		Name:       channeltestutil.UniqueChannelName(),
+		Expression: "return " + input.Name + " * 2",
+	}))
+	c := xtestutil.MustSucceed(creator.CalculationOf(ctx, output.Key()))
+	clients := openCalculationStreams(b, layer, db, api, name, c, subscribers)
+	n := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		n++
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.Calculation.NewWriter(tx).Apply(
+				ctx,
+				c.Key,
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"expression"},
+					Value: fmt.Sprintf("return %s * %d", input.Name, n),
+				}),
+			)
+			return err
+		}); err != nil {
+			b.Fatal(err)
+		}
+		for _, client := range clients {
+			res, err := client.Receive()
+			if err != nil {
+				b.Fatal(err)
+			}
+			if res.Frame.Empty() {
+				b.Fatal("expected a change")
+			}
+		}
+	}
+}
+
+// openCalculationStreams opens count streams of the change channel with the given name,
+// as a user that reads c, and closes them when b ends.
+func openCalculationStreams(
+	b *testing.B,
+	layer *service.Layer,
+	db *gorp.DB,
+	api *apiframer.Service,
+	name string,
+	c calculation.Calculation,
+	count int,
+) []calculationStream {
+	b.Helper()
+	ctx := b.Context()
+	var ch channel.Channel
+	gomega.Expect(layer.Channel.NewRetrieve().
+		Where(channel.MatchNames(name)).
+		Entry(&ch).
+		Exec(ctx, db)).To(gomega.Succeed())
+	u := createBenchUser(b, layer, db, slices.Concat(
+		svcframer.ResourceIDs(channel.Keys{ch.Key()}),
+		[]resource.ID{calculation.ResourceID(c.Key)},
+		layer.Calculation.Channels(c),
+	)...)
+	// The streams outlive b.Context, which ends before the cleanup closes them.
+	streamCtx, cancel := context.WithCancel(context.Background())
+	fCtx := freighter.Context{Context: streamCtx, Params: freighter.Params{}}
+	fCtx.Set("Subject", u.ResourceID())
+	clients := make([]calculationStream, count)
+	done := make(chan error, count)
+	for i := range clients {
+		client, server := freightertestutil.NewStreams[
+			apiframer.StreamerRequest,
+			apiframer.StreamerResponse,
+		](streamCtx)
+		clients[i] = client
+		go func() { done <- api.Stream(fCtx, server) }()
+		gomega.Expect(client.Send(apiframer.StreamerRequest{
+			Keys: channel.Keys{ch.Key()},
+		})).To(gomega.Succeed())
+		gomega.Expect(xtestutil.MustSucceed(client.Receive()).Frame.Empty()).
+			To(gomega.BeTrue())
+	}
+	b.Cleanup(func() {
+		for _, client := range clients {
+			gomega.Expect(client.CloseSend()).To(gomega.Succeed())
+		}
+		for range clients {
+			gomega.Eventually(done).WithTimeout(5 * time.Second).
+				Should(gomega.Receive(gomega.Succeed()))
+		}
+		cancel()
+	})
+	return clients
+}
+
+// createBenchUser creates a user that can retrieve the granted resources.
+func createBenchUser(
+	b *testing.B,
+	layer *service.Layer,
+	db *gorp.DB,
+	granted ...resource.ID,
+) user.User {
+	b.Helper()
+	ctx := b.Context()
+	u := xtestutil.MustSucceed(rbactestutil.CreateUser(
+		ctx,
+		db,
+		layer.RBAC,
+		layer.User,
+		user.User{Name: "bench-" + uuid.New().String()},
+	))
+	xtestutil.MustSucceed(rbactestutil.Grant(
+		ctx,
+		db,
+		layer.RBAC,
+		layer.User,
+		u.Key,
+		[]access.Action{access.ActionRetrieve},
+		granted...,
+	))
+	return u
 }

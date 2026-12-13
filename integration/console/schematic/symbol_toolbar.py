@@ -170,7 +170,6 @@ class SymbolToolbar:
             return False
 
     def wait_for_symbol_removed(self, name: str) -> None:
-        """Wait for a symbol to be hidden/removed."""
         symbol = self.get_symbol(name)
         symbol.wait_for(state="hidden", timeout=5000)
 

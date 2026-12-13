@@ -932,6 +932,12 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		w.Bool(v.CaretVisible)
 		w.Bool(v.ScaleVisible)
 		w.String(string(v.Side))
+		if v.Ends != nil {
+			w.Bool(true)
+			w.String(string(*v.Ends))
+		} else {
+			w.Bool(false)
+		}
 	case GroupBoxNodeConfig:
 		w.String("group_box")
 		w.String(v.Name)
@@ -948,6 +954,12 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		}
 		if err := v.Spec.EncodeOrc(w); err != nil {
 			return err
+		}
+		if v.Ends != nil {
+			w.Bool(true)
+			w.String(string(*v.Ends))
+		} else {
+			w.Bool(false)
 		}
 		if v.Color != nil {
 			w.Bool(true)
@@ -1995,6 +2007,23 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			v.Side = spatial.OuterLocation(rawV)
 		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv Ends
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = Ends(rawV)
+				}
+				v.Ends = &hv
+			}
+		}
 		nc.Variant = v
 	case "group_box":
 		var v GroupBoxNodeConfig
@@ -2015,6 +2044,23 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		if err = v.Spec.DecodeOrc(r); err != nil {
 			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv Ends
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = Ends(rawV)
+				}
+				v.Ends = &hv
+			}
 		}
 		{
 			present, err := r.Bool()
@@ -2302,6 +2348,12 @@ func (s Schematic) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if s.Ends != nil {
+		w.Bool(true)
+		w.String(string(*s.Ends))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -2374,6 +2426,23 @@ func (s *Schematic) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Project = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Ends
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = Ends(rawV)
+			}
+			s.Ends = &hv
 		}
 	}
 	return nil

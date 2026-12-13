@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <map>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -92,9 +93,16 @@ void Drainer::run() {
     auto reported_cut = this->cfg.spool->cut();
     while (true) {
         x::errors::Error err;
-        for (const auto key: this->cfg.spool->segments()) {
+        auto keys = this->cfg.spool->segments();
+        bool sorted = keys.size() < 2;
+        for (std::size_t i = 0; i < keys.size(); i++) {
             auto seg_err = this->check_cluster();
-            if (!seg_err) seg_err = this->drain(key);
+            // The heads wait for a reachable Core, so an outage reads no files.
+            if (!seg_err && !sorted) {
+                this->sort(keys.begin() + static_cast<std::ptrdiff_t>(i), keys.end());
+                sorted = true;
+            }
+            if (!seg_err) seg_err = this->drain(keys[i]);
             if (!seg_err) continue;
             err = seg_err;
             // A live writer that holds the channels of one segment leaves the
@@ -123,6 +131,36 @@ void Drainer::run() {
                                   : this->cfg.poll_interval;
         if (!this->wait(interval)) return;
     }
+}
+
+std::map<std::uint64_t, Drainer::Head>
+Drainer::heads(const std::vector<std::uint64_t> &keys) const {
+    std::map<std::uint64_t, Head> heads;
+    for (const auto key: keys) {
+        auto [reader, err] = this->cfg.spool->open_peek_reader(key);
+        if (err) continue;
+        this->cfg.on_peek(key);
+        Head head{.channels = reader->header.channels};
+        if (auto [fr, read_err] = reader->read(); !read_err && fr)
+            head.next = first_timestamp(reader->header, *fr);
+        heads.emplace(key, std::move(head));
+    }
+    return heads;
+}
+
+void Drainer::sort(
+    const std::vector<std::uint64_t>::iterator first,
+    const std::vector<std::uint64_t>::iterator last
+) const {
+    const auto heads = this->heads({first, last});
+    const auto next = [&heads](const std::uint64_t key) {
+        const auto it = heads.find(key);
+        if (it == heads.end() || !it->second.next) return x::telem::Timestamp(0);
+        return *it->second.next;
+    };
+    std::stable_sort(first, last, [&next](const auto a, const auto b) {
+        return next(a) < next(b);
+    });
 }
 
 x::errors::Error Drainer::check_cluster() const {

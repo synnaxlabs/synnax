@@ -10,10 +10,12 @@
 package ethercat_test
 
 import (
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,6 +31,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // variant returns v as a T, and fails the spec when v is not one.
@@ -46,6 +51,7 @@ var _ = Describe("Cutover", func() {
 		statuses *status.Service
 		devices  *device.Service
 		channels *channel.Service
+		groups   *group.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cdb = DeferClose(gorp.Wrap(memkv.New()))
@@ -60,7 +66,7 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        cdb,
 			NameRules: channeltestutil.NameRules(),
 		}))
@@ -166,6 +172,73 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Revision).To(Equal(uint32(4)))
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
+
+	setGroups := func(ctx SpecContext, devs ...device.Device) []group.Key {
+		GinkgoHelper()
+		keys := make([]group.Key, len(devs))
+		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+			for i, d := range devs {
+				g := group.Group{
+					Name:   "Pumps " + strconv.Itoa(i),
+					Parent: new(racks.EmbeddedKey.ResourceID()),
+				}
+				if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				keys[i] = g.Key
+				if err := devices.NewWriter(tx).
+					SetGroup(ctx, &g.Key, d.Key); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		return keys
+	}
+
+	It("Should put a master in the group that all of its slaves share", func(
+		ctx SpecContext,
+	) {
+		first := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		second := create(ctx, "ethercat", map[string]any{
+			"network":  "eth0",
+			"position": 1,
+		})
+		g := setGroups(ctx, first)[0]
+		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).SetGroup(ctx, &g, second.Key)
+		})).To(Succeed())
+		svc := open(ctx)
+		Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", Equal(&g))))
+	})
+
+	It(
+		"Should leave a master out of a group when its slaves sit in different ones",
+		func(
+			ctx SpecContext,
+		) {
+			first := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+			second := create(ctx, "ethercat", map[string]any{
+				"network":  "eth0",
+				"position": 1,
+			})
+			setGroups(ctx, first, second)
+			core, logs := observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				DB:              cdb,
+				Status:          statuses,
+				Legacy:          devices,
+			}))
+			Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", BeNil())))
+			left := logs.FilterMessage("an EtherCAT slave left its group because the " +
+				"slaves of its network sit in different groups").All()
+			Expect(left).To(HaveLen(2))
+		},
+	)
 
 	It("Should name a master by its interface without a network name", func(
 		ctx SpecContext,

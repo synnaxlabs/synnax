@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type resource } from "@synnaxlabs/client";
+import { channel, impact, type resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Arc, Channel as PChannel } from "@synnaxlabs/pluto";
@@ -20,6 +20,7 @@ import {
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
+import { Impact } from "@/platform/impact";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -38,7 +39,12 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const focused = Panel.useFocusedResource();
   const open = Open.use();
   const editCalculation = Channel.useCalculatedModal();
-  const rename = Search.useRenameAction(item, PChannel.useRename(), "Channel", Number);
+  const plan = Impact.useDialog();
+  const planRename: Search.Rename<channel.Key> = {
+    update: ({ key, name }) =>
+      void plan({ change: impact.renameChannel(key, name), names: [item.name] }),
+  };
+  const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
   const log = ch != null && Open.opensInLog(ch.payload);
   const noun = log ? "log" : "plot";
@@ -54,7 +60,7 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
     onClick: () => open(item, { newView: true }),
   };
   if (ch == null || !canUpdate) return [enter, beside];
-  if (channel.isCalculated(ch.payload))
+  if (channel.isCalculationReadable(ch.payload))
     return [
       enter,
       beside,
@@ -78,6 +84,7 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       name={item.name}
       icon={ICON}
       folder={ch == null ? null : <PChannel.Folder channel={ch} />}
+      description={ch?.description}
     >
       {kind != null && (
         <Text.Text level="small" color={9}>
@@ -111,9 +118,15 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         {ch != null && (
           <Search.Fields
             fields={[
+              {
+                value:
+                  ch.description === "" ? null : (
+                    <Search.Description>{ch.description}</Search.Description>
+                  ),
+              },
               { value: index == null ? null : `Indexed by ${index.name}` },
               {
-                value: channel.isCalculated(ch.payload) ? (
+                value: channel.isCalculationReadable(ch.payload) ? (
                   <Code.Preview code={ch.expression} language={Arc.NAME} />
                 ) : null,
               },

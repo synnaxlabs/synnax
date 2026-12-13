@@ -249,7 +249,6 @@ private:
     bool precise = false;
     bool last_set = false;
     hs_clock::time_point last;
-    /// @brief the OS state of a sleep step.
     ImplPtr impl = make_impl();
     StepEstimator estimator;
 };
