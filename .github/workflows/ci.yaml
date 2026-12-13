@@ -438,6 +438,9 @@ jobs:
       full_sweep: *full
       lint_inputs_moved: *lint
       macos: *full
+      # Each Ginkgo process of the Cesium suite grows to about 7 GB, so 4 of them run a
+      # 16 GB runner out of memory. It runs on 2 until SY-7683 fixes the growth.
+      procs: 2
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
