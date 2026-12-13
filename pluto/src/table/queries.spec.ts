@@ -15,7 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { deep, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Table } from "@/table";
@@ -23,8 +23,9 @@ import {
   createAsyncSynnaxWrapper,
   expectMultiple,
   expectMultipleRename,
+  expectNoSuspend,
   renderHookSuspended,
-  renderSuspendable,
+  renderResolved,
 } from "@/testutil";
 
 const path = deep.path<table.TextCellConfig>();
@@ -574,19 +575,11 @@ describe("table queries", () => {
   });
 
   describe("useEnsure", () => {
-    // Single-hook bootstrap component so the suspending useEnsure
-    // is not followed by additional hooks, which trips a React 19 concurrent
-    // replay warning (same pattern as schematic queries.spec.tsx).
     const loadTable = async (
       Wrapper: FC<PropsWithChildren>,
       key: table.Key,
     ): Promise<void> => {
-      const Bootstrap = (): ReactElement => {
-        Table.useEnsure({ key });
-        return <div data-testid="loaded" />;
-      };
-      const utils = await renderSuspendable(<Bootstrap />, Wrapper);
-      await utils.findByTestId("loaded");
+      await renderResolved(() => Table.useEnsure({ key }), Wrapper);
     };
 
     it("populates the cache so downstream selectors resolve", async () => {
@@ -618,19 +611,8 @@ describe("table queries", () => {
       });
       await loadTable(wrapper, created.key);
 
-      const Wrapper = wrapper;
       // With the store warm, the fast-path resolves without suspending.
-      const Probe = (): ReactElement => {
-        Table.useEnsure({ key: created.key });
-        return <div data-testid="ready" />;
-      };
-      const utils = await renderSuspendable(
-        <Probe />,
-        Wrapper,
-        <div data-testid="fallback" />,
-      );
-      expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("ready")).toBeTruthy();
+      await expectNoSuspend(() => Table.useEnsure({ key: created.key }), wrapper);
     });
   });
 
@@ -653,7 +635,7 @@ describe("table queries", () => {
       });
     };
 
-    const loadAndSelect = async <T,>(
+    const loadAndSelect = async <T>(
       key: table.Key,
       hook: () => T,
     ): Promise<ReturnType<typeof renderHook<T, unknown>>> => {

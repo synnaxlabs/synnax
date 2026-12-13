@@ -17,13 +17,12 @@ import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/re
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -71,28 +70,11 @@ const offsetOf = (transform: string | undefined): xy.XY => {
 const THEME = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxLight);
 const RADIUS = THEME.sizes.border.radius.small * THEME.sizes.base;
 
-// Single-hook bootstrap so the suspending useEnsure is not followed by other
-// hooks, which trips a React 19 concurrent replay warning (same pattern as
-// table queries.spec.tsx).
 const loadTable = async (
   wrapper: React.FC<PropsWithChildren>,
   key: table.Key,
 ): Promise<void> => {
-  const testID = `loaded-${key}`;
-  const Bootstrap = (): ReactElement => {
-    Table.useEnsure({ key });
-    return <div data-testid={testID} />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Errors.SuspenseBoundary loading={null}>
-        <Bootstrap />
-      </Errors.SuspenseBoundary>,
-      { wrapper },
-    );
-  });
-  await utils.findByTestId(testID);
+  await renderResolved(() => Table.useEnsure({ key }), wrapper);
 };
 
 // The @juggle polyfill reads computed styles, which jsdom leaves empty, so it
@@ -437,11 +419,13 @@ describe("Table", () => {
       await waitFor(() => expect(c.queryByText("before")).toBeNull());
     });
 
-    it("should leave arrow keys to the text of a cell under edit", async () => {
-      const project = await client.projects.create({ name: "arrows" });
+    // renderLeftRight renders an editable table of one row: cell a holds "left", and
+    // cell b holds "right".
+    const renderLeftRight = async (name: string) => {
+      const project = await client.projects.create({ name });
       const created = await client.tables.create({
         project: project.key,
-        name: "arrows_table",
+        name: `${name}_table`,
         rows: [
           {
             key: "r0",
@@ -462,7 +446,11 @@ describe("Table", () => {
         </Table.Suspended>,
         { wrapper },
       );
-      const text = await c.findByText("left");
+      return { c, onSelectionChange, text: await c.findByText("left") };
+    };
+
+    it("should leave arrow keys to the text of a cell under edit", async () => {
+      const { onSelectionChange, text } = await renderLeftRight("arrows");
       fireEvent.click(text);
       expect(onSelectionChange).toHaveBeenLastCalledWith(["a"]);
       fireEvent.dblClick(text);
@@ -473,31 +461,7 @@ describe("Table", () => {
     });
 
     it("should move to the next cell on Tab from the text of a cell under edit", async () => {
-      const project = await client.projects.create({ name: "tab" });
-      const created = await client.tables.create({
-        project: project.key,
-        name: "tab_table",
-        rows: [
-          {
-            key: "r0",
-            size: ROW_SIZE,
-            cells: [
-              { key: "a", config: { variant: "text", value: "left" } },
-              { key: "b", config: { variant: "text", value: "right" } },
-            ],
-          },
-        ],
-        columns: [{ size: COL_SIZE }, { size: COL_SIZE }],
-      });
-      await loadTable(wrapper, created.key);
-      const onSelectionChange = vi.fn();
-      const c = render(
-        <Table.Suspended tableKey={created.key}>
-          <Table.Table editable visible onSelectionChange={onSelectionChange} />
-        </Table.Suspended>,
-        { wrapper },
-      );
-      const text = await c.findByText("left");
+      const { c, onSelectionChange, text } = await renderLeftRight("tab");
       fireEvent.click(text);
       fireEvent.dblClick(text);
       await waitFor(() => expect(text.getAttribute("contenteditable")).toBe("true"));
