@@ -78,11 +78,7 @@ var _ = Describe(
 			db = openDBOnFS(ctx, fs, opts...)
 			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 			DeferCleanup(closeWriters)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 		}
 		reopen := func(ctx SpecContext) {
 			GinkgoHelper()

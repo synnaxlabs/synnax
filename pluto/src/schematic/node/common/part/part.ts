@@ -17,8 +17,8 @@ import { Primitive } from "@/schematic/node/common/primitive";
 const WALL = 1.5;
 /** FACE is the thickness of one flange ring. */
 const FACE = 2.5;
-/** SEAM is the gap between the two rings of a flange pair. */
-const SEAM = 1.5;
+/** SEAM is the gap between the two rings of a flange pair, as wide as a ring. */
+const SEAM = 2.5;
 /** HALF is half the length of a flange pair, from its seam to an outer face. */
 const HALF = FACE + SEAM / 2;
 /** OUT is how far a flange ring stands out of the pipe's walls. */
@@ -93,12 +93,43 @@ const stroke = (
 const ring = (x0: number, x1: number, a: number): string =>
   box(x0, x1, -a - OUT, a + OUT, 0.75);
 
-/** flanges draws a flange pair centered at x on a pipe of half width a. The seam in the
- * ground color hides the pipe between the rings. */
-const flanges = (x: number, a: number): string =>
-  fill(ring(x - HALF, x - HALF + FACE, a)) +
-  fill(box(x - SEAM / 2, x + SEAM / 2, -a - OUT, a + OUT), true) +
-  fill(ring(x + SEAM / 2, x + HALF, a));
+/** Flange is a flange pair as path data, along x on a pipe centered on y = 0. */
+export interface Flange {
+  /** rings are the two rings. Fill them in the color of what owns them. */
+  rings: [string, string];
+  /** seam is the gap between the rings. Fill it with the ground, which hides the pipe
+   * between them. */
+  seam: string;
+}
+
+/** Mate is the half of a flange pair that a pipe draws against a flange face that a
+ * symbol draws, as path data along x on a pipe centered on y = 0. */
+export interface Mate {
+  /** ring is the pipe's ring. Fill it in the pipe's color. */
+  ring: string;
+  /** seam is the gap between the face and the ring. Fill it with the ground. */
+  seam: string;
+}
+
+/** mate returns the half of a flange pair that meets a flange face at x0, on a pipe of
+ * half width a: the seam, then one ring. */
+export const mate = (x0: number, a: number): Mate => ({
+  ring: ring(x0 + SEAM, x0 + SEAM + FACE, a),
+  seam: box(x0, x0 + SEAM, -a - OUT, a + OUT),
+});
+
+/** flange returns the flange pair that starts at x0 on a pipe of half width a, the
+ * drawing that every flange takes: on a part, at the end of a pipe, and on a nozzle. */
+export const flange = (x0: number, a: number): Flange => {
+  const { ring: second, seam } = mate(x0 + FACE, a);
+  return { rings: [ring(x0, x0 + FACE, a), second], seam };
+};
+
+/** flanges draws a flange pair centered at x on a pipe of half width a. */
+const flanges = (x: number, a: number): string => {
+  const { rings, seam } = flange(x - HALF, a);
+  return fill(rings[0]) + fill(seam, true) + fill(rings[1]);
+};
 
 /** Extent is how far a part reaches from the point its pipe meets, on each side. */
 interface Extent {
@@ -228,10 +259,12 @@ const PARTS = {
   },
   sight: (a) => {
     const r = a - WALL;
+    // Each pair's inner ring laps the glass by 0.25, so the glass meets it.
+    const x = 4.75 + HALF;
     return {
       shapes:
-        flanges(-8, a) +
-        flanges(8, a) +
+        flanges(-x, a) +
+        flanges(x, a) +
         fill(box(-5, 5, -a, -r), true) +
         fill(box(-5, 5, r, a), true) +
         stroke(`M-5 ${n(-r + 0.4)}H5M-5 ${n(r - 0.4)}H5`, 0.75, {
@@ -239,7 +272,7 @@ const PARTS = {
           cap: "butt",
         }) +
         stroke(`M-5 ${n(-a - 1.75)}H5M-5 ${n(a + 1.75)}H5`, 1, { cap: "butt" }),
-      ...around(a, 8 + HALF),
+      ...around(a, x + HALF),
     };
   },
   vent: (a) => {

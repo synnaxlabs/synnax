@@ -312,15 +312,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, a, telem.Int64T)
 					// write writes one domain with a sample at each second from first
 					// to last, with the value base at first and one more at each
 					// second after it.
@@ -477,15 +469,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, a, telem.Int64T)
 					write := func(r rewrite) {
 						GinkgoHelper()
 						var (
@@ -585,15 +569,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, str := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, str}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, str, telem.StringT)
 					// write writes one domain at 10 s to 19 s. Each value is "v",
 					// the version, pad underscores, "@", and the milliseconds of its
 					// stamp.

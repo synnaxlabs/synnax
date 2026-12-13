@@ -78,3 +78,18 @@ export const useHeld = (node: string | null): ReadonlyMap<string, Held> => {
   const occupied = useContext();
   return (node == null ? undefined : occupied.get(node)) ?? NONE;
 };
+
+const [EndsContext, useEndsContext] = context.create<schematic.Ends | undefined>({
+  defaultValue: undefined,
+  displayName: "Handle.EndsContext",
+});
+
+/** EndsProvider tells each part how pipes join it when it sets no ends of its own. */
+export const EndsProvider = EndsContext;
+
+/** useEnds returns how pipes join a part whose own setting is own: own when set, else
+ * the schematic's, else plain. */
+export const useEnds = (own: schematic.Ends | undefined): schematic.Ends => {
+  const fallback = useEndsContext();
+  return own ?? fallback ?? "plain";
+};

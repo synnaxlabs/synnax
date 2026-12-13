@@ -147,6 +147,12 @@ func (m *Module) EnableMemory() {
 	m.memory = true
 }
 
+// Reserve keeps the first size bytes of linear memory free of data segments. Call it
+// before AddData.
+func (m *Module) Reserve(size uint32) {
+	m.dataOffset = max(m.dataOffset, size)
+}
+
 // AddData adds a data segment after the last segment of the module, and returns its
 // offset in linear memory.
 func (m *Module) AddData(bytes []byte) uint32 {
@@ -239,12 +245,15 @@ func (m *Module) writeFunctionSection() {
 // to.
 const MaxMemoryPages = 4096
 
+const pageSize = 1 << 16
+
 func (m *Module) writeMemorySection() {
 	var section bytes.Buffer
 	// Number of memories (1)
 	section.WriteByte(1)
 	section.WriteByte(1) // limits carry a max
-	writeUnsignedLEB128(&section, 1)
+	minPages := max((uint64(m.dataOffset)+pageSize-1)/pageSize, 1)
+	writeUnsignedLEB128(&section, minPages)
 	writeUnsignedLEB128(&section, MaxMemoryPages)
 	m.writeSection(sectionMemory, section.Bytes())
 }

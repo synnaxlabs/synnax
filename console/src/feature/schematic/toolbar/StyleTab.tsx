@@ -104,6 +104,11 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const hasColors = mainColors.length > 0 || secondary.length > 0 || refs.length > 0;
   const colored = [...configs.values()].filter(colorsOf).length;
 
+  const joined = over(
+    (c) =>
+      (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
+  );
+  const ends = joined.values("ends");
   const scales = selection.values("scale").map((s) => s ?? 1);
   const scale = MultiEdit.common(scales);
   const lines = linesOf(configs);
@@ -142,6 +147,21 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"
               onChange={(v) => selection.set("scale", parseFloat((v / 100).toFixed(2)))}
+            />
+          </Input.Item>
+        </Form.Section>
+      )}
+      {ends.length > 0 && (
+        <Form.Section
+          title="Pipe ends"
+          actions={<Reach count={ends.length} total={total} />}
+        >
+          <Input.Item label="Ends" align="start" padHelpText={false}>
+            <Schematic.Ends.Select
+              value={ends[0]}
+              inherits
+              mixed={ends.some((e) => e !== ends[0])}
+              onChange={(v) => joined.set("ends", v)}
             />
           </Input.Item>
         </Form.Section>
