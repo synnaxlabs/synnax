@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { startSimulator } from "./can";
+import { startSimulator } from "./simulator";
 
 const node = (program: string): [string, string[]] => [
   process.execPath,
