@@ -397,6 +397,12 @@ public:
     /// @returns a pair containing the response and an error.
     virtual std::pair<RS, x::errors::Error> receive() = 0;
 
+    /// @brief reads a response like receive, but leaves an ended stream unfinished, so
+    /// the next receive finishes it and returns its error. It may run on a second
+    /// thread while send and close_send run, but never with receive.
+    /// @returns false once the stream has ended.
+    virtual bool read(RS &res) = 0;
+
     /// @brief Sends a request to the stream. It is not safe to call send
     /// concurrently with itself or close_send.
     /// @param request - the request to send.
@@ -406,6 +412,10 @@ public:
     /// more requests will be sent, and (if desired) allowing the server to close
     /// the receiving end of the stream.
     virtual void close_send() = 0;
+
+    /// @brief ends the stream at once, so a blocked send, receive, or close returns an
+    /// error. Safe to call from any thread, concurrently with any other call.
+    virtual void cancel() = 0;
 
     virtual ~Stream() = default;
 };

@@ -55,6 +55,11 @@ span.lyra-text {
         font-family: var(--pluto-code-font-family);
     }
 
+    /* Running text, so inline children wrap with the words. */
+    &.lyra-text--flow {
+        display: block;
+    }
+
     /* A key is a glyph in a fixed cell, so letters and icons space evenly. */
     &.lyra-text--keyboard {
         min-width: round(1.667rem, 1px);
@@ -115,6 +120,19 @@ span.lyra-text {
     100% {
         mask-image: linear-gradient(to right, black calc(100% - 2.25rem), transparent);
     }
+}
+
+/* Takes the type of the text around it, so it outranks the base rule for code. An
+   inline block moves to the next line whole, and only a token longer than the line
+   breaks inside it. */
+.lyra-text__code {
+    display: inline-block;
+    max-width: 100%;
+    font-family: var(--pluto-code-font-family);
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    overflow-wrap: anywhere;
 }
 
 .lyra-text__mark {

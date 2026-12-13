@@ -115,7 +115,7 @@ type ServerStream[RQ, RS Payload] interface {
 	// error where a separate goroutine is writing to the stream after the handler
 	// returns. In this case, the server will return a context.Canceled error.
 	//
-	// 2. If the transport fails -> Returns the error that caused the transport
+	// 3. If the transport fails -> Returns the error that caused the transport
 	// to fail.
 	//
 	// Repeated calls to Receive will immediately return the same error.
@@ -157,9 +157,7 @@ type StreamSenderCloser[P Payload] interface {
 }
 
 // SenderNopCloser wraps a StreamSender so that it can satisfy the StreamSenderCloser
-// interface. This is useful for types that deal with both ServerStream and ClientStream
-// side applications. This allows a ServerStream. StreamSender to be used with client
-// side code.
+// interface. This lets a ServerStream's StreamSender be used with client side code.
 type SenderNopCloser[P Payload] struct{ StreamSender[P] }
 
 // CloseSend implements the StreamSenderCloser interface.

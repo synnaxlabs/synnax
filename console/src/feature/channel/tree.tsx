@@ -23,6 +23,7 @@ import {
   Calculation,
   Channel as PChannel,
   Synnax as PSynnax,
+  Telem,
 } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -88,6 +89,7 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
     calculation == null ? null : { key: calculation },
   );
   const { data: kind } = PChannel.useResultKind(params);
+  const { data: dataType } = PChannel.useResultDataType(params);
   const DataTypeIcon = kind?.icon ?? Icon.Channel;
   const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const highlight = Tree.useHighlight();
@@ -120,6 +122,15 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
         </Tooltip.Dialog>
       )}
       {kind?.virtual === true && <Icon.Virtual color={9} />}
+      {dataType != null && (
+        <Text.Text
+          level="small"
+          color={9}
+          className={CSS.BE("channel-tree-item", "data-type")}
+        >
+          {Telem.resolveDataTypeName(dataType)}
+        </Text.Text>
+      )}
     </PTree.Item>
   );
 };
