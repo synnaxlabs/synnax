@@ -4121,13 +4121,17 @@ describe("Schematic editing", () => {
         }));
       };
 
-      /** faceAt returns how far out along a wall the box of the shape that el selects
-       * starts: the flange of a flanged nozzle, or a pipe's look. */
-      const faceAt = ({ from, out }: Wall, el: Element): number => {
-        const r = el.getBoundingClientRect();
+      /** faceAt returns how far out along a wall a shape starts: the flange of a
+       * flanged nozzle, given as its element, or a pipe's look, given as its box on the
+       * screen. */
+      const faceAt = ({ from, out }: Wall, shape: Element | box.Box): number => {
+        const b =
+          shape instanceof Element
+            ? box.construct(shape.getBoundingClientRect())
+            : shape;
         const near = {
-          x: out.x > 0 ? r.left : out.x < 0 ? r.right : from.x,
-          y: out.y > 0 ? r.top : out.y < 0 ? r.bottom : from.y,
+          x: out.x > 0 ? box.left(b) : out.x < 0 ? box.right(b) : from.x,
+          y: out.y > 0 ? box.top(b) : out.y < 0 ? box.bottom(b) : from.y,
         };
         return xy.dot(xy.sub(near, from), out);
       };
@@ -4245,7 +4249,14 @@ describe("Schematic editing", () => {
         );
         const color = await wallColor(1);
         const zoom = await zoomIn();
-        const weld = await waitFor(() => query(`.${CSS.B("lines")} g[transform]`));
+        const at = port("a", "q");
+        const weld = await waitFor(() => {
+          const found = looks();
+          expect(found).not.toHaveLength(0);
+          return found.reduce((a, b) =>
+            xy.distance(box.center(a), at) <= xy.distance(box.center(b), at) ? a : b,
+          );
+        });
         const walls = wallsOf();
         for (const [i, wall] of walls.entries()) {
           const face = faceAt(wall, weld);
