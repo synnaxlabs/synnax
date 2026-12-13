@@ -12,6 +12,7 @@ import os
 import platform
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import warnings
@@ -418,6 +419,36 @@ def _post_quantum_warnings(
     return [w for w in caught if issubclass(w.category, PostQuantumTLSWarning)]
 
 
+@pytest.mark.skipif(
+    sys.version_info < (3, 15) or ssl.OPENSSL_VERSION_INFO[:2] < (3, 5),
+    reason="The client chooses groups from Python 3.15 and OpenSSL 3.5",
+)
+class TestConfiguredGroups:
+    @pytest.mark.parametrize(
+        ("groups", "configured"),
+        [(None, False), ("X25519:P-256", True)],
+        ids=["no_groups", "groups"],
+    )
+    def test_cnsa2_configured_groups(
+        self, tmp_path: Path, groups: str | None, configured: bool
+    ) -> None:
+        """Should keep the groups that an OpenSSL configuration sets."""
+        conf = tmp_path / "openssl.cnf"
+        lines = ["openssl_conf = init", "[init]", "ssl_conf = ssl", "[ssl]"]
+        if groups is not None:
+            lines += ["system_default = tls", "[tls]", f"Groups = {groups}"]
+        conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        script = "from synnax import transport; print(transport._groups_configured())"
+        out = subprocess.run(
+            [sys.executable, "-c", script],
+            env={**os.environ, "OPENSSL_CONF": str(conf)},
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        assert out.stdout.strip() == str(configured)
+
+
 class TestPostQuantumWarning:
     @pytest.fixture(autouse=True)
     def _clear_warned(self) -> Iterator[None]:
@@ -448,6 +479,7 @@ class TestPostQuantumWarning:
         the CNSA 2.0 groups."""
         gap = transport._cnsa2_gap((3, 15, 0), (3, 0, 13, 0, 15))
         assert gap == "this Python links OpenSSL 3.0.13, which has no ML-KEM groups"
+        assert transport._cnsa2_gap((3, 13, 5), (3, 0, 13, 0, 15)) == gap
         assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15)) is None
 
     def test_exported(self) -> None:
