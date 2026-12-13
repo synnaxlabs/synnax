@@ -1166,11 +1166,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			inlet.Close()
-			var responses []streamer.Response
-			for res := range outlet.Outlet() {
-				responses = append(responses, res)
+			select {
+			case res, ok := <-outlet.Outlet():
+				Expect(ok).To(BeFalse(), "unexpected response: %v", res)
+			case <-time.After(2 * time.Second):
+				Fail("the streamer did not close its outlet")
 			}
-			Expect(responses).To(BeEmpty())
 		},
 		)
 
