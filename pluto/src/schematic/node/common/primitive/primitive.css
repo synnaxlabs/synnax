@@ -99,9 +99,11 @@
     pointer-events: none;
 }
 
-/* The node of a framed drawing passes presses through too, all but those on its
-   drawing, its handles, and its controls. */
-.pluto-schematic .react-flow__node:has(.pluto-custom-drawing__frame) {
+/* While a person views, the node of a framed drawing passes presses through too, all
+   but those on its drawing, its handles, and its controls. While a person edits, the
+   node takes presses in its whole box, and none reaches the drawing's command. */
+.pluto-schematic:not(.lyra--editable)
+    .react-flow__node:has(.pluto-custom-drawing__frame) {
     /* stylelint-disable-next-line declaration-no-important -- outranks the
        pointer-events React Flow sets inline on nodes */
     pointer-events: none !important;

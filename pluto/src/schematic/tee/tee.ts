@@ -530,7 +530,7 @@ export const heal = (
   const vanished: string[] = [];
   for (const node of current.nodes) {
     if (!touched.has(node.key) || removed.has(node.key)) continue;
-    if (Node.routingOf(node.config) !== "center") continue;
+    if (!Node.heals(node.config)) continue;
     const pipes = held(node.key);
     // A junction changes only when the actions take a pipe from it.
     if (pipes.length >= before(node.key) || !gone(node.key, pipes)) continue;

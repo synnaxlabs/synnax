@@ -55,7 +55,9 @@
   its branch out of the run's wall, and a block tee draws a block over the joint. A thin
   run's look starts past its taper, at its own size. A look draws only on an arm that
   runs straight far enough to hold it, clear of a corner and of the look at its other
-  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it.
+  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. An
+  olet or block tee is a fitting, so it stays when its pipes go, where a T or a cross
+  closes up.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
@@ -94,8 +96,10 @@
   stays in the ISO set.
 - A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
   center. It keeps the box valves had before, so a stored position keeps its meaning,
-  and its body's center stays put as its pipe changes width. Only the drawing takes a
-  press: a press beside it, in its box, reaches the pipe or canvas under the box.
+  and its body's center stays put as its pipe changes width. While a person views the
+  schematic, only the drawing takes a press: a press beside it, in its box, reaches the
+  pipe or canvas under the box. While a person edits, a press anywhere in the box
+  selects and moves the valve, and no press sends it a command.
 - A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - An open valve fills its body and its actuator at 40% of its color. A shut valve draws
