@@ -349,12 +349,13 @@ TEST_F(SessionsTest, GivesSessionOfUnreachableInterface) {
 }
 
 /// @brief it should fail to acquire a bus whose first open fails with an error that
-/// reopening cannot fix.
+/// reopening cannot fix, and report the bus as closed, because no task holds it.
 TEST_F(SessionsTest, FailsAcquireWithConfigError) {
     this->backend->fail(
         x::errors::Error(transport::CONFIG_ERROR, "can0 runs at 250000 bit/s")
     );
     ASSERT_OCCURRED_AS_P(this->open(this->bus), transport::CONFIG_ERROR);
+    ASSERT_EQ(this->statuses.last().message, "Bus not connected");
 }
 
 /// @brief it should give the frames before the failure of a port, then its error,
