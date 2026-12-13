@@ -102,8 +102,9 @@ interface UseProps {
   /** isModule marks the document as an Arc module for the language server. */
   isModule?: boolean;
   /**
-   * stored marks the document as the live text of a stored Arc. The language server
-   * gives it no edits of a channel rename, since the Core edits the stored text.
+   * stored marks the document as the live text of a stored record, such as an Arc or a
+   * calculation. The language server gives it no edits of a channel rename, since the
+   * Core edits the stored text.
    */
   stored?: boolean;
   scrollBeyondLastLine?: boolean;
@@ -257,15 +258,13 @@ const BLOCK_FRAGMENT = binary.encodeBase64(
   { alphabet: "base64url" },
 );
 
-const createBlockURI = (): string => `arc://block/${id.create()}#${BLOCK_FRAGMENT}`;
-
 const createCustomURI = (
   isBlock: boolean,
   isModule: boolean,
   stored: boolean,
 ): string | undefined => {
-  if (isBlock) return createBlockURI();
   const query = stored ? "?stored" : "";
+  if (isBlock) return `arc://block/${id.create()}${query}#${BLOCK_FRAGMENT}`;
   if (isModule) return `arc://module/${id.create()}${query}`;
   if (stored) return `arc://automation/${id.create()}${query}`;
   return undefined;
