@@ -12,6 +12,7 @@ package oldlayout_test
 import (
 	"context"
 	"path"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -223,9 +224,35 @@ var _ = Describe("Old layout", func() {
 		Expect(files(mem)).To(Equal(files(fixture("one-run"))))
 	})
 
+	DescribeTable("Should refuse a torn file of a key", func(file, msg string) {
+		mem := xfs.NewMem()
+		keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
+		name := path.Join("2", file)
+		b := MustSucceed(xfs.ReadFile(mem, name))
+		Expect(xfs.WriteFile(mem, name, b[:len(b)-1])).To(Succeed())
+		Expect(oldlayout.Read(mem)).Error().To(MatchError(msg))
+	},
+		Entry(
+			"counter.domain",
+			"counter.domain",
+			"counter.domain of key 2 holds 3 bytes, not 4",
+		),
+		Entry(
+			"index.domain",
+			"index.domain",
+			"index.domain of key 2 holds 77 bytes, not whole pointers of 26",
+		),
+	)
+
 	It("Should sync nothing, so a crash can lose every write", func(ctx SpecContext) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+		// The directory of each key is durable, so only a sync could keep a write.
+		for _, k := range keys {
+			MustSucceed(disk.Sub(strconv.FormatUint(uint64(k.Channel.Key), 10)))
+		}
+		disk.Writeback()
 		Expect(oldlayout.Write(disk, keys...)).To(Succeed())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1}))
 		Expect(files(image)).To(BeEmpty())

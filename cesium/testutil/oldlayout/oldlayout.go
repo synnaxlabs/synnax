@@ -43,8 +43,8 @@ const (
 // codec is the encoding of meta.json in v0.62.
 var codec = json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 
-// Pointer is a record of index.domain: the time range of a run of samples, and where
-// its bytes lie in a data file.
+// Pointer is a record of index.domain: the time range of a domain, and where its bytes
+// lie in a data file.
 type Pointer struct {
 	// TimeRange is the range of the samples, its end exclusive.
 	telem.TimeRange
@@ -135,7 +135,8 @@ func Write(fs xfs.FS, keys ...Key) error {
 }
 
 // Read reads the directory of each channel of the old layout in fs, in rising order of
-// key.
+// key. It fails on a torn file: a counter.domain that does not hold 4 bytes, or an
+// index.domain that does not hold whole pointers.
 func Read(fs xfs.FS) ([]Key, error) {
 	infos, err := fs.List("")
 	if err != nil {
@@ -193,7 +194,16 @@ func readKey(fs xfs.FS) (Key, error) {
 	if b, err = xfs.ReadFile(fs, indexFile); err != nil {
 		return Key{}, err
 	}
-	for i := 0; i+pointerSize <= len(b); i += pointerSize {
+	if len(b)%pointerSize != 0 {
+		return Key{}, errors.Newf(
+			"%s of key %d holds %d bytes, not whole pointers of %d",
+			indexFile,
+			ch.Key,
+			len(b),
+			pointerSize,
+		)
+	}
+	for i := 0; i < len(b); i += pointerSize {
 		k.Pointers = append(k.Pointers, Pointer{
 			Start:  telem.TimeStamp(binary.LittleEndian.Uint64(b[i:])),
 			End:    telem.TimeStamp(binary.LittleEndian.Uint64(b[i+8:])),
@@ -225,7 +235,8 @@ func readKey(fs xfs.FS) (Key, error) {
 	return k, nil
 }
 
-// writeMeta writes meta.json of ch to fs when fs lacks one.
+// writeMeta writes meta.json of ch to fs when fs lacks one. As v0.62 does, it writes
+// meta.json.tmp and renames it, with no sync.
 func writeMeta(fs xfs.FS, ch Channel) error {
 	exists, err := fs.Exists(metaFile)
 	if err != nil || exists {
@@ -235,7 +246,11 @@ func writeMeta(fs xfs.FS, ch Channel) error {
 	if err != nil {
 		return err
 	}
-	return xfs.WriteFile(fs, metaFile, b)
+	tmp := metaFile + ".tmp"
+	if err = write(fs, tmp, b); err != nil {
+		return err
+	}
+	return fs.Rename(tmp, metaFile)
 }
 
 // fileName returns the name of data file n.
