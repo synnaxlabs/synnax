@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -432,7 +433,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		)
 	})
 
-	Describe("String inputs", func() {
+	Describe("Strings", func() {
 		var indexes, bases []channel.Channel
 		// openStrings opens a calculator of expr over a number channel and a string
 		// channel on two clocks. expr names the number with %[1]s and the string with
@@ -575,6 +576,48 @@ var _ = Describe("Calculator", Ordered, func() {
 				MatchSeriesDataV(expected...),
 			))
 		})
+
+		// literalStep opens a calculator that returns a literal of size bytes on each
+		// sample, which earns no credit from a string input. It returns the frame of a
+		// history step of 32,768 samples.
+		literalStep := func(
+			ctx SpecContext,
+			literal string,
+		) (*calculator.Calculator, channel.Channel, frame.Frame) {
+			GinkgoHelper()
+			c, calc := openStrings(ctx, telem.StringT, "if %[1]s >= 0.0 {\n"+
+				"return \""+literal+"\"\n}\nreturn \"\"", true)
+			stamps := make([]telem.TimeStamp, 32768)
+			for i := range stamps {
+				stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
+			}
+			return c, calc, frameOf(
+				telem.NewSeries(stamps),
+				telem.NewSeries(slices.Clone(stamps)),
+				make([]string, len(stamps)),
+			)
+		}
+
+		It("Should calculate a history step whose literal outputs stay within the "+
+			"strings limit", func(ctx SpecContext) {
+			literal := strings.Repeat("a", 400)
+			c, calc, fr := literalStep(ctx, literal)
+			of, _ := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			expected := make([]string, 32768)
+			for i := range expected {
+				expected[i] = literal
+			}
+			Expect(of.Get(calc.Key()).Series).To(HaveExactElements(
+				MatchSeriesDataV(expected...),
+			))
+		})
+
+		It("Should fail a history step whose literal outputs pass the strings limit",
+			func(ctx SpecContext) {
+				c, _, fr := literalStep(ctx, strings.Repeat("a", 600))
+				Expect(c.Next(ctx, fr, frame.Frame{})).Error().
+					To(MatchError(stlstrings.ErrLimit))
+			})
 	})
 
 	Describe("Loop budget", func() {
