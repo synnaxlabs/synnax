@@ -46,6 +46,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			"",
 			cesium.WithFS(syncFaultFS{FS: fs, faults: &faults}),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop = StartRun(db.Run)
 	}
