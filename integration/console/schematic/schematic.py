@@ -9,6 +9,7 @@
 
 from collections.abc import Callable, Sequence
 from typing import Literal, TypeVar
+from uuid import UUID
 
 from playwright.sync_api import Locator, expect
 
@@ -62,6 +63,21 @@ def stored_node(stored: sy.Schematic, key: str) -> sy.schematic.Node:
     return node
 
 
+def _schematic_in(node: sy.panel.Node, tab: str) -> UUID | None:
+    """The key of the schematic that the tab with the key shows in a panel tree."""
+    if isinstance(node, sy.panel.SplitNode):
+        return _schematic_in(node.first, tab) or _schematic_in(node.last, tab)
+    for t in node.tabs:
+        if (
+            isinstance(t, sy.panel.ResourceTab)
+            and str(t.key) == tab
+            and t.resource.type == "schematic"
+            and t.resource.key
+        ):
+            return UUID(t.resource.key)
+    return None
+
+
 class Schematic(ConsolePage):
     """Schematic page management interface"""
 
@@ -83,6 +99,33 @@ class Schematic(ConsolePage):
             layout=layout, client=client, page_name=page_name, pane_locator=pane_locator
         )
         self.colors = Colors(self.page)
+        self._key: UUID | None = None
+
+    @property
+    def key(self) -> UUID:
+        """The key of the schematic as the Core stores it. The page finds it by the key
+        of its tab in the stored panels, so a schematic of the same name never matches.
+
+        :raises AssertionError: If no stored panel shows the tab after 5 seconds.
+        """
+        if self._key is not None:
+            return self._key
+        tab = self._get_tab().get_attribute("data-tab-key")
+        if tab is None:
+            raise AssertionError(f"The tab of {self.page_name!r} has no key")
+
+        def find() -> UUID | None:
+            for panel in self.client.panels.retrieve():
+                key = _schematic_in(panel.root, tab)
+                if key is not None:
+                    return key
+            return None
+
+        key = sy.poll(find, timeout=5, interval=0.1)
+        if key is None:
+            raise AssertionError(f"No stored panel shows the tab of {self.page_name!r}")
+        self._key = key
+        return key
 
     def select(self, symbols: list[Symbol]) -> None:
         """Replace the selection with `symbols` and show the Properties tab."""
@@ -262,16 +305,10 @@ class Schematic(ConsolePage):
     def stored(self) -> sy.Schematic:
         """The schematic as the Core stores it.
 
-        :raises AssertionError: If no schematic, or more than one, has the page name.
+        :raises AssertionError: If no stored panel shows the page's tab.
+        :raises NotFoundError: If the Core holds no schematic with the page's key.
         """
-        matches = [
-            s for s in self.client.schematics.retrieve() if s.name == self.page_name
-        ]
-        if len(matches) != 1:
-            raise AssertionError(
-                f"Found {len(matches)} schematics named {self.page_name!r}"
-            )
-        return matches[0]
+        return self.client.schematics.retrieve(key=self.key)
 
     def wait_for_stored(
         self,
