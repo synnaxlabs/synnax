@@ -441,6 +441,18 @@ describe("impact dialog", () => {
       });
       await within(kept).findByText(program.name);
     });
+
+    // A "Delete task" pick also deletes, but it adds no channel to the delete.
+    it("titles a group by the one channel when a pick deletes a task", async () => {
+      const ch = await createVirtualChannel(client);
+      const plot = await createPlot(client, ch.key);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await pickChoice(task.name, DELETE_TASK);
+      await waitForDelete();
+      const loses = screen.getByRole("region", { name: "Loses the channel" });
+      expect(within(loses).getByText(plot.name)).toBeTruthy();
+    });
   });
 
   describe("task stops", () => {
