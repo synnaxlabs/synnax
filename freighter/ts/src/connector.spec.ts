@@ -47,7 +47,9 @@ import {
   type Connector,
   defaultConnector,
   HTTPClient,
+  KeyExchangeRefused,
   trustCA,
+  unaryWithBreaker,
   Unreachable,
   UntrustedCertificate,
   viaTLSProxy,
@@ -479,26 +481,31 @@ describe("trustCA", () => {
 
     it("should name the missing groups when a cnsa2 Core refuses the handshake", async () => {
       const err = await sendTo(cnsa2Endpoint, await oldOpenSSL(() => trustCA(ca)));
-      expect(Unreachable.matches(err)).toBe(true);
-      expect(err).toHaveProperty("delivered", false);
+      expect(KeyExchangeRefused.matches(err)).toBe(true);
       expect(err).toHaveProperty(
-        "hint",
-        "The Core may accept only the CNSA 2.0 key exchange groups " +
-          "SecP384r1MLKEM1024 and MLKEM1024, and this Node.js links OpenSSL 3.0.13, " +
+        "message",
+        `https://${cnsa2Endpoint.host}:${cnsa2Endpoint.port} refused the TLS key ` +
+          "exchange. The Core may accept only the CNSA 2.0 groups " +
+          "SecP384r1MLKEM1024 and MLKEM1024. This Node.js links OpenSSL 3.0.13, " +
           "which has no ML-KEM groups. Use a Node.js that links OpenSSL 3.5 or " +
           "later, such as Node.js 22.20.0 or 24.5.0",
       );
     });
 
-    it("should name the missing groups with the default connector", async () => {
-      const connector = await oldOpenSSL(() => defaultConnector());
-      expect(connector.hint?.(new Error("fetch failed"))).toBeUndefined();
-      const refused = Object.assign(new Error("alert"), {
-        code: "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE",
-      });
-      expect(connector.hint?.(new Error("fetch failed", { cause: refused }))).toContain(
-        "OpenSSL 3.0.13",
+    it("should not retry a refused handshake", async () => {
+      const client = unaryWithBreaker(
+        new HTTPClient({
+          endpoint: cnsa2Endpoint,
+          codec: binary.JSON_CODEC,
+          secure: true,
+          connector: await oldOpenSSL(() => defaultConnector()),
+        }),
+        { maxRetries: 3, baseInterval: TimeSpan.milliseconds(1) },
+        () => expect.unreachable("the breaker retried the request"),
       );
+      await expect(
+        client.send("/", { message: "" }, messageZ, messageZ),
+      ).rejects.toSatisfy(KeyExchangeRefused.matches);
     });
 
     it("should keep the error of another TLS failure", async () => {
@@ -512,7 +519,7 @@ describe("trustCA", () => {
         "process",
         Object.create(process, { versions: { value: versions } }),
       );
-      expect(trustCA(ca).hint).toBeUndefined();
+      expect(trustCA(ca).missingGroups).toBeUndefined();
     });
   });
 

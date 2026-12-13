@@ -63,10 +63,11 @@ export interface Connector {
    */
   ready?: () => Promise<void>;
   /**
-   * Returns a likely cause of a failed request and what to do, or undefined. The
-   * Unreachable of the request ends with it.
+   * Why the connector offers none of the ML-KEM-1024 key exchange groups that a Core in
+   * cnsa2 mode accepts, and what to do. A refused handshake throws a KeyExchangeRefused
+   * that ends with it.
    */
-  hint?: (err: unknown) => string | undefined;
+  missingGroups?: string;
 }
 
 // Node, Bun, and Deno take a headers option that the DOM types do not have.
@@ -126,33 +127,13 @@ const hasMLKEM = (openssl: string): boolean => {
   return major > 3 || (major === 3 && minor >= 5);
 };
 
-// OpenSSL 3.0 and 3.1 name the alert SSLV3, and later releases name it SSL/TLS.
-const HANDSHAKE_FAILURE_CODES = new Set([
-  "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE",
-  "ERR_SSL_SSL/TLS_ALERT_HANDSHAKE_FAILURE",
-]);
-
-const isHandshakeFailure = (err: unknown): boolean => {
-  if (typeof err !== "object" || err === null) return false;
-  if (
-    "code" in err &&
-    typeof err.code === "string" &&
-    HANDSHAKE_FAILURE_CODES.has(err.code)
-  )
-    return true;
-  return "cause" in err && isHandshakeFailure(err.cause);
-};
-
-// A Core in cnsa2 mode refuses the handshake of a Node whose OpenSSL has no ML-KEM.
-const cnsa2Hint = (): Connector["hint"] => {
+const missingGroups = (): string | undefined => {
   const { openssl } = process.versions;
   if (hasMLKEM(openssl)) return undefined;
-  const hint =
-    "The Core may accept only the CNSA 2.0 key exchange groups SecP384r1MLKEM1024 " +
-    `and MLKEM1024, and this Node.js links OpenSSL ${openssl}, which has no ML-KEM ` +
-    "groups. Use a Node.js that links OpenSSL 3.5 or later, such as Node.js 22.20.0 " +
-    "or 24.5.0";
-  return (err) => (isHandshakeFailure(err) ? hint : undefined);
+  return (
+    `This Node.js links OpenSSL ${openssl}, which has no ML-KEM groups. Use a ` +
+    "Node.js that links OpenSSL 3.5 or later, such as Node.js 22.20.0 or 24.5.0"
+  );
 };
 
 // The connector keeps groups that the user set in tls.DEFAULT_ECDH_CURVE.
@@ -225,7 +206,7 @@ const nodeConnector = (ca?: string): Connector => {
     ready: async () => {
       await undici;
     },
-    hint: cnsa2Hint(),
+    missingGroups: missingGroups(),
     fetch: async (target, { body, ...init }) => {
       const { fetch, dispatcher } = await load();
       const res = await fetch(target, {
@@ -309,8 +290,8 @@ const isNode = (): boolean =>
  * sends connections through the proxy that HTTP_PROXY or HTTPS_PROXY names, except to
  * the hosts in NO_PROXY. In Node with OpenSSL 3.5 or later and in Bun, the connector
  * also offers the ML-KEM-1024 key exchange groups that a Core in cnsa2 mode accepts.
- * In Node with an older OpenSSL, a request that such a Core refuses throws an
- * Unreachable that names the cause.
+ * In Node with an older OpenSSL, a request that such a Core refuses throws a
+ * KeyExchangeRefused that names the cause.
  * @throws {Error} in Node, if a proxy variable is not an http or https URL.
  */
 export const defaultConnector = (): Connector => {
