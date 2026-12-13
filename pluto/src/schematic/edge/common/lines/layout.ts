@@ -54,15 +54,15 @@ export interface Body {
   keepouts: box.Box[];
   /** fitting is the look of a tee that lines meet at the center of: its ends look, or
    * its olet or block body. */
-  fitting?: fittings.Look;
+  fitting?: Exclude<fittings.Look, "mate">;
 }
 
 /** End is one end of a pipe: the symbol it connects to and the handle it uses. */
 export interface End {
   node: string;
   handle: diagram.EdgeEndpoint;
-  /** fitting is how the part at the end joins pipes, which the pipe draws there. */
-  fitting?: schematic.Ends;
+  /** fitting is what the pipe draws where it meets the part at the end. */
+  fitting?: fittings.Look;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -347,9 +347,9 @@ const legOf = (
   };
 };
 
-/** atSymbol returns the fitting a line draws where it meets a symbol that joins pipes
- * with look, just outside the symbol's outline. */
-const atSymbol = (look: schematic.Ends | undefined): fittings.Fitting | undefined =>
+/** atSymbol returns the fitting a line draws where it meets a symbol with look, just
+ * outside the symbol's outline. */
+const atSymbol = (look: End["fitting"]): fittings.Fitting | undefined =>
   look == null || look === "plain" ? undefined : { look, at: fittings.STANDOFF };
 
 /** directionOf returns the direction a line leaves its first or last point, or null for

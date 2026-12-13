@@ -339,12 +339,16 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
     // A pipe draws the ends look of the symbol it meets at a handle. A line part takes
     // the pipe to its center and draws its own look, a tee's look draws on its arms,
-    // and a tank draws the flange of its nozzle in its own color.
-    const fittingOf = (node: string): schematic.Ends | undefined => {
+    // and a tank draws the flange of its nozzle in its own color. Where the symbol
+    // draws the faces of its flanges, a flanged pipe draws only its own ring.
+    const fittingOf = (node: string): Edge.Lines.End["fitting"] => {
       const config = nodeConfigs.get(node) as Node.Config | undefined;
       if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
         return undefined;
-      return config.ends ?? ends;
+      const look = config.ends ?? ends;
+      const { spec } = config;
+      const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);
+      return look === "flanged" && faced ? "mate" : look;
     };
     const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
