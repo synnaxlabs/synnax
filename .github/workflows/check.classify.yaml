@@ -188,7 +188,7 @@ jobs:
           cache: false
 
       # The cache paths are part of the cache version, so they match the save in
-      # build.docker.yaml.
+      # build.docker.yaml for the Core and in warm.go.yaml for Windows.
       - name: Key the Core build cache
         id: go-key
         if:

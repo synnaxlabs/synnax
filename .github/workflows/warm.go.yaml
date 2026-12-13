@@ -81,6 +81,7 @@ jobs:
   # 45 minute limit. Its paths, flags, and key match that job.
   core-surface-windows:
     name: Core surface on Windows
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     permissions:
       actions: write
