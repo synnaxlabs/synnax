@@ -31,7 +31,7 @@ const normalizeKeysKey = "normalize_keys"
 // rows and must not run it.
 func NormalizeKeys[
 	K gorp.Key,
-	E any,
+	E gorp.Entry[K],
 	PE interface {
 		*E
 		gorp.Entry[K]

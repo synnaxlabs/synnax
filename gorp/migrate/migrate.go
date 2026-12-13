@@ -55,7 +55,8 @@ func New(
 // codec.
 func NewEntry[
 	IK, OK gorp.Key,
-	I, O any,
+	I gorp.Entry[IK],
+	O gorp.Entry[OK],
 	PI interface {
 		*I
 		gorp.Entry[IK]
@@ -80,7 +81,8 @@ func NewEntry[
 // instrumentation, such as one that must log a lossy step.
 func NewInstrumentedEntry[
 	IK, OK gorp.Key,
-	I, O any,
+	I gorp.Entry[IK],
+	O gorp.Entry[OK],
 	PI interface {
 		*I
 		gorp.Entry[IK]
@@ -118,7 +120,7 @@ func NewInstrumentedEntry[
 // with the DB's codec.
 func Codec[
 	K gorp.Key,
-	E any,
+	E gorp.Entry[K],
 	PE interface {
 		*E
 		gorp.Entry[K]
