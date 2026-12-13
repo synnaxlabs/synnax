@@ -50,6 +50,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	httpauth "github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	httpv2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	httpv3 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v3"
@@ -1660,6 +1661,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
 		Entry("CANBus", resource.TypeCANBus),
+		Entry("WebsocketServer", resource.TypeWebsocketServer),
 		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
@@ -1756,7 +1758,7 @@ var _ = Describe("Resource search", Ordered, func() {
 				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 			}}},
 			Address: net.Address{Host: "pump.example.com"},
-			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
+			Auth:    httpauth.Auth{Variant: httpauth.NoneAuth{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[httpserver.Key, httpserver.Server]().

@@ -58,6 +58,7 @@ import (
 	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
@@ -86,6 +87,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/task"
 	grpctcpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/tcp/server"
 	grpcudpsocket "github.com/synnaxlabs/synnax/pkg/transport/grpc/udp/socket"
+	grpcwebsocketserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/websocket/server"
 )
 
 // Bind constructs the gRPC transport for every API service, binds the API layer's
@@ -123,6 +125,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcserialport.New(&t, errs),
 		grpccanbus.New(&t, errs),
 		grpcudpsocket.New(&t, errs),
+		grpcwebsocketserver.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -276,6 +279,16 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// CAN BUS
 	t.CANBusDispatch = noop.UnaryServer[apicanbus.DispatchRequest, struct{}]{}
 	t.CANBusDelete = noop.UnaryServer[apicanbus.DeleteRequest, struct{}]{}
+
+	// WEBSOCKET SERVER
+	t.WebSocketServerDispatch = noop.UnaryServer[
+		apiwebsocketserver.DispatchRequest,
+		struct{},
+	]{}
+	t.WebSocketServerDelete = noop.UnaryServer[
+		apiwebsocketserver.DeleteRequest,
+		struct{},
+	]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[

@@ -88,6 +88,25 @@ func DescribeCases[K gorp.Key, R gorp.Entry[K], W, F any, Q Retrieve[Q, F, R]](
 	)
 }
 
+// Create creates each record of v in db, one transaction per record.
+func Create[K gorp.Key, R gorp.Entry[K], W any](
+	ctx context.Context,
+	db *gorp.DB,
+	v Vectors[R, W],
+) {
+	ginkgo.GinkgoHelper()
+	for _, r := range v.Records {
+		gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[K, R]().Entry(&r).Exec(ctx, tx)
+		})).To(gomega.Succeed())
+	}
+}
+
+// Distinct returns each distinct value that get returns for the records of v.
+func Distinct[R, W any, T comparable](v Vectors[R, W], get func(R) T) []T {
+	return lo.Uniq(lo.MapToSlice(v.Records, func(_ string, r R) T { return get(r) }))
+}
+
 // Aliases returns the alias in v of each record in records, found by its key. A record
 // that is not in v has an empty alias.
 func Aliases[K gorp.Key, R gorp.Entry[K], W any](

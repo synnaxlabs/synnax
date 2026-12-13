@@ -82,7 +82,7 @@ struct ScannerContext {
     std::size_t count = 0;
 };
 
-/// @brief Configuration for a scanner, defining its signal monitoring behavior.
+/// @brief the log prefix of a scanner and the signals that it watches.
 struct ScannerConfig {
     /// @brief Log prefix for this scanner (e.g., "[opc] ", "[ni] ").
     std::string log_prefix;

@@ -54,15 +54,14 @@ func AllowDashedNames(channels *channel.Service) bool {
 	return !channels.ShouldValidateNames()
 }
 
-// symbolResolver resolves cluster channels into Arc symbols by path, name, or key. It
-// is the dynamic resolver attached to a program root's GlobalResolver: cluster channels
-// can appear or disappear at runtime, so they cannot be snapshotted into the ambient
-// prelude at analysis time.
+// symbolResolver resolves cluster channels into Arc symbols by path, name, or key.
+// Cluster channels can appear or disappear at runtime, so they cannot be snapshotted
+// into the ambient prelude at analysis time.
 type symbolResolver struct {
 	channels *channel.Service
 	snap     gorp.Snapshot
-	// access returns whether the subject of the resolver can retrieve a record, or is
-	// nil when the resolver sees every channel and folder.
+	// access returns a check of whether the subject of the resolver can retrieve a
+	// record, or is nil when the resolver sees every channel and folder.
 	access func(context.Context) (func(resource.ID) bool, error)
 }
 

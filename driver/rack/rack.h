@@ -53,6 +53,7 @@
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
+#include "driver/websocket/websocket.h"
 
 namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
@@ -188,7 +189,8 @@ inline std::vector<std::string> built_integrations() {
         file::INTEGRATION_NAME,
         serial::INTEGRATION_NAME,
         tcp::INTEGRATION_NAME,
-        udp::INTEGRATION_NAME
+        udp::INTEGRATION_NAME,
+        websocket::INTEGRATION_NAME
     };
     std::ranges::copy(platform_integrations(), std::back_inserter(integrations));
 #ifndef SYNNAX_NILINUXRT

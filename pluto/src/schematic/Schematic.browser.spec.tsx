@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, schematic } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
@@ -187,9 +187,7 @@ describe("Schematic", () => {
     label.innerText = "Valve";
     fireEvent.keyDown(label, { key: "Enter" });
     await waitFor(() =>
-      expect(
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
-      ).toMatchObject({
+      expect(dispatchesTo(send, "/schematic/dispatch", key)[0]).toMatchObject({
         actions: [
           {
             type: "set",
@@ -703,9 +701,7 @@ describe("Schematic", () => {
         });
         fireEvent.click(chip);
         await waitFor(() =>
-          expect(
-            send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
-          ).toMatchObject({
+          expect(dispatchesTo(send, "/schematic/dispatch", key)[0]).toMatchObject({
             actions: [
               { type: "set", set: { path: ["nodes", "g1", "locked"], value: !locked } },
             ],
