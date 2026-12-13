@@ -360,8 +360,8 @@ struct IteratorConfig {
     std::vector<channel::Key> channels;
     /// @brief the time range to iterate over.
     x::telem::TimeRange bounds;
-    /// @brief the maximum number of samples per channel in the frame that a step with
-    /// AUTO_SPAN reads.
+    /// @brief the number of samples per channel that a step with AUTO_SPAN aims to
+    /// read. A step reads more to keep samples with equal timestamps together.
     std::int64_t chunk_size = 100000;
 };
 
@@ -379,16 +379,16 @@ public:
     x::telem::Frame value;
 
     /// @brief reads the next span of telemetry for each channel into value.
-    /// @param span the span to read. A negative span reads backward, as prev() does.
-    /// AUTO_SPAN reads the next chunk of samples.
+    /// @param span the positive span to read. AUTO_SPAN reads the next chunk of
+    /// samples.
     /// @returns false if no data satisfies the request for a channel, or if the
     /// iterator has accumulated an error, and an error if the stream failed.
     [[nodiscard]] std::pair<bool, x::errors::Error>
     next(const x::telem::TimeSpan &span = AUTO_SPAN);
 
     /// @brief reads the previous span of telemetry for each channel into value.
-    /// @param span the span to read. A negative span reads forward, as next() does.
-    /// AUTO_SPAN reads the previous chunk of samples.
+    /// @param span the positive span to read. AUTO_SPAN reads the previous chunk of
+    /// samples.
     /// @returns false if no data satisfies the request for a channel, or if the
     /// iterator has accumulated an error, and an error if the stream failed.
     [[nodiscard]] std::pair<bool, x::errors::Error>
@@ -410,9 +410,9 @@ public:
     [[nodiscard]] std::pair<bool, x::errors::Error>
     seek_ge(const x::telem::Timestamp &stamp);
 
-    /// @returns true if value holds a valid segment, and false otherwise, most often
-    /// because the iterator is exhausted or has accumulated an error. Also returns an
-    /// error if the stream failed.
+    /// @returns true if the iterator points to a valid segment, and false otherwise,
+    /// most often because the iterator is exhausted or has accumulated an error. Also
+    /// returns an error if the stream failed. Like every call, it empties value.
     [[nodiscard]] std::pair<bool, x::errors::Error> valid();
 
     /// @brief closes the iterator and releases its resources. An iterator MUST be
@@ -423,6 +423,11 @@ public:
 private:
     /// @brief decodes the frames of the iterator.
     Codec codec;
+
+    /// @brief the error that stopped the iterator. Once set, every call returns it
+    /// and sends nothing, since the stream may still hold responses to an earlier
+    /// request.
+    x::errors::Error err = x::errors::NIL;
 
     /// @brief the stream transport for the iterator.
     std::unique_ptr<IteratorStream> stream;

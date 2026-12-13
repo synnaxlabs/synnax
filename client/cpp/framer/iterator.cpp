@@ -83,20 +83,30 @@ std::pair<bool, x::errors::Error> Iterator::valid() {
 x::errors::Error Iterator::close() const {
     this->stream->close_send();
     while (true)
-        if (auto [_, err] = this->stream->receive(); err)
-            return err.skip(freighter::ERR_EOF);
+        if (auto [_, recv_err] = this->stream->receive(); recv_err) {
+            if (this->err) return this->err;
+            return recv_err.skip(freighter::ERR_EOF);
+        }
 }
 
 std::pair<bool, x::errors::Error> Iterator::exec(grpc::framer::IteratorRequest &req) {
     this->value = x::telem::Frame();
+    if (this->err) return {false, this->err};
     // A send fails once the stream has ended, and the next receive returns the cause.
-    if (const auto err = this->stream->send(req); err) this->stream->close_send();
+    if (const auto send_err = this->stream->send(req)) this->stream->close_send();
     while (true) {
-        auto [res, err] = this->stream->receive();
-        if (err) return {false, err};
+        auto [res, recv_err] = this->stream->receive();
+        if (recv_err) {
+            this->err = recv_err;
+            return {false, recv_err};
+        }
         if (res.variant() == static_cast<std::int32_t>(IteratorResponseVariant::Ack))
             return {res.ack(), x::errors::NIL};
-        if (const auto data_err = this->read_data(res)) return {false, data_err};
+        if (const auto data_err = this->read_data(res)) {
+            this->value = x::telem::Frame();
+            this->err = data_err;
+            return {false, data_err};
+        }
     }
 }
 

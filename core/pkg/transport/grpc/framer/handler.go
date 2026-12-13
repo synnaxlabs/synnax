@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package framer serves the frame writer, iterator, and streamer over gRPC. It encodes
-// and
-// decodes frames with the frame codec.
+// and decodes frames with the frame codec.
 package framer
 
 import (

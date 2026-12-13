@@ -463,6 +463,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     auth_api_key_delete->use(mw);
     frame_stream->use(mw);
     frame_write->use(mw);
+    frame_iterate->use(mw);
     chan_create->use(mw);
     chan_retrieve->use(mw);
     range_retrieve->use(mw);

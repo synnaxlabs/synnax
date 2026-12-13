@@ -135,3 +135,15 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "iterator_stream_test",
+    srcs = ["iterator_stream_test.cpp"],
+    deps = [
+        "//client/cpp/framer",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

@@ -93,9 +93,9 @@ TEST_F(IteratorTest, SeekGEThenNextReadsFrame) {
     ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start + x::telem::SECOND * 3)));
     ASSERT_FALSE(ASSERT_NIL_P(iter.valid()));
     ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND * 2)));
-    ASSERT_TRUE(ASSERT_NIL_P(iter.valid()));
     EXPECT_EQ(values_of<float>(iter.value, data.key), (std::vector<float>{3, 4}));
     EXPECT_EQ(values_of<std::int64_t>(iter.value, time.key), stamps(start, {3, 4}));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.valid()));
     ASSERT_NIL(iter.close());
 }
 
