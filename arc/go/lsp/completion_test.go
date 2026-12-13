@@ -457,6 +457,24 @@ var _ = Describe("Completion", func() {
 					}))
 				},
 			)
+
+			It(
+				"should not suggest an unexported member for a bare prefix",
+				func(ctx SpecContext) {
+					sources := map[string]string{
+						"lib": "export func fa() {}\nfunc fb() {}",
+					}
+					server = MustSucceed(lsp.New(lsp.Config{
+						NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
+					}))
+					server.SetClient(&MockClient{})
+					content := "import (lib)\nfunc g() {\n    x := f\n}"
+					OpenArcDocument(server, ctx, docURI, content)
+					completions := Completion(server, ctx, docURI, 2, 10)
+					Expect(HasCompletion(completions.Items, "lib.fa")).To(BeTrue())
+					Expect(HasCompletion(completions.Items, "lib.fb")).To(BeFalse())
+				},
+			)
 		})
 
 		It(
