@@ -128,7 +128,6 @@ func utf16Len(s string) uint32 {
 	return xmath.MustNarrow[uint32](n)
 }
 
-// followedBy reports whether the token after tokens[i] has type typ.
 func followedBy(tokens []antlr.Token, i, typ int) bool {
 	return i+1 < len(tokens) && tokens[i+1].GetTokenType() == typ
 }

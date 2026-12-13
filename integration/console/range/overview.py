@@ -519,14 +519,11 @@ class Overview(Surface):
         item.wait_for(state="hidden", timeout=5000)
 
     def _deselect_all_child_ranges(self) -> None:
-        """Deselect all child ranges by dispatching click on their checkbox
-        labels."""
         self.layout.deselect_all_items(
             self._get_child_ranges_section(), item_selector="[role='listitem']"
         )
 
     def _select_child_ranges(self, names: list[str]) -> Locator:
-        """Select multiple child ranges via their checkbox labels."""
         return self.layout.select_items(names, get_item_fn=self.get_child_range)
 
     def delete_child_ranges(self, names: list[str]) -> None:
