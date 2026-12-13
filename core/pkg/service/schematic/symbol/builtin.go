@@ -73,7 +73,8 @@ func Builtins() []Builtin {
 		out               []Builtin
 	)
 	for _, name := range []string{
-		"cap", "filter", "flow_straightener", "heater_element", "iso_cap", "iso_filter",
+		"blind_flange", "cap", "filter", "flange", "flow_straightener", "heater_element",
+		"iso_cap", "iso_filter",
 		"nozzle", "orifice", "orifice_plate", "strainer", "strainer_cone", "vent",
 		"flowmeter_general", "flowmeter_electromagnetic", "flowmeter_variable_area",
 		"flowmeter_coriolis", "flowmeter_nozzle", "flowmeter_venturi",

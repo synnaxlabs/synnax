@@ -17,6 +17,8 @@ export const GROUP: Group = {
   name: "Fittings",
   Icon: Icon.Fitting,
   symbols: [
+    "flange",
+    "blind_flange",
     "cap",
     "filter",
     "flow_straightener",
