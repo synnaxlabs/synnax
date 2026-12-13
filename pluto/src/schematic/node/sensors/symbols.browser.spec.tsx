@@ -316,10 +316,13 @@ describe("Sensors", () => {
       async (_, on) => {
         const label = await renderBubble(on);
         const ink = rgbOf(getComputedStyle(label).color);
+        // The tag paints once its font loads and the next frame draws, so wait for
+        // both and read the screen once, instead of polling against a clock.
+        await document.fonts.ready;
+        for (let i = 0; i < 2; i++)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
         // The face fills with the ground, so a covered tag leaves no ink in its box.
-        await vi.waitFor(async () =>
-          expect(await nearest(label, ink)).toBeLessThan(48),
-        );
+        expect(await nearest(label, ink)).toBeLessThan(48);
       },
     );
   });
