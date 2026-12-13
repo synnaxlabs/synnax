@@ -71,6 +71,10 @@ export const VESSEL_HEADS = ["flat", "dished", "round", "cone"] as const;
 export const vesselHeadsZ = z.enum(VESSEL_HEADS);
 export type VesselHeads = z.infer<typeof vesselHeadsZ>;
 
+export const VESSEL_SUPPORTS = ["legs", "skirt", "saddles", "lugs"] as const;
+export const vesselSupportsZ = z.enum(VESSEL_SUPPORTS);
+export type VesselSupports = z.infer<typeof vesselSupportsZ>;
+
 /**
  * Handle is a reference to a specific connection point on a specific node. For
  * schematics, param is the symbol handle key (e.g. inlet, outlet).
@@ -796,6 +800,8 @@ export const tankNodeConfigZ = labeledConfigZ
      * radius.
      */
     heads: vesselHeadsZ.optional(),
+    /** supports is what the tank stands or hangs on. Absent draws none. */
+    supports: vesselSupportsZ.optional(),
     /** caretVisible shows the caret marking the current level. */
     caretVisible: z.boolean().default(false),
     /** scaleVisible shows the axis and its tick labels. */

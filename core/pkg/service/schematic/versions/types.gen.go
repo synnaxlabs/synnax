@@ -380,3 +380,21 @@ const (
 	// head at the top. A horizontal vessel draws it as dished heads.
 	VesselHeadsCone VesselHeads = v14.VesselHeadsCone
 )
+
+// VesselSupports is what a vessel stands or hangs on.
+type VesselSupports = v14.VesselSupports
+
+const (
+	// VesselSupportsLegs stands the vessel on braced legs. A horizontal vessel draws
+	// them as saddles.
+	VesselSupportsLegs VesselSupports = v14.VesselSupportsLegs
+	// VesselSupportsSkirt stands the vessel on a skirt under its bottom head. A
+	// horizontal vessel draws it as saddles.
+	VesselSupportsSkirt VesselSupports = v14.VesselSupportsSkirt
+	// VesselSupportsSaddles rests a horizontal vessel on two saddles. A vertical vessel
+	// or a sphere draws them as legs.
+	VesselSupportsSaddles VesselSupports = v14.VesselSupportsSaddles
+	// VesselSupportsLugs hangs a vertical vessel from lugs on its sides. A sphere draws
+	// them as legs, and a horizontal vessel as saddles.
+	VesselSupportsLugs VesselSupports = v14.VesselSupportsLugs
+)

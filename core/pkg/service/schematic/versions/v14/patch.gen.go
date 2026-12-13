@@ -1878,6 +1878,8 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&tnc.Shape, c.Next())
 	case "heads":
 		return patch.OptionalValue(&tnc.Heads, c.Next())
+	case "supports":
+		return patch.OptionalValue(&tnc.Supports, c.Next())
 	case "caret_visible":
 		return patch.Value(&tnc.CaretVisible, c.Next())
 	case "scale_visible":
