@@ -19,7 +19,7 @@ export interface TraceEvent {
   ts: number;
   /** The wall time of a complete event, in microseconds. */
   dur?: number;
-  /** The thread time of a complete event, in microseconds. */
+  /** The thread time of a complete event, in microseconds. Chrome leaves out a zero. */
   tdur?: number;
   args?: { name?: string };
 }
@@ -36,7 +36,7 @@ const WORKER_THREAD = /^DedicatedWorker/;
  * that crosses a mark counts by the share of its wall time inside the marks.
  * @returns the CPU time in milliseconds.
  * @throws if the trace does not hold exactly two marks, if tasks between the marks ran
- * on no worker thread or on more than one, or if a task has no thread time.
+ * on no worker thread or on more than one, or if no task has a thread time.
  */
 export const workerCPU = (events: TraceEvent[], mark: string): number => {
   const marks = events.filter((e) => e.name === mark && e.cat === MARK_CATEGORY);
@@ -69,16 +69,17 @@ export const workerCPU = (events: TraceEvent[], mark: string): number => {
   const threads = new Set(tasks.map((e) => e.tid)).size;
   if (threads !== 1)
     throw new Error(`tasks between the marks ran on ${threads} worker threads, not 1`);
+  // A host with no thread clock gives no task a thread time.
+  if (tasks.every((e) => e.tdur == null))
+    throw new Error("the worker tasks between the marks have no thread time");
   let busy = 0;
   let topEnd = -Infinity;
   for (const task of tasks) {
     const dur = task.dur ?? 0;
     if (task.ts + dur <= topEnd) continue;
-    if (task.tdur == null)
-      throw new Error(`the worker task ${task.name} at ${task.ts} has no thread time`);
     topEnd = task.ts + dur;
     const inside = Math.min(task.ts + dur, end) - Math.max(task.ts, start);
-    if (dur > 0) busy += (task.tdur * inside) / dur;
+    if (dur > 0) busy += ((task.tdur ?? 0) * inside) / dur;
   }
   return busy / 1000;
 };

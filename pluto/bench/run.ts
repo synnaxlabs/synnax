@@ -80,11 +80,12 @@ const STORM_SETTLE_MS = 500;
 const MOVES = 50;
 const STORM_STEPS = 300;
 const PAN_STEPS = 60;
-// The time from one pointer step of a pan drag to the next. Steps sent back to back
-// come as fast as the page takes them, so a faster arm would get more input.
+// The time from one pan event to the next. A driver that waits for the page to answer
+// each event sends them as fast as the page answers, so a faster arm gets more input.
 const PAN_STEP_MS = 2;
-const PAN_DRAGS = Math.floor(MEASURE_MS / (PAN_STEPS * PAN_STEP_MS));
-// How far a drag can fall behind its pace before the driver warns.
+// A drag is a press, its steps, and a release.
+const PAN_DRAGS = Math.floor(MEASURE_MS / ((PAN_STEPS + 2) * PAN_STEP_MS));
+// How far the pan driver can fall behind its pace before it warns.
 const PAN_LAG_MS = (PAN_STEPS * PAN_STEP_MS) / 10;
 // The share of a case's measure window that the traced window drives.
 const TRACE_SHARE = 0.3;
@@ -435,33 +436,46 @@ const contend = async (
 };
 
 /**
- * Drags the plot with the middle button, one pointer step every {@link PAN_STEP_MS}.
- * @returns how far the slowest drag fell behind its pace, in milliseconds.
+ * Drags the plot with the middle button. It sends one event every
+ * {@link PAN_STEP_MS} and does not wait for the page to answer each, as a mouse does.
+ * @returns how far the driver fell behind its pace, in milliseconds.
  */
 const pan = async (page: Page, random: Random, drags: number): Promise<number> => {
+  const sent: Promise<void>[] = [];
   let lag = 0;
+  let slot = 0;
+  const start = performance.now();
+  const send = async (event: () => Promise<void>): Promise<void> => {
+    const wait = start + slot++ * PAN_STEP_MS - performance.now();
+    if (wait > 0) await sleep(wait);
+    else lag = Math.max(lag, -wait);
+    const answer = event();
+    // Promise.all below rethrows a failed event. Until then, the failure must not
+    // count as unhandled.
+    answer.catch(() => {});
+    sent.push(answer);
+  };
   let from = pointIn(random);
+  await page.mouse.move(from.x, from.y);
   for (let d = 0; d < drags; d++) {
     const to = pointIn(random);
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down({ button: "middle" });
-    const start = performance.now();
+    await send(() => page.mouse.down({ button: "middle" }));
     for (let i = 1; i <= PAN_STEPS; i++) {
-      const wait = start + i * PAN_STEP_MS - performance.now();
-      if (wait > 0) await sleep(wait);
       const t = i / PAN_STEPS;
-      await page.mouse.move(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+      const [x, y] = [from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t];
+      await send(() => page.mouse.move(x, y));
     }
-    lag = Math.max(lag, performance.now() - start - PAN_STEPS * PAN_STEP_MS);
-    await page.mouse.up({ button: "middle" });
+    await send(() => page.mouse.up({ button: "middle" }));
     from = to;
   }
+  await Promise.all(sent);
   return lag;
 };
 
 /**
  * Moves the pointer along a path in events sent back to back. Unlike the pan driver,
- * it floods the page on purpose, to measure the cost of a burst of events.
+ * it waits for the page to answer each event: it measures the totals of a fixed burst,
+ * not rates, so the pace of the answers does not change its input.
  */
 const storm = async (
   page: Page,
@@ -648,7 +662,7 @@ const measure = async (
     const seconds = (performance.now() - start) / 1000;
     if (lagMs != null && lagMs > PAN_LAG_MS)
       console.log(
-        `  a pan drag fell ${lagMs.toFixed(0)} ms behind its pace, so the arms may ` +
+        `  the pan driver fell ${lagMs.toFixed(0)} ms behind its pace, so the arms may ` +
           "not get the same input",
       );
     const [m1, t1] = [await messagesOf(page), await metricsOf(cdp)];

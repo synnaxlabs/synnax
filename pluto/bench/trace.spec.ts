@@ -161,9 +161,22 @@ describe("bench trace", () => {
       );
     });
 
-    it("should throw when a task has no thread time", () => {
+    it("should count a task with no thread time as zero", () => {
+      const events = [
+        ...THREADS,
+        mark(0),
+        task(1_000, 1_000, 1_000),
+        task(3_000, 2, undefined),
+        mark(10_000),
+      ];
+      expect(workerCPU(events, MARK)).toBeCloseTo(1);
+    });
+
+    it("should throw when no task has a thread time", () => {
       const events = [...THREADS, mark(0), task(1_000, 1_000, undefined), mark(10_000)];
-      expect(() => workerCPU(events, MARK)).toThrow("has no thread time");
+      expect(() => workerCPU(events, MARK)).toThrow(
+        "the worker tasks between the marks have no thread time",
+      );
     });
   });
 });
