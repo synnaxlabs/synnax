@@ -651,8 +651,8 @@ export interface ConvertParams {
   edges: schematic.Edge[];
   /** portsOf returns where the handles of a symbol sit now. */
   portsOf: (node: string) => Diagram.Port[];
-  /** pathOf returns the drawn path of a pipe from its source to its target, or
-   * undefined when the pipe does not draw. */
+  /** pathOf returns the path of a pipe from its source to its target that ends at its
+   * handles, or undefined when the pipe does not draw. */
   pathOf: (key: string) => xy.XY[] | undefined;
 }
 

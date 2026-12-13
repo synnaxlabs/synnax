@@ -611,7 +611,7 @@ export const usePen = (
       const at = flow.screenToFlowPosition(p.client);
       const origin = tee.touch({
         pipe,
-        points: line.points,
+        points: Edge.Lines.routed(line),
         cursor: at,
         reach: scale(REACH),
         margin: stub,

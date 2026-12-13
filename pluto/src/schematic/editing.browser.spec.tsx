@@ -65,7 +65,6 @@ const valve = (
   config: { variant: "symbol", spec: { type: "builtin", name: "valve" }, orientation },
 });
 
-/** junction is a tee's junction, centered on at. */
 /** part is a flame arrestor, a line part whose pipes run on under it. */
 const part = (key: string, position: xy.XY): NewNode => ({
   key,
@@ -77,6 +76,7 @@ const part = (key: string, position: xy.XY): NewNode => ({
   },
 });
 
+/** junction is a tee's junction, centered on at. */
 const junction = (key: string, at: xy.XY): NewNode => ({
   key,
   position: xy.translate(at, { x: -16, y: -16 }),
@@ -943,19 +943,23 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(document.querySelector(ERROR)).not.toBeNull());
     });
 
-    it("should set the end grip of a pipe back from a line part it runs under", async () => {
+    it("should set the end grip of a pipe back out of a line part it runs under", async () => {
       await renderSchematic(
         [valve("a", { x: 100, y: 100 }), part("f", { x: 300, y: 90 })],
-        [pipe("e", ["a", "2"], ["f", "1"])],
+        [pipe("e", ["a", "2"], ["f", "1"], { strokeWidth: 4 })],
         ["e"],
       );
       const grip = await waitFor(() =>
         query(`[${Schematic.Edge.Segmented.END_ATTRIBUTE}="target"]`),
       );
-      // The pipe runs on to the part's center, and its grip sits back along it.
+      // The pipe runs on to the part's center, and its grip sits on the pipe outside
+      // the part, even where the part draws past its node for a wide pipe.
       const end = pointsOf("e").at(-1)!;
       expect(xy.distance(end, body("f"))).toBeLessThan(1);
-      expect(xy.distance(center(grip), end)).toBeGreaterThan(8);
+      const drawn = query(`.react-flow__node[data-id="f"] svg`).getBoundingClientRect();
+      const at = center(grip);
+      expect(at.x).toBeLessThan(drawn.left);
+      expect(Math.abs(at.y - end.y)).toBeLessThan(1);
     });
 
     const MOVED = [
