@@ -11,11 +11,16 @@
 
 const VERCEL_URL = "https://api.vercel.com";
 
+/** How many deployments prune removes before it reads what the domains serve again. */
+export const RECHECK_EVERY = 10;
+
 /** A production deployment of the docs project. */
 export interface Deployment {
   id: string;
   /** When Vercel created it, in milliseconds since the Unix epoch. */
   created: number;
+  /** The docs version it builds, or null for a deployment that records none. */
+  version: string | null;
 }
 
 export interface Vercel {
@@ -39,21 +44,40 @@ export interface PruneOptions {
  * Removes the production deployments that no domain serves and that are older than
  * `keep`, oldest first, and returns their IDs. Each docs version serves from its own
  * domain, so a Vercel retention policy for production could remove an old version's
- * site. A deploy in progress serves no domain yet, so `keep` must be longer than a
- * deploy takes.
+ * site. It keeps the newest deployment of each version that no domain serves, so a
+ * host can roll back. A deploy in progress serves no domain yet, so `keep` must be
+ * longer than a deploy takes. It reads what the domains serve again every
+ * `RECHECK_EVERY` removals, so a rollback during a run does not lose its deployment.
  */
 export const prune = async (
   vercel: Vercel,
   { now, keep, limit }: PruneOptions,
 ): Promise<string[]> => {
-  const served = await vercel.served();
-  const stale = (await vercel.deployments())
-    .filter(({ id, created }) => !served.has(id) && now - created > keep)
+  const deployments = await vercel.deployments();
+  let served = await vercel.served();
+  const newest = new Map<string | null, Deployment>();
+  for (const deployment of deployments) {
+    if (served.has(deployment.id)) continue;
+    const kept = newest.get(deployment.version);
+    if (kept == null || deployment.created > kept.created)
+      newest.set(deployment.version, deployment);
+  }
+  const rollbacks = new Set([...newest.values()].map(({ id }) => id));
+  const stale = deployments
+    .filter(
+      ({ id, created }) =>
+        !served.has(id) && !rollbacks.has(id) && now - created > keep,
+    )
     .sort((a, b) => a.created - b.created)
-    .slice(0, limit)
-    .map(({ id }) => id);
-  for (const id of stale) await vercel.remove(id);
-  return stale;
+    .slice(0, limit);
+  const removed: string[] = [];
+  for (const [i, { id }] of stale.entries()) {
+    if (i > 0 && i % RECHECK_EVERY === 0) served = await vercel.served();
+    if (served.has(id)) continue;
+    await vercel.remove(id);
+    removed.push(id);
+  }
+  return removed;
 };
 
 export interface VercelOptions {
@@ -69,6 +93,14 @@ interface Page {
   pagination?: { next?: number | null } | null;
 }
 
+interface DeploymentPage {
+  deployments?: {
+    uid: string;
+    created: number;
+    meta?: { docsVersion?: unknown } | null;
+  }[];
+}
+
 /** Creates a Vercel client that reads and removes the project's deployments. */
 export const createVercel = ({
   token,
@@ -76,12 +108,15 @@ export const createVercel = ({
   project,
   fetch: fetcher = globalThis.fetch,
 }: VercelOptions): Vercel => {
-  const request = async (path: string, method = "GET"): Promise<Response> => {
+  const call = async (path: string, method = "GET"): Promise<Response> => {
     const separator = path.includes("?") ? "&" : "?";
-    const response = await fetcher(`${VERCEL_URL}${path}${separator}teamId=${team}`, {
+    return await fetcher(`${VERCEL_URL}${path}${separator}teamId=${team}`, {
       method,
       headers: { Authorization: `Bearer ${token}` },
     });
+  };
+  const request = async (path: string, method = "GET"): Promise<Response> => {
+    const response = await call(path, method);
     if (!response.ok)
       throw new Error(`Vercel returned ${response.status} for ${method} ${path}`);
     return response;
@@ -89,10 +124,12 @@ export const createVercel = ({
   // Reads every page of a list, newest first.
   const list = async <T>(path: string, items: (page: unknown) => T[]): Promise<T[]> => {
     const all: T[] = [];
+    const separator = path.includes("?") ? "&" : "?";
     let until: number | null | undefined;
     do {
       const cursor = until == null ? "" : `&until=${until}`;
-      const page = (await (await request(`${path}&limit=100${cursor}`)).json()) as Page;
+      const response = await request(`${path}${separator}limit=100${cursor}`);
+      const page = (await response.json()) as Page;
       all.push(...items(page));
       until = page.pagination?.next;
     } while (until != null);
@@ -101,25 +138,38 @@ export const createVercel = ({
   return {
     deployments: async () =>
       await list(`/v6/deployments?projectId=${project}&target=production`, (page) =>
-        (
-          (page as { deployments?: { uid: string; created: number }[] }).deployments ??
-          []
-        ).map(({ uid, created }) => ({ id: uid, created })),
+        ((page as DeploymentPage).deployments ?? []).map(({ uid, created, meta }) => ({
+          id: uid,
+          created,
+          version:
+            typeof meta?.docsVersion === "string" && meta.docsVersion !== ""
+              ? meta.docsVersion
+              : null,
+        })),
       ),
     served: async () => {
-      const domains = (await (
-        await request(`/v9/projects/${project}/domains?limit=100`)
-      ).json()) as { domains?: { name: string }[] };
-      const names = (domains.domains ?? []).map(({ name }) => name);
+      const names = await list(`/v9/projects/${project}/domains`, (page) =>
+        ((page as { domains?: { name: string }[] }).domains ?? []).map(
+          ({ name }) => name,
+        ),
+      );
       if (names.length === 0) throw new Error(`Project ${project} has no domains`);
       const served = new Set<string>();
       for (const name of names) {
-        const alias = (await (await request(`/v4/aliases/${name}`)).json()) as {
+        const response = await call(`/v4/aliases/${name}`);
+        // The alias API answers 404 when a host that a deploy just added serves
+        // nothing yet. Such a host protects no deployment.
+        if (response.status === 404) continue;
+        if (!response.ok)
+          throw new Error(
+            `Vercel returned ${response.status} for GET /v4/aliases/${name}`,
+          );
+        const { deploymentId } = (await response.json()) as {
           deploymentId?: string | null;
         };
-        if (alias.deploymentId == null || alias.deploymentId === "")
+        if (deploymentId == null || deploymentId === "")
           throw new Error(`${name} serves no deployment`);
-        served.add(alias.deploymentId);
+        served.add(deploymentId);
       }
       return served;
     },
