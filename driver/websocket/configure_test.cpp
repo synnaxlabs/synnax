@@ -181,9 +181,8 @@ protected:
     /// fails.
     synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
         EXPECT_EQ(this->configure_task(entry), nullptr);
-        const auto statuses = this->ctx->snapshot();
-        EXPECT_FALSE(statuses.empty());
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
+        EXPECT_FALSE(this->ctx->snapshot().empty());
+        return this->ctx->last_status();
     }
 
     /// @returns a virtual float64 channel that it creates.
