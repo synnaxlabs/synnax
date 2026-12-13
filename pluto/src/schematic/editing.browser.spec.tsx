@@ -1552,6 +1552,23 @@ describe("Schematic editing", () => {
       await waitFor(async () => expect(await parentOf(s, "v")).toBeUndefined());
     });
 
+    it("should keep in its container the copy that an Option-drag out leaves", async () => {
+      const s = await renderSchematic([
+        CONTAINER,
+        { ...valve("v", { x: 400, y: 140 }), parent: "c" },
+      ]);
+      fireEvent.dblClick(query('.react-flow__node[data-id="v"]'));
+      await waitFor(() => expect(selectedKeys()).toEqual(["v"]));
+      const from = body("v");
+      await drag(from, xy.translate(from, { x: -300, y: 0 }), { altKey: true });
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        const copy = nodes.find((n) => !["c", "v"].includes(n.key));
+        expect(copy).toMatchObject({ position: { x: 400, y: 140 }, parent: "c" });
+        expect(nodes.find((n) => n.key === "v")?.parent).toBeUndefined();
+      });
+    });
+
     it("should keep a symbol dragged within its container in it", async () => {
       const s = await renderSchematic([
         CONTAINER,
