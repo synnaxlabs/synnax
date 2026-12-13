@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { color } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
+import { Primitive } from "@/schematic/node/common/primitive";
 
 /** GROUND is the color of the canvas, which the shapes of an ISO drawing fill with. */
 const GROUND = "var(--pluto-gray-l0)";
@@ -63,7 +64,7 @@ const SHAPE = /<(path|rect|circle|ellipse|polygon|polyline)\b([^>]*?)\s*(\/?)>/g
  * the body, which fills gray while the symbol is active. Solid shapes keep the symbol's
  * color, and lines keep their stroke.
  */
-export const restyle = (svg: string): string =>
+const restyle = (svg: string): string =>
   svg.replace(SHAPE, (shape: string, tag: string, attrs: string, end: string) => {
     if (/\sfill=/.test(attrs) || attrs.includes(DETAIL)) return shape;
     const classed = /\sclass="/.test(attrs)
@@ -135,9 +136,9 @@ export const create = ({
 const MARGIN = 2;
 /**
  * SURFACE is how far above the gray of a vessel's liquid its surface line reaches: 1.5
- * px at the size of built-in drawings.
+ * px at the size of built-in drawings, which show at BASE_SCALE of their units.
  */
-const SURFACE = 1.5 / 0.8;
+const SURFACE = 1.5 / Primitive.BASE_SCALE;
 
 const n = (v: number): number => Math.round(v * 1000) / 1000;
 
@@ -218,8 +219,9 @@ export const createVessel = (v: Vessel): schematic.symbol.Spec => {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(bw)} ${n(bh)}">` +
     `<path d="${d}" fill="${GROUND}" stroke="none" />` +
-    `<path class="${LEVEL} ${SOLID}" d="${d}" transform="translate(0 -${n(SURFACE)})" ` +
-    `fill="var(--pluto-symbol-display)" stroke="none" />` +
+    `<path class="${LEVEL} ${SOLID}" d="${d}" ` +
+    `transform="translate(0 -${n(SURFACE)})" fill="var(--pluto-symbol-display)" ` +
+    `stroke="none" />` +
     `<path class="${LEVEL}" d="${d}" fill="${LIQUID}" stroke="none" />` +
     `<path d="${d}" />` +
     `</svg>`;
