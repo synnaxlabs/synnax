@@ -918,7 +918,7 @@ class Client:
         @functools.wraps(f)
         def wrapper(state: Latest) -> None:
             # One commit sets every range it holds in one frame.
-            samples = state._state[_RANGE_SET_CHANNEL]
+            samples = state.series(_RANGE_SET_CHANNEL)
             for r in self._sugar([Payload.model_validate(s) for s in samples]):
                 f(r)
 
