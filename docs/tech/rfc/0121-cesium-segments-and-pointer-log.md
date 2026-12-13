@@ -633,18 +633,18 @@ table, 24 bytes per section: kind and record version (`uint16` each), record siz
 Record order is fixed (keys rising, then identities, then offsets), so the bytes of a
 file depend on the state alone. A count is the index of the next record minus its own.
 
-| Section           | Record size | Fields, in order                                                                                                                                                                                                                                  |
-| ----------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 Parts (head)    | 48          | Part identity, generation of the switch that wrote it, file length, lowest and highest pointer time (8 bytes each); offset of its bitmap in section 2 or `0xFFFFFFFF`, header CRC of the part (4 each)                                            |
-| 2 Dead (head)     | 1           | Bitmap bytes. Bit `i` of the bitmap of a part: segment record `i` of that part is dead                                                                                                                                                            |
-| 3 Kills (head)    | 24          | Key and flags (4 each; bit 0: every segment of the key), segment identity (8), generation (8). A dead mark for parts of that generation or older that is not yet in a bitmap                                                                      |
-| 4 Channels (head) | 24          | Key, index of its first segment record, oldest and newest part that hold the key (indexes in section 1, read by history lookups) (4 each); size of the samples of the key in parts (8)                                                            |
-| 4 Channels (part) | 8           | Key, index of its first segment record (4 each)                                                                                                                                                                                                   |
-| 5 Segments        | 32          | Identity (8); clock key, length, `tail_crc`, index of its first pointer record (4 each); format version (2); type code (1); flags (1; bit 0 sealed, bit 1 has a check file, bit 2 kept); old file number `N` of a version 0 segment (2); zero (2) |
-| 6 Pointers        | 36          | First stamp, last stamp, alignment (8 each); stream offset, byte length, samples (4 each)                                                                                                                                                         |
-| 7                 | -           | Not used, so sections 8 and 9 keep their numbers                                                                                                                                                                                                  |
-| 8 Clocks          | 4           | The distinct clock keys that data segments in the file name, in rising order. `Delete`, `Keys`, and the delete guard read it                                                                                                                      |
-| 9 Intents (head)  | 4           | The key of each live delete intent (§4.1), in rising order                                                                                                                                                                                        |
+| Section           | Record size | Fields, in order                                                                                                                                                                                                                                                       |
+| ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 Parts (head)    | 48          | Part identity, generation of the switch that wrote it, file length, lowest and highest pointer time (8 bytes each); offset of its bitmap in section 2 or `0xFFFFFFFF`, header CRC of the part (4 each)                                                                 |
+| 2 Dead (head)     | 1           | Bitmap bytes. Bit `i` of the bitmap of a part: segment record `i` of that part is dead                                                                                                                                                                                 |
+| 3 Kills (head)    | 24          | Key and flags (4 each; bit 0: every segment of the key), segment identity (8), generation (8). A dead mark for parts of that generation or older that is not yet in a bitmap                                                                                           |
+| 4 Channels (head) | 32          | Key, index of its first segment record, oldest and newest part that hold the key (indexes in section 1, read by history lookups) (4 each); size of the samples of the key in parts, and a stamp that none of its samples in parts comes after, 0 with no part (8 each) |
+| 4 Channels (part) | 8           | Key, index of its first segment record (4 each)                                                                                                                                                                                                                        |
+| 5 Segments        | 32          | Identity (8); clock key, length, `tail_crc`, index of its first pointer record (4 each); format version (2); type code (1); flags (1; bit 0 sealed, bit 1 has a check file, bit 2 kept); old file number `N` of a version 0 segment (2); zero (2)                      |
+| 6 Pointers        | 36          | First stamp, last stamp, alignment (8 each); stream offset, byte length, samples (4 each)                                                                                                                                                                              |
+| 7                 | -           | Not used, so sections 8 and 9 keep their numbers                                                                                                                                                                                                                       |
+| 8 Clocks          | 4           | The distinct clock keys that data segments in the file name, in rising order. `Delete`, `Keys`, and the delete guard read it                                                                                                                                           |
+| 9 Intents (head)  | 4           | The key of each live delete intent (§4.1), in rising order                                                                                                                                                                                                             |
 
 - **Head**: Every open segment, every segment sealed since the last part, every segment
   that waits for a rewrite, and the dead marks that parts still need. Pointers in the
@@ -668,7 +668,11 @@ file depend on the state alone. A count is the index of the next record minus it
   and cuts them there; they stay in memory until the next switch.
 - **Lazy history**: The engine holds only the state of the head in memory. Reads, the
   claim check of a writer on old time, deletes, and compaction load part chunks through
-  a cache.
+  a cache. The state keeps the last stamp of each channel in parts, from its record in
+  the head. So a commit after it, as each live commit is, reads no part, and a bad part
+  stops no live write. A Tombstone that takes every sample from its start on lowers the
+  stamp to just before that start. Nothing else lowers it, since a stamp that is too
+  high costs only a part read.
 
 **The switch**: `L` is the log owner and `C` the checkpointer. The root holds the live
 log `g`, its head, and the newest older head that exists with every log from its
@@ -816,7 +820,9 @@ to a writer, and the Core and its other writers go on.
    open with `ErrCorrupt`.
 3. When no head passes and a head name exists, refuse to open with `ErrCorrupt`. With no
    head name and a `<key>/meta.json`, run the conversion (§9). An empty root is new.
-4. Check that each part that the head names exists with its length. Read no part byte.
+4. Check that each part that the head names exists with its length, and read no part
+   byte. A part that is missing or has another length is a bad part (§6, row 5c): the
+   open goes on.
 5. Replay the logs from the generation of the head, in order. A header copy must pass
    and hold the generation, the next sequence, and the `crc` of the last valid frame
    before it. A frame is valid when its magic, bounds, sequence, link, and `crc` pass. A
@@ -824,7 +830,10 @@ to a writer, and the Core and its other writers go on.
    frame that fails at the end of the last frame needs no second read when a valid frame
    continues at the next 4 KiB boundary: the writer starts each frame at one offset, so
    no other frame can continue there. A record in a valid frame that breaks a rule of
-   §5.2 refuses the open.
+   §5.2 refuses the open. When a record reaches a bad part, a Commit skips the overlap
+   check there, since its writer made the check before it logged, and a record that
+   names its segment or key makes its kill with no read. A Tombstone names a time range,
+   so it needs the records of the part, and the open returns `ErrCorrupt`.
 6. At the first position `X` where no valid frame continues log `h`, at the end of the
    last frame or at the next 4 KiB boundary, look at log `h + 1`. A header there that
    passes and links to the last valid frame ends log `h`: go on in log `h + 1`.
@@ -1019,22 +1028,23 @@ the first write takes over only durable commits.
 - **Continuation**: A group with an `Index` takes that key as its clock with no
   continuation (RFC 0120 §4.8). At open, for each other group, Cesium takes as
   candidates the clock of the newest segment of each key of the group (the one with the
-  latest last stamp), from the state or from the key's newest part record. When an open
-  writer holds that clock, the key's newest open segment on a clock that no writer holds
-  stands in, so a session that takes a command channel again reuses its clock. It drops
-  a candidate that is a key of the group, one that an open writer holds, one that
-  another group of the same open took, one whose directory `Open` skipped for a bad or
-  missing channel file, as a create refuses that key, one whose last stamp is not before
-  the writer's start, and one that the Core named as a clock with a channel record
-  (`DB.SetRecordedClocks`, NEW, from RFC 0120 Phase 50). The Core calls it after its
-  start check and before any writer opens, since that check reads `Keys` from the open
-  database. The group with the most keys on one candidate picks first, and on a tie the
-  earlier group of the open. Each group takes the candidate that the most of its keys
-  name, then the one with the latest last stamp, then the lowest key, and else leases a
-  new key (RFC 0120 §4.0). A key of the group on another clock starts a new segment on
-  the chosen clock. The first drop rule keeps a group's stamps out of a key that times
-  itself, such as an index channel that the migration keeps as a timestamp channel, with
-  no stored flag (RFC 0120 §4.11, hard rule 4).
+  latest last stamp), from the state or from the key's newest part record. A record that
+  it cannot read gives no candidate. When an open writer holds that clock, the key's
+  newest open segment on a clock that no writer holds stands in, so a session that takes
+  a command channel again reuses its clock. It drops a candidate that is a key of the
+  group, one that an open writer holds, one that another group of the same open took,
+  one whose directory `Open` skipped for a bad or missing channel file, as a create
+  refuses that key, one whose last stamp is not before the writer's start, and one that
+  the Core named as a clock with a channel record (`DB.SetRecordedClocks`, NEW, from RFC
+  0120 Phase 50). The Core calls it after its start check and before any writer opens,
+  since that check reads `Keys` from the open database. The group with the most keys on
+  one candidate picks first, and on a tie the earlier group of the open. Each group
+  takes the candidate that the most of its keys name, then the one with the latest last
+  stamp, then the lowest key, and else leases a new key (RFC 0120 §4.0). A key of the
+  group on another clock starts a new segment on the chosen clock. The first drop rule
+  keeps a group's stamps out of a key that times itself, such as an index channel that
+  the migration keeps as a timestamp channel, with no stored flag (RFC 0120 §4.11, hard
+  rule 4).
 - **One writer per clock**: A clock has at most one live open writer, which holds the
   clock's claim. Until RFC 0120 Phase 50, `Bounded` writers of an `Index` group, such as
   a drainer or a Sparkplug history fill, share that index's clock with the live writer,
@@ -1185,10 +1195,10 @@ does not panic.
 | 1 Crash                                                                                       | A torn or absent last frame, and segment bytes past committed lengths                                             | Cuts the tail (§5.5) and seals the open segments. Every acked entry is before the cut                                                                                                                                                                                                                                                                                                                                                                                         |
 | 2 Partial survival of unsynced blocks and names                                               | Any mix past a committed length or in a file that no record names, and a torn disk block that holds a durable end | The same cut, then the check of each durable end's disk block (§5.5 step 10). A named segment and its directory entry were synced before its entry was written                                                                                                                                                                                                                                                                                                                |
 | 3 Torn write                                                                                  | A frame with a missing sector fails its `crc`. No durable byte is written twice with other bytes                  | Cuts the frame as a torn tail. Handles a head with a zero header sector by §5.5 step 2                                                                                                                                                                                                                                                                                                                                                                                        |
-| 4 Lost directory entry                                                                        | A named file is never lost: `SyncDir` comes before the record. A removed file can come back                       | The orphan pass removes it. A log or part that a head names and that is missing is damage of that head, which the Core repairs at start. A missing segment fails its reads with `ErrCorrupt`                                                                                                                                                                                                                                                                                  |
+| 4 Lost directory entry                                                                        | A named file is never lost: `SyncDir` comes before the record. A removed file can come back                       | The orphan pass removes it. A log that a head names and that is missing is damage of that head, which the Core repairs at start. A missing part is as a bad part (row 5c). A missing segment fails its reads with `ErrCorrupt`                                                                                                                                                                                                                                                |
 | 5a One-time read fault                                                                        | The second read passes                                                                                            | No loss and no refusal                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 5b Lasting corruption before the confirmed offset of the log, or of a head                    | A bad frame with a valid frame or a linked header after it, or a bad chunk of a head                              | Log: `Open` returns `ErrCorrupt` and drops nothing, and the Core repairs (§6.0) and opens. Newest head: opens from the head before it and replays its logs. Both heads: as a bad log                                                                                                                                                                                                                                                                                          |
-| 5c Lasting corruption of a data block, a part, or a check file                                | A check that fails on two reads                                                                                   | That read returns `ErrCorrupt` with key, segment, and offset. The engine goes on, and the Core raises a status. `synnax repair` writes a bad part again (§6.0 step 1)                                                                                                                                                                                                                                                                                                         |
+| 5c Lasting corruption of a data block, a part, or a check file                                | A check that fails on two reads                                                                                   | That read returns `ErrCorrupt` with key, segment, and offset, as does a backfill or a delete that reaches the records of a bad part. The orphan pass removes no file of a channel that the bad part can hold. The engine opens and goes on, and the Core raises a status. `synnax repair` writes a bad part again (§6.0 step 1)                                                                                                                                               |
 | 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                   |
 | 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again |
@@ -1229,8 +1239,9 @@ the bad one, so repair loses only the records of the bad frame.
 1. Find the damage as recovery does (§5.5 steps 1 to 7). When an open would pass, say so
    and stop, unless a part that the head names fails its checks. Repair then writes that
    part again, under a new identity, from the records that it can read. It lists each
-   segment whose record it cannot read, and renames its file as step 5 does. Only a
-   person runs this, since the Core starts with such a part (§6, row 5c).
+   segment whose record it cannot read, and renames its file as step 5 does. A person
+   runs this, since the Core starts with such a part (§6, row 5c). Only when a Tombstone
+   of the log needs the part (§5.5 step 5) does the Core run it, at start.
 2. Build the base state. Log damage: the head in use, every frame before the bad frame,
    and every valid frame after it. Both heads bad: every part whose header sector and
    chunks pass (a segment in two parts takes the record of the newer switch), then each
