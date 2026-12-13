@@ -30,9 +30,9 @@
     fill: none;
 }
 
-/* Supports are solid steel in the theme's grays: members in front of the vessel one
-   step from the ground more than those behind it, and an upper edge that catches the
-   light. They take presses, so a press on them selects the tank. */
+/* Supports are solid steel in the theme's grays: members in front of the vessel stand
+   two steps further from the ground than those behind it, and an upper edge catches
+   the light. They take presses, so a press on them selects the tank. */
 .pluto-tank__steel {
     fill: var(--pluto-gray-l4);
     stroke: var(--pluto-gray-l6);
