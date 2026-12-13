@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(186))
+		Expect(names).To(HaveLen(204))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -97,6 +97,18 @@ var _ = Describe("Builtins", func() {
 		Entry("bell nozzle", "bell_nozzle"),
 		Entry("olet tee", "olet_tee"),
 		Entry("block tee", "block_tee"),
+	)
+
+	DescribeTable("Should ship the test stand parts that show no state as static",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("injector", "injector"),
+		Entry("composite bottle", "composite_bottle"),
+		Entry("steel bottle", "steel_bottle"),
+		Entry("vent stack", "vent_stack"),
 	)
 
 	DescribeTable(
@@ -167,7 +179,7 @@ var _ = Describe("Builtins", func() {
 	)
 
 	DescribeTable(
-		"Should ship each switch that reports its contact with no command",
+		"Should ship each part that reports a switch state with no command",
 		func(name string) {
 			b := builtin(name)
 			Expect(b.States).To(HaveLen(1))
@@ -177,7 +189,18 @@ var _ = Describe("Builtins", func() {
 		},
 		Entry("process switch", "process_switch"),
 		Entry("position switch", "position_switch"),
+		Entry("quick disconnect, on while mated", "quick_disconnect"),
+		Entry("flare stack, on while lit", "flare_stack"),
 	)
+
+	It("Should hold the position of a linear actuator in one number state", func() {
+		b := builtin("linear_actuator")
+		Expect(b.States).To(Equal([]symbol.State{{Variant: symbol.NumberState{
+			BaseState: symbol.BaseState{Key: "value", Name: "Value"},
+			Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+		}}}))
+		Expect(b.Commands).To(BeEmpty())
+	})
 
 	DescribeTable(
 		"Should name the commands of each family",
@@ -217,6 +240,31 @@ var _ = Describe("Builtins", func() {
 			"switch",
 			"thruster",
 			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"igniter",
+			"igniter",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"rocket motor",
+			"solid_rocket_motor",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"turbopump",
+			"turbopump",
+			shipped{enumeration.PumpKey, "Stop", "Start"},
+		),
+		Entry(
+			"machine on a test bed",
+			"dynamometer",
+			shipped{enumeration.PumpKey, "Stop", "Start"},
+		),
+		Entry(
+			"thermal test machine",
+			"environmental_chamber",
+			shipped{enumeration.PumpKey, "Stop", "Start"},
 		),
 	)
 
