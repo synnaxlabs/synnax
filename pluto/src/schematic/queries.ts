@@ -21,6 +21,7 @@ import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Layers } from "@/schematic/layers";
+import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
@@ -316,21 +317,25 @@ export const {
 } = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
   domain: (client) => client.schematics,
   // Group fan-out runs before the edge paths so member moves also get edge path
-  // updates, and heal runs last so it sees every pipe the batch removes. Still moves
-  // drop after the fan-out, so a member that the batch holds in place stays there, and
-  // box refits run after them, so a still frame refits nothing.
+  // updates, and heal runs after them so it sees every pipe the batch removes. Still
+  // moves drop after the fan-out, so a member that the batch holds in place stays
+  // there, and box refits run after them, so a still frame refits nothing. A nozzle
+  // leaves with its pipe last, once heal has settled which pipes stay.
   preprocess: (current, actions) =>
-    tee.heal(
+    Node.Tank.release(
       current,
-      inheritEdgeColor(
+      tee.heal(
         current,
-        augmentWithEdgePaths(
+        inheritEdgeColor(
           current,
-          Group.refitBoxes(
+          augmentWithEdgePaths(
             current,
-            dropStillMoves(
+            Group.refitBoxes(
               current,
-              Group.fanOutMoves(current, Order.stackNew(current, actions)),
+              dropStillMoves(
+                current,
+                Group.fanOutMoves(current, Order.stackNew(current, actions)),
+              ),
             ),
           ),
         ),

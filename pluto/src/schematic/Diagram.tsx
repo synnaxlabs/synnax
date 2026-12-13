@@ -98,6 +98,14 @@ const [FocusContext, useFocusContext] = context.create<string | null>({
 
 export { FocusContext };
 
+// How drags snap, so the pen snaps a nozzle on a tank's wall as they do.
+const [SnapContext, useSnapContext] = context.create<Base.snap.State | undefined>({
+  defaultValue: undefined,
+  displayName: "Schematic.SnapContext",
+});
+
+export { SnapContext };
+
 // Whether one of the groups is selected. A selected item that a selected group holds
 // leaves its outline and edit controls to the group.
 const useAnySelected = (groups: readonly string[], selected: boolean): boolean =>
@@ -309,7 +317,8 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const occupied = Node.Handle.occupiedOf(held);
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
-  usePen(lines, fullRef, nodeConfigsRef);
+  const snapRef = useSyncedRef(useSnapContext());
+  usePen(lines, fullRef, nodeConfigsRef, snapRef);
   useSplice(lines, fullRef, nodeConfigsRef);
 
   const recompute = (budget?: number): void => {
