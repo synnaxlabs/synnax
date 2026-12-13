@@ -273,8 +273,8 @@ const share = (found: Found[]): void => {
       crossing.pins = [0];
       continue;
     }
-    // Lines that leave in one direction from one line along the wall pass a straight
-    // part of it side by side.
+    // Crossings that point one way from one line square to that way sit side by side
+    // on a straight part of the wall.
     const station = round(at.x * out.x + at.y * out.y);
     const key = `${wall} ${mark} ${round(out.x)} ${round(out.y)} ${station}`;
     const side = sides.get(key) ?? [];
