@@ -380,6 +380,29 @@ var _ = Describe("Switch", func() {
 				},
 			)
 
+			It(
+				"Should count the entries ahead in the same frame toward the end of the "+
+					"log while the next file is not ready",
+				func() {
+					failed := make(chan uint64, 4)
+					open(failing(failed))
+					Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+					fs.Hold()
+					first := l.Append(commitEntry(64))
+					Eventually(fs.Held()).Should(Receive())
+					fit := []log.Ack{
+						l.Append(commitEntry(logSize * 3 / 8)),
+						l.Append(commitEntry(logSize * 3 / 8)),
+					}
+					over := l.Append(commitEntry(logSize / 4))
+					fs.Free()
+					Expect(first.Wait()).To(Equal(uint64(5)))
+					Expect(fit[0].Wait()).To(Equal(uint64(6)))
+					Expect(fit[1].Wait()).To(Equal(uint64(7)))
+					Expect(over.Wait()).Error().To(MatchError(ContainSubstring(full)))
+				},
+			)
+
 			// half appends two entries, so the next of their size passes three
 			// quarters.
 			half := func() {
