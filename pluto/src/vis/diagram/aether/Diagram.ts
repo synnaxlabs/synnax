@@ -38,7 +38,7 @@ interface InternalState {
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
 
-const PASSES = [render.LOWER_2D, render.UPPER_2D];
+const PASSES = [render.BACK_2D, render.LOWER_2D, render.UPPER_2D];
 
 export class Diagram extends aether.Composite<typeof diagramStateZ, InternalState> {
   static readonly TYPE = "Diagram";

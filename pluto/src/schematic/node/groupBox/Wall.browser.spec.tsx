@@ -10,20 +10,27 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { schematic } from "@synnaxlabs/client";
+import { schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type dimensions, narrow } from "@synnaxlabs/x";
+import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { server } from "vitest/browser";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { page, server } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Node } from "@/schematic/node";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { backdrop } from "@/vis/backdrop/aether";
+import { Diagram } from "@/vis/diagram";
+import { diagram } from "@/vis/diagram/aether";
+import { BINDINGS } from "@/vis/diagram/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
@@ -368,4 +375,188 @@ describe("Container name", () => {
     await vi.waitUntil(() => container.querySelector(".pluto-group-box"));
     expect(container.textContent).not.toContain("Feed");
   });
+});
+
+describe("Container face", () => {
+  /** LEVEL stands in for what the lower canvas draws under the wall, such as the level
+   * of a tank that the container holds. */
+  const LEVEL = [0, 128, 255];
+  const AT: xy.XY = { x: 40, y: 30 };
+  const REGISTRY = { ...diagram.REGISTRY, ...backdrop.REGISTRY };
+  const NOOP_VIEWPORT = (): void => {};
+  // The diagram measures its region against the lower canvas.
+  const lower = document.createElement("div");
+
+  beforeAll(() => {
+    lower.className = "pluto-canvas--lower2d";
+    document.body.appendChild(lower);
+  });
+
+  afterAll(() => lower.remove());
+
+  interface Faced {
+    container: HTMLElement;
+    recorder: canvasTest.Recorder;
+  }
+
+  /** renderFaced draws a container of wall in a diagram, at AT. */
+  const renderFaced = async (
+    wall: schematic.Wall,
+    theme: (typeof THEMES)[number][1],
+    client?: Synnax,
+  ): Promise<Faced> => {
+    const recorder = canvasTest.record();
+    const Wrapper =
+      client == null
+        ? createSynnaxWrapper({
+            client: null,
+            renderContext: recorder,
+            additionalRegistry: REGISTRY,
+          })
+        : await createAsyncSynnaxWrapper({
+            client,
+            renderContext: recorder,
+            additionalRegistry: REGISTRY,
+          });
+    const config = schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall });
+    const NodeView = ({ nodeKey, position }: Diagram.NodeProps): ReactElement => (
+      <Node.GroupBox.spec.Node
+        nodeKey={nodeKey}
+        position={position}
+        selected={false}
+        onConfigChange={NOOP}
+        config={config}
+      />
+    );
+    const Faced = Diagram.create({ node: Component.renderProp(NodeView) });
+    const { container } = await render(
+      <Wrapper>
+        <Theming.Provider theme={theme}>
+          <Shortcut.Provider bindings={BINDINGS} os="macOS">
+            <Haul.Provider>
+              <Node.GroupBox.MembersProvider value={new Map()}>
+                <div style={{ width: 600, height: 400 }}>
+                  <Faced
+                    nodes={[{ key: "c", position: AT }]}
+                    edges={[]}
+                    onNodesChange={NOOP}
+                    onEdgesChange={NOOP}
+                    selected={[]}
+                    onSelectionChange={NOOP}
+                    editable={false}
+                    onEditableChange={NOOP}
+                    viewport={{ position: xy.ZERO, zoom: 1 }}
+                    onViewportChange={NOOP_VIEWPORT}
+                    fitViewOnResize={false}
+                    setFitViewOnResize={NOOP}
+                    viewportMode="zoom"
+                    onViewportModeChange={NOOP}
+                    visible
+                  />
+                </div>
+              </Node.GroupBox.MembersProvider>
+            </Haul.Provider>
+          </Shortcut.Provider>
+        </Theming.Provider>
+      </Wrapper>,
+    );
+    const flow = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".react-flow"),
+    );
+    flow.style.background = `rgb(${LEVEL.join(",")})`;
+    return { container, recorder };
+  };
+
+  /** middleOf returns the red, green, and blue on screen at the middle of el. */
+  const middleOf = async (el: Element): Promise<number[]> => {
+    const shot = await page.screenshot({ element: el, save: false });
+    const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
+    const image = await createImageBitmap(blob);
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const ctx = canvas.getContext("2d");
+    if (ctx == null) throw new Error("no 2D canvas context");
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(
+      Math.floor(image.width / 2),
+      Math.floor(image.height / 2),
+      1,
+      1,
+    );
+    return [...data].slice(0, 3);
+  };
+
+  const expectLevel = async (wall: SVGSVGElement): Promise<void> =>
+    await vi.waitFor(async () => {
+      const got = await middleOf(wall);
+      got.forEach((c, i) =>
+        expect(Math.abs(c - LEVEL[i]), got.join(",")).toBeLessThan(4),
+      );
+    });
+
+  const CABINET = createWall(
+    { type: "builtin", name: "outline_cabinet" },
+    "enclosure",
+    {
+      width: 240,
+      height: 160,
+    },
+  );
+
+  it("should show the level of a tank inside a cabinet", async () => {
+    const { container } = await renderFaced(CABINET, Theming.SYNNAX_LIGHT);
+    await expectLevel(await wallOf(container));
+  });
+
+  it("should show the level of a tank inside a filled custom outline", async () => {
+    const client = createTestClient();
+    const hull = await client.schematics.symbols.create({
+      name: "Filled hull",
+      data: {
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
+            '<rect x="2" y="2" width="96" height="46" rx="8" fill="#444444" ' +
+            'stroke="#888888"/></svg>',
+        },
+      },
+    });
+    const wall = createWall({ type: "custom", key: hull.key }, "sealed", {
+      width: 240,
+      height: 120,
+    });
+    const { container } = await renderFaced(wall, Theming.SYNNAX_LIGHT, client);
+    await expectLevel(await wallOf(container));
+  });
+
+  it.each(THEMES)(
+    "should draw the ground and mounting plate of a cabinet on the lower canvas in %s",
+    async (_, theme) => {
+      const { container, recorder } = await renderFaced(CABINET, theme);
+      await wallOf(container);
+      const fills = (): string[] =>
+        recorder.lower2d.calls
+          .filter((c) => c.op === "set:fillStyle")
+          .map((c) => c.args[0] as string);
+      const want = ["var(--pluto-gray-l0)", "var(--pluto-gray-l2)"].map((v) =>
+        color.hex(resolve(v, "fill")),
+      );
+      // The recording loop draws only when asked, as the loop draws a frame.
+      await vi.waitFor(() => {
+        recorder.renderLast(diagram.Diagram.TYPE);
+        expect(fills()).toEqual(expect.arrayContaining(want));
+      });
+      // The face covers the cabinet where it sits in the diagram.
+      const drawn = box.bound(
+        recorder.lower2d.calls
+          .filter((c) => c.op === "moveTo" || c.op === "lineTo")
+          .map((c) => xy.construct(c.args[0] as number, c.args[1] as number)),
+      );
+      const { width, height } = CABINET.dimensions;
+      expect(Math.abs(box.left(drawn) - AT.x)).toBeLessThan(4);
+      expect(Math.abs(box.top(drawn) - AT.y)).toBeLessThan(4);
+      expect(Math.abs(box.right(drawn) - AT.x - width)).toBeLessThan(4);
+      expect(Math.abs(box.bottom(drawn) - AT.y - height)).toBeLessThan(4);
+    },
+  );
 });

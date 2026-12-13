@@ -58,6 +58,14 @@
     pointer-events: none;
 }
 
+/* In a diagram, the canvas fills a wall's shapes under the levels of its members, so
+   the wall draws only their strokes. */
+.pluto-group-box__backed {
+    /* stylelint-disable-next-line declaration-no-important -- outranks the fill that a
+       look of a custom outline sets inline */
+    fill: none !important;
+}
+
 /* A container's name sits above its wall from its left edge, as far out as a symbol's
    label sits from its symbol. It takes presses only while a person edits. */
 .pluto-group-box__name {

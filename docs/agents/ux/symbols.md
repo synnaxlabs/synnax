@@ -558,6 +558,8 @@
 - A custom outline stretches to the container, and its strokes keep their width. It
   fills only the shapes that set a fill, as a symbol drawing does. A missing outline
   draws the box.
+- The parts inside a container draw over the face of its outline, so a tank's level
+  shows inside a cabinet or a filled custom outline.
 - The outlines are the built-ins `outline_box`, `outline_can`, and `outline_cabinet`.
   They draw only as walls, so the symbols tab does not list them.
 - A look can paint with a gray of the theme by its role: Ground, Box, Wall, Quiet, Line,

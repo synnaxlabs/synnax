@@ -11,6 +11,7 @@ import "@/schematic/node/groupBox/groupBox.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
+import type { xy } from "@synnaxlabs/x";
 import { type NodesStore, useEqualSelector, useNodesStore } from "@xyflow/react";
 import type { ReactElement } from "react";
 
@@ -25,6 +26,8 @@ export interface PrimitiveProps {
   wall?: schematic.Wall;
   /** name is the name of the group, which a container draws above its wall. */
   name?: string;
+  /** position is where the group sits in its diagram. */
+  position?: xy.XY;
   className?: string;
 }
 
@@ -38,7 +41,7 @@ const Fitted = ({
   nodeKey,
   members,
   className,
-}: Omit<PrimitiveProps, "wall" | "name">): ReactElement => {
+}: Omit<PrimitiveProps, "wall" | "name" | "position">): ReactElement => {
   const size = useNodesStore(
     useEqualSelector(
       (s: NodesStore): Size => {
@@ -76,6 +79,7 @@ const Fitted = ({
 export const Primitive = ({
   wall,
   name = "",
+  position,
   className,
   ...rest
 }: PrimitiveProps): ReactElement =>
@@ -86,7 +90,7 @@ export const Primitive = ({
       className={CSS.cls(className, CSS.B("group-box"))}
       style={{ width: wall.dimensions.width, height: wall.dimensions.height }}
     >
-      <Wall wall={wall} />
+      <Wall wall={wall} nodeKey={rest.nodeKey} position={position} />
       {name !== "" && (
         <Text.Text level="h5" className={CSS.BE("group-box", "name")}>
           {name}
