@@ -334,6 +334,27 @@
               "include": "$self"
             }
           ]
+        },
+        {
+          "name": "meta.struct.definition.arc",
+          "begin": "^\\s*(?:(export)\\s+)?(struct)\\s+(\\w+)\\s*\\{",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.arc"
+            },
+            "2": {
+              "name": "keyword.other.arc"
+            },
+            "3": {
+              "name": "support.type.composite.arc entity.name.type.struct.arc"
+            }
+          },
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
         }
       ]
     },

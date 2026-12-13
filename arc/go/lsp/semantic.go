@@ -105,6 +105,7 @@ func extractSemanticTokens(
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
 	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
+	structKeywords, structFields := structIdents(allTokens)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
 	// control.set_authority).
@@ -118,6 +119,14 @@ func extractSemanticTokens(
 			continue
 		}
 		if isRoutingKey(allTokens, i) {
+			continue
+		}
+		if structKeywords.Contains(i) {
+			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeKeyword)
+			continue
+		}
+		if structFields.Contains(i) {
+			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeParameter)
 			continue
 		}
 		if isArgumentName(allTokens, i) {
@@ -509,6 +518,17 @@ func classifyTokenAt(
 			return nil
 		}
 		scope := symbol.ScopeAt(docIR.Symbols, line1, col0)
+		field := structMember(
+			ctx,
+			scope,
+			parser.Name{Head: qualifier, Tail: t.GetText()},
+		)
+		if field != nil {
+			if tokenType := classifyVarKind(field); tokenType != nil {
+				return tokenType
+			}
+			return mapSymbolKind(field.Kind)
+		}
 		mod, err := scope.Resolve(ctx, qualifier, symbol.WithoutUsageTracking)
 		if err != nil {
 			return nil
@@ -591,8 +611,10 @@ func mapSymbolKind(kind symbol.Kind) *uint32 {
 		tokenType = semanticTokenTypeStage
 	case symbol.KindBlock, symbol.KindLoop:
 		tokenType = semanticTokenTypeBlock
+	case symbol.KindStruct:
+		tokenType = SemanticTokenTypeType
 	case symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient, symbol.KindStruct:
+		symbol.KindAmbient:
 		tokenType = SemanticTokenTypeVariable
 	default:
 		panic("unknown symbol kind " + kind.String())

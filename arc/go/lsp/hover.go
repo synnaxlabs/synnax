@@ -75,6 +75,14 @@ func (s *Server) Hover(
 				},
 			}, nil
 		}
+		if member := structMember(ctx, scope, name); member != nil {
+			return &protocol.Hover{
+				Contents: &protocol.MarkupContent{
+					Kind:  protocol.MarkupKindMarkdown,
+					Value: s.symbolHover(member, name.String()),
+				},
+			}, nil
+		}
 		// Only a call knows the member, so each segment hovers the parameter.
 		if param := scope.BodyInput(p.name.Head); param != nil {
 			return &protocol.Hover{
@@ -677,6 +685,22 @@ func (s *Server) symbolHover(sym *symbol.Symbol, name string) string {
 // kindDoc returns the hover of sym for its kind, titled displayName.
 func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	var d doc.Doc
+	if sym.HoldsStruct() {
+		kind := "Struct Variable"
+		if sym.Kind == symbol.KindInput {
+			kind = "Struct Parameter"
+		}
+		return doc.New(
+			doc.TitleWithKind(displayName, kind),
+			doc.Code("arc", structSource(sym.Struct)),
+		)
+	}
+	if sym.IsField() {
+		return doc.New(
+			doc.TitleWithKind(displayName, "Field"),
+			doc.Detail("Type", variableTypeDetail(sym), true),
+		)
+	}
 	switch sym.Kind {
 	case symbol.KindFunction:
 		d = functionDoc(sym, displayName)
@@ -706,8 +730,12 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	case symbol.KindSequence, symbol.KindStage:
 		d = bodyDoc(sym, displayName)
-	case symbol.KindBlock, symbol.KindLoop, symbol.KindLoopVariable, symbol.KindAmbient,
-		symbol.KindStruct:
+	case symbol.KindStruct:
+		d = doc.New(
+			doc.TitleWithKind(displayName, "Struct"),
+			doc.Code("arc", structSource(sym)),
+		)
+	case symbol.KindBlock, symbol.KindLoop, symbol.KindLoopVariable, symbol.KindAmbient:
 		d = doc.New(doc.Title(displayName))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	default:
@@ -842,6 +870,15 @@ func (s *Server) symbolToLocation(
 ) *protocol.Location {
 	if sym.AST == nil {
 		return nil
+	}
+	if sym.IsField() {
+		field := fieldDeclaration(sym)
+		if field == nil {
+			return nil
+		}
+		return &protocol.Location{
+			URI: docURI, Range: tokenRange(field.IDENTIFIER().GetSymbol()),
+		}
 	}
 	tok := nameToken(sym.AST, sym.Name)
 	if tok == nil {
