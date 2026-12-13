@@ -555,6 +555,29 @@ TEST(MathAvgTest, AppliesAResetOnArrival) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 20.0);
 }
 
+/// @brief it should not fold the last sample again on a pass that brings only a false
+/// reset.
+TEST(MathAvgTest, DoesNotFoldASampleAgainOnAFalseReset) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0}, {sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+
+    auto reset = setup.make_reset_node();
+    write_reset(reset, {0}, {3 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+
+    write_source_f64(source, {60.0}, {4 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 30.0);
+}
+
 TEST(MathAvgTest, StampsFromTheDataInputWhenTheResetBatchIsLonger) {
     TestSetup setup(types::Kind::F64, "avg", {}, true);
     auto node = setup.create_node();
@@ -1167,6 +1190,49 @@ TEST(MathAvgTest, ClearsTheRunningSumAfterANodeReset) {
 
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->at<int32_t>(0), 2);
+}
+
+/// @brief it should average 64-bit integers exactly, as the Core does.
+TEST(MathAvgTest, AveragesLargeIntegersExactly) {
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto ctx = make_context();
+    constexpr int64_t odd = (int64_t{1} << 53) + 1;
+    constexpr auto i64_max = std::numeric_limits<int64_t>::max();
+    constexpr auto i64_min = std::numeric_limits<int64_t>::min();
+    constexpr auto u64_max = std::numeric_limits<uint64_t>::max();
+
+    const auto avg_i64 = [&](const std::vector<int64_t> &values) {
+        TestSetup setup(types::Kind::I64, "avg");
+        auto node = setup.create_node();
+        auto source = setup.make_source_node();
+        source.output(0) = x::mem::make_local_shared<x::telem::Series>(values);
+        source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<int64_t>(values.size(), sec)
+        );
+        source.mark_fresh(0);
+        EXPECT_NIL(node->next(ctx));
+        return setup.make_target_node().output(0)->at<int64_t>(0);
+    };
+    EXPECT_EQ(avg_i64({odd}), odd);
+    EXPECT_EQ(avg_i64({i64_max, i64_max}), i64_max);
+    EXPECT_EQ(avg_i64({i64_min, i64_min}), i64_min);
+    EXPECT_EQ(avg_i64({i64_min, i64_min + 1}), i64_min + 1);
+    EXPECT_EQ(avg_i64({-odd, -1}), -(int64_t{1} << 52) - 1);
+
+    TestSetup setup(types::Kind::U64, "avg");
+    auto node = setup.create_node();
+    for (int64_t i = 1; i <= 3; i++) {
+        auto source = setup.make_source_node();
+        source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<uint64_t>{u64_max}
+        );
+        source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<int64_t>{i * sec}
+        );
+        source.mark_fresh(0);
+        ASSERT_NIL(node->next(ctx));
+    }
+    EXPECT_EQ(setup.make_target_node().output(0)->at<uint64_t>(0), u64_max);
 }
 
 /// @brief it should drop the old minimum when the node resets.

@@ -68,5 +68,4 @@ func (g *appendGate) bind(ctx context.Context) (context.Context, context.CancelF
 	}
 }
 
-// closingStarted reports whether close started.
 func (g *appendGate) closingStarted() bool { return g.closing.Err() != nil }

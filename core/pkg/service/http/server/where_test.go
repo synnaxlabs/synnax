@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -56,18 +55,10 @@ var _ = Describe("Where", Ordered, func() {
 				env.Rack.EmbeddedKey,
 			),
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			d server.Server,
-		) rack.Key {
+		env.CreateRacks(ctx, vectors.Distinct(v, func(d server.Server) rack.Key {
 			return d.Rack
-		}))...)
-		for _, d := range v.Records {
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[server.Key, server.Server]().Entry(&d).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		}
+		})...)
+		vectors.Create(ctx, whereDB, v)
 	})
 
 	vectors.DescribeCases(

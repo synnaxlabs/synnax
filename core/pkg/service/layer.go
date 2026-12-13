@@ -102,6 +102,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
+	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -359,6 +360,9 @@ type Layer struct {
 	UDP *udp.Service
 	// CAN owns the stored configuration records of the CAN task types.
 	CAN *can.Service
+	// WebSocket owns the WebSocket servers and the stored configuration records of the
+	// WebSocket task types.
+	WebSocket *websocket.Service
 	// TaskStopper stops running tasks ahead of a delete.
 	TaskStopper *task.Stopper
 	// ArcTask owns the stored configuration records of the arc task type.
@@ -1300,6 +1304,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.CAN) {
 		return nil, err
 	}
+	if l.WebSocket, err = websocket.OpenService(ctx, websocket.ServiceConfig{
+		Instrumentation: cfg.Child("websocket"),
+		DB:              cfg.Distribution.DB,
+		Channel:         l.Channel,
+		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Signals:         l.Signals,
+	}); !ok(err, l.WebSocket) {
+		return nil, err
+	}
 	// Arc task configs reference Arcs, and the task migrations write them.
 	arcTable, err := arc.OpenTable(ctx, arc.TableConfig{
 		Instrumentation: cfg.Child("arc"),
@@ -1368,7 +1384,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
-		l.CAN.Stores(),
+		l.CAN.Stores(), l.WebSocket.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {
@@ -1474,6 +1490,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
 			resource.TypeView:            l.View.Resources(),
+			resource.TypeWebsocketServer: l.WebSocket.Servers.Resources(),
 		},
 		Denied: map[resource.Type]resource.Denial{
 			resource.TypeCalculation: l.Calculation.Denial,
@@ -1739,6 +1756,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeUDPSocket,
 	resource.TypeSerialPort,
 	resource.TypeCANBus,
+	resource.TypeWebsocketServer,
 }
 
 // movedDevices are the resource types that a policy on every legacy device also
@@ -1778,6 +1796,7 @@ var typedDevices = []resource.Type{
 	resource.TypeSerialPort,
 	resource.TypeUDPSocket,
 	resource.TypeCANBus,
+	resource.TypeWebsocketServer,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:

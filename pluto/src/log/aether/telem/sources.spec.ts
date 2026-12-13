@@ -1044,12 +1044,12 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let failed = true;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (failed) {
             failed = false;
             throw new Unreachable();
           }
-          return core.readFirst(keys);
+          return core.readEarliest(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1064,7 +1064,8 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let empty = true;
       const client = connect(core, {
-        readFirst: async (keys) => (empty ? new framer.Frame() : core.readFirst(keys)),
+        readEarliest: async (keys, count, tr) =>
+          empty ? new framer.Frame() : core.readEarliest(keys, count, tr),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1089,7 +1090,7 @@ describe("StreamMultiChannelLog", () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
       const client = connect(core, {
-        readFirst: async (keys) => core.readLatest(keys, 1),
+        readEarliest: async (keys) => core.readLatest(keys, 1),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1122,7 +1123,7 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let reads = 0;
       const client = connect(core, {
-        readFirst: async () => {
+        readEarliest: async () => {
           reads++;
           return new framer.Frame();
         },
@@ -1145,10 +1146,10 @@ describe("StreamMultiChannelLog", () => {
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       let reads = 0;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (++reads === 1) {
             await released;
-            return core.readFirst(keys);
+            return core.readEarliest(keys, count, tr);
           }
           throw new AccessDeniedError("no access");
         },
@@ -1168,9 +1169,9 @@ describe("StreamMultiChannelLog", () => {
       const [a, b] = core.data.map((c) => c.key);
       let denied = false;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (denied) throw new AccessDeniedError("no access");
-          return core.readFirst(keys);
+          return core.readEarliest(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1186,7 +1187,7 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let reads = 0;
       const client = connect(core, {
-        readFirst: async () => {
+        readEarliest: async () => {
           reads++;
           throw new AccessDeniedError("no access");
         },

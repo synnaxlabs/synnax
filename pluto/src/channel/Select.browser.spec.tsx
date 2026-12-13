@@ -18,11 +18,12 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Channel } from "@/channel";
@@ -108,7 +109,7 @@ describe("Channel select", () => {
         <Channel.SelectSingle value={0} onChange={vi.fn()} query={query} />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       await expect.element(page.getByText(top.name, { exact: true })).toBeVisible();
       await expectFolder(`${outer.name}.${inner.name}`);
       await expectFolder(other.name);
@@ -162,7 +163,7 @@ describe("Channel select", () => {
       );
       const trigger = c.container.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
       if (trigger == null) throw new Error("the select has no trigger");
-      await userEvent.click(trigger);
+      await clickInPage(trigger);
       await expect.element(page.getByText(other.name, { exact: true })).toBeVisible();
       const row = page.getByRole("option", { name: new RegExp(ch.name) });
       await expect.element(row.getByText(folder.name, { exact: true })).toBeVisible();
@@ -253,7 +254,7 @@ describe("Channel select", () => {
         />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       await expectFolder(folder.name);
     });
   });
@@ -279,9 +280,9 @@ describe("Channel select", () => {
         <Channel.SelectSingle {...props} query={excluding(first.key)} />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       const search = page.getByPlaceholder(/search/i);
-      await userEvent.fill(search, term);
+      await fillInPage(search, term);
       const searchElement = search.element();
       const text = (name: string) => page.getByText(name, { exact: true });
       await expect.element(text(second.name)).toBeInTheDocument();
