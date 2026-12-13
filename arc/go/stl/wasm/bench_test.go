@@ -262,7 +262,7 @@ func BenchmarkWASMNodeStringInput(b *testing.B) {
 	if err != nil {
 		b.Fatalf("Failed to compile graph: %v", err)
 	}
-	a, diagnostics := graph.Analyze(ctx, g, nil)
+	a, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	if diagnostics != nil && !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}
