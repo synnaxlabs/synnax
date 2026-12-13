@@ -493,10 +493,8 @@ def convert_time_units(
     :returns: the data in the new units
     """
     if _from == "iso":
-        data = np.array(
-            [Timestamp(datetime.fromisoformat(v)) for v in data], dtype=np.int64
-        )
-        f = TimeSpan.NANOSECOND
+        data = np.array([datetime.fromisoformat(v).timestamp() for v in data])
+        f = TimeSpan.SECOND
     else:
         f = TimeSpan.UNITS.get(_from, TimeSpan.ZERO)
     if f == 0:
