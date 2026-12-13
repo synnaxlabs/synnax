@@ -143,8 +143,10 @@ describe("useConnectModal", () => {
       await waitFor(() => expect(input.value).toEqual("65535"));
       const field = input.closest<HTMLElement>(".lyra-input");
       const width = field?.getBoundingClientRect().width ?? 0;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
-      expect(width).toBeLessThan(connectHostInput().getBoundingClientRect().width);
+      // A number field elsewhere is 24rem wide.
+      expect(width).toBeLessThan(16 * rem);
     });
   });
 
