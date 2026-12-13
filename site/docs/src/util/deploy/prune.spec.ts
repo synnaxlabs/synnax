@@ -149,9 +149,9 @@ describe("createVercel", () => {
       ]);
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([
         "https://api.vercel.com/v6/deployments?projectId=prj_1&target=production" +
-          "&limit=100&teamId=team_1",
+          "&state=READY&limit=100&teamId=team_1",
         "https://api.vercel.com/v6/deployments?projectId=prj_1&target=production" +
-          "&limit=100&until=2&teamId=team_1",
+          "&state=READY&limit=100&until=2&teamId=team_1",
       ]);
       expect(new Headers(fetch.mock.calls[0][1]?.headers).get("Authorization")).toEqual(
         "Bearer secret",
@@ -186,6 +186,16 @@ describe("createVercel", () => {
       const fetch = responses(
         json({ domains: [{ name: "v0-63.docs.synnaxlabs.com" }, { name: "docs.x" }] }),
         json({}, 404),
+        json({ deploymentId: "dpl_root" }),
+      );
+      const vercel = createVercel({ ...options, fetch });
+      expect(await vercel.served()).toEqual(new Set(["dpl_root"]));
+    });
+
+    it("should skip an alias that points to no deployment", async () => {
+      const fetch = responses(
+        json({ domains: [{ name: "v0-63.docs.synnaxlabs.com" }, { name: "docs.x" }] }),
+        json({ deploymentId: null }),
         json({ deploymentId: "dpl_root" }),
       );
       const vercel = createVercel({ ...options, fetch });

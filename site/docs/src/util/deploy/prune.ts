@@ -24,7 +24,7 @@ export interface Deployment {
 }
 
 export interface Vercel {
-  /** Returns every production deployment of the project. */
+  /** Returns every ready production deployment of the project. */
   deployments: () => Promise<Deployment[]>;
   /** Returns the IDs of the deployments that the project's domains serve. */
   served: () => Promise<Set<string>>;
@@ -137,15 +137,19 @@ export const createVercel = ({
   };
   return {
     deployments: async () =>
-      await list(`/v6/deployments?projectId=${project}&target=production`, (page) =>
-        ((page as DeploymentPage).deployments ?? []).map(({ uid, created, meta }) => ({
-          id: uid,
-          created,
-          version:
-            typeof meta?.docsVersion === "string" && meta.docsVersion !== ""
-              ? meta.docsVersion
-              : null,
-        })),
+      await list(
+        `/v6/deployments?projectId=${project}&target=production&state=READY`,
+        (page) =>
+          ((page as DeploymentPage).deployments ?? []).map(
+            ({ uid, created, meta }) => ({
+              id: uid,
+              created,
+              version:
+                typeof meta?.docsVersion === "string" && meta.docsVersion !== ""
+                  ? meta.docsVersion
+                  : null,
+            }),
+          ),
       ),
     served: async () => {
       const names = await list(`/v9/projects/${project}/domains`, (page) =>
@@ -158,7 +162,7 @@ export const createVercel = ({
       for (const name of names) {
         const response = await call(`/v4/aliases/${name}`);
         // The alias API answers 404 when a host that a deploy just added serves
-        // nothing yet. Such a host protects no deployment.
+        // nothing yet. Such a host protects no deployment, so prune skips it.
         if (response.status === 404) continue;
         if (!response.ok)
           throw new Error(
@@ -167,9 +171,7 @@ export const createVercel = ({
         const { deploymentId } = (await response.json()) as {
           deploymentId?: string | null;
         };
-        if (deploymentId == null || deploymentId === "")
-          throw new Error(`${name} serves no deployment`);
-        served.add(deploymentId);
+        if (deploymentId != null && deploymentId !== "") served.add(deploymentId);
       }
       return served;
     },
