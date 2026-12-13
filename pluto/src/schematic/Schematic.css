@@ -167,6 +167,7 @@
 
         & .pluto-symbol-primitive,
         & .pluto-symbol__part--clickable,
+        & .pluto-custom-drawing__frame > svg,
         .pluto-control-chip {
             pointer-events: none;
         }
