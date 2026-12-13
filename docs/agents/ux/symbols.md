@@ -51,6 +51,9 @@
   clamp, grooved, or compression. A symbol or tank sets it, or takes the schematic's. A
   pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
   flange itself, in its own color, clear of the fillets.
+- A nozzle's neck is part of its tank. Both walls of the neck run on from their fillets
+  to the nozzle's face, 2.5 px past the fillet that ends furthest out, in the tank's
+  color, and the pipe begins at the face. A flanged nozzle's flange stands on the face.
 - A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
   its branch out of the run's wall, and a block tee draws a block over the joint. A thin
   run's look starts past its taper, at its own size. A look draws only on an arm that
@@ -58,8 +61,8 @@
   end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. A
   block tee stays while any pipe meets it and goes with its last one. An olet tee closes
   up as a T or a cross does, since with no branch it is only a run.
-- At a tank nozzle, a pipe draws every look but flanged in its own color, from where the
-  tank's flange would stand.
+- At a tank nozzle, a pipe draws every look but flanged in its own color, from the
+  nozzle's face, where the tank's flange would stand.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.

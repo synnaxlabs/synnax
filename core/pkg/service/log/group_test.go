@@ -28,7 +28,6 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	svctestutil.ItKeepsConcurrentMoves("log", moves)
 })
 
-// moves returns the parts of svc that the shared move specs use.
 func moves() svctestutil.Moves[log.Key, log.Log, log.Action, log.Writer] {
 	return svctestutil.Moves[log.Key, log.Log, log.Action, log.Writer]{
 		DB:        db,
