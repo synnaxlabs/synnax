@@ -1,0 +1,752 @@
+{
+  "edges": [
+    {
+      "key": "he_out",
+      "source": {
+        "node": "he_bottle",
+        "param": "1"
+      },
+      "target": {
+        "node": "he_tee",
+        "param": "4"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "he_lox",
+      "source": {
+        "node": "he_tee",
+        "param": "3"
+      },
+      "target": {
+        "node": "lox_tank",
+        "param": "top"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "he_fuel",
+      "source": {
+        "node": "he_tee",
+        "param": "2"
+      },
+      "target": {
+        "node": "fuel_tank",
+        "param": "top"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 320,
+            "y": 210
+          },
+          {
+            "x": 320,
+            "y": 544
+          },
+          {
+            "x": 170,
+            "y": 544
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "lox_feed",
+      "source": {
+        "node": "lox_tank",
+        "param": "out"
+      },
+      "target": {
+        "node": "mov",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 170,
+            "y": 502
+          },
+          {
+            "x": 70,
+            "y": 502
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "lox_inj",
+      "source": {
+        "node": "mov",
+        "param": "2"
+      },
+      "target": {
+        "node": "engine",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 70,
+            "y": 846
+          },
+          {
+            "x": 170,
+            "y": 846
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "fuel_feed",
+      "source": {
+        "node": "fuel_tank",
+        "param": "out"
+      },
+      "target": {
+        "node": "mfv",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 170,
+            "y": 778
+          },
+          {
+            "x": 254,
+            "y": 778
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "fuel_inj",
+      "source": {
+        "node": "mfv",
+        "param": "2"
+      },
+      "target": {
+        "node": "engine",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 254,
+            "y": 961
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "fill_in",
+      "source": {
+        "node": "qd",
+        "param": "2"
+      },
+      "target": {
+        "node": "lox_tank",
+        "param": "fill"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "fill_qd",
+      "source": {
+        "node": "fill_vlv",
+        "param": "2"
+      },
+      "target": {
+        "node": "qd",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "fill_src",
+      "source": {
+        "node": "fill_ref",
+        "param": "1"
+      },
+      "target": {
+        "node": "fill_vlv",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    }
+  ],
+  "ends": null,
+  "name": "Vehicle",
+  "nodes": [
+    {
+      "key": "he_bottle",
+      "position": {
+        "x": 149,
+        "y": 53.5
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "Helium",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "right",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "composite_bottle"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "skin",
+      "locked": false
+    },
+    {
+      "key": "he_tee",
+      "position": {
+        "x": 154,
+        "y": 194
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "skin",
+      "locked": false
+    },
+    {
+      "key": "lox_tank",
+      "position": {
+        "x": 109,
+        "y": 252
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "tank",
+        "label": {
+          "label": "LOX tank",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "units": "",
+        "level_hidden": false,
+        "caret_side": "right",
+        "level": "small",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "dimensions": {
+          "width": 120,
+          "height": 220
+        },
+        "shape": "vertical",
+        "heads": "dished",
+        "nozzles": {
+          "fill": {
+            "edge": "left",
+            "at": 0.3,
+            "blind": false
+          },
+          "out": {
+            "edge": "bottom",
+            "at": 0.5,
+            "blind": false
+          },
+          "top": {
+            "edge": "top",
+            "at": 0.5,
+            "blind": false
+          }
+        },
+        "caret_visible": false,
+        "scale_visible": false,
+        "side": "left"
+      },
+      "parent": "skin",
+      "locked": false
+    },
+    {
+      "key": "fuel_tank",
+      "position": {
+        "x": 109,
+        "y": 578
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "tank",
+        "label": {
+          "label": "RP-1 tank",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "units": "",
+        "level_hidden": false,
+        "caret_side": "right",
+        "level": "small",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "dimensions": {
+          "width": 120,
+          "height": 170
+        },
+        "shape": "vertical",
+        "heads": "dished",
+        "nozzles": {
+          "out": {
+            "edge": "bottom",
+            "at": 0.5,
+            "blind": false
+          },
+          "top": {
+            "edge": "top",
+            "at": 0.5,
+            "blind": false
+          }
+        },
+        "caret_visible": false,
+        "scale_visible": false,
+        "side": "left"
+      },
+      "parent": "skin",
+      "locked": false
+    },
+    {
+      "key": "engine",
+      "position": {
+        "x": 152.2,
+        "y": 878.3
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "Engine",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "thruster"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "skin",
+      "locked": false
+    },
+    {
+      "key": "mov",
+      "position": {
+        "x": 29.9,
+        "y": 722.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "MOV",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": true
+      },
+      "parent": "skin",
+      "locked": false
+    },
+    {
+      "key": "mfv",
+      "position": {
+        "x": 235,
+        "y": 772.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "MFV",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "skin",
+      "locked": false
+    },
+    {
+      "key": "qd",
+      "position": {
+        "x": -44.7,
+        "y": 304
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "QD-1",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "quick_disconnect"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "fill_vlv",
+      "position": {
+        "x": -156.6,
+        "y": 278.9
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "Fill valve",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "fill_ref",
+      "position": {
+        "x": -269.2,
+        "y": 302.5
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "off_page_reference",
+        "label": {
+          "label": "LOX fill",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "right",
+        "page": {
+          "type": "schematic",
+          "key": ""
+        },
+        "double_click_navigation_disabled": false
+      },
+      "locked": false
+    },
+    {
+      "key": "skin",
+      "position": {
+        "x": 0,
+        "y": 40
+      },
+      "z_index": -1,
+      "config": {
+        "variant": "group_box",
+        "name": "",
+        "wall": {
+          "kind": "shield",
+          "outline": {
+            "type": "builtin",
+            "name": "outline_box"
+          },
+          "dimensions": {
+            "width": 380,
+            "height": 935
+          }
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "title",
+      "position": {
+        "x": 0,
+        "y": -20
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "text_box",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "inline_size": 75,
+        "align": "center",
+        "auto_fit_disabled": false,
+        "level": "h3",
+        "value": "Vehicle"
+      },
+      "locked": false
+    }
+  ],
+  "type": "schematic",
+  "version": 14
+}

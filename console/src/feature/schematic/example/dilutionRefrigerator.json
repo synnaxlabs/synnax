@@ -1,0 +1,4678 @@
+{
+  "edges": [
+    {
+      "key": "gly_1",
+      "source": {
+        "node": "ch_101",
+        "param": "2"
+      },
+      "target": {
+        "node": "hx_101",
+        "param": "4"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "6c21cb3b-66dc-4338-954e-10b1803adb1c"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 250,
+            "y": -58.5
+          },
+          {
+            "x": 250,
+            "y": 155.5
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "gly_2",
+      "source": {
+        "node": "ch_101",
+        "param": "1"
+      },
+      "target": {
+        "node": "hx_101",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "6c21cb3b-66dc-4338-954e-10b1803adb1c"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 280,
+            "y": -98.5
+          },
+          {
+            "x": 280,
+            "y": 173.5
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "he_s1",
+      "source": {
+        "node": "hx_101",
+        "param": "2"
+      },
+      "target": {
+        "node": "pt_101",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "he_s2",
+      "source": {
+        "node": "pt_101",
+        "param": "2"
+      },
+      "target": {
+        "node": "ptc_101",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 640,
+            "y": 221.5
+          },
+          {
+            "x": 640,
+            "y": 245.5
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "he_r1",
+      "source": {
+        "node": "ptc_101",
+        "param": "2"
+      },
+      "target": {
+        "node": "c_101",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 660,
+            "y": 261.5
+          },
+          {
+            "x": 660,
+            "y": 330
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "he_r2",
+      "source": {
+        "node": "c_101",
+        "param": "2"
+      },
+      "target": {
+        "node": "pt_102",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "he_r3",
+      "source": {
+        "node": "pt_102",
+        "param": "1"
+      },
+      "target": {
+        "node": "hx_101",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 240,
+            "y": 330
+          },
+          {
+            "x": 240,
+            "y": 239.5
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "p_1",
+      "source": {
+        "node": "ac_1",
+        "param": "1"
+      },
+      "target": {
+        "node": "q_1",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "electric",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "p_2",
+      "source": {
+        "node": "q_1",
+        "param": "2"
+      },
+      "target": {
+        "node": "ups_1",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "electric",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "p_3",
+      "source": {
+        "node": "ups_1",
+        "param": "2"
+      },
+      "target": {
+        "node": "ps_301",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "electric",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "p_4",
+      "source": {
+        "node": "ps_301",
+        "param": "2"
+      },
+      "target": {
+        "node": "it_301",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "electric",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "lead_p",
+      "source": {
+        "node": "it_301",
+        "param": "2"
+      },
+      "target": {
+        "node": "mag_1",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "electric",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 600,
+            "y": 600
+          },
+          {
+            "x": 600,
+            "y": 792
+          },
+          {
+            "x": 876,
+            "y": 792
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "lead_m",
+      "source": {
+        "node": "mag_1",
+        "param": "2"
+      },
+      "target": {
+        "node": "gnd_1",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "electric",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 924,
+            "y": 778
+          },
+          {
+            "x": 580,
+            "y": 778
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "tic_a",
+      "source": {
+        "node": "tic_301",
+        "param": "2"
+      },
+      "target": {
+        "node": "st_mxc",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "electric",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 371.5,
+            "y": 746
+          },
+          {
+            "x": 844,
+            "y": 746
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "tic_b",
+      "source": {
+        "node": "tic_301",
+        "param": "4"
+      },
+      "target": {
+        "node": "st_mxc",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "electric",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 460,
+            "y": 851.5
+          },
+          {
+            "x": 460,
+            "y": 758
+          },
+          {
+            "x": 943.4,
+            "y": 758
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "s_1",
+      "source": {
+        "node": "du_1",
+        "param": "1"
+      },
+      "target": {
+        "node": "p1_tee",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 971.6,
+            "y": 534.4
+          },
+          {
+            "x": 971.6,
+            "y": 150
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "s_p1",
+      "source": {
+        "node": "p1_tee",
+        "param": "3"
+      },
+      "target": {
+        "node": "p1",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "s_2",
+      "source": {
+        "node": "p1_tee",
+        "param": "2"
+      },
+      "target": {
+        "node": "v1",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1440,
+            "y": 150
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "s_3",
+      "source": {
+        "node": "v1",
+        "param": "2"
+      },
+      "target": {
+        "node": "tp_201",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "s_4",
+      "source": {
+        "node": "tp_201",
+        "param": "2"
+      },
+      "target": {
+        "node": "v10",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1440,
+            "y": 640
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "s_5",
+      "source": {
+        "node": "v10",
+        "param": "2"
+      },
+      "target": {
+        "node": "sp_201",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_1",
+      "source": {
+        "node": "sp_201",
+        "param": "2"
+      },
+      "target": {
+        "node": "r_sp",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_2",
+      "source": {
+        "node": "r_sp",
+        "param": "4"
+      },
+      "target": {
+        "node": "r_low",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_3",
+      "source": {
+        "node": "r_low",
+        "param": "2"
+      },
+      "target": {
+        "node": "v9",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1918.3,
+            "y": 580
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_4",
+      "source": {
+        "node": "v9",
+        "param": "2"
+      },
+      "target": {
+        "node": "ct_201",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_5",
+      "source": {
+        "node": "ct_201",
+        "param": "1"
+      },
+      "target": {
+        "node": "v7",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_6",
+      "source": {
+        "node": "v7",
+        "param": "2"
+      },
+      "target": {
+        "node": "r_high",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_7",
+      "source": {
+        "node": "r_low",
+        "param": "4"
+      },
+      "target": {
+        "node": "v8",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_8",
+      "source": {
+        "node": "v8",
+        "param": "1"
+      },
+      "target": {
+        "node": "r_high",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_9",
+      "source": {
+        "node": "r_high",
+        "param": "4"
+      },
+      "target": {
+        "node": "ft_201",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_10",
+      "source": {
+        "node": "ft_201",
+        "param": "2"
+      },
+      "target": {
+        "node": "c_low",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_11",
+      "source": {
+        "node": "c_low",
+        "param": "4"
+      },
+      "target": {
+        "node": "v4",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_12",
+      "source": {
+        "node": "v4",
+        "param": "1"
+      },
+      "target": {
+        "node": "c_high",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_13",
+      "source": {
+        "node": "c_low",
+        "param": "2"
+      },
+      "target": {
+        "node": "v6",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_14",
+      "source": {
+        "node": "v6",
+        "param": "2"
+      },
+      "target": {
+        "node": "c_201",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1910,
+            "y": 320
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_15",
+      "source": {
+        "node": "c_201",
+        "param": "2"
+      },
+      "target": {
+        "node": "v5",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1910,
+            "y": 220
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_16",
+      "source": {
+        "node": "v5",
+        "param": "2"
+      },
+      "target": {
+        "node": "c_high",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_17",
+      "source": {
+        "node": "c_high",
+        "param": "4"
+      },
+      "target": {
+        "node": "p3_tee",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "r_p3",
+      "source": {
+        "node": "p3_tee",
+        "param": "1"
+      },
+      "target": {
+        "node": "p3",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "cond",
+      "source": {
+        "node": "p3_tee",
+        "param": "4"
+      },
+      "target": {
+        "node": "du_1",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1760,
+            "y": 100
+          },
+          {
+            "x": 933.6,
+            "y": 100
+          },
+          {
+            "x": 933.6,
+            "y": 515.4
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "ln2_1",
+      "source": {
+        "node": "d_401",
+        "param": "2"
+      },
+      "target": {
+        "node": "lv_401",
+        "param": "2"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "bb72471c-0d8a-421f-aead-152479a46c27"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 2087.7,
+            "y": 356
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "ln2_2",
+      "source": {
+        "node": "lv_401",
+        "param": "1"
+      },
+      "target": {
+        "node": "ct_201",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "bb72471c-0d8a-421f-aead-152479a46c27"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1918.3,
+            "y": 356
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "t_1",
+      "source": {
+        "node": "tk_201",
+        "param": "out"
+      },
+      "target": {
+        "node": "v13",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "8e187613-dbe6-427c-868d-575649a77c08"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 2003,
+            "y": 960
+          },
+          {
+            "x": 1760,
+            "y": 960
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "t_2",
+      "source": {
+        "node": "v13",
+        "param": "2"
+      },
+      "target": {
+        "node": "r_sp",
+        "param": "3"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "stroke_color": {
+          "type": "named",
+          "key": "8e187613-dbe6-427c-868d-575649a77c08"
+        },
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_1",
+      "source": {
+        "node": "ovc",
+        "param": "2"
+      },
+      "target": {
+        "node": "v14",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1260,
+            "y": 270
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_2",
+      "source": {
+        "node": "v14",
+        "param": "2"
+      },
+      "target": {
+        "node": "man",
+        "param": "4"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_3",
+      "source": {
+        "node": "man",
+        "param": "2"
+      },
+      "target": {
+        "node": "p6_tee",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_p6",
+      "source": {
+        "node": "p6_tee",
+        "param": "4"
+      },
+      "target": {
+        "node": "p6",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_4",
+      "source": {
+        "node": "p6_tee",
+        "param": "2"
+      },
+      "target": {
+        "node": "v21",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [
+          {
+            "x": 1420,
+            "y": 880
+          }
+        ],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_5",
+      "source": {
+        "node": "v21",
+        "param": "2"
+      },
+      "target": {
+        "node": "sp_202",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_6",
+      "source": {
+        "node": "sp_202",
+        "param": "2"
+      },
+      "target": {
+        "node": "air",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_7",
+      "source": {
+        "node": "man",
+        "param": "3"
+      },
+      "target": {
+        "node": "v16",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    },
+    {
+      "key": "o_8",
+      "source": {
+        "node": "v16",
+        "param": "2"
+      },
+      "target": {
+        "node": "ld_201",
+        "param": "1"
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2,
+        "bends": [],
+        "label": {
+          "text": "",
+          "level": "small",
+          "positions": []
+        }
+      }
+    }
+  ],
+  "ends": null,
+  "name": "Dilution refrigerator",
+  "nodes": [
+    {
+      "key": "st_50k",
+      "position": {
+        "x": 744.3,
+        "y": 226
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1.8,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "temperature_stage"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "st_4k",
+      "position": {
+        "x": 753,
+        "y": 337.2
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1.7,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "temperature_stage"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "st_still",
+      "position": {
+        "x": 761.6,
+        "y": 442
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1.6,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "temperature_stage"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "st_cold",
+      "position": {
+        "x": 770.3,
+        "y": 540.4
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1.5,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "temperature_stage"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "st_mxc",
+      "position": {
+        "x": 778.9,
+        "y": 632.4
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1.4,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "temperature_stage"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "ptc_101",
+      "position": {
+        "x": 750,
+        "y": 230
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "PTC-101",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cold_head"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": true
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "du_1",
+      "position": {
+        "x": 930,
+        "y": 526.4
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "dilution_unit"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": true
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "hs_1",
+      "position": {
+        "x": 780,
+        "y": 534.4
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "HS-1",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "heat_switch"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "mag_1",
+      "position": {
+        "x": 852.5,
+        "y": 832
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "Magnet",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "superconducting_magnet"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "dr_1",
+      "position": {
+        "x": 700,
+        "y": 220
+      },
+      "z_index": -1,
+      "config": {
+        "variant": "group_box",
+        "name": "",
+        "wall": {
+          "kind": "sealed",
+          "outline": {
+            "type": "builtin",
+            "name": "outline_can"
+          },
+          "dimensions": {
+            "width": 400,
+            "height": 780
+          }
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "dr_tag",
+      "position": {
+        "x": 874,
+        "y": 1014
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "text_box",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "inline_size": 75,
+        "align": "center",
+        "auto_fit_disabled": false,
+        "level": "h4",
+        "value": "DR-1"
+      },
+      "locked": false
+    },
+    {
+      "key": "dr_role",
+      "position": {
+        "x": 838,
+        "y": 1042
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "text_box",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "inline_size": 75,
+        "align": "center",
+        "auto_fit_disabled": false,
+        "level": "small",
+        "value": "Dilution refrigerator"
+      },
+      "locked": false
+    },
+    {
+      "key": "st_50k_v",
+      "position": {
+        "x": 1124,
+        "y": 311.2
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "50 K plate",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "K",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "st_4k_v",
+      "position": {
+        "x": 1124,
+        "y": 416
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "4 K plate",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "K",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "st_still_v",
+      "position": {
+        "x": 1124,
+        "y": 514.4
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Still",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "mK",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "st_cold_v",
+      "position": {
+        "x": 1124,
+        "y": 606.4
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Cold plate",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "mK",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "st_mxc_v",
+      "position": {
+        "x": 1124,
+        "y": 692
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Mixing chamber",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "mK",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "field_v",
+      "position": {
+        "x": 1124,
+        "y": 872
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Field",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "T",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "hx_101",
+      "position": {
+        "x": 60,
+        "y": 120
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "HX-101",
+          "level": "h5",
+          "orientation": "bottom",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "right",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "heat_exchanger_plate"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "ch_101",
+      "position": {
+        "x": 60,
+        "y": -150
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "CH-101",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "chiller"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "tt_103_v",
+      "position": {
+        "x": 310,
+        "y": -116
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "TT-103",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "°C",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "pt_101",
+      "position": {
+        "x": 519,
+        "y": 185
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "pressure_transmitter"
+        },
+        "color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "pt_101_v",
+      "position": {
+        "x": 470,
+        "y": 129.5
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "PT-101",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "bar",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "c_101",
+      "position": {
+        "x": 425.1,
+        "y": 302.6
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "C-101",
+          "level": "h5",
+          "orientation": "bottom",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "right",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "compressor"
+        },
+        "color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "pt_102",
+      "position": {
+        "x": 361,
+        "y": 293.5
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "pressure_transmitter"
+        },
+        "color": {
+          "type": "named",
+          "key": "c34781b5-8a00-4453-b30d-17b769e99d04"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "pt_102_v",
+      "position": {
+        "x": 270,
+        "y": 376
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "PT-102",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "bar",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "ac_1",
+      "position": {
+        "x": 50.8,
+        "y": 595
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "208 V AC",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "utility_source"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "q_1",
+      "position": {
+        "x": 148,
+        "y": 584
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "Q-1",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "circuit_breaker"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "ups_1",
+      "position": {
+        "x": 248,
+        "y": 564
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "UPS-1",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ups"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "ps_301",
+      "position": {
+        "x": 398,
+        "y": 584
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "PS-301",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "dc_power_supply"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "it_301",
+      "position": {
+        "x": 519,
+        "y": 580.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "current_sensor"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "gnd_1",
+      "position": {
+        "x": 565.9,
+        "y": 834.9
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ground"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "it_301_v",
+      "position": {
+        "x": 470,
+        "y": 636
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "IT-301",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "A",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "tic_301",
+      "position": {
+        "x": 340,
+        "y": 820
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "TIC-301",
+          "level": "h5",
+          "orientation": "bottom",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "instrument_bubble"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "tic_sp",
+      "position": {
+        "x": 160,
+        "y": 830
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "setpoint",
+        "label": {
+          "label": "TIC-301 SP",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "5000000000",
+        "size": "medium",
+        "command_channel": 0,
+        "state_channel": 0,
+        "dimensions": {
+          "width": 0,
+          "height": 0
+        },
+        "units": "mK",
+        "disabled": false,
+        "inline_size": 100,
+        "on_click_delay": "0",
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "p1_tee",
+      "position": {
+        "x": 1164,
+        "y": 134
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p1",
+      "position": {
+        "x": 1167.5,
+        "y": 175.3
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "right",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "vacuum_gauge"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p1_v",
+      "position": {
+        "x": 1200,
+        "y": 186
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "P1",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "mbar",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "v1",
+      "position": {
+        "x": 1421,
+        "y": 212.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V1",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "gate_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "tp_201",
+      "position": {
+        "x": 1412.6,
+        "y": 353.3
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "TP-201",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "turbo_compressor"
+        },
+        "color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "st_201_v",
+      "position": {
+        "x": 1474,
+        "y": 372
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "ST-201",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "Hz",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "v10",
+      "position": {
+        "x": 1482.1,
+        "y": 599.9
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V10",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "sp_201",
+      "position": {
+        "x": 1604.1,
+        "y": 613.4
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "SP-201",
+          "level": "h5",
+          "orientation": "bottom",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "vacuum_pump"
+        },
+        "color": {
+          "type": "named",
+          "key": "c9972ff4-924f-44a0-80d8-c3997017fa17"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "r_sp",
+      "position": {
+        "x": 1744,
+        "y": 624
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "r_low",
+      "position": {
+        "x": 1744,
+        "y": 564
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "ct_201",
+      "position": {
+        "x": 1875.3,
+        "y": 380
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "CT-201",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cold_trap"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "v9",
+      "position": {
+        "x": 1878.2,
+        "y": 503.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V9",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "r_high",
+      "position": {
+        "x": 1744,
+        "y": 409.5
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "v7",
+      "position": {
+        "x": 1813.1,
+        "y": 406.5
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V7",
+          "level": "h5",
+          "orientation": "bottom",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "right",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "v8",
+      "position": {
+        "x": 1719.9,
+        "y": 468.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V8",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": true
+      },
+      "locked": false
+    },
+    {
+      "key": "ft_201",
+      "position": {
+        "x": 1744.6,
+        "y": 349.6
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "flowmeter_thermal_mass"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "ft_201_v",
+      "position": {
+        "x": 1618,
+        "y": 360
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Flow",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "mmol/s",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "c_low",
+      "position": {
+        "x": 1744,
+        "y": 304
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "v4",
+      "position": {
+        "x": 1719.9,
+        "y": 272.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V4",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": true
+      },
+      "locked": false
+    },
+    {
+      "key": "c_high",
+      "position": {
+        "x": 1744,
+        "y": 204
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "v6",
+      "position": {
+        "x": 1782.1,
+        "y": 279.9
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V6",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "c_201",
+      "position": {
+        "x": 1882.6,
+        "y": 245.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "C-201",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "compressor"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "v5",
+      "position": {
+        "x": 1782.1,
+        "y": 201
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V5",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "right",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "c5cfae40-b07b-4aaa-9183-28a7d4d6c04d"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p3_tee",
+      "position": {
+        "x": 1744,
+        "y": 154
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p3",
+      "position": {
+        "x": 1676.5,
+        "y": 157.5
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "vacuum_gauge"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p3_v",
+      "position": {
+        "x": 1600,
+        "y": 156
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "P3",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "mbar",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "d_401",
+      "position": {
+        "x": 2060,
+        "y": 410
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "D-401",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "dewar"
+        },
+        "color": {
+          "type": "named",
+          "key": "bb72471c-0d8a-421f-aead-152479a46c27"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "lv_401",
+      "position": {
+        "x": 1967.1,
+        "y": 322.3
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "LV-401",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_manual"
+        },
+        "color": {
+          "type": "named",
+          "key": "bb72471c-0d8a-421f-aead-152479a46c27"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "lt_401_v",
+      "position": {
+        "x": 2156,
+        "y": 600
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "LT-401",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "%",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "tk_201",
+      "position": {
+        "x": 1960,
+        "y": 720
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "tank",
+        "label": {
+          "label": "TK-201",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "units": "",
+        "level_hidden": false,
+        "caret_side": "right",
+        "level": "small",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "stroke_color": {
+          "type": "named",
+          "key": "8e187613-dbe6-427c-868d-575649a77c08"
+        },
+        "dimensions": {
+          "width": 84,
+          "height": 180
+        },
+        "shape": "vertical",
+        "heads": "dished",
+        "supports": "legs",
+        "nozzles": {
+          "out": {
+            "edge": "bottom",
+            "at": 0.5,
+            "blind": false
+          }
+        },
+        "caret_visible": false,
+        "scale_visible": false,
+        "side": "left"
+      },
+      "locked": false
+    },
+    {
+      "key": "v13",
+      "position": {
+        "x": 1719.9,
+        "y": 707.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V13",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "color": {
+          "type": "named",
+          "key": "8e187613-dbe6-427c-868d-575649a77c08"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p5",
+      "position": {
+        "x": 1966.5,
+        "y": 939
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "pressure_transmitter"
+        },
+        "color": {
+          "type": "named",
+          "key": "8e187613-dbe6-427c-868d-575649a77c08"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p5_v",
+      "position": {
+        "x": 2060,
+        "y": 964
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "P5",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "mbar",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "ovc",
+      "position": {
+        "x": 1068,
+        "y": 254
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "parent": "dr_1",
+      "locked": false
+    },
+    {
+      "key": "v14",
+      "position": {
+        "x": 1241,
+        "y": 422.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V14",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "gate_valve_pneumatic"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "man",
+      "position": {
+        "x": 1244,
+        "y": 864
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p6_tee",
+      "position": {
+        "x": 1314,
+        "y": 864
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "cross_junction"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p6",
+      "position": {
+        "x": 1317.5,
+        "y": 796.5
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "vacuum_gauge"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "p6_v",
+      "position": {
+        "x": 1352,
+        "y": 808
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "P6",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "mbar",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    },
+    {
+      "key": "v21",
+      "position": {
+        "x": 1401,
+        "y": 902.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V21",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "ball_valve_pneumatic"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "sp_202",
+      "position": {
+        "x": 1393.4,
+        "y": 984.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "SP-202",
+          "level": "h5",
+          "orientation": "right",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "vacuum_pump"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 1
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "air",
+      "position": {
+        "x": 1396,
+        "y": 1069
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "Air",
+          "level": "h5",
+          "orientation": "bottom",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "vent"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "v16",
+      "position": {
+        "x": 1241,
+        "y": 902.1
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "V16",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "needle_valve_manual"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "ld_201",
+      "position": {
+        "x": 1240.5,
+        "y": 995.3
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "LD-201",
+          "level": "h5",
+          "orientation": "bottom",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "leak_detector"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "es_1",
+      "position": {
+        "x": 80,
+        "y": 960
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "ES-1",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "emergency_stop"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [
+          {
+            "key": "active",
+            "source": {
+              "type": "local",
+              "value": 0
+            }
+          }
+        ],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "at_402",
+      "position": {
+        "x": 520,
+        "y": 960
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "builtin",
+          "name": "gas_detector"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "mirrored": false
+      },
+      "locked": false
+    },
+    {
+      "key": "at_402_v",
+      "position": {
+        "x": 572,
+        "y": 966
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "AT-402",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "% O2",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      },
+      "locked": false
+    }
+  ],
+  "type": "schematic",
+  "version": 14
+}

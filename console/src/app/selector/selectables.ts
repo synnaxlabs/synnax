@@ -26,4 +26,5 @@ export const SECTIONS: Selector.Section[] = [
   { key: "visualization", title: "Visualization", selectables: VIS_SELECTABLES },
   { key: "automation", title: "Automation", selectables: Arc.SELECTABLES },
   { ...Task.SECTION, title: "Tasks" },
+  Schematic.Example.SECTION,
 ];

@@ -18,6 +18,7 @@ import { Session } from "@/session";
 
 export * from "@/feature/schematic/commands";
 export * from "@/feature/schematic/ContextMenu";
+export * from "@/feature/schematic/example";
 export * from "@/feature/schematic/link";
 export * from "@/feature/schematic/search";
 export * from "@/feature/schematic/symbol";
