@@ -625,6 +625,19 @@ var _ = Describe("C++ Types Plugin", func() {
 			},
 		)
 
+		It("Should give a bytes field the empty bytes as its default", func() {
+			source := `
+				@cpp output "client/cpp/opc"
+
+				Config struct {
+					data bytes = ""
+				}
+			`
+			resp := MustGenerate(source, "opc", loader, cppPlugin)
+			content := MustContentOf(resp, "types.gen.h")
+			Expect(content).To(ContainSubstring(`std::vector<std::uint8_t> data = {};`))
+		})
+
 		Context("parent omitted in C++", func() {
 			schema := func(parentDomain, childBody string) string {
 				return `
