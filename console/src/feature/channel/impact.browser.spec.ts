@@ -442,6 +442,63 @@ describe("impact dialog", () => {
       await within(kept).findByText(program.name);
     });
 
+    it("titles a group in the singular again once the pick is unchecked", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      const name = uniqueName("alarm");
+      await client.statuses.set({
+        key: uniqueName("status"),
+        name,
+        variant: "warning",
+        message: "Near its limit",
+        time: TimeStamp.now(),
+        owner: channel.resourceID(index.key),
+      });
+      await openDelete(client, [index]);
+      await screen.findByRole("region", { name: "Deleted with it" });
+      fireEvent.click(await findPickOf(data.name));
+      await screen.findByRole("region", { name: "Deleted with them" });
+      await settle();
+      fireEvent.click(pickOf(data.name));
+      const group = await screen.findByRole("region", { name: "Deleted with it" });
+      within(group).getByText(name);
+    });
+
+    it("counts the picked channel in the line of records that keep a link", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      const proj = await client.projects.create({ name: uniqueName("proj") });
+      await client.tables.create({
+        project: proj.key,
+        name: uniqueName("table"),
+        columns: [{ key: "a" }],
+        rows: [
+          {
+            key: "r",
+            cells: [{ key: "a", config: { variant: "value", channel: data.key } }],
+          },
+        ],
+      });
+      await openDelete(client, [index]);
+      fireEvent.click(await findPickOf(data.name));
+      await screen.findByText(
+        "1 more record keeps a link and shows a channel as deleted.",
+      );
+    });
+
+    it("says Remove from task drops each entry that uses a deleted channel", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      const task = await createReadTask(client, [data.key]);
+      await openDelete(client, [index]);
+      fireEvent.click(await findPickOf(data.name));
+      fireEvent.click(await findChoiceOf(task.name));
+      await screen.findByRole("option", {
+        name: (n) =>
+          n.includes("The task stays without each entry that uses a deleted channel."),
+      });
+    });
+
     // A "Delete task" pick also deletes, but it adds no channel to the delete.
     it("titles a group by the one channel when a pick deletes a task", async () => {
       const ch = await createVirtualChannel(client);
