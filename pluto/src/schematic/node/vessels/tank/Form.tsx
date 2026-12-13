@@ -110,8 +110,8 @@ const ShapeField = (): ReactElement => {
       if (next === "horizontal" && heads === "cone") set(path.heads, "dished");
       if (fit(next, supports) !== supports) set(path.supports, fit(next, supports));
       set(path.dimensions, vesselBox(dimensions, shape, next));
-      if (next === "sphere" || shape === "sphere" || heads != null) return;
-      set(path.borderRadius, turned(radius ?? Border.DEFAULT_RADIUS));
+      const nextRadius = turned(radius, shape, next);
+      if (nextRadius !== radius) set(path.borderRadius, nextRadius);
     });
   };
   return (
