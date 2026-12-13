@@ -106,6 +106,9 @@ const nonEmpty = (tr: TimeRange): TimeRange | null =>
 const keyOf = (tr: TimeRange | null): string =>
   tr == null ? "" : `${tr.start.valueOf()}-${tr.end.valueOf()}`;
 
+const inBound = (sample: Sample | undefined, bound?: TimeRange): sample is Sample =>
+  sample != null && (bound?.contains(sample.stamp) ?? true);
+
 // Returns the start of the tile of the level after the one that holds ts.
 const nextEdge = (ts: TimeStamp, level: number): bigint =>
   grid.tileRange({ level, tile: grid.tileAt(ts, level) + 1 }).start.valueOf();
@@ -117,7 +120,8 @@ const slideKey = ({ view, bound, ...rest }: PointsLimit): Partial<PointsLimit> =
 /**
  * Serves one channel under a points limit: reduced tiles across the window, and raw
  * samples at its edge when it reaches the commit point. The edge streams through a join
- * until the window's end commits, so it holds each sample once.
+ * until the window's end commits, so it holds each sample once. The stored sample
+ * nearest each side of the tiles joins them to the samples past them.
  */
 export class Points {
   private index: channel.Key | null = null;
@@ -486,16 +490,14 @@ export class Points {
     const extremesKept = this.limit.extremesKept === true;
     const targets = this.targets(view, home, extremesKept);
     const near = this.near(targets, home);
-    const inBound = (sample?: Sample): boolean =>
-      sample != null && (limit.bound?.contains(sample.stamp) ?? true);
     return [
       ...[...targets, ...this.targets(view, home, false, this.rawFrom(home))].map(
         (spec) => cacheTile.requestKey(spec),
       ),
       keyOf(near.before),
       keyOf(near.after),
-      inBound(this.before.sampleIn(near.before)),
-      inBound(this.after.sampleIn(near.after)),
+      inBound(this.before.sampleIn(near.before), limit.bound),
+      inBound(this.after.sampleIn(near.after), limit.bound),
     ].join();
   }
 
@@ -748,13 +750,11 @@ export class Points {
       ...ranges.map((r) => r.end),
     );
     const { bound } = this.limit;
-    const draws = (sample?: Sample): sample is Sample =>
-      sample != null && (bound?.contains(sample.stamp) ?? true);
     const before = this.before.sampleIn(near.before);
     const after = this.after.sampleIn(near.after);
-    if (draws(before) && before.stamp.before(first))
+    if (inBound(before, bound) && before.stamp.before(first))
       drawn.unshift({ series: [before.series], time: [before.time] });
-    if (draws(after) && !after.stamp.before(last))
+    if (inBound(after, bound) && !after.stamp.before(last))
       drawn.push({ series: [after.series], time: [after.time] });
     return drawn;
   }

@@ -1828,6 +1828,100 @@ describe("Points", () => {
       }
     });
 
+    it("should draw the nearest samples once a failed read retries", async () => {
+      const core = createSparse();
+      let failed = false;
+      const { subscribe, close } = createPoints(
+        core,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async (keys, count, tr) => {
+          if (!failed) {
+            failed = true;
+            throw new Error("connection reset");
+          }
+          return await core.readEarliestTimed(keys, count, tr);
+        },
+      );
+      const points = subscribe(core.index.key, home, { ...TILED, view: between });
+      try {
+        await expect
+          .poll(() => stamps(points), POLL)
+          .toEqual([at(100).valueOf(), at(101).valueOf()]);
+        expect(failed).toBe(true);
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+      } finally {
+        await close();
+      }
+    });
+
+    it("should draw no nearest sample of a channel the Core cannot read", async () => {
+      const core = createSparse();
+      const reads = { latest: 0, earliest: 0 };
+      const unsupported = (side: keyof typeof reads) => async (): Promise<never> => {
+        reads[side]++;
+        throw new UnsupportedError("cannot open iterator on virtual channel");
+      };
+      const { subscribe, close } = createPoints(
+        core,
+        undefined,
+        undefined,
+        undefined,
+        unsupported("latest"),
+        unsupported("earliest"),
+      );
+      const points = subscribe(core.index.key, home, { ...TILED, view: between });
+      try {
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        expect(stamps(points)).toEqual([]);
+        await sleep.sleep(TimeSpan.milliseconds(50));
+        expect(reads).toEqual({ latest: 1, earliest: 1 });
+      } finally {
+        await close();
+      }
+    });
+
+    it("should stop reading a nearest sample once a read is denied", async () => {
+      const core = createSparse();
+      let reads = 0;
+      const { subscribe, close } = createPoints(
+        core,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async () => {
+          reads++;
+          throw new AccessDeniedError("no read access");
+        },
+      );
+      const points = subscribe(core.index.key, home, { ...TILED, view: between });
+      try {
+        await expect
+          .poll(() => points.value().status, POLL)
+          .toMatchObject({
+            variant: "error",
+            message: "Failed to read channel data",
+            description: "You do not have permission to do that. no read access",
+          });
+        await sleep.sleep(TimeSpan.milliseconds(50));
+        expect(reads).toBe(1);
+        expect(stamps(points)).toEqual([at(100).valueOf()]);
+        // A new point count lets a rejected read run again.
+        points.update(home, { ...TILED, view: between, count: 200 });
+        await expect
+          .poll(() => {
+            points.value();
+            return reads;
+          }, POLL)
+          .toBe(2);
+      } finally {
+        await close();
+      }
+    });
+
     it("should take no nearest sample from where raw samples start", async () => {
       // A gap in the samples spans the start of raw samples: the edge of the raw block
       // before the commit point.

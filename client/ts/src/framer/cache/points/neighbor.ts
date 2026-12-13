@@ -68,8 +68,6 @@ const retime = (s: Series, tr: TimeRange): Series =>
  * in it, or the oldest. A range reads once, until a history change in it.
  */
 export class Neighbor {
-  // The range the sample comes from, or null when there is none.
-  private tr: TimeRange | null = null;
   private held: Held | null = null;
   // The read in flight, which a history change in its range makes stale on landing.
   private reading: { tr: TimeRange; stale: boolean } | null = null;
@@ -90,13 +88,12 @@ export class Neighbor {
   }
 
   /**
-   * Sets the range to search, and reads it unless it is held and fresh, it is being
-   * read, or reads are held off.
+   * Reads the range unless it is held and fresh, it is being read, or reads are held
+   * off.
    * @param tr - The range, or null for none.
    * @param settling - True to read nothing.
    */
   update(tr: TimeRange | null, settling: boolean): void {
-    this.tr = tr;
     if (tr == null || settling || this.failure != null) return;
     if (this.reading?.tr.equals(tr) === true) return;
     if (this.held?.tr.equals(tr) === true && !this.held.stale) return;
