@@ -10,6 +10,7 @@
 import { color as clientColor, schematic } from "@synnaxlabs/client";
 import {
   createTestClient,
+  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -147,6 +148,14 @@ const retrieveConfig = async (
   const retrieved = await client.schematics.retrieve(key);
   return client.schematics.configsOf(retrieved)[nodeKey];
 };
+
+// The client queues an edit behind a slow answer from the Core, so an edit of an
+// earlier spec can go out while a later spec runs. Each spec reads only the dispatches
+// to its own schematic.
+const dispatchesTo = (send: ReturnType<typeof spyOnSend>, key: string): unknown[] =>
+  requestsTo(send, "/schematic/dispatch").filter(
+    (req) => typeof req === "object" && req != null && "key" in req && req.key === key,
+  );
 
 const pollBothOrientations = async (key: string, rotated: string): Promise<void> => {
   await expect
@@ -448,15 +457,16 @@ describe("Schematic toolbar Properties", () => {
     });
 
     it("sends only the field that the edit changes", async () => {
-      await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBoxConfig,
+      });
       await openTab("Style");
       await screen.findByText("Colors");
       const send = spyOnSend(client);
       setRoleColor("Color", RED);
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, key)[0]).toMatchObject({
           actions: ["n1", "n2"].map((key) => ({
             type: "set",
             set: { path: ["nodes", key, "config", "stroke_color"] },
@@ -869,9 +879,7 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.change(width, { target: { value: "6" } });
       fireEvent.blur(width);
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, key)[0]).toMatchObject({
           actions: [
             {
               type: "set",
@@ -1041,11 +1049,9 @@ describe("Schematic toolbar Properties", () => {
       const send = spyOnSend(client);
       fireEvent.click(screen.getByText("Reset"));
       await expect.poll(async () => await linesOf(key, "segments")).toEqual([[], []]);
-      const paths = send.mock.calls
-        .filter(([target]) => target === "/schematic/dispatch")
+      const paths = dispatchesTo(send, key)
         .flatMap(
-          ([, req]) =>
-            (req as { actions: Array<{ set?: { path: string[] } }> }).actions,
+          (req) => (req as { actions: Array<{ set?: { path: string[] } }> }).actions,
         )
         .map((a) => a.set?.path[1]);
       expect(paths).not.toContain("e2");
