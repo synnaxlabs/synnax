@@ -484,6 +484,13 @@ describe("Canvas", () => {
           "Text can fade only from a solid fill color",
         );
       });
+
+      it("should leave no save open when a fade throws", () => {
+        const [canvas, fake] = create();
+        canvas.fillStyle = {} as CanvasGradient;
+        expect(() => canvas.fillText("hello", 1, 2, { fade })).toThrow();
+        expect(fake.save.mock.calls).toHaveLength(fake.restore.mock.calls.length);
+      });
     });
 
     describe("atlas scale", () => {

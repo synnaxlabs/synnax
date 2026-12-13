@@ -494,9 +494,11 @@ export class Canvas {
       this.ctx.fillText(value, x, y);
       return;
     }
+    // fadeGradient can throw, so it runs before a save that the canvas does not count.
+    const gradient = fadeGradient(this.ctx, fade);
     this.ctx.save();
     this.ctx.translate(x, y);
-    this.ctx.fillStyle = fadeGradient(this.ctx, fade);
+    this.ctx.fillStyle = gradient;
     this.ctx.fillText(value, 0, 0);
     this.ctx.restore();
   }
