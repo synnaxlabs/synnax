@@ -336,21 +336,23 @@ common::Warning WriteTaskSink::held_warning() {
             dropped.push_back(sentence(r.dropped));
         else if (r.request)
             waiting.push_back(sentence(r.err));
+    std::vector<std::string> description;
     if (!dropped.empty())
-        return {
-            .message = "Dropped command",
-            .description = x::strings::join(dropped, " ") +
-                           " The task stopped sending the command. Check the "
-                           "device, then send the command again.",
-        };
+        description.push_back(
+            x::strings::join(dropped, " ") +
+            " The task stopped sending the command. Check the device, then send the "
+            "command again."
+        );
     if (!waiting.empty())
-        return {
-            .message = "Retrying command",
-            .description = x::strings::join(waiting, " ") +
-                           " The task sends the command again until the device "
-                           "accepts it.",
-        };
-    return {};
+        description.push_back(
+            x::strings::join(waiting, " ") +
+            " The task sends the command again until the device accepts it."
+        );
+    if (description.empty()) return {};
+    return {
+        .message = dropped.empty() ? "Retrying command" : "Dropped command",
+        .description = x::strings::join(description, " "),
+    };
 }
 
 void WriteTaskSink::run_retries() {
@@ -541,6 +543,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         for (auto &p: pending) {
             error_msgs.push_back(p.err.data);
             auto &r = this->retries[p.ep_idx];
+            r.dropped = x::errors::NIL;
             r.request = std::move(p.request);
             r.err = p.err;
             r.next = now + this->retry_cfg.initial_wait.chrono();
