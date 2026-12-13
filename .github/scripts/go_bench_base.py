@@ -12,10 +12,11 @@
 python3 go_bench_base.py <repository> <run id> <head> <state file>
 
 The state of a run holds its base and the count of base failures in a row. The script
-reads the state and the bench result of the last run that left a state, and moves the
-base to that run's head when its bench compared. When a base build or run fails, the
-first run keeps the base and a second run in a row moves it. A run that did not
-compare keeps the state. The script prints no base when the head is not ahead of it.
+reads the state and the bench result of the last scheduled nightly run of this
+repository that left a state, and moves the base to that run's head when its bench
+compared. When a base build or run fails, the first run keeps the base and a second
+run in a row moves it. A run that did not compare keeps the state. The script prints no
+base when the head is not ahead of it, and refuses a base that is not a commit SHA.
 """
 
 import io
@@ -28,12 +29,15 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 Api = Callable[..., bytes]
 
 ARTIFACT = "go-bench-base"
 STATE = "state.json"
 BENCH = "Go benchmarks / "
+WORKFLOW = ".github/workflows/nightly.yaml"
+SHA = re.compile(r"[0-9a-f]{40}")
 BASE_FAILED = re.compile(r"base (\S+) failed: ")
 HEAD_FAILED = re.compile(r"head (\S+) failed: ")
 
@@ -44,6 +48,13 @@ class State:
 
     base: str
     failures: int = 0
+
+
+def sha(value: object) -> str:
+    """Returns value when it is a full commit SHA, and raises ValueError otherwise."""
+    if not isinstance(value, str) or not SHA.fullmatch(value):
+        raise ValueError(f"{value!r} is not a commit SHA")
+    return value
 
 
 class Result(Enum):
@@ -97,25 +108,44 @@ def gh(*args: str) -> bytes:
     return subprocess.run(["gh", "api", *args], capture_output=True, check=True).stdout
 
 
+def trusted(run: dict[str, Any]) -> bool:
+    """Returns True if run is a scheduled nightly run of this repository on main."""
+    return bool(
+        run["event"] == "schedule"
+        and run["path"] == WORKFLOW
+        and run["head_branch"] == "main"
+        and run["head_repository"]["id"] == run["repository"]["id"]
+    )
+
+
 def last_state(api: Api, repo: str, run_id: int) -> tuple[int, str, State] | None:
-    """Returns the run, head, and state of the newest earlier run that left a state."""
-    found = json.loads(
-        api(
+    """Returns the run, head, and state of the newest earlier scheduled nightly run
+    that left a state."""
+    found = [
+        a
+        for line in api(
+            "--paginate",
             f"repos/{repo}/actions/artifacts?name={ARTIFACT}&per_page=100",
             "--jq",
-            "[.artifacts[] | select((.expired | not) and"
-            ' .workflow_run.head_branch == "main")]',
+            ".artifacts[] | tojson",
+        ).splitlines()
+        if not (a := json.loads(line))["expired"]
+        and a["workflow_run"]["head_repository_id"]
+        == a["workflow_run"]["repository_id"]
+        and a["workflow_run"]["id"] < run_id
+    ]
+    for artifact in sorted(found, key=lambda a: a["workflow_run"]["id"], reverse=True):
+        run = json.loads(
+            api(f"repos/{repo}/actions/runs/{artifact['workflow_run']['id']}")
         )
-    )
-    found = [a for a in found if a["workflow_run"]["id"] < run_id]
-    if not found:
-        return None
-    newest = max(found, key=lambda a: a["workflow_run"]["id"])
-    data = api(f"repos/{repo}/actions/artifacts/{newest['id']}/zip")
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        state = State(**json.loads(z.read(STATE)))
-    run = newest["workflow_run"]
-    return run["id"], run["head_sha"], state
+        if not trusted(run):
+            continue
+        data = api(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip")
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            raw = json.loads(z.read(STATE))
+        state = State(sha(raw["base"]), int(raw.get("failures", 0)))
+        return run["id"], sha(run["head_sha"]), state
+    return None
 
 
 def bench(
@@ -149,7 +179,7 @@ def base(api: Api, repo: str, run_id: int, head: str) -> tuple[State, list[str]]
     last = last_state(api, repo, run_id)
     if last is None:
         parent = json.loads(api(f"repos/{repo}/commits/{head}"))["parents"][0]["sha"]
-        return State(parent), []
+        return State(sha(parent)), []
     last_run, last_head, state = last
     return advance(state, last_head, *result(*bench(api, repo, last_run)))
 
