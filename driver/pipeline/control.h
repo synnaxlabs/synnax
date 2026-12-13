@@ -164,8 +164,7 @@ public:
 /// The pipeline forks a thread to repeatedly read from the streamer and write to the
 /// sink.
 class Control final : public Base {
-    /// @brief a factory used to instantiate Synnax streamers to read commands from.
-    /// This is typically backed by a Synnax client, but can be mocked.
+    /// @brief opens the streamers that read commands.
     std::shared_ptr<StreamerFactory> factory;
     /// @brief the configuration for the Synnax streamer.
     synnax::framer::StreamerConfig config;
@@ -189,8 +188,7 @@ public:
     /// @brief constructs a new control pipeline that opens streamers on a Synnax Core.
     /// @param client the Synnax client to use for opening streamers.
     /// @param streamer_config the configuration for the Synnax streamer.
-    /// @param sink the sink to write data to. See the Sink interface for more
-    /// information.
+    /// @param sink the sink that receives the frames.
     /// @param breaker_config the configuration for the breaker used to manage the
     /// control thread lifecycle and retry requests on connection loss or temporary
     /// hardware errors.
@@ -207,8 +205,7 @@ public:
     /// streamer factory.
     /// @param streamer_factory the streamer factory to use for opening streamers.
     /// @param streamer_config the configuration for opening the streamer.
-    /// @param sink the sink to write data to. See the Sink interface for more
-    /// information.
+    /// @param sink the sink that receives the frames.
     /// @param breaker_config the configuration for the breaker used to manage the
     /// control thread lifecycle and retry requests on connection loss or temporary
     /// hardware errors.

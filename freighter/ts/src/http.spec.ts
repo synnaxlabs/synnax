@@ -190,9 +190,10 @@ describe("http", () => {
     const sendWith = (
       fetch: () => Promise<FetchResponse>,
       secure: boolean,
+      host: string = ENDPOINT.host,
     ): Promise<unknown> =>
       new HTTPClient({
-        endpoint: ENDPOINT,
+        endpoint: ENDPOINT.replace({ host }),
         codec: new binary.JSONCodec(),
         secure,
         connector: {
@@ -219,6 +220,54 @@ describe("http", () => {
       }, false);
       expect(Unreachable.matches(err)).toBe(true);
       expect(err).toHaveProperty("message", "Unreachable");
+    });
+
+    describe("from a page over HTTPS", () => {
+      beforeEach(() => vi.stubGlobal("location", { protocol: "https:" }));
+      afterEach(() => vi.unstubAllGlobals());
+
+      const reject = async () => {
+        throw browserFailure();
+      };
+
+      test("name mixed content for a remote host without TLS", async () => {
+        const err = await sendWith(reject, false, "core.example.com");
+        expect(Unreachable.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "Unreachable. The page uses HTTPS, so the browser may block a connection " +
+            "without TLS. Connect with TLS, or load the page over HTTP",
+        );
+      });
+
+      test.each(["localhost", "127.0.0.1", "::1", "[::1]", "core.localhost"])(
+        "do not name mixed content for the loopback host %s",
+        async (host) => {
+          const err = await sendWith(reject, false, host);
+          expect(err).toHaveProperty("message", "Unreachable");
+        },
+      );
+
+      test("name a certificate, not mixed content, with TLS", async () => {
+        const err = await sendWith(reject, true, "core.example.com");
+        expect(err).toHaveProperty("message", expect.stringContaining("certificate"));
+      });
+    });
+
+    test("do not name mixed content from a page over HTTP", async () => {
+      vi.stubGlobal("location", { protocol: "http:" });
+      try {
+        const err = await sendWith(
+          async () => {
+            throw browserFailure();
+          },
+          false,
+          "core.example.com",
+        );
+        expect(err).toHaveProperty("message", "Unreachable");
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     test("do not name a certificate while the body is read", async () => {

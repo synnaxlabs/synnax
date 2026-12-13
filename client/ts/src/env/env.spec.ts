@@ -460,11 +460,15 @@ describe("resolveParams with Synnax Desktop", () => {
     expect(error).toHaveProperty("message", "give a host, or set SYNNAX_CLIENT_HOST");
   });
 
-  it("should not name Synnax Desktop when Deno cannot read the file", () => {
+  it("should name the Deno permission that hid Synnax Desktop", () => {
     const cause = notCapable();
     const error = thrown(reading(cause));
     expect(error).toBeInstanceOf(ValidationError);
-    expect(error).toHaveProperty("message", "give a host, or set SYNNAX_CLIENT_HOST");
+    expect(error).toHaveProperty(
+      "message",
+      "give a host, or set SYNNAX_CLIENT_HOST. Deno has no permission to look for " +
+        "Synnax Desktop: Requires env access",
+    );
     expect(error).toHaveProperty("cause", cause);
   });
 

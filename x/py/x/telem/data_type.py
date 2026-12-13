@@ -100,6 +100,9 @@ class DataType(StrEnum):
                 return types.pop()
             return DataType._promote(types, value)
 
+        # NumPy maps int to a 32-bit integer on a 32-bit platform.
+        if value is int:
+            return DataType.INT64
         return DataType._from_dtype(np.dtype(value))
 
     @staticmethod

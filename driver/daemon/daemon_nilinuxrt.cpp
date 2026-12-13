@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-/// @brief NI Linux Real-Time does not support systemd, so we use a traditional init
-/// script instead.
+/// @brief NI Linux Real-Time has no systemd, so the service uses an init script.
 
 #include <cerrno>
 #include <filesystem>
@@ -115,7 +114,6 @@ x::errors::Error install_service() {
         return err;
     }
 
-    // Create log file with proper permissions
     LOG(INFO) << "Creating log file";
     std::ofstream log_file("/var/log/synnax-driver.log");
     if (!log_file) return x::errors::Error("failed to create log file");
@@ -127,10 +125,9 @@ x::errors::Error install_service() {
     if (system("chown synnax:synnax /var/log/synnax-driver.log") != 0)
         return x::errors::Error("failed to set log file ownership");
 
-    // Update the init script template to reference the new PID file location.
-    // We expect the template to contain the marker "(pid_file)" and we replace it.
+    // The template holds the marker "(pid_file)" in place of the PID file path.
     std::string init_script = INIT_SCRIPT_TEMPLATE;
-    const std::string old_pid_reference = "(pid_file)"; // Marker in the template.
+    const std::string old_pid_reference = "(pid_file)";
     const std::string new_pid_reference = DRIVER_PID_FILE;
     auto pos = init_script.find(old_pid_reference);
     if (pos != std::string::npos) {
@@ -175,8 +172,8 @@ x::errors::Error uninstall_service() {
         ) << "failed to remove service from runlevels (may not be installed)";
     fs::remove(INIT_SCRIPT_PATH);
 
-    // Note: We intentionally don't remove the binary or user
-    // in case there are existing configurations or data we want to preserve
+    // Keep the binary and the user, because existing configuration or data can need
+    // them.
     return x::errors::NIL;
 }
 
@@ -243,9 +240,7 @@ pid_t parent_pid(const pid_t pid) {
 }
 
 x::errors::Error check_stranded_processes() {
-    // Get current process PID, so we don't kill ourselves.
     pid_t current_pid = getpid();
-    // Use pgrep to find all synnax-driver processes
     FILE *pipe = popen("pgrep -x synnax-driver", "r");
     if (!pipe) return x::errors::Error("failed to execute pgrep command");
 
@@ -253,12 +248,10 @@ x::errors::Error check_stranded_processes() {
     char buffer[128];
     while (fgets(buffer, sizeof(buffer), pipe)) {
         pid_t pid = std::stoi(buffer);
-        // Don't include current process in the list
         if (pid != current_pid) { pids.push_back(pid); }
     }
     pclose(pipe);
 
-    // Get the "official" PID from the PID file using the new PID location.
     pid_t official_pid = 0;
     std::ifstream pid_file(DRIVER_PID_FILE);
     if (pid_file) {
@@ -266,7 +259,6 @@ x::errors::Error check_stranded_processes() {
         pid_file.close();
     }
 
-    // Kill stranded processes
     bool found_stranded = false;
     for (pid_t pid: pids) {
         // The PID file holds the supervisor, which runs the Driver of the service.
@@ -300,9 +292,7 @@ x::errors::Error start_service() {
 
 x::errors::Error stop_service() {
     LOG(INFO) << "stopping service";
-    // Check for stranded processes before stopping
     if (auto err = check_stranded_processes()) return err;
-    // Check if service is running first using the new PID file path
     if (!fs::exists(DRIVER_PID_FILE)) {
         LOG(INFO) << "service is not currently running";
         return x::errors::NIL;
@@ -317,7 +307,6 @@ x::errors::Error stop_service() {
 
 x::errors::Error restart_service() {
     LOG(INFO) << "restarting service";
-    // Check for stranded processes before restart
     if (auto err = check_stranded_processes()) return err;
     if (auto err = own_pid_file()) return err;
     if (system("/etc/init.d/synnax-driver restart") != 0)

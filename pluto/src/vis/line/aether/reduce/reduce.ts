@@ -19,6 +19,7 @@ import {
 } from "@synnaxlabs/x";
 
 import { type DrawOperation, touching } from "@/vis/line/aether/draw";
+import { grow, type Props } from "@/vis/line/aether/grow";
 
 interface Points {
   xs: number[];
@@ -218,6 +219,27 @@ const mean = (
   return float && n !== size ? q * (size / n) : q;
 };
 
+// Returns the GL value of chain sample i on one axis, or undefined past the chain.
+const sampleOf = (chain: Link[], key: "x" | "y", i: number): number | undefined => {
+  let base = 0;
+  for (const { [key]: a, count } of chain) {
+    if (i < base + count) return a.data[a.offset + i - base] + a.shift;
+    base += count;
+  }
+  return undefined;
+};
+
+// Returns true when chain samples [lo, hi) hold the same x and y values in a and b.
+const sameSamples = (a: Link[], b: Link[], lo: number, hi: number): boolean => {
+  for (let i = lo; i < hi; i++)
+    if (
+      !Object.is(sampleOf(a, "x", i), sampleOf(b, "x", i)) ||
+      !Object.is(sampleOf(a, "y", i), sampleOf(b, "y", i))
+    )
+      return false;
+  return true;
+};
+
 // The points that a complete series of a pair holds room for at least.
 const MIN_CAPACITY = 64;
 
@@ -232,11 +254,21 @@ const releaseReduced = (r: Reduced | null): void => {
   r?.y.release();
 };
 
+// Returns true when an op of the chain past its first is not the op there in prev.
+const replacedPast = (prev: DrawOperation[], chain: DrawOperation[]): boolean => {
+  for (let i = 1; i < prev.length; i++)
+    if (prev[i].x !== chain[i]?.x || prev[i].y !== chain[i]?.y) return true;
+  return false;
+};
+
 // The reduced form of one full-resolution op. The op draws each group that starts in
 // it, reading past its end into the ops that continue it. With no op before it, it also
 // draws the group it starts inside. Complete groups reduce once and append to series
 // that grow, so only new groups upload. A trailing partial group reduces again into a
 // separate tail, which starts at the last complete point so the two draw as one line.
+// When an op past the op is replaced with other samples where a complete group read
+// them, the pair reduces again, and from then on completes only the groups inside its
+// op.
 class Pair {
   private readonly x: Series;
   private readonly y: Series;
@@ -251,12 +283,20 @@ class Pair {
   // The op index where the last complete group ends.
   private reach = 0;
   private complete: Reduced | null = null;
+  // The props of a new series of the complete points of x and of y.
+  private readonly xProps = (): Props => this.props(this.x, this.origin);
+  private readonly yProps = (): Props => this.props(this.y, this.origin);
   // The last point of complete, as GL values.
   private last: { x: number; y: number } | null = null;
   private tail: Reduced | null = null;
   private count = 0;
   private available = 0;
   private drawn: Drawn[] | null = null;
+  // The chain at the last update, and its links.
+  private chain: DrawOperation[] = [];
+  private links: Link[] = [];
+  // Whether a group that reads past the op stays in the tail.
+  private inside = false;
 
   constructor(
     op: DrawOperation,
@@ -288,25 +328,36 @@ class Pair {
     let available = 0;
     for (const op of chain) available += op.count;
     available = Math.min(available, end);
+    const replaced = replacedPast(this.chain, chain);
     if (
       this.drawn != null &&
+      !replaced &&
       origin === this.origin &&
       count === this.count &&
       available === this.available
     )
       return this.drawn;
-    if (origin !== this.origin || available < this.reach) this.reset(origin);
     const links = chain.map((op) => link(op, chain[0]));
+    const stale =
+      replaced &&
+      this.reach > this.count &&
+      available >= this.reach &&
+      !sameSamples(this.links, links, this.count, this.reach);
+    if (stale) this.inside = true;
+    if (origin !== this.origin || available < this.reach || stale) this.reset(origin);
+    this.chain = chain;
+    this.links = links;
     const complete: Points = { xs: [], ys: [] };
-    while (this.next < count && this.next + groupSize <= available) {
+    const bound = this.inside ? Math.min(available, count) : available;
+    while (this.next < count && this.next + groupSize <= bound) {
       this.reduceGroup(links, Math.max(this.next, 0), this.next + groupSize, complete);
       this.next += groupSize;
       this.reach = this.next;
     }
     if (complete.xs.length > 0) {
       this.complete = {
-        x: this.append(this.complete?.x, this.x, complete.xs),
-        y: this.append(this.complete?.y, this.y, complete.ys),
+        x: this.append(this.complete?.x, this.x, complete.xs, this.xProps),
+        y: this.append(this.complete?.y, this.y, complete.ys, this.yProps),
       };
       const i = complete.xs.length - 1;
       this.last = { x: complete.xs[i], y: complete.ys[i] };
@@ -411,22 +462,15 @@ class Pair {
     }
   }
 
-  // Appends values to the complete series s, moving its points to a series with twice
-  // the room when s is full.
-  private append(s: Series | undefined, source: Series, values: number[]): Series {
-    const length = (s?.length ?? 0) + values.length;
-    if (s == null || length > s.capacity) {
-      const capacity = Math.max(2 ** Math.ceil(Math.log2(length)), MIN_CAPACITY);
-      const grown = Series.alloc({ capacity, ...this.props(source, this.origin) });
-      grown.acquire();
-      if (s != null) {
-        grown.write(s);
-        s.release();
-      }
-      s = grown;
-    }
-    s.write(new Series({ data: values, dataType: source.glDataType }));
-    return s;
+  // Appends values to the complete series s.
+  private append(
+    s: Series | undefined,
+    source: Series,
+    values: number[],
+    props: () => Props,
+  ): Series {
+    const data = new Series({ data: values, dataType: source.glDataType });
+    return grow(s, data, MIN_CAPACITY, props);
   }
 
   private series(source: Series, values: number[]): Series {
@@ -438,7 +482,7 @@ class Pair {
 
   // Returns the series props of reduced points of source whose first group starts at op
   // index at.
-  private props(source: Series, at: number) {
+  private props(source: Series, at: number): Props {
     return {
       dataType: source.glDataType,
       timeRange: source.timeRange,

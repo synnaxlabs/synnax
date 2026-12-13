@@ -353,8 +353,10 @@ public:
             for (const auto &m: list)
                 if (m.kind == Kind::CHANGE && m.owner == owner) ids.insert(m.id);
         for (const auto id: ids) {
-            this->erase(Kind::CHANGE, id, this->change_marks.at(id));
-            this->change_marks.erase(id);
+            const auto it = this->change_marks.find(id);
+            if (it == this->change_marks.end()) continue;
+            this->erase(Kind::CHANGE, id, it->second);
+            this->change_marks.erase(it);
         }
         this->changed();
     }

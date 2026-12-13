@@ -64,19 +64,33 @@ describe("Canvas.Pointer", () => {
     vi.restoreAllMocks();
   });
 
-  it("should send one move per frame, with the latest point in canvas pixels", async () => {
+  it("should send the first move at once, in canvas pixels", async () => {
+    const { a, pointer } = mount();
+    fireEvent.pointerMove(a, at(130, 90));
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: { x: 30, y: 40 }, target: A }),
+    );
+  });
+
+  it("should send the later moves of a frame once, with the latest point", async () => {
     const { a, pointer, sent } = mount();
     fireEvent.pointerMove(a, at(110, 60));
+    fireEvent.pointerMove(a, at(120, 70));
     fireEvent.pointerMove(a, at(130, 90));
+    await waitFor(() => expect(sent).toHaveLength(1));
     nextFrame();
     await waitFor(() =>
       expect(pointer.value).toEqual({ position: { x: 30, y: 40 }, target: A }),
     );
-    expect(sent).toHaveLength(1);
+    expect(sent.map((s) => s.position)).toEqual([
+      { x: 10, y: 10 },
+      { x: 30, y: 40 },
+    ]);
   });
 
   it("should send a pending move at once on a press", async () => {
     const { a, pointer } = mount();
+    fireEvent.pointerMove(a, at(110, 60));
     fireEvent.pointerMove(a, at(130, 90));
     fireEvent.pointerDown(a, at(130, 90));
     await waitFor(() => expect(pointer.value.position).toEqual({ x: 30, y: 40 }));
@@ -109,7 +123,6 @@ describe("Canvas.Pointer", () => {
   it("should drop a move to a target that the pointer leaves before the frame", async () => {
     const { a, b, pointer, sent } = mount();
     fireEvent.pointerMove(a, at(130, 90));
-    nextFrame();
     await waitFor(() => expect(pointer.value.target).toEqual(A));
     fireEvent.pointerMove(b, at(140, 90));
     fireEvent.pointerLeave(b);

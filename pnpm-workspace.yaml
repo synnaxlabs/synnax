@@ -51,6 +51,11 @@ trustPolicyExclude:
 lockfile:
   includeResolutionSettings: true
 
+# Releases younger than pnpm's minimum age. Remove each one after it is a day old.
+minimumReleaseAgeExclude:
+  - playwright-core@1.66.0
+  - playwright@1.66.0
+
 overrides:
   # GHSA-9wv6-86v2-598j. Lift when @vercel/routing-utils ships a fixed version.
   '@vercel/routing-utils>path-to-regexp': 6.3.0
@@ -199,7 +204,7 @@ catalog:
   mathjs: ^15.2.0
   mdast-util-gfm: ^3.1.0
   mdast-util-to-markdown: ^2.2.3
-  playwright: ^1.65.1
+  playwright: ^1.66.0
   pluralize: ^8.0.0
   postcss: ^8.5.30
   postcss-html: ^2.0.1

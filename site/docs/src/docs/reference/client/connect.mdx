@@ -77,11 +77,11 @@ deno run --allow-net --allow-sys=homedir --allow-read="$env:LOCALAPPDATA\Synnax,
 
 When both folders hold a `desktop.json`, the client reads the one that was written last.
 
-Without `--allow-sys` or `--allow-read`, the client cannot see Synnax Desktop and asks
-for a host. Without `--allow-run` or `--allow-env`, it throws an error that names the
-flag. A browser cannot read the file, so give a host. When there is no file, the
-constructor throws `ValidationError`. When Synnax Desktop is closed, `connect` throws
-`DisconnectedError`, as for any Core that does not answer.
+Without `--allow-sys` or `--allow-read`, the client cannot see Synnax Desktop. It asks
+for a host and names the missing flag. Without `--allow-run` or `--allow-env`, it throws
+an error that names the flag. A browser cannot read the file, so give a host. When there
+is no file, the constructor throws `ValidationError`. When Synnax Desktop is closed,
+`connect` throws `DisconnectedError`, as for any Core that does not answer.
 
   </Fragment>
 
@@ -438,9 +438,10 @@ file that the client reads is missing, empty, or not PEM text, the constructor t
 `ValidationError`.
 
 The client reads the variables in Node.js, Deno, and Bun. A browser has no environment
-variables. In Deno, run the script with `--allow-env` to read the variables. Without it,
-the client treats them as unset, so give the options as arguments. In a terminal, Deno
-can ask for access first. Add `--deny-env` to stop the question.
+variables. In Deno, run the script with `--allow-env` to read the variables. With only
+`--allow-env=NODE_ENV`, which the client always needs, the client treats them as unset,
+so give the options as arguments. In a terminal, Deno can ask for access first. Add
+`--no-prompt` to stop the question.
 
   </Fragment>
 
