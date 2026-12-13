@@ -324,10 +324,11 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         for (std::size_t i = 0; i < queues.size(); i++) {
             auto &r = this->retries[i];
             if (accepted[i]) r.dropped = x::errors::NIL;
-            if (!failed[i]) continue;
+            auto &f = failed[i];
+            if (!f.has_value()) continue;
             r.dropped = x::errors::NIL;
-            r.request = std::move(failed[i]->first);
-            r.err = failed[i]->second;
+            r.request = std::move(f->first);
+            r.err = f->second;
             r.next = now + this->retry_cfg.initial_wait.chrono();
             r.deadline = now + this->retry_cfg.window.chrono();
             r.wait = this->retry_cfg.initial_wait * 2;
