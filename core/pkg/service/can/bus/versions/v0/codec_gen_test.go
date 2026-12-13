@@ -26,6 +26,20 @@ import (
 )
 
 var _ = Describe("Codec", func() {
+	Describe("Adapter", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Adapter) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Adapter
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("socketcan variant", v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_1"}}),
+		)
+	})
 	Describe("Bus", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.Bus) {
@@ -41,8 +55,7 @@ var _ = Describe("Codec", func() {
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:       rack.Key(3),
 				Name:       "test_3",
-				Backend:    v0.Backend("socketcan"),
-				Interface:  "test_5",
+				Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_5"}},
 				Bitrate:    7,
 				Fd:         new(v0.FD{DataBitrate: 9}),
 				ListenOnly: true,
@@ -58,8 +71,7 @@ var _ = Describe("Codec", func() {
 				Key:        uuid.Nil(),
 				Rack:       rack.Key(0),
 				Name:       "",
-				Backend:    v0.Backend(""),
-				Interface:  "",
+				Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: ""}},
 				Bitrate:    0,
 				Fd:         nil,
 				ListenOnly: false,
@@ -70,8 +82,7 @@ var _ = Describe("Codec", func() {
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:       rack.Key(3),
 				Name:       "test_3",
-				Backend:    v0.Backend("socketcan"),
-				Interface:  "test_5",
+				Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_5"}},
 				Bitrate:    7,
 				Fd:         new(v0.FD{DataBitrate: 9}),
 				ListenOnly: true,
@@ -135,13 +146,29 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeAdapter(b *testing.B) {
+	seed := v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_1"}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Adapter
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeBus(b *testing.B) {
 	seed := v0.Bus{
 		Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Rack:       rack.Key(3),
 		Name:       "test_3",
-		Backend:    v0.Backend("socketcan"),
-		Interface:  "test_5",
+		Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_5"}},
 		Bitrate:    7,
 		Fd:         new(v0.FD{DataBitrate: 9}),
 		ListenOnly: true,
@@ -222,14 +249,44 @@ func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
 	}
 }
 
+func FuzzDecodeAdapter(f *testing.F) {
+	{
+		seed := v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_1"}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Adapter
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Adapter
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeBus(f *testing.F) {
 	{
 		seed := v0.Bus{
 			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:       rack.Key(3),
 			Name:       "test_3",
-			Backend:    v0.Backend("socketcan"),
-			Interface:  "test_5",
+			Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_5"}},
 			Bitrate:    7,
 			Fd:         new(v0.FD{DataBitrate: 9}),
 			ListenOnly: true,
@@ -252,8 +309,7 @@ func FuzzDecodeBus(f *testing.F) {
 			Key:        uuid.Nil(),
 			Rack:       rack.Key(0),
 			Name:       "",
-			Backend:    v0.Backend(""),
-			Interface:  "",
+			Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: ""}},
 			Bitrate:    0,
 			Fd:         nil,
 			ListenOnly: false,
@@ -271,8 +327,7 @@ func FuzzDecodeBus(f *testing.F) {
 			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:       rack.Key(3),
 			Name:       "test_3",
-			Backend:    v0.Backend("socketcan"),
-			Interface:  "test_5",
+			Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_5"}},
 			Bitrate:    7,
 			Fd:         new(v0.FD{DataBitrate: 9}),
 			ListenOnly: true,
