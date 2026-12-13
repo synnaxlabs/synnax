@@ -30,7 +30,7 @@ const partColors = (svg: SVGSVGElement): string[] =>
 describe("Colored", () => {
   describe("brand logos", () => {
     it("should take the text color outside a colored region", () => {
-      const svg = renderSVG(<Icon.Logo.LabJack />);
+      const svg = renderSVG(<Icon.Logo.PingIdentity />);
       expect(svg.style.color).toEqual("");
     });
 
@@ -54,21 +54,21 @@ describe("Colored", () => {
     it("should take the brand's light color in the light theme", () => {
       const svg = renderSVG(
         <Icon.Colored>
-          <Icon.Logo.LabJack className="custom" />
+          <Icon.Logo.PingIdentity className="custom" />
         </Icon.Colored>,
       );
       expect(svg.getAttribute("class")).toContain("custom");
-      expect(svg.style.color).toEqual("rgb(141, 2, 0)");
+      expect(svg.style.color).toEqual("rgb(210, 14, 15)");
     });
 
     it("should take the brand's dark color in the dark theme", () => {
       const svg = renderSVG(
         <Icon.Colored>
-          <Icon.Logo.LabJack />
+          <Icon.Logo.PingIdentity />
         </Icon.Colored>,
         true,
       );
-      expect(svg.style.color).toEqual("rgb(226, 96, 80)");
+      expect(svg.style.color).toEqual("rgb(248, 67, 55)");
     });
 
     it("should keep the text color in a theme the brand draws it white", () => {
@@ -88,6 +88,19 @@ describe("Colored", () => {
         </Icon.Colored>,
       );
       expect(svg.style.color).toEqual("");
+    });
+
+    it("should keep device logos in the text color inside a colored region", () => {
+      const { NI, LabJack, MQTT, Modbus, EtherCAT } = Icon.Logo;
+      for (const Logo of [NI, LabJack, MQTT, Modbus, EtherCAT]) {
+        const svg = renderSVG(
+          <Icon.Colored>
+            <Logo />
+          </Icon.Colored>,
+        );
+        for (const el of [svg, ...svg.querySelectorAll<SVGElement>("*")])
+          expect(el.style.color, Logo.displayName).toEqual("");
+      }
     });
   });
 
@@ -118,16 +131,6 @@ describe("Colored", () => {
         for (const g of svg.querySelectorAll("g"))
           expect(g.getAttribute("fill")).toEqual("currentColor");
       }
-    });
-
-    it("should color only the brand parts of a mark", () => {
-      const svg = renderSVG(
-        <Icon.Colored>
-          <Icon.Logo.EtherCAT />
-        </Icon.Colored>,
-      );
-      expect(partColors(svg)).toEqual(["rgb(237, 28, 36)"]);
-      expect(svg.querySelectorAll(":scope > path")).toHaveLength(3);
     });
   });
 });

@@ -491,15 +491,15 @@ export const Logo = {
   Keycloak: withBrandColor(wrapSVGIcon(SiKeycloak, "logo-keycloak"), {
     light: "#00B8E3",
   }),
-  LabJack: withBrandColor(LabJack, { light: "#8D0200", dark: "#E26050" }),
+  LabJack,
   LinkedIn: withBrandColor(wrapSVGIcon(AiFillLinkedin, "logo-linkedin"), {
     light: "#0A66C2",
   }),
   Linux: wrapSVGIcon(FaLinux, "logo-linux"),
   Microsoft,
   Modbus,
-  MQTT: withBrandColor(wrapSVGIcon(SiMqtt, "logo-mqtt"), { light: "#660066" }),
-  NI: withBrandColor(NI, "#03B585"),
+  MQTT: wrapSVGIcon(SiMqtt, "logo-mqtt"),
+  NI,
   Okta: wrapSVGIcon(SiOkta, "logo-okta"),
   OneLogin,
   OpenID: withBrandColor(wrapSVGIcon(SiOpenid, "logo-openid"), { light: "#F7931E" }),

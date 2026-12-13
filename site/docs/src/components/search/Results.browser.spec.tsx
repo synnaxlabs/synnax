@@ -85,16 +85,13 @@ describe("Results", () => {
       hit("channels"),
     ];
 
-    it("should draw a vendor logo in its light brand color", async () => {
-      prefersDark(false);
-      await openWith(HITS);
-      expect(iconColors()).toEqual(["rgb(141, 2, 0)", ""]);
-    });
-
-    it("should draw a vendor logo in its dark brand color", async () => {
-      prefersDark(true);
-      await openWith(HITS);
-      expect(iconColors()).toEqual(["rgb(226, 96, 80)", ""]);
+    it("should draw a vendor logo in the text color in both themes", async () => {
+      for (const dark of [false, true]) {
+        prefersDark(dark);
+        await openWith(HITS);
+        expect(iconColors()).toEqual(["", ""]);
+        cleanup();
+      }
     });
   });
 });
