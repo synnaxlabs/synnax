@@ -24,8 +24,7 @@ import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No CAN buses connected";
 
-// CAN is connectionless: nothing checks that the Driver reaches a bus, so the select
-// shows no status.
+// The select shows no status. The resource tree shows the state of each bus.
 const ListItem = (props: List.ItemRenderProps<can.bus.Key>) => {
   const { itemKey } = props;
   const item = List.useItem<can.bus.Key, can.bus.Bus>(itemKey);
