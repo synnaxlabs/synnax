@@ -100,6 +100,28 @@ const LABELED_INSIDE: ReadonlySet<string> = new Set([...Sensors.LABELED_INSIDE])
  */
 export const labelInside = (name: string): boolean => LABELED_INSIDE.has(name);
 
+/** Inside says whether a node starts its label inside its drawing, as an instrument
+ * bubble does, and whether it can hold its label there, as a tank can. */
+export interface Inside {
+  starts: boolean;
+  holds: boolean;
+}
+
+/**
+ * placeLabel returns where a node's label sits once the node draws something new. A
+ * label that reads the name of what the node draws moves inside a node that starts its
+ * label there, and a label inside a node that cannot hold it moves above the node.
+ */
+export const placeLabel = (
+  orientation: schematic.SymbolNodeConfig["label"]["orientation"],
+  reads: boolean,
+  { starts, holds }: Inside,
+): schematic.SymbolNodeConfig["label"]["orientation"] => {
+  if (reads && starts) return "center";
+  if (orientation === "center" && !holds) return "top";
+  return orientation;
+};
+
 /** Names holds the name that the symbols toolbar shows and the label of a new node. */
 export interface Names {
   name: string;
@@ -125,8 +147,7 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
  * changeBuiltin returns the config of a symbol node changed to draw the built-in with
  * the name. The node keeps each binding whose state or command the new symbol has, and
  * drops the rest. A label that reads the label of the old built-in takes the label of
- * the new one, and its place: inside the new symbol when it takes its label there. A
- * label inside a symbol that cannot hold it moves above it.
+ * the new one, and the label takes its place for the new symbol (see placeLabel).
  * @throws {NotFoundError} if no built-in has the name.
  */
 export const changeBuiltin = (
@@ -145,9 +166,10 @@ export const changeBuiltin = (
   const old = spec.type === "builtin" ? NAMES.get(spec.name)?.label : undefined;
   const reads = old != null && config.label.label === old;
   const inside = labelInside(name);
-  let { orientation } = changed.label;
-  if (reads && inside) orientation = "center";
-  else if (orientation === "center" && !inside) orientation = "top";
+  const orientation = placeLabel(changed.label.orientation, reads, {
+    starts: inside,
+    holds: inside,
+  });
   if (!reads && orientation === changed.label.orientation) return changed;
   return {
     ...changed,

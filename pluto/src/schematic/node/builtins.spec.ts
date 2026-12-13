@@ -59,6 +59,55 @@ describe("Schematic.Node.labelInside", () => {
   });
 });
 
+describe("Schematic.Node.placeLabel", () => {
+  const BUBBLE = { starts: true, holds: true };
+  const TANK = { starts: false, holds: true };
+  const VALVE = { starts: false, holds: false };
+
+  it("should move a label that reads the symbol's name inside a node that starts it there", () => {
+    expect(Node.placeLabel("top", true, BUBBLE)).toBe("center");
+  });
+
+  it("should keep a label that a person wrote where it is", () => {
+    expect(Node.placeLabel("top", false, BUBBLE)).toBe("top");
+  });
+
+  it("should keep a label inside a node that can hold it", () => {
+    expect(Node.placeLabel("center", false, TANK)).toBe("center");
+  });
+
+  it("should move a label inside a node that cannot hold it above the node", () => {
+    expect(Node.placeLabel("center", true, VALVE)).toBe("top");
+  });
+});
+
+describe("Schematic.Node.insideOf", () => {
+  it.each([
+    [
+      "an instrument bubble",
+      { variant: "symbol", spec: { type: "builtin", name: "instrument_bubble" } },
+      { starts: true, holds: true },
+    ],
+    [
+      "a valve",
+      { variant: "symbol", spec: { type: "builtin", name: "gate_valve" } },
+      { starts: false, holds: false },
+    ],
+    [
+      "a custom symbol",
+      {
+        variant: "symbol",
+        spec: { type: "custom", key: "00000000-0000-0000-0000-000000000000" },
+      },
+      { starts: false, holds: false },
+    ],
+    ["a tank", { variant: "tank" }, { starts: false, holds: true }],
+    ["a box", { variant: "box" }, { starts: false, holds: true }],
+  ] as const)("should place the label of %s", (_, input, inside) => {
+    expect(Node.insideOf(Node.createConfig(input))).toEqual(inside);
+  });
+});
+
 describe("Schematic.Node.frameOf", () => {
   it("should give a valve the box its node keeps, with the drawing anchored in it", () => {
     const frame = Node.frameOf("solenoid_valve");

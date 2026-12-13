@@ -181,7 +181,8 @@
   the default label size. The panel bubble's line runs under the tag.
 - A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
   Change symbol moves a label that reads the old symbol's label inside a bubble, and
-  moves a label inside a symbol that cannot hold it above the symbol.
+  moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
+  above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
   tap, the tap's handle 3, and the line stops at the top of the tap.
 
