@@ -90,8 +90,17 @@ describe("Colored", () => {
       expect(svg.style.color).toEqual("");
     });
 
-    it("should keep device logos in the text color inside a colored region", () => {
-      for (const name of ["NI", "LabJack", "MQTT", "Modbus", "EtherCAT"] as const) {
+    it("should keep other third-party logos in the text color inside a colored region", () => {
+      const names = [
+        "NI",
+        "LabJack",
+        "MQTT",
+        "Modbus",
+        "EtherCAT",
+        "LinkedIn",
+        "Windows",
+      ] as const;
+      for (const name of names) {
         const Logo = Icon.Logo[name];
         const svg = renderSVG(
           <Icon.Colored>

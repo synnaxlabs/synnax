@@ -492,9 +492,7 @@ export const Logo = {
     light: "#00B8E3",
   }),
   LabJack,
-  LinkedIn: withBrandColor(wrapSVGIcon(AiFillLinkedin, "logo-linkedin"), {
-    light: "#0A66C2",
-  }),
+  LinkedIn: wrapSVGIcon(AiFillLinkedin, "logo-linkedin"),
   Linux: wrapSVGIcon(FaLinux, "logo-linux"),
   Microsoft,
   Modbus,
@@ -509,10 +507,7 @@ export const Logo = {
   PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
   Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
   Sift,
-  Windows: withBrandColor(wrapSVGIcon(FaWindows, "logo-windows"), {
-    light: "#0078D4",
-    dark: "#2F92F0",
-  }),
+  Windows: wrapSVGIcon(FaWindows, "logo-windows"),
   EtherCAT,
   Zitadel: withBrandColor(Zitadel, "#FF8F00"),
   // Crops the view box to the mark, which fills only a thin strip of the original.
