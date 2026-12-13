@@ -108,15 +108,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 			create := func(ctx context.Context) (idx, data cesium.ChannelKey) {
 				GinkgoHelper()
 				idx, data = GenerateChannelKey(), GenerateChannelKey()
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{
-						Key:      idx,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				)).To(Succeed())
+				createWithIndex(ctx, db, idx, data, telem.Int64T)
 				return idx, data
 			}
 			openWriter := func(

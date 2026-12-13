@@ -52,11 +52,7 @@ var _ = Describe(
 			opened := openDBOnFS(ctx, xfs.NewMem(), o...)
 			DeferCleanup(func() { Expect(opened.Close()).To(Succeed()) })
 			db = opened
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			for _, seconds := range sessions {
 				ts := make([]telem.TimeStamp, len(seconds))
 				for i, sec := range seconds {
