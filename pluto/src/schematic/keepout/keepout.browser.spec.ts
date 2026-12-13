@@ -92,12 +92,12 @@ describe("Keepout.createStore", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
-  it("should read each part a node marks for lines to keep clear of", () => {
+  it("should read each support of a tank", () => {
     const frames = createFrames();
     const store = Keepout.createStore(frames.frame);
     const { el } = createNode();
     const legs = document.createElement("div");
-    legs.className = Keepout.CLASS;
+    legs.className = "pluto-tank__support";
     legs.style.cssText =
       "position: absolute; left: -8px; top: 50px; width: 66px; height: 18px";
     el.append(legs);

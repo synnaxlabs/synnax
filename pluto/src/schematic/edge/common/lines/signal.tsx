@@ -167,13 +167,13 @@ export interface SignalProps {
 export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElement => {
   const scale = Math.sqrt(line.strokeWidth / BASE);
   const pen = (PEN * line.strokeWidth) / BASE;
-  const ps = Strokes.parts(line.points, radius);
+  const ps = Strokes.parts(line.drawn ?? line.points, radius);
   let base: ReactElement;
   if (stroke.dashed !== true) base = <path d={d} />;
   else {
     const dash = DASH * scale;
     const gap = GAP * scale;
-    const arcs = Strokes.corners(line.points, radius);
+    const arcs = Strokes.corners(line.drawn ?? line.points, radius);
     base = (
       <>
         <path d={d} opacity={UNDERTONE} />

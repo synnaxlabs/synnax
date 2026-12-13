@@ -16,9 +16,10 @@ import {
   location,
   type xy,
 } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves, type Reading } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
@@ -87,6 +88,73 @@ const FRAME_HEIGHT = CSS.variable("custom-drawing-frame-height");
 const FRAME_X = CSS.variable("custom-drawing-frame-x");
 const FRAME_Y = CSS.variable("custom-drawing-frame-y");
 
+/** Placement is where a drawing sits in its frame, in pixels, as a symbol shows it. */
+export interface Placement {
+  /** frame is the size of the frame. */
+  frame: dimensions.Dimensions;
+  /** inset is how far the drawing sits inside the frame on each side. */
+  inset: Record<location.Outer, number>;
+}
+
+export interface PlaceInFrameParams extends Pick<
+  DrawingProps,
+  "spec" | "frame" | "scale" | "orientation" | "mirrored"
+> {}
+
+// place returns where a drawing of size dims, in its units, at the scale its spec sets,
+// sits in frame. It takes no spec, which a node copies on each render, so a drawing
+// measures its markup once.
+const place = (
+  dims: dimensions.Dimensions,
+  specScale: number | undefined,
+  {
+    frame,
+    scale = 1,
+    orientation = "left",
+    mirrored = false,
+  }: Omit<PlaceInFrameParams, "spec">,
+): Placement | null => {
+  if (frame == null || dimensions.equals(frame.dimensions, dims)) return null;
+  // Primitive.SVG shows a drawing at its spec's scale times the node's.
+  const px = Primitive.resolveScale(specScale) * Primitive.resolveScale(scale);
+  const turned = direction.construct(orientation) === "y";
+  const toPx = (d: dimensions.Dimensions): dimensions.Dimensions =>
+    dimensions.scale(turned ? dimensions.swap(d) : d, px);
+  const [box, drawn] = [toPx(frame.dimensions), toPx(dims)];
+  const anchor = frame.anchor ?? CENTER;
+  // The anchor turns with the drawing, as each handle does.
+  const at = Handle.adjust(
+    anchor.y * 100,
+    (mirrored ? 1 - anchor.x : anchor.x) * 100,
+    orientation,
+  );
+  const left = (at.left / 100) * (box.width - drawn.width);
+  const top = (at.top / 100) * (box.height - drawn.height);
+  return {
+    frame: box,
+    inset: {
+      left,
+      top,
+      right: box.width - drawn.width - left,
+      bottom: box.height - drawn.height - top,
+    },
+  };
+};
+
+/**
+ * placeInFrame returns where the drawing of spec sits in its frame, as a symbol at
+ * scale, orientation, and mirrored shows it. It returns null when the drawing fills its
+ * box or its markup does not parse.
+ */
+export const placeInFrame = ({
+  spec,
+  ...rest
+}: PlaceInFrameParams): Placement | null => {
+  if (rest.frame == null) return null;
+  const dims = Region.measure(spec.drawing.markup);
+  return dims == null ? null : place(dims, spec.scale, rest);
+};
+
 const NO_READINGS: Record<string, Reading> = {};
 const NO_CLICKS: Record<string, () => void> = {};
 
@@ -127,18 +195,21 @@ export const Drawing = ({
     clicks: partClicks,
     delay: onClickDelay,
   });
-  const hostRef = useCombinedRefs(setDrawing, ref);
+  const groupRef = useRef<SVGGElement>(null);
+  const hostRef = useCombinedRefs(setDrawing, ref, groupRef);
+  // A drawing sized to its pipe can spill over its node, and lines keep clear of it.
+  Keepout.useRemeasure(groupRef, frame == null ? null : spec);
   const dims = Region.measure(spec.drawing.markup);
   if (dims == null) return null;
+  const placed = place(dims, spec.scale, { frame, scale, orientation, mirrored });
   // Primitive.SVG shrinks built-in drawings by BASE_SCALE. A spec sets its own scale.
   const svgScale =
     (Primitive.resolveScale(spec.scale) * Primitive.resolveScale(scale)) /
     Primitive.BASE_SCALE;
   const box = frame?.dimensions ?? dims;
   const anchor = frame?.anchor ?? CENTER;
-  const framed = !dimensions.equals(box, dims);
   // A handle sits at the same point of the drawing, measured from the frame.
-  const place = ({ x, y }: xy.XY): xy.XY => ({
+  const placeHandle = ({ x, y }: xy.XY): xy.XY => ({
     x: (x * dims.width + anchor.x * (box.width - dims.width)) / box.width,
     y: (y * dims.height + anchor.y * (box.height - dims.height)) / box.height,
   });
@@ -155,26 +226,16 @@ export const Drawing = ({
       </g>
     </Primitive.SVG>
   );
-  const turned = direction.construct(orientation) === "y";
-  const toPx = (d: dimensions.Dimensions): dimensions.Dimensions =>
-    dimensions.scale(turned ? dimensions.swap(d) : d, svgScale * Primitive.BASE_SCALE);
-  const [framePx, drawingPx] = [toPx(box), toPx(dims)];
-  // The anchor turns with the drawing, as each handle does.
-  const at = Handle.adjust(
-    anchor.y * 100,
-    (mirrored ? 1 - anchor.x : anchor.x) * 100,
-    orientation,
-  );
   return (
     <>
-      {framed ? (
+      {placed != null ? (
         <div
           className={CSS.BE("custom-drawing", "frame")}
           style={{
-            [FRAME_WIDTH]: `${framePx.width}px`,
-            [FRAME_HEIGHT]: `${framePx.height}px`,
-            [FRAME_X]: `${(at.left / 100) * (framePx.width - drawingPx.width)}px`,
-            [FRAME_Y]: `${(at.top / 100) * (framePx.height - drawingPx.height)}px`,
+            [FRAME_WIDTH]: `${placed.frame.width}px`,
+            [FRAME_HEIGHT]: `${placed.frame.height}px`,
+            [FRAME_X]: `${placed.inset.left}px`,
+            [FRAME_Y]: `${placed.inset.top}px`,
           }}
         >
           {svg}
@@ -194,9 +255,11 @@ export const Drawing = ({
             }
             orientation={orientation}
             left={
-              (mirrored ? 1 - place(handle.position).x : place(handle.position).x) * 100
+              (mirrored
+                ? 1 - placeHandle(handle.position).x
+                : placeHandle(handle.position).x) * 100
             }
-            top={place(handle.position).y * 100}
+            top={placeHandle(handle.position).y * 100}
           />
         ))}
       </Handle.Boundary>

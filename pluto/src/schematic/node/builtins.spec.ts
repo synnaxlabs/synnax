@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { enumeration } from "@synnaxlabs/client";
+import { type enumeration, NotFoundError, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color } from "@synnaxlabs/x";
@@ -19,6 +19,27 @@ import { Node } from "@/schematic/node";
 import { Custom } from "@/schematic/node/common/custom";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
+describe("Schematic.Node.flangeFaced", () => {
+  const valves = Node.GROUPS.find((g) => g.key === "valves")?.symbols ?? [];
+
+  it("should face the ends of each valve", () => {
+    expect(valves.length).toBeGreaterThan(0);
+    expect(valves.filter((name) => !Node.flangeFaced(name))).toEqual([]);
+  });
+
+  it("should face the ends of no pump, part, or other symbol", () => {
+    const others = Node.GROUPS.filter((g) => g.key !== "valves").flatMap(
+      (g) => g.symbols,
+    );
+    expect(others).toEqual(expect.arrayContaining(["pump", "flange", "t_junction"]));
+    expect(others.filter((name) => Node.flangeFaced(name))).toEqual([]);
+  });
+
+  it("should face no ends for a name that only an object prototype has", () => {
+    expect(Node.flangeFaced("constructor")).toBe(false);
+  });
+});
+
 describe("Schematic.Node.BUILTINS", () => {
   it("should hold a spec for each symbol that the Core lists", async () => {
     const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
@@ -29,7 +50,23 @@ describe("Schematic.Node.BUILTINS", () => {
 
   it("should list each symbol in a group of the symbols toolbar", () => {
     const grouped = new Set(Node.GROUPS.flatMap((g) => g.symbols));
-    expect([...Node.BUILTINS.keys()].filter((name) => !grouped.has(name))).toEqual([]);
+    const listed = (name: string): boolean =>
+      grouped.has(Node.ALIASES.get(name) ?? name);
+    expect([...Node.BUILTINS.keys()].filter((name) => !listed(name))).toEqual([]);
+  });
+
+  it("should list no alias in a group of the symbols toolbar", () => {
+    const grouped = Node.GROUPS.flatMap((g) => g.symbols);
+    expect(grouped.filter((name) => Node.ALIASES.has(name))).toEqual([]);
+  });
+
+  it("should alias only a built-in to another built-in", () => {
+    for (const [alias, name] of Node.ALIASES)
+      expect({
+        alias,
+        name,
+        both: Node.BUILTINS.has(alias) && Node.BUILTINS.has(name),
+      }).toEqual({ alias, name, both: true });
   });
 
   it("should hold no spec for a name that only an object prototype has", () => {
@@ -261,7 +298,11 @@ describe("Schematic.Node.BUILTINS", () => {
     describe("brightness", () => {
       const VALVE = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
 
-      const paintsOf = async (name: string, value: number, nodeColor?: color.Color) => {
+      const paintsOf = async (
+        name: string,
+        value: Custom.StateValues,
+        nodeColor?: color.Color,
+      ) => {
         const spec = Node.BUILTINS.get(name);
         if (spec == null) throw new Error(`expected a spec for ${name}`);
         const { result } = renderHook(
@@ -275,14 +316,40 @@ describe("Schematic.Node.BUILTINS", () => {
         return result.current;
       };
 
-      it("should keep the built-in valve enumeration's entries uncolored", async () => {
+      it("should read its state from the built-in valve enumeration", () => {
         const spec = Node.BUILTINS.get("solenoid_valve");
         expect(spec?.states[0]).toMatchObject({ enumeration: VALVE });
       });
 
-      it("should draw a shut valve in the theme's line gray, with no fill", async () => {
+      it("should draw a valve that reads shut in the theme's line gray, with no fill", async () => {
         const { paints, gray } = await paintsOf("solenoid_valve", 0, RED);
         expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should draw a valve whose channel has no data in the line gray", async () => {
+        const { paints, gray } = await paintsOf(
+          "solenoid_valve",
+          new Map([["active", NaN]]),
+          RED,
+        );
+        expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should draw a valve with no source in its color, with no fill", async () => {
+        const { paints } = await paintsOf("solenoid_valve", new Map(), RED);
+        expect(paints).toEqual([{ stroke: RED }]);
+      });
+
+      it("should draw a normally open valve with no source at its default", async () => {
+        const { paints } = await paintsOf(
+          "normally_open_solenoid_valve",
+          new Map(),
+          RED,
+        );
+        expect(paints).toEqual([
+          { stroke: RED },
+          { selectors: [VALVE_BODY], fill: RED },
+        ]);
       });
 
       it("should draw an open valve in its color, with its body filled", async () => {
@@ -364,6 +431,79 @@ describe("Schematic.Node.BUILTINS", () => {
           { selectors: [SOLID], fill: RED },
         ]);
       },
+    );
+  });
+});
+
+describe("Schematic.Node.changeBuiltin", () => {
+  const ACTIVE = schematic.stateBindingZ.parse({
+    key: "active",
+    source: { type: "channel", key: 12, command: 13 },
+  });
+  const LEVEL = schematic.stateBindingZ.parse({
+    key: "level",
+    source: { type: "channel", key: 14 },
+  });
+  const RESET: schematic.CommandBinding = { key: "reset", channel: 15 };
+
+  const createConfig = (
+    name: string,
+    fields: Partial<schematic.SymbolNodeConfig> = {},
+  ): schematic.SymbolNodeConfig =>
+    schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name },
+      label: { label: Node.builtinLabel(name) },
+      ...fields,
+    });
+
+  it("should draw the built-in with the name", () => {
+    const next = Node.changeBuiltin(createConfig("gate_valve"), "globe_valve_motor");
+    expect(next.spec).toEqual({ type: "builtin", name: "globe_valve_motor" });
+  });
+
+  it("should keep each binding whose state the new symbol has", () => {
+    const config = createConfig("solenoid_valve", { states: [ACTIVE] });
+    expect(Node.changeBuiltin(config, "ball_valve_pneumatic").states).toEqual([ACTIVE]);
+  });
+
+  it("should drop each binding whose state the new symbol lacks", () => {
+    const config = createConfig("valve", { states: [ACTIVE] });
+    expect(Node.changeBuiltin(config, "check_valve").states).toEqual([]);
+  });
+
+  it("should keep and drop the bindings of one node by their state keys", () => {
+    const config = createConfig("solenoid_valve", {
+      states: [ACTIVE, LEVEL],
+      commands: [RESET],
+    });
+    const next = Node.changeBuiltin(config, "globe_valve");
+    expect({ states: next.states, commands: next.commands }).toEqual({
+      states: [ACTIVE],
+      commands: [],
+    });
+  });
+
+  it("should give a label that reads the old label the label of the new symbol", () => {
+    const next = Node.changeBuiltin(createConfig("gate_valve"), "solenoid_valve");
+    expect(next.label.label).toBe("Solenoid");
+  });
+
+  it("should keep a label that a person wrote", () => {
+    const config = createConfig("gate_valve", {
+      label: schematic.labelConfigZ.parse({ label: "OX-PV-01" }),
+    });
+    expect(Node.changeBuiltin(config, "solenoid_valve").label.label).toBe("OX-PV-01");
+  });
+
+  it("should keep the config when it already draws the built-in", () => {
+    const config = createConfig("gate_valve", { states: [ACTIVE, LEVEL] });
+    expect(Node.changeBuiltin(config, "gate_valve")).toBe(config);
+  });
+
+  it("should throw a NotFoundError for a name that no built-in has", () => {
+    expect(() => Node.changeBuiltin(createConfig("gate_valve"), "nope")).toThrow(
+      NotFoundError,
     );
   });
 });

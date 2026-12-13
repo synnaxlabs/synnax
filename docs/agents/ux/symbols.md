@@ -53,20 +53,22 @@
   flange itself, in its own color, clear of the fillets.
 - A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
   its branch out of the run's wall, and a block tee draws a block over the joint.
+- A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
+  ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
+  draws the whole flange.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
   the level, or darker where the level is already light.
-- A flange draws two rings 2.5 px thick, with a 1.5 px seam between them, that stand 3
-  px out of the pipe walls, in the symbol's color. A flange and a blind flange size to
-  the widest pipe at their ports, and draw for a 10 px pipe when no pipe holds them.
 
 ## Line parts
 
-- A line part sits on its pipe and takes the pipe's width. The pipe runs on under it
-  from each handle to its center, with no seam.
+- A line part sits on its pipe and takes the width of the widest pipe at its ports. It
+  draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
+  handle to its center, with no seam.
 - A part draws in the symbol's color. A closed body, such as a filter, fills its inside
   with the ground, so no flow shows in it.
-- A flange is two solid rings 2.5 px wide, 3 px out of the pipe walls, with a ground
-  seam between them. Every flange of a part takes this drawing.
+- A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
+  them, that stand 3 px out of the pipe walls. Every flange takes this drawing: on a
+  part, at the end of a pipe, on a tee's arm, and on a tank's nozzle.
 - A flame arrestor is a drum three times the pipe across and four times along, with
   tapered shoulders, as a DN 100 arrestor is.
 - The vent is a gooseneck that ends open, so it does not read as a cap.
@@ -84,12 +86,30 @@
 - Each type has one drawing. The old names of one type, such as the two check valves and
   the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
   stays in the ISO set.
+- The symbols toolbar offers one item per drawing. An old name that draws the same as
+  another item, such as `valve` or `check_valve_with_arrow`, stays valid for the nodes
+  that store it but has no item. `ALIASES` in `valves/symbols.ts` names each one. Change
+  symbol marks the item that the old name draws.
+- The Style tab of a grid valve starts with a Valve section: a Body select and an
+  Actuator select, with None for no actuator. `valve` and `butterfly_valve_two` show
+  them too, since each draws a pair of the grid. A pick swaps the built-in name to the
+  new pair, as one undo step. The node keeps each binding whose state the new valve has
+  and drops the rest. A label that still reads the old valve's label takes the new
+  valve's label, as Change symbol does. A pick that keeps the pair changes nothing.
+- With several items selected, the Valve section edits each grid valve, and says "N of
+  M" when other items are selected too. A part that the valves do not share shows Mixed.
+  A pick sets that part on each valve, and each keeps its other part.
+- A Body pick never moves a pipe: Body lists only the bodies whose ports sit where the
+  ports of every selected valve sit, and is disabled when those differ. Change symbol
+  changes the port layout.
 - A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
   center. It keeps the box valves had before, so a stored position keeps its meaning,
   and its body's center stays put as its pipe changes width.
+- A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
+  or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - An open valve fills its body and its actuator at 40% of its color. A shut valve draws
   in the theme's line gray with an empty body, unless its shut state has a color of its
-  own.
+  own. A valve whose state has no source shows no state, so it draws in its color.
 
 ## Pumps
 
@@ -142,10 +162,10 @@
   leaves the tank passes in front of them, as they give way across its width. A skirt's
   door moves clear of the pipes that leave the bottom, or hides when none fits.
 - Legs and a skirt stand 18 px below the tank, and saddles 16 px. The node's box grows
-  down by that much and keeps its top left, so a stored position keeps its meaning, a
-  bottom label sits under the supports, and side and center labels center on the tank. A
-  resize changes the tank, not its supports. Lugs, and feet and base rings that reach
-  past the sides, stay outside the box. Lines keep clear of every support.
+  down by that much and keeps its top left, so a stored position keeps its meaning, the
+  handles stay on the tank, and a bottom label sits under the supports. A resize changes
+  the tank, not its supports. Lugs, and feet and base rings that reach past the sides,
+  stay outside the box. Lines keep clear of every support.
 - Legs have a pad 26 px above the bottom head, or 4 px above the middle of a sphere, and
   rear legs under the head braced to them. A sphere's skirt is 0.7 of its width. Lugs
   sit 0.12 of the height above the middle, at least 24 px above it so a side pipe passes

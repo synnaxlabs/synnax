@@ -166,14 +166,25 @@ describe("bind.values", () => {
     );
   });
 
-  it("should give no value for a channel with no reading or no data", () => {
+  it("should read NaN for a channel with no reading or no data", () => {
     const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
       { key: "active", source: { type: "channel", key: 1 } },
       { key: "level", source: { type: "channel", key: 2 } },
     ];
     expect(bind.values(bindings, { 1: { value: null, stale: false } })).toEqual(
-      new Map(),
+      new Map([
+        ["active", NaN],
+        ["level", NaN],
+      ]),
     );
+  });
+
+  it("should give no value for a state with no source or no channel", () => {
+    const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
+      { key: "active" },
+      { key: "level", source: { type: "channel" } },
+    ];
+    expect(bind.values(bindings, {})).toEqual(new Map());
   });
 });
 

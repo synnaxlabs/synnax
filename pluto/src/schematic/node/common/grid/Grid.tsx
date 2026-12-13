@@ -108,12 +108,12 @@ export interface GridProps extends PropsWithChildren<{}> {
   resizeHandles?: (ControlLinePosition | ControlPosition)[];
   // Fires once when a resize drag begins, with the node's starting dimensions.
   onResizeStart?: (dimensions: dimensions.Dimensions) => void;
-  // Names what places the parts the symbol draws outside its body for lines to keep
-  // clear of, such as a tank's supports, so a change reads them again.
-  layout?: string;
-  // How far the node's box reaches below the symbol's drawing, such as a tank's
-  // supports. The side and center slots center on the drawing above it.
-  below?: number;
+  /**
+   * inset is how far the body draws inside the node's box on each side, in pixels, as
+   * a symbol drawn smaller than the box it keeps does. Items sit around the body as
+   * drawn. Absent, the body fills the box.
+   */
+  inset?: Record<location.Outer, number>;
 }
 
 // useScaleResize returns Grid resize props that resize a symbol by its scale, using the
@@ -184,6 +184,12 @@ const RESIZE_CONTROLS: {
 
 const RESIZE_OVERLAY_CLASS = CSS.B("resize-overlay");
 
+// How far the body draws inside the node's box on each side, which places each slot.
+const INSET_TOP = CSS.variable("grid-inset-top");
+const INSET_RIGHT = CSS.variable("grid-inset-right");
+const INSET_BOTTOM = CSS.variable("grid-inset-bottom");
+const INSET_LEFT = CSS.variable("grid-inset-left");
+
 // WebKit keeps the old layout of a vertical-rl label when its slot swaps between the
 // static and editable forms. Only the node lays out again, not the whole diagram.
 const reflowNode = (nodeKey: string) => triggerReflow(Diagram.selectNode(nodeKey));
@@ -193,17 +199,10 @@ interface SlotProps {
   editable: boolean;
   nodeKey: string;
   items: ItemProps[];
-  below: number;
+  style?: CSSProperties;
 }
 
-/** BELOW is how far the node's box reaches below the symbol's drawing, which the side
- * and center slots leave out to center on the drawing. */
-const BELOW = CSS.variable("grid-below");
-
-const belowStyle = (below: number): CSSProperties | undefined =>
-  below > 0 ? { [BELOW]: `${below}px` } : undefined;
-
-const EditableSlot = ({ loc, nodeKey, items, below }: SlotProps) => {
+const EditableSlot = ({ loc, nodeKey, items, style }: SlotProps) => {
   const haulType = `${nodeKey}_${HAUL_TYPE}`;
   const [draggingOver, setDraggingOver] = useState(false);
   const canDrop = Haul.canDropOfType(haulType);
@@ -246,9 +245,9 @@ const EditableSlot = ({ loc, nodeKey, items, below }: SlotProps) => {
         draggingOver && CSS.B("dragging-over"),
         isDragging && CSS.B("dragging"),
       )}
-      style={belowStyle(below)}
       onDragLeave={() => setDraggingOver(false)}
       gap="tiny"
+      style={style}
       {...dropProps}
     >
       {filtered.map(({ children, itemKey, fixed }) => (
@@ -269,15 +268,15 @@ const EditableSlot = ({ loc, nodeKey, items, below }: SlotProps) => {
   );
 };
 
-const StaticSlot = ({ loc, items, below }: SlotProps) => {
+const StaticSlot = ({ loc, items, style }: SlotProps) => {
   const filtered = items.filter((i) => i.location === loc);
   if (filtered.length === 0) return null;
   return (
     <Flex.Box
       direction={location.direction(loc)}
       className={CSS.cls(CSS.BE("grid", "item"), CSS.loc(loc))}
-      style={belowStyle(below)}
       gap="tiny"
+      style={style}
     >
       {filtered.map(({ children, itemKey }) => (
         <Fragment key={itemKey}>{children}</Fragment>
@@ -351,8 +350,7 @@ export const Grid: FC<GridProps> = ({
   resizeHandles,
   nodeKey,
   orientation = "left",
-  layout: parts = "",
-  below = 0,
+  inset,
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
   // Position keys keep the body mounted while items come and go.
@@ -365,7 +363,18 @@ export const Grid: FC<GridProps> = ({
   const placed = new Set<ReactNode>(tagged.filter((_, i) => resolved[i] != null));
   const body = all.filter((child) => !placed.has(child));
   const slots = items.map((i) => `${i.itemKey}@${i.location}`).join();
-  const layout = `${orientation}|${slots}|${parts}`;
+  const style: CSSProperties | undefined =
+    inset == null
+      ? undefined
+      : {
+          [INSET_TOP]: `${inset.top}px`,
+          [INSET_RIGHT]: `${inset.right}px`,
+          [INSET_BOTTOM]: `${inset.bottom}px`,
+          [INSET_LEFT]: `${inset.left}px`,
+        };
+  const insets =
+    inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
+  const layout = `${orientation}|${slots}|${insets}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
   const prevEditable = useRef(editable);
   useLayoutEffect(() => {
@@ -385,7 +394,7 @@ export const Grid: FC<GridProps> = ({
         editable={editable}
         nodeKey={nodeKey}
         items={items}
-        below={below}
+        style={style}
       />
       <Zone
         key="bottom"
@@ -393,7 +402,7 @@ export const Grid: FC<GridProps> = ({
         editable={editable}
         nodeKey={nodeKey}
         items={items}
-        below={below}
+        style={style}
       />
       <Zone
         key="left"
@@ -401,7 +410,7 @@ export const Grid: FC<GridProps> = ({
         editable={editable}
         nodeKey={nodeKey}
         items={items}
-        below={below}
+        style={style}
       />
       <Zone
         key="right"
@@ -409,7 +418,7 @@ export const Grid: FC<GridProps> = ({
         editable={editable}
         nodeKey={nodeKey}
         items={items}
-        below={below}
+        style={style}
       />
       {allowCenter && (
         <Zone
@@ -417,7 +426,7 @@ export const Grid: FC<GridProps> = ({
           editable={editable}
           nodeKey={nodeKey}
           items={items}
-          below={below}
+          style={style}
         />
       )}
       {editable && !locked && allowRotate && (

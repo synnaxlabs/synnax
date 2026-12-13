@@ -46,6 +46,17 @@ interface Port {
   valve?: boolean;
 }
 
+/**
+ * STRAIGHT is where the wall of each side that a pipe can open runs straight, along the
+ * side, in the units of the path's box: each long side from the end of the head to its
+ * bottom corner, and the bottom between its corners.
+ */
+const STRAIGHT: Partial<Record<location.Outer, [number, number]>> = {
+  left: [52.8862, 174.568],
+  right: [52.8862, 174.568],
+  bottom: [6, 60],
+};
+
 const PORTS: Record<string, Port> = {
   "1": { side: "top", at: { x: 33, y: 3.57 }, valve: true },
   "2": { side: "bottom", at: { x: 33, y: 177.57 } },
@@ -75,7 +86,16 @@ export const Cylinder = ({
   const openings = Object.entries(PORTS).flatMap(([id, { side, at, valve }]) => {
     const tube = held.get(id)?.tube;
     if (tube == null || valve === true) return [];
-    const frame = Nozzle.frame({ x: at.x * sx, y: at.y * sy }, side);
+    const straight = STRAIGHT[side];
+    if (straight == null)
+      throw new Error(`cylinder port ${id} opens a side with no wall`);
+    // A fillet ends where its side stops running straight.
+    const [along, k] = side === "bottom" ? [at.x, sx] : [at.y, sy];
+    const reach: [number, number] = [
+      (along - straight[0]) * k,
+      (straight[1] - along) * k,
+    ];
+    const frame = Nozzle.frame({ x: at.x * sx, y: at.y * sy }, side, undefined, reach);
     return [Nozzle.opening(frame, tube, STROKE_WIDTH, unit)];
   });
   const refreshDeps = `${dimensions.width} ${dimensions.height} ${radiusCSS}`;

@@ -12,7 +12,7 @@ import "@/schematic/node/vessels/tank/tank.css";
 import type { schematic } from "@synnaxlabs/client";
 import { border, color, type location } from "@synnaxlabs/x";
 import { useNodeId } from "@xyflow/react";
-import { type CSSProperties, type ReactElement, useId } from "react";
+import { type CSSProperties, type ReactElement, useId, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
@@ -88,7 +88,7 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
       </defs>
       <g className={CSS.BE("tank", "stand")} mask={`url(#${id})`}>
         {supports.map((support, i) => (
-          <g key={i} className={CSS.cls(CSS.BE("tank", "support"), Keepout.CLASS)}>
+          <g key={i} className={CSS.BE("tank", "support")}>
             {support.map(({ look, d, lit }) => (
               <g key={d}>
                 <path
@@ -214,6 +214,13 @@ export const Tank = ({
   const supported = vessel
     ? stand({ dimensions, corners: outer, shape, supports, pipes })
     : [];
+  // Lugs reach past the sides and leave the node's box as it is, so a change to the
+  // supports reads them again.
+  const ref = useRef<HTMLDivElement>(null);
+  Keepout.useRemeasure(
+    ref,
+    supported.map((support) => support.map(({ d }) => d).join()).join(),
+  );
   const style: CSSProperties = {
     width,
     height,
@@ -225,6 +232,7 @@ export const Tank = ({
   };
   return (
     <Primitive.Div
+      ref={ref}
       className={CSS.cls(className, CSS.B("tank"), CSS.symbolColored)}
       style={style}
     >

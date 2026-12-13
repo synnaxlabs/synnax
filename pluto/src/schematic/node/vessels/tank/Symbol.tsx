@@ -21,7 +21,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank/Primitive";
-import { fit, floor } from "@/schematic/node/vessels/tank/supports";
+import { floor } from "@/schematic/node/vessels/tank/supports";
 import { corners, level } from "@/schematic/node/vessels/tank/wall";
 import { Scale as VisScale } from "@/vis/scale";
 
@@ -63,8 +63,6 @@ const Body = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
-      layout={fit(shape, supports)}
-      below={below}
       onResize={({ width, height }) =>
         onConfigChange({ dimensions: { width, height: height - below } })
       }

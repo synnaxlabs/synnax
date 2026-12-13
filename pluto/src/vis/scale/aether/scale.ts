@@ -107,6 +107,8 @@ interface Layout extends render.BoxedLayout {
   bar: box.Box;
   /** Where the value sits between the bounds, from 0 to 1. */
   ratio: number;
+  /** Whether to draw a surface across the fill at the value. */
+  surface: boolean;
   /** Null when the scale draws no ticks. */
   ticks: Mark[] | null;
   /** Null when the scale draws no caret. */
@@ -385,7 +387,12 @@ export class Scale
         ? 0
         : (bounds.clamp(bounds.construct(this.state.bounds), value) - lower) / range;
     // A deleted channel has no value to point at.
-    const caret = this.state.showCaret && status !== telem.DELETED_STATUS;
+    const deleted = status === telem.DELETED_STATUS;
+    const caret = this.state.showCaret && !deleted;
+    // With no value, a deleted channel, or bounds of no span, the fill has no level,
+    // and a surface at the bottom would read as an empty tank.
+    const surface =
+      this.state.showSurface && range !== 0 && !Number.isNaN(value) && !deleted;
     const bar = this.barRegion;
     const ticks = this.state.showScale ? this.ticksOf(bar) : null;
     const readout = caret ? this.readoutOf(bar, ratio, this.valueText(value)) : null;
@@ -394,6 +401,7 @@ export class Scale
       transform: viewportScale,
       bar,
       ratio,
+      surface,
       ticks,
       readout,
     };
@@ -430,7 +438,7 @@ export class Scale
   }
 
   draw(
-    { transform, bar, ratio, ticks, readout }: Layout,
+    { transform, bar, ratio, surface, ticks, readout }: Layout,
     { pass }: render.DrawContext<never>,
   ): void {
     const { internal: i } = this;
@@ -438,7 +446,7 @@ export class Scale
       if (!this.state.showFill) return;
       i.render.lower2d.setTransform(transform);
       this.renderFill(i.render.lower2d, bar, ratio);
-      if (this.state.showSurface) this.renderSurface(i.render.lower2d, bar, ratio);
+      if (surface) this.renderSurface(i.render.lower2d, bar, ratio);
       return;
     }
     const { upper2d } = i.render;
