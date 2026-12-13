@@ -74,8 +74,8 @@ export const formSchema = channel.payloadZ
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
 /**
- * An operation as the calculated form edits it: the form edits one operation, and
- * "none" stands for a calculation with no operations.
+ * An operation as the calculated form edits it. A save leaves out an operation of type
+ * "none", so "none" alone stands for a calculation with no operations.
  */
 const formOperationZ = z.object({
   type: z.enum(["none", ...calculation.OPERATION_TYPES]),
@@ -297,6 +297,10 @@ const fromFormOperations = (ops: FormOperation[]): calculation.Operation[] =>
     }),
   );
 
+/** Returns whether both lists stand for the same operations of a calculation. */
+const sameOperations = (a: FormOperation[], b: FormOperation[]): boolean =>
+  deep.equal(fromFormOperations(a), fromFormOperations(b));
+
 const toCalculatedFormValues = (
   ch: channel.Channel,
   calc: calculation.Calculation,
@@ -365,9 +369,13 @@ const calculationEdits = (
         base: base?.expression,
       }),
     );
-  const operations = fromFormOperations(values.operations);
-  if (!deep.equal(fromFormOperations(stored?.operations ?? []), operations))
-    edits.push(calculation.set({ path: ["operations"], value: operations }));
+  if (!sameOperations(stored?.operations ?? [], values.operations))
+    edits.push(
+      calculation.set({
+        path: ["operations"],
+        value: fromFormOperations(values.operations),
+      }),
+    );
   return edits;
 };
 
@@ -433,10 +441,15 @@ export const useCalculatedForm = Flux.createForm<
   retrieve: retrieveCalculatedFormValues,
   getCached: ({ client, query: { key } }) => cachedCalculatedFormValues(client, key),
   update: updateCalculatedForm,
-  mountListeners: ({ client, query: { key }, reset }) => {
+  mountListeners: ({ client, query: { key }, reset, value }) => {
     const resetFromCache = () => {
       const values = cachedCalculatedFormValues(client, key);
-      if (values != null) reset(values);
+      if (values == null) return;
+      // An edit names its operation by position. The stored list drops one set to
+      // "none", so the form keeps its own list while that stands for the stored one.
+      const { operations } = value();
+      if (sameOperations(operations, values.operations)) values.operations = operations;
+      reset(values);
     };
     // The channel names its calculation, so the calculation watch follows the channel.
     let watched: calculation.Key | undefined;

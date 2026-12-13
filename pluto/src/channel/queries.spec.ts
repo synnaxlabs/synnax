@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type calculation, DataType, project, type Synnax } from "@synnaxlabs/client";
+import { calculation, DataType, project, type Synnax } from "@synnaxlabs/client";
 import {
   builtinsFetches,
   createChannelGroup,
@@ -851,6 +851,66 @@ describe("queries", () => {
         { type: "min", duration: TimeSpan.seconds(5) },
         { type: "max", duration: TimeSpan.seconds(10) },
       ]);
+    });
+
+    it("should keep the operations after one that a save took out", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [
+          { type: "avg", duration: TimeSpan.seconds(5) },
+          { type: "max", duration: TimeSpan.seconds(10) },
+        ],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const types = () => result.current.form.value().operations.map((op) => op.type);
+      act(() => result.current.form.set(cpath.operations[0].type, "none"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const max = { type: "max", duration: TimeSpan.seconds(10) };
+      expect((await storedOf(calc.key)).operations).toEqual([max]);
+      expect(types()).toEqual(["none", "max"]);
+
+      act(() => result.current.form.set(cpath.description, "The peak"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).operations).toEqual([max]);
+
+      act(() => result.current.form.set(cpath.operations[0].type, "derivative"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).operations).toEqual([
+        { type: "derivative" },
+        max,
+      ]);
+      expect(types()).toEqual(["derivative", "max"]);
+    });
+
+    it("should show a remote change to the operations after a save took one out", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [{ type: "derivative" }, { type: "max", duration: TimeSpan.ZERO }],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const types = () => result.current.form.value().operations.map((op) => op.type);
+      act(() => result.current.form.set(cpath.operations[0].type, "none"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      await createTestClient().calculations.dispatch(
+        calc.key,
+        calculation.set({
+          path: ["operations"],
+          value: [{ type: "min", duration: TimeSpan.ZERO }],
+        }),
+      );
+      await waitFor(() => expect(types()).toEqual(["min"]));
     });
 
     it("should refuse a save over a changed expression and show the stored one", async () => {
