@@ -102,13 +102,13 @@ TEST_F(IteratorTest, SeekGEThenNextReadsFrame) {
 /// @brief it should step forward and backward by a span.
 TEST_F(IteratorTest, NextAndPrevStepBySpan) {
     auto iter = ASSERT_NIL_P(client.telem.open_iterator(config({data.key})));
-    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start + x::telem::SECOND)));
     ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND * 3)));
-    EXPECT_EQ(values_of<float>(iter.value, data.key), (std::vector<float>{1, 2}));
+    EXPECT_EQ(values_of<float>(iter.value, data.key), (std::vector<float>{1, 2, 3}));
     ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND * 3)));
-    EXPECT_EQ(values_of<float>(iter.value, data.key), (std::vector<float>{3, 4, 5}));
+    EXPECT_EQ(values_of<float>(iter.value, data.key), (std::vector<float>{4, 5}));
     ASSERT_TRUE(ASSERT_NIL_P(iter.prev(x::telem::SECOND * 3)));
-    EXPECT_EQ(values_of<float>(iter.value, data.key), (std::vector<float>{1, 2}));
+    EXPECT_EQ(values_of<float>(iter.value, data.key), (std::vector<float>{1, 2, 3}));
     ASSERT_NIL(iter.close());
 }
 

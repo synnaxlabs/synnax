@@ -123,13 +123,11 @@ TEST(IteratorStream, StopsAfterFrameThatDoesNotDecode) {
     script->responses.push_back(ack(true));
     const auto client = scripted_client(script);
     auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
-    auto [ok, err] = iter.next();
-    ASSERT_FALSE(ok);
-    ASSERT_TRUE(err);
+    ASSERT_OCCURRED_AS_P(iter.next(), x::errors::DECODE);
     const auto sent = script->sent;
-    ASSERT_OCCURRED_AS_P(iter.next(), err);
+    ASSERT_OCCURRED_AS_P(iter.next(), x::errors::DECODE);
     EXPECT_EQ(script->sent, sent);
     EXPECT_TRUE(iter.value.empty());
-    ASSERT_OCCURRED_AS(iter.close(), err);
+    ASSERT_OCCURRED_AS(iter.close(), x::errors::DECODE);
 }
 }
