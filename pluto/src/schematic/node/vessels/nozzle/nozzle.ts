@@ -63,14 +63,6 @@ export const frame = (
 /** CLEAR is the length of pipe between the end of the fillets and a nozzle's flange. */
 const CLEAR = 2.5;
 
-/** Flange is the flange of a nozzle, in the units of the vessel's drawing. */
-export interface Flange {
-  /** rings are the two rings. Fill them in the vessel's color. */
-  rings: Part.Placed;
-  /** seam is the gap between the rings. Fill it with the ground. */
-  seam: Part.Placed;
-}
-
 /** Opening is what a vessel draws where a pipe enters it. */
 export interface Opening {
   /** covers are where the vessel wall opens across the pipe, and where the fillets
@@ -80,8 +72,9 @@ export interface Opening {
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
-  /** flange is the nozzle's flange, in the vessel's color. Absent when it has none. */
-  flange?: Flange;
+  /** flange is the nozzle's flange, in the units of the vessel's drawing and in its
+   * color. Absent when it has none. */
+  flange?: Part.Flange;
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -205,6 +198,9 @@ export const opening = (
   return {
     covers,
     fillets,
-    flange: { rings: Part.place(rings.join(""), f), seam: Part.place(seam, f) },
+    flange: {
+      rings: [Part.place(rings[0], f), Part.place(rings[1], f)],
+      seam: Part.place(seam, f),
+    },
   };
 };

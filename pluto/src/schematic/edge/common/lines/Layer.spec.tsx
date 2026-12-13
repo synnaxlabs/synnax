@@ -178,10 +178,15 @@ describe("Drawing", () => {
       expect(span(block?.getAttribute("d") ?? null)).toEqual([2, 18, 42, 58]);
     });
 
-    it("should draw the color of both ends in one path, then their ground in one", () => {
+    it("should draw each end's color, then its ground, end by end", () => {
       const flanged = { look: "flanged" as const, at: 1 };
       const svg = draw([fitted([flanged, flanged])]);
-      expect(passes(svg).at(-1)!.querySelectorAll("path")).toHaveLength(2);
+      const over = passes(svg).at(-1)!.querySelectorAll("path");
+      expect(
+        Array.from(over).map((p) => /ground/.test(p.getAttribute("class") ?? "")),
+      ).toEqual([false, true, false, true]);
+      expect(span(over[0].getAttribute("d"))[0]).toBe(11);
+      expect(span(over[2].getAttribute("d"))[1]).toBe(199);
     });
 
     it("should draw nothing where a part joins pipes plainly", () => {

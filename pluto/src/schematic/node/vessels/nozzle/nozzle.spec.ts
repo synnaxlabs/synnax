@@ -96,7 +96,7 @@ describe("Nozzle.opening", () => {
       across: { x: 1, y: 0 },
     };
     expect(flange).toEqual({
-      rings: Part.place(rings.join(""), up),
+      rings: [Part.place(rings[0], up), Part.place(rings[1], up)],
       seam: Part.place(seam, up),
     });
   });
@@ -110,7 +110,7 @@ describe("Nozzle.opening", () => {
       across: { x: 0.5, y: 0 },
     };
     expect(flange).toEqual({
-      rings: Part.place(rings.join(""), up),
+      rings: [Part.place(rings[0], up), Part.place(rings[1], up)],
       seam: Part.place(seam, up),
     });
   });

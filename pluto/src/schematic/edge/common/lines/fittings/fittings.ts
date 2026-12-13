@@ -84,7 +84,7 @@ const NONE: Shapes = { walls: "", over: "", ground: "" };
 
 /** shapes returns what a pipe of half width a draws for the look. A block draws a
  * square of half side a. */
-export const shapes = (look: Look, a: number): Shapes => {
+const shapes = (look: Look, a: number): Shapes => {
   switch (look) {
     case "olet":
       return {
@@ -175,21 +175,15 @@ const frame = (points: xy.XY[], first: boolean, at: number): Part.Frame | null =
   return null;
 };
 
-/** Placed is the shapes of a fitting at the end of its line, in the line's units. */
-interface Placed {
-  walls: Part.Placed;
-  over: Part.Placed;
-  ground: Part.Placed;
-}
-
 /** place returns the shapes of fitting at the end of points that first names, for a
- * line of half width half. It returns null for a line with no length. */
-const place = (
+ * line of half width half, in the line's units. It returns null for a line with no
+ * length. */
+export const place = (
   { look, at, half: own }: Fitting,
   points: xy.XY[],
   first: boolean,
   half: number,
-): Placed | null => {
+): Shapes | null => {
   const f = frame(points, first, at);
   if (f == null) return null;
   const { walls, over, ground } = shapes(look, own ?? half);
@@ -198,39 +192,4 @@ const place = (
     over: Part.place(over, f),
     ground: Part.place(ground, f),
   };
-};
-
-/** Paint is how a path of fittings fills: in the line's color, or in the ground. */
-export type Paint = "color" | "ground";
-
-/**
- * Painted is what the fittings at the ends of a line draw, in the line's units, in as
- * few paths as paint the same. walls draw with the line's walls in its color, and over
- * draws over every line, in paint order.
- */
-export interface Painted {
-  walls: string[];
-  over: Array<Part.Joined<Paint>>;
-}
-
-/** paint returns what the fittings at the first and last points of a line of half
- * width half draw. A line with no length draws none. */
-export const paint = (
-  ends: Array<Fitting | undefined>,
-  points: xy.XY[],
-  half: number,
-): Painted => {
-  const walls: Array<Part.Piece<Paint>> = [];
-  const over: Array<Part.Piece<Paint>> = [];
-  ends.forEach((fitting, i) => {
-    if (fitting == null) return;
-    const placed = place(fitting, points, i === 0, half);
-    if (placed == null) return;
-    walls.push({ paint: "color", ...placed.walls });
-    over.push(
-      { paint: "color", ...placed.over },
-      { paint: "ground", ...placed.ground },
-    );
-  });
-  return { walls: Part.join(walls).map(({ d }) => d), over: Part.join(over) };
 };

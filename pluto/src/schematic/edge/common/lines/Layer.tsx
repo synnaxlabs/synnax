@@ -296,26 +296,21 @@ export const Drawing = ({
       if (fill != null)
         into.tints.push(<path key={k} d={shape.bore} style={{ fill: stroke }} />);
     });
-    if (ln.fittings == null) return;
-    const { walls, over } = fittings.paint(ln.fittings, ln.points, ln.width / 2);
-    walls.forEach((d, i) =>
-      into.walls.push(
-        <path key={`${key}:fitting:${i}`} d={d} style={{ fill: stroke }} />,
-      ),
-    );
-    over.forEach(({ paint, d }, i) =>
-      into.over.push(
-        paint === "color" ? (
-          <path key={`${key}:fitting:${i}`} d={d} style={{ fill: stroke }} />
-        ) : (
-          <path
-            key={`${key}:fitting:${i}`}
-            d={d}
-            className={CSS.BE("lines", "ground")}
-          />
-        ),
-      ),
-    );
+    ln.fittings?.forEach((fitting, i) => {
+      if (fitting == null) return;
+      const placed = fittings.place(fitting, ln.points, i === 0, ln.width / 2);
+      if (placed == null) return;
+      const { walls, over, ground } = placed;
+      const k = `${key}:fitting:${i}`;
+      if (walls !== "")
+        into.walls.push(<path key={k} d={walls} style={{ fill: stroke }} />);
+      if (over === "") return;
+      into.over.push(<path key={k} d={over} style={{ fill: stroke }} />);
+      if (ground !== "")
+        into.over.push(
+          <path key={`${k}:ground`} d={ground} className={CSS.BE("lines", "ground")} />,
+        );
+    });
   };
   const render = (p: Passes): ReactElement => (
     <>

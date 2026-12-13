@@ -12,18 +12,11 @@ import "@/schematic/node/vessels/nozzle/nozzle.css";
 import { type ReactElement, type ReactNode, useId } from "react";
 
 import { CSS } from "@/css";
-import { Part } from "@/schematic/node/common/part";
 import type { Opening } from "@/schematic/node/vessels/nozzle/nozzle";
 
 /** FAR reaches past any vessel, so a mask or a clip from it holds the whole drawing. */
 const FAR = 1e5;
 const EVERYWHERE = `M${-FAR},${-FAR}H${FAR}V${FAR}H${-FAR}Z`;
-
-/** PAINTS are the classes that fill the rings and the seams of the flanges. */
-const PAINTS = {
-  ring: CSS.BE("nozzle", "ring"),
-  ground: CSS.BE("nozzle", "ground"),
-} as const;
 
 export interface OpeningsProps {
   openings: Opening[];
@@ -54,16 +47,6 @@ export const Openings = ({
   const covers = openings.flatMap(({ covers }) => covers);
   if (covers.length === 0) return <>{children}</>;
   const paths = covers.map((d) => <path key={d} d={d} />);
-  const flanges = Part.join(
-    openings.flatMap(({ flange }): Array<Part.Piece<keyof typeof PAINTS>> =>
-      flange == null
-        ? []
-        : [
-            { paint: "ring", ...flange.rings },
-            { paint: "ground", ...flange.seam },
-          ],
-    ),
-  );
   const [cut, outside] = [`${id}-cut`, `${id}-outside`];
   return (
     <>
@@ -103,9 +86,20 @@ export const Openings = ({
           strokeWidth={strokeWidth}
           vectorEffect="non-scaling-stroke"
         />
-        {flanges.map(({ paint, d }, i) => (
-          <path key={i} className={PAINTS[paint]} d={d} />
-        ))}
+        {openings.flatMap(({ flange }, i) =>
+          flange == null
+            ? []
+            : [
+                ...flange.rings.map((d, j) => (
+                  <path key={`${i}:${j}`} className={CSS.BE("nozzle", "ring")} d={d} />
+                )),
+                <path
+                  key={`${i}:seam`}
+                  className={CSS.BE("nozzle", "ground")}
+                  d={flange.seam}
+                />,
+              ],
+        )}
       </g>
     </>
   );
