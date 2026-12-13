@@ -37,6 +37,7 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/udp/socket/socket.h"
+#include "client/cpp/websocket/server/server.h"
 #include "freighter/cpp/freighter.h"
 
 namespace freighter::grpc {
@@ -114,6 +115,8 @@ struct Transport {
     std::unique_ptr<can::bus::RetrieveClient> can_bus_retrieve;
     std::unique_ptr<udp::socket::CreateClient> udp_socket_create;
     std::unique_ptr<udp::socket::RetrieveClient> udp_socket_retrieve;
+    std::unique_ptr<websocket::server::CreateClient> websocket_server_create;
+    std::unique_ptr<websocket::server::RetrieveClient> websocket_server_retrieve;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
     std::shared_ptr<status::SetClient> status_set;
     std::shared_ptr<status::DeleteClient> status_delete;

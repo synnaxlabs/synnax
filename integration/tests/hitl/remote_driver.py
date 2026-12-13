@@ -262,13 +262,6 @@ class RemoteDriverCase[DriverT: RemoteDriver](HardwareCase):
                         driver.stop()
                     with self._try_to(f"copy the Driver log of {driver.rack_name}"):
                         driver.copy_log(self.results_dir)
-                # Setup can fail before the Driver enrolls its rack.
-                rack = getattr(driver, "rack", None)
-                if rack is not None:
-                    with self._try_to(f"track the devices of {driver.rack_name}"):
-                        self.track_test_devices(
-                            self.client.devices.retrieve(rack=rack.key)
-                        )
         finally:
             super().teardown()
 

@@ -90,7 +90,7 @@ func run(
 		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches: []server.Branch{
-			&server.SecureHTTPBranch{Transports: []fhttp.BindableTransport{router}},
+			&server.SecureHTTPBranch{Router: router},
 			&server.GRPCBranch{},
 		},
 	})

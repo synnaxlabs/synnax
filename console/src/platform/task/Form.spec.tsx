@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, NotFoundError, rack, type Synnax, task } from "@synnaxlabs/client";
+import { NotFoundError, rack, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { deep, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -143,17 +143,6 @@ describe("wrapForm", () => {
   beforeAll(async () => {
     const client = createTestClient();
     const rack = await client.racks.create({ name: uniqueName("rack") });
-    await client.devices.create(
-      Object.values(DEVICES).map((key) => ({
-        key,
-        name: key,
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      })),
-    );
     await createServers(client, rack.key, Object.values(DEVICES));
   });
 
@@ -638,58 +627,6 @@ describe("wrapForm", () => {
       await clickDeploy(container);
       await waitFor(() => expect(configured).toBe(true));
       expect(screen.getByText("device-status:")).toBeTruthy();
-    });
-  });
-
-  describe("device rack sync", () => {
-    it("should not re-render the form when the device's status changes", async () => {
-      const client = createTestClient();
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      const deviceKey = uuid.create();
-      await createServers(client, rack.key, [deviceKey]);
-      await client.devices.create({
-        key: deviceKey,
-        rack: rack.key,
-        location: "dev",
-        name: uniqueName("device"),
-        make: "ni",
-        model: "test",
-        properties: {},
-      });
-      const tsk = await client.tasks.create({
-        ...INITIAL_VALUES,
-        rack: rack.key,
-        config: { device: deviceKey, channels: [] },
-      });
-      let renders = 0;
-      const CountingForm: FC = () => {
-        renders++;
-        return <div>{`rack:${PForm.useFieldValue(path.rack)}`}</div>;
-      };
-      CountingForm.displayName = "CountingForm";
-      const Renderer = createRenderer({ Form: CountingForm });
-      await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-      await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
-      const seen = vi.fn();
-      const off = client.devices
-        .watch({ key: deviceKey, includeStatus: true })
-        .onChange(seen);
-      // Let the one-time setup renders settle, the permission grant among them, so the
-      // count reflects only what the status change causes.
-      await act(async () => await sleep.sleep(TimeSpan.milliseconds(30)));
-      const before = renders;
-      await client.statuses.set({
-        owner: device.resourceID(deviceKey),
-        name: "",
-        variant: "warning",
-        message: "device degraded",
-        time: TimeStamp.now(),
-        details: { rack: rack.key },
-      });
-      await waitFor(() => expect(seen).toHaveBeenCalled());
-      await act(async () => await sleep.sleep(TimeSpan.milliseconds(30)));
-      expect(renders).toBe(before);
-      off();
     });
   });
 

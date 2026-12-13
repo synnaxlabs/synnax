@@ -65,8 +65,8 @@ var _ = Describe("Check: the errors of a writer", func() {
 			_, _, err := w.Commit(ctx, nil)
 			return err
 		}),
-		Entry("Sync", func(_ context.Context, w *cesium.Writer) error {
-			return w.Sync()
+		Entry("Sync", func(ctx context.Context, w *cesium.Writer) error {
+			return w.Sync(ctx)
 		}),
 		Entry("EndDomain", func(ctx context.Context, w *cesium.Writer) error {
 			_, err := w.EndDomain(ctx, nil)

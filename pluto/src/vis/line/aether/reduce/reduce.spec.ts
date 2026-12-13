@@ -108,6 +108,16 @@ describe("groupSize", () => {
     expect(size(halves)).toBe(16);
   });
 
+  it("should measure no density from an op of one sample far from the others", () => {
+    const lone = (x: number, a: bigint): line.DrawOperation =>
+      op(
+        new Series({ data: new Float32Array([x]), alignment: a }),
+        new Series({ data: new Float32Array([0]), alignment: a }),
+      );
+    const near = [lone(-10 * N, BigInt(2 * N)), dense, lone(11 * N, BigInt(3 * N))];
+    expect(size(near)).toBe(16);
+  });
+
   describe("with ops of reduced series", () => {
     // density is how many times denser the samples of the op are than those of dense.
     const reduced = (multiple: bigint, density = 1): line.DrawOperation => {

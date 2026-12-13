@@ -22,7 +22,6 @@ import (
 )
 
 var _ = Describe("AnalyzeFunctionBody", func() {
-	// Helper to create a context with a global resolver
 	createContextWithResolver := func(
 		bCtx SpecContext,
 		block parser.IBlockContext,
@@ -31,12 +30,10 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 		return context.NewRoot(bCtx, block, NewRoot(nil, resolver...))
 	}
 
-	// Helper to create a context without a resolver
 	createContext := func(bCtx SpecContext, block parser.IBlockContext) context.Context[parser.IBlockContext] {
 		return context.NewRoot(bCtx, block, NewRoot(nil))
 	}
 
-	// Helper to analyze function body and expect success
 	analyzeBodySuccess := func(ctx context.Context[parser.IBlockContext]) types.Type {
 		result := statement.AnalyzeFunctionBody(ctx)
 		ExpectWithOffset(1, ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())

@@ -26,6 +26,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/frame.h"
 #include "driver/bus/receiver.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/common/common.h"
@@ -52,6 +53,16 @@ common::Warning line_errors(const transport::Chunk &chunk) {
         .description = "The port reported " + kinds +
                        ". Check that the baud rate, parity, and data bits match the "
                        "device.",
+    };
+}
+
+/// @returns the warning about the messages that a transport dropped.
+common::Warning dropped_messages() {
+    return {
+        .message = "Dropped messages",
+        .description = "The device sent messages larger than its maximum message "
+                       "size, or more messages than it holds before the task reads "
+                       "them. Raise the maximum message size of the device.",
     };
 }
 
@@ -83,6 +94,36 @@ std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &e
     }
     if (count == 0) return "no messages";
     return (count == 1 ? "message " : "messages ") + names;
+}
+
+/// @returns the frame kind of the first message of ic that entry reads, or of a text
+/// message when it reads none.
+transport::FrameKind
+kind_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
+    const auto fallback = keeps_text(ic.framing) ? transport::FrameKind::TEXT
+                                                 : transport::FrameKind::BINARY;
+    if (entry.messages.empty()) return fallback;
+    const auto msg = std::ranges::find(
+        ic.messages,
+        entry.messages.front().message,
+        &synnax::icd::Message::key
+    );
+    if (msg == ic.messages.end()) return fallback;
+    return frame_kind(ic, *msg);
+}
+
+/// @returns the error that the framing of ic cannot hold the request of entry, named
+/// kind, for the reason err.
+x::errors::Error unframed(
+    const synnax::icd::ICD &ic,
+    const synnax::bus::ReadEntry &entry,
+    const std::string &kind,
+    const x::errors::Error &err
+) {
+    return refuse(
+        "the framing of ICD " + ic.name + " cannot hold the " + kind +
+        " of the entry that reads " + reads_of(ic, entry) + ": " + err.data()
+    );
 }
 }
 
@@ -132,21 +173,31 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             r.framer = std::move(framer);
         }
     for (std::size_t i = 0; i < entries.size(); i++) {
+        const auto &request = entries[i].start_request;
+        if (request.empty()) continue;
+        Request start{.kind = kind_of(sources[i].ic, entries[i])};
+        if (r.framer == nullptr)
+            start.bytes = request;
+        else if (const auto err = r.framer->encode(request, start.bytes))
+            return {
+                Receiver{},
+                unframed(sources[i].ic, entries[i], "start request", err)
+            };
+        r.starts.push_back(std::move(start));
+    }
+    for (std::size_t i = 0; i < entries.size(); i++) {
         const auto &entry_poll = entries[i].poll;
         if (!entry_poll.has_value()) continue;
         const auto &poll = *entry_poll;
-        Poll p{.entry = i, .period = poll.rate.period()};
+        Poll p{
+            .entry = i,
+            .query = {.kind = kind_of(sources[i].ic, entries[i])},
+            .period = poll.rate.period(),
+        };
         if (r.framer == nullptr)
-            p.query = poll.query;
-        else if (const auto err = r.framer->encode(poll.query, p.query))
-            return {
-                Receiver{},
-                refuse(
-                    "the framing of ICD " + sources[i].ic.name +
-                    " cannot hold the poll query of the entry that reads " +
-                    reads_of(sources[i].ic, entries[i]) + ": " + err.data()
-                ),
-            };
+            p.query.bytes = poll.query;
+        else if (const auto err = r.framer->encode(poll.query, p.query.bytes))
+            return {Receiver{}, unframed(sources[i].ic, entries[i], "poll query", err)};
         r.polls.push_back(std::move(p));
     }
     return {std::move(r), x::errors::NIL};
@@ -205,6 +256,14 @@ std::size_t Receiver::decode(x::telem::Frame &fr, common::Warning &warning) {
     return n;
 }
 
+x::errors::Error Receiver::start(transport::Transport &t) {
+    for (; this->started < this->starts.size(); this->started++) {
+        const auto &[bytes, kind] = this->starts[this->started];
+        if (auto err = t.write(bytes, kind, transport::WRITE_TIMEOUT)) return err;
+    }
+    return x::errors::NIL;
+}
+
 std::pair<x::telem::TimeSpan, x::errors::Error>
 Receiver::send(transport::Transport &t) {
     if (this->polls.empty()) return {READ_TIMEOUT, x::errors::NIL};
@@ -212,7 +271,7 @@ Receiver::send(transport::Transport &t) {
     if (this->reply.has_value() && now >= this->reply->deadline) this->reply.reset();
     if (const auto p = std::ranges::min_element(this->polls, {}, &Poll::next);
         !this->reply.has_value() && now >= p->next) {
-        if (auto err = t.write(p->query, transport::WRITE_TIMEOUT))
+        if (auto err = t.write(p->query.bytes, p->query.kind, transport::WRITE_TIMEOUT))
             return {READ_TIMEOUT, err};
         this->reply = Reply{
             .entry = p->entry,
@@ -230,17 +289,23 @@ std::vector<synnax::channel::Key> Receiver::channels() const {
     return this->reader.channels();
 }
 
-void Receiver::clear() {
+void Receiver::drop() {
     if (this->framer != nullptr) this->framer->clear();
 }
 
+void Receiver::reopen() {
+    this->drop();
+    this->started = 0;
+}
+
 common::ReadResult Receiver::fail(const x::errors::Error &err) {
-    this->clear();
+    this->drop();
     return {.error = err};
 }
 
 common::ReadResult Receiver::read(transport::Transport &t, x::telem::Frame &fr) {
     common::ReadResult res;
+    if (const auto start_err = this->start(t)) return this->fail(start_err);
     const auto [timeout, send_err] = this->send(t);
     if (send_err) return this->fail(send_err);
     if (this->framer != nullptr && this->decode(fr, res.warning) > 0) return res;
@@ -248,6 +313,7 @@ common::ReadResult Receiver::read(transport::Transport &t, x::telem::Frame &fr) 
     if (err) return this->fail(err);
     if ((chunk.errors > 0 || chunk.overruns > 0) && res.warning.empty())
         res.warning = line_errors(chunk);
+    if (chunk.dropped > 0 && res.warning.empty()) res.warning = dropped_messages();
     if (this->framer == nullptr) {
         this->received = chunk.time;
         if (!chunk.data.empty()) this->parse(chunk.data, fr, res.warning);

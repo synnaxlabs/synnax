@@ -48,8 +48,10 @@ IMPORT_FORMAT_CSV: Literal["csv"] = "csv"
 
 IMPORT_FORMAT_XLSX: Literal["xlsx"] = "xlsx"
 
+IMPORT_FORMAT_XTCE: Literal["xtce"] = "xtce"
 
-ImportFormat = Literal["dbc", "csv", "xlsx"]
+
+ImportFormat = Literal["dbc", "csv", "xlsx", "xtce"]
 
 LENGTH_SIZE_ONE: Literal["one"] = "one"
 

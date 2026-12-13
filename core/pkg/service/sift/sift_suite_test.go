@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -128,16 +129,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  statusSvc,
 		Group:   groupSvc,
 	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
-		Status:  statusSvc,
-		Group:   groupSvc,
+		Framer:  node.Framer,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          db,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,
 		Framer:       node.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
 	rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
@@ -260,7 +268,6 @@ func createEnvironment(
 	return e
 }
 
-// deleteAfterSpec deletes e when the spec ends.
 func deleteAfterSpec(e environment.Environment) {
 	GinkgoHelper()
 	DeferCleanup(func(ctx SpecContext) {
@@ -292,7 +299,6 @@ func newTask(ctx context.Context, typ string, cfg msgpack.EncodedJSON) task.Task
 	return t
 }
 
-// taskStatus retrieves the status of t.
 func taskStatus(ctx context.Context, t task.Task) (task.Status, error) {
 	var stat task.Status
 	err := statusSvc.NewRetrieve[task.StatusDetails]().
@@ -302,7 +308,6 @@ func taskStatus(ctx context.Context, t task.Task) (task.Status, error) {
 	return stat, err
 }
 
-// environmentStatus retrieves the status of e.
 func environmentStatus(
 	ctx context.Context,
 	e environment.Environment,

@@ -69,6 +69,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+import gh
 from failure_log import FailedTest, Verdict, flaky, read
 
 WORKFLOW = "report.ci-failures.yaml"
@@ -137,6 +138,8 @@ class Failure:
     seen: bool = False
     # A person should act, so Slack posts it.
     alert: bool = False
+    # The failures in RATE_WINDOW, when they reached RATE in this sweep.
+    recent: int = 0
 
     def what(self) -> str:
         if self.test:
@@ -730,6 +733,7 @@ def _alert(
         after = before + fresh[key]
         if before < RATE <= after:
             f.alert = True
+            f.recent = after
             hours = int(RATE_WINDOW.total_seconds() // 3600)
             f.note += f"; failed {after} times in {hours} hours"
 
@@ -743,23 +747,19 @@ def _slack(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _line(group: list[Failure], result: Result, repo_url: str) -> str:
+def _line(group: list[Failure], repo_url: str) -> str:
     """Returns one line for the failures of one test, or of one cause in one job."""
     first = group[0]
-    jobs = [f"<{first.job['html_url']}|{_slack(first.job['name'])}>"]
-    jobs += [f"<{f.job['html_url']}|{i}>" for i, f in enumerate(group[1:], 2)]
-    parts = [f"• `{_slack(first.what())}` in {', '.join(jobs)}"]
-    if first.category == "infra":
-        outcomes = {
-            result.reruns.get(f.run["id"], "not rerun: other jobs failed")
-            for f in group
-        }
-        parts += sorted(_slack(o) for o in outcomes)
-    if first.note:
-        parts.append(_slack(first.note))
+    name = first.test.key() if first.test else f"{first.job['name']}: {first.what()}"
+    n = first.recent or len(group)
+    count = f"{n} failure{'' if n == 1 else 's'}"
+    if first.recent:
+        count += f" in {int(RATE_WINDOW.total_seconds() // 3600)} hours"
     if first.issue:
-        parts.append(f"<{repo_url}/issues/{first.issue}|#{first.issue}>")
-    return ", ".join(parts)
+        link = f"<{repo_url}/issues/{first.issue}|#{first.issue}>"
+    else:
+        link = f"<{first.job['html_url']}|job>"
+    return f"• `{_slack(name)}`: {count}, {link}"
 
 
 SECTIONS: tuple[tuple[Category, str], ...] = (
@@ -781,7 +781,7 @@ def digest(result: Result, since: datetime, repo_url: str) -> str | None:
             if f.category == category:
                 groups.setdefault(f.group(), []).append(f)
         if groups:
-            lines += [title, *(_line(g, result, repo_url) for g in groups.values())]
+            lines += [title, *(_line(g, repo_url) for g in groups.values())]
     text = "\n".join(lines)
     if len(text) > MAX_SLACK:
         text = text[:MAX_SLACK].rsplit("\n", 1)[0] + "\n… more in the run summary."
@@ -812,21 +812,6 @@ def summary(result: Result) -> str:
     return "\n".join(rows) + "\n"
 
 
-def _gh_api(*args: str) -> str:
-    return subprocess.run(
-        [str(Path(__file__).parent / "gh_api.sh"), *args],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-
-
-def _gh_write(*args: str) -> str:
-    return subprocess.run(
-        ["gh", "api", *args], check=True, stdout=subprocess.PIPE, text=True
-    ).stdout
-
-
 def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", type=int, required=True)
@@ -836,11 +821,15 @@ def main(argv: list[str]) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     root = Path(__file__).resolve().parents[1]
     flakes = json.loads((root / "flakes.json").read_text())
-    since, until = window(_gh_api, repo, args.run_id)
+    since, until = window(gh.api, repo, args.run_id)
     sweeper = Sweep(
-        api=_gh_api, write=_gh_write, repo=repo, flakes=flakes, dry_run=args.dry_run
+        api=gh.api,
+        write=lambda *a: gh.api(*a, retry=False),
+        repo=repo,
+        flakes=flakes,
+        dry_run=args.dry_run,
     )
-    result = sweep(sweeper, since, until, unread(_gh_api, repo))
+    result = sweep(sweeper, since, until, unread(gh.api, repo))
     if result.unread:
         print(f"::notice title={UNREAD}::{json.dumps(result.unread)}")
     args.out.mkdir(parents=True, exist_ok=True)

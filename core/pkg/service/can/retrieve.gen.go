@@ -18,40 +18,42 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/bus"
+	servicebus "github.com/synnaxlabs/synnax/pkg/service/bus"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 )
 
 // readConfigReferences returns the references of ReadConfig.
 func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 	return []gorp.Reference[uuid.UUID, ReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, canbus.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "can_bus",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *ReadConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *ReadConfig) []canbus.Key {
+				var targets []canbus.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *ReadConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *ReadConfig, t canbus.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *ReadConfig,
-				to map[device.Key]device.Key,
+				to map[canbus.Key]canbus.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -80,7 +82,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 			Detach: func(e *ReadConfig, t icd.Key) {
-				e.Entries = slices.DeleteFunc(e.Entries, func(v2 bus.ReadEntry) bool {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v2 servicebus.ReadEntry) bool {
 					if v2.ICD == t {
 						return true
 					}
@@ -88,7 +90,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				})
 			},
 			Drop: func(e *ReadConfig, t icd.Key) {
-				e.Entries = slices.DeleteFunc(e.Entries, func(v6 bus.ReadEntry) bool {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v6 servicebus.ReadEntry) bool {
 					if v6.ICD == t {
 						return true
 					}
@@ -190,31 +192,33 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 // writeConfigReferences returns the references of WriteConfig.
 func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 	return []gorp.Reference[uuid.UUID, WriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, canbus.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "can_bus",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *WriteConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *WriteConfig) []canbus.Key {
+				var targets []canbus.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *WriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *WriteConfig, t canbus.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *WriteConfig,
-				to map[device.Key]device.Key,
+				to map[canbus.Key]canbus.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -243,7 +247,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 			Detach: func(e *WriteConfig, t icd.Key) {
-				e.Targets = slices.DeleteFunc(e.Targets, func(v2 bus.WriteTarget) bool {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v2 servicebus.WriteTarget) bool {
 					if v2.ICD == t {
 						return true
 					}
@@ -251,7 +255,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				})
 			},
 			Drop: func(e *WriteConfig, t icd.Key) {
-				e.Targets = slices.DeleteFunc(e.Targets, func(v6 bus.WriteTarget) bool {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v6 servicebus.WriteTarget) bool {
 					if v6.ICD == t {
 						return true
 					}

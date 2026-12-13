@@ -319,12 +319,14 @@ jobs:
       # The config reports only lines changed since the merge base, which the
       # complexity linters need until their old findings are split (SY-6110). Every
       # other linter reports the whole module, so a run still catches a finding on a
-      # line no change touched.
+      # line no change touched. Lint compiles the export data of each package, and four
+      # compiles of the Core at once fill the 16 GB of the runner, which then stops.
       - name: Lint
         shell: bash
         working-directory: ${{ inputs.directory }}
         env:
           CGO_ENABLED: "0"
+          GOFLAGS: -p=2
           GOOS: ${{ matrix.goos }}
           COMPLEXITY: funlen,gocognit,maintidx,nestif
           SHARD: ${{ matrix.shard }}
