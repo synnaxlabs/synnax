@@ -184,7 +184,7 @@ const ZERO_HEALTH_CHECK = {
 
 export type HealthCheckMethod = HealthCheck["method"];
 
-const defaultTimeoutMs = TimeSpan.milliseconds(100).milliseconds;
+const defaultTimeoutMs = TimeSpan.seconds(1).milliseconds;
 const defaultMaxConcurrentRequests = 6;
 
 const v0PropertiesZ = z.object({

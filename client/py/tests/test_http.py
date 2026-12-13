@@ -726,7 +726,7 @@ class TestHTTPDevice:
         props = dev.properties
         assert props["secure"] is True
         assert props["verify_ssl"] is True
-        assert props["timeout_ms"] == 100
+        assert props["timeout_ms"] == 1000
         assert props["max_concurrent_requests"] == 6
         assert props["auth"] == {"type": "none"}
         assert props["version"] == 1

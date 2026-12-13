@@ -232,7 +232,7 @@ class Device(device.Device):
         *,
         host: str,
         secure: bool = True,
-        timeout_ms: int = 100,
+        timeout_ms: int = 1000,
         max_concurrent_requests: int = 6,
         verify_ssl: bool = True,
         auth: dict[str, Any] | None = None,

@@ -187,7 +187,10 @@ An additional field is static or generated:
 <Problem.Cause>
 
 The server rejected the request. The description shows the status code and the response
-body. The task tries again after a temporary error, such as 408, 429, or a 5xx code.
+body. After a temporary error, such as a timeout, 408, 429, or a 5xx code, the task
+sends the latest command again for up to 10 seconds and shows **Retrying command**. If
+the server still does not accept it, the task shows **Dropped command**. Send the
+command again after you fix the server.
 
 </Problem.Cause>
 <Problem.Fix>
