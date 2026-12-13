@@ -49,6 +49,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		keys      []cesium.ChannelKey
 		logs      *observer.ObservedLogs
 	)
+	BeforeEach(func() { DeferCleanup(func() { mem, db = nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		ins, observed := alamostestutil.ObservedInstrumentation(zapcore.ErrorLevel)
