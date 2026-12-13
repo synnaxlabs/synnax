@@ -10,10 +10,13 @@
 import type { Middleware } from "@/middleware";
 
 /**
- * Transport is a based interface that represents a general transport for
- * exchanging messages between a client and a server.
+ * Transport is a base interface for a general transport that exchanges messages between
+ * a client and a server.
  */
 export interface Transport {
-  /** Use registers middleware that will be executed in order when the transport */
+  /**
+   * Use registers middleware that the transport runs in order on each unary call and
+   * once on each stream dial.
+   */
   use: (...mw: Middleware[]) => void;
 }

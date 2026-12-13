@@ -13,11 +13,11 @@ import type { PropsWithChildren, ReactElement } from "react";
 export interface MenuProps extends PropsWithChildren {}
 
 /**
- * Menu is the root of every Console context menu. Order items in fixed bands,
- * top to bottom: primary action (what double-click would do), rename and
- * organization, feature-specific actions, Export / Copy link / Copy as JSON,
- * Delete, Reload Console. Emit a Menu.Divider between bands unconditionally;
- * dividers next to nothing hide themselves.
+ * Menu is the root of every Console context menu. Order items in fixed bands, top to
+ * bottom: primary action (what double-click would do), rename and organization,
+ * feature-specific actions, Export / Copy link / Copy as JSON, Delete, Reload Console.
+ * Emit a Menu.Divider between bands unconditionally; dividers next to nothing hide
+ * themselves.
  */
 export const Menu = (props: MenuProps): ReactElement => (
   <PMenu.Menu {...props} gap="small" />

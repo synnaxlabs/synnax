@@ -310,7 +310,7 @@ var _ = Describe("Hover", func() {
 			Expect(hover).ToNot(BeNil())
 			Expect(HoverContents(hover)).To(ContainSubstring("#### select"))
 			Expect(HoverContents(hover)).To(
-				ContainSubstring("Triggers the 'true' or 'false' routing entry"),
+				ContainSubstring("Routes each boolean input"),
 			)
 		})
 
@@ -1189,6 +1189,25 @@ func add() {a i32, b i32} i32 {
 				Expect(hover).ToNot(BeNil())
 				Expect(HoverContents(hover)).To(ContainSubstring("returns one"))
 				Expect(HoverContents(hover)).ToNot(ContainSubstring("unrelated note"))
+			},
+		)
+
+		It(
+			"Should list only the exported members of a user module",
+			func(ctx SpecContext) {
+				sources := map[string]string{
+					"lib": "export func fa() {}\nfunc fb() {}",
+				}
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
+				}))
+				server.SetClient(&MockClient{})
+				content := "import (lib)\n\nfunc test() {\n    lib.fa()\n}"
+				OpenArcDocument(server, ctx, uri, content)
+				hover := Hover(server, ctx, uri, 3, 5) // l|ib
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(ContainSubstring("Members: `fa`"))
+				Expect(HoverContents(hover)).ToNot(ContainSubstring("`fb`"))
 			},
 		)
 

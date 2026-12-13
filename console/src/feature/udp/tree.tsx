@@ -11,8 +11,9 @@ import { udp } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Socket } from "@/feature/udp/socket";
-import { Task } from "@/feature/udp/task";
+import { TASK_ITEMS } from "@/feature/udp/task/integration";
 import { Device } from "@/platform/device";
+import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
 const TreeItem = Device.createStatusTreeItem({
@@ -32,7 +33,9 @@ const TreeItem = Device.createStatusTreeItem({
         : Device.formatAddress(remote.host, remote.port),
     format: Socket.NETWORK.location,
   },
-  taskItems: Task.TASK_ITEMS,
+  taskItems: TASK_ITEMS,
 });
 
 export const TREE_ITEMS = { udp_socket: TreeItem } satisfies Tree.Items;
+
+export const GROUP_MEMBER = Group.createMember("udp_socket", (c) => c.udp.sockets);

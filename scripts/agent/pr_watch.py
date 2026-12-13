@@ -62,6 +62,7 @@ from agent.fleet import events_path, fleets
 from agent.pr_board import (
     MAX_AGE,
     URL,
+    VERSION,
     Cache,
     Transient,
     board,
@@ -145,7 +146,9 @@ def _ready(s: dict[str, Any]) -> str:
 
 class Watcher:
     """Polls the PRs of every fleet and appends their changes to the fleet's events
-    file. The last summary of each PR per fleet is kept in `watch/<fleet>.json`."""
+    file. The last summary of each PR per fleet is kept in `watch/<fleet>.json`,
+    stamped with the summary version, so a poll never compares summaries of two
+    versions."""
 
     def __init__(
         self,
@@ -289,9 +292,12 @@ class Watcher:
 
     def _seen(self, name: str) -> dict[str, dict[str, Any]]:
         try:
-            seen: dict[str, dict[str, Any]] = json.loads(self._state(name).read_text())
+            saved = json.loads(self._state(name).read_text())
         except (OSError, ValueError):
             return {}
+        if not isinstance(saved, dict) or saved.get("version") != VERSION:
+            return {}
+        seen: dict[str, dict[str, Any]] = saved.get("prs", {})
         return seen
 
     def _state(self, name: str) -> Path:
@@ -301,7 +307,7 @@ class Watcher:
         path = self._state(name)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(seen))
+        tmp.write_text(json.dumps({"version": VERSION, "prs": seen}))
         tmp.replace(path)
 
     def _append(self, name: str, lines: list[str]) -> None:

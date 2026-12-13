@@ -220,7 +220,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				keys []cesium.ChannelKey,
 			) (func() error, []*cesium.Writer) {
 				w := write(ctx, db, keys)
-				return w.Sync, []*cesium.Writer{w}
+				return func() error { return w.Sync(ctx) }, []*cesium.Writer{w}
 			},
 		),
 		Entry("in the Close of a writer of the index and its data channels",
@@ -241,7 +241,10 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				keys []cesium.ChannelKey,
 			) (func() error, []*cesium.Writer) {
 				index, data := write(ctx, db, keys[:1]), write(ctx, db, keys[1:])
-				return data.Sync, []*cesium.Writer{data, index}
+				return func() error { return data.Sync(ctx) }, []*cesium.Writer{
+					data,
+					index,
+				}
 			},
 		),
 		Entry("in the Close of a writer of data channels whose index another "+

@@ -13,6 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -108,6 +109,12 @@ func (c Cluster) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	if c.Group != nil {
+		w.Bool(true)
+		w.Write((*c.Group)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -167,6 +174,19 @@ func (c *Cluster) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			c.Group = &hv
 		}
 	}
 	return nil
