@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -438,6 +439,28 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					})))
 					MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
 				})
+				// domains returns the time range and the bytes of each domain of db.
+				domains := func(
+					ctx SpecContext,
+					db *domain.DB,
+				) ([]telem.TimeRange, [][]byte) {
+					GinkgoHelper()
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+					defer func() { Expect(i.Close()).To(Succeed()) }()
+					var (
+						ranges []telem.TimeRange
+						data   [][]byte
+					)
+					for ok := i.SeekFirst(ctx); ok; ok = i.Next() {
+						r := MustSucceed(i.OpenReader(ctx))
+						buf := make([]byte, i.Size())
+						Expect(r.ReadAt(buf, 0)).To(Equal(len(buf)))
+						Expect(r.Close()).To(Succeed())
+						ranges = append(ranges, i.TimeRange())
+						data = append(data, buf)
+					}
+					return ranges, data
+				}
 				committed := func(ctx SpecContext) (telem.TimeRange, []byte) {
 					GinkgoHelper()
 					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
@@ -541,20 +564,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w2.CommitPrefix(ctx, 15*telem.SecondTS, 15, nil),
 						).To(Succeed())
 						Expect(files()).To(ConsistOf(int64(14), int64(4)))
-						i := db2.OpenCursor(domain.IterRange(telem.TimeRangeMax))
-						defer func() { Expect(i.Close()).To(Succeed()) }()
-						var (
-							ranges []telem.TimeRange
-							data   [][]byte
-						)
-						for ok := i.SeekFirst(ctx); ok; ok = i.Next() {
-							r := MustSucceed(i.OpenReader(ctx))
-							buf := make([]byte, i.Size())
-							Expect(r.ReadAt(buf, 0)).To(Equal(len(buf)))
-							Expect(r.Close()).To(Succeed())
-							ranges = append(ranges, i.TimeRange())
-							data = append(data, buf)
-						}
+						ranges, data := domains(ctx, db2)
 						Expect(ranges).To(Equal([]telem.TimeRange{
 							(1 * telem.SecondTS).Range(11 * telem.SecondTS),
 							(11 * telem.SecondTS).Range(15 * telem.SecondTS),
@@ -564,6 +574,78 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							{12, 13, 14, 15},
 						}))
 						Expect(sizes).To(Equal([]int64{11}))
+					},
+				)
+				// faultDB opens a DB with a file size of 10 bytes on a file system that
+				// fails what fs arms, and a writer on it with 14 bytes written.
+				faultDB := func(
+					ctx SpecContext,
+					fs handleFaultFS,
+				) (*domain.DB, *domain.Writer) {
+					GinkgoHelper()
+					fs.FS = openFS()
+					db := MustOpen(domain.Open(domain.Config{
+						FS:              fs,
+						FileSize:        10 * telem.Byte,
+						Instrumentation: PanicLogger(),
+					}))
+					w := MustSucceed(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 1 * telem.SecondTS},
+					))
+					MustSucceed(w.Write([]byte{
+						1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+					}))
+					return db, w
+				}
+				It("Should keep the commit and close the writer when it cannot write "+
+					"the bytes past the commit to the next file",
+					func(ctx SpecContext) {
+						failWrite := &atomic.Bool{}
+						db2, w2 := faultDB(ctx, handleFaultFS{failWrite: failWrite})
+						failWrite.Store(true)
+						Expect(
+							w2.CommitPrefix(ctx, 11*telem.SecondTS, 11, nil),
+						).To(MatchError(errHandleFault))
+						Expect(w2.Write([]byte{15})).Error().
+							To(MatchError(domain.ErrWriterClosed))
+						Expect(w2.Close()).To(Succeed())
+						ranges, data := domains(ctx, db2)
+						Expect(ranges).To(Equal([]telem.TimeRange{
+							(1 * telem.SecondTS).Range(11 * telem.SecondTS),
+						}))
+						Expect(
+							data,
+						).To(Equal([][]byte{{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}}))
+					})
+				It(
+					"Should commit nothing and keep the writer open when it cannot "+
+						"read back the bytes past the commit",
+					func(ctx SpecContext) {
+						failRead := &atomic.Bool{}
+						db2, w2 := faultDB(ctx, handleFaultFS{failRead: failRead})
+						DeferClose(w2)
+						failRead.Store(true)
+						Expect(
+							w2.CommitPrefix(ctx, 11*telem.SecondTS, 11, nil),
+						).To(MatchError(errHandleFault))
+						Expect(domains(ctx, db2)).To(BeEmpty())
+						Expect(
+							w2.CommitPrefix(ctx, 11*telem.SecondTS, 11, nil),
+						).To(Succeed())
+						MustSucceed(w2.Write([]byte{15}))
+						Expect(
+							w2.CommitPrefix(ctx, 15*telem.SecondTS, 15, nil),
+						).To(Succeed())
+						ranges, data := domains(ctx, db2)
+						Expect(ranges).To(Equal([]telem.TimeRange{
+							(1 * telem.SecondTS).Range(11 * telem.SecondTS),
+							(11 * telem.SecondTS).Range(15 * telem.SecondTS),
+						}))
+						Expect(data).To(Equal([][]byte{
+							{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+							{12, 13, 14, 15},
+						}))
 					},
 				)
 			})

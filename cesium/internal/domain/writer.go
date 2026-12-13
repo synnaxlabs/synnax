@@ -293,7 +293,10 @@ func (w *Writer) Write(p []byte) (int, error) {
 // CommitPrefix commits the first size bytes that the writer wrote to its domain to the
 // DB, so readers see them. size counts as Len does, so Len commits every written byte.
 // The bytes past size stay written for a later commit. A commit that fills the file
-// moves the writer to a new file, and the bytes past size move with it.
+// moves the writer to a new file, and the bytes past size move with it. When the writer
+// cannot read them back, the commit returns the error and changes nothing. When it
+// cannot write them to the new file, the commit stays, those bytes are lost, and the
+// writer closes.
 //
 // When WriterConfig.End is set, end must not be after it, and the commit ends at
 // WriterConfig.End in place of end, unless it moves the writer to a new file.
