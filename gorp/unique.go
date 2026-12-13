@@ -62,7 +62,7 @@ type UniqueIndex[K Key, E Entry[K], V comparable] struct {
 	name  string
 	space string
 	// value returns the value of an entry, and false when the entry holds none.
-	value func(e *E) (V, bool)
+	value func(e E) (V, bool)
 	store *index.Lookup[*txState, K, V]
 	// members is the space of the index on the DB of its table, and table is the name
 	// of that table. Both are set when the index joins its space. joined is true from
@@ -81,7 +81,7 @@ type UniqueIndex[K Key, E Entry[K], V comparable] struct {
 func NewUniqueIndex[K Key, E Entry[K], V comparable](
 	name string,
 	space string,
-	value func(e *E) (V, bool),
+	value func(e E) (V, bool),
 ) *UniqueIndex[K, E, V] {
 	return &UniqueIndex[K, E, V]{
 		name:  name,
@@ -94,22 +94,22 @@ func NewUniqueIndex[K Key, E Entry[K], V comparable](
 // Name implements Index.
 func (u *UniqueIndex[K, E, V]) Name() string { return u.name }
 
-func (u *UniqueIndex[K, E, V]) populate() (func(*E), func(error)) {
+func (u *UniqueIndex[K, E, V]) populate() (func(E), func(error)) {
 	insert, finish := u.store.Populate()
-	return func(entry *E) {
+	return func(entry E) {
 			if v, ok := u.value(entry); ok {
-				insert((*entry).GorpKey(), v)
+				insert(entry.GorpKey(), v)
 			}
 		},
 		func(err error) { finish(populateErr(u.name, err)) }
 }
 
-func (u *UniqueIndex[K, E, V]) stageSet(tx Tx, entry *E) {
+func (u *UniqueIndex[K, E, V]) stageSet(tx Tx, entry E) {
 	if v, ok := u.value(entry); ok {
-		u.store.Stage(tx.txIdentity(), (*entry).GorpKey(), v)
+		u.store.Stage(tx.txIdentity(), entry.GorpKey(), v)
 		return
 	}
-	u.store.StageDelete(tx.txIdentity(), (*entry).GorpKey())
+	u.store.StageDelete(tx.txIdentity(), entry.GorpKey())
 }
 
 func (u *UniqueIndex[K, E, V]) stageDelete(tx Tx, key K) {
@@ -117,7 +117,7 @@ func (u *UniqueIndex[K, E, V]) stageDelete(tx Tx, key K) {
 }
 
 // check implements checkedIndex.
-func (u *UniqueIndex[K, E, V]) check(ctx context.Context, tx Tx, e *E) error {
+func (u *UniqueIndex[K, E, V]) check(ctx context.Context, tx Tx, e E) error {
 	v, ok := u.value(e)
 	if !ok {
 		return nil
@@ -126,7 +126,7 @@ func (u *UniqueIndex[K, E, V]) check(ctx context.Context, tx Tx, e *E) error {
 		return err
 	}
 	scope := tx.txIdentity()
-	k := (*e).GorpKey()
+	k := e.GorpKey()
 	held, holds, err := u.store.Value(scope, k)
 	if err != nil || (holds && held == v) {
 		return err
@@ -216,7 +216,7 @@ func (u *UniqueIndex[K, E, V]) FilterFunc(
 			}
 			values = lo.Uniq(values)
 			in := index.AnyOf(values)
-			eval := func(_ Context, e *E, _, _ []byte) (bool, error) {
+			eval := func(_ Context, e E, _, _ []byte) (bool, error) {
 				return u.holds(e, in), nil
 			}
 			keys, err := probe(ctx, u.store, snap, values)
@@ -232,7 +232,7 @@ func (u *UniqueIndex[K, E, V]) FilterFunc(
 }
 
 // holds reports whether e holds a value that in accepts.
-func (u *UniqueIndex[K, E, V]) holds(e *E, in func(V) bool) bool {
+func (u *UniqueIndex[K, E, V]) holds(e E, in func(V) bool) bool {
 	v, ok := u.value(e)
 	return ok && in(v)
 }
@@ -343,7 +343,7 @@ type checkedIndex[K Key, E Entry[K]] interface {
 	Index[K, E]
 	// check returns a UniqueError when another entry of the space holds the value of e
 	// in tx, unless the entry of e already holds that value in tx.
-	check(ctx context.Context, tx Tx, e *E) error
+	check(ctx context.Context, tx Tx, e E) error
 	// release stages, in tx, the removal of the values of the entries with the text
 	// keys keys.
 	release(tx Tx, keys []string) error

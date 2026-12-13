@@ -104,7 +104,7 @@ func (t *Table[K, E]) retarget(
 		return err
 	}
 	for _, ref := range refs {
-		if err = t.references[ref].retargetTargets(ctx, tx, &e, moves); err != nil {
+		if err = t.references[ref].retargetTargets(ctx, tx, e, moves); err != nil {
 			return err
 		}
 	}
@@ -139,7 +139,7 @@ func (t *Table[K, E]) checkRelations(
 		return err
 	}
 	for _, ref := range refs {
-		if err = t.references[ref].checkRelations(ctx, tx, t, &e); err != nil {
+		if err = t.references[ref].checkRelations(ctx, tx, t, e); err != nil {
 			return err
 		}
 	}

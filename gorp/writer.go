@@ -253,13 +253,13 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	}
 	var current bool
 	if w.table != nil {
-		current, err = w.table.check(ctx, w.tx, &entry, !w.relationsDeferred)
+		current, err = w.table.check(ctx, w.tx, entry, !w.relationsDeferred)
 		if err != nil {
 			return err
 		}
 	}
 	for _, u := range w.uniques {
-		if err = u.check(ctx, w.tx, &entry); err != nil {
+		if err = u.check(ctx, w.tx, entry); err != nil {
 			return err
 		}
 	}
@@ -275,11 +275,11 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 		if _, ok := idx.(Reference[K, E]); ok && current {
 			continue
 		}
-		idx.stageSet(w.tx, &entry)
+		idx.stageSet(w.tx, entry)
 	}
 	links, indexed := s.indexedBefore()
 	if !current || !indexed {
-		links = w.links(k, &entry)
+		links = w.links(k, entry)
 	}
 	changes.set(s, data, links, w.derived || state.deriving > 0)
 	db := txDB(w.tx)
@@ -366,7 +366,7 @@ func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, erro
 				)
 			}
 		}
-		links = r.links(links, e)
+		links = r.links(links, *e)
 	}
 	return links, indexed, nil
 }
@@ -374,7 +374,7 @@ func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, erro
 // links returns the links that e, written with key k, holds. It reads them from the
 // index of each reference that has loaded, which holds the targets of e once the write
 // has staged them.
-func (w *Writer[K, E]) links(k K, e *E) []Link {
+func (w *Writer[K, E]) links(k K, e E) []Link {
 	var (
 		links []Link
 		known bool

@@ -146,10 +146,10 @@ func (r Reader[K, E]) OpenNexter(ctx context.Context) (iter.Seq[E], io.Closer, e
 	return func(yield func(E) bool) {
 		for i.First(); i.Valid(); i.Next() {
 			v := i.Value()
-			if v == nil {
-				continue
+			if i.err != nil {
+				return
 			}
-			if !yield(*v) {
+			if !yield(v) {
 				return
 			}
 		}
@@ -163,17 +163,16 @@ type Iterator[E any] struct {
 	kv.Iterator
 	// err is the last decode error encountered by Value. Surfaced via Error().
 	err error
-	// value is the reusable decode buffer; Value returns a pointer to this and
-	// overwrites it on each call.
+	// value is the reusable decode buffer that Value decodes into.
 	value *E
 	// decoder decodes the raw bytes of the iterator into E.
 	decoder encoding.Decoder
 }
 
 // Value returns the decoded value from the iterator. Iterator.Valid must be true for
-// calls to return a valid value. The returned pointer is reused across calls, so
-// callers must copy the value if they need it to persist.
-func (k *Iterator[E]) Value() (entry *E) {
+// calls to return a valid value. Value returns the zero E when the decode fails, and
+// Error returns the decode error. A pointer E points to a new value on each call.
+func (k *Iterator[E]) Value() E {
 	if k.value == nil {
 		k.value = new(E)
 	}
@@ -181,9 +180,9 @@ func (k *Iterator[E]) Value() (entry *E) {
 	*k.value = zero
 	if err := k.decoder.Decode(k.Iterator.Value(), k.value); err != nil {
 		k.err = err
-		return nil
+		return zero
 	}
-	return k.value
+	return *k.value
 }
 
 // Error returns the error accumulated by the Iterator.
