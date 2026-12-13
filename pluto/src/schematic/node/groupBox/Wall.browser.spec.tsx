@@ -11,6 +11,7 @@ import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
 import { schematic } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -22,7 +23,7 @@ import { server } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Node } from "@/schematic/node";
-import { createSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
@@ -59,7 +60,12 @@ const createWall = (
   dims: dimensions.Dimensions,
 ): schematic.Wall => ({ kind, outline, dimensions: dims });
 
-const Container = ({ wall }: { wall: schematic.Wall }): ReactElement => (
+interface ContainerProps {
+  wall?: schematic.Wall;
+  name?: string;
+}
+
+const Container = ({ wall, name }: ContainerProps): ReactElement => (
   <ReactFlowProvider>
     <Haul.Provider>
       <Node.GroupBox.MembersProvider value={new Map()}>
@@ -67,7 +73,11 @@ const Container = ({ wall }: { wall: schematic.Wall }): ReactElement => (
           nodeKey="c"
           selected={false}
           onConfigChange={NOOP}
-          config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall })}
+          config={schematic.groupBoxNodeConfigZ.parse({
+            variant: "group_box",
+            wall,
+            name,
+          })}
         />
       </Node.GroupBox.MembersProvider>
     </Haul.Provider>
@@ -188,6 +198,41 @@ describe("GroupBox walls", () => {
     expect(style.strokeDasharray.replace(/px/g, "")).toBe("7, 5");
   });
 
+  it("should leave unfilled each shape of a custom outline that sets no fill", async () => {
+    const client = createTestClient();
+    const hull = await client.schematics.symbols.create({
+      name: "Hull",
+      data: {
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
+            '<path class="hull" d="M5 25 L50 5 L95 25 L50 45 Z" stroke="#888888"/>' +
+            '<rect class="deck" x="20" y="20" width="60" height="10" fill="#444444"/>' +
+            "</svg>",
+        },
+      },
+    });
+    const Wrapper = await createAsyncSynnaxWrapper({ client });
+    const wall = createWall({ type: "custom", key: hull.key }, "sealed", {
+      width: 200,
+      height: 100,
+    });
+    const { container } = await render(
+      <Wrapper>
+        <Container wall={wall} />
+      </Wrapper>,
+    );
+    const svg = await wallOf(container);
+    const [outline, deck] = [".hull", ".deck"].map((selector) => {
+      const shape = svg.querySelector(selector);
+      if (shape == null) throw new Error(`no ${selector}`);
+      return getComputedStyle(shape);
+    });
+    expect(outline.fill).toBe("none");
+    expect(deck.fill).toBe("rgb(68, 68, 68)");
+  });
+
   it("should draw the box for a missing outline", async () => {
     const wall = createWall({ type: "missing", key: "gone" }, "shield", {
       width: 200,
@@ -280,5 +325,47 @@ describe("Theme paint", () => {
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
       `__snapshots__/theme_paint.${server.browser}.json`,
     );
+  });
+});
+
+describe("Container name", () => {
+  const WALL = createWall({ type: "builtin", name: "outline_cabinet" }, "enclosure", {
+    width: 200,
+    height: 120,
+  });
+
+  it("should draw the name above the wall, from its left edge", async () => {
+    const { container } = await renderIn(
+      Theming.SYNNAX_DARK,
+      <Container wall={WALL} name="Control cabinet" />,
+    );
+    const wall = (await wallOf(container)).getBoundingClientRect();
+    const name = await vi.waitUntil(() =>
+      Array.from(container.querySelectorAll("*")).find(
+        (el) => el.children.length === 0 && el.textContent === "Control cabinet",
+      ),
+    );
+    const at = name.getBoundingClientRect();
+    expect(at.bottom).toBeLessThanOrEqual(wall.top);
+    expect(at.bottom).toBeGreaterThan(wall.top - 20);
+    expect(at.left).toBeCloseTo(wall.left, 0);
+  });
+
+  it("should draw no name for a container with none", async () => {
+    const { container } = await renderIn(
+      Theming.SYNNAX_DARK,
+      <Container wall={WALL} name="" />,
+    );
+    await wallOf(container);
+    expect(container.querySelector(".pluto-group-box")?.textContent).toBe("");
+  });
+
+  it("should draw no name for a group with no wall", async () => {
+    const { container } = await renderIn(
+      Theming.SYNNAX_DARK,
+      <Container name="Feed" />,
+    );
+    await vi.waitUntil(() => container.querySelector(".pluto-group-box"));
+    expect(container.textContent).not.toContain("Feed");
   });
 });

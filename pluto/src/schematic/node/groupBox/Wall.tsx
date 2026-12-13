@@ -56,7 +56,7 @@ export const Wall = ({ wall }: WallProps): ReactElement => {
   const drawn = spec == null ? null : Region.measure(spec.drawing.markup);
   return (
     <svg
-      className={CSS.BE("group-box", "wall")}
+      className={CSS.cls(Custom.DRAWING_CLASS, CSS.BE("group-box", "wall"))}
       width={width}
       height={height}
       viewBox={dimensions.svgViewBox(drawn ?? wall.dimensions)}

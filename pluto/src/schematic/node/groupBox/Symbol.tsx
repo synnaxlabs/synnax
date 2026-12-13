@@ -24,7 +24,7 @@ export const Symbol = ({
   draggable,
   locked = false,
   onLockChange,
-  config: { wall },
+  config: { wall, name },
   onConfigChange,
 }: NodeProps<Config>): ReactElement => {
   const members = useMembers(nodeKey);
@@ -47,6 +47,7 @@ export const Symbol = ({
         nodeKey={nodeKey}
         members={members}
         wall={wall}
+        name={name}
         className={CSS.cls(CSS.selected(selected))}
       />
       {/* A group inside a locked group gets no chip. A locked box is not draggable
