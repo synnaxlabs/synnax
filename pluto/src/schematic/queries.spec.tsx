@@ -1362,6 +1362,30 @@ describe("schematic queries", () => {
         );
       });
 
+      it("should set only the nozzle that Properties edits", async () => {
+        const schem = await createNozzled();
+        const utils = await renderSuspendable(
+          <Properties schematicKey={schem.key} />,
+          Wrapper,
+        );
+        const send = spyOnSend(client);
+        const [, blindP] = await within(utils.container).findAllByRole("checkbox");
+        fireEvent.click(blindP);
+        await waitFor(async () =>
+          expect((await storedNozzles(schem.key)).p).toEqual({
+            ...NOZZLES.p,
+            blind: true,
+          }),
+        );
+        const [, req] =
+          send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+        expect(req).toMatchObject({
+          actions: [
+            { type: "set", set: { path: ["nodes", "n1", "config", "nozzles", "p"] } },
+          ],
+        });
+      });
+
       it("should send only its own action for a Properties edit that takes nothing away", async () => {
         const schem = await createNozzled();
         const { result } = await renderForm(schem.key);

@@ -251,8 +251,9 @@ const NozzleField = ({ nozzleKey }: NozzleFieldProps): ReactElement | null => {
   const nozzles = Base.useFieldValue(path.nozzles, { optional: true });
   const nozzle = nozzles?.[nozzleKey];
   if (nozzle == null) return null;
+  // A change sets this nozzle alone, so it keeps a nozzle another editor adds.
   const change = (next: Partial<schematic.Nozzle>): void =>
-    set(path.nozzles, { ...nozzles, [nozzleKey]: { ...nozzle, ...next } });
+    set(path.nozzles[nozzleKey], { ...nozzle, ...next });
   return (
     <Input.Item label={nameOf(nozzle)} align="start" padHelpText={false}>
       <Flex.Box x align="center" gap="small">
