@@ -77,11 +77,12 @@ export const STUB_REACH = STUB + Part.FLANGE / 2;
 /** STUB_WIDTH is the width of a blind stub across its flange. */
 export const STUB_WIDTH = BLIND.width + 2 * Part.OUT;
 
-/** Flange is the flange of a nozzle, drawn in the frame that transform sets. */
-export interface Flange extends Part.Flange {
-  /** transform is the SVG transform from the flange's frame, in screen pixels along the
-   * pipe and across it, to the vessel's drawing. */
-  transform: string;
+/** Flange is the flange of a nozzle, in the units of the vessel's drawing. */
+export interface Flange {
+  /** rings are the two rings. Fill them in the vessel's color. */
+  rings: Part.Placed;
+  /** seam is the gap between the rings. Fill it with the ground. */
+  seam: Part.Placed;
 }
 
 /** Stub is the short pipe of a blind nozzle that no pipe holds. */
@@ -99,7 +100,7 @@ export interface Opening {
   /** covers are where the vessel wall opens across the pipe, and where the fillets
    * replace the pipe walls. Cut them from the wall. Outside what the vessel holds, fill
    * them with the ground, then with the vessel's fill. */
-  covers: string[];
+  covers: Part.Placed[];
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
@@ -188,7 +189,7 @@ export const opening = (
     return { side, along, se, ve, vc, slope, start: vc + f * Math.hypot(1, slope) };
   });
   const neck = Math.max(...sides.map(({ start }) => start));
-  const covers = [
+  const covers: string[] = [
     poly([
       ...range(-bore, bore, SAMPLES).map((s) => P(s, wall(s) - deep)),
       P(bore, neck),
@@ -221,18 +222,27 @@ export const opening = (
     );
     fillets += `M${pt(Q(sp, start))}Q${pt(Q(sp, vc))} ${pt(Q(se, ve))}`;
   }
+  // Covers of many openings join into few paths, so each holds the box it fills.
+  const placed = covers.map((d) => ({
+    d,
+    box: Part.bounds(d, { perPixel: 1 / scale }),
+  }));
+  // The flange stands clear of the fillets, as on a real nozzle. Its frame runs in
+  // screen pixels along the pipe and across it.
   const k = 1 / scale;
-  const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
-  const transform = `matrix(${axes.map(round).join(" ")})`;
-  // The flange stands clear of the fillets, as on a real nozzle.
+  const f: Part.Frame = {
+    origin: { x: round(at.x), y: round(at.y) },
+    along: { x: round(out.x * k), y: round(out.y * k) },
+    across: { x: round(across.x * k), y: round(across.y * k) },
+  };
+  const flangeAt = (x0: number): Flange => {
+    const { rings, seam } = Part.flange(x0, tube.width / 2);
+    return { rings: Part.place(rings.join(""), f), seam: Part.place(seam, f) };
+  };
   const start = neck * scale + CLEAR;
   if (!blind) {
-    if (!flanged) return { covers, fillets };
-    return {
-      covers,
-      fillets,
-      flange: { ...Part.flange(start, tube.width / 2), transform },
-    };
+    if (!flanged) return { covers: placed, fillets };
+    return { covers: placed, fillets, flange: flangeAt(start) };
   }
   // A blind flange sits on the end of the stub, with its seam at the stub's length.
   const face = Math.max(start, STUB - Part.FLANGE / 2) / scale;
@@ -247,11 +257,6 @@ export const opening = (
     ? `M${pt(P(-sp, neck))}L${pt(P(-sp, face))}M${pt(P(sp, neck))}L${pt(P(sp, face))}`
     : `M${pt(P(-sp, neck))}L${pt(P(-sp, end))}${cap}${pt(P(sp, end))}L${pt(P(sp, neck))}`;
   const stub = { bore: inside, walls };
-  if (!flanged) return { covers, fillets, stub };
-  return {
-    covers,
-    fillets,
-    stub,
-    flange: { ...Part.flange(face * scale, tube.width / 2), transform },
-  };
+  if (!flanged) return { covers: placed, fillets, stub };
+  return { covers: placed, fillets, stub, flange: flangeAt(face * scale) };
 };

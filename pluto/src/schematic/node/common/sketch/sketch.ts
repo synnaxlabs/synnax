@@ -20,8 +20,12 @@ export type Point = [x: number, y: number];
 const WALL = 1.5;
 /** PIPE is the outer width of the pipe that an opening holds when it names none. */
 const PIPE = 10;
-/** FILLET is the radius where a body's wall turns into the wall of its pipe. */
+/** FILLET is the radius where a body's wall turns into the wall of its pipe, as at a
+ * tee or a pump's casing. */
 export const FILLET = 3;
+/** VESSEL_FILLET is the radius where a vessel's wall turns into the wall of a pipe that
+ * enters it, as a tank's does. */
+export const VESSEL_FILLET = 5;
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
@@ -161,7 +165,7 @@ export const boxPoints = (
 // ---- Openings
 
 /** OUT is the way out of a body through each of its sides. */
-const OUT: Record<location.Outer, Point> = {
+export const OUT: Record<location.Outer, Point> = {
   left: [-1, 0],
   right: [1, 0],
   top: [0, -1],
@@ -175,8 +179,11 @@ export interface Opening {
   at: number;
   /** size is the outer width of the pipe. */
   size?: number;
+  /** fillet is the radius where the outline turns into the pipe's walls: FILLET when
+   * absent, or VESSEL_FILLET where the outline is a vessel's wall. */
+  fillet?: number;
   /** reach is how far past the outline the pipe's walls run to its port, where its
-   * line meets them. */
+   * line meets them: past the fillets when absent. */
   reach?: number;
 }
 
@@ -209,7 +216,7 @@ const quad = (p: Point, c: Point, q: Point): Point[] =>
 
 /**
  * open cuts each opening into the closed outline pts, which runs clockwise. Each pipe
- * wall turns into the outline through a fillet, as a pipe meets a tank. The outline
+ * wall turns into the outline through a fillet of the opening's radius. The outline
  * that the medium fills closes across each pipe at its port.
  */
 export const open = (pts: Point[], openings: Opening[]): Opened => {
@@ -260,8 +267,10 @@ export const open = (pts: Point[], openings: Opening[]): Opened => {
     pipe: (c: Crossing) => Point;
     port: Point;
     out: Point;
+    fillet: number;
   }
   const cuts: Cut[] = openings.map((o) => {
+    const fillet = o.fillet ?? FILLET;
     const a = (o.size ?? PIPE) / 2 - WALL / 2;
     const [p, q] = [cross(o, -a), cross(o, a)];
     const [start, end] = wrap(q.s - p.s) < total / 2 ? [p, q] : [q, p];
@@ -269,33 +278,37 @@ export const open = (pts: Point[], openings: Opening[]): Opened => {
     const li = out[0] === 0 ? 0 : 1;
     const sign = out[0] + out[1];
     const far = sign * Math.max(sign * p.at[1 - li], sign * q.at[1 - li]);
-    const reach = far + sign * (o.reach ?? FILLET);
+    const reach = far + sign * (o.reach ?? fillet);
     const along = (lateral: number): Point =>
       li === 0 ? [lateral, reach] : [reach, lateral];
     return {
       start,
       end,
       out,
+      fillet,
       pipe: (c) => along(c.at[li]),
       port: along(o.at),
     };
   });
   const order = cuts.toSorted((a, b) => wrap(a.start.s) - wrap(b.start.s));
-  const bend = (c: Crossing, out: Point): Point => [
-    c.at[0] + out[0] * FILLET,
-    c.at[1] + out[1] * FILLET,
+  const bend = (c: Crossing, out: Point, r: number): Point => [
+    c.at[0] + out[0] * r,
+    c.at[1] + out[1] * r,
   ];
   const points: Point[] = [];
   const walls = order.map((from, k) => {
     const to = order[(k + 1) % order.length];
-    const [s0, s1] = [from.end.s + FILLET, to.start.s - FILLET];
+    const [s0, s1] = [from.end.s + from.fillet, to.start.s - to.fillet];
     const span = wrap(s1 - s0);
     const inner = pts
       .map((p, i): [Point, number] => [p, wrap(cum[i] - s0)])
       .filter(([, d]) => d > 0 && d < span)
       .sort((p, q) => p[1] - q[1])
       .map(([p]) => p);
-    const [leaving, entering] = [bend(from.end, from.out), bend(to.start, to.out)];
+    const [leaving, entering] = [
+      bend(from.end, from.out, from.fillet),
+      bend(to.start, to.out, to.fillet),
+    ];
     points.push(
       from.pipe(from.end),
       leaving,

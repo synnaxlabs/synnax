@@ -19,8 +19,6 @@ type Point = [x: number, y: number];
 const WALL = 1.5;
 /** PIPE is the outer width of the pipe that a port opens for. */
 const PIPE = 10;
-/** FILLET is the radius where a body's wall turns into the wall of its pipe. */
-const FILLET = 3;
 /** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */
 const LIQUID = 0.3;
 const GAS = 0.1;
@@ -316,23 +314,24 @@ const head = (
     `M${-h + 4} ${-R}H0V${R}H${-h + 4}Q${-h} ${R} ${-h} ${R - 4}` +
     `V${-R + 4}Q${-h} ${-R} ${-h + 4} ${-R}Z`;
   // Each port's mouth fills to where its pipe meets it, so no ground shows between.
-  let mouths = box(-h - FILLET, -po, FILLET + 1, 2 * po);
+  let mouths = box(-h - Sketch.FILLET, -po, Sketch.FILLET + 1, 2 * po);
   let top = "H0";
   if (fuelTop != null) {
     const pf = fuelSize / 2 - WALL / 2;
     const [a, b] = [fuelTop - pf, fuelTop + pf];
     mouths += box(a, -R - 2, b - a, 3);
     top =
-      `H${n(a - FILLET + 1)}Q${n(a)} ${-R} ${n(a)} ${-R - 2}` +
-      `M${n(b)} ${-R - 2}Q${n(b)} ${-R} ${n(b + FILLET - 1)} ${-R}H0`;
+      `H${n(a - Sketch.FILLET + 1)}Q${n(a)} ${-R} ${n(a)} ${-R - 2}` +
+      `M${n(b)} ${-R - 2}Q${n(b)} ${-R} ${n(b + Sketch.FILLET - 1)} ${-R}H0`;
   }
   const right = closed ? `V${R}` : `V${n(-rc - t)}M0 ${n(rc + t)}V${R}`;
   const shell =
-    `M${-h} ${n(-po - FILLET)}V${-R + 4}Q${-h} ${-R} ${-h + 4} ${-R}${top}${right}` +
-    `H${-h + 4}Q${-h} ${R} ${-h} ${R - 4}V${n(po + FILLET)}`;
+    `M${-h} ${n(-po - Sketch.FILLET)}V${-R + 4}Q${-h} ${-R} ${-h + 4} ${-R}` +
+    `${top}${right}` +
+    `H${-h + 4}Q${-h} ${R} ${-h} ${R - 4}V${n(po + Sketch.FILLET)}`;
   const fillets =
-    `M${-h} ${n(-po - FILLET)}Q${-h} ${n(-po)} ${-h - FILLET} ${n(-po)}` +
-    `M${-h} ${n(po + FILLET)}Q${-h} ${n(po)} ${-h - FILLET} ${n(po)}`;
+    `M${-h} ${n(-po - Sketch.FILLET)}Q${-h} ${n(-po)} ${-h - Sketch.FILLET} ${n(-po)}` +
+    `M${-h} ${n(po + Sketch.FILLET)}Q${-h} ${n(po)} ${-h - Sketch.FILLET} ${n(po)}`;
   const dome = [-1, 1]
     .map((k) => `M${-h} ${n(k * po)}L${-h + 5} ${k * cav}H-1.5`)
     .join("");
@@ -440,33 +439,37 @@ const thrust = (): Sketch.Sketch => {
     `M${n(m0)} ${n(-r0)}V${n(-(top - 3))}Q${n(m0)} ${n(-top)} ${n(m0 + 3)} ${n(-top)}` +
     `H${n(m1 - 3)}Q${n(m1)} ${n(-top)} ${n(m1)} ${n(-(top - 3))}V${n(-r1)}` +
     `M${n(m0)} ${n(r0)}V${n(top - 3)}Q${n(m0)} ${n(top)} ${n(m0 + 3)} ${n(top)}` +
-    `H${n(M - pipe - FILLET)}Q${n(M - pipe)} ${n(top)} ` +
-    `${n(M - pipe)} ${n(top + FILLET)}` +
-    `M${n(M + pipe)} ${n(top + FILLET)}Q${n(M + pipe)} ${n(top)} ` +
-    `${n(M + pipe + FILLET)} ${n(top)}H${n(m1 - 3)}Q${n(m1)} ${n(top)} ${n(m1)} ` +
+    `H${n(M - pipe - Sketch.FILLET)}Q${n(M - pipe)} ${n(top)} ` +
+    `${n(M - pipe)} ${n(top + Sketch.FILLET)}` +
+    `M${n(M + pipe)} ${n(top + Sketch.FILLET)}Q${n(M + pipe)} ${n(top)} ` +
+    `${n(M + pipe + Sketch.FILLET)} ${n(top)}H${n(m1 - 3)}` +
+    `Q${n(m1)} ${n(top)} ${n(m1)} ` +
     `${n(top - 3)}V${n(r1)}`;
   const core = `${side(w, -1)}${back(w, 1)}Z`;
   const shapes =
     plume(exit - 1, g.re, PLUME) +
     tint(channels, LIQUID) +
-    tint(lobe(-1) + lobe(1) + box(M - pipe, top - 1, 2 * pipe, FILLET + 1), LIQUID) +
+    tint(
+      lobe(-1) + lobe(1) + box(M - pipe, top - 1, 2 * pipe, Sketch.FILLET + 1),
+      LIQUID,
+    ) +
     Sketch.fill(core, GROUND) +
     burning(core) +
     Sketch.stroke(side(w, -1) + side(w, 1), FLAME, WALL) +
     wall(edges + side(shown, -1) + side(shown, 1)) +
     head(g, {});
-  const y = n(top + FILLET + WALL / 2);
+  const y = n(top + Sketch.FILLET + WALL / 2);
   return {
     shapes,
-    x0: -g.head - FILLET - WALL / 2,
+    x0: -g.head - Sketch.FILLET - WALL / 2,
     x1: exit + WALL / 2,
     y0: -y,
     y1: y,
     handles: [
-      ["1", "left", [-g.head - FILLET, 0]],
+      ["1", "left", [-g.head - Sketch.FILLET, 0]],
       ["2", "right", [exit, 0]],
       ["3", "top", [M, -top]],
-      ["4", "bottom", [M, top + FILLET]],
+      ["4", "bottom", [M, top + Sketch.FILLET]],
     ],
   };
 };
@@ -501,12 +504,12 @@ const injector = (): Sketch.Sketch => {
       head(g, { fuelTop: -10, closed: true }) +
       Sketch.fill(ys.map((v) => dot(0, v, 0.85)).join(""), GROUND) +
       streams(ys, reach, spread),
-    x0: -g.head - FILLET - WALL / 2,
+    x0: -g.head - Sketch.FILLET - WALL / 2,
     x1: reach + 0.9,
     y0: -y,
     y1: y,
     handles: [
-      ["1", "left", [-g.head - FILLET, 0]],
+      ["1", "left", [-g.head - Sketch.FILLET, 0]],
       ["2", "top", [-10, -g.headR - 2]],
     ],
   };
@@ -527,12 +530,12 @@ const generator = (): Sketch.Sketch => {
       burning(core) +
       Sketch.stroke(side(w, -1) + side(w, 1), FLAME, WALL) +
       head(g, { oxSize: 6, fuelTop: -8, fuelSize: 6 }),
-    x0: -g.head - FILLET - WALL / 2,
+    x0: -g.head - Sketch.FILLET - WALL / 2,
     x1: throat + WALL / 2,
     y0: -g.headR - 2 - WALL / 2,
     y1: g.headR + WALL / 2,
     handles: [
-      ["1", "left", [-g.head - FILLET, 0]],
+      ["1", "left", [-g.head - Sketch.FILLET, 0]],
       ["2", "top", [-8, -g.headR - 2]],
       ["3", "right", [throat, 0]],
     ],
@@ -549,9 +552,9 @@ const igniter = (): Sketch.Sketch => {
   const [w, h] = [30, 22];
   const x0 = -w / 2;
   const { walls, outline, ports } = Sketch.open(Sketch.capsulePoints(0, 0, w, h), [
-    { side: "top", at: -2, size: 6 },
-    { side: "bottom", at: -2, size: 6 },
-    { side: "right", at: 0, size: 8 },
+    { side: "top", at: -2, size: 6, fillet: Sketch.VESSEL_FILLET },
+    { side: "bottom", at: -2, size: 6, fillet: Sketch.VESSEL_FILLET },
+    { side: "right", at: 0, size: 8, fillet: Sketch.VESSEL_FILLET },
   ]);
   const [ox, fuel, torch] = ports;
   const spark = "M-7 0L-5.6 -2L-4.2 1.6L-2.8 -1.4L-1.6 0";
@@ -846,11 +849,18 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
   const end = flare ? top + 3 : top;
   // The wall on the inlet's side opens for the inlet's pipe, through fillets.
   const opened =
-    `M${n(k * a)} ${y0}V${n(inlet + p + FILLET)}Q${n(k * a)} ${n(inlet + p)} ` +
-    `${n(k * (a + FILLET))} ${n(inlet + p)}M${n(k * (a + FILLET))} ${n(inlet - p)}` +
-    `Q${n(k * a)} ${n(inlet - p)} ${n(k * a)} ${n(inlet - p - FILLET)}V${n(end)}`;
+    `M${n(k * a)} ${y0}V${n(inlet + p + Sketch.FILLET)}Q${n(k * a)} ${n(inlet + p)} ` +
+    `${n(k * (a + Sketch.FILLET))} ${n(inlet + p)}` +
+    `M${n(k * (a + Sketch.FILLET))} ${n(inlet - p)}` +
+    `Q${n(k * a)} ${n(inlet - p)} ${n(k * a)} ${n(inlet - p - Sketch.FILLET)}` +
+    `V${n(end)}`;
   // The inlet's mouth fills to where its pipe meets the stack.
-  const mouth = box(Math.min(k * a, k * (a + FILLET)), inlet - p, FILLET, 2 * p);
+  const mouth = box(
+    Math.min(k * a, k * (a + Sketch.FILLET)),
+    inlet - p,
+    Sketch.FILLET,
+    2 * p,
+  );
   const tube = box(-a, end, 2 * a, y0 - end) + mouth;
   let shapes =
     tint(tube, GAS) +
@@ -858,7 +868,7 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
     F(Sketch.plate(-13, -8, 26, 6, 1.5)) +
     B(Sketch.plate(-26, -2, 52, 9, 1.5));
   const ports: Sketch.Handle[] = [
-    ["1", flare ? "right" : "left", [k * (a + FILLET), inlet]],
+    ["1", flare ? "right" : "left", [k * (a + Sketch.FILLET), inlet]],
   ];
   let y = top - 0.75;
   if (flare) {
@@ -1154,8 +1164,8 @@ const chiller = (): Sketch.Sketch => {
   const win = box(84, 12, 56, 88, 3);
   const [cx, cy] = [112, 56];
   const evap = Sketch.open(Sketch.boxPoints(cx, cy, 26, 66, 8), [
-    { side: "right", at: cy - 20, reach: W - cx - 13 },
-    { side: "right", at: cy + 20, reach: W - cx - 13 },
+    { side: "right", at: cy - 20, reach: W - cx - 13, fillet: Sketch.VESSEL_FILLET },
+    { side: "right", at: cy + 20, reach: W - cx - 13, fillet: Sketch.VESSEL_FILLET },
   ]);
   const slot = Sketch.rounded(70, -7, 76, 8, 1);
   const [supply, back] = evap.ports;
