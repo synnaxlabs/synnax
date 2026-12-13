@@ -58,6 +58,8 @@
   end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. An
   olet or block tee is a fitting, so it stays when its pipes go, where a T or a cross
   closes up.
+- At a tank nozzle, a pipe draws every look but flanged in its own color, from where the
+  tank's flange would stand.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.

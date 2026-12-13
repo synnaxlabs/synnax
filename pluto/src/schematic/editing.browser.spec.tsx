@@ -3259,6 +3259,75 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(flanges()).toHaveLength(0));
     });
 
+    // A tank draws its own flange, and a pipe draws any other look from where that
+    // flange would stand: 2.5 px past the end of the nozzle's fillets.
+    const half = { x: 50, y: 50 };
+    const ROUND = {
+      topLeft: half,
+      topRight: half,
+      bottomLeft: half,
+      bottomRight: half,
+    };
+    const tank = (
+      key: string,
+      position: xy.XY,
+      config: Partial<schematic.TankNodeConfig> = {},
+    ): NewNode => ({ key, position, config: { variant: "tank", ...config } });
+    describe.each([
+      { name: "the flat side of a tank", round: false, port: "8", up: false },
+      { name: "the head of a tank", round: false, port: "2", up: true },
+      { name: "the head of a round tank", round: true, port: "2", up: true },
+    ])("at $name", ({ round, port, up }) => {
+      it.each([
+        "welded",
+        "socket_weld",
+        "tri_clamp",
+        "grooved",
+        "compression",
+      ] as const)(
+        "should draw %s from where the tank's flange would stand",
+        async (ends) => {
+          await renderSchematic(
+            [
+              tank(
+                "a",
+                { x: 100, y: 300 },
+                { ends, ...(round ? { borderRadius: ROUND } : {}) },
+              ),
+              tank("b", up ? { x: 100, y: -100 } : { x: 500, y: 300 }),
+            ],
+            [pipe("p", ["a", port], ["b", up ? "4" : "7"])],
+          );
+          await waitFor(() => {
+            const fillets = query(
+              `.react-flow__node[data-id="a"] .pluto-nozzle__fillets`,
+            ).getBoundingClientRect();
+            const looks = document.querySelectorAll(`.${CSS.B("lines")} [transform]`);
+            expect(looks).toHaveLength(1);
+            const look = looks[0].getBoundingClientRect();
+            const gap = up ? fillets.top - look.bottom : look.left - fillets.right;
+            expect(gap).toBeCloseTo(2.5, 0);
+          });
+        },
+      );
+    });
+
+    it("should draw no pipe look at a flanged tank, which draws its own flange", async () => {
+      await renderSchematic(
+        [
+          tank("a", { x: 100, y: 100 }, { ends: "flanged" }),
+          tank("b", { x: 500, y: 100 }),
+        ],
+        [pipe("p", ["a", "8"], ["b", "7"])],
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector(`.react-flow__node[data-id="a"] .pluto-nozzle__ring`),
+        ).not.toBeNull(),
+      );
+      expect(flanges()).toHaveLength(0);
+    });
+
     it("should take a symbol's own ends over the schematic's", async () => {
       const s = await renderSchematic(
         [
