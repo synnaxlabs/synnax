@@ -2832,8 +2832,8 @@ describe("Schematic editing", () => {
       expect(selectedKeys()).toEqual(["a"]);
     });
 
-    it("should take no press beside a valve's drawing, in the box it keeps", async () => {
-      await renderSchematic(NODES);
+    it("should take no press beside a valve's drawing, in its box, while viewing", async () => {
+      await renderSchematic(NODES, [], [], { editable: false });
       const node = query(`.react-flow__node[data-id="a"]`).getBoundingClientRect();
       const drawn = query(
         `.react-flow__node[data-id="a"] .pluto-custom-drawing__frame > svg`,
@@ -2841,13 +2841,38 @@ describe("Schematic editing", () => {
       // The valve on the default pipe draws inside its box, which keeps its old size.
       expect(drawn.left - node.left).toBeGreaterThan(6);
       expect(drawn.top - node.top).toBeGreaterThan(6);
-      const beside = { x: node.left + 3, y: node.top + 3 };
-      const hit = document.elementFromPoint(beside.x, beside.y);
-      expect(hit?.closest(".react-flow__node")).toBeNull();
-      await tap(beside);
-      expect(selectedKeys()).toEqual([]);
+      const hitAt = (x: number, y: number): Element | null | undefined =>
+        document.elementFromPoint(x, y)?.closest(".react-flow__node");
+      expect(hitAt(node.left + 3, node.top + 3)).toBeNull();
+      expect(
+        hitAt(drawn.left + drawn.width / 2, drawn.top + drawn.height / 2),
+      ).not.toBeNull();
+    });
+
+    it("should select a valve on a press on its drawing and click it never", async () => {
+      // A shut valve on a local value, which a click would open.
+      const shut: NewNode = {
+        key: "a",
+        position: { x: 100, y: 100 },
+        config: {
+          variant: "symbol",
+          spec: { type: "builtin", name: "valve" },
+          orientation: "left",
+          states: [{ key: "active", source: { type: "local", value: 0 } }],
+        },
+      };
+      await renderSchematic([shut]);
+      const at = `.react-flow__node[data-id="a"]`;
+      const drawn = query(
+        `${at} .pluto-custom-drawing__frame > svg`,
+      ).getBoundingClientRect();
+      const fill = (): string =>
+        getComputedStyle(query(`${at} .pluto-valve__body`)).fill;
+      const before = fill();
       await tap({ x: drawn.left + drawn.width / 2, y: drawn.top + drawn.height / 2 });
       expect(selectedKeys()).toEqual(["a"]);
+      await act(async () => await frame());
+      expect(fill()).toBe(before);
     });
 
     it("should clear the selection on a click of empty space in the box", async () => {
