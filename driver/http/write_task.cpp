@@ -126,9 +126,13 @@ x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &
 }
 
 x::errors::Error WriteTaskSink::stop() {
-    std::lock_guard lock(this->mu);
+    std::unique_lock lock(this->mu);
     for (auto &r: this->retries)
         r.request.reset();
+    // A retry that is on the wire would land after the task stops.
+    this->cv.wait(lock, [this] {
+        return std::ranges::none_of(this->retries, &Retry::sending);
+    });
     return x::errors::NIL;
 }
 

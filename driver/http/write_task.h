@@ -128,7 +128,8 @@ public:
     /// @brief implements common::Sink to forget the retries of the last run.
     x::errors::Error start(const std::string &cmd_key, x::breaker::Breaker &) override;
 
-    /// @brief implements common::Sink to drop the commands that wait for a retry.
+    /// @brief implements common::Sink to drop the commands that wait for a retry, and
+    /// to wait for a retry that is on the wire.
     x::errors::Error stop() override;
 };
 
