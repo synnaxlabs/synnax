@@ -40,6 +40,20 @@ describe("Schematic.Node.flangeFaced", () => {
   });
 });
 
+describe("Schematic.Node.frameOf", () => {
+  it("should give a valve the box its node keeps, with the drawing anchored in it", () => {
+    const frame = Node.frameOf("solenoid_valve");
+    expect(frame?.dimensions.width).toBeGreaterThan(0);
+    expect(frame?.anchor?.x).toBeGreaterThan(0);
+    expect(frame?.anchor?.x).toBeLessThan(1);
+  });
+
+  it("should give no frame to a symbol that draws at its own size", () => {
+    expect(Node.frameOf("t_junction")).toBeUndefined();
+    expect(Node.frameOf("not_a_symbol")).toBeUndefined();
+  });
+});
+
 describe("Schematic.Node.BUILTINS", () => {
   it("should hold a spec for each symbol that the Core lists", async () => {
     const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
@@ -329,6 +343,15 @@ describe("Schematic.Node.BUILTINS", () => {
       it("should draw a valve whose channel has no data in the line gray", async () => {
         const { paints, gray } = await paintsOf(
           "solenoid_valve",
+          new Map([["active", NaN]]),
+          RED,
+        );
+        expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should draw a normally open valve whose channel has no data in the line gray", async () => {
+        const { paints, gray } = await paintsOf(
+          "normally_open_solenoid_valve",
           new Map([["active", NaN]]),
           RED,
         );

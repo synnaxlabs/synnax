@@ -68,6 +68,24 @@ const RISE: Record<schematic.Ends, number> = {
 export const armAt = (look: schematic.Ends, reach: number): number =>
   Math.max(reach + 2.5, reach + RISE[look] + 1.5);
 
+/** LENGTH is how far along its line each look runs past where it starts. */
+const LENGTH: Record<Exclude<Look, "block">, number> = {
+  plain: 0,
+  welded: 1.5,
+  flanged: 7.5,
+  socket_weld: 5.5,
+  tri_clamp: 5,
+  grooved: 6,
+  compression: 5,
+  mate: 4,
+  olet: 4,
+};
+
+/** extent returns how far into a line of half width a from its end the fitting runs. A
+ * block centers on where it starts, so it runs on for its half side. */
+export const extent = ({ look, at, half }: Fitting, a: number): number =>
+  at + (look === "block" ? (half ?? a) : LENGTH[look]);
+
 /**
  * Shapes are what a pipe draws for a fitting at its end, in a frame where x runs from
  * the part's handle into the pipe and y runs across it. walls draw with the pipe's

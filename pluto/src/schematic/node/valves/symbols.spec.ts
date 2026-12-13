@@ -60,6 +60,19 @@ const SHIPPED: Record<string, Handles> = {
 };
 
 describe("Valves.BUILTINS", () => {
+  const cryogenic = Object.keys(Valves.BUILTINS).filter((n) =>
+    n.endsWith("_cryogenic"),
+  );
+
+  it.each(cryogenic)("should start the bonnet of %s no lower than its stem", (name) => {
+    const { drawing } = Valves.BUILTINS[name];
+    const markup = drawing.type === "svg" ? drawing.markup : "";
+    // The stem runs from y0 to the bonnet's base, then the bonnet's sides rise.
+    const match = /M0 (-?[\d.]+)V(-?[\d.]+)M-4 \2V/.exec(markup);
+    expect(match).not.toBeNull();
+    expect(Number(match![2])).toBeLessThanOrEqual(Number(match![1]));
+  });
+
   it.each(Object.entries(SHIPPED))(
     "should keep the handle keys and sides of %s",
     (name, handles) => {
@@ -135,6 +148,21 @@ describe("Valves.ALIASES", () => {
       expect(drawing(alias)).toEqual(drawing(name));
     },
   );
+
+  // A change of symbol keeps a pipe on a handle of the same key, so an alias that
+  // stands for a built-in must keep the built-in's handles.
+  it.each(Object.entries(Valves.ALIASES))(
+    "should give %s the handle keys and sides of %s",
+    (alias, name) => {
+      const handles = (n: string) =>
+        Valves.BUILTINS[n]?.handles.map(({ key, orientation, position }) => ({
+          key,
+          orientation,
+          position,
+        }));
+      expect(handles(alias)).toEqual(handles(name));
+    },
+  );
 });
 
 describe("Valves.GROUP", () => {
@@ -149,5 +177,28 @@ describe("Valves.GROUP", () => {
       (name) => !Object.hasOwn(Valves.ALIASES, name),
     );
     expect(Valves.GROUP.symbols).toEqual(names);
+  });
+});
+
+describe("Valves.SIZED", () => {
+  it("should draw a valve with no sense line once for every scale", () => {
+    const { draw } = Valves.SIZED.solenoid_valve;
+    const first = draw(10, 1);
+    // A resize drag sends a new scale on each step.
+    for (let i = 1; i <= 50; i++) draw(10, 1 + i / 50);
+    expect(draw(10, 1.37)).toBe(first);
+  });
+
+  it("should draw a regulator again for a new scale, as its sense line moves", () => {
+    const { draw } = Valves.SIZED.regulator;
+    expect(draw(10, 2)).not.toBe(draw(10, 1));
+    expect(draw(10, 2)).toBe(draw(10, 2));
+  });
+
+  it("should keep only the newest drawings of a valve", () => {
+    const { draw } = Valves.SIZED.regulator;
+    const first = draw(10, 1);
+    for (let i = 1; i <= 50; i++) draw(10, 1 + i / 50);
+    expect(draw(10, 1)).not.toBe(first);
   });
 });
