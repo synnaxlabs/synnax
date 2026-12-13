@@ -51,11 +51,9 @@ export const Openings = ({
   children,
 }: OpeningsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
-  const covers = Part.join(
-    openings.flatMap(({ covers }) => covers.map((c) => ({ paint: "cover", ...c }))),
-  );
+  const covers = openings.flatMap(({ covers }) => covers);
   if (covers.length === 0) return <>{children}</>;
-  const paths = covers.map(({ d }, i) => <path key={i} d={d} />);
+  const paths = covers.map((d) => <path key={d} d={d} />);
   const flanges = Part.join(
     openings.flatMap(({ flange }): Array<Part.Piece<keyof typeof PAINTS>> =>
       flange == null

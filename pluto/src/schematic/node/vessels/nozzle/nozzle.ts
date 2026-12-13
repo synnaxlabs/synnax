@@ -76,7 +76,7 @@ export interface Opening {
   /** covers are where the vessel wall opens across the pipe, and where the fillets
    * replace the pipe walls. Cut them from the wall. Outside what the vessel holds, fill
    * them with the ground, then with the vessel's fill. */
-  covers: Part.Placed[];
+  covers: string[];
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
@@ -159,7 +159,7 @@ export const opening = (
     return { side, along, se, ve, vc, slope, start: vc + f * Math.hypot(1, slope) };
   });
   const neck = Math.max(...sides.map(({ start }) => start));
-  const covers: string[] = [
+  const covers = [
     poly([
       ...range(-bore, bore, SAMPLES).map((s) => P(s, wall(s) - deep)),
       P(bore, neck),
@@ -192,12 +192,7 @@ export const opening = (
     );
     fillets += `M${pt(Q(sp, start))}Q${pt(Q(sp, vc))} ${pt(Q(se, ve))}`;
   }
-  // Covers of many openings join into few paths, so each holds the box it fills.
-  const placed = covers.map((d) => ({
-    d,
-    box: Part.bounds(d, { perPixel: 1 / scale }),
-  }));
-  if (!flanged) return { covers: placed, fillets };
+  if (!flanged) return { covers, fillets };
   // The flange stands clear of the fillets, as on a real nozzle. Its frame runs in
   // screen pixels along the pipe and across it.
   const k = 1 / scale;
@@ -208,7 +203,7 @@ export const opening = (
   };
   const { rings, seam } = Part.flange(neck * scale + CLEAR, tube.width / 2);
   return {
-    covers: placed,
+    covers,
     fillets,
     flange: { rings: Part.place(rings.join(""), f), seam: Part.place(seam, f) },
   };
