@@ -324,25 +324,29 @@ that `cesium` gives it, since it may not import `segment`.
 The root holds `<g>.log` (the pointer log of generation `g`, 64 MiB), `<g>.head`, and
 `<p>.part` (a part, with its own identity `p`). A channel directory holds
 `<key>/<S>.seg` (segment `S`), `<key>/<N>.domain` (an old data file, used in place as a
-version 0 segment), `<key>/<S>.chk` (its check file), and `<key>/channel`. The channel
-file replaces `meta.json` on the new layout until Phase 8 removes the channel list
-(§4.0): an 8-byte header (the body length, then a CRC32C of the length and the body over
-a place of kind 6) and the encoded channel. It holds no clock flag (§5.8). A clock that
-has no record has a directory with segments and no channel file: the log writer makes
-the directory and syncs the root before the Create record of its first segment, and open
-loads a directory with no channel file as such a clock when the state holds at least one
-segment of its key and each is a clock segment of that key. With no segment, the
-directory is a create or a removal that a crash cut short: open removes it when it holds
-only segment, check, and undone files, and else loads the key as torn, so a later create
-can write over it. A channel file that fails its check, or data segments with no channel
-file, still skip the key with a report. Open then skips that key alone: a data channel
-whose clock it skips still reads and deletes, since each segment names its clock and the
-clock's segments hold the stamps. A writer on that clock, and a create of a channel on
-it, are refused. `<g>`, `<p>`, and `<S>` are 16 lowercase hex digits, and `<key>` is
-decimal (`cesium/delete.go:69`). All integers are little-endian. Cesium renames no file
-while it runs, so no rename crosses two directories. `SyncDir` of the directory follows
-each create and each remove that a later step depends on. A file is unlinked only after
-a durable head or a durable later frame covers the record that makes it dead, and no
+version 0 segment), `<key>/<S>.chk` (its check file), and `<key>/channel`. Each new file
+but `channel` is named with 16 hex digits, a dot, and an extension, here and in each
+later version, so the undo of an older release finds kinds of file that it does not know
+(§9.0). No file of the old layout has such a name, and a file that a repair or an undo
+puts aside gets a second extension. The channel file replaces `meta.json` on the new
+layout until Phase 8 removes the channel list (§4.0): an 8-byte header (the body length,
+then a CRC32C of the length and the body over a place of kind 6) and the encoded
+channel. It holds no clock flag (§5.8). A clock that has no record has a directory with
+segments and no channel file: the log writer makes the directory and syncs the root
+before the Create record of its first segment, and open loads a directory with no
+channel file as such a clock when the state holds at least one segment of its key and
+each is a clock segment of that key. With no segment, the directory is a create or a
+removal that a crash cut short: open removes it when it holds only segment, check, and
+undone files, and else loads the key as torn, so a later create can write over it. A
+channel file that fails its check, or data segments with no channel file, still skip the
+key with a report. Open then skips that key alone: a data channel whose clock it skips
+still reads and deletes, since each segment names its clock and the clock's segments
+hold the stamps. A writer on that clock, and a create of a channel on it, are refused.
+`<g>`, `<p>`, and `<S>` are 16 lowercase hex digits, and `<key>` is decimal
+(`cesium/delete.go:69`). All integers are little-endian. Cesium renames no file while it
+runs, so no rename crosses two directories. `SyncDir` of the directory follows each
+create and each remove that a later step depends on. A file is unlinked only after a
+durable head or a durable later frame covers the record that makes it dead, and no
 reader pins it, so the cut of an acked frame (§6, fault 5d) never leaves a live segment
 with no file.
 
@@ -927,7 +931,10 @@ to a writer, and the Core and its other writers go on.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
   a Replace, or in a Kept record when the result is more than half the size. The head
-  keeps the mark, so the segment can go to a part and is never tried again.
+  keeps the mark, so the segment can go to a part and is never tried again. A pass does
+  the rewrites that free space first, then one try at a time, and looks for new space to
+  free between two tries. So a delete on a full disk does not wait while the compactor
+  encodes old segments, such as each clock segment that the conversion wrote.
 
 ### 5.7 Alignment
 
@@ -1447,23 +1454,26 @@ update backup of RFC 0102.
    can also leave a channel directory with no `meta.json`: the conversion skips that
    directory, leaves it in place, and `DB.Identity` returns the directory with its key
    and the reason, so the Core raises a status that names it and stays until a person
-   deletes it. It does the same for a directory whose `meta.json` does not decode, does
-   not validate, or names another key, and for a data channel whose index directory it
-   skips. Step 8 never removes a skipped directory. `core/v0.62.0` rewrites
-   `index.domain` in place with no sync, so a power loss can leave each 512-byte sector
-   of it with the bytes of another write, or with zeros. 0.63 replaces the file through
-   a synced temporary file and a rename, and writes in place only to append or to change
-   the last record (`cesium/internal/domain/index_persist.go:195`, `:233`), so only its
-   last records can tear. A disk writes a sector whole. So a 26-byte record inside one
-   sector is whole, and a record that crosses a sector edge can join two records. The
-   old files hold no checksum, so the conversion relies on this limit. The new layout
-   does not: its CRCs find a tear at any byte. The rules below cover the files of both.
-   They differ from the filter of the 0.63 open (`wholePointers`, `:53`) on purpose:
-   that filter reads no stamps, keeps the earlier of two records that overlap, and stops
-   at an empty one, so it loses samples that the conversion can place. The two can then
-   show different samples of one torn index. The conversion places the records of each
-   file in this order, and logs the channel, the file, and the time range of each record
-   that it cuts or drops:
+   deletes it. A directory that is empty, that holds only `.undone` files (a delete
+   after an undo leaves one), or that a delete intent names holds no channel, so it gets
+   no status. The conversion does the same as for a missing `meta.json` for a directory
+   whose `meta.json` does not decode, does not validate, or names another key, and for a
+   data channel whose index directory it skips. Step 8 never removes a skipped
+   directory. `core/v0.62.0` rewrites `index.domain` in place with no sync, so a power
+   loss can leave each 512-byte sector of it with the bytes of another write, or with
+   zeros. 0.63 replaces the file through a synced temporary file and a rename, and
+   writes in place only to append or to change the last record
+   (`cesium/internal/domain/index_persist.go:195`, `:233`), so only its last records can
+   tear. A disk writes a sector whole. So a 26-byte record inside one sector is whole,
+   and a record that crosses a sector edge can join two records. The old files hold no
+   checksum, so the conversion relies on this limit. The new layout does not: its CRCs
+   find a tear at any byte. The rules below cover the files of both. They differ from
+   the filter of the 0.63 open (`wholePointers`, `:53`) on purpose: that filter reads no
+   stamps, keeps the earlier of two records that overlap, and stops at an empty one, so
+   it loses samples that the conversion can place. The two can then show different
+   samples of one torn index. The conversion places the records of each file in this
+   order, and logs the channel, the file, and the time range of each record that it cuts
+   or drops:
    - Whole records first. Of two with the same start and offset, the longer stays. Of
      two that overlap in time over other bytes of one file, the later one in the file
      stays, and the other keeps its samples outside the overlap. Two that claim the same
@@ -1574,54 +1584,65 @@ after the conversion leaves with its segments. From 0.63, `RestoreMeta` first re
 the files of the new layout to `.undone` names, as `--convert` does below, so the guard
 of the old layout passes (`cesium/open.go:58-67`), and the next start of the new binary
 finds no head and converts again from step 1 of §9. The guard and the rename ship in the
-same release (§12). The undo of `core/v0.62.0` has neither and touches no other file.
-0.63 then refuses the root, and it renames nothing by itself: it cannot tell this root
-from one that no undo touched, where a rename would hide acked samples. Its error says
-that a newer version wrote the data. The two ways on are to start that version again, or
-to run its `synnax repair --convert` and then start 0.63, and neither loses a file.
-Because of that undo, the new layout is also tied to a mark that every undo rolls back:
-the Core keeps the database identity in the metadata store, writes it after each
-conversion (step 8 of §9), and passes it to `Open`. A root that holds a head refuses the
-open when the caller holds no identity (`WithIdentity(0)`) or another one, so a lost
-record or a restored metadata backup never hides acked samples. The error names two ways
-on, each run with the Core stopped: `synnax repair --convert` after a real undo, and
-`synnax repair --adopt` after a lost or restored record. A converting update is one
-whose From version is older than the first release that writes segments. While one has
-not committed, the Core runs `--convert` itself and raises a warning status, since it
-served nothing from the new layout, so `--convert` loses nothing. A crash between the
-commit point and the identity write is such a case: RFC 0102 undoes the update and waits
-for `synnax update retry` (`core/pkg/storage/update.go:126-150`), and the retried start
-runs `--convert`. Each way on says what the other would keep and asks, and `--yes` skips
-the question. `--adopt` writes the newest head's identity to the metadata store.
-`--convert` renames every `.seg`, `.chk`, and `<key>/channel` file, then the root logs
-and parts, then the heads, then the head or log it read the identity from, to
-`<name>.<id>.undone` inside its directory. The id is the identity of the undone
-database, or the next id up while a file that is still to rename would take a name in
-use (`freeID`, `cesium/backup.go:210`). So a second undo never replaces the files of the
-first. A file that the undo renamed before a crash does not count, so a rerun reads the
-same identity and goes on with the same id. It syncs each directory, and the next start
-converts from the old files as they are now. A refused start of an update has already
-undone the update (RFC 0102), and neither way on is part of an update, so
-`synnax update retry` then goes on. A drop removes every file of its key's directory but
-the `.undone` files, so a channel that reuses an undone channel's key never deletes that
-telemetry. Telemetry that the new binary wrote is lost, so the new binary's
-`synnax update undo` across the conversion warns and asks before it runs; `--yes` skips
-the question, and with no answer or no terminal the undo refuses. The old binary's undo
-cannot ask: `Open` reports that it converted (`DB.Identity`), and once its status
-service opens the Core raises a warning status that names the cost of an undo. The
-release notes say it too. An update that keeps the Cesium formats backs up and restores
-no Cesium file: from Phase 8, a restore accepts a backup with no Cesium files and runs
-no `RestoreMeta` for it, and it still runs `RestoreMeta` for a backup from a release
-older than the first that writes segments. Its undo leaves the live state, and the start
-check of §4.1 handles the keys that the restored channel table does not hold. No
-background work rewrites or unlinks a version 0 file while a backup from a release older
-than the first that writes segments exists (§5.1), so an undo finds every old file that
-the user did not delete. A user delete may unlink one. The old binary then fails a read
-over that range, and the next conversion drops the samples of each pointer whose file is
-gone, with a warning that names it. An index pointer stays as a mark with no stamps, so
-the data of another key in its range is cut too, and no sample takes the stamps of a
-later pointer. Nothing removes `.undone` files: a person deletes them by hand once their
-telemetry is not needed.
+same release (§12). An undo to 0.63 can meet the files of any later release. So 0.63
+renames by the name rule of §5.0, not by a list of kinds, which includes the parts, and
+it passes over a head of a format that it does not know and takes the identity from a
+log, or uses 0. The guard looks for a head or a log only: a part that no head names
+holds nothing that the old layout could hide. The undo of `core/v0.62.0` has neither and
+touches no other file. 0.63 then refuses the root, and it renames nothing by itself: it
+cannot tell this root from one that no undo touched, where a rename would hide acked
+samples. Its error says that a newer version wrote the data, and to start that version.
+The check runs before 0.63 backs up or marks an update, so the refusal changes no file.
+The other way on is to run `synnax repair --convert` of the newer version and then start
+0.63. Neither loses a file. Because of that undo, the new layout is also tied to a mark
+that every undo rolls back: the Core keeps the database identity in the metadata store,
+writes it after each conversion (step 8 of §9), and passes it to `Open`. A root that
+holds a head refuses the open when the caller holds no identity (`WithIdentity(0)`) or
+another one, so a lost record or a restored metadata backup never hides acked samples.
+The error names two ways on, each run with the Core stopped: `synnax repair --convert`
+after a real undo, and `synnax repair --adopt` after a lost or restored record. A
+converting update is one whose From version is older than the first release that writes
+segments. While one has not committed, the Core runs `--convert` itself and raises a
+warning status, since it served nothing from the new layout, so `--convert` loses
+nothing. A crash between the commit point and the identity write needs no `--convert`:
+the next start undoes the update, which renames the new files, and the start after
+`synnax update retry` converts again (`core/pkg/storage/update.go:126-150`). Each way on
+says what the other would keep and asks, and `--yes` skips the question. `--adopt`
+writes the newest head's identity to the metadata store. `--convert` renames the files
+of the new layout in each channel directory, then those of the root, then the head or
+log it read the identity from, to `<name>.<id>.undone` inside its directory. The id is
+the identity of the undone database, or the next id up while a file that is still to
+rename would take a name in use (`freeID`, `cesium/backup.go:210`). So a second undo
+never replaces the files of the first. A file that the undo renamed before a crash does
+not count, so a rerun reads the same identity and goes on with the same id. It syncs
+each directory, and the next start converts from the old files as they are now. A
+refused start of an update has already undone the update (RFC 0102), and neither way on
+is part of an update, so `synnax update retry` then goes on. A drop removes every file
+of its key's directory but the `.undone` files, so a channel that reuses an undone
+channel's key never deletes that telemetry. Telemetry that the new binary wrote is lost,
+so the new binary's `synnax update undo` across the conversion warns and asks before it
+runs; `--yes` skips the question, and with no answer or no terminal the undo refuses.
+The old binary's undo cannot ask: `Open` reports that it converted (`DB.Identity`), and
+once its status service opens the Core raises a warning status that names the cost of an
+undo. The release notes say it too. An update that keeps the Cesium formats backs up and
+restores no Cesium file: from Phase 8, a restore accepts a backup with no Cesium files
+and runs no `RestoreMeta` for it, and it still runs `RestoreMeta` for a backup from a
+release older than the first that writes segments. Its undo leaves the live state, and
+the start check of §4.1 handles the keys that the restored channel table does not hold.
+No background work rewrites or unlinks a version 0 file while a backup from a release
+older than the first that writes segments exists (§5.1), so an undo finds every old file
+that the user did not delete. A user delete may unlink one. The old binary then fails a
+read over that range, and the next conversion drops the samples of each pointer whose
+file is gone, with a warning that names it. An index pointer stays as a mark with no
+stamps, so the data of another key in its range is cut too, and no sample takes the
+stamps of a later pointer. No delete and no start removes `.undone` files: a person
+deletes them by hand once their telemetry is not needed. The undo of an update that has
+not committed leaves no `.undone` file of its own conversion: no client reached the
+data, and a first start that fails or is stopped again and again would leave up to 1.5
+GB each time. Such an undo removes the new files in place of the rename, only when the
+metadata backup holds no database identity and the live metadata store holds that of the
+newest head, which proves that this update converted. In each other case, and in the
+undo of 0.63, it renames.
 
 ### 9.1 What is owed
 
@@ -1694,7 +1715,11 @@ keeps the old layout the default. Phase 6 also put a guard in the old layout tha
 refuses a root of the pointer log (`cesium/open.go:58-67`). The rename of §9.0 is in
 `RestoreMeta` on `main` (`cesium/backup.go:69`, PR #10274), so each release with the
 guard has it, and the guard refuses only the root that the undo of `core/v0.62.0` leaves
-(§9.0). The specs of Phases 6 and 8, and of RFC 0120 Phases 2 to 4 and 24 to 27, test
+(§9.0). Three pieces of §9.0 must land before 0.63 ships, since no later release can
+change the undo of 0.63: the rename by the name rule, the head of an unknown format, and
+the check of the guard before the update starts (SY-7744, SY-7748). The removal in the
+undo of an uncommitted update lands in Phase 8, before the new layout becomes the
+default. The specs of Phases 6 and 8, and of RFC 0120 Phases 2 to 4 and 24 to 27, test
 each invariant of §5.4 with crash cases and interleavings on the tools of Phases 2 and
 3, which are on `main` (#7754, #7755): `crash.Run`
 (`x/go/io/fs/testutil/crash/run.go:74`) under each of its profiles, and the fault file
