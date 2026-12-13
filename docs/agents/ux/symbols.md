@@ -195,6 +195,34 @@
 - A vehicle, a thrust stand, a purge panel, an umbilical plate, a bank of bottles, and a
   spray header are containers of built-ins, not built-ins.
 
+## Vacuum and cryogenics
+
+- A vacuum has no color. A vacuum space has a hollow wall, gray l7 as the wall of a
+  vacuum line, around an inside of gray l1, and its flanges take the same gray. The
+  node's color shows only where a medium is: helium in a cold head, nitrogen in a dewar,
+  or the mixture in a dilution unit. A part with two media fills both in it.
+- Solid parts are steel in the sensors' grays: plates, shields, magnets, and housings.
+  Frost is the theme's brightest ink at 20%.
+- A flanged port meets its line at the seam of its flange pair, as a radar does. A blind
+  port stands 12 px out of the wall to the seam of its blind flange, as a tank's does.
+- A cryopump, an ion pump, a leak detector, and a cold head read the pump enumeration
+  and click to start and stop. While one runs, a cryopump's arrays frost, an ion pump's
+  cells glow, and the leak detector's turbo and the cold head's displacer draw in the
+  brightest ink.
+- A residual gas analyzer, a bake-out heater, a temperature stage, a heat switch, and a
+  dilution unit read the switch enumeration and click to turn on and off. While on, a
+  heater draws in the brightest ink, the analyzer's filament glows and its spectrum
+  lights, and helium fills a heat switch's gap and its capillary.
+- A superconducting magnet reads the switch enumeration with no command. While it
+  carries current, its field shows and its persistent switch's heater is lit.
+- A vacuum gauge holds its reading in a number state. Its display lights from the left
+  over the state's range. One gauge serves Pirani, ion, cold cathode, and capacitance.
+- A bake-out heater is a line part: its jacket wraps a pipe of any width.
+- Nothing moves yet: a displacer, a turbo, boiling nitrogen, and flow stay still.
+- A dilution refrigerator or another cryostat is a container of built-ins: stages, a
+  cold head, a heat switch, and a dilution unit. Its vacuum can is a sealed wall and its
+  stage cooled shields are shield walls. A chamber with its pumps is a container too.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
