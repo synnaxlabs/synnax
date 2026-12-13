@@ -61,8 +61,8 @@ Each field sends the commands of a channel, a fixed value, or its
 8. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a command channel for each field with the **Channel** source. A
-message needs at least one such field. For a message with a cycle time, such as one
-from a DBC file, the Console sets **Period** to the cycle time.
+message needs at least one such field. For a message with a cycle time, such as one from
+a DBC file, the Console sets **Period** to the cycle time.
 
   </Fragment>
   <Fragment slot="python">
@@ -129,12 +129,12 @@ Leave out `period` to send on each command. To send a fixed value, bind the fiel
 
 Target settings:
 
-| Setting                            | Default    | Notes                                                    |
-| ---------------------------------- | ---------- | -------------------------------------------------------- |
-| ICD <small>`icd`</small>           |            | The ICD that holds the message.                          |
-| Message <small>`message`</small>   |            | The message to send, and the bindings of its fields.     |
-| Period <small>`period`</small>     | On command | How often the target sends.                              |
-| Disabled <small>`disabled`</small> | Off        | A disabled target sends nothing.                         |
+| Setting                            | Default    | Notes                                                |
+| ---------------------------------- | ---------- | ---------------------------------------------------- |
+| ICD <small>`icd`</small>           |            | The ICD that holds the message.                      |
+| Message <small>`message`</small>   |            | The message to send, and the bindings of its fields. |
+| Period <small>`period`</small>     | On command | How often the target sends.                          |
+| Disabled <small>`disabled`</small> | Off        | A disabled target sends nothing.                     |
 
 <Divider.Divider x />
 

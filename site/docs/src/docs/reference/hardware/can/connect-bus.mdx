@@ -12,11 +12,11 @@ import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-The CAN integration reads and writes the frames of a CAN or CAN FD bus. In Synnax, a
-bus is one network interface, such as `can0`, on the computer that runs the Synnax
-Driver. An [interface control document (ICD)](/reference/hardware/icds) says what the
-frames hold. You can [import a DBC file](/reference/hardware/icds/import) into an ICD.
-The [read task](/reference/hardware/can/read-task) and the
+The CAN integration reads and writes the frames of a CAN or CAN FD bus. In Synnax, a bus
+is one network interface, such as `can0`, on the computer that runs the Synnax Driver.
+An [interface control document (ICD)](/reference/hardware/icds) says what the frames
+hold. You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
+[read task](/reference/hardware/can/read-task) and the
 [write task](/reference/hardware/can/write-task) add the frames.
 
 <Divider.Divider x />
@@ -128,8 +128,8 @@ await client.can.buses.delete(bus.key);
   </Fragment>
 </Client.Tabs>
 
-For the status of a bus, pass `include_status=True` in Python or
-`includeStatus: true` in TypeScript.
+For the status of a bus, pass `include_status=True` in Python or `includeStatus: true`
+in TypeScript.
 
 <Divider.Divider x />
 
@@ -209,6 +209,5 @@ Run `sudo modprobe can_raw`, then start the task again.
 
 </Problem.List>
 
-For task errors, see the
-[read task](/reference/hardware/can/read-task#troubleshooting) and the
-[write task](/reference/hardware/can/write-task#troubleshooting).
+For task errors, see the [read task](/reference/hardware/can/read-task#troubleshooting)
+and the [write task](/reference/hardware/can/write-task#troubleshooting).
