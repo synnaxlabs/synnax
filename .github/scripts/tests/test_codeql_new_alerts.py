@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,9 @@ FORK = "b" * 40
 SCANNED = "c" * 40
 FIX = "d" * 40
 OLD = "e" * 40
+# The parents of SHA: the base when GitHub built SHA, and the head of the pull request.
+BASE_SIDE = "f" * 40
+HEAD = "9" * 40
 GO = "/language:go"
 PYTHON = "/language:python"
 CATEGORIES = {GO, PYTHON}
@@ -96,7 +100,9 @@ def alert(number: int, state: str = "open", commit: str = SHA) -> Alert:
 class FakeAPI:
     """Answers the `gh api` calls of a check and records them. Each list of analyses
     of the checked ref or of main answers one poll, and the last answers every poll
-    after it. compare maps "<base>...<head>" to the status of that comparison."""
+    after it. compare maps "<base>...<head>" to the status of that comparison. Like
+    GitHub after it replaced SHA on the merge ref, it answers a comparison with SHA
+    with a 404 and reads SHA only through the Git database API."""
 
     def __init__(
         self,
@@ -117,6 +123,10 @@ class FakeAPI:
         if "/code-scanning/analyses?" in path:
             polls = self.main if f"ref={MAIN}&" in path else self.analyses
             return json.dumps(polls.pop(0) if len(polls) > 1 else polls[0])
+        if path == f"repos/{REPO}/git/commits/{SHA}":
+            return f"{BASE_SIDE}\n{HEAD}\n"
+        if "/compare/" in path and path.endswith(SHA):
+            raise subprocess.CalledProcessError(1, ["gh_api.sh", *args])
         if ".merge_base_commit.sha" in args:
             return FORK + "\n"
         if "/compare/" in path:
@@ -212,14 +222,23 @@ class TestCheck:
     def test_should_fail_on_an_alert_fixed_in_a_commit_the_ref_contains(
         self,
     ) -> None:
-        api = FakeAPI([[raw(2)]], compare={f"{FIX}...{SHA}": "ahead"})
+        api = FakeAPI([[raw(2)]], compare={f"{FIX}...{BASE_SIDE}": "ahead"})
         assert run(api)[0] == 1
-        assert (f"repos/{REPO}/compare/{FIX}...{SHA}", "--jq", ".status") in api.calls
+        assert (
+            f"repos/{REPO}/compare/{FIX}...{BASE_SIDE}",
+            "--jq",
+            ".status",
+        ) in api.calls
+
+    def test_should_fail_on_an_alert_fixed_in_a_commit_of_the_head(self) -> None:
+        compare = {f"{FIX}...{BASE_SIDE}": "diverged", f"{FIX}...{HEAD}": "ahead"}
+        assert run(FakeAPI([[raw(2)]], compare=compare))[0] == 1
 
     def test_should_warn_on_an_alert_fixed_after_the_ref_was_built(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        api = FakeAPI([[raw(2)]], compare={f"{FIX}...{SHA}": "diverged"})
+        compare = {f"{FIX}...{BASE_SIDE}": "diverged", f"{FIX}...{HEAD}": "diverged"}
+        api = FakeAPI([[raw(2)]], compare=compare)
         status, text = run(api)
         assert status == 0
         assert capsys.readouterr().out == (
@@ -272,10 +291,21 @@ class TestCheck:
         clock = Clock()
         assert run(api, clock)[0] == 1
         assert clock.sleeps == [POLL]
-        assert api.calls[0] == (
-            f"repos/{REPO}/compare/{MAIN}...{SHA}",
+        assert api.calls[1] == (
+            f"repos/{REPO}/compare/{MAIN}...{BASE_SIDE}",
             "--jq",
             ".merge_base_commit.sha",
+        )
+
+    def test_should_read_the_parents_of_a_merge_commit_github_replaced(
+        self,
+    ) -> None:
+        api = FakeAPI([[raw(1)]])
+        assert run(api)[0] == 0
+        assert api.calls[0] == (
+            f"repos/{REPO}/git/commits/{SHA}",
+            "--jq",
+            ".parents[].sha",
         )
 
     def test_should_not_wait_for_the_base_without_a_new_alert(self) -> None:
