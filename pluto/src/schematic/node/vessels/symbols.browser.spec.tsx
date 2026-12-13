@@ -448,9 +448,12 @@ describe("Vessel symbols", () => {
           <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
         );
       },
-      cylinder: ({ id }: { id: string }): ReactElement => {
+      cylinder: ({ id, data }: { id: string; data: Shape }): ReactElement => {
         const Symbol = Node.REGISTRY.cylinder.Node;
-        const config = Node.createConfig({ variant: "cylinder" });
+        const config = Node.createConfig({
+          variant: "cylinder",
+          ...(data.dimensions == null ? {} : { dimensions: data.dimensions }),
+        });
         return (
           <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
         );
@@ -637,6 +640,28 @@ describe("Vessel symbols", () => {
           expect(b.y).toBeLessThanOrEqual(h);
           expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThanOrEqual(2 * FILLET);
         }
+      },
+    );
+
+    it.each(
+      [14, 20].flatMap((width) =>
+        ["2", "3", "4", "5", "6", "7", "8"].map((handle) => ({ width, handle })),
+      ),
+    )(
+      "should end the fillets on the wall of a small cylinder at handle $handle of a $width px pipe",
+      async ({ width, handle }) => {
+        const container = await renderHeld(
+          "cylinder",
+          handle,
+          { width, wall: 1.5 },
+          { dimensions: { width: 33, height: 90 } },
+        );
+        const curves = fillets(container);
+        const wall = container.querySelector<SVGPathElement>(WALLS.cylinder);
+        if (curves == null || wall == null) throw new Error("no opening");
+        const [, , end, , , otherEnd] = onScreen(curves);
+        expect(gap(wall, end)).toBeLessThan(0.5);
+        expect(gap(wall, otherEnd)).toBeLessThan(0.5);
       },
     );
 
