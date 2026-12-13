@@ -1126,14 +1126,18 @@ TEST(HTTPWriteTask, RetriesCommandAfterTemporaryFailure) {
     x::defer::defer stop_task([&] { write_task.stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return bodies_for_path(server.received_requests(), "/api/control"); },
+        [&] { return server.received_requests().size(); },
+        size_t(3),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
         (std::vector<std::string>{
             R"({"value":1})",
             R"({"value":1})",
             R"({"value":1})",
-        }),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
+        })
     );
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return ctx->last_status().message; },
