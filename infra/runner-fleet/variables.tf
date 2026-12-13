@@ -18,3 +18,33 @@ variable "sandbox_instance" {
   type        = string
   default     = "i-0daf42c1631de819a"
 }
+
+variable "remote_region" {
+  description = "Region of the runners outside the VPC of the Core"
+  type        = string
+  default     = "us-east-2"
+}
+
+variable "nat_subnet" {
+  description = "Free range in the remote VPC for the subnet of the NAT gateway"
+  type        = string
+  default     = "172.31.255.240/28"
+}
+
+variable "challenge_zone" {
+  description = "Route 53 zone of the Let's Encrypt challenge record of the Core"
+  type        = string
+  default     = "preview.synnaxlabs.com"
+}
+
+variable "challenge_record" {
+  description = "Record that the challenge record of the Core's name is a CNAME to"
+  type        = string
+  default     = "_acme-challenge.runners.preview.synnaxlabs.com"
+}
+
+variable "repository" {
+  description = "GitHub repository whose workflows may check the scaler"
+  type        = string
+  default     = "synnaxlabs/synnax"
+}

@@ -91,9 +91,6 @@ Certificate union on source secret.Source extends Base {
         @doc value "is a certificate whose contents the Core stores."
     }
     file {
-        certificate_path string   {
-            @doc value "is the path of the certificate on the computer that uses it."
-        }
         private_key_file string?  {
             @doc value """
                 is the name of the private key file in the secrets folder of the rack,
@@ -108,6 +105,9 @@ Certificate union on source secret.Source extends Base {
             @ref kind          use
             @ref on_delete     cascade
             @validate required
+        }
+        path             string   {
+            @doc value "is the path of the certificate on the computer that uses it."
         }
 
         @doc value "is a certificate in files on the computer that uses it."

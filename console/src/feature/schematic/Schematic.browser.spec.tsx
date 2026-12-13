@@ -43,7 +43,6 @@ import {
   client,
   createSymbolPayload,
   createValveNode,
-  dragHandle,
   getCanvas,
   getElement,
   getPane,
@@ -65,6 +64,7 @@ import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
   createTestClientWithGrants,
+  dragHandle,
   getIconButton,
   type Grants,
   HaulProvider,
@@ -106,7 +106,7 @@ const waitForMeasured = async (...keys: string[]): Promise<void> =>
     keys.forEach((k) => expect(getElement(k).style.visibility).toBe("visible")),
   );
 
-preloadTab();
+await preloadTab();
 
 describe("Schematic tab content", () => {
   describe("when the canvas has no GPU", () => {
@@ -1531,8 +1531,8 @@ describe("Schematic tab content", () => {
       });
     });
 
-    // The keys hold a key listener, so a hook that re-renders on each drag frame
-    // would drop and add that listener on each frame.
+    // The keys hold a key listener, so a hook that re-renders on each drag frame would
+    // drop and add that listener on each frame.
     it("should not re-render the arrange keys when a symbol moves", async () => {
       const { Counted, counts, reset } = createRenderCounter();
       // The keys mount inside the canvas, since an order change and a flip read where
@@ -1944,8 +1944,8 @@ describe("Schematic tab content", () => {
     };
 
     it("should make a text display for a built-in JSON channel", async () => {
-      const builtIns = await client.channels.retrieve({ builtin: true });
-      const ch = builtIns.find((c) => c.dataType.equals(DataType.JSON));
+      const builtins = await client.channels.retrieve({ builtin: true });
+      const ch = builtins.find((c) => c.dataType.equals(DataType.JSON));
       assertDefined(ch, "the Core has no built-in JSON channel");
       const items = Channel.TREE_ITEMS.channel.haulItems(
         createResource(channel.resourceID(ch.key), ch.name),

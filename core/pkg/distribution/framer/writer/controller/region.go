@@ -21,22 +21,16 @@ import (
 
 type region struct {
 	// curr is the gate currently in control of the region.
-	// [not safe for unprotected concurrent access]
 	curr *Gate
 	// gates are the gates vying for control of the region. curr is one of the gates
 	// in this map.
-	// [not safe for unprotected concurrent access]
-	gates set.Set[*Gate]
-	// controller is the parent controller.
-	// [not safe for unprotected concurrent access]
+	gates      set.Set[*Gate]
 	controller *Controller
 	// timeRange tracks the time period that the region controls. Gates that access
 	// independent regions can access the channel at the same time.
-	// [not safe for unprotected concurrent access]
 	timeRange telem.TimeRange
 	// counter tracks the total number of gates opened in the region. This counter
 	// does not get decremented.
-	// [not safe for unprotected concurrent access]
 	counter uint
 	// barrier holds the writes that lost control of the region and may not have ended,
 	// or nil. A transfer sets it under the write lock, and Enter clears it under the
@@ -61,7 +55,6 @@ func (r *region) open(cfg GateConfig) (g *Gate, t Transfer, err error) {
 		return g, t, err
 	}
 
-	// Check if any gates have the same subject key.
 	for existingG := range r.gates {
 		if existingG.subject.Key == cfg.Subject.Key {
 			return g, t, errors.Wrapf(
@@ -83,7 +76,6 @@ func (r *region) open(cfg GateConfig) (g *Gate, t Transfer, err error) {
 	var buf [4]*Gate
 	defer r.seal(r.held(buf[:0]))
 
-	// If no one is in control or this gate has a higher authority, take control.
 	if r.curr == nil || g.authority > r.curr.authority {
 		if r.curr != nil {
 			t.From = r.curr.state()
@@ -117,8 +109,7 @@ func (r *region) shouldBeInControl(candidate *Gate) bool {
 	if r.curr == nil {
 		return true
 	}
-	// Three cases here: no one is in control, provided-gate has higher authority,
-	// a provided gate has equal authority and a higher position.
+	// On equal authority, the gate that opened first takes control.
 	higherAuth := candidate.authority > r.curr.authority
 	betterPos := candidate.authority == r.curr.authority &&
 		candidate.position < r.curr.position
@@ -163,7 +154,6 @@ func (r *region) update(g *Gate, auth control.Authority) (t Transfer) {
 	prevAuth := g.authority
 	g.authority = auth
 
-	// Gate is in control, should it not be?
 	if g == r.curr {
 		t.From = g.state()
 		t.From.Authority = prevAuth
@@ -178,7 +168,6 @@ func (r *region) update(g *Gate, auth control.Authority) (t Transfer) {
 			t.To = r.curr.state()
 			return t
 		}
-		// No transfer happened, gate remains in control.
 		t.To = g.state()
 		return t
 	}

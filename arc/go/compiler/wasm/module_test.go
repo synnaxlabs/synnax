@@ -313,6 +313,27 @@ var _ = Describe("WASM Module", func() {
 			Expect(MustBeOk(mem.Max())).To(Equal(uint32(wasm.MaxMemoryPages)))
 		})
 
+		It("Should hold data segments past the first page", func(ctx SpecContext) {
+			mod := wasm.NewModule()
+			mod.EnableMemory()
+			mod.AddExport("memory", wasm.ExportKindMemory, 0)
+			data := make([]byte, 70000)
+			data[len(data)-1] = 7
+			offset := mod.AddData(data)
+			rt := wazero.NewRuntime(ctx)
+			DeferCleanup(rt.Close)
+			guest := MustSucceed(rt.Instantiate(ctx, mod.Generate()))
+			stored := MustBeOk(guest.Memory().Read(offset, uint32(len(data))))
+			Expect(stored).To(Equal(data))
+		})
+
+		It("Should place data segments after the reserved memory", func() {
+			mod := wasm.NewModule()
+			mod.Reserve(0x1000)
+			Expect(mod.AddData([]byte{1, 2})).To(Equal(uint32(0x1000)))
+			Expect(mod.AddData([]byte{3})).To(Equal(uint32(0x1002)))
+		})
+
 		It("Should generate valid module without memory", func() {
 			mod := wasm.NewModule()
 			ft := wasm.FunctionType{
@@ -331,20 +352,17 @@ var _ = Describe("WASM Module", func() {
 		It("Should generate complete module with all sections", func() {
 			mod := wasm.NewModule()
 
-			// Add function type
 			ft := wasm.FunctionType{
 				Params:  []wasm.ValueType{wasm.I32, wasm.I32},
 				Results: []wasm.ValueType{wasm.I32},
 			}
 			typeIdx := mod.AddType(ft)
 
-			// Add import
 			mod.AddImport("test", "log", wasm.FunctionType{
 				Params:  []wasm.ValueType{wasm.I32},
 				Results: []wasm.ValueType{},
 			})
 
-			// Add function
 			body := []byte{
 				0x20, 0x00, // local.get 0
 				0x20, 0x01, // local.get 1
@@ -352,10 +370,8 @@ var _ = Describe("WASM Module", func() {
 			}
 			funcIdx := mod.AddFunction(typeIdx, []wasm.ValueType{}, body)
 
-			// Add export
 			mod.AddExport("add", wasm.ExportKindFunc, funcIdx)
 
-			// Enable memory
 			mod.EnableMemory()
 
 			bytes := mod.Generate()
@@ -391,7 +407,6 @@ var _ = Describe("WASM Module", func() {
 			mod.AddFunction(typeIdx, locals, []byte{})
 
 			bytes := mod.Generate()
-			// Verify module generates successfully
 			Expect(bytes).ToNot(BeEmpty())
 		})
 

@@ -27,7 +27,7 @@ const client = createTestClient();
 const createRack = async (): Promise<resource.ID> => {
   const r = await client.racks.create({ name: uniqueName("rack") });
   const id = rack.resourceID(r.key);
-  // The Core gives a new rack an open "Rack status unknown" problem.
+  // The Core gives a new rack an open "Driver status unknown" problem.
   const [held] = await client.statuses.retrieve({ owners: [id] });
   await client.statuses.delete(held.key);
   return id;

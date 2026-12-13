@@ -50,8 +50,8 @@ class PressSimDAQ(SimDAQ):
             virtual=True,
         )
 
-        client.write(sy.TimeStamp.now(), self.test_flag_cmd.key, [0])
-        client.write(sy.TimeStamp.now(), self.end_test_cmd.key, [0])
+        client.write(sy.Timestamp.now(), self.test_flag_cmd.key, [0])
+        client.write(sy.Timestamp.now(), self.end_test_cmd.key, [0])
 
         self.press_vlv_cmd_time = client.channels.create(
             name="press_vlv_cmd_time",
@@ -102,9 +102,9 @@ class PressSimDAQ(SimDAQ):
             virtual=True,
         )
 
-        client.write(sy.TimeStamp.now(), self.press_setpoint_cmd.key, [0.0])
+        client.write(sy.Timestamp.now(), self.press_setpoint_cmd.key, [0.0])
 
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         client.write(
             now,
             {
@@ -135,7 +135,7 @@ class PressSimDAQ(SimDAQ):
 
         with self.client.open_streamer(["press_vlv_cmd", "vent_vlv_cmd"]) as streamer:
             with self.client.open_writer(
-                start=sy.TimeStamp.now(),
+                start=sy.Timestamp.now(),
                 channels=[
                     self.daq_time_ch.name,
                     "press_vlv_state",
@@ -180,7 +180,7 @@ class PressSimDAQ(SimDAQ):
                     press_pt += random.uniform(-0.05, 0.05)
                     writer.write(
                         {
-                            "daq_time": sy.TimeStamp.now(),
+                            "daq_time": sy.Timestamp.now(),
                             "press_vlv_state": press_vlv_state,
                             "vent_vlv_state": vent_vlv_state,
                             "press_pt": press_pt,

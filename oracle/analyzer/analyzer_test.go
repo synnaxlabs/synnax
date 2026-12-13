@@ -1023,9 +1023,10 @@ Node union on variant {
 		)
 
 		It(
-			"Should keep an output alive through the actions of a union",
+			"Should error when only omitted types declare actions",
 			func() {
 				source := `
+				@go output "out"
 				@ts output "ts/out"
 				Entry union on type {
 					a {}
@@ -1034,11 +1035,14 @@ Node union on variant {
 						name string
 					}
 
+					@go omit
 					@ts omit
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring("remove the @go output"))
+				Expect(diag.String()).To(ContainSubstring("remove the @ts output"))
 			},
 		)
 
@@ -6075,6 +6079,50 @@ Mode enum {
 		)
 
 		DescribeTable(
+			"Should check the fields a union's bases add to the variant",
+			func(base, union, want string) {
+				source := "Base struct {\n\t" + base + "\n}\n\n" + union +
+					"\n\nItem struct {\n\tshape Shape = line\n}\n"
+				_, diag := Analyze(source, "test", loader)
+				if want == "" {
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+				} else {
+					Expect(diag.Error()).To(ContainSubstring(want))
+				}
+			},
+			Entry(
+				"rejecting a required base field",
+				"name string",
+				"Shape union on kind extends Base {\n\tline {}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
+			),
+			Entry(
+				"accepting a base field the variant restates with a default",
+				"name string",
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string = \"a\"\n\t}\n}",
+				"",
+			),
+			Entry(
+				"accepting a base field the variant drops",
+				"name string",
+				"Shape union on kind extends Base {\n\tline {\n\t\t-name\n\t}\n}",
+				"",
+			),
+			Entry(
+				"rejecting a defaulted base field the variant restates as required",
+				`name string = "x"`,
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string\n\t}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
+			),
+			Entry(
+				"rejecting an optional base field the variant restates as required",
+				"name? string",
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string\n\t}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
+			),
+		)
+
+		DescribeTable(
 			"Should accept a union default whose variant fields are all defaulted",
 			func(fieldDecl string) {
 				Expect(analyze(fieldDecl).Ok()).To(BeTrue())
@@ -7514,5 +7562,107 @@ var _ = Describe("Union enum discriminator", func() {
 				`union ReadField declares variant "bytes", which enum Kind has no member`,
 			))
 		})
+	})
+})
+
+var _ = Describe("Removed enum members", func() {
+	var loader *MockFileLoader
+	BeforeEach(func() { loader = NewMockFileLoader() })
+	analyze := func(source string) *diagnostics.Files {
+		GinkgoHelper()
+		_, diag := Analyze(source, "test", loader)
+		return diag
+	}
+
+	It("Should accept a removed member that names a migration key", func() {
+		diag := analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
+	It("Should refuse a removed member that the enum still declares", func() {
+		Expect(analyze(`Mode enum {
+    read  = "read"
+    write = "write"
+
+    @removed write "v1_drop_write_modes"
+}`).Error()).To(ContainSubstring(
+			"enum Mode removes member write, but still declares it",
+		))
+	})
+
+	DescribeTable("Should refuse a removed member with no migration key",
+		func(expr string) {
+			Expect(analyze("Mode enum {\n    read = \"read\"\n\n    " + expr + "\n}").
+				Error()).To(ContainSubstring(
+				"enum Mode removes member write, but names no migration key",
+			))
+		},
+		Entry("no value", "@removed write"),
+		Entry("an empty key", `@removed write ""`),
+		Entry("a key that is not a string", "@removed write 1"),
+	)
+
+	It("Should refuse a union that borrows an enum with @removed", func() {
+		Expect(analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Read struct {
+    path string
+}
+
+Op union on mode Mode {
+    read Read
+}`).Error()).To(ContainSubstring(
+			"union Op borrows enum Mode, which has @removed",
+		))
+	})
+
+	DescribeTable("Should check whether an imex type reaches an enum with @removed",
+		func(field string, ok bool) {
+			diag := analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Access struct {
+    mode Mode
+}
+
+Doc struct {
+    key  uuid
+    ` + field + `
+
+    @go imex
+}`)
+			if ok {
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				return
+			}
+			Expect(diag.Error()).To(ContainSubstring(
+				"Doc has @go imex and reaches enum test.Mode, which has @removed",
+			))
+		},
+		Entry("a direct field", "mode Mode", false),
+		Entry("a nested struct", "access Access", false),
+		Entry("an array", "modes Mode[]", false),
+		Entry("an omit field", "mode Mode { @go marshal omit }", true),
+	)
+
+	It("Should refuse @removed on a type that is not an enum", func() {
+		Expect(analyze(`Mode struct {
+    read string
+
+    @removed write "v1_drop_write_modes"
+}`).Error()).To(ContainSubstring(
+			"Mode has @removed, but only an enum can remove a member",
+		))
 	})
 })

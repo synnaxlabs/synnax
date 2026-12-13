@@ -44,7 +44,7 @@ const (
 	// WriteTaskType is the type of a task that publishes to topics and commands
 	// Sparkplug B tags.
 	WriteTaskType = "mqtt_write"
-	// ScanTaskType is the type of the internal task that checks broker devices.
+	// ScanTaskType is the type of the internal task that checks brokers.
 	ScanTaskType = "mqtt_scan"
 	// EdgeTaskType is the type of a task that is one Sparkplug B edge node.
 	EdgeTaskType = "mqtt_sparkplug_edge"
@@ -139,6 +139,7 @@ type Service struct {
 	Edge   *config.Service[EdgeConfig]
 	writes writeResolver
 	closer xio.MultiCloser
+	cfg    ServiceConfig
 }
 
 // OpenService opens the MQTT service with the provided configuration.
@@ -150,7 +151,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{writes: writeResolver{
+	s = &Service{cfg: cfg, writes: writeResolver{
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
@@ -197,7 +198,6 @@ func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan, s.Edge}
 }
 
-// readServiceConfig returns the config of the read task config service.
 func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 	channels := icd.ReadChannels(cfg.Channel)
 	resolver := readResolver{
@@ -257,7 +257,6 @@ func writeServiceConfig(
 	}
 }
 
-// scanServiceConfig returns the config of the scan task config service.
 func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[ScanConfig] {
 	return config.ServiceConfig[ScanConfig]{
 		DB:              cfg.DB,
@@ -271,7 +270,6 @@ func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[ScanConfig] {
 	}
 }
 
-// edgeServiceConfig returns the config of the edge task config service.
 func edgeServiceConfig(cfg ServiceConfig) config.ServiceConfig[EdgeConfig] {
 	return config.ServiceConfig[EdgeConfig]{
 		DB:              cfg.DB,
@@ -279,6 +277,7 @@ func edgeServiceConfig(cfg ServiceConfig) config.ServiceConfig[EdgeConfig] {
 		Instrumentation: cfg.Instrumentation,
 		Type:            EdgeTaskType,
 		Ladder:          versions.EdgeConfigLadder,
+		Migrations:      []gorp.Migration{v3.EdgeMigration},
 		SetEntryKey:     (*EdgeConfig).SetKey,
 		PatchEntry:      (*EdgeConfig).Patch,
 		HashEntry:       (*EdgeConfig).HashContent,

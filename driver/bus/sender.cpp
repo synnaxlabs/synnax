@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/frame.h"
 #include "driver/bus/sender.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/common/common.h"
@@ -43,7 +45,8 @@ std::pair<Sender, x::errors::Error> Sender::create(
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const codec::Enumerations &enumerations,
     const bool datagram,
-    transport::Clock now
+    transport::Clock now,
+    const Header &header
 ) {
     Sender s;
     s.now = std::move(now);
@@ -66,8 +69,21 @@ std::pair<Sender, x::errors::Error> Sender::create(
             enumerations
         );
         if (err) return {Sender{}, err};
-        Delivery d{.writer = std::move(writer), .period = target.period};
-        if (ic->framing.has_value()) {
+        const auto msg = std::ranges::find(
+            ic->messages,
+            target.message.message,
+            &synnax::icd::Message::key
+        );
+        Delivery d{
+            .writer = std::move(writer),
+            .kind = frame_kind(*ic, *msg),
+            .period = target.period,
+        };
+        if (header != nullptr) {
+            auto [encode, header_err] = header(*ic, *msg);
+            if (header_err) return {Sender{}, header_err};
+            d.encode = std::move(encode);
+        } else if (ic->framing.has_value()) {
             auto [framer, framer_err] = codec::framing::create(*ic->framing);
             if (framer_err)
                 return {
@@ -77,7 +93,10 @@ std::pair<Sender, x::errors::Error> Sender::create(
                         "ICD " + ic->name + ": " + framer_err.data()
                     ),
                 };
-            d.framer = std::move(framer);
+            d.encode = [framer = std::shared_ptr(std::move(framer))](
+                           const std::span<const std::uint8_t> payload,
+                           std::vector<std::uint8_t> &out
+                       ) { return framer->encode(payload, out); };
         }
         s.deliveries.push_back(std::move(d));
     }
@@ -86,9 +105,9 @@ std::pair<Sender, x::errors::Error> Sender::create(
 
 std::pair<std::span<const std::uint8_t>, x::errors::Error>
 Sender::frame(const Delivery &d, const std::span<const std::uint8_t> payload) {
-    if (d.framer == nullptr) return {payload, x::errors::NIL};
+    if (!d.encode) return {payload, x::errors::NIL};
     this->framed.clear();
-    if (auto err = d.framer->encode(payload, this->framed)) return {{}, err};
+    if (auto err = d.encode(payload, this->framed)) return {{}, err};
     return {this->framed, x::errors::NIL};
 }
 
@@ -109,7 +128,7 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
                 if (closed) return closed;
                 const auto [bytes, err] = this->frame(d, payload);
                 if (err) return err;
-                return transport->write(bytes, transport::WRITE_TIMEOUT);
+                return transport->write(bytes, d.kind, transport::WRITE_TIMEOUT);
             });
         if (!refused) refused = res.refused;
         if (transport::closes(res.error))
@@ -136,7 +155,7 @@ std::pair<x::telem::TimeSpan, x::errors::Error> Sender::send(transport::Transpor
                 const auto err = d.writer.encode([&](const auto payload) {
                     const auto [bytes, frame_err] = this->frame(d, payload);
                     if (frame_err) return frame_err;
-                    return t.write(bytes, transport::WRITE_TIMEOUT);
+                    return t.write(bytes, d.kind, transport::WRITE_TIMEOUT);
                 });
                 if (transport::closes(err))
                     transport_err = err;

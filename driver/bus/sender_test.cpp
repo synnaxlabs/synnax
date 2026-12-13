@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -43,6 +44,8 @@ using Writes = std::vector<std::string>;
 class Wire final : public transport::Transport {
 public:
     Writes writes;
+    /// @brief kinds holds the frame kind of each write that kept its bytes.
+    std::vector<transport::FrameKind> kinds;
     /// @brief attempts is the number of writes, including failed ones.
     std::size_t attempts = 0;
     /// @brief err is the error of each write, which then keeps no bytes.
@@ -58,6 +61,7 @@ public:
 
     x::errors::Error write(
         const std::span<const std::uint8_t> data,
+        const transport::FrameKind kind,
         x::telem::TimeSpan /*timeout*/
     ) override {
         this->attempts++;
@@ -65,6 +69,7 @@ public:
         if (data.size() > this->limit)
             return x::errors::Error(x::errors::VALIDATION, "datagram too large");
         this->writes.emplace_back(data.begin(), data.end());
+        this->kinds.push_back(kind);
         return x::errors::NIL;
     }
 };
@@ -142,7 +147,8 @@ struct Config {
 
     [[nodiscard]] std::pair<Sender, x::errors::Error> create(
         const bool datagram = false,
-        transport::Clock now = std::chrono::steady_clock::now
+        transport::Clock now = std::chrono::steady_clock::now,
+        const Header &header = nullptr
     ) const {
         return Sender::create(
             {this->target},
@@ -150,7 +156,8 @@ struct Config {
             this->channels,
             this->enumerations,
             datagram,
-            std::move(now)
+            std::move(now),
+            header
         );
     }
 };
@@ -408,6 +415,79 @@ TEST(Sender, FramesBinaryMessage) {
     ASSERT_EQ(t.writes, (Writes{std::string("\x01\x01\x00", 3)}));
 }
 
+/// @brief it should send a binary message as binary, and a text or JSON message as
+/// text, on each command and each period.
+TEST(Sender, SendsInFrameKindOfMessage) {
+    Config binary{synnax::icd::BinaryPayload{}, std::nullopt};
+    synnax::icd::UnsignedBinaryField a;
+    a.name = "a";
+    a.default_ = x::payload::Unsigned{0};
+    binary.bind<synnax::icd::BinaryPayload>(a, 2);
+    binary.target.period = 100 * x::telem::MILLISECOND;
+    Config json{synnax::icd::JSONPayload{}, std::nullopt};
+    synnax::icd::FloatJSONField v;
+    v.name = "v";
+    v.pointer = "/v";
+    json.bind<synnax::icd::JSONPayload>(v, 3);
+    Config text{synnax::icd::TextPayload{}, std::nullopt};
+    text.bind_text(0, 4);
+    auto s = ASSERT_NIL_P(
+        Sender::create(
+            {binary.target, json.target, text.target},
+            {binary.ic, json.ic, text.ic},
+            {{2, binary.channels.at(2)},
+             {3, json.channels.at(3)},
+             {4, text.channels.at(4)}},
+            {},
+            true
+        )
+    );
+    Wire t;
+    ASSERT_NIL_P(s.send(t));
+    x::telem::Frame fr(3, x::telem::Series(1.0));
+    fr.emplace(4, x::telem::Series(2.0));
+    ASSERT_NIL_P(s.write(open(t), fr));
+    ASSERT_EQ(
+        t.kinds,
+        (std::vector{
+            transport::FrameKind::BINARY,
+            transport::FrameKind::TEXT,
+            transport::FrameKind::TEXT,
+        })
+    );
+}
+
+/// @brief it should send a JSON message as text with no framing or a newline
+/// delimiter, and as binary in a framing that adds bytes that are not UTF-8.
+TEST(Sender, SendsTextOnlyInFramingThatKeepsText) {
+    using transport::FrameKind;
+    const std::vector<
+        std::tuple<std::string, std::optional<synnax::icd::Framing>, FrameKind>>
+        cases{
+            {"no framing", std::nullopt, FrameKind::TEXT},
+            {"newline",
+             synnax::icd::DelimitedFraming{.delimiter = "\n"},
+             FrameKind::TEXT},
+            {"COBS", synnax::icd::CobsFraming{}, FrameKind::BINARY},
+            {"SLIP", synnax::icd::SlipFraming{}, FrameKind::BINARY},
+            {"0xFF",
+             synnax::icd::DelimitedFraming{.delimiter = "\xFF"},
+             FrameKind::BINARY},
+    };
+    for (const auto &[name, framing, kind]: cases) {
+        SCOPED_TRACE(name);
+        Config cfg{synnax::icd::JSONPayload{}, framing};
+        synnax::icd::FloatJSONField v;
+        v.name = "v";
+        v.pointer = "/v";
+        cfg.bind<synnax::icd::JSONPayload>(v, 2);
+        auto s = ASSERT_NIL_P(cfg.create(true));
+        Wire t;
+        ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+        EXPECT_EQ(t.kinds, std::vector{kind});
+    }
+}
+
 /// @brief it should return the error of a framing that cannot hold a message.
 TEST(Sender, ReturnsFramingError) {
     Config cfg{synnax::icd::TextPayload{}, synnax::icd::FixedFraming{.length = 2}};
@@ -586,5 +666,54 @@ TEST(Sender, RefusesICDWhoseFramingFailsToCreate) {
 TEST(Sender, RefusesMessageThatWriterRefuses) {
     const Config cfg;
     assert_refuses(cfg, "message \"cmd\" has no fields");
+}
+
+/// @brief it should give the header the ICD and message of the target, and send each
+/// payload through the Encode of the header in place of the framing of the ICD.
+TEST(Sender, SendsThroughHeader) {
+    std::vector<std::string> named;
+    const Header header = [&named](
+                              const synnax::icd::ICD &ic,
+                              const synnax::icd::Message &msg
+                          ) -> std::pair<Encode, x::errors::Error> {
+        named.push_back(ic.name + "/" + msg.name);
+        return {
+            [](const std::span<const std::uint8_t> payload,
+               std::vector<std::uint8_t> &out) {
+                out.push_back('<');
+                out.insert(out.end(), payload.begin(), payload.end());
+                out.push_back('>');
+                return x::errors::NIL;
+            },
+            x::errors::NIL,
+        };
+    };
+    auto s = ASSERT_NIL_P(
+        setpoints().create(false, std::chrono::steady_clock::now, header)
+    );
+    ASSERT_EQ(named, (std::vector<std::string>{"valves/cmd"}));
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(std::vector<double>{1}))));
+    ASSERT_EQ(t.writes, (Writes{"<1,5>"}));
+}
+
+/// @brief it should refuse a target whose header refuses its message, with the error
+/// of the header as it is.
+TEST(Sender, RefusesTargetThatHeaderRefuses) {
+    const Header header =
+        [](const synnax::icd::ICD &ic,
+           const synnax::icd::Message &msg) -> std::pair<Encode, x::errors::Error> {
+        return {
+            nullptr,
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "message " + msg.name + " of ICD " + ic.name + " has no header"
+            ),
+        };
+    };
+    const auto
+        err = setpoints().create(false, std::chrono::steady_clock::now, header).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), "message cmd of ICD valves has no header");
 }
 }

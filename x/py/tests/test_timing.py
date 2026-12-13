@@ -9,12 +9,13 @@
 
 import sys
 import threading
+import time
 from datetime import timedelta
 
 import pytest
 
 from x.telem import Rate, TimeSpan
-from x.timing import Loop, Timer, poll, sleep
+from x.timing import SYSTEM_CLOCK, Loop, Timer, poll, sleep
 
 
 class FakeClock:
@@ -276,3 +277,17 @@ class TestLoop:
                 loop.wait()
         assert loop.counter == 3
         assert loop.average == interval
+
+
+class TestSystemClock:
+    def test_should_tell_the_time_of_the_performance_counter(self) -> None:
+        """Should read the host's performance counter."""
+        before = time.perf_counter_ns()
+        now = SYSTEM_CLOCK.now()
+        assert before <= now <= time.perf_counter_ns()
+
+    def test_should_return_from_a_zero_sleep(self) -> None:
+        """Should return from a sleep of no span without going back in time."""
+        before = SYSTEM_CLOCK.now()
+        SYSTEM_CLOCK.sleep(0)
+        assert SYSTEM_CLOCK.now() >= before

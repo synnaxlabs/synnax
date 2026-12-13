@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package v4 holds the version 4 format of a stored Arc, which is the current format,
-// and the migrations that lift stored Arcs to it.
+// Package v4 holds the frozen version 4 format of a stored Arc and the migrations that
+// lift stored Arcs to it.
 package v4
 
 import (

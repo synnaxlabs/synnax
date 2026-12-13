@@ -42,6 +42,12 @@
   changes with state: "Index channel", not "Is index".
 - An error message is a sentence about its field ("Name is required"), never a raw
   schema message.
+- A placeholder shows what an empty field gets: the default of an optional field
+  ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
+  label has the mark. A placeholder never holds an example value or an instruction. A
+  validation message teaches a strict format ("Must be host:port, for example
+  localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
+  their placeholders.
 - Fields that belong together share a row: host and port, username and password, the
   timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
   `Form.Sections`. Its first label stays in the label column, and its later fields line

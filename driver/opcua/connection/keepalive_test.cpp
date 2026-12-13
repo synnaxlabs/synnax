@@ -25,12 +25,9 @@ protected:
     void SetUp() override {
         server_cfg = testutil::ServerConfig::create_default();
         this->server = std::make_unique<testutil::Server>(server_cfg);
-        this->server->start();
-        ASSERT_TRUE(this->server->wait_until_ready());
+        ASSERT_TRUE(this->server->start_and_wait());
 
         conn_cfg.endpoint = server->endpoint();
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
     }
 
     void TearDown() override {

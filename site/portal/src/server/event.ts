@@ -34,6 +34,8 @@ const CATEGORIES = {
     "download",
     "expiry_notice",
     "change_desktop_channels",
+    "ban",
+    "unban",
   ],
   machines: [
     "activate",

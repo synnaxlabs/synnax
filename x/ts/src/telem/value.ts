@@ -48,8 +48,7 @@ export class ValueExtension<V extends NonNullable<primitive.Value>> {
     return this.value;
   }
 
-  /** toJSON ensures that only the primitive value gets encoded during JSON
-   * stringification. */
+  /** Encodes only the primitive value during JSON stringification. */
   toJSON(): V {
     return this.value;
   }

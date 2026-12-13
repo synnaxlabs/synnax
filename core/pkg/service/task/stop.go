@@ -193,8 +193,7 @@ func (s *Stopper) sendStops(ctx context.Context, keys []Key) error {
 	)
 	sw.InFrom(requests)
 	sw.OutTo(responses)
-	// The writer runs apart from ctx, and every wait on it selects on ctx.
-	sCtx, cancel := signal.Isolated()
+	sCtx, cancel := signal.WithCancel(ctx)
 	defer cancel()
 	sw.Flow(
 		sCtx, confluence.CloseOutputInletsOnExit(), confluence.RecoverWithErrOnPanic(),

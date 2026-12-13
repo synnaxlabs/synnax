@@ -251,6 +251,17 @@ TEST(TestChannel, testRetrieveManyOrder) {
     ASSERT_EQ(keys_from_channels(channels), std::vector<Key>({c.key, a.key, b.key}));
 }
 
+/// @brief it should return one channel for each requested key, a repeat included.
+TEST(TestChannel, testRetrieveManyRepeatedKey) {
+    const auto client = new_test_client();
+    const auto a = create_virtual_channel(client);
+    const auto b = create_virtual_channel(client);
+    const auto channels = ASSERT_NIL_P(
+        client.channels.retrieve(std::vector<Key>{a.key, b.key, a.key})
+    );
+    ASSERT_EQ(keys_from_channels(channels), std::vector<Key>({a.key, b.key, a.key}));
+}
+
 /// @brief it should never read a name as a pattern.
 TEST(TestChannel, testRetrieveManyByNameNotPattern) {
     const auto client = new_test_client();

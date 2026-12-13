@@ -10,7 +10,7 @@
 import { status } from "@synnaxlabs/client";
 import { TimeStamp, zod } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { telem } from "@/telem/aether";
 
@@ -60,14 +60,14 @@ describe("telem", () => {
     const stringifier = (): telem.StringifyNumber =>
       new telem.StringifyNumber({ precision: 2, notation: "standard" });
 
-    it("should copy status, aggregation, time, and appended through a unary transformer", () => {
+    it("should copy status, aggregation, end, and appended through a unary transformer", () => {
       const t = stringifier();
       t.setSources({
         s: resultSource({
           data: 1,
           status: telem.LOADING_STATUS,
           aggregation: "average",
-          time: SAMPLE_TIME,
+          end: SAMPLE_TIME,
           appended: 7,
         }),
       });
@@ -75,19 +75,19 @@ describe("telem", () => {
         data: "1.00",
         status: telem.LOADING_STATUS,
         aggregation: "average",
-        time: SAMPLE_TIME,
+        end: SAMPLE_TIME,
         appended: 7,
       });
     });
 
-    it("should report the worst status and the newest time of many sources", () => {
+    it("should report the worst status and the newest end of many sources", () => {
       const m = new telem.Mean({});
       m.setSources({
-        a: resultSource({ data: 2, status: ERROR_STATUS, time: TimeStamp.seconds(3) }),
-        b: resultSource({ data: 4, status: telem.LOADING_STATUS, time: SAMPLE_TIME }),
+        a: resultSource({ data: 2, status: ERROR_STATUS, end: TimeStamp.seconds(3) }),
+        b: resultSource({ data: 4, status: telem.LOADING_STATUS, end: SAMPLE_TIME }),
         c: resultSource(telem.success(6)),
       });
-      expect(m.value()).toEqual({ data: 4, status: ERROR_STATUS, time: SAMPLE_TIME });
+      expect(m.value()).toEqual({ data: 4, status: ERROR_STATUS, end: SAMPLE_TIME });
     });
 
     it("should sum the appended counts of its sources", () => {
@@ -108,13 +108,13 @@ describe("telem", () => {
       expect(m.value().appended).toBeUndefined();
     });
 
-    it("should report success and no time when no source has one", () => {
+    it("should report success and no end when no source has one", () => {
       const m = new telem.Mean({});
       m.setSources({ a: resultSource(telem.success(2)) });
       expect(m.value()).toEqual({
         data: 2,
         status: telem.SUCCESS_STATUS,
-        time: undefined,
+        end: undefined,
       });
     });
 
@@ -131,9 +131,9 @@ describe("telem", () => {
         telem.createFactory(),
       );
       (p.sources.str as telem.StringifyNumber).setSources({
-        s: resultSource({ data: 1, status: telem.SUCCESS_STATUS, time: SAMPLE_TIME }),
+        s: resultSource({ data: 1, status: telem.SUCCESS_STATUS, end: SAMPLE_TIME }),
       });
-      expect(p.value().time).toBe(SAMPLE_TIME);
+      expect(p.value().end).toBe(SAMPLE_TIME);
     });
   });
 

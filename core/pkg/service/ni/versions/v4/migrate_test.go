@@ -289,12 +289,27 @@ var _ = Describe("MigrateCJC", func() {
 		Expect(got.Variant).To(Equal(v4.CJCVariant(v4.ChanCJC{Port: math.MaxUint16})))
 	})
 
+	It("Should rename the built_in source to builtin", func(ctx SpecContext) {
+		got := MustSucceed(v4.MigrateCJC(ctx, v3.CJC{Variant: v3.BuiltInCJC{}}))
+		Expect(got.Variant).To(Equal(v4.CJCVariant(v4.BuiltinCJC{})))
+	})
+
 	It("Should keep a constant source", func(ctx SpecContext) {
 		got := MustSucceed(
 			v4.MigrateCJC(ctx, v3.CJC{Variant: v3.ConstValCJC{Val: 25}}),
 		)
 		Expect(got.Variant).To(Equal(v4.CJCVariant(v4.ConstValCJC{Val: 25})))
 	})
+})
+
+var _ = Describe("MigrateWriteConfig", func() {
+	It("Should keep the state rate and write each command at once",
+		func(ctx SpecContext) {
+			got := MustSucceed(
+				v4.MigrateWriteConfig(ctx, v3.WriteConfig{StateRate: 25}),
+			)
+			Expect(got).To(Equal(v4.WriteConfig{StateRate: 25}))
+		})
 })
 
 var _ = Describe("MigrateTerminal", func() {

@@ -79,7 +79,7 @@ const createChannels = async (client: Synnax): Promise<Channels> => {
 // Handle offsets below the tops of the valve and vent symbols, measured in the Console.
 // A pipe between handles at different heights draws a small jog.
 const VALVE_HANDLE_Y = 19.296875;
-const VENT_HANDLE_Y = 14.78125;
+const VENT_HANDLE_Y = 25.5;
 
 const VENT_VLV_POSITION = { x: 477, y: -35 };
 
@@ -215,7 +215,7 @@ const deploy = async (client: Synnax, key: arc.Key): Promise<void> => {
     integrations: "arc",
     embedded: true,
   });
-  if (racks.length === 0) throw new NotFoundError("No rack can run Arc programs");
+  if (racks.length === 0) throw new NotFoundError("No Driver can run Arc programs");
   const task = await client.arcs.updateTask(key, { rack: racks[0].key });
   if (task == null) throw new UnexpectedError(`Arc ${key} has no task`);
   // A start leaves a running Arc alone, so the stop resets its stage and state. The

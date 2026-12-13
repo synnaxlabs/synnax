@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { primitive, type record, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type Type, typeZ } from "@/resource/types.gen";
 

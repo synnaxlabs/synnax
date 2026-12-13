@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type device, ni, type Synnax } from "@synnaxlabs/client";
+import { type channel, ni, type Synnax } from "@synnaxlabs/client";
 import { deep, patch, primitive } from "@synnaxlabs/x";
 
 import { useTypedByKeys } from "@/feature/ni/device/queries";
@@ -15,7 +15,7 @@ import { fromTyped, type View } from "@/feature/ni/device/view";
 import type { Device as PlatformDevice } from "@/platform/device";
 
 /** The key the channel of the built-in temperature sensor is stored under. */
-export const BUILT_IN_TEMP_KEY = "boardTempSensor";
+export const BUILTIN_TEMP_KEY = "boardTempSensor";
 
 /**
  * The channels that the read tasks of one kind keep on a device: an index, and a
@@ -45,7 +45,7 @@ interface ChannelsByKind {
 
 /**
  * A kind of port whose channels a task stores on a device. Channels are keyed by port
- * number, by {@link BUILT_IN_TEMP_KEY}, or by `${port}l${line}` for a digital line.
+ * number, by {@link BUILTIN_TEMP_KEY}, or by `${port}l${line}` for a digital line.
  */
 export type ChannelKind = keyof ChannelsByKind;
 
@@ -142,7 +142,7 @@ const TYPED_CHANNELS: {
     index: orZero(index),
     channels: {
       ...channels,
-      ...(temperature == null ? {} : { [BUILT_IN_TEMP_KEY]: temperature }),
+      ...(temperature == null ? {} : { [BUILTIN_TEMP_KEY]: temperature }),
     },
   }),
   counterInput: ({ counterInput }) => ({
@@ -191,7 +191,7 @@ const TO_TYPED: {
 } = {
   analogInput: ({
     index,
-    channels: { [BUILT_IN_TEMP_KEY]: temperature, ...ports },
+    channels: { [BUILTIN_TEMP_KEY]: temperature, ...ports },
   }) => ({
     analogInput: {
       index: orAbsent(index),
@@ -251,7 +251,7 @@ const typedTarget = <K extends ChannelKind>(
 /** Retrieves the devices that a task configures, with their channels of the kind. */
 export const retrieveTargets = async <K extends ChannelKind>(
   client: Synnax,
-  keys: device.Key[],
+  keys: ni.device.Key[],
   kind: K,
 ): Promise<Target<K>[]> =>
   (await client.ni.devices.retrieve(keys)).map((d) => typedTarget(d, kind));
@@ -264,7 +264,7 @@ export const retrieveTargets = async <K extends ChannelKind>(
  */
 export const writeChannels = async <K extends ChannelKind>(
   client: Synnax,
-  key: device.Key,
+  key: ni.device.Key,
   kind: K,
   before: ChannelsByKind[K],
   after: ChannelsByKind[K],
@@ -291,6 +291,6 @@ export const writeChannels = async <K extends ChannelKind>(
  * resolve or on failure.
  */
 export const useTargets = <K extends ChannelKind>(
-  keys: device.Key[],
+  keys: ni.device.Key[],
   kind: K,
 ): Target<K>[] | undefined => useTypedByKeys(keys)?.map((d) => typedTarget(d, kind));

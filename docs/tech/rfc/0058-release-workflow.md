@@ -37,9 +37,9 @@ survives: every product and package shares one minor, and patches move independe
 Three binary products release by dispatch: Console, Core, Driver. The Python and
 TypeScript packages publish from the same dispatch. Compatible products and packages
 share a major.minor, the train, such as `0.59`. `main` is always releasable: unfinished
-work ships dark behind a flag. No binary publishes on push; a person dispatches every
-release. No file in Git carries a version; the tag is the version, and every manifest
-carries `0.0.0`.
+work ships dark behind a flag (being removed, see §2.4). No binary publishes on push; a
+person dispatches every release. No file in Git carries a version; the tag is the
+version, and every manifest carries `0.0.0`.
 
 ### 2.0 Branching
 
@@ -212,7 +212,8 @@ Every binary manifest carries `0.0.0` and the build injects the resolved `versio
 - **Core**: The existing `-ldflags -X` in `build.synnax.yaml`. The `VERSION` file and
   `//go:embed` fallback in `get.go` are deleted; `Get()` returns `0.0.0` when unset.
 - **Driver**: A `SYNNAX_DRIVER_VERSION` Bazel define, `0.0.0` in `.bazelrc`, that the
-  release build overrides; the `//driver/version` genrule reads it.
+  release build overrides. A genrule in the `//driver/version` library writes it into
+  one source file, so a new version recompiles that file and relinks.
 - **Console**: `tauri build --config '{"version":"X.Y.Z"}'`. A candidate runs as app
   version `X.Y.Z-N`, since the MSI bundler accepts only a numeric pre-release; its tag
   stays `X.Y.Z-rc.N` and its manifest carries the app version.
@@ -265,6 +266,9 @@ removes it:
 - **Docs site**: `site/docs/src/flags.ts` reads `FLAG_*` through `astro:env`. Pages opt
   in with `flag` frontmatter (404 when off); `PageNavNode` gains `flag`. Preview deploys
   set every flag on.
+
+SY-5127 removes the `VITE_FLAGS_ENABLED` build input, and the last Console flags go with
+their cuts (#10277 and #10598). After those, no surface has flags.
 
 ### 2.5 Out of scope
 

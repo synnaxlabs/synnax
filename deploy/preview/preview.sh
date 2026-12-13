@@ -17,9 +17,10 @@
 #                             At the cap, it first removes a preview: ones not marked
 #                             human before ones marked human, and within each, the
 #                             one deployed or viewed longest ago. With a devices
-#                             image, the Core runs its embedded Driver, the
-#                             simulators of the image's version run, and the image
-#                             seeds devices and tasks on them.
+#                             image, the Core runs its embedded Driver with a higher
+#                             memory limit, the simulators of the image's version
+#                             run, and the image seeds devices and stopped tasks on
+#                             them.
 #   preview mark <pr> human|none <time>
 #                             Sets whether a pull request waits on a human review, as
 #                             its labels showed at <time> (Unix seconds). A mark older
@@ -48,6 +49,7 @@ source "${PREVIEW_ENV:-/etc/synnax-preview.env}"
 : "${PREVIEW_LICENSE_PARAMETER:?}" "${PREVIEW_REGION:?}"
 : "${PREVIEW_MAX:?}" "${PREVIEW_CPUS:?}" "${PREVIEW_MEMORY:?}" "${PREVIEW_LOGS:?}"
 : "${PREVIEW_GO_MEMORY:?}" "${PREVIEW_SIM_CPUS:?}" "${PREVIEW_SIM_MEMORY:?}"
+: "${PREVIEW_DEVICES_MEMORY:?}"
 
 # One command at a time, so a sweep never removes a preview that up just replaced.
 exec 9> "$PREVIEW_SITES/.lock"
@@ -359,12 +361,17 @@ up() {
         # No prune here: it would delete the image pulled above.
         remove "${others[i]}"
     done
-    local flags=(--listen 0.0.0.0:9090 --insecure --mem)
-    if [[ -z $devices ]]; then flags+=(--no-driver); fi
+    local flags=(--listen 0.0.0.0:9090 --insecure --mem) memory=$PREVIEW_MEMORY
+    # The embedded Driver and its mapped binary need more memory.
+    if [[ -z $devices ]]; then
+        flags+=(--no-driver)
+    else
+        memory=$PREVIEW_DEVICES_MEMORY
+    fi
     docker rm --force "$name" > /dev/null
     # In-memory storage: each deploy starts from an empty Core.
     docker run --detach --name "$name" --network preview --restart unless-stopped \
-        --memory "$PREVIEW_MEMORY" --memory-swap "$PREVIEW_MEMORY" \
+        --memory "$memory" --memory-swap "$memory" \
         --cpus "$PREVIEW_CPUS" --env SYNNAX_LICENSE_KEY \
         --env GOMEMLIMIT="$PREVIEW_GO_MEMORY" \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \

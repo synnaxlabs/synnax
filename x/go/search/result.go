@@ -114,7 +114,6 @@ func (r Result[K]) matches(full bool) ([]K, []uint32) {
 	return r.Keys, r.ranks
 }
 
-// without returns r without the keys in refused.
 func (r Result[K]) without(refused set.Set[K]) Result[K] {
 	if len(refused) == 0 {
 		return r

@@ -94,10 +94,10 @@ struct Cursor {
     std::optional<std::string> name;
     /// @brief time_range_start is the time range start of the range at the position,
     /// when the order sorts by it.
-    std::optional<::x::telem::TimeStamp> time_range_start;
+    std::optional<::x::telem::Timestamp> time_range_start;
     /// @brief time_range_end is the time range end of the range at the position, when
     /// the order sorts by it.
-    std::optional<::x::telem::TimeStamp> time_range_end;
+    std::optional<::x::telem::Timestamp> time_range_end;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -700,9 +700,12 @@ class WriteConfig(task.PersistConfig):
 
     Attributes:
         state_rate: Is the rate at which output state is reported to Synnax, in Hertz.
+        execution_rate: Is the rate of the hardware clock that applies commands to the
+            outputs, in Hertz. 0 writes each command at once, with no clock.
     """
 
     state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
+    execution_rate: telem.Rate = Field(default=telem.Rate(0), ge=0, allow_inf_nan=False)
 
     @_override
     def __hash__(self) -> int:
@@ -733,10 +736,10 @@ class CommandedAOChannel(BaseModel):
     state_channel_name: str = ""
 
 
-class BuiltInCJC(BaseModel):
+class BuiltinCJC(BaseModel):
     """Reads the reference temperature from the device's own sensor."""
 
-    source: Literal["built_in"] = "built_in"
+    source: Literal["builtin"] = "builtin"
 
 
 class ConstValCJC(BaseModel):
@@ -756,7 +759,7 @@ class ChanCJC(BaseModel):
 # Is the cold-junction compensation for a thermocouple. The source selects where
 # the reference temperature comes from.
 CJC = Annotated[
-    BuiltInCJC | ConstValCJC | ChanCJC,
+    BuiltinCJC | ConstValCJC | ChanCJC,
     Field(discriminator="source"),
 ]
 
@@ -992,7 +995,7 @@ class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
     type: Literal["ai_thermocouple"] = "ai_thermocouple"
     units: TemperatureUnits = "DegC"
     thermocouple_type: ThermocoupleType = "J"
-    cjc: CJC = Field(default_factory=lambda: BuiltInCJC(source="built_in"))
+    cjc: CJC = Field(default_factory=lambda: BuiltinCJC(source="builtin"))
 
 
 class AITorqueBridgeTableChannel(

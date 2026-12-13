@@ -60,7 +60,7 @@ describe("Guard", () => {
   it("should show the mismatch screen before the activation screen", async () => {
     await renderCoreGuard(INCOMPATIBLE_UNLICENSED_STATUS);
     expect(
-      screen.getByText("Console 0.61.0 cannot work with Core 0.60.1"),
+      screen.getByText("Console v0.61.0 cannot work with Core v0.60.1"),
     ).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "License key" })).toBeNull();
   });

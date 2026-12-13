@@ -26,8 +26,9 @@ type WaitGroup interface {
 	// or nil if every routine exited cleanly. Returns nil if no goroutines are running.
 	// Wait is NOT safe to call concurrently with any other wait methods.
 	Wait() error
-	// Stopped returns a channel that is closed when the context is canceled AND all
-	// running goroutines have exited.
+	// Stopped returns a channel that closes the first time the last live routine of the
+	// context exits. It stays open in a context that never starts a routine, and stays
+	// closed if a routine starts after it closes.
 	Stopped() <-chan struct{}
 }
 

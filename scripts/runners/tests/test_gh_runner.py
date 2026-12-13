@@ -116,6 +116,17 @@ class TestApply:
         assert runner.state is True
         assert sink.lines == ["gh_cmd=True (stored): runner already started"]
 
+    def test_should_stop_the_task_on_windows_before_the_listener_starts(
+        self, machine: Machine, runner: Runner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(gh_runner, "sys", SimpleNamespace(platform="win32"))
+        runner.apply(False, "command")
+        assert len(machine.commands) == 1
+        assert machine.commands[0][-1].startswith(
+            f"Stop-ScheduledTask -TaskName '{TASK}'"
+        )
+        assert runner.state is False
+
     def test_should_start_and_stop_the_task_on_windows(
         self, machine: Machine, runner: Runner, monkeypatch: pytest.MonkeyPatch
     ) -> None:

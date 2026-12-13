@@ -9,7 +9,7 @@
 
 import { id, uuid, zod } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { project } from "@/project";
 import { createTestClient } from "@/testutil";

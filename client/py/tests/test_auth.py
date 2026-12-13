@@ -31,7 +31,7 @@ def _log_in(
 ) -> sy.Synnax:
     host, port, _, _ = login_info
     return sy.Synnax(
-        host=host, port=port, username=username, password=password, secure=False
+        host=host, port=port, username=username, password=password, insecure=True
     )
 
 
@@ -48,7 +48,7 @@ class TestClusterAuth:
                 port=port,
                 username=username,
                 password="wrong",
-                secure=False,
+                insecure=True,
             )
 
     def test_no_password_provided(self, login_info: tuple[str, int, str, str]) -> None:
@@ -61,7 +61,7 @@ class TestClusterAuth:
                 host=host,
                 port=port,
                 username=username,
-                secure=False,
+                insecure=True,
             )
 
 
@@ -78,7 +78,7 @@ class TestAuthRetry:
                 key=uuid4(),
                 subject=sy.resource.ID(key=str(user_key), type="user"),
                 credential=uuid4(),
-                last_active=sy.TimeStamp(0),
+                last_active=sy.Timestamp(0),
             ),
             user=sy.User(key=user_key, name="Synnax Labs", role=uuid4()),
         )
@@ -139,7 +139,7 @@ class TestAuthRetry:
             key=uuid4(),
             subject=sy.resource.ID(key=str(uuid4()), type="user"),
             credential=uuid4(),
-            last_active=sy.TimeStamp(0),
+            last_active=sy.Timestamp(0),
         )
         login = MockUnaryClient(
             responses=[
@@ -176,7 +176,7 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
         key=uuid4(),
         subject=sy.resource.ID(key=str(uuid4()), type="user"),
         credential=uuid4(),
-        last_active=sy.TimeStamp(0),
+        last_active=sy.Timestamp(0),
     )
     login = MockUnaryClient(
         responses=[_SessionCreateResponse(token="abc", session=session)] * count
@@ -354,7 +354,7 @@ class TestSessions:
             username=username,
             password=password,
             read_timeout=0.5,
-            secure=False,
+            insecure=True,
         )
         assert proxy.blackhole() > 0
         client.close()
@@ -372,7 +372,7 @@ class TestAPIKeys:
                 username=username,
                 password=password,
                 api_key="syk_key",
-                secure=False,
+                insecure=True,
             )
 
     def test_lifecycle(
@@ -390,7 +390,7 @@ class TestAPIKeys:
         assert token.startswith("syk_")
         assert key.name == "script"
         assert key.subject == owner.auth.subject
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         assert keyed.auth.subject == owner.auth.subject
         assert keyed.auth.session is not None
         assert keyed.auth.session.credential == key.key
@@ -406,7 +406,7 @@ class TestAPIKeys:
         """Should fail the next request of a client whose key was deleted."""
         host, port, _, _ = login_info
         token, key = fresh_client.auth.api_keys.create("deleted")
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         fresh_client.auth.api_keys.delete(key.key)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
@@ -418,19 +418,26 @@ class TestAPIKeys:
         """Should store a key's expiry and fail requests once it passes."""
         host, port, _, _ = login_info
         _, never = fresh_client.auth.api_keys.create("never")
-        assert never.expires == sy.TimeStamp.MAX
-        expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
-        token, key = fresh_client.auth.api_keys.create("short", expires=expires)
+        assert never.expires == sy.Timestamp.MAX
+        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
+        token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
         assert key.expires == expires
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        before = sy.Timestamp.now()
+        _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
+        assert before + sy.TimeSpan.DAY <= day.expires
+        assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
             fresh_client.auth.api_keys.create(
-                "past", expires=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                "past",
+                expiry=sy.auth.apikey.AtExpiry(
+                    value=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                ),
             )
-        fresh_client.auth.api_keys.delete(never.key, key.key)
+        fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
 
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:
@@ -438,7 +445,7 @@ class TestAPIKeys:
         host, port, _, _ = login_info
         with pytest.raises(sy.AuthError):
             sy.Synnax(
-                host=host, port=port, api_key=f"syk_{uuid4()}secret", secure=False
+                host=host, port=port, api_key=f"syk_{uuid4()}secret", insecure=True
             )
 
 

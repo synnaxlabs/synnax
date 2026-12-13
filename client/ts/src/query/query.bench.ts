@@ -9,7 +9,7 @@
 
 import type { record } from "@synnaxlabs/x";
 import { test } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { query } from "@/query";
 import { space } from "@/query/space";
@@ -56,7 +56,10 @@ test("Retriever.getCached", async ({ bench }) => {
 });
 
 const N = 100;
-const listTable = new query.Table<string, Thing>({ onError: () => {} });
+const listTable = new query.Table<string, Thing>({
+  name: "documents",
+  onError: () => {},
+});
 const listAnswers = new space.Space<{ minSize: number }, Thing[], string, Thing>({
   name: "things",
   table: listTable,

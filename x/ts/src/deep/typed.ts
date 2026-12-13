@@ -72,6 +72,12 @@ const create = (path: string): unknown =>
 export const path = <V>(): Path<V> => create("") as Path<V>;
 
 /**
+ * Creates a path from its dot-separated string, for a path that comes from data, such
+ * as an error. Nothing checks what the path points at.
+ */
+export const target = (path: string): Path<unknown> => create(path) as Path<unknown>;
+
+/**
  * Narrows a path to a union to the members with the discriminator value. Nothing checks
  * the value at run time.
  */

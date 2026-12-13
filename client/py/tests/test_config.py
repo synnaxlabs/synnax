@@ -15,12 +15,14 @@ import struct
 import subprocess
 import sys
 import threading
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import synnax as sy
 from freighter.exceptions import Unreachable
 from synnax.config import (
     DESKTOP_NOT_RUNNING_MSG,
@@ -171,205 +173,124 @@ class TestConfigDirs:
         )
 
     def test_unknown_home(self) -> None:
-        """Should ask for SYNNAX_HOST when the home is unknown."""
+        """Should ask for SYNNAX_CLIENT_HOST when the home is unknown."""
         with pytest.raises(ConfigurationError) as e:
             config_dirs(Path("~"), {}, "linux")
         assert str(e.value) == NO_HOME_MSG
 
 
 class TestFile:
+    def test_login_writes_only_the_config_dir(self, tmp_path: Path) -> None:
+        """Should save a login only in the config directory."""
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        keyring = MemoryKeyring()
+        clusters = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
+        clusters.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
+        assert [p.name for p in current.iterdir()] == ["config.json"]
+        assert not legacy.exists()
+
     def test_reads_the_legacy_file(self, tmp_path: Path) -> None:
-        """Should load the legacy file when the config directory holds none, and
-        write both files on the first write.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        legacy.mkdir()
-        (legacy / "config.json").write_text('{"a": 1}', encoding="utf-8")
-        config = File(config_dir=current, legacy_dir=legacy)
-        assert config.config == {"a": 1}
-        config.set("b", 2)
-        assert File(config_dir=current).config == {"a": 1, "b": 2}
-        assert File(config_dir=legacy).config == {"a": 1, "b": 2}
-
-    def test_prefers_the_config_dir(self, tmp_path: Path) -> None:
-        """Should load the file in the config directory over the legacy file."""
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        File(config_dir=legacy).set("a", 1)
-        File(config_dir=current).set("a", 2)
-        assert File(config_dir=current, legacy_dir=legacy).config == {"a": 2}
-
-    def test_reads_the_legacy_file_when_the_config_dir_fails(
-        self, tmp_path: Path
-    ) -> None:
-        """Should load the legacy file when the file in the config directory exists
-        but cannot be read.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        (current / "config.json").mkdir(parents=True)
-        File(config_dir=legacy).set("a", 1)
-        assert File(config_dir=current, legacy_dir=legacy).config == {"a": 1}
-
-    def test_names_both_files_when_neither_can_be_read(self, tmp_path: Path) -> None:
-        """Should name each file and its reason when no file can be read."""
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        (current / "config.json").mkdir(parents=True)
-        (legacy / "config.json").mkdir(parents=True)
-        with pytest.raises(ConfigurationError) as e:
-            File(config_dir=current, legacy_dir=legacy)
-        assert str(current / "config.json") in str(e.value)
-        assert str(legacy / "config.json") in str(e.value)
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
-    def test_failed_legacy_write_changes_nothing(self, tmp_path: Path) -> None:
-        """Should leave both files and the keyring as they were when the legacy file
-        cannot be written.
-        """
-        if sys.platform != "win32" and os.geteuid() == 0:
-            pytest.skip("root writes to a read-only directory")
+        """Should load the legacy file when the config directory holds none."""
         current, legacy = tmp_path / "current", tmp_path / "legacy"
         keyring = MemoryKeyring()
-        clusters = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
-        clusters.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
-        before = {p: p.read_bytes() for p in (current, legacy) for p in p.iterdir()}
-        legacy.chmod(0o500)
-        try:
-            with pytest.raises(PermissionError):
-                clusters.set(
-                    Cluster(options=Options(host="b.lab", port=9090, api_key="syk_b"))
-                )
-        finally:
-            legacy.chmod(0o700)
-        after = {p: p.read_bytes() for p in (current, legacy) for p in p.iterdir()}
-        assert after == before
-        for d in (current, legacy):
-            cluster = Clusters(File(config_dir=d), keyring).get()
-            assert cluster is not None
-            assert cluster.options.host == "a.lab"
-            assert cluster.options.api_key == "syk_a"
-
-    def test_failed_replace_changes_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should put both files and the keyring back, and leave no other file, when
-        the second file cannot be replaced.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        keyring = MemoryKeyring()
-        clusters = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
-        clusters.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
-        before = {p: p.read_bytes() for d in (current, legacy) for p in d.iterdir()}
-        replace = file._replace
-        calls: list[Path] = []
-
-        def fail_second(src: str, dst: Path) -> None:
-            calls.append(dst)
-            if len(calls) == 2:
-                raise PermissionError("replace")
-            replace(src, dst)
-
-        monkeypatch.setattr(file, "_replace", fail_second)
-        with pytest.raises(PermissionError):
-            clusters.set(
-                Cluster(options=Options(host="b.lab", port=9090, api_key="syk_b"))
-            )
-        after = {p: p.read_bytes() for d in (current, legacy) for p in d.iterdir()}
-        assert after == before
-        for d in (current, legacy):
-            cluster = Clusters(File(config_dir=d), keyring).get()
-            assert cluster is not None
-            assert cluster.options.host == "a.lab"
-            assert cluster.options.api_key == "syk_a"
-
-    def test_failed_first_replace_restores_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should replace and restore no file, and leave no other file, when the first
-        file cannot be replaced.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        config = File(config_dir=current, legacy_dir=legacy)
-        config.set("a", 1)
-        calls: list[Path] = []
-
-        def fail(src: str, dst: Path) -> None:
-            calls.append(dst)
-            raise PermissionError("replace")
-
-        monkeypatch.setattr(file, "_replace", fail)
-        with pytest.raises(PermissionError):
-            config.set("a", 2)
-        assert calls == [(current / "config.json").resolve()]
-        for d in (current, legacy):
-            assert [p.name for p in d.iterdir()] == ["config.json"]
-            assert File(config_dir=d).config == {"a": 1}
-
-    def test_backup_left_behind_after_a_save(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should save when a backup cannot be removed, and remove it on the next
-        save.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        config = File(config_dir=current, legacy_dir=legacy)
-        config.set("a", 1)
-        unlink = Path.unlink
-
-        def keep_backups(self: Path, missing_ok: bool = False) -> None:
-            if self.name.endswith(".bak"):
-                raise PermissionError("in use")
-            unlink(self, missing_ok=missing_ok)
-
-        with monkeypatch.context() as m:
-            m.setattr(Path, "unlink", keep_backups)
-            config.set("a", 2)
-        for d in (current, legacy):
-            assert File(config_dir=d).config == {"a": 2}
-        config.set("a", 3)
-        for d in (current, legacy):
-            assert [p.name for p in d.iterdir()] == ["config.json"]
-
-    def test_reads_a_newer_legacy_login(self, tmp_path: Path) -> None:
-        """Should read the legacy file when a 0.62 client saved a login to another Core
-        there after a new login.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        keyring = MemoryKeyring()
-        new = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
-        new.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
         old = Clusters(File(config_dir=legacy), keyring)
-        old.set(Cluster(options=Options(host="b.lab", port=9090, api_key="syk_b")))
-        stamp = (current / "config.json").stat().st_mtime_ns
-        os.utime(legacy / "config.json", ns=(stamp + 10**9, stamp + 10**9))
+        old.set(Cluster(options=Options(host="old.lab", port=9090, api_key="syk_o")))
         cluster = Clusters(File(config_dir=current, legacy_dir=legacy), keyring).get()
         assert cluster is not None
-        assert cluster.options.host == "b.lab"
-        assert cluster.options.api_key == "syk_b"
+        assert cluster.options.host == "old.lab"
+        assert cluster.options.api_key == "syk_o"
+        assert not current.exists()
 
-    def test_reads_the_config_dir_on_a_tie(self, tmp_path: Path) -> None:
-        """Should read the file in the config directory when both files have the same
-        modified time.
+    def test_prefers_the_config_dir(self, tmp_path: Path) -> None:
+        """Should load the file in the config directory over a newer legacy file,
+        and leave the legacy file on a write.
         """
         current, legacy = tmp_path / "current", tmp_path / "legacy"
-        File(config_dir=legacy).set("a", 1)
         File(config_dir=current).set("a", 2)
+        File(config_dir=legacy).set("a", 1)
         stamp = (current / "config.json").stat().st_mtime_ns
-        os.utime(legacy / "config.json", ns=(stamp, stamp))
-        assert File(config_dir=current, legacy_dir=legacy).config == {"a": 2}
+        os.utime(legacy / "config.json", ns=(stamp + 10**9, stamp + 10**9))
+        config = File(config_dir=current, legacy_dir=legacy)
+        assert config.config == {"a": 2}
+        config.set("a", 3)
+        assert File(config_dir=legacy).config == {"a": 1}
 
-    def test_legacy_reader_sees_a_new_login(self, tmp_path: Path) -> None:
-        """Should keep the legacy file current, so an older client reads the Core of
-        the last login.
+    def test_logout_removes_a_legacy_login(self, tmp_path: Path) -> None:
+        """Should write a new file without a login that only the legacy file holds
+        when a logout deletes it, and leave the legacy file as it was.
         """
         current, legacy = tmp_path / "current", tmp_path / "legacy"
         keyring = MemoryKeyring()
         old = Clusters(File(config_dir=legacy), keyring)
         old.set(Cluster(options=Options(host="old.lab", port=9090, api_key="syk_o")))
-        new = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
-        new.set(Cluster(options=Options(host="new.lab", port=9090, api_key="syk_n")))
-        cluster = Clusters(File(config_dir=legacy), keyring).get()
-        assert cluster is not None
-        assert cluster.options.host == "new.lab"
-        assert cluster.options.api_key == "syk_n"
+        before = (legacy / "config.json").read_bytes()
+        config = File(config_dir=current, legacy_dir=legacy)
+        config.set("clusters", {})
+        assert File(config_dir=current).config == {"clusters": {}}
+        after = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
+        assert after.get() is None
+        assert (legacy / "config.json").read_bytes() == before
+
+    def test_carries_the_legacy_file_over(self, tmp_path: Path) -> None:
+        """Should write the legacy entries and a new key to the config directory on
+        the first save, and leave the legacy file as it was.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        File(config_dir=legacy).set("a", 1)
+        before = (legacy / "config.json").read_bytes()
+        File(config_dir=current, legacy_dir=legacy).set("b", 2)
+        assert File(config_dir=current).config == {"a": 1, "b": 2}
+        assert (legacy / "config.json").read_bytes() == before
+
+    def test_missing_files_with_a_legacy_dir(self, tmp_path: Path) -> None:
+        """Should load an empty config, and write nothing, when neither file
+        exists.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        assert File(config_dir=current, legacy_dir=legacy).config == {}
+        assert list(tmp_path.iterdir()) == []
+
+    def test_does_not_read_the_legacy_file_when_the_config_dir_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """Should name the file in the config directory when it exists but cannot be
+        read, and not load the legacy file.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        (current / "config.json").mkdir(parents=True)
+        File(config_dir=legacy).set("a", 1)
+        with pytest.raises(ConfigurationError, match="Cannot read") as e:
+            File(config_dir=current, legacy_dir=legacy)
+        assert str(current / "config.json") in str(e.value)
+        assert str(legacy / "config.json") not in str(e.value)
+
+    def test_names_an_unreadable_legacy_file(self, tmp_path: Path) -> None:
+        """Should name the legacy file when only it exists and it cannot be read."""
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        (legacy / "config.json").mkdir(parents=True)
+        with pytest.raises(ConfigurationError, match="Cannot read") as e:
+            File(config_dir=current, legacy_dir=legacy)
+        assert str(legacy / "config.json") in str(e.value)
+
+    def test_failed_replace_changes_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should leave the saved file, the legacy file, and no other file when the
+        file cannot be replaced.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        File(config_dir=legacy).set("a", 1)
+        config = File(config_dir=current, legacy_dir=legacy)
+
+        def fail(src: str, dst: Path) -> None:
+            raise PermissionError("replace")
+
+        monkeypatch.setattr(file, "_replace", fail)
+        with pytest.raises(PermissionError):
+            config.set("a", 2)
+        assert list(current.iterdir()) == []
+        assert File(config_dir=legacy).config == {"a": 1}
+        assert config.config == {"a": 1}
 
     def test_missing_file(self, tmp_path: Path) -> None:
         """Should load an empty config, and write nothing, when no file exists."""
@@ -490,7 +411,7 @@ class TestLoadDesktopOptions:
         write_desktop_file(desktop_file, port=4321)
         helper = FakeHelper()
         assert load_desktop_options(desktop_file, helper) == Options(
-            host="127.0.0.1", port=4321, secure=False, api_key="syk_k_s"
+            host="127.0.0.1", port=4321, insecure=True, api_key="syk_k_s"
         )
         assert helper.paths == [HELPER]
 
@@ -605,7 +526,7 @@ class TestLoadDesktopOptions:
             load_desktop_options(desktop_file, time_out)
 
 
-ENV = {"SYNNAX_HOST": "core.lab", "SYNNAX_API_KEY": "syk_env"}
+ENV = {"SYNNAX_CLIENT_HOST": "core.lab", "SYNNAX_CLIENT_API_KEY": "syk_env"}
 
 
 class TestLoadEnvOptions:
@@ -618,65 +539,203 @@ class TestLoadEnvOptions:
         assert load_env_options(
             {
                 **ENV,
-                "SYNNAX_PORT": "9091",
-                "SYNNAX_SECURE": "TRUE",
-                "SYNNAX_CA_CERT": "~/ca.crt",
+                "SYNNAX_CLIENT_PORT": "9091",
+                "SYNNAX_CLIENT_INSECURE": "FALSE",
+                "SYNNAX_CLIENT_CA_CERT": "~/ca.crt",
             }
         ) == {
             "host": "core.lab",
             "api_key": "syk_env",
             "port": 9091,
-            "secure": True,
+            "insecure": False,
             "ca_cert": os.path.expanduser("~/ca.crt"),
         }
 
     def test_one_variable(self) -> None:
         """Should read one variable without the others."""
-        assert load_env_options({"SYNNAX_API_KEY": "syk_env"}) == {"api_key": "syk_env"}
+        assert load_env_options({"SYNNAX_CLIENT_API_KEY": "syk_env"}) == {
+            "api_key": "syk_env"
+        }
 
     def test_strips_values(self) -> None:
         """Should strip whitespace, such as the newline that ends a secret file."""
         assert load_env_options(
-            {"SYNNAX_HOST": " core.lab\n", "SYNNAX_SECURE": "true "}
-        ) == {"host": "core.lab", "secure": True}
+            {"SYNNAX_CLIENT_HOST": " core.lab\n", "SYNNAX_CLIENT_INSECURE": "true "}
+        ) == {"host": "core.lab", "insecure": True}
 
     @pytest.mark.parametrize(
         "name",
-        ["SYNNAX_HOST", "SYNNAX_PORT", "SYNNAX_API_KEY", "SYNNAX_SECURE"],
+        [
+            "SYNNAX_CLIENT_HOST",
+            "SYNNAX_CLIENT_PORT",
+            "SYNNAX_CLIENT_API_KEY",
+            "SYNNAX_CLIENT_INSECURE",
+            "SYNNAX_SECURE",
+        ],
     )
     def test_blank_is_unset(self, name: str) -> None:
         """Should treat a value of only whitespace as unset."""
         assert load_env_options({name: "  "}) == {}
 
     @pytest.mark.parametrize(
-        ("value", "secure"),
+        ("value", "insecure"),
         [("1", True), ("yes", True), ("0", False), ("false", False), ("no", False)],
     )
-    def test_secure_values(self, value: str, secure: bool) -> None:
-        """Should read the true and false spellings of SYNNAX_SECURE."""
-        assert load_env_options({"SYNNAX_SECURE": value}) == {"secure": secure}
+    def test_insecure_values(self, value: str, insecure: bool) -> None:
+        """Should read the true and false spellings of SYNNAX_CLIENT_INSECURE."""
+        assert load_env_options({"SYNNAX_CLIENT_INSECURE": value}) == {
+            "insecure": insecure
+        }
 
     @pytest.mark.parametrize(
         ("env", "message"),
         [
-            ({"SYNNAX_PORT": "abc"}, "SYNNAX_PORT must be a port"),
-            ({"SYNNAX_PORT": "0"}, "SYNNAX_PORT must be a port"),
-            ({"SYNNAX_PORT": "65536"}, "SYNNAX_PORT must be a port"),
+            ({"SYNNAX_CLIENT_PORT": "abc"}, "SYNNAX_CLIENT_PORT must be a port"),
+            ({"SYNNAX_CLIENT_PORT": "0"}, "SYNNAX_CLIENT_PORT must be a port"),
+            ({"SYNNAX_CLIENT_PORT": "65536"}, "SYNNAX_CLIENT_PORT must be a port"),
+            (
+                {"SYNNAX_CLIENT_INSECURE": "maybe"},
+                "SYNNAX_CLIENT_INSECURE must be true or false",
+            ),
             ({"SYNNAX_SECURE": "maybe"}, "SYNNAX_SECURE must be true or false"),
+            (
+                {"SYNNAX_CLIENT_INSECURE": "true", "SYNNAX_CLIENT_CA_CERT": "/ca.crt"},
+                "^SYNNAX_CLIENT_CA_CERT requires TLS; leave SYNNAX_CLIENT_INSECURE out "
+                "or set it to false$",
+            ),
+            (
+                {"SYNNAX_SECURE": "false", "SYNNAX_CLIENT_CA_CERT": "/ca.crt"},
+                "^SYNNAX_CLIENT_CA_CERT requires TLS; leave SYNNAX_SECURE out or set "
+                "it to true$",
+            ),
         ],
-        ids=["port-text", "port-zero", "port-high", "secure"],
+        ids=[
+            "port-text",
+            "port-zero",
+            "port-high",
+            "insecure",
+            "secure",
+            "ca-insecure",
+            "ca-not-secure",
+        ],
     )
     def test_invalid(self, env: dict[str, str], message: str) -> None:
         """Should name the variable that is wrong."""
         with pytest.raises(ValidationError, match=message):
             load_env_options(env)
 
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_PORT", "SYNNAX_PORT"])
+    def test_invalid_port_names_its_variable(self, name: str) -> None:
+        """Should name the variable that supplied the port, new or deprecated."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            with pytest.raises(ValidationError, match=f"^{name} must be a port"):
+                load_env_options({name: "abc"})
+
+    @pytest.mark.parametrize(
+        ("tls", "expected"),
+        [
+            ({"SYNNAX_CLIENT_INSECURE": "true"}, {"insecure": True}),
+            ({"SYNNAX_SECURE": "false"}, {"secure": False}),
+        ],
+        ids=["insecure", "secure"],
+    )
+    def test_insecure_ignores_deprecated_ca_cert(
+        self, tls: dict[str, str], expected: dict[str, Any]
+    ) -> None:
+        """Should ignore SYNNAX_CA_CERT without TLS, with no warning, since it can be
+        the Core's.
+        """
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            assert load_env_options({**tls, "SYNNAX_CA_CERT": "/ca.crt"}) == expected
+        assert not [w for w in record if "SYNNAX_CA_CERT" in str(w.message)]
+
+    @pytest.mark.parametrize(
+        ("alias", "value", "expected"),
+        [
+            ("SYNNAX_HOST", "core.lab", {"host": "core.lab"}),
+            ("SYNNAX_PORT", "9091", {"port": 9091}),
+            ("SYNNAX_API_KEY", "syk_env", {"api_key": "syk_env"}),
+            ("SYNNAX_CA_CERT", "/ca.crt", {"ca_cert": "/ca.crt"}),
+        ],
+    )
+    def test_deprecated_name(
+        self, alias: str, value: str, expected: dict[str, Any]
+    ) -> None:
+        """Should read a deprecated name set alone, with a DeprecationWarning."""
+        name = alias.replace("SYNNAX_", "SYNNAX_CLIENT_")
+        with pytest.warns(DeprecationWarning, match=f"{alias} is deprecated.*{name}"):
+            assert load_env_options({alias: value}) == expected
+
+    @pytest.mark.parametrize(
+        "alias", ["SYNNAX_HOST", "SYNNAX_PORT", "SYNNAX_API_KEY", "SYNNAX_CA_CERT"]
+    )
+    def test_new_name_wins(self, alias: str) -> None:
+        """Should take the new name over a different deprecated value, with no warning,
+        since the old name can hold a value meant for the Core.
+        """
+        name = alias.replace("SYNNAX_", "SYNNAX_CLIENT_")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert load_env_options({name: "9091", alias: "9092"}) == (
+                load_env_options({name: "9091"})
+            )
+
+    def test_deprecated_warning_names_the_caller(self) -> None:
+        """Should attribute the DeprecationWarning to the caller's line."""
+        line = sys._getframe().f_lineno + 2
+        with pytest.warns(DeprecationWarning, match="SYNNAX_HOST") as record:
+            load_env_options({"SYNNAX_HOST": "core.lab"})
+        assert (record[0].filename, record[0].lineno) == (__file__, line)
+
+
+class TestOptions:
+    @pytest.mark.parametrize(("secure", "insecure"), [(False, True), (True, False)])
+    def test_deprecated_secure(self, secure: bool, insecure: bool) -> None:
+        """Should take secure as the inverse of insecure, and warn."""
+        with pytest.warns(DeprecationWarning, match="stop working in Synnax 0.64"):
+            opts = Options.model_validate({"host": "h", "port": 1, "secure": secure})
+        assert opts.insecure == insecure
+
+    def test_read_secure(self) -> None:
+        """Should read secure as the inverse of insecure, and warn."""
+        opts = Options(host="h", port=1, insecure=True)
+        with pytest.warns(DeprecationWarning, match="stop working in Synnax 0.64"):
+            assert not opts.secure
+
+    def test_warning_names_the_caller(self) -> None:
+        """Should attribute the DeprecationWarning to the line that gives secure."""
+        line = sys._getframe().f_lineno + 2
+        with pytest.warns(DeprecationWarning, match="stop working") as record:
+            Options.model_validate({"host": "h", "port": 1, "secure": False})
+        assert (record[0].filename, record[0].lineno) == (__file__, line)
+
+    @pytest.mark.parametrize("insecure", [True, False])
+    def test_agreeing_insecure_and_secure(self, insecure: bool) -> None:
+        """Should take insecure and the deprecated secure when they agree, with no
+        warning.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts = Options.model_validate(
+                {"host": "h", "port": 1, "insecure": insecure, "secure": not insecure}
+            )
+        assert opts.insecure == insecure
+
+    @pytest.mark.parametrize("insecure", [True, False])
+    def test_disagreeing_insecure_and_secure(self, insecure: bool) -> None:
+        """Should reject insecure and the deprecated secure when they disagree."""
+        with pytest.raises(ValidationError, match="disagree"):
+            Options.model_validate(
+                {"host": "h", "port": 1, "insecure": insecure, "secure": insecure}
+            )
+
 
 SAVED = Options(
     host="saved.lab",
     port=1,
     api_key="syk_saved",
-    secure=True,
     ca_cert="/saved/ca.crt",
 )
 
@@ -685,19 +744,20 @@ class TestLoadOptions:
     @pytest.mark.parametrize(
         ("field", "arg", "env", "expected"),
         [
-            ("host", "arg.lab", {"SYNNAX_HOST": "env.lab"}, "arg.lab"),
-            ("host", None, {"SYNNAX_HOST": "env.lab"}, "env.lab"),
-            ("port", 1, {"SYNNAX_PORT": "2"}, 1),
-            ("port", None, {"SYNNAX_PORT": "2"}, 2),
+            ("host", "arg.lab", {"SYNNAX_CLIENT_HOST": "env.lab"}, "arg.lab"),
+            ("host", None, {"SYNNAX_CLIENT_HOST": "env.lab"}, "env.lab"),
+            ("port", 1, {"SYNNAX_CLIENT_PORT": "2"}, 1),
+            ("port", None, {"SYNNAX_CLIENT_PORT": "2"}, 2),
             ("port", None, {}, 9090),
-            ("api_key", "syk_arg", {"SYNNAX_API_KEY": "syk_env"}, "syk_arg"),
-            ("api_key", None, {"SYNNAX_API_KEY": "syk_env"}, "syk_env"),
-            ("secure", False, {"SYNNAX_SECURE": "true"}, False),
-            ("secure", None, {"SYNNAX_SECURE": "true"}, True),
-            ("secure", None, {}, False),
-            ("ca_cert", "/arg.crt", {"SYNNAX_CA_CERT": "/env.crt"}, "/arg.crt"),
-            ("ca_cert", None, {"SYNNAX_CA_CERT": "/env.crt"}, "/env.crt"),
-            ("ca_cert", "", {"SYNNAX_CA_CERT": "/env.crt"}, "/env.crt"),
+            ("api_key", "syk_arg", {"SYNNAX_CLIENT_API_KEY": "syk_env"}, "syk_arg"),
+            ("api_key", None, {"SYNNAX_CLIENT_API_KEY": "syk_env"}, "syk_env"),
+            ("insecure", True, {"SYNNAX_CLIENT_INSECURE": "false"}, True),
+            ("insecure", None, {"SYNNAX_CLIENT_INSECURE": "true"}, True),
+            ("insecure", None, {"SYNNAX_CLIENT_INSECURE": "false"}, False),
+            ("insecure", None, {}, False),
+            ("ca_cert", "/arg.crt", {"SYNNAX_CLIENT_CA_CERT": "/env.crt"}, "/arg.crt"),
+            ("ca_cert", None, {"SYNNAX_CLIENT_CA_CERT": "/env.crt"}, "/env.crt"),
+            ("ca_cert", "", {"SYNNAX_CLIENT_CA_CERT": "/env.crt"}, "/env.crt"),
             ("ca_cert", None, {}, None),
         ],
     )
@@ -725,11 +785,11 @@ class TestLoadOptions:
     def test_host_in_code_with_env_key(
         self, clusters: Clusters, desktop_file: Path
     ) -> None:
-        """Should connect to the host in code with the key in SYNNAX_API_KEY."""
+        """Should connect to the host in code with the key in SYNNAX_CLIENT_API_KEY."""
         opts, embedded = load_options(
             host="rig",
             port=9090,
-            env={"SYNNAX_API_KEY": "syk_env"},
+            env={"SYNNAX_CLIENT_API_KEY": "syk_env"},
             clusters=clusters,
             desktop_file=desktop_file,
         )
@@ -739,7 +799,9 @@ class TestLoadOptions:
     def test_password_replaces_env_key(
         self, clusters: Clusters, desktop_file: Path
     ) -> None:
-        """Should log in with the given username and password, not SYNNAX_API_KEY."""
+        """Should log in with the given username and password, not
+        SYNNAX_CLIENT_API_KEY.
+        """
         opts, _ = load_options(
             username="u",
             password="p",
@@ -754,25 +816,28 @@ class TestLoadOptions:
         [
             ({}, {}, SAVED),
             ({"port": 2}, {}, SAVED.model_copy(update={"port": 2})),
-            ({}, {"SYNNAX_PORT": "3"}, SAVED.model_copy(update={"port": 3})),
+            ({}, {"SYNNAX_CLIENT_PORT": "3"}, SAVED.model_copy(update={"port": 3})),
             (
-                {"secure": False},
+                {"insecure": True},
                 {},
-                SAVED.model_copy(update={"secure": False, "ca_cert": None}),
+                SAVED.model_copy(update={"insecure": True, "ca_cert": None}),
             ),
             (
                 {},
-                {"SYNNAX_SECURE": "false"},
-                SAVED.model_copy(update={"secure": False, "ca_cert": None}),
+                {"SYNNAX_CLIENT_INSECURE": "true"},
+                SAVED.model_copy(update={"insecure": True, "ca_cert": None}),
             ),
             (
                 {},
-                {"SYNNAX_SECURE": "true", "SYNNAX_CA_CERT": "/env.crt"},
+                {
+                    "SYNNAX_CLIENT_INSECURE": "false",
+                    "SYNNAX_CLIENT_CA_CERT": "/env.crt",
+                },
                 SAVED.model_copy(update={"ca_cert": "/env.crt"}),
             ),
             (
                 {},
-                {"SYNNAX_CA_CERT": "/env.crt"},
+                {"SYNNAX_CLIENT_CA_CERT": "/env.crt"},
                 SAVED.model_copy(update={"ca_cert": "/env.crt"}),
             ),
             (
@@ -787,12 +852,12 @@ class TestLoadOptions:
             ),
             (
                 {},
-                {"SYNNAX_API_KEY": "syk_env"},
+                {"SYNNAX_CLIENT_API_KEY": "syk_env"},
                 SAVED.model_copy(update={"api_key": "syk_env"}),
             ),
             (
                 {"username": "u", "password": "p"},
-                {"SYNNAX_API_KEY": "syk_env"},
+                {"SYNNAX_CLIENT_API_KEY": "syk_env"},
                 SAVED.model_copy(
                     update={"api_key": "", "username": "u", "password": "p"}
                 ),
@@ -802,8 +867,8 @@ class TestLoadOptions:
             "saved",
             "port-arg",
             "port-env",
-            "secure-arg",
-            "secure-env",
+            "insecure-arg",
+            "insecure-env",
             "tls-env",
             "ca-cert-env",
             "ca-cert-arg",
@@ -830,25 +895,83 @@ class TestLoadOptions:
     def test_password_login_replaced_by_env_key(
         self, clusters: Clusters, desktop_file: Path
     ) -> None:
-        """Should drop the saved username and password for SYNNAX_API_KEY."""
+        """Should drop the saved username and password for SYNNAX_CLIENT_API_KEY."""
         clusters.set(
             Cluster(options=Options(host="h", port=1, username="u", password="p"))
         )
         opts, _ = load_options(
-            env={"SYNNAX_API_KEY": "syk_env"},
+            env={"SYNNAX_CLIENT_API_KEY": "syk_env"},
             clusters=clusters,
             desktop_file=desktop_file,
         )
         assert (opts.username, opts.password, opts.api_key) == ("", "", "syk_env")
 
+    @pytest.mark.parametrize("source", ["key", "password", "desktop"])
+    @pytest.mark.parametrize(
+        ("stored", "insecure"),
+        [
+            ({}, True),
+            ({"secure": True}, False),
+            ({"secure": False}, True),
+            ({"insecure": False}, False),
+            ({"insecure": True}, True),
+            ({"insecure": True, "secure": False}, True),
+            ({"insecure": False, "secure": True}, False),
+            ({"insecure": True, "secure": True}, True),
+            ({"insecure": False, "secure": False}, False),
+        ],
+        ids=[
+            "neither",
+            "secure",
+            "not-secure",
+            "not-insecure",
+            "insecure",
+            "both-cleartext",
+            "both-tls",
+            "disagree-insecure-wins",
+            "disagree-insecure-false-wins",
+        ],
+    )
+    def test_stored_tls_field(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        source: str,
+        stored: dict[str, bool],
+        insecure: bool,
+    ) -> None:
+        """Should read insecure, or the secure field of Synnax 0.62, from a saved Core.
+        insecure wins when both are saved, and a Core saved with neither field connects
+        without TLS.
+        """
+        address = {"host": "h", "port": 1, **stored}
+        if source == "desktop":
+            desktop_file.write_text(
+                json.dumps({**address, "api_key_helper": str(HELPER)}),
+                encoding="utf-8",
+            )
+        elif source == "key":
+            clusters.internal.set("clusters.default", {"options": address})
+            clusters.keyring.set_password("synnax.api_key", "default@h:1", "syk_k")
+        else:
+            options = {**address, "username": "u"}
+            clusters.internal.set("clusters.default", {"options": options})
+            clusters.keyring.set_password("synnax", "default", "p")
+        opts, _ = load_options(
+            clusters=clusters,
+            desktop_file=desktop_file,
+            run_desktop_helper=FakeHelper(),
+        )
+        assert opts.insecure == insecure
+
     @pytest.mark.parametrize(
         ("args", "expected"),
         [
-            ({"secure": True}, (True, None)),
-            ({"secure": False}, (False, None)),
-            ({"secure": True, "ca_cert": "/arg.crt"}, (True, "/arg.crt")),
-            ({"ca_cert": "/arg.crt"}, (True, "/arg.crt")),
-            ({}, (True, "/env.crt")),
+            ({"insecure": False}, (False, None)),
+            ({"insecure": True}, (True, None)),
+            ({"insecure": False, "ca_cert": "/arg.crt"}, (False, "/arg.crt")),
+            ({"ca_cert": "/arg.crt"}, (False, "/arg.crt")),
+            ({}, (False, "/env.crt")),
         ],
         ids=["system-roots", "no-tls", "arg-cert", "arg-cert-alone", "env"],
     )
@@ -859,24 +982,423 @@ class TestLoadOptions:
         args: dict[str, Any],
         expected: tuple[bool, str | None],
     ) -> None:
-        """Should take secure and ca_cert together from the first source that sets
+        """Should take insecure and ca_cert together from the first source that sets
         one of them.
         """
         opts, _ = load_options(
             host="h",
             api_key="syk_k",
             **args,
-            env={"SYNNAX_SECURE": "true", "SYNNAX_CA_CERT": "/env.crt"},
+            env={
+                "SYNNAX_CLIENT_INSECURE": "false",
+                "SYNNAX_CLIENT_CA_CERT": "/env.crt",
+            },
             clusters=clusters,
             desktop_file=desktop_file,
         )
-        assert (opts.secure, opts.ca_cert) == expected
+        assert (opts.insecure, opts.ca_cert) == expected
+
+    def test_desktop_without_tls_ignores_the_old_ca_cert(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should ignore SYNNAX_CA_CERT, with no warning, when the Synnax Desktop file
+        turns TLS off.
+        """
+        write_desktop_file(desktop_file, port=1)
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            opts, _ = load_options(
+                env={"SYNNAX_CA_CERT": "/old.crt"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+                run_desktop_helper=FakeHelper(),
+            )
+        assert (opts.insecure, opts.ca_cert) == (True, None)
+        assert not record
+
+    def test_new_ca_cert_turns_tls_on_over_desktop(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should turn TLS on with SYNNAX_CLIENT_CA_CERT, with no error or warning, when
+        the Synnax Desktop file turns TLS off.
+        """
+        write_desktop_file(desktop_file, port=1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                env={"SYNNAX_CLIENT_CA_CERT": "/new.crt"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+                run_desktop_helper=FakeHelper(),
+            )
+        assert (opts.insecure, opts.ca_cert) == (False, "/new.crt")
+
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_PORT", "SYNNAX_PORT"])
+    def test_port_argument_skips_the_port_variable(
+        self, clusters: Clusters, desktop_file: Path, name: str
+    ) -> None:
+        """Should not read a port variable, even one that is not valid, when the
+        argument gives the port.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                host="h",
+                port=5,
+                api_key="k",
+                env={name: "abc"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert opts.port == 5
+
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_INSECURE", "SYNNAX_SECURE"])
+    @pytest.mark.parametrize(
+        "tls", [{"insecure": True}, {"ca_cert": "/a"}], ids=["insecure", "ca-cert"]
+    )
+    def test_tls_arguments_skip_the_tls_variables(
+        self, clusters: Clusters, desktop_file: Path, name: str, tls: dict[str, Any]
+    ) -> None:
+        """Should not read a TLS variable, even one that is not valid, when the
+        arguments set TLS.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                host="h",
+                api_key="k",
+                **tls,
+                env={name: "maybe"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert (opts.insecure, opts.ca_cert) == (
+            tls.get("insecure", False),
+            tls.get("ca_cert"),
+        )
+
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_CA_CERT", "SYNNAX_CA_CERT"])
+    def test_arguments_skip_the_env_tls_check(
+        self, clusters: Clusters, desktop_file: Path, name: str
+    ) -> None:
+        """Should not check the TLS variables when the arguments set TLS."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                host="h",
+                api_key="k",
+                insecure=False,
+                ca_cert="/a",
+                env={"SYNNAX_SECURE": "false", name: "/b"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert (opts.insecure, opts.ca_cert) == (False, "/a")
+
+    @pytest.mark.parametrize("insecure", [True, False])
+    def test_warns_for_a_secure_argument_with_insecure(
+        self, clusters: Clusters, desktop_file: Path, insecure: bool
+    ) -> None:
+        """Should warn when an argument gives secure, even with an insecure that
+        agrees.
+        """
+        with pytest.warns(DeprecationWarning, match="stop working") as record:
+            opts, _ = load_options(
+                host="h",
+                api_key="k",
+                insecure=insecure,
+                secure=not insecure,
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert opts.insecure == insecure
+        assert len(record) == 1
+
+    @pytest.mark.parametrize(
+        ("args", "saved_insecure", "expected", "warning"),
+        [
+            ({}, True, (True, None), None),
+            ({}, False, (False, "/old.crt"), "SYNNAX_CA_CERT is deprecated"),
+        ],
+        ids=["insecure-saved", "tls"],
+    )
+    def test_deprecated_ca_cert_without_tls(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        saved_insecure: bool,
+        expected: tuple[bool, str | None],
+        warning: str | None,
+    ) -> None:
+        """Should ignore SYNNAX_CA_CERT, with no warning, when any source turns TLS
+        off, and use it with a warning otherwise.
+        """
+        clusters.set(
+            Cluster(
+                options=SAVED.model_copy(
+                    update={"insecure": saved_insecure, "ca_cert": None}
+                )
+            )
+        )
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            opts, _ = load_options(
+                **args,
+                env={"SYNNAX_CA_CERT": "/old.crt"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert (opts.insecure, opts.ca_cert) == expected
+        messages = [str(w.message) for w in record]
+        assert len(messages) == (0 if warning is None else 1)
+        assert all(warning is not None and warning in m for m in messages)
+
+    @pytest.mark.parametrize(
+        ("args", "name", "value", "field", "expected"),
+        [
+            ({"api_key": "syk_arg"}, "SYNNAX_HOST", "env.lab", "host", "env.lab"),
+            ({"host": "h", "api_key": "syk_arg"}, "SYNNAX_PORT", "2", "port", 2),
+            ({"host": "h"}, "SYNNAX_API_KEY", "syk_env", "api_key", "syk_env"),
+        ],
+        ids=["host", "port", "api-key"],
+    )
+    def test_warns_for_used_alias(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        name: str,
+        value: str,
+        field: str,
+        expected: object,
+    ) -> None:
+        """Should use a deprecated variable set alone, with one DeprecationWarning."""
+        with pytest.warns(DeprecationWarning, match=f"{name} is deprecated") as record:
+            opts, _ = load_options(
+                **args, env={name: value}, clusters=clusters, desktop_file=desktop_file
+            )
+        assert getattr(opts, field) == expected
+        assert len(record) == 1
+
+    @pytest.mark.parametrize(
+        ("args", "env", "expected"),
+        [
+            (
+                {"host": "arg.lab", "api_key": "syk_arg"},
+                {"SYNNAX_HOST": "env.lab"},
+                {"host": "arg.lab"},
+            ),
+            ({"port": 1}, {"SYNNAX_PORT": "2"}, {"port": 1}),
+            ({"api_key": "syk_arg"}, {"SYNNAX_API_KEY": "k"}, {"api_key": "syk_arg"}),
+            (
+                {"username": "u", "password": "p"},
+                {"SYNNAX_API_KEY": "k"},
+                {"api_key": "", "username": "u"},
+            ),
+            (
+                {"insecure": True},
+                {"SYNNAX_CA_CERT": "/old.crt"},
+                {"insecure": True, "ca_cert": None},
+            ),
+            (
+                {"ca_cert": "/arg.crt"},
+                {"SYNNAX_CA_CERT": "/old.crt"},
+                {"insecure": False, "ca_cert": "/arg.crt"},
+            ),
+            ({"insecure": False}, {"SYNNAX_SECURE": "false"}, {"insecure": False}),
+        ],
+        ids=[
+            "host",
+            "port",
+            "api-key",
+            "credentials",
+            "ca-insecure",
+            "ca-cert",
+            "secure",
+        ],
+    )
+    def test_no_warning_for_overridden_alias(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        env: dict[str, str],
+        expected: dict[str, Any],
+    ) -> None:
+        """Should not warn for a deprecated variable whose value an argument
+        replaces.
+        """
+        clusters.set(Cluster(options=SAVED))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                **args, env=env, clusters=clusters, desktop_file=desktop_file
+            )
+        assert {k: getattr(opts, k) for k in expected} == expected
+
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            (
+                {"insecure": True},
+                "^ca_cert requires TLS; leave insecure out or set it to False$",
+            ),
+            (
+                {"secure": False},
+                "^ca_cert requires TLS; leave secure out or set it to True$",
+            ),
+        ],
+        ids=["insecure", "secure"],
+    )
+    def test_ca_cert_argument_without_tls(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        message: str,
+    ) -> None:
+        """Should raise ValidationError, naming the argument to change, when a ca_cert
+        argument comes with an argument that turns TLS off.
+        """
+        with pytest.raises(ValidationError, match=message):
+            load_options(
+                host="core.lab",
+                api_key="syk_arg",
+                ca_cert="/ca.crt",
+                **args,
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+
+    @pytest.mark.parametrize(
+        ("args", "env", "insecure"),
+        [
+            ({"secure": False}, {}, True),
+            ({"secure": True}, {}, False),
+            ({}, {"SYNNAX_SECURE": "false"}, True),
+            ({}, {"SYNNAX_SECURE": "true"}, False),
+        ],
+        ids=["arg-cleartext", "arg-tls", "env-cleartext", "env-tls"],
+    )
+    def test_deprecated_secure(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        env: dict[str, str],
+        insecure: bool,
+    ) -> None:
+        """Should read secure and SYNNAX_SECURE as the inverse of insecure, and warn."""
+        with pytest.warns(DeprecationWarning, match="stop working in Synnax 0.64"):
+            opts, _ = load_options(
+                host="h",
+                api_key="syk_k",
+                **args,
+                env=env,
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert opts.insecure == insecure
+
+    def test_warning_names_the_caller(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should attribute the DeprecationWarning to the line that gives secure."""
+        args: dict[str, Any] = {
+            "host": "h",
+            "api_key": "syk_k",
+            "clusters": clusters,
+            "desktop_file": desktop_file,
+        }
+        line = sys._getframe().f_lineno + 2
+        with pytest.warns(DeprecationWarning, match="stop working") as record:
+            load_options(secure=False, **args)
+        assert (record[0].filename, record[0].lineno) == (__file__, line)
+
+    @pytest.mark.parametrize(
+        ("args", "env", "insecure"),
+        [
+            ({}, {"SYNNAX_CLIENT_INSECURE": "true", "SYNNAX_SECURE": "false"}, True),
+            ({}, {"SYNNAX_CLIENT_INSECURE": "false", "SYNNAX_SECURE": "true"}, False),
+        ],
+        ids=["env-cleartext", "env-tls"],
+    )
+    def test_agreeing_insecure_and_secure(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        env: dict[str, str],
+        insecure: bool,
+    ) -> None:
+        """Should take SYNNAX_CLIENT_INSECURE and the deprecated SYNNAX_SECURE when
+        they agree, with no warning.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                host="h",
+                api_key="syk_k",
+                **args,
+                env=env,
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert opts.insecure == insecure
+
+    @pytest.mark.parametrize("insecure", [True, False])
+    def test_disagreeing_insecure_and_secure(
+        self, clusters: Clusters, desktop_file: Path, insecure: bool
+    ) -> None:
+        """Should reject the insecure and deprecated secure arguments when they
+        disagree.
+        """
+        with (
+            pytest.warns(DeprecationWarning, match="stop working"),
+            pytest.raises(ValidationError, match="disagree"),
+        ):
+            load_options(
+                host="h",
+                api_key="syk_k",
+                insecure=insecure,
+                secure=insecure,
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+
+    @pytest.mark.parametrize("insecure", [True, False])
+    def test_insecure_variable_wins_over_secure(
+        self, clusters: Clusters, desktop_file: Path, insecure: bool
+    ) -> None:
+        """Should take SYNNAX_CLIENT_INSECURE over a disagreeing SYNNAX_SECURE, with no
+        warning, since the old name can hold a value meant for the Core.
+        """
+        env = {
+            "SYNNAX_CLIENT_INSECURE": str(insecure),
+            "SYNNAX_SECURE": str(insecure),
+        }
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                host="h",
+                api_key="syk_k",
+                env=env,
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert opts.insecure == insecure
+
+    def test_insecure_variable_ignores_invalid_secure(self) -> None:
+        """Should not read SYNNAX_SECURE when SYNNAX_CLIENT_INSECURE is set."""
+        env = {"SYNNAX_CLIENT_INSECURE": "true", "SYNNAX_SECURE": "maybe"}
+        assert load_env_options(env) == {"insecure": True}
 
     @pytest.mark.parametrize(
         ("args", "env"),
         [
             ({"host": "h"}, {}),
-            ({}, {"SYNNAX_HOST": "h"}),
+            ({}, {"SYNNAX_CLIENT_HOST": "h"}),
             ({"host": "h", "password": "p"}, {}),
         ],
         ids=["host-arg", "host-env", "password-only"],
@@ -974,6 +1496,19 @@ class TestLoadOptions:
         opts, embedded = load_options(clusters=clusters, desktop_file=desktop_file)
         assert (opts.api_key, embedded) == ("syk_saved", False)
 
+    def test_saved_login_at_the_desktop_address(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should not take a saved login at the Synnax Desktop address for Synnax
+        Desktop.
+        """
+        clusters.set(
+            Cluster(options=Options(host="127.0.0.1", port=4321, api_key="syk_saved"))
+        )
+        write_desktop_file(desktop_file, port=4321)
+        opts, embedded = load_options(clusters=clusters, desktop_file=desktop_file)
+        assert (opts.api_key, opts.insecure, embedded) == ("syk_saved", False, False)
+
     def test_desktop_without_a_saved_login(
         self, clusters: Clusters, desktop_file: Path
     ) -> None:
@@ -989,7 +1524,7 @@ class TestLoadOptions:
     def test_env_host_before_saved_login(
         self, clusters: Clusters, desktop_file: Path
     ) -> None:
-        """Should not use a login or Synnax Desktop when SYNNAX_HOST is set."""
+        """Should not use a login or Synnax Desktop when SYNNAX_CLIENT_HOST is set."""
         clusters.set(Cluster(options=SAVED))
         write_desktop_file(desktop_file, port=4321)
         opts, embedded = load_options(
@@ -1034,8 +1569,8 @@ class TestLoadOptions:
         ("args", "env"),
         [
             ({}, {}),
-            ({"port": 1, "api_key": "syk_k", "secure": True}, {}),
-            ({}, {"SYNNAX_PORT": "1", "SYNNAX_API_KEY": "syk_k"}),
+            ({"port": 1, "api_key": "syk_k", "insecure": False}, {}),
+            ({}, {"SYNNAX_CLIENT_PORT": "1", "SYNNAX_CLIENT_API_KEY": "syk_k"}),
         ],
         ids=["nothing", "args-without-host", "env-without-host"],
     )
@@ -1052,8 +1587,8 @@ class TestLoadOptions:
         with pytest.raises(ValidationError) as e:
             load_options(**args, env=env, clusters=clusters, desktop_file=desktop_file)
         assert str(e.value) == (
-            "No host was given and no Core is saved. Give a host, set SYNNAX_HOST, or "
-            "log in with `sy login`."
+            "No host was given and no Core is saved. Give a host, set "
+            "SYNNAX_CLIENT_HOST, or log in with `sy login`."
         )
 
 
@@ -1069,7 +1604,7 @@ class TestHome:
             monkeypatch.setenv(k, v)
         tmp_path.chmod(0o500)
         try:
-            with pytest.raises(ValidationError, match="SYNNAX_HOST"):
+            with pytest.raises(ValidationError, match="SYNNAX_CLIENT_HOST"):
                 load_options()
             assert list(tmp_path.iterdir()) == []
         finally:
@@ -1078,7 +1613,9 @@ class TestHome:
     def test_unknown_home(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Should ask for SYNNAX_HOST, and write nothing, when the home is unknown."""
+        """Should ask for SYNNAX_CLIENT_HOST, and write nothing, when the home is
+        unknown.
+        """
         monkeypatch.delenv("HOME", raising=False)
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
         monkeypatch.setattr("pwd.getpwuid", _no_passwd_entry)
@@ -1180,9 +1717,9 @@ class TestEnvConnection:
         env = {
             **{k: v for k, v in os.environ.items() if not k.startswith("SYNNAX_")},
             **home_env(tmp_path),
-            "SYNNAX_HOST": "127.0.0.1",
-            "SYNNAX_PORT": str(port),
-            "SYNNAX_API_KEY": "syk_env",
+            "SYNNAX_CLIENT_HOST": "127.0.0.1",
+            "SYNNAX_CLIENT_PORT": str(port),
+            "SYNNAX_CLIENT_API_KEY": "syk_env",
         }
         result = subprocess.run(
             [sys.executable, "-c", "import synnax as sy; sy.Synnax(max_retries=0)"],
@@ -1193,3 +1730,18 @@ class TestEnvConnection:
         )
         assert result.returncode != 0
         assert f"127.0.0.1:{port}" in result.stderr
+
+    def test_synnax_rejects_a_ca_cert_without_tls(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should raise ValidationError, before it connects, when SYNNAX_CLIENT_CA_CERT
+        is set and the variables turn TLS off.
+        """
+        for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
+            monkeypatch.delenv(name)
+        monkeypatch.setenv("SYNNAX_CLIENT_HOST", "127.0.0.1")
+        monkeypatch.setenv("SYNNAX_CLIENT_API_KEY", "syk_env")
+        monkeypatch.setenv("SYNNAX_CLIENT_INSECURE", "true")
+        monkeypatch.setenv("SYNNAX_CLIENT_CA_CERT", "/ca.crt")
+        with pytest.raises(ValidationError, match="SYNNAX_CLIENT_CA_CERT requires TLS"):
+            sy.Synnax()

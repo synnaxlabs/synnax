@@ -222,10 +222,9 @@ const renderParentView = (
   // applied consistently to the rendered siblings.
   const sanitized = formatValue(parent, options);
 
-  // Fallback for non-container parents. Only reachable when the union flattener
-  // picks a branch whose parent path doesn't exist in the input at all: we still
-  // want to show the reader *something*, so we render the failing value and the
-  // first mark's reason on a single marker line.
+  // The parent is not a container only when the union flattener picks a branch whose
+  // parent path is not in the input. Show the bad value and the first reason on one
+  // marker line.
   if (sanitized == null || typeof sanitized !== "object") {
     const val = JSON.stringify(sanitized);
     const first = marks.values().next().value;
@@ -323,8 +322,8 @@ const renderIssues = (
     const parentArr = parentPath(group[0]!.path);
     const { present, value: parent } = atKeys(root, parentArr);
 
-    // If the union flattener picked a branch whose parent doesn't exist in the
-    // input, we can't render a parent view. Fall back to a flat at/× block.
+    // The union flattener can pick a branch whose parent is not in the input. Show a
+    // flat at/× block for it.
     if (!present) {
       blocks.push(
         group
@@ -340,8 +339,10 @@ const renderIssues = (
     for (const issue of group) {
       const lastKey = String(issue.path.at(-1));
       const found = atKeys(root, issue.path);
+      const reason = describeCore(issue);
+      const prev = marks.get(lastKey);
       marks.set(lastKey, {
-        reason: describeCore(issue),
+        reason: prev == null ? reason : `${prev.reason}; ${reason}`,
         missing: !found.present,
       });
     }
@@ -391,15 +392,12 @@ export interface ParseErrorParams {
 }
 
 /**
- * An error thrown by `zod.parse` when a value fails to parse. It retains the original
- * input, a human-readable label, and optional context so that callers and the status
- * system can render a richer failure message than a raw `ZodError`. Extends the typed
- * error system in `@/errors` so callers can match against it with
- * `ParseError.matches(err)` rather than `instanceof`, which is robust across worker
- * boundaries and network hops. `err.issues.length` and the `(N issues)` count shown in
- * `err.message` can differ: the message counts "leaves" after union/element flattening
- * and unrecognized-keys expansion, while `err.issues` exposes the original zod array
- * unchanged for programmatic consumers.
+ * The error that `zod.parse` throws when a value fails to parse. It keeps the input, a
+ * label, and optional context, so the status system can show a richer message than a
+ * raw `ZodError`. Match it with `ParseError.matches(err)`, not `instanceof`, which
+ * fails across workers and network hops. The `(N issues)` count in `err.message` can
+ * differ from `err.issues.length`: the message counts leaves after union, element, and
+ * unrecognized-key expansion, while `err.issues` holds the zod array unchanged.
  */
 export class ParseError extends errors.createTyped(PARSE_ERROR_TYPE) {
   readonly issues: ReadonlyArray<z.core.$ZodIssue>;

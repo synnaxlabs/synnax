@@ -21,10 +21,11 @@ import (
 // ClientConn is a wrapper around [grpc.ClientConn] that implements the [pool.Adapter]
 // interface.
 type ClientConn struct {
-	// ClientConn is the underlying gRPC client connection.
 	*grpc.ClientConn
 	demand *pool.Demand
 }
+
+var _ pool.Adapter = (*ClientConn)(nil)
 
 // Acquire implements [pool.Adapter].
 func (c *ClientConn) Acquire() error { c.demand.Increase(1); return nil }

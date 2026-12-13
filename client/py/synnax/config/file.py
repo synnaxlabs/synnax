@@ -52,8 +52,10 @@ def read_latest(paths: Sequence[pathlib.Path]) -> tuple[pathlib.Path, bytes] | N
 
 
 class File:
-    """The global synnax py configuration file. Loads the newer readable file of
-    config_dir and legacy_dir. Writes to both.
+    """The global synnax py configuration file. Loads the file in config_dir, or else
+    the one in legacy_dir, where Synnax 0.62 kept it. Writes only the file in
+    config_dir, which then hides the legacy file. Never writes or deletes the legacy
+    file.
     """
 
     config_file: pathlib.Path
@@ -72,63 +74,44 @@ class File:
         self.config = {}
         self.load()
 
-    @property
-    def _paths(self) -> list[pathlib.Path]:
-        return [p for p in (self.config_file, self.legacy_file) if p is not None]
-
     def load(self) -> None:
         """Loads the config file from disk. A missing file loads as an empty config.
 
-        :raises ConfigurationError: If no file can be read, or if the file read is not
-            valid JSON.
+        :raises ConfigurationError: If the file cannot be read, or if it is not valid
+            JSON.
         """
-        read = read_latest(self._paths)
-        if read is None:
-            self.config = {}
+        for path in (self.config_file, self.legacy_file):
+            if path is None:
+                continue
+            try:
+                data = path.read_bytes()
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                raise ConfigurationError(f"Cannot read {path}: {e.strerror}.") from e
+            try:
+                self.config = json.loads(data.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as e:
+                raise ConfigurationError(
+                    f"{path} is not valid JSON: {e}. Delete it, then log in again "
+                    "with `sy login`."
+                ) from e
             return
-        path, data = read
-        try:
-            self.config = json.loads(data.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError) as e:
-            raise ConfigurationError(
-                f"{path} is not valid JSON: {e}. Delete it, then log in again with "
-                "`sy login`."
-            ) from e
+        self.config = {}
 
     def save(self) -> None:
         """Saves the config file to disk."""
         self._write(self.config)
 
     def _write(self, config: dict[str, Any]) -> None:
-        # Clients of Synnax 0.62 read only the legacy file. Drop it when 0.62 support
-        # ends. A failed write puts back each file that it replaced.
         temps: list[str] = []
-        backups: list[pathlib.Path] = []
-        replaced: list[tuple[pathlib.Path, pathlib.Path | None]] = []
         try:
-            staged = [_stage(path, config, temps) for path in self._paths]
-            for temp, path in staged:
-                backup = _backup(path)
-                if backup is not None:
-                    backups.append(backup)
-                _replace(temp, path)
-                replaced.append((path, backup))
-        except BaseException as e:
-            for path, backup in replaced:
-                try:
-                    if backup is None:
-                        path.unlink()
-                    else:
-                        _replace(str(backup), path)
-                except OSError as restore_err:
-                    e.add_note(f"Cannot restore {path}: {restore_err.strerror}.")
-            raise
+            temp, path = _stage(self.config_file, config, temps)
+            _replace(temp, path)
         finally:
-            # Once every file is replaced, the write is done, so a backup that cannot be
-            # removed stays behind, and the next write replaces it.
-            for leftover in [*map(pathlib.Path, temps), *backups]:
+            for temp in temps:
                 with contextlib.suppress(OSError):
-                    leftover.unlink(missing_ok=True)
+                    pathlib.Path(temp).unlink(missing_ok=True)
 
     def get(self, key: str) -> Any:
         """Gets a value from the config file."""
@@ -172,17 +155,6 @@ def _stage(
     if path.exists():
         shutil.copymode(path, f.name)
     return f.name, path
-
-
-def _backup(path: pathlib.Path) -> pathlib.Path | None:
-    """Copies path to a backup beside itself and returns the backup, or None if path
-    does not exist.
-    """
-    if not path.exists():
-        return None
-    backup = path.with_name(f".{path.name}.bak")
-    shutil.copy2(path, backup)
-    return backup
 
 
 # Windows refuses to replace a file that another process, such as a virus scanner,

@@ -10,7 +10,7 @@
 import { actions, rack, resource, serial } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 const RESOURCE_NAME = "Serial port";
 
@@ -19,7 +19,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = serial.port.RetrieveSingleParams;
 
 /** The serial port with the key, with its status, from the typed port table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   serial.port.Port
 >({
@@ -29,6 +29,21 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.serial.ports.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.serial.ports.watch(query).getCached(),
+});
+
+/** The serial ports that match the query, from the typed port table. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  serial.port.RetrieveRequest,
+  serial.port.Port[]
+>({
+  name: "Serial ports",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.serial.ports.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.serial.ports.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.serial.ports.watch(query).getCached()?.records,
 });
 
 export type DeleteParams = serial.port.Key | serial.port.Key[];
@@ -51,7 +66,7 @@ const PICKED = { rack: true, name: true, path: true, line: true } as const;
  * form labels the path "Port", so its error names the port.
  */
 export const formSchema = serial.port.portZ.pick(PICKED).extend({
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   path: z.string().min(1, "Port is required"),
   key: serial.port.keyZ.or(z.literal("")),
   status: serial.port.statusZ.optional(),

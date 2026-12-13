@@ -13,10 +13,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,12 +26,11 @@ var _ = Describe("Reporter at a start with no fault", func() {
 	DescribeTable("Should delete each status of a fault that storage reports again "+
 		"while it lasts, and keep each other status of an earlier start",
 		func(ctx SpecContext, key string, kept bool) {
-			node := testutil.NewNode(ctx)
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			store := openStore(ctx)
 			reporter := fault.New(fault.Config{})
 			DeferCleanup(StartRun(reporter.Run))
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				w := layer.Status.NewWriter(tx)
+			Expect(store.db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := store.statuses.NewWriter(tx)
 				for _, k := range []string{"storage_fault/remove", key} {
 					if err := w.Set(ctx, &status.Status[any]{
 						Key:     k,
@@ -48,12 +45,12 @@ var _ = Describe("Reporter at a start with no fault", func() {
 			})).To(Succeed())
 			raised := func(k string) error {
 				var st status.Status[any]
-				return layer.Status.NewRetrieve[any]().
+				return store.statuses.NewRetrieve[any]().
 					Where(status.MatchKeys[any](k)).
 					Entry(&st).
-					Exec(ctx, node.DB)
+					Exec(ctx, store.db)
 			}
-			reporter.Bind(node.DB, layer.Status)
+			reporter.Bind(store.db, store.statuses)
 			Eventually(raised).WithArguments("storage_fault/remove").
 				Should(MatchError(query.ErrNotFound))
 			if kept {

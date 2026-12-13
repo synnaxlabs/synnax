@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -125,7 +126,7 @@ TEST_F(RackConfigTest, WritesDriverVersionToRack) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
     EXPECT_FALSE(cfg.incompatible_core_version.has_value());
     const auto rack = ASSERT_NIL_P(new_test_client().racks.retrieve(cfg.rack.key));
-    EXPECT_EQ(rack.version, SYNNAX_DRIVER_VERSION);
+    EXPECT_EQ(rack.version, driver::version::get());
 }
 
 /// @brief returns a config of a Driver that started against the test Core.
@@ -204,7 +205,7 @@ TEST_F(RackConfigTest, IncompatibleCoreRunsOnlyRackStatus) {
     const auto owner = synnax::rack::resource_id(rack.key);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         client->statuses.retrieve_by_owner(owner).first.message,
-        "Driver " + std::string(SYNNAX_DRIVER_VERSION) +
+        "Driver " + std::string(driver::version::get()) +
             " cannot work with Core 99.1.0",
         std::chrono::seconds(5),
         std::chrono::milliseconds(50)
@@ -383,14 +384,14 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyWithCACert) {
     ASSERT_NE(second.rack.key, first.rack.key);
 }
 
-/// @brief it should keep the saved rack when SYNNAX_CA_CERT is set and both the saved
-/// and the new connection set secure.
+/// @brief it should keep the saved rack when SYNNAX_CLIENT_CA_CERT is set and both the
+/// saved and the new connection set secure.
 TEST_F(RackConfigTest, LoginIgnoresClientCACertWhenSecureIsSet) {
     auto conn = test_client_config();
     conn.secure = false;
     const auto first = ASSERT_NIL_P(Config::log_in(args, conn));
-    x::env::set("SYNNAX_CA_CERT", "/etc/synnax/ca.pem");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/ca.pem");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
     const auto second = ASSERT_NIL_P(Config::log_in(args, conn));
     ASSERT_EQ(second.rack.key, first.rack.key);
 }
@@ -513,7 +514,7 @@ TEST_F(RackConfigTest, LoadSetsRackIntegrationsAndVersion) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
     const auto got = ASSERT_NIL_P(client.racks.retrieve(rack.key));
     EXPECT_EQ(got.name, "stale rack");
-    EXPECT_EQ(got.version, SYNNAX_DRIVER_VERSION);
+    EXPECT_EQ(got.version, driver::version::get());
     EXPECT_EQ(got.integrations, cfg.rack.integrations);
     EXPECT_EQ(std::ranges::find(got.integrations, "stale"), got.integrations.end());
 }
@@ -882,6 +883,150 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }
 
+/// @brief it should use the default outage config when no source sets it.
+TEST_F(RackConfigTest, OutageConfigDefaults) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, size_t{256} * 1024 * 1024);
+    ASSERT_EQ(cfg.outage.drain_timeout, 5 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 5 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, x::telem::MINUTE);
+}
+
+/// @brief it should load the outage config from the config file.
+TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
+    const std::string config_path = DIR + "/outage-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {
+        "queue_size": 1048576,
+        "drain_timeout": 2.5,
+        "drop_report_interval": 3,
+        "reopen_interval": 0.5,
+        "max_reopen_interval": 30
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, 1048576);
+    ASSERT_EQ(cfg.outage.drain_timeout, 2500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, 30 * x::telem::SECOND);
+}
+
+/// @brief it should reject an outage interval of 0, which would spin the forwarders.
+TEST_F(RackConfigTest, RejectsAZeroOutageInterval) {
+    const std::string config_path = DIR + "/outage-zero.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {"reopen_interval": 0}})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto [cfg, err] = Config::resolve(config_args, brk);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("reopen_interval"), std::string::npos);
+    EXPECT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
+}
+
+/// @brief it should load the outage config from environment variables.
+TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_QUEUE_SIZE", "2097152");
+    x::env::set("SYNNAX_DRIVER_DRAIN_TIMEOUT", "10");
+    x::env::set("SYNNAX_DRIVER_DROP_REPORT_INTERVAL", "2");
+    x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "4");
+    x::env::set("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL", "120");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_QUEUE_SIZE");
+        x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
+        x::env::unset("SYNNAX_DRIVER_DROP_REPORT_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, 2097152);
+    ASSERT_EQ(cfg.outage.drain_timeout, 10 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 2 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, 4 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, 2 * x::telem::MINUTE);
+}
+
+/// @brief it should read an outage interval as text and reject one out of range.
+TEST_F(RackConfigTest, OutageIntervalsAsTextOrOutOfRange) {
+    x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "500ms");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
+    x::env::set("SYNNAX_DRIVER_DRAIN_TIMEOUT", "inf");
+    ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+}
+
+/// @brief it should keep the keepalive of the client by default.
+TEST_F(RackConfigTest, DefaultKeepalive) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const freighter::grpc::Keepalive def;
+    ASSERT_EQ(cfg.connection.keepalive.time, def.time);
+    ASSERT_EQ(cfg.connection.keepalive.timeout, def.timeout);
+}
+
+/// @brief it should load the keepalive from the outage section of the config file.
+TEST_F(RackConfigTest, LoadKeepaliveFromFile) {
+    const std::string config_path = DIR + "/keepalive-config.json";
+    std::ofstream(config_path)
+        << R"({"outage": {"keepalive_time": 5, "keepalive_timeout": "2500ms"}})";
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::seconds(5));
+    ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::milliseconds(2500));
+}
+
+/// @brief it should load the keepalive from environment variables.
+TEST_F(RackConfigTest, LoadKeepaliveFromEnvironmentVariables) {
+    const std::vector<std::pair<std::string, std::string>> vars = {
+        {"SYNNAX_DRIVER_KEEPALIVE_TIME", "1m"},
+        {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "7"},
+    };
+    for (const auto &[k, v]: vars)
+        x::env::set(k, v);
+    x::defer::defer unset_env([&] {
+        for (const auto &[k, _]: vars)
+            x::env::unset(k);
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::minutes(1));
+    ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::seconds(7));
+}
+
+/// @brief it should refuse a keepalive time that the Core would refuse, a keepalive
+/// timeout under a millisecond, and either one over 24 days.
+TEST_F(RackConfigTest, RefuseOutOfRangeKeepalive) {
+    for (const auto &[name, value]: std::vector<std::pair<std::string, std::string>>{
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "4.999"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "0"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "0"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "500us"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "30d"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "25d"},
+         }) {
+        x::env::set(name, value);
+        ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+        x::env::unset(name);
+    }
+}
+
 /// @brief it should load the secrets folder from the config file as an absolute path.
 TEST_F(RackConfigTest, LoadSecretsDirFromFile) {
     const std::string config_path = DIR + "/secrets-config.json";
@@ -958,7 +1103,10 @@ TEST_F(RackConfigTest, RunEveryBuiltIntegrationByDefault) {
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
     ASSERT_EQ(cfg.integrations, built_integrations());
     for (const auto &bus:
-         {serial::INTEGRATION_NAME, tcp::INTEGRATION_NAME, udp::INTEGRATION_NAME})
+         {serial::INTEGRATION_NAME,
+          tcp::INTEGRATION_NAME,
+          udp::INTEGRATION_NAME,
+          websocket::INTEGRATION_NAME})
         EXPECT_NE(std::ranges::find(cfg.integrations, bus), cfg.integrations.end());
 }
 

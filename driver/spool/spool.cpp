@@ -172,7 +172,7 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
              .name = pb.subject().name(),
              .group = pb.subject().group()},
         .rack = pb.rack(),
-        .created = x::telem::TimeStamp(pb.created()),
+        .created = x::telem::Timestamp(pb.created()),
         .version = pb.version(),
     };
     for (const auto &dt: pb.data_types())

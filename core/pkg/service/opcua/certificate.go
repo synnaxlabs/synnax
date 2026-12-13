@@ -55,58 +55,6 @@ func CertificateReference(
 // pemHeader starts each certificate block of a PEM file.
 const pemHeader = "-----BEGIN CERTIFICATE-----"
 
-// CertificateMigration returns the migration that moves the certificates of each OPC UA
-// device into the certificate service. A pinned server certificate becomes a stored
-// certificate named "<device name> server certificate". A client certificate path
-// becomes a file certificate on the device's rack named "<device name> client
-// certificate". Its private key path becomes the key file "<certificate key>.pem", with
-// the warning "Private key file renamed" on the certificate. An empty field stays
-// empty. It clears a server certificate that is not PEM, which had no effect, and one
-// that does not parse, which kept the device from connecting. It logs a warning for the
-// second.
-func CertificateMigration(
-	certs *certificate.Service,
-	statuses *status.Service,
-) gorp.Migration {
-	return migrateConnections(
-		"v62_opcua_certificates",
-		func(
-			ctx context.Context,
-			tx gorp.Tx,
-			ins alamos.Instrumentation,
-			dev device.Device,
-			conn map[string]any,
-		) (bool, error) {
-			server := stringOf(conn, "server_certificate")
-			client := stringOf(conn, "client_certificate")
-			key := stringOf(conn, "client_private_key")
-			if server == "" && client == "" && key == "" {
-				return false, nil
-			}
-			w := certs.NewWriter(tx)
-			serverKey, err := migrateServerCertificate(ctx, w, ins, dev, server)
-			if err != nil {
-				return false, err
-			}
-			conn["server_certificate"] = serverKey
-			clientKey, err := migrateClientCertificate(
-				ctx,
-				w,
-				statuses.NewWriter(tx),
-				dev,
-				client,
-				key,
-			)
-			if err != nil {
-				return false, err
-			}
-			conn["client_certificate"] = clientKey
-			delete(conn, "client_private_key")
-			return true, nil
-		},
-	)
-}
-
 // migrateServerCertificate stores pem, the pinned server certificate of dev, and
 // returns its key. It returns an empty key when pem is not PEM or does not parse.
 func migrateServerCertificate(
@@ -156,10 +104,10 @@ func migrateClientCertificate(
 	}
 	key := uuid.New()
 	file := certificate.FileCertificate{
-		Key:             key,
-		Name:            dev.Name + " client certificate",
-		CertificatePath: path,
-		Rack:            dev.Rack,
+		Key:  key,
+		Name: dev.Name + " client certificate",
+		Path: path,
+		Rack: dev.Rack,
 	}
 	if keyPath != "" {
 		file.PrivateKeyFile = new(key.String() + ".pem")
@@ -185,13 +133,4 @@ func migrateClientCertificate(
 		return "", err
 	}
 	return key.String(), nil
-}
-
-// stringOf returns the string at key in conn, or the empty string when the key holds
-// no string.
-func stringOf(conn map[string]any, key string) string {
-	if s, ok := conn[key].(string); ok {
-		return s
-	}
-	return ""
 }

@@ -20,7 +20,7 @@ import {
   type Page,
   type Worker,
 } from "playwright";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   CLICK_DWELL_S,

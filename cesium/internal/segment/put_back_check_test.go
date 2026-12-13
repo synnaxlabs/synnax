@@ -53,7 +53,7 @@ var _ = Describe("Put back check", func() {
 		fs := failFS{FS: xfs.NewMem(), fail: &fail}
 		budget := MustSucceed(segment.NewBudget(8, 8, goExec))
 		h := MustSucceed(budget.Create(fs, "3.seg"))
-		w := segment.NewWriter(h, cfg)
+		w := MustSucceed(segment.NewWriter(h, cfg))
 		data := pattern(40)
 		Expect(w.Write(data[:16])).To(Succeed())
 		length, tail := w.Commit()

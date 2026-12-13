@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -23,7 +24,9 @@ import (
 var _ = Describe("DecodeImExEnvelope", func() {
 	decode := func(ctx SpecContext, path string) versions.Arc {
 		GinkgoHelper()
-		return MustSucceed(versions.DecodeImExEnvelope(ctx, LoadEnvelope(path)))
+		return MustSucceed(
+			versions.DecodeImExEnvelope(ctx, LoadEnvelope(path), parser.Config{}),
+		)
 	}
 
 	inputs := func(a versions.Base, node string) map[string]any {
@@ -169,6 +172,22 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(textOf(a).Doc.Inserts).To(BeEmpty())
 	})
 
+	It("Should put inline on an anonymous stage of a v4 export", func(ctx SpecContext) {
+		a := decode(ctx, "testdata/import_v4_anonymous.json").Base()
+		Expect(a.Source.Mode()).To(Equal(versions.ModeText))
+		Expect(textOf(a).Raw).To(Equal("trig => inline stage { 1 -> out }"))
+		Expect(textOf(a).Doc.Inserts).To(BeEmpty())
+	})
+
+	It("Should lex an import with the parser config that it is given", func(
+		ctx SpecContext,
+	) {
+		env := LoadEnvelope("testdata/import_v4_dashed.json")
+		cfg := parser.Config{AllowDashedNames: true}
+		a := MustSucceed(versions.DecodeImExEnvelope(ctx, env, cfg)).Base()
+		Expect(textOf(a).Raw).To(Equal("stage fill-sequence { 1 -> vent-cmd }"))
+	})
+
 	It("Should lift the Console state that added graph selection", func(
 		ctx SpecContext,
 	) {
@@ -210,13 +229,18 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	It("Should take the name from the envelope header", func(ctx SpecContext) {
 		env := LoadEnvelope("testdata/import_v0_state.json")
 		env.Name = "Renamed"
-		Expect(MustSucceed(versions.DecodeImExEnvelope(ctx, env)).Base().Name).
+		Expect(
+			MustSucceed(
+				versions.DecodeImExEnvelope(ctx, env, parser.Config{}),
+			).Base().
+				Name,
+		).
 			To(Equal("Renamed"))
 	})
 
 	It("Should reject a version newer than Latest", func(ctx SpecContext) {
 		Expect(versions.DecodeImExEnvelope(
-			ctx, LoadEnvelope("testdata/import_bad_version.json"),
+			ctx, LoadEnvelope("testdata/import_bad_version.json"), parser.Config{},
 		)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("arc version 99")),
 			MatchError(ContainSubstring("newer than this Core supports")),
@@ -226,7 +250,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	DescribeTable("Should reject a body carrying no Arc structure",
 		func(ctx SpecContext, path string) {
 			Expect(versions.DecodeImExEnvelope(
-				ctx, LoadEnvelope(path),
+				ctx, LoadEnvelope(path), parser.Config{},
 			)).Error().To(MatchError(ContainSubstring(
 				`file is not an Arc: no "graph" field`,
 			)))

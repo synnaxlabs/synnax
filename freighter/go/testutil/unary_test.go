@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/x/address"
 )
@@ -58,6 +59,35 @@ var _ = Describe("Unary", func() {
 		Expect(client.Send(ctx, "localhost:1", testutil.Request{})).
 			Error().
 			To(MatchError(testutil.ErrCustom))
+	})
+
+	It("Should let a client middleware set a param for the server", func(
+		ctx SpecContext,
+	) {
+		server := net.UnaryServer("localhost:1")
+		var clientCtx, serverCtx freighter.Context
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			clientCtx = ctx
+			ctx.Set("key", "abc")
+			return next(ctx)
+		}))
+		server.BindHandler(func(
+			ctx context.Context,
+			_ testutil.Request,
+		) (testutil.Response, error) {
+			serverCtx = freighter.MDFromContext(ctx)
+			v, _ := serverCtx.Get("key")
+			s, _ := v.(string)
+			return testutil.Response{Message: s}, nil
+		})
+		Expect(client.Send(ctx, "localhost:1", testutil.Request{})).
+			To(Equal(testutil.Response{Message: "abc"}))
+		Expect(clientCtx.Role).To(Equal(freighter.RoleClient))
+		Expect(clientCtx.Variant).To(Equal(freighter.VariantUnary))
+		Expect(serverCtx.Role).To(Equal(freighter.RoleServer))
 	})
 
 	DescribeTable(

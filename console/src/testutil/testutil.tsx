@@ -18,6 +18,7 @@ import {
   type SynnaxParams,
 } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -335,6 +336,30 @@ export const renderLinkHook = async <H,>(
   return { handler: result.current.handler, store, modals: result.current.modals };
 };
 
+/**
+ * Runs the handler of useLink for the key, and renders the modal it opens in a dialog.
+ * @throws if the handler opens no modal.
+ */
+export const renderLinkedModal = async (
+  useLink: () => (params: { client: Client; key: string }) => Promise<void>,
+  client: Client,
+  key: string,
+): Promise<void> => {
+  const { handler, modals } = await renderLinkHook(useLink);
+  await handler({ client, key });
+  const [entry] = modals.getState();
+  assertDefined(entry);
+  const { wrapper } = await createConsoleWrapper({ client });
+  await act(async () => {
+    render(
+      <Dialog.Frame variant="modal" visible>
+        {entry.render()}
+      </Dialog.Frame>,
+      { wrapper },
+    );
+  });
+};
+
 export interface RenderHookWithConsoleOptions<Props> extends RenderHookOptions<Props> {
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
@@ -539,8 +564,9 @@ export const createSessionConsoleWrapper = async (
   return { wrapper: Wrapper, store };
 };
 
-/** Creates a wrapper that provides only the Redux store, for slice and selector
- * specs. */
+/**
+ * Creates a wrapper that provides only the Redux store, for slice and selector specs.
+ */
 export const createStoreWrapper = (store: EnhancedStore): FC<PropsWithChildren> => {
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Provider store={store}>{children}</Provider>

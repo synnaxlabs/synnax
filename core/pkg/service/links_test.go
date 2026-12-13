@@ -32,7 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -81,7 +81,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		)
 		c := core{
 			node:    n,
-			layer:   MustSucceed(svctestutil.OpenLayer(ctx, n)),
+			layer:   MustSucceed(svclayer.Open(ctx, n)),
 			db:      n.DB,
 			stopped: new(bool),
 		}

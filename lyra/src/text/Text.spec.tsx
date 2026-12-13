@@ -87,6 +87,28 @@ describe("Text", () => {
           "https://google.com/",
         );
       });
+
+      it("should add a scheme when only the query holds a URL", () => {
+        const c = render(
+          <Text.Text href="example.com/login?next=https://example.com/a" autoFormatHref>
+            Hello
+          </Text.Text>,
+        );
+        expect((c.getByText("Hello") as HTMLAnchorElement).href).toBe(
+          "https://example.com/login?next=https://example.com/a",
+        );
+      });
+
+      it("should keep an href that starts with a scheme", () => {
+        const c = render(
+          <Text.Text href="http://example.com/" autoFormatHref>
+            Hello
+          </Text.Text>,
+        );
+        expect((c.getByText("Hello") as HTMLAnchorElement).href).toBe(
+          "http://example.com/",
+        );
+      });
     });
 
     describe("code", () => {
@@ -298,6 +320,18 @@ describe("Text", () => {
       expect(marks(c.getByText((_, node) => node?.tagName === "P"))).toEqual(["pres"]);
     });
 
+    it("should tint a whole word within one edit of a token", () => {
+      const c = render(<Text.Text highlight="presure">inlet pressure</Text.Text>);
+      const el = c.getByText((_, node) => node?.tagName === "P");
+      expect(marks(el)).toEqual(["pressure"]);
+      expect(el.textContent).toBe("inlet pressure");
+    });
+
+    it("should tint a word after a slash", () => {
+      const c = render(<Text.Text highlight="close">open/close state</Text.Text>);
+      expect(marks(c.getByText((_, node) => node?.tagName === "P"))).toEqual(["close"]);
+    });
+
     it("should not tint a token inside a word", () => {
       const c = render(<Text.Text highlight="sure">pressure</Text.Text>);
       const el = c.getByText("pressure");
@@ -316,6 +350,22 @@ describe("Text", () => {
         </Text.Text>,
       );
       expect(c.getByText("pressure").querySelector("mark")).toBeNull();
+    });
+
+    describe("firstMatch", () => {
+      it("should return 0 when the first word matches", () => {
+        expect(Text.firstMatch("Pressure at the inlet", "press")).toBe(0);
+      });
+
+      it("should find a word after a separator", () => {
+        expect(Text.firstMatch("inlet_pressure", "pre")).toBe(6);
+        expect(Text.firstMatch("tank.oxygen", "OX")).toBe(5);
+      });
+
+      it("should return -1 when no word matches", () => {
+        expect(Text.firstMatch("pressure", "sure")).toBe(-1);
+        expect(Text.firstMatch("pressure", "")).toBe(-1);
+      });
     });
 
     describe("Editable", () => {
@@ -379,5 +429,36 @@ describe("Text", () => {
       expect(document.activeElement).toBe(text);
       expect(window.getSelection()?.toString()).toBe("Hello");
     });
+  });
+
+  describe("flow", () => {
+    it("should mark text that flows", () => {
+      const c = render(<Text.Text flow>Hello</Text.Text>);
+      expect(c.getByText("Hello").className).toContain("lyra-text--flow");
+    });
+
+    it("should not mark text by default", () => {
+      const c = render(<Text.Text>Hello</Text.Text>);
+      expect(c.getByText("Hello").className).not.toContain("lyra-text--flow");
+    });
+  });
+});
+
+describe("Code", () => {
+  it("should render a code element inside the sentence", () => {
+    const c = render(
+      <Text.Text flow>
+        Run <Text.Code>synnax start</Text.Code> now.
+      </Text.Text>,
+    );
+    const code = c.getByText("synnax start");
+    expect(code.tagName.toLowerCase()).toBe("code");
+    expect(code.className).toContain("lyra-text__code");
+    expect(code.parentElement?.textContent).toBe("Run synnax start now.");
+  });
+
+  it("should keep a class it is given", () => {
+    const c = render(<Text.Code className="extra">x</Text.Code>);
+    expect(c.getByText("x").className).toContain("extra");
   });
 });

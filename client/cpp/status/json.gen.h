@@ -34,7 +34,7 @@ Status<Details> Status<Details>::parse(x::json::Parser parser) {
         .variant = parser.field<std::string>("variant"),
         .message = parser.field<std::string>("message"),
         .description = parser.field<std::string>("description", ""),
-        .time = parser.field<::x::telem::TimeStamp>("time", x::telem::TimeStamp::now()),
+        .time = parser.field<::x::telem::Timestamp>("time", x::telem::Timestamp::now()),
         .details = parser.field<Details>("details"),
         .labels = parser.field<std::vector<::synnax::label::Key>>(
             "labels",

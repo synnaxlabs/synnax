@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -40,6 +41,7 @@ type indexes struct {
 	serial       *gorp.LookupIndex[Key, Chassis, string]
 	resourceName *gorp.LookupIndex[Key, Chassis, string]
 	rack         *gorp.KeyReference[Key, Chassis, rack.Key]
+	group        *gorp.KeyReference[Key, Chassis, group.Key]
 	search       *gorp.SearchIndex[Key, Chassis]
 }
 
@@ -80,6 +82,32 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Chassis, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Chassis) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Chassis, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Chassis,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, Chassis](
 			"search",
 			func(e *Chassis) []string {
@@ -105,6 +133,7 @@ func (i indexes) all() []gorp.Index[Key, Chassis] {
 func (i indexes) references() []gorp.Reference[Key, Chassis] {
 	return []gorp.Reference[Key, Chassis]{
 		i.rack,
+		i.group,
 	}
 }
 
@@ -255,6 +284,38 @@ func MatchModels(vals ...string) Filter {
 			return want.Contains(e.Model), nil
 		})
 	}
+}
+
+// MatchGroups returns a filter for chassis
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Chassis] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for chassis whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Chassis] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// chassis with keys to v.
+func setGroup(
+	table *gorp.Table[Key, Chassis],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, Chassis] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Chassis](keys...)).
+		Change(func(_ gorp.Context, e Chassis) Chassis {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

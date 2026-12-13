@@ -11,14 +11,31 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.apikey.types_gen import APIKey, Key
-from x.telem import CrudeTimeStamp, TimeStamp
+from synnax.auth.apikey.types_gen import (
+    APIKey,
+    AtExpiry,
+    Expiry,
+    Key,
+    LifetimeExpiry,
+    LongestExpiry,
+)
+from synnax.telem import TimeSpan, Timestamp
 
 
 class _CreateRequest(BaseModel):
     subject: resource.ID | None = None
     name: str
-    expires: TimeStamp
+    expiry: Expiry = LongestExpiry()
+
+
+def _resolve(expiry: Expiry | TimeSpan | Timestamp | None) -> Expiry:
+    if expiry is None:
+        return LongestExpiry()
+    if isinstance(expiry, Timestamp):
+        return AtExpiry(value=expiry)
+    if isinstance(expiry, TimeSpan):
+        return LifetimeExpiry(value=expiry)
+    return expiry
 
 
 class _CreateResponse(BaseModel):
@@ -55,24 +72,25 @@ class Client:
         self,
         name: str,
         subject: resource.ID | None = None,
-        expires: CrudeTimeStamp = TimeStamp.MAX,
+        expiry: Expiry | TimeSpan | Timestamp | None = None,
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
-        :param expires: when the key stops logging in. Defaults to TimeStamp.MAX,
-            which never expires.
+        :param expiry: when the key stops logging in: a TimeSpan lifetime, a Timestamp,
+            or an Expiry. Defaults to the longest the Core allows: its lifetime limit
+            from now, or never when it sets no limit.
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the name is empty or expires is not in the
-            future.
+        :raises ValidationError: if the name is empty, a lifetime is not positive, a
+            time is not in the future, or either is past the Core's lifetime limit.
         """
         res = self._client.send(
             _CREATE_ENDPOINT,
             _CreateRequest(
                 subject=subject,
                 name=name,
-                expires=TimeStamp(expires),
+                expiry=_resolve(expiry),
             ),
             _CreateResponse,
         )

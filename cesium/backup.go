@@ -11,14 +11,27 @@ package cesium
 
 import (
 	"context"
+	"fmt"
 	"path"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 )
+
+// undoneSuffix ends the name that an undo gives each file of the pointer log layout.
+const undoneSuffix = ".undone"
+
+// undoneFile reports whether name is the name that an undo gives a file of the pointer
+// log layout.
+func undoneFile(name string) bool { return strings.HasSuffix(name, undoneSuffix) }
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the
 // database in fs. A copy of these files is a backup of the database without telemetry.
@@ -43,14 +56,20 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 }
 
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
-// back into the database in fs, and keeps the telemetry. It first removes the files of
-// each channel whose delete has not finished, so a channel that backup knows comes back
-// with no data. As Open does, it keeps the files of such a channel that a kept channel
-// names as its index. It moves the directory of each channel that backup has no
-// metadata for into the directory orphans in fs, which it creates when needed. It then
-// clears the deletes. Its changes are durable when it returns, and a power loss before
-// then loses no channel. No DB may be open on fs.
+// back into the database in fs, and keeps the telemetry. It first renames each file of
+// the pointer log layout in fs to <name>.<identity>.undone, with the identity of its
+// database in hex, or the next value up when an earlier undo has those names. So the
+// old layout opens fs again and a later restore keeps these files. It then removes the
+// files of each channel whose delete has not finished, so a channel that backup knows
+// comes back with no data. As Open does, it keeps the files of such a channel that a
+// kept channel names as its index. It moves the directory of each channel that backup
+// has no metadata for into the directory orphans in fs, which it creates when needed.
+// It then clears the deletes. Its changes are durable when it returns, and a power loss
+// before then loses no channel. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
+	if err = undoPointerLog(fs); err != nil {
+		return err
+	}
 	in, _, err := openIntents(fs)
 	if err != nil {
 		return err
@@ -102,6 +121,124 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 		return err
 	}
 	return in.reset()
+}
+
+// undoPointerLog renames each file of the pointer log layout in fs to
+// <name>.<identity>.undone. When files of an earlier undo take that identity, it takes
+// the next identity up that no file takes. It renames the files of the channel
+// directories, then the logs and heads, then the file it read the identity from, and
+// syncs each directory after its renames. So an undo that a crash cuts short reads the
+// same identity again from that file, and takes the same suffix again.
+func undoPointerLog(fs xfs.FS) error {
+	r := &recovery{fs: fs}
+	if _, err := r.list(); err != nil {
+		return err
+	}
+	db, source, err := r.identity()
+	if err != nil {
+		return err
+	}
+	keys, err := channelKeys(fs)
+	if err != nil {
+		return err
+	}
+	infos, err := fs.List("")
+	if err != nil {
+		return err
+	}
+	ids := make(map[string][]uint64)
+	undoneIDs(ids, "", infos)
+	dirs := make([][]string, len(keys))
+	for i, key := range keys {
+		dir := keyToDirName(key)
+		infos, err := fs.List(dir)
+		if err != nil {
+			return err
+		}
+		undoneIDs(ids, dir, infos)
+		for _, info := range infos {
+			name := info.Name()
+			if !info.IsDir() && (name == channelFile || segmentFile(name)) {
+				dirs[i] = append(dirs[i], path.Join(dir, name))
+			}
+		}
+	}
+	root := lo.Map(r.logs, func(g uint64, _ int) string { return log.Name(g) })
+	for _, g := range r.heads {
+		root = append(root, checkpoint.Name(g))
+	}
+	root = lo.Without(root, source)
+	var last []string
+	if source != "" {
+		last = []string{source}
+	}
+	live := set.New(slices.Concat(lo.Flatten(dirs), root, last)...)
+	suffix := fmt.Sprintf(".%016x%s", freeID(db, live, ids), undoneSuffix)
+	for i, key := range keys {
+		if err = renameAll(fs, keyToDirName(key), dirs[i], suffix); err != nil {
+			return err
+		}
+	}
+	if err = renameAll(fs, "", root, suffix); err != nil {
+		return err
+	}
+	return renameAll(fs, "", last, suffix)
+}
+
+// undoneIDs adds to ids the identity of each file of infos, in directory dir, that an
+// undo renamed, under the name the file had before.
+func undoneIDs(ids map[string][]uint64, dir string, infos []xfs.FileInfo) {
+	for _, info := range infos {
+		rest, ok := strings.CutSuffix(info.Name(), undoneSuffix)
+		dot := len(rest) - 17
+		if !ok || info.IsDir() || dot < 0 || rest[dot] != '.' {
+			continue
+		}
+		id, err := strconv.ParseUint(rest[dot+1:], 16, 64)
+		if err != nil {
+			continue
+		}
+		name := path.Join(dir, rest[:dot])
+		ids[name] = append(ids[name], id)
+	}
+}
+
+// freeID returns the first id up from id that no file of ids takes. A file takes its id
+// when the name it had before is in live, or when that name also has a higher id at or
+// below the first free id above it. So an id that an undo renamed a name past stays
+// taken, and the higher id of an unrelated earlier undo does not take it.
+func freeID(id uint64, live set.Set[string], ids map[string][]uint64) uint64 {
+	var names []string
+	for name, named := range ids {
+		if slices.Contains(named, id) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return id
+	}
+	up := freeID(id+1, live, ids)
+	renamedPast := func(other uint64) bool { return other > id && other <= up }
+	for _, name := range names {
+		if live.Contains(name) || slices.ContainsFunc(ids[name], renamedPast) {
+			return up
+		}
+	}
+	return id
+}
+
+// renameAll renames each of names, in directory dir of fs, to the name with suffix
+// after it, then syncs dir when it renamed any.
+func renameAll(fs xfs.FS, dir string, names []string, suffix string) error {
+	for _, name := range names {
+		if err := fs.Rename(name, name+suffix); err != nil {
+			return err
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return fs.SyncDir(dir)
 }
 
 // ClearDeletes clears each delete that has not finished in the database in fs, so the

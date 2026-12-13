@@ -51,8 +51,9 @@ using ErrorHandler = std::function<void(const ir::Node &, const x::errors::Error
 inline const ErrorHandler noop_handler = [](const ir::Node &,
                                             const x::errors::Error &) {};
 
-/// @brief the path of an active top-level scope: its key, then the key of each active
-/// step below it, down to a step that is not a sequence.
+/// @brief the path of an active top-level scope: its label, then the label of each
+/// active step below it, down to a step that is not a sequence. A scope with no label
+/// adds nothing.
 using Path = std::vector<std::string>;
 
 /// @brief receives the active paths of a program, as active_paths returns them.
@@ -236,9 +237,9 @@ class Scheduler {
     /// cycle. Reset at the start of every next(); exposed via next_deadline().
     node::Deadline min_deadline;
     /// @brief the stamp the current cycle began at.
-    x::telem::TimeStamp cycle_now = x::telem::TimeStamp(0);
+    x::telem::Timestamp cycle_now = x::telem::Timestamp(0);
     /// @brief the first stamp reserve_stamps has not handed out this cycle.
-    x::telem::TimeStamp next_stamp = x::telem::TimeStamp(0);
+    x::telem::Timestamp next_stamp = x::telem::Timestamp(0);
     /// @brief index into nodes of the node whose next is currently
     /// executing, cached so mark_changed / mark_self_changed callbacks
     /// know whom they came from. NO_INDEX between cycles.
@@ -305,7 +306,7 @@ public:
     /// activate when their handle fires.
     /// @returns the highest stamp nodes reserved during the cycle, or zero when they
     /// reserved none. The caller's clock must resume above it.
-    x::telem::TimeStamp next(const node::Cycle &cycle) {
+    x::telem::Timestamp next(const node::Cycle &cycle) {
         this->min_deadline = node::Deadline{};
         this->cycle_now = cycle.now;
         this->next_stamp = cycle.now;
@@ -323,7 +324,7 @@ public:
         std::ranges::fill(this->changed_flags, 0);
         std::ranges::fill(this->marked_flags, 0);
         this->report_scopes();
-        if (this->next_stamp == this->cycle_now) return x::telem::TimeStamp(0);
+        if (this->next_stamp == this->cycle_now) return x::telem::Timestamp(0);
         return this->next_stamp - int64_t{1};
     }
 
@@ -336,16 +337,16 @@ public:
         std::vector<Path> out;
         for (const auto &m: this->scopes[0].members) {
             if (m.scope == NO_INDEX || !this->scopes[m.scope].active) continue;
-            const ScopeState *sc = &this->scopes[m.scope];
-            Path path{sc->ir.key};
-            while (sc->ir.mode == ir::ScopeMode::Sequential &&
-                   sc->active_step != NO_INDEX) {
-                const auto &step = sc->members[sc->active_step];
-                if (step.scope == NO_INDEX) break;
-                path.push_back(step.key);
-                sc = &this->scopes[step.scope];
+            Path path;
+            for (auto index = m.scope; index != NO_INDEX;) {
+                const ScopeState &sc = this->scopes[index];
+                if (!sc.ir.label.empty()) path.push_back(sc.ir.label);
+                if (sc.ir.mode != ir::ScopeMode::Sequential ||
+                    sc.active_step == NO_INDEX)
+                    break;
+                index = sc.members[sc.active_step].scope;
             }
-            out.push_back(std::move(path));
+            if (!path.empty()) out.push_back(std::move(path));
         }
         return out;
     }
@@ -576,7 +577,7 @@ private:
         this->scopes_changed = true;
     }
 
-    x::telem::TimeStamp reserve_stamps(const size_t n) {
+    x::telem::Timestamp reserve_stamps(const size_t n) {
         const auto first = this->next_stamp;
         this->next_stamp = this->next_stamp + static_cast<int64_t>(n);
         return first;
@@ -621,8 +622,8 @@ private:
     }
 
     /// @brief propagates the current node's output to downstream nodes, records a fresh
-    /// transition mark, and fires any gated scope activations attached to this output.
-    /// Conditional edges and conditional activations act only when the source is
+    /// transition mark, and starts each gated scope that this output activates, again
+    /// if it is active. Conditional edges and activations act only when the source is
     /// truthy. Only callable from inside a node's next() — curr_node is set by
     /// execute_member immediately before the call.
     void mark_changed(const size_t output_idx) {
@@ -642,8 +643,10 @@ private:
                     this->settled = false;
             }
         for (const auto &a: out.activates) {
+            if (!truthy && !a.continuous) continue;
             auto &scope = this->scopes[a.scope];
-            if (!scope.active && (truthy || a.continuous)) this->activate_scope(scope);
+            if (scope.active) this->deactivate_scope(scope);
+            this->activate_scope(scope);
         }
     }
 
@@ -880,7 +883,7 @@ private:
     }
 
     /// @brief recursively wires each activation of a gated scope (an entry point or
-    /// an inline body's trigger) onto its source Node, so mark_changed needs zero
+    /// an anonymous body's trigger) onto its source Node, so mark_changed needs zero
     /// scheduler-wide hash lookups, and resolves each scope's transition tables.
     void register_scope(const size_t idx) {
         auto &state = this->s->scopes[idx];

@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -41,6 +42,47 @@ describe("UDP socket", async () => {
       const s = await create();
       expect(s.key).not.toBe("");
       expect(await client.udp.sockets.retrieve({ key: s.key })).toEqual(s);
+    });
+
+    it("should keep the channels that deploys made", async () => {
+      const [index, lat, cmd] = await client.channels.create([
+        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+        { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
+        { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
+      ]);
+      const s = await client.udp.sockets.create({
+        ...createNew(),
+        reads: { "entry#message": { index: index.key, channels: { "/lat": lat.key } } },
+        writes: { "target#cmd": { channel: cmd.key } },
+      });
+      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
+      expect(retrieved.reads).toEqual({
+        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+      });
+      expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
+    });
+
+    it("should set the reads and writes of a socket", async () => {
+      const [index, lat, cmd] = await client.channels.create([
+        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+        { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
+        { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
+      ]);
+      const s = await create();
+      const reads = {
+        "entry_1#message": { index: index.key, channels: { "/lat_deg": lat.key } },
+      };
+      const writes = { "target_1#cmd_value": { channel: cmd.key } };
+      await client.udp.sockets.dispatch(s.key, [
+        udp.socket.set({ path: ["reads"], value: reads }),
+        udp.socket.set({ path: ["writes"], value: writes }),
+      ]);
+      const cached = await client.udp.sockets.retrieve({ key: s.key });
+      expect(cached.reads).toEqual(reads);
+      expect(cached.writes).toEqual(writes);
+      const stored = await createTestClient().udp.sockets.retrieve({ key: s.key });
+      expect(stored.reads).toEqual(reads);
+      expect(stored.writes).toEqual(writes);
     });
 
     it("should create several sockets", async () => {
@@ -312,6 +354,27 @@ describe("UDP socket", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a socket into a group of its rack and back out", async () => {
+      const rackID = { type: "rack" as const, key: String(rack.key) };
+      const g = await client.groups.create({ name: "Pumps", parent: rackID });
+      const { key } = await create();
+      const id = udp.socket.resourceID(key);
+      await client.batch.send(
+        client.groups.moveRequests([id], group.resourceID(g.key)),
+      );
+      expect((await client.udp.sockets.retrieve({ key })).group).toEqual(g.key);
+      const grouped = await client.udp.sockets.retrieve({ where: { groups: [g.key] } });
+      expect(grouped.map((r) => r.key)).toEqual([key]);
+      const loose = await client.udp.sockets.retrieve({
+        where: { rack: { eq: rack.key }, grouped: false },
+      });
+      expect(loose.map((r) => r.key)).not.toContain(key);
+      await client.batch.send(client.groups.moveRequests([id], rackID));
+      expect((await client.udp.sockets.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

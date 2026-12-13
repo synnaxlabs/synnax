@@ -75,11 +75,15 @@ var _ = Describe("Dispatch", func() {
 			Expect(err).To(MatchError(ContainSubstring(matcher)))
 			Expect(e.retrieve(ctx, s.Base().Key)).To(Equal(s))
 		},
-		Entry("of the value", set("value", "x"), `unknown object member name "value"`),
+		Entry(
+			"of the value",
+			set("value", "x"),
+			`[value]: the path names no editable field`,
+		),
 		Entry(
 			"of the source",
 			set("source", "file"),
-			`unknown object member name "source"`,
+			`[source]: the path names no editable field`,
 		),
 		Entry(
 			"that creates the secret",
@@ -209,6 +213,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         s.Base().Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions:     []secret.Action{set("name", "After")},
 			}}))
 		},

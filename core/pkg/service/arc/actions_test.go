@@ -503,7 +503,7 @@ var _ = Describe("Path actions", func() {
 			Entry(
 				"a path to another field",
 				[]string{"directory"},
-				`unknown object member name "directory"`,
+				`[directory]: the path names no editable field`,
 			),
 			Entry(
 				"a path to the graph's nodes",

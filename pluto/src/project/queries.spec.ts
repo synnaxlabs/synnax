@@ -16,7 +16,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { Flux } from "@/flux";
 import { Project } from "@/project";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -89,15 +94,7 @@ describe("queries", () => {
         client.projects.create({ name: `project_${id.create()}` }),
         client.projects.create({ name: `project_${id.create()}` }),
       ]);
-      const { result } = await renderHookSuspended(
-        () => Project.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(Project.useMultiple, [a.key, b.key], wrapper);
     });
 
     it("should update when one of the projects is renamed", async () => {
@@ -105,19 +102,11 @@ describe("queries", () => {
         client.projects.create({ name: `project_${id.create()}` }),
         client.projects.create({ name: `project_${id.create()}` }),
       ]);
-      const { result } = await renderHookSuspended(
-        () => Project.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      const name = `renamed_${a.key}`;
-      await act(async () => {
-        await client.projects.rename(a.key, name);
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name }),
-        ),
+      await expectMultipleRename(
+        Project.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.projects.rename(key, name),
+        wrapper,
       );
     });
   });

@@ -15,40 +15,23 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	colortestutil "github.com/synnaxlabs/synnax/pkg/service/color/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
-	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Color references", func() {
 	It(
 		"Should inline a deleted named color into the channels that use it",
 		func(ctx SpecContext) {
-			gone := color.Named{
-				Name:  "Fault",
-				Light: MustSucceed(xcolor.Parse("#ff0000")),
-			}
-			kept := color.Named{
-				Name:  "Nominal",
-				Light: MustSucceed(xcolor.Parse("#00ff00")),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := colorSvc.NewWriter(tx)
-				if err := w.Create(ctx, &gone); err != nil {
-					return err
-				}
-				return w.Create(ctx, &kept)
-			})).To(Succeed())
-			named := func(n color.Named) *color.Ref {
-				return &color.Ref{Variant: color.NamedRef{Key: n.Key}}
-			}
+			gone := colortestutil.CreateNamed(ctx, db, colorSvc, "Fault", "#ff0000")
+			kept := colortestutil.CreateNamed(ctx, db, colorSvc, "Nominal", "#00ff00")
 			l := defaults.Fill(log.Log{
 				Project: &proj.Key,
 				Name:    "colored",
 				Channels: []log.ChannelEntry{
-					{Channel: ch1, Color: named(gone)},
-					{Channel: ch2, Color: named(kept)},
+					{Channel: ch1, Color: colortestutil.Ref(gone)},
+					{Channel: ch2, Color: colortestutil.Ref(kept)},
 				},
 			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -75,7 +58,7 @@ var _ = Describe("Color references", func() {
 			Expect(res.Channels[0].Color).To(Equal(
 				&color.Ref{Variant: color.FixedRef{Value: gone.Light}},
 			))
-			Expect(res.Channels[1].Color).To(Equal(named(kept)))
+			Expect(res.Channels[1].Color).To(Equal(colortestutil.Ref(kept)))
 			seen := rec.Snapshot()
 			Expect(seen).To(HaveLen(1))
 			Expect(seen[0].Key).To(Equal(l.Key))

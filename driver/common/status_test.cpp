@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <future>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -24,6 +26,44 @@ std::shared_ptr<task::MockContext> create_context() {
         nullptr,
         ::driver::outbox::testutil::open({})
     );
+}
+
+/// @brief a mock context whose status writes block, once blocking is set, until
+/// unblock.
+class BlockingWrites {
+    std::promise<void> release;
+    std::shared_future<void> released = this->release.get_future().share();
+
+public:
+    /// @brief the context whose status writes block.
+    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
+        nullptr
+    );
+    /// @brief makes later status writes block until unblock clears it.
+    std::atomic<bool> blocking = false;
+    /// @brief true once a status write blocks.
+    std::atomic<bool> writing = false;
+
+    BlockingWrites() {
+        this->ctx->on_set_status = [this] {
+            if (!this->blocking) return;
+            this->writing = true;
+            this->released.wait();
+        };
+    }
+
+    /// @brief lets the blocked write and every later write through.
+    void unblock() {
+        this->blocking = false;
+        this->release.set_value();
+    }
+};
+
+/// @brief returns a parser validation error with one field error.
+x::errors::Error field_error() {
+    x::json::Parser parser(x::json::json::object());
+    parser.field_err("channels.2.min_val", "Must be between -10 and 10");
+    return parser.error();
 }
 }
 
@@ -196,6 +236,97 @@ TEST(TestTaskStateHandler, testSendError) {
     const size_t count = ctx->snapshot().size();
     handler.send_error(x::errors::NIL, "Failed to run Arc program");
     EXPECT_EQ(ctx->snapshot().size(), count);
+}
+
+/// @brief it should send the field errors of a failed start, and drop them on the next
+/// start.
+TEST(TestTaskStateHandler, testStartSendsFieldErrors) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    auto handler = StatusHandler(ctx, task);
+    const auto err = field_error();
+    handler.error(err, "Failed to start task");
+    handler.send_start("start_cmd");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto failed = ctx->snapshot()[0];
+    EXPECT_EQ(failed.message, "Failed to start task");
+    EXPECT_EQ(failed.description, "channels.2.min_val: Must be between -10 and 10");
+    ASSERT_TRUE(failed.details.data.has_value());
+    EXPECT_EQ(
+        x::json::json(failed.details.data.value()),
+        x::json::json::parse(err.data())
+    );
+    handler.reset();
+    handler.send_start("start_cmd_2");
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Started task");
+    EXPECT_FALSE(ctx->snapshot()[1].details.data.has_value());
+}
+
+/// @brief it should send the field errors of an error that it sends right away.
+TEST(TestTaskStateHandler, testSendErrorSendsFieldErrors) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_write"};
+    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    const auto err = field_error();
+    handler.send_error(err, "Failed to write");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(
+        ctx->snapshot()[0].description,
+        "channels.2.min_val: Must be between -10 and 10"
+    );
+    ASSERT_TRUE(ctx->snapshot()[0].details.data.has_value());
+    EXPECT_EQ(
+        x::json::json(ctx->snapshot()[0].details.data.value()),
+        x::json::json::parse(err.data())
+    );
+}
+
+/// @brief it should send the field errors of an error that a stop reports.
+TEST(TestTaskStateHandler, testStopSendsFieldErrors) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    auto handler = StatusHandler(ctx, task);
+    const auto err = field_error();
+    handler.error(err, "Failed to stop task");
+    handler.send_stop("stop_cmd");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    ASSERT_TRUE(ctx->snapshot()[0].details.data.has_value());
+    EXPECT_EQ(
+        x::json::json(ctx->snapshot()[0].details.data.value()),
+        x::json::json::parse(err.data())
+    );
+}
+
+/// @brief it should send a validation error with malformed field errors as plain text,
+/// with no data.
+TEST(TestTaskStateHandler, testStopSendsMalformedFieldErrorsAsText) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    auto handler = StatusHandler(ctx, task);
+    const std::string malformed = R"({"errors":[1]})";
+    handler.error(x::errors::Error(x::errors::VALIDATION, malformed), "Failed to stop");
+    handler.send_stop("stop_cmd");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].description, malformed);
+    EXPECT_FALSE(ctx->snapshot()[0].details.data.has_value());
+}
+
+/// @brief it should drop the field errors of an earlier error on a warning and on the
+/// status that clears it.
+TEST(TestTaskStateHandler, testWarningDropsFieldErrors) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    handler.send_error(field_error(), "Failed to read");
+    handler.reset();
+    handler.send_warning("Buffer overflow", "");
+    handler.clear_warning();
+    ASSERT_EQ(ctx->snapshot().size(), 3);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Buffer overflow");
+    EXPECT_FALSE(ctx->snapshot()[1].details.data.has_value());
+    EXPECT_EQ(ctx->snapshot()[2].message, "Task running");
+    EXPECT_FALSE(ctx->snapshot()[2].details.data.has_value());
 }
 
 /// @brief it should correctly communicate the stopping state of a task.
@@ -453,12 +584,30 @@ StatusHandler &start(StatusHandler &handler) {
 }
 }
 
+/// @brief it should clear the background warning on reset, so a task that stopped on
+/// its own starts its next run with no warning.
+TEST(TestBackgroundWarning, ResetClearsIt) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    const auto window = 10 * x::telem::MILLISECOND;
+    StatusHandler handler(ctx, task, window);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
+    handler.send_stopped(synnax::status::VARIANT_SUCCESS, "Task stopped", "");
+    handler.reset();
+    start(handler);
+    std::this_thread::sleep_for((3 * window).chrono());
+    const auto statuses = ctx->snapshot();
+    ASSERT_FALSE(statuses.empty());
+    EXPECT_EQ(statuses.back().message, "Started task");
+    EXPECT_EQ(statuses.back().variant, synnax::status::VARIANT_SUCCESS);
+}
+
 /// @brief it should show a background warning while the task runs.
 TEST(TestBackgroundWarning, ShowsWhileRunning) {
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto shown = ctx->snapshot()[1];
     EXPECT_EQ(shown.variant, synnax::status::VARIANT_WARNING);
@@ -468,6 +617,145 @@ TEST(TestBackgroundWarning, ShowsWhileRunning) {
     EXPECT_EQ(shown.details.cmd, driver::task::NO_COMMAND);
 }
 
+/// @brief it should keep the background warning of each source, so one source that
+/// clears its warning does not clear the warning of another, and the stop status holds
+/// both.
+TEST(TestBackgroundWarning, KeepsTheWarningOfEachSource) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
+    handler.set_background_warning(
+        Background::CoreWait,
+        {.message = "Waiting for the Core", .description = "The Core is down."}
+    );
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, "Waiting for the Core");
+    handler.set_background_warning(Background::CoreWait, {});
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, BACKGROUND.message);
+    handler.set_background_warning(
+        Background::CoreWait,
+        {.message = "Waiting for the Core", .description = "The Core is down."}
+    );
+    handler.send_stop("stop_cmd");
+    const auto stopped = ctx->snapshot().back();
+    EXPECT_EQ(stopped.details.cmd, "stop_cmd");
+    EXPECT_TRUE(stopped.description.contains("The Core is down."));
+    EXPECT_TRUE(stopped.description.contains(BACKGROUND.description));
+}
+
+/// @brief it should change the background warning while a status write blocks.
+TEST(TestBackgroundWarning, ChangesWhileAWriteBlocks) {
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    start(handler);
+    writes.blocking = true;
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
+    ASSERT_EVENTUALLY_TRUE(writes.writing.load());
+    auto change = std::async(std::launch::async, [&] {
+        handler.set_background_warning(Background::Forwarder, {});
+    });
+    const auto status = change.wait_for(std::chrono::seconds(1));
+    writes.unblock();
+    ASSERT_EQ(status, std::future_status::ready);
+}
+
+/// @brief it should set and clear a warning at once while another status write blocks,
+/// and send the latest status when the write ends.
+TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    start(handler);
+    writes.blocking = true;
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
+    ASSERT_EVENTUALLY_TRUE(writes.writing.load());
+    auto warn = std::async(std::launch::async, [&] {
+        handler.send_warning("Skipped invalid command", "");
+        handler.clear_warning();
+        handler.send_warning("Skipped invalid command", "");
+    });
+    const auto status = warn.wait_for(std::chrono::seconds(1));
+    writes.unblock();
+    ASSERT_EQ(status, std::future_status::ready);
+    ASSERT_EVENTUALLY_EQ_F(
+        [&] { return ctx->last_status().message; },
+        std::string("Skipped invalid command")
+    );
+}
+
+/// @brief it should answer commands at once while another status write blocks, and send
+/// each answer in order when the write ends. The start clears the warning.
+TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    start(handler);
+    writes.blocking = true;
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
+    ASSERT_EVENTUALLY_TRUE(writes.writing.load());
+    auto answer = std::async(std::launch::async, [&] {
+        handler.send_stop("stop");
+        handler.send_start("start");
+    });
+    const auto status = answer.wait_for(std::chrono::seconds(1));
+    writes.unblock();
+    ASSERT_EQ(status, std::future_status::ready);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 4);
+    EXPECT_EQ(statuses[1].message, BACKGROUND.message);
+    EXPECT_EQ(statuses[2].details.cmd, "stop");
+    EXPECT_FALSE(statuses[2].details.running);
+    EXPECT_EQ(statuses[3].details.cmd, "start");
+    EXPECT_TRUE(statuses[3].details.running);
+}
+
+/// @brief it should drop the answers that wait for a blocked write when the handler
+/// closes, since a closed task must write nothing more.
+TEST(TestBackgroundWarning, CloseDropsWaitingAnswers) {
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    const auto window = 10 * x::telem::MILLISECOND;
+    StatusHandler handler(ctx, task, window);
+    start(handler);
+    writes.blocking = true;
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
+    ASSERT_EVENTUALLY_TRUE(writes.writing.load());
+    handler.send_stop("stop");
+    handler.close();
+    writes.unblock();
+    std::this_thread::sleep_for((3 * window).chrono());
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 2);
+    EXPECT_EQ(statuses[1].message, BACKGROUND.message);
+}
+
+/// @brief it should send the answers that wait for a blocked write before it is
+/// destroyed.
+TEST(TestBackgroundWarning, DestroySendsWaitingAnswers) {
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    {
+        StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+        start(handler);
+        writes.blocking = true;
+        handler.set_background_warning(Background::Forwarder, BACKGROUND);
+        ASSERT_EVENTUALLY_TRUE(writes.writing.load());
+        handler.send_stop("stop");
+        writes.unblock();
+    }
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 3);
+    EXPECT_EQ(statuses[2].details.cmd, "stop");
+}
+
 /// @brief it should not show a background warning while the task is stopped.
 TEST(TestBackgroundWarning, HiddenWhileStopped) {
     const auto ctx = create_context();
@@ -475,7 +763,7 @@ TEST(TestBackgroundWarning, HiddenWhileStopped) {
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
     handler.send_stop("cmd");
-    handler.set_background_warning(BACKGROUND);
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
     std::this_thread::sleep_for((3 * window).chrono());
     ASSERT_EQ(ctx->snapshot().size(), 1);
 }
@@ -486,7 +774,7 @@ TEST(TestBackgroundWarning, TaskWarningOverridesIt) {
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     handler.send_warning("Falling behind hardware", "Skew.");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, "Falling behind hardware");
     handler.clear_warning();
@@ -499,9 +787,9 @@ TEST(TestBackgroundWarning, Clears) {
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
-    handler.set_background_warning({});
+    handler.set_background_warning(Background::Forwarder, {});
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     const auto cleared = ctx->snapshot()[2];
     EXPECT_EQ(cleared.variant, synnax::status::VARIANT_SUCCESS);
@@ -516,12 +804,15 @@ TEST(TestBackgroundWarning, ErrorHidesIt) {
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     handler.send_error(x::errors::VALIDATION, "Failed to read data");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_ERROR);
-    handler.set_background_warning({.message = "Dropped frames"});
+    handler.set_background_warning(
+        Background::Forwarder,
+        {.message = "Dropped frames"}
+    );
     handler.clear_warning();
     std::this_thread::sleep_for((3 * window).chrono());
     const auto statuses = ctx->snapshot();
@@ -536,9 +827,29 @@ TEST(TestBackgroundWarning, SendsNothingAfterClose) {
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
     start(handler).close();
-    handler.set_background_warning(BACKGROUND);
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
     std::this_thread::sleep_for((3 * window).chrono());
     ASSERT_EQ(ctx->snapshot().size(), 1);
+}
+
+/// @brief it should add a background warning to the stop status and clear it, so the
+/// next run starts without it.
+TEST(TestBackgroundWarning, StopReportsAndClearsIt) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    const auto window = 10 * x::telem::MILLISECOND;
+    StatusHandler handler(ctx, task, window);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
+    handler.send_stop("stop");
+    const auto stopped = ctx->snapshot().back();
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(stopped.message, "Stopped task");
+    EXPECT_EQ(stopped.description, BACKGROUND.description);
+    handler.send_start("start");
+    std::this_thread::sleep_for((3 * window).chrono());
+    const auto started = ctx->snapshot().back();
+    EXPECT_EQ(started.message, "Started task");
+    EXPECT_EQ(started.variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should send a repeated identical background warning only once.
@@ -547,10 +858,10 @@ TEST(TestBackgroundWarning, SendsRepeatsOnce) {
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     for (int i = 0; i < 2; i++) {
-        handler.set_background_warning(BACKGROUND);
+        handler.set_background_warning(Background::Forwarder, BACKGROUND);
         handler.clear_warning();
     }
     std::this_thread::sleep_for((3 * window).chrono());
@@ -570,7 +881,8 @@ TEST(TestTaskStateHandler, ClearWarningDropsDescription) {
     EXPECT_EQ(ctx->snapshot()[1].description, "");
 }
 
-/// @brief it should answer a command on one thread while another thread sends warnings.
+/// @brief it should answer every command on one thread while another thread sends
+/// warnings. An answer that meets a write in progress reaches ctx through the flusher.
 TEST(TestTaskStateHandler, AckWhileWarningOnAnotherThread) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
@@ -585,10 +897,13 @@ TEST(TestTaskStateHandler, AckWhileWarningOnAnotherThread) {
     for (int i = 0; i < 100; i++)
         handler.ack("ack_" + std::to_string(i), true);
     warner.join();
-    std::size_t acks = 0;
-    for (const auto &s: ctx->snapshot())
-        if (s.details.cmd.starts_with("ack_")) acks++;
-    EXPECT_EQ(acks, 100);
+    const auto acks = [&] {
+        std::size_t count = 0;
+        for (const auto &s: ctx->snapshot())
+            if (s.details.cmd.starts_with("ack_")) count++;
+        return count;
+    };
+    ASSERT_EVENTUALLY_EQ(acks(), 100);
 }
 
 /// @brief it should send repeated identical errors inside the window only once.
@@ -817,6 +1132,71 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
     EXPECT_EQ(s.details.config_hash, "hash1");
     EXPECT_EQ(s.details.rack, 7);
     EXPECT_FALSE(s.details.data.has_value());
+}
+
+/// @brief it should send the field errors of a config error in the status details.
+TEST(TestHandleConfigErr, testSendsFieldErrors) {
+    x::breaker::Breaker cancel;
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    x::json::Parser parser(x::json::json::object());
+    parser.field_err("channels.0.port", "must be positive");
+    handle_config_err(
+        ctx,
+        task,
+        {ConfigureResult{}, parser.error()},
+        "start_cmd",
+        cancel
+    );
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    ASSERT_TRUE(ctx->snapshot()[0].details.data.has_value());
+    EXPECT_EQ(
+        x::json::json(ctx->snapshot()[0].details.data.value()),
+        parser.error_json()
+    );
+}
+
+/// @brief it should send no status data for a config error with no field errors.
+TEST(TestHandleConfigErr, testSendsNoDataForPlainError) {
+    x::breaker::Breaker cancel;
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    handle_config_err(
+        ctx,
+        task,
+        {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
+        "start_cmd",
+        cancel
+    );
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_FALSE(ctx->snapshot()[0].details.data.has_value());
+}
+
+/// @brief it should replace the data of a task that still runs with the field errors of
+/// its failed deploy.
+TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
+    x::breaker::Breaker cancel;
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    ctx->statuses.push_back({
+        .details = {.running = true, .data = x::json::json::object_t{{"rate", 1}}},
+        .owner = synnax::task::resource_id(task.key),
+    });
+    x::json::Parser parser(x::json::json::object());
+    parser.field_err("channels.0.port", "must be positive");
+    handle_config_err(
+        ctx,
+        task,
+        {ConfigureResult{}, parser.error()},
+        "start_cmd",
+        cancel
+    );
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto s = ctx->snapshot()[1];
+    EXPECT_EQ(s.message, "Failed to deploy changes");
+    EXPECT_TRUE(s.details.running);
+    ASSERT_TRUE(s.details.data.has_value());
+    EXPECT_EQ(x::json::json(s.details.data.value()), parser.error_json());
 }
 
 /// @brief it should answer no command for a failed redeploy, so the status shows as the

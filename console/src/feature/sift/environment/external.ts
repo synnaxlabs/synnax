@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/feature/sift/environment/commands";
 export * from "@/feature/sift/environment/Connect";
 export * from "@/feature/sift/environment/queries";
-export * from "@/feature/sift/environment/tree";
+export * from "@/feature/sift/environment/scan";
+export * from "@/feature/sift/environment/Select";
+export * from "@/feature/sift/environment/useConnected";

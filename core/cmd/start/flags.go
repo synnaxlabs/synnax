@@ -16,7 +16,9 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/listener"
+	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 )
 
 // Flag names used for starting a Synnax Core.
@@ -31,6 +33,8 @@ const (
 	FlagSlowConsumerTimeout = "slow-consumer-timeout"
 	FlagStreamPartSize      = "stream-part-size"
 	FlagSessionIdleTimeout  = "session-idle-timeout"
+	FlagIdempotencyTTL      = "idempotency-ttl"
+	FlagKeyMaxLifetime      = "api-key-max-lifetime"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, and
@@ -59,13 +63,13 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
 		nil,
-		"Integrations to enable on the embedded Driver (arc, ethercat, file, "+
+		"Integrations to enable on the embedded Driver (arc, can, ethercat, file, "+
 			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
-		"Integrations to disable on the embedded Driver (arc, ethercat, file, "+
+		"Integrations to disable on the embedded Driver (arc, can, ethercat, file, "+
 			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	AddDataFlag(cmd)
@@ -81,11 +85,12 @@ func AddFlags(cmd *cobra.Command) {
 		false,
 		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
 	)
-	cmd.Flags().Bool(
-		flagHybridKeyExchangeRequired,
-		false,
-		"Accept only TLS clients that use the hybrid post-quantum key exchange "+
-			"X25519MLKEM768",
+	cmd.Flags().String(
+		flagKeyExchange,
+		string(security.KeyExchangeAny),
+		"TLS key exchange groups the Core accepts: any (Go defaults), hybrid "+
+			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups and "+
+			"TLS_AES_256_GCM_SHA384 only)",
 	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
 	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
@@ -111,6 +116,19 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSessionIdleTimeout,
 		auth.DefaultIdleTimeout,
 		"End a session after this long without a request from its client",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
+		FlagIdempotencyTTL,
+		idempotency.DefaultTTL,
+		"Keep the record of a create with an idempotency key for this long, so a "+
+			"retry in that time does not create again",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
+		FlagKeyMaxLifetime,
+		0,
+		"Longest lifetime of a new API key. Zero means no limit",
 	)
 	cmd.Flags().StringSlice(
 		FlagAuthMethods,
@@ -194,9 +212,8 @@ func AddDataFlag(cmd *cobra.Command) {
 	)
 }
 
-// flagHybridKeyExchangeRequired limits the TLS key exchange of each listener to
-// X25519MLKEM768.
-const flagHybridKeyExchangeRequired = "hybrid-key-exchange-required"
+// flagKeyExchange sets the TLS key exchange groups that each listener accepts.
+const flagKeyExchange = "key-exchange"
 
 const (
 	FlagLicenseKey  = "license-key"

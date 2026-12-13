@@ -371,16 +371,15 @@ class TestDismiss:
         dismiss(TARGET, gh, comment=2, key=KEY)
         assert gh.checks() == []
 
-    def test_should_refuse_an_agent(self, gh: FakeGH) -> None:
-        gh.threads = [thread("T1", comment(2, "@sedosaur dismiss", kind="Bot"))]
-        gh.runs = [check_run([["a.go", "Samples"]])]
-        dismiss(TARGET, gh, comment=2, key=KEY)
-        assert gh.replies == [("T1", REFUSED)]
-        assert gh.resolved == []
-        assert gh.checks() == []
-
-    def test_should_refuse_a_person_who_can_only_read(self, gh: FakeGH) -> None:
-        gh.threads = [thread("T1", comment(2, "@sedosaur dismiss", login="reader"))]
+    @pytest.mark.parametrize(
+        "author",
+        [{"kind": "Bot"}, {"login": "reader"}],
+        ids=["an agent", "a person who can only read"],
+    )
+    def test_should_refuse_an_author_who_may_not_dismiss(
+        self, gh: FakeGH, author: dict[str, str]
+    ) -> None:
+        gh.threads = [thread("T1", comment(2, "@sedosaur dismiss", **author))]
         gh.runs = [check_run([["a.go", "Samples"]])]
         dismiss(TARGET, gh, comment=2, key=KEY)
         assert gh.replies == [("T1", REFUSED)]
@@ -630,43 +629,17 @@ class TestCommand:
     """Tests the `dismiss` command of the review CLI."""
 
     def test_should_answer_the_comment(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
+        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr("review.__main__.gh", gh)
-        env = {
-            "GITHUB_REPOSITORY": REPO,
-            "PR": "7",
-            "HEAD_SHA": HEAD,
-            "BASE_SHA": "base",
-            "RUN_URL": TARGET.run_url,
-            "BOT": "sedosaur",
-            "COMMENT": "2",
-            "KEY": KEY,
-        }
-        for k, v in env.items():
-            monkeypatch.setenv(k, v)
+        self.setenv(gh, monkeypatch, tmp_path / "summary.md", {"COMMENT": "2"})
         gh.threads = [thread("T1", comment(2, "@sedosaur dismiss"))]
         main(["dismiss"])
         assert gh.resolved == ["T1"]
 
     def test_should_dismiss_a_finding_by_its_title(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
+        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr("review.__main__.gh", gh)
-        env = {
-            "GITHUB_REPOSITORY": REPO,
-            "PR": "7",
-            "HEAD_SHA": HEAD,
-            "BASE_SHA": "base",
-            "RUN_URL": TARGET.run_url,
-            "BOT": "sedosaur",
-            "FINDING": "Old",
-            "REASON": "meant",
-            "ACTOR": "someone",
-            "KEY": KEY,
-        }
-        for k, v in env.items():
-            monkeypatch.setenv(k, v)
+        self.setenv(gh, monkeypatch, tmp_path / "summary.md", {"FINDING": "Old"})
         gh.comments = [outside("Old")]
         main(["dismiss-title"])
         assert dismissals(TARGET, gh, [], authority(TARGET, gh)) == [

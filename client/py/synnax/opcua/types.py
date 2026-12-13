@@ -9,11 +9,10 @@
 
 from collections.abc import Sequence
 from typing import Literal, override
-from uuid import UUID, uuid4
 
-from pydantic import JsonValue
-
-from synnax import certificate, device, rack as rack_, secret, task
+from freighter import UnaryClient
+from synnax import task
+from synnax.opcua import bindings, server
 from synnax.opcua.types_gen import (
     ReadChannel,
     ReadConfig,
@@ -39,13 +38,13 @@ SecurityPolicy = Literal[
 class ReadTask(
     task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
 ):
-    """A read task for sampling data from OPC UA devices and writing the data to a
+    """A read task for sampling data from an OPC UA server and writing the data to a
     Synnax cluster. For detailed information on configuring and operating an OPC UA
     read task, see https://docs.synnaxlabs.com/reference/hardware/opc-ua/read-task
 
-    :param device: The key of the Synnax OPC UA device to read from.
+    :param device: The key of the OPC UA server to read from.
     :param name: A human-readable name for the task.
-    :param sample_rate: The rate at which to sample data from the OPC UA device.
+    :param sample_rate: The rate at which to sample data from the OPC UA server.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster. Only relevant in unary sampling.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
@@ -67,7 +66,7 @@ class ReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: server.Key | None = None,
         name: str = "",
         sample_rate: CrudeRate = 10,
         stream_rate: CrudeRate = 5,
@@ -77,11 +76,8 @@ class ReadTask(
         channels: Sequence[ReadChannel] | None = None,
         nan_fill_enabled: bool = False,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = ReadConfig.model_validate(internal.config)
+        if self._wrap(internal, name, ReadConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = ReadConfig(
             device=device,
             sample_rate=Rate(sample_rate),
@@ -95,53 +91,19 @@ class ReadTask(
         task.assign_keys(self.config.channels)
 
     @override
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Update device properties before task configuration."""
-        dev = device_client.retrieve(key=self.config.device)
-        props = dict(dev.properties)
-        if "read" not in props:
-            props["read"] = {"index": 0, "channels": {}}
-        channels = device.ensure_object(props, "read", "channels")
-        fields = device.ensure_object(props, "read").setdefault("fields", [])
-        if not isinstance(fields, list):
-            raise TypeError("device property 'fields' is not a list")
-        for ch in self.config.channels:
-            if not ch.node_id:
-                continue
-            if not ch.field:
-                channels[ch.node_id] = ch.channel
-                continue
-            existing = next(
-                (
-                    f
-                    for f in fields
-                    if isinstance(f, dict)
-                    and f.get("node_id") == ch.node_id
-                    and f.get("field") == ch.field
-                ),
-                None,
-            )
-            if existing is not None:
-                existing["channel"] = ch.channel
-            else:
-                fields.append(
-                    {"node_id": ch.node_id, "field": ch.field, "channel": ch.channel}
-                )
-        dev.properties = props
-        device_client.dispatch(
-            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
-        )
-        return dev
+    def write_bindings(self, client: UnaryClient) -> None:
+        if self.config.device is not None:
+            bindings.write(client, self.config.device, reads=self.config.channels)
 
 
 class WriteTask(
     task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
 ):
-    """A write task for sending commands to OPC UA devices. For detailed information on
-    configuring and operating an OPC UA write task, see
+    """A write task for sending commands to an OPC UA server. For detailed information
+    on configuring and operating an OPC UA write task, see
     https://docs.synnaxlabs.com/reference/hardware/opc-ua/write-task
 
-    :param device: The key of the Synnax OPC UA device to write to.
+    :param device: The key of the OPC UA server to write to.
     :param name: A human-readable name for the task.
     :param auto_start: Whether to start the task automatically when it is created.
     :param channels: The OPC UA nodes to write to and the Synnax channels to read
@@ -155,16 +117,13 @@ class WriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: server.Key | None = None,
         name: str = "",
         auto_start: bool = False,
         channels: Sequence[WriteChannel] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = WriteConfig.model_validate(internal.config)
+        if self._wrap(internal, name, WriteConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = WriteConfig(
             device=device,
             auto_start=auto_start,
@@ -173,112 +132,10 @@ class WriteTask(
         task.assign_keys(self.config.channels)
 
     @override
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Update device properties before task configuration."""
-        dev = device_client.retrieve(key=self.config.device)
-        props = dict(dev.properties)
-        channels = device.ensure_object(props, "write", "channels")
-        for ch in self.config.channels:
-            if ch.node_id:
-                channels[ch.node_id] = ch.cmd_channel
-        dev.properties = props
-        device_client.dispatch(
-            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
-        )
-        return dev
+    def write_bindings(self, client: UnaryClient) -> None:
+        if self.config.device is not None:
+            bindings.write(client, self.config.device, writes=self.config.channels)
 
 
 MAKE = "opc"
 MODEL = "OPC UA"
-
-
-class Device(device.Device):
-    """An OPC UA server device.
-
-    :param endpoint: The OPC UA server endpoint URL (e.g. "opc.tcp://localhost:4840/").
-    :param username: Username for authentication.
-    :param password: The key of the secret that holds the password. The Driver reads
-        it when it connects. A password in plain text raises a TypeError.
-    :param security_mode: Security mode: "None", "Sign", or "SignAndEncrypt".
-    :param security_policy: Security policy name.
-    :param client_certificate: The key of the certificate that the Driver presents to
-        the server. A file certificate must be on the rack of the device. When empty,
-        the Driver presents the certificate that it generates.
-    :param server_certificate: The key of the server certificate to trust. When
-        empty, the Driver trusts the certificate that the server presents on its first
-        connection, and saves it as a certificate.
-    :param certificate_validation_disabled: Whether the Driver accepts any server
-        certificate. Use only to troubleshoot a connection.
-    :param client_timeout_ms: The timeout of each request and connection attempt, in
-        milliseconds.
-    :param secure_channel_lifetime_ms: The lifetime of each secure channel before the
-        Driver renews it, in milliseconds.
-    :param session_timeout_ms: How long the server keeps a session with no requests,
-        in milliseconds.
-    :param name: Human-readable name for the device.
-    :param location: Physical location or description.
-    :param rack: Rack key this device belongs to.
-    :param key: Unique key for the device. Auto-generated if empty.
-    :param configured: Whether the device has been configured.
-    """
-
-    def __init__(
-        self,
-        *,
-        endpoint: str,
-        username: str = "",
-        password: secret.Key | None = None,
-        security_mode: SecurityMode = "None",
-        security_policy: SecurityPolicy = "None",
-        client_certificate: certificate.Key | None = None,
-        server_certificate: certificate.Key | None = None,
-        certificate_validation_disabled: bool = False,
-        client_timeout_ms: int = 5_000,
-        secure_channel_lifetime_ms: int = 600_000,
-        session_timeout_ms: int = 1_200_000,
-        name: str = "",
-        location: str = "",
-        rack: rack_.Key = 0,
-        key: device.Key = "",
-        configured: bool = True,
-    ):
-        if not key:
-            key = str(uuid4())
-        # The Driver expects snake_case property names.
-        connection: dict[str, JsonValue] = {
-            "endpoint": endpoint,
-            "security_mode": security_mode,
-            "security_policy": security_policy,
-            "certificate_validation_disabled": certificate_validation_disabled,
-            "client_timeout_ms": client_timeout_ms,
-            "secure_channel_lifetime_ms": secure_channel_lifetime_ms,
-            "session_timeout_ms": session_timeout_ms,
-        }
-        if username:
-            connection["username"] = username
-        for field, value, item in (
-            ("password", password, "secret"),
-            ("client_certificate", client_certificate, "certificate"),
-            ("server_certificate", server_certificate, "certificate"),
-        ):
-            if value is None:
-                continue
-            if not isinstance(value, UUID):
-                raise TypeError(f"{field} must be the key of a {item}")
-            connection[field] = str(value)
-        props: dict[str, JsonValue] = {
-            "version": "2.0.0",
-            "connection": connection,
-            "read": {"indexes": [], "channels": {}, "fields": []},
-            "write": {"channels": {}},
-        }
-        super().__init__(
-            key=key,
-            location=location,
-            rack=rack,
-            name=name,
-            make=MAKE,
-            model=MODEL,
-            configured=configured,
-            properties=props,
-        )

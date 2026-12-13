@@ -1,0 +1,18 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Without a build, the C++ extractor parses each source file on its own, with every
+# header it includes. Most files include the whole client, so each takes about 15
+# seconds. Tests, benchmarks, and test utilities do not ship and are most of the source
+# files, so the scan skips them to finish in its time limit.
+paths-ignore:
+  - "**/*_test.cpp"
+  - "**/*_bench.cpp"
+  - "**/testutil"
+  - x/cpp/bench

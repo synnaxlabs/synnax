@@ -8,17 +8,54 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
-import { createTestDevice } from "@/platform/device/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
+const createDevice = async (identifier = "") => {
+  const rack = await client.racks.create({ name: uniqueName("labjack_rack") });
+  return await client.labjack.devices.create({
+    rack: rack.key,
+    name: uniqueName("t7"),
+    identifier,
+    serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
+    connection: "LJM_ctUSB",
+    model: "t7",
+    ports: { model: "t7" },
+  });
+};
+
 describe("LabJack.Task create", () => {
+  it("should start a read task on the only configured LabJack on its rack", async () => {
+    // An identifier holds 2 to 12 letters, digits, and underscores.
+    const dev = await createDevice(
+      `lj${id.create().replace(/[^a-zA-Z0-9]/g, "")}`.slice(0, 12),
+    );
+    const tsk = await createWithHook(
+      LabJack.Task.useCreateRead,
+      LabJack.Task.READ_SCHEMAS,
+      { rackKey: dev.rack },
+    );
+    expect(tsk.config.device).toBe(dev.key);
+  });
+
+  it("should leave the device empty when the only LabJack on its rack has no identifier", async () => {
+    const dev = await createDevice();
+    const tsk = await createWithHook(
+      LabJack.Task.useCreateWrite,
+      LabJack.Task.WRITE_SCHEMAS,
+      { rackKey: dev.rack },
+    );
+    expect(tsk.config.device).toBeFalsy();
+  });
+
   it("should create a read task on the given device", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createDevice();
     const tsk = await createWithHook(
       LabJack.Task.useCreateRead,
       LabJack.Task.READ_SCHEMAS,
@@ -40,7 +77,7 @@ describe("LabJack.Task create", () => {
   });
 
   it("should create a write task with one channel on the given device", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createDevice();
     const tsk = await createWithHook(
       LabJack.Task.useCreateWrite,
       LabJack.Task.WRITE_SCHEMAS,

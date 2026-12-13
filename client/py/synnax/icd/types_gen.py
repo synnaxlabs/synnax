@@ -48,8 +48,10 @@ IMPORT_FORMAT_CSV: Literal["csv"] = "csv"
 
 IMPORT_FORMAT_XLSX: Literal["xlsx"] = "xlsx"
 
+IMPORT_FORMAT_XTCE: Literal["xtce"] = "xtce"
 
-ImportFormat = Literal["dbc", "csv", "xlsx"]
+
+ImportFormat = Literal["dbc", "csv", "xlsx", "xtce"]
 
 LENGTH_SIZE_ONE: Literal["one"] = "one"
 
@@ -142,7 +144,7 @@ class ConstantTimestampDefault(BaseModel):
     """Is one fixed timestamp."""
 
     type: Literal["constant"] = "constant"
-    value: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    value: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 class NowTimestampDefault(BaseModel):
@@ -217,7 +219,7 @@ class TimestampWriteValue(BaseModel):
     """Is a fixed timestamp."""
 
     type: Literal["timestamp"] = "timestamp"
-    value: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    value: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 class JSONWriteValue(BaseModel):

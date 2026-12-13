@@ -44,7 +44,7 @@ class RangeDetails(ConsoleCase):
         self.console.ranges.overview.wait_for(self.parent_range_name)
 
         parent = self.client.ranges.retrieve(name=self.parent_range_name)
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         for name in [self.child_1_name, self.child_2_name, self.child_3_name]:
             parent.create_child_range(
                 name=name,

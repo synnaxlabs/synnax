@@ -150,8 +150,8 @@ each command.
 
 ### Outputs with no state channel
 
-Modbus, OPC UA, and HTTP write tasks have no state channels. To see the value of an
-output, read it back with a read task, such as a
+Modbus, OPC UA, HTTP, MQTT, Kafka, serial, TCP, UDP, and WebSocket write tasks have no
+state channels. To see the value of an output, read it back with a read task, such as a
 [Modbus read task](/reference/hardware/modbus/read-task) on the same register.
 
 For the names of command and state channels, see
@@ -302,6 +302,7 @@ Each task page lists the options that its task has.
 | Sample rate       | `sample_rate`          | `sampleRate`         | 10 Hz, 50 Hz (OPC UA)                 |
 | Stream rate       | `stream_rate`          | `streamRate`         | 5 Hz, 25 Hz (OPC UA)                  |
 | State update rate | `state_rate`           | `stateRate`          | 10 Hz (NI, LabJack), 25 Hz (EtherCAT) |
+| Execution rate    | `execution_rate`       | `executionRate`      | 0 Hz (NI), 1 kHz (EtherCAT)           |
 | Data saving       | `data_saving_disabled` | `dataSavingDisabled` | On (field `false`)                    |
 | Auto start        | `auto_start`           | `autoStart`          | Off                                   |
 
@@ -355,7 +356,7 @@ task. See [Where the Driver runs](/reference/hardware#where-the-driver-runs).
 task = client.tasks.retrieve(name="Tank sensors")
 tasks = client.tasks.retrieve(names=["Tank sensors", "Tank valves"])
 
-# List the tasks on the racks embedded in the Core.
+# List the tasks on the Drivers embedded in the Core.
 for t in client.tasks.list():
     print(t.name, t.type)
 
@@ -363,8 +364,8 @@ for t in client.tasks.list():
 client.tasks.delete(task.key)
 ```
 
-`list()` with no argument returns the tasks on the racks embedded in the Core. To list
-the tasks of another Driver, pass its rack key: `client.tasks.list(rack=key)`.
+`list()` with no argument returns the tasks on the Drivers embedded in the Core. To list
+the tasks of another Driver, pass its key: `client.tasks.list(rack=key)`.
 
   </Fragment>
   <Fragment slot="typescript">
@@ -385,7 +386,7 @@ await client.tasks.delete(task.key);
 ```
 
 The `where` filter with `internal: { eq: false }` returns the tasks on every Driver. To
-list the tasks of one Driver, add its rack key:
+list the tasks of one Driver, add its key:
 `where: { rack: { eq: key }, internal: { eq: false } }`.
 
   </Fragment>

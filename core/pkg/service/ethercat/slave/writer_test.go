@@ -61,15 +61,7 @@ var _ = Describe("Writer", func() {
 			DB:     db,
 			Status: stat,
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
 			DB:     db,
 			Status: stat,

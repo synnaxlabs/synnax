@@ -77,7 +77,7 @@ inline std::pair<{{if .IsIntEnum}}{{.CppName}}{{else}}std::string{{end}}, x::err
 {{- range .Values}}
     case {{$enum.PBNamespace}}::{{.PBValue}}: return {{lbrace}}{{.CppValue}}, x::errors::NIL};
 {{- end}}
-    default: return {{lbrace}}{{lbrace}}}, x::errors::Error("unrecognized {{.Name}} protobuf value")};
+    default: return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::DECODE, "unrecognized {{.Name}} protobuf value")};
     }
 }
 {{- end}}
@@ -107,7 +107,7 @@ inline std::pair<{{.CppType}}, x::errors::Error> {{.Name}}_from_proto(const {{.P
 {{- range .Translators}}
 {{- if .IsGeneric}}
 
-template <typename {{.TypeParamNames}}>
+template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 inline std::pair<{{.PBNamespace}}::{{.PBName}}, x::errors::Error> {{.CppName}}<{{.TypeParamNames}}>::to_proto() const {
     {{.PBNamespace}}::{{.PBName}} pb;
 {{- range .Fields}}
@@ -124,7 +124,7 @@ inline std::pair<{{.PBNamespace}}::{{.PBName}}, x::errors::Error> {{.CppName}}<{
     return {pb, x::errors::NIL};
 }
 
-template <typename {{.TypeParamNames}}>
+template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 inline std::pair<{{.CppName}}<{{.TypeParamNames}}>, x::errors::Error> {{.CppName}}<{{.TypeParamNames}}>::from_proto(
     const {{.PBNamespace}}::{{.PBName}}& pb
 ) {
@@ -251,7 +251,7 @@ inline std::pair<{{.CppName}}, x::errors::Error> {{.SnakeName}}_from_proto(const
     }
 {{- end}}
     default:
-        return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::VALIDATION, "{{.CppName}}: no variant set")};
+        return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::DECODE, "{{.CppName}}: no variant set")};
     }
 }
 {{- end}}

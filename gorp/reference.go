@@ -334,7 +334,7 @@ func NewKeyReference[K Key, E Entry[K], T Key](
 			t, err := key.Parse[T](target.Key)
 			return t, err == nil
 		},
-		store: index.NewMulti[*txState, K, T](),
+		store: index.NewMulti[*txState, K, T](index.DefaultRetained),
 	}
 }
 
@@ -414,7 +414,7 @@ func NewTargetReference[K Key, E Entry[K]](
 		retarget:    cfg.Retarget,
 		format:      func(t Target) Target { return t },
 		parse:       func(t Target) (Target, bool) { return t, true },
-		store:       index.NewMulti[*txState, K, Target](),
+		store:       index.NewMulti[*txState, K, Target](index.DefaultRetained),
 	}
 }
 
@@ -582,13 +582,14 @@ func (r *reference[K, E, T]) Referenced(
 	} else if err != nil {
 		return nil, err
 	}
+	committing := r.store.CommittingEach(targets)
 	held, err := r.store.HeldValues(scopeOf(snap), targets, in)
 	if err != nil {
 		return nil, err
 	}
-	for _, t := range targets {
-		if !held.Contains(t) && slices.ContainsFunc(r.store.Committing(t), in) {
-			held.Add(t)
+	for i, keys := range committing {
+		if !held.Contains(targets[i]) && slices.ContainsFunc(keys, in) {
+			held.Add(targets[i])
 		}
 	}
 	return held, nil

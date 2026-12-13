@@ -35,7 +35,7 @@ that `time` indexes. To create channels like these, see
 ```python
 import synnax as sy
 
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 client.write(
     start,
     {
@@ -87,7 +87,7 @@ with client.open_writer(
     channels=["time", "temperature"],
 ) as writer:
     for i in range(100):
-        writer.write({"time": sy.TimeStamp.now(), "temperature": 20 + i * 0.1})
+        writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         sy.sleep(0.1)
 ```
 
@@ -110,6 +110,20 @@ for (let i = 0; i < 100; i++) {
 `await using` closes the writer when the block ends, also when the code throws an error.
 It needs Node.js 24, Chrome 134, Firefox 141, Safari 27.3, or later, unless your build
 tool compiles it to older JavaScript. Elsewhere, call `close` in a `finally` block.
+
+On runtimes without `Temporal`, `TimeStamp.now()` has a resolution of one millisecond.
+These are Node.js 22 and 24, Chrome before 144, Firefox before 139, Safari before 27.3,
+Bun before 1.4, and Deno before 2.7. On them, two calls in the same millisecond return
+the same timestamp. To write faster than 1 kHz, use a runtime with `Temporal`, or
+compute each timestamp from a start time and the sample rate:
+
+```typescript
+import { Rate, TimeStamp } from "@synnaxlabs/client";
+
+const start = TimeStamp.now();
+const rate = Rate.hz(5000);
+const timestamp = (i: number) => start.add(rate.span(i));
+```
 
   </Fragment>
 
@@ -168,7 +182,7 @@ index, as [Rule 1](#rule-1) says.
 import numpy as np
 import pandas as pd
 
-now = sy.TimeStamp.now()
+now = sy.Timestamp.now()
 
 # One sample for each channel.
 writer.write({"time": now, "temperature": 22.5})
@@ -250,12 +264,29 @@ each write.
 
 To make a group of writes available together, turn auto-commit off and call `commit`
 after the group. `commit` waits for the Core and returns the end of the committed time
-range. Samples that you did not commit are lost when the writer closes.
+range. Samples that you did not commit are lost when the writer closes. The exception is
+a channel that another writer took control of: when the writer closes, the Core stores
+the samples it wrote to that channel before it lost control, with two limits:
+
+- When the writer also writes the index of that channel and keeps control of the index,
+  the Core stores only the samples whose timestamps the writer committed. It drops the
+  others with no error.
+- When another writer writes the index of that channel, the Core stores only the samples
+  that the other writer committed timestamps for by the time the last writer of the
+  channel closes. It drops the others, and reports them as a status instead of an error
+  from `close`. When the writer's `start` falls between two timestamps that the other
+  writer already committed, the Core stores none of the samples, and `close` raises an
+  error.
+
+That close can also store the samples that the writer in control wrote to the channel
+and has not committed. To keep every sample, commit before another writer can take
+control of a channel.
 
 The <Client.Var py="commit_result" ts="commitResult" /> method commits in the same way,
 and also tells you if the writer had control. It returns `end` and `authorized`. When
-`authorized` is false, another writer controls one or more of the channels, and `end` is
-not valid. The writer stays open, so it can write again when it gets control back. See
+`authorized` is false, another writer controls one or more of the channels, or the Core
+refused a write since the last commit. When the commit itself lacked control, `end` is
+zero. The writer stays open, so it can write again when it gets control back. See
 [control authority](/reference/control/authority).
 
 <Client.Tabs exclude={["console"]}>
@@ -403,7 +434,7 @@ read each sample.
 
 <Field.List>
 
-<Field.Item name="start" id="python-start" type="TimeStamp">
+<Field.Item name="start" id="python-start" type="Timestamp">
   The time from which the writer controls its channels. Defaults to the time the writer
   opens on the Core. When you give a start that stored data holds, the writer fails to
   open. With no start, the first write fails instead. A writer on data channels without

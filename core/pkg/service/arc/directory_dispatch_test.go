@@ -118,7 +118,7 @@ var _ = Describe("Directory dispatch", func() {
 	},
 		Entry("of the key", func(context.Context) directory.Action {
 			return set("key", uuid.New())
-		}, `unknown object member name "key"`),
+		}, `[key]: the path names no editable field`),
 		Entry("that clears the parent", func(context.Context) directory.Action {
 			return set("parent", nil)
 		}, "parent: required"),
@@ -168,6 +168,7 @@ var _ = Describe("Directory dispatch", func() {
 				Key:         d.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []directory.Action{
 					directory.NewCreateAction(directory.CreatePayload{Directory: d}),
 				},
@@ -176,6 +177,7 @@ var _ = Describe("Directory dispatch", func() {
 				Key:         lib.Key,
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []directory.Action{set("name", "core")},
 			},
 		}))

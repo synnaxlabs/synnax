@@ -16,6 +16,7 @@ import (
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -37,6 +38,8 @@ type benchEnv struct {
 	svc *channel.Service
 	// closer tears down the service and everything it was opened over.
 	closer io.MultiCloser
+	// keys are the keys of the calculated channels.
+	keys []channel.Key
 	// indexes are the auto-created index keys of the calculated channels.
 	indexes []channel.Key
 }
@@ -77,11 +80,12 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	if err != nil {
 		b.Fatalf("failed to open channel service: %v", err)
 	}
-	indexes := createBenchChannels(b, node.DB, svc, count)
+	keys, indexes := createBenchChannels(b, node.DB, svc, count)
 	return &benchEnv{
 		db:      node.DB,
 		groups:  groupSvc,
 		svc:     svc,
+		keys:    keys,
 		indexes: indexes,
 		closer: io.MultiCloser{
 			node, groupSvc, svc, statusSvc, labelSvc,
@@ -90,14 +94,14 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 }
 
 // createBenchChannels creates an index channel, a stored channel on it, and count
-// calculated channels off the stored channel. It returns the indexes of the calculated
-// channels.
+// calculated channels off the stored channel. It returns the keys and the indexes of
+// the calculated channels.
 func createBenchChannels(
 	b *testing.B,
 	db *gorp.DB,
 	svc *channel.Service,
 	count int,
-) []channel.Key {
+) ([]channel.Key, []channel.Key) {
 	b.Helper()
 	idx := channel.Channel{
 		Name:     "bench_time",
@@ -122,21 +126,23 @@ func createBenchChannels(
 	calcs := make([]channel.Channel, count)
 	for i := range calcs {
 		calcs[i] = channel.Channel{
-			Name:       fmt.Sprintf("bench_calc_%d", i),
-			DataType:   telem.Float32T,
-			Expression: "return bench_base * 2",
+			Name:        fmt.Sprintf("bench_calc_%d", i),
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
 		}
 	}
 	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
-		return svc.NewWriter(tx).CreateMany(b.Context(), &calcs)
+		return svc.NewWriter(tx).CreateMany(b.Context(), &calcs, channel.FreeIndex())
 	}); err != nil {
 		b.Fatalf("failed to create calculated channels: %v", err)
 	}
-	indexes := make([]channel.Key, len(calcs))
-	for i, c := range calcs {
-		indexes[i] = c.Index()
+	keys := make([]channel.Key, count)
+	indexes := make([]channel.Key, count)
+	for i, c := range calcs[:count] {
+		keys[i], indexes[i] = c.Key(), c.Index()
 	}
-	return indexes
+	return keys, indexes
 }
 
 func (e *benchEnv) close(b *testing.B) {
@@ -146,15 +152,15 @@ func (e *benchEnv) close(b *testing.B) {
 	}
 }
 
-// owners resolves the calculated channels indexed by key.
+// owners resolves the channels indexed by key, other than key itself.
 func (e *benchEnv) owners(b *testing.B, key channel.Key) []channel.Channel {
 	b.Helper()
 	var owners []channel.Channel
 	if err := e.svc.NewRetrieve().
-		Where(channel.MatchCalculated()).
+		Where(channel.MatchIsIndex(false)).
 		Where(e.svc.MatchIndexes(key)).
 		Entries(&owners).
-		Exec(b.Context(), db); err != nil {
+		Exec(b.Context(), e.db); err != nil {
 		b.Fatalf("failed to resolve owner: %v", err)
 	}
 	return owners
@@ -188,9 +194,10 @@ func BenchmarkMatchIndexes(b *testing.B) {
 			for range b.N {
 				var all []channel.Channel
 				if err := env.svc.NewRetrieve().
-					Where(channel.MatchCalculated()).
+					Where(channel.MatchVirtual(true)).
+					Where(channel.MatchIsIndex(false)).
 					Entries(&all).
-					Exec(b.Context(), db); err != nil {
+					Exec(b.Context(), env.db); err != nil {
 					b.Fatalf("failed to scan: %v", err)
 				}
 				if len(all) != count {
@@ -200,4 +207,64 @@ func BenchmarkMatchIndexes(b *testing.B) {
 		})
 		env.close(b)
 	}
+}
+
+// BenchmarkRetrieve measures the generated retrieve over 10,000 calculated channels. A
+// read by keys runs in a snapshot, as opening a writer or an iterator does.
+func BenchmarkRetrieve(b *testing.B) {
+	const count = 10_000
+	env := newBenchEnv(b, count)
+	defer env.close(b)
+	ctx := b.Context()
+	virtual := channel.And(channel.MatchVirtual(true), channel.MatchIsIndex(false))
+	entries := func(b *testing.B, where channel.Filter, n int) {
+		b.Helper()
+		var channels []channel.Channel
+		if err := env.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+			return env.svc.NewRetrieve().Where(where).Entries(&channels).Exec(ctx, snap)
+		}); err != nil {
+			b.Fatalf("failed to retrieve: %v", err)
+		}
+		if len(channels) != n {
+			b.Fatalf("expected %d channels, got %d", n, len(channels))
+		}
+	}
+	b.Run("keys=1/entry", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			var ch channel.Channel
+			if err := env.svc.NewRetrieve().
+				Where(channel.MatchKeys(env.keys[count/2])).
+				Entry(&ch).
+				Exec(ctx, env.db); err != nil {
+				b.Fatalf("failed to retrieve: %v", err)
+			}
+		}
+	})
+	for _, n := range []int{1_000, count} {
+		b.Run(fmt.Sprintf("keys=%d/entries", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				entries(b, channel.MatchKeys(env.keys[:n]...), n)
+			}
+		})
+	}
+	b.Run("filter/entries", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			entries(b, virtual, count)
+		}
+	})
+	b.Run("filter/entry", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			var ch channel.Channel
+			if err := env.svc.NewRetrieve().
+				Where(virtual).
+				Entry(&ch).
+				Exec(ctx, env.db); err != nil {
+				b.Fatalf("failed to retrieve: %v", err)
+			}
+		}
+	})
 }

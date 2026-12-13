@@ -122,6 +122,8 @@ const EVENT_LABELS: Record<schema.Event["kind"], string> = {
   change_role: "Role changed",
   remove_member: "Member removed",
   change_desktop_channels: "Desktop channels changed",
+  ban: "User banned",
+  unban: "User unbanned",
 };
 
 const REASON_LABELS: Partial<Record<string, string>> = {

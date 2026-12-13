@@ -36,7 +36,7 @@ type Gate struct {
 	ended   chan struct{}
 }
 
-// State returns the current control State of the gate.
+// state returns the current control State of the gate.
 func (g *Gate) state() *State {
 	return &State{
 		Subject:   g.subject,

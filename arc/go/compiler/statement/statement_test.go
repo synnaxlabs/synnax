@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/compiler/statement"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
 	. "github.com/synnaxlabs/arc/compiler/wasm"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -116,6 +117,40 @@ var _ = Describe("Statement Compiler", func() {
 				Expect(bytecode).ToNot(BeEmpty())
 			},
 		)
+	})
+
+	Describe("Return Statements", func() {
+		compileInFunction := func(bCtx SpecContext, source string, ret types.Type) []byte {
+			GinkgoHelper()
+			block := MustSucceed(parser.ParseBlock("{" + source + "}"))
+			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
+			MustSucceed(aCtx.Scope.Add(aCtx, symbol.Symbol{
+				Name: "testFunc",
+				Kind: symbol.KindFunction,
+				Type: types.Function(types.FunctionProperties{
+					Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: ret}},
+				}),
+			}))
+			aCtx.Scope = MustSucceed(aCtx.Scope.Resolve(aCtx, "testFunc"))
+			analyzer.AnalyzeBlock(aCtx)
+			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			ctx := context.NewRoot(
+				bCtx,
+				aCtx.Scope,
+				aCtx.TypeMap,
+				resolve.NewResolver(),
+			)
+			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
+			Expect(diverged).To(BeTrue())
+			return ctx.Writer.Bytes()
+		}
+
+		It("Should return a value of the output type", func(bCtx SpecContext) {
+			Expect(compileInFunction(bCtx, "return 42", types.I64())).To(MatchOpcodes(
+				OpI64Const, int64(42),
+				OpReturn,
+			))
+		})
 	})
 
 	DescribeTable(

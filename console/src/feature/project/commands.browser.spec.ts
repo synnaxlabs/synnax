@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Project } from "@/feature/project";
-import { findCommand } from "@/platform/command/testutil";
+import { expectOffered, findCommand } from "@/platform/command/testutil";
 import { Session } from "@/session";
 import {
   captureBrowserDownloads,
@@ -179,21 +179,11 @@ describe("Project Commands", () => {
 
 describe("Project Commands permissions", () => {
   it("should offer Create project to an owner", async () => {
-    const gate = findCommand(Project.COMMANDS, "Create project").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Owner"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(Project.COMMANDS, "Create project", await roles.get("Owner"));
   });
 
   it("should offer Import project to an owner", async () => {
-    const gate = findCommand(Project.COMMANDS, "Import project").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Owner"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(Project.COMMANDS, "Import project", await roles.get("Owner"));
   });
 
   it("should withhold Create project from a viewer", async () => {
@@ -223,12 +213,11 @@ describe("Project Commands permissions", () => {
   });
 
   it("should still offer Export current project to a viewer", async () => {
-    const gate = findCommand(Project.COMMANDS, "Export current project").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Viewer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(
+      Project.COMMANDS,
+      "Export current project",
+      await roles.get("Viewer"),
+    );
   });
 
   it("should withhold Open sample project outside Synnax Desktop", async () => {

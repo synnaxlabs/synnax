@@ -10,6 +10,7 @@
 #pragma once
 
 #include <chrono>
+#include <mutex>
 #include <optional>
 
 #include "client/cpp/synnax.h"
@@ -50,12 +51,12 @@ public:
     /// @brief reads the next result from the source, returning an error if
     /// encountered. The source is in charge of regulating the rate at which frames
     /// are read. It should block using sleep or a similar mechanism. If the source
-    /// returns an error matching driver::TEMPORARY_HARDWARE_ERROR, the acquisition
-    /// pipeline will trigger a breaker (temporary backoff), and then retry the read
-    /// operation. Any other error type will be considered a permanent error and the
-    /// pipeline will exit. It's recommended that the caller return a sub-error of
-    /// driver::CRITICAL_HARDWARE_ERROR for any error that is not recoverable, as
-    /// this improved traceability.
+    /// returns an error matching driver::errors::TEMPORARY_HARDWARE_ERROR, the
+    /// acquisition pipeline will trigger a breaker (temporary backoff), and then retry
+    /// the read operation. Any other error type will be considered a permanent error
+    /// and the pipeline will exit. It's recommended that the caller return a sub-error
+    /// of driver::errors::CRITICAL_HARDWARE_ERROR for any error that is not
+    /// recoverable, as this improved traceability.
     [[nodiscard]] virtual x::errors::Error read(
         x::breaker::Breaker &breaker,
         x::telem::Frame &fr,
@@ -74,6 +75,9 @@ public:
 
     /// @brief called on the pipeline thread each time the writer opens.
     virtual void writer_opened() {}
+
+    /// @brief called on the pipeline thread before each wait for the Core after err.
+    virtual void waiting_for_core(const x::errors::Error &err) {}
 
     /// @brief unblocks a read when the pipeline stops. Called on the stopping thread
     /// after the breaker stops, and before the pipeline joins its thread. It can come
@@ -94,6 +98,14 @@ public:
     /// close the writer and conditionally trigger a retry (see the close method).
     [[nodiscard]] virtual x::errors::Error write(const x::telem::Frame &fr) = 0;
 
+    /// @brief writes fr and leaves it empty, so a writer that keeps the frame can take
+    /// its series instead of copying them. Leaves fr unchanged on error.
+    [[nodiscard]] virtual x::errors::Error write_and_clear(x::telem::Frame &fr) {
+        if (auto err = this->write(fr)) return err;
+        fr.clear();
+        return x::errors::NIL;
+    }
+
     /// @brief writes a frame whose write failed on an earlier writer of the same
     /// pipeline. A writer that delivers frames somewhere besides the Core already
     /// delivered this one there, so it sends it to the Core only.
@@ -110,11 +122,56 @@ public:
 
     /// @brief closes the writer, returning any error that occurred during normal
     /// operation. After a transient error (synnax::errors::classify), the acquisition
-    /// pipeline backs off and retries with no retry limit. Any other error is
-    /// permanent, and the pipeline exits.
+    /// pipeline backs off and retries with no retry limit, unless a read error of the
+    /// source stopped it. Any other error is permanent, and the pipeline exits.
     [[nodiscard]] virtual x::errors::Error close() = 0;
 
+    /// @brief ends a write or close that blocks on the Core, so it returns an error.
+    /// Safe to call from any thread, concurrently with any other call. A writer that
+    /// never blocks has nothing to end.
+    virtual void cancel() {}
+
+    /// @brief blocks until the writer's stream ends. It may run on a second thread
+    /// while write, set_authority, and close run. close returns why the stream ended.
+    /// @returns true once the stream ends, or false at once for a writer that cannot
+    /// watch its stream.
+    [[nodiscard]] virtual bool wait() { return false; }
+
+    /// @brief ends a write that waits for room in a local queue. The write keeps its
+    /// frame. Safe to call from any thread. A stop of the pipeline calls it.
+    virtual void interrupt() {}
+
     virtual ~Writer() = default;
+};
+
+/// @brief the default time that a writer reopens while the Core refuses it because
+/// another writer holds its control subject. The Core holds the subject of a writer
+/// whose connection broke until it drops that connection.
+const x::telem::TimeSpan SUBJECT_WAIT = x::telem::MINUTE;
+
+/// @brief a streak of writer opens that the Core refuses because another writer holds
+/// the control subject (x::errors::SUBJECT_TAKEN). Not safe for concurrent use.
+class SubjectRefusals {
+    std::optional<std::chrono::steady_clock::time_point> since;
+
+public:
+    /// @brief records the result of an open. Any other result ends the streak.
+    /// @returns true when err starts a new streak.
+    bool record(const x::errors::Error &err) {
+        if (!err.matches(x::errors::SUBJECT_TAKEN)) {
+            this->since.reset();
+            return false;
+        }
+        if (this->since) return false;
+        this->since = std::chrono::steady_clock::now();
+        return true;
+    }
+
+    /// @returns true while a streak is shorter than limit.
+    [[nodiscard]] bool within(const x::telem::TimeSpan &limit) const {
+        return this->since &&
+               std::chrono::steady_clock::now() - *this->since < limit.chrono();
+    }
 };
 
 /// @brief an interface for a factory that can be used to open writers. In
@@ -156,6 +213,12 @@ public:
 
     /// @brief implements pipeline::Writer to close the writer.
     [[nodiscard]] x::errors::Error close() override;
+
+    /// @brief implements pipeline::Writer to end the writer's stream.
+    void cancel() override;
+
+    /// @brief implements pipeline::Writer to wait for the end of the writer's stream.
+    [[nodiscard]] bool wait() override;
 };
 
 /// @brief an implementation of the pipeline::WriterFactory interface that is
@@ -189,8 +252,8 @@ class Acquisition final : public Base {
     const std::shared_ptr<Source> source;
     /// @brief the configuration for the Synnax writer.
     synnax::framer::WriterConfig writer_config;
-    /// @brief whether to reject writes when the writer does not have sufficient
-    /// authority over a channel. Defaults to true, which is correct for hardware
+    /// @brief whether the writer fails to open when another writer controls one of
+    /// its channels. Defaults to true, which is correct for hardware
     /// acquisition tasks where two tasks should never write to the same channels.
     /// Set to false for control-oriented tasks (e.g. Arc) where multiple writers
     /// may compete for the same channels at different authority levels and need
@@ -200,12 +263,26 @@ class Acquisition final : public Base {
     /// another writer holds its control subject. The Core holds the subject of a writer
     /// whose connection broke until it drops that connection.
     x::telem::TimeSpan subject_wait;
+    /// @brief guards writer, so that a stop interrupts a write in progress.
+    std::mutex writer_mu;
+    /// @brief the open writer, or null while none is open.
+    Writer *writer = nullptr;
 
     void run() override;
 
     void stopped_with_err(const x::errors::Error &err) override;
 
-    void interrupt() override { this->source->interrupt(); }
+    void interrupt() override {
+        this->source->interrupt();
+        std::lock_guard lock(this->writer_mu);
+        if (this->writer != nullptr) this->writer->interrupt();
+    }
+
+    /// @brief sets the writer that interrupt reaches.
+    void set_writer(Writer *w) {
+        std::lock_guard lock(this->writer_mu);
+        this->writer = w;
+    }
 
     /// @brief the state one run of the pipeline hands to the next when the Core was
     /// temporarily unavailable.
@@ -218,9 +295,9 @@ class Acquisition final : public Base {
         Authorities authorities;
         /// @brief true when a write of fr already failed.
         bool rewrite = false;
-        /// @brief when the Core first refused the writer for its control subject, with
-        /// no other open result since.
-        std::optional<std::chrono::steady_clock::time_point> refused_since;
+        /// @brief the refusals of the writer for its control subject since the last
+        /// other open result.
+        SubjectRefusals refusals;
     };
 
     /// @brief backs off after an open of the writer fails with err.
@@ -232,6 +309,9 @@ class Acquisition final : public Base {
     /// @returns true when the Core was temporarily unavailable and the breaker allows
     /// another run.
     bool run_once(Run &run);
+
+protected:
+    void waiting(const x::errors::Error &err) override;
 
 public:
     /// @brief construct an acquisition pipeline that opens writers on a Synnax
@@ -245,8 +325,8 @@ public:
     /// acquisition thread lifecycle and retry requests on connection loss or
     /// temporary hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
-    /// @param err_on_unauthorized whether to reject writes when the writer does
-    /// not have sufficient authority. Defaults to true.
+    /// @param err_on_unauthorized whether the writer fails to open when another writer
+    /// controls one of its channels. Defaults to true.
     /// @param subject_wait how long to reopen a writer that the Core refuses because
     /// another writer holds its control subject, from the first refusal. Past it, the
     /// pipeline stops with the refusal.
@@ -257,7 +337,7 @@ public:
         const x::breaker::Config &breaker_config,
         std::string thread_name = "",
         bool err_on_unauthorized = true,
-        x::telem::TimeSpan subject_wait = x::telem::MINUTE
+        x::telem::TimeSpan subject_wait = SUBJECT_WAIT
     );
 
     /// @brief construct an acquisition pipeline that opens writers using a writer
@@ -271,8 +351,8 @@ public:
     /// acquisition thread lifecycle and retry requests on connection loss or
     /// temporary hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
-    /// @param err_on_unauthorized whether to reject writes when the writer does
-    /// not have sufficient authority. Defaults to true.
+    /// @param err_on_unauthorized whether the writer fails to open when another writer
+    /// controls one of its channels. Defaults to true.
     /// @param subject_wait how long to reopen a writer that the Core refuses because
     /// another writer holds its control subject, from the first refusal. Past it, the
     /// pipeline stops with the refusal.
@@ -283,7 +363,7 @@ public:
         const x::breaker::Config &breaker_config,
         std::string thread_name = "",
         bool err_on_unauthorized = true,
-        x::telem::TimeSpan subject_wait = x::telem::MINUTE
+        x::telem::TimeSpan subject_wait = SUBJECT_WAIT
     );
 };
 }

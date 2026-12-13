@@ -353,7 +353,7 @@ ThermocoupleType enum {
 }
 
 CJC union on source {
-    built_in {
+    builtin {
         @doc value "reads the reference temperature from the device's own sensor."
     }
     const_val {
@@ -813,7 +813,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
         thermocouple_type ThermocoupleType = j {
             @doc value "selects the thermocouple alloy type."
         }
-        cjc               CJC = built_in {
+        cjc               CJC = builtin {
             @doc value "is the cold-junction compensation applied to the reading."
         }
 
@@ -1600,8 +1600,15 @@ CounterReadConfig struct extends task.ReadConfig {
 }
 
 WriteConfig struct extends task.PersistConfig {
-    state_rate telem.Rate = 10Hz {
+    state_rate     telem.Rate = 10Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
+        @ts type   "number"
+    }
+    execution_rate telem.Rate = 0Hz {
+        @doc value """
+            is the rate of the hardware clock that applies commands to the outputs, in
+            Hertz. 0 writes each command at once, with no clock.
+        """
         @ts type   "number"
     }
 

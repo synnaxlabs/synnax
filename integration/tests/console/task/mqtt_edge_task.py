@@ -102,11 +102,10 @@ class MQTTEdgeTask(MQTTCase):
         """A sample written to the channel of the tag shows up on the mirror topic of
         the simulator, read back through a plain read task."""
         self.log("Testing: Tag value reaches the broker")
-        device = self.client.devices.retrieve(name=self.device_name)
         channel = self.client.channels.retrieve(self.channel)
         with run_reader(
             self.client,
-            device=device.key,
+            device=self.broker_key(),
             name=f"{page.page_name} Mirror",
             channel=f"{CHANNEL}_mirror",
             data_type=sy.DataType.FLOAT64,

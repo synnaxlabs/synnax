@@ -46,13 +46,13 @@ The Driver reads `SYNNAX_DRIVER_` and the parameter name in upper case, such as
 `SYNNAX_DRIVER_HOST`, `SYNNAX_DRIVER_PORT`, `SYNNAX_DRIVER_SECURE`, and
 `SYNNAX_DRIVER_API_KEY`.
 
-Create an API key for a rack in the Console and give it as `SYNNAX_DRIVER_API_KEY`. In
-Kubernetes, keep the key in a Secret. The Driver logs in as the rack of the key, so the
-rack stays the same when the container starts again, also with an empty state file.
+Create a Driver in the Console, and give its API key as `SYNNAX_DRIVER_API_KEY`. In
+Kubernetes, keep the key in a Secret. The Driver logs in as the Driver of the key, so it
+stays the same Driver when the container starts again, also with an empty state file.
 
-Without an API key, the Driver logs in with a username and password, creates a new rack,
-and saves its key in the state file. If the state file is lost, the next start creates
-another rack. Use an API key in a container.
+Without an API key, the Driver logs in with a username and password, registers a new
+Driver, and saves its key in the state file. If the state file is lost, the next start
+registers another Driver. Use an API key in a container.
 
 <Divider.Divider x />
 

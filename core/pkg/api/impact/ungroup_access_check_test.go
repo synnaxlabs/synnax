@@ -12,14 +12,11 @@ package impact_test
 import (
 	"context"
 	"strings"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -31,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -64,20 +61,9 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:   layer.RBAC,
-			Impact: layer.Impact,
-			Tree:   layer.Tree,
-		}))
-		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    layer.RBAC,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
-		}))
-		plan = ungroupPlanOf(bind.Read(binder, svc.Plan))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+		svc, binder := openRoutes(db, layer)
+		plan = ungroupPlanOf(svc.PlanHandler(binder))
 		apply = ungroupPlanOf(svc.ApplyHandler(binder))
 	})
 
@@ -130,13 +116,7 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 		p = createFolder(ctx, nil)
 		f = createFolder(ctx, &p)
 		a, b = createChannel(ctx, f), createChannel(ctx, f)
-		u = MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			user.User{Name: uuid.New().String()},
-		))
+		u = CreateUser(ctx, db, layer)
 		MustSucceed(rbactestutil.Grant(
 			ctx,
 			db,

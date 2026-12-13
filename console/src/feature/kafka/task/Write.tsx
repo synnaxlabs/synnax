@@ -19,7 +19,7 @@ import { Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, id, type json, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
-import { Device } from "@/feature/kafka/device";
+import { Cluster } from "@/feature/kafka/cluster";
 import { createDiscoverModal } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import {
@@ -30,14 +30,12 @@ import {
   type WriteTarget,
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import type { Device as PlatformDevice } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
-
-const TOPIC_INPUT_PROPS = { placeholder: "synnax-samples" } as const;
 
 const commandPrefix = (
   deviceName: string,
@@ -65,46 +63,39 @@ const commandTargets = (
 ): ICD.Write.CommandTarget[] =>
   targets.map((t) => ({ ...t, naming: namingOf(deviceName, t) }));
 
-/** Reads the targets of the other write tasks on a device. */
+/** Reads the targets of the other write tasks on a cluster. */
 const othersParams = (deviceName: string) => ({
   config: WRITE_SCHEMAS.config,
   targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
     commandTargets(deviceName, targets),
 });
 
-/**
- * Each channel binding of an enabled target gets a command channel, which the device
- * keeps for the next deploy.
- */
+/** Each channel binding of an enabled target gets a command channel. */
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
   _,
   task,
 ) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
-  try {
-    await ICD.Write.configureChannels(
+  if (config.device == null) throw new Error("Select a cluster for the task");
+  const cluster = await client.kafka.clusters.retrieve({ key: config.device });
+  await ICD.Write.configureChannels(
+    client,
+    {},
+    commandTargets(cluster.name, config.targets),
+    await ICD.Write.retrieveOthers(
       client,
-      dev.properties.write,
-      commandTargets(dev.name, config.targets),
-      await ICD.Write.retrieveOthers(
-        client,
-        { type: WRITE_TYPE, task, device: dev.key },
-        othersParams(dev.name),
-      ),
-    );
-  } finally {
-    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
-  }
-  return [config, dev.rack];
+      { type: WRITE_TYPE, task, device: cluster.key },
+      othersParams(cluster.name),
+    ),
+  );
+  return [config, cluster.rack];
 };
 
-const Properties = () => <Device.Select />;
+const Properties = () => <Cluster.Select />;
+
+/** A cluster stores no command channels, so each target keeps the ones it binds. */
+const NO_STORED_WRITES: Record<string, channel.Key> = {};
 
 /** Stands in for the record key of a target whose records have no key. */
 const NO_KEY = "No key";
@@ -174,7 +165,6 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
             path={path.topic}
             label="Topic"
             padHelpText={false}
-            inputProps={TOPIC_INPUT_PROPS}
             onChange={handleAddressChange}
           />
           <PForm.TextField
@@ -231,7 +221,7 @@ const duplicate = (target: WriteTarget): WriteTarget => ({
 });
 
 interface TargetsProps {
-  device: Device.Device;
+  device: kafka.cluster.Cluster;
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
@@ -252,10 +242,10 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const others = ICD.Write.useOthers(device.key, othersParams(device.name));
   const specs = commandChannelsOf(
     commandTargets(device.name, all),
-    device.properties.write,
+    NO_STORED_WRITES,
     others,
   );
-  const plans = Task.useCommandChannelPlans(device.properties.write, specs);
+  const plans = Task.useCommandChannelPlans(NO_STORED_WRITES, specs);
   const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => {
     const naming = namingOf(device.name, target);
     return {
@@ -404,7 +394,9 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
+const Content = ({
+  device,
+}: PlatformDevice.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const targets = PForm.useFieldValue(root.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -423,12 +415,7 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>)
   );
 };
 
-const Form = PlatformDevice.wrapTaskForm({
-  use: Device.use,
-  useConfigure: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Content,
-});
+const Form = Cluster.wrapTaskForm(Content);
 
 const useRedeployTooltip = () => {
   const targets = PForm.useFieldValue(root.config.targets);

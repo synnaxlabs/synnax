@@ -241,6 +241,17 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[device.Key]{
+				Keys: []device.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should mint a key and store the device", func(ctx SpecContext) {
 			d := create(ctx)
@@ -772,6 +783,38 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("DropDangling", func() {
+		It("Should drop channels that do not exist and keep the rest", func(
+			ctx SpecContext,
+		) {
+			kept := createChannels(ctx, 1)[0]
+			d := device.Device{
+				Rack:   rackKey,
+				Name:   "T7-0003",
+				Serial: nextSerial(),
+				Ports: device.Ports{Variant: device.T7Ports{
+					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
+						device.T7AnalogInputPortAin0: kept,
+						device.T7AnalogInputPortAin1: 999999,
+					},
+				}},
+			}
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
+			ports, ok := d.Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{
+					device.T7AnalogInputPortAin0: kept,
+				},
+			))
+		})
+
+		It("Should report false when every channel exists", func(ctx SpecContext) {
+			d := create(ctx)
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeFalse())
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the device and its status", func(ctx SpecContext) {
 			d := create(ctx)
@@ -861,5 +904,61 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Keys).To(ContainElement(d.ResourceID()))
 		})
+	})
+
+	Describe("Group", func() {
+		It(
+			"Should keep a device only in a group under its rack",
+			func(ctx SpecContext) {
+				r := create(ctx)
+				under := group.Group{
+					Key:    uuid.New(),
+					Name:   "Pumps",
+					Parent: new(r.Rack.ResourceID()),
+					Scope:  resource.TypeDevice,
+				}
+				top := group.Group{
+					Key:   uuid.New(),
+					Name:  "Top",
+					Scope: resource.TypeDevice,
+				}
+				Expect(gorp.NewCreate[group.Key, group.Group]().
+					Entries(&[]group.Group{under, top}).
+					Exec(ctx, tx)).To(Succeed())
+				move := func(g group.Key) error {
+					act := device.NewSetAction(device.SetPayload{
+						Path:  []string{"group"},
+						Value: g,
+					})
+					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
+				}
+				Expect(move(under.Key)).To(Succeed())
+				var got device.Device
+				Expect(svc.NewRetrieve().
+					Where(device.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(Equal(&under.Key))
+				other := rack.Rack{Name: "Other"}
+				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+				toOther := device.NewSetAction(device.SetPayload{
+					Path:  []string{"rack"},
+					Value: other.Key,
+				})
+				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
+				got = device.Device{}
+				Expect(svc.NewRetrieve().
+					Where(device.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(BeNil())
+				Expect(
+					move(top.Key),
+				).To(MatchError(ContainSubstring("does not sit under rack")))
+				r.Key, r.Group = uuid.Nil(), &top.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &r)).
+					To(MatchError(ContainSubstring("does not sit under rack")))
+			},
+		)
 	})
 })

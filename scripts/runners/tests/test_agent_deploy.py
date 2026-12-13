@@ -26,7 +26,7 @@ from agent_deploy import (
     Invocations,
     check_names,
     install_commands,
-    public_address,
+    public_hostname,
     run,
     scaler_paused,
 )
@@ -318,7 +318,7 @@ class TestInstallCommands:
         assert linux == [
             f"curl -fsSL -o /tmp/agent_install.sh {source}/scripts/runners/"
             f"agent_install.sh && bash /tmp/agent_install.sh {COMMIT} 203.0.113.7 Y2E= "
-            "ubuntu-build-bot self-hosted,linux,x64,ubuntu-build-bot"
+            "ubuntu-build-bot self-hosted,linux,x64,ubuntu-build-bot,ubuntu-cpp-bot"
         ]
         assert f"'{source}/scripts/runners/agent_install.ps1'" in windows[-1]
         assert f"-Commit '{COMMIT}' -CoreHost '203.0.113.7' -Ca 'Y2E='" in windows[-1]
@@ -383,22 +383,25 @@ class TestCheckNames:
         check_names({CACHE: cache(state="terminated", agent="")})
 
 
-class TestPublicAddress:
-    """Tests for reading the public address of the box."""
+class TestPublicHostname:
+    """Tests for reading the public DNS name of the box."""
 
     def test_should_ask_the_metadata_service_with_a_session_token(self) -> None:
         requests: list[Request] = []
+        hostname = "ec2-203-0-113-7.compute-1.amazonaws.com"
 
         def fetch(request: Request) -> bytes:
             requests.append(request)
-            return b"token" if request.get_method() == "PUT" else b"203.0.113.7\n"
+            if request.get_method() == "PUT":
+                return b"token"
+            return f"{hostname}\n".encode()
 
-        assert public_address(fetch) == "203.0.113.7"
-        token, address = requests
+        assert public_hostname(fetch) == hostname
+        token, name = requests
         assert token.full_url == "http://169.254.169.254/latest/api/token"
         assert token.get_header("X-aws-ec2-metadata-token-ttl-seconds") == "60"
-        assert address.full_url.endswith("/meta-data/public-ipv4")
-        assert address.get_header("X-aws-ec2-metadata-token") == "token"
+        assert name.full_url.endswith("/meta-data/public-hostname")
+        assert name.get_header("X-aws-ec2-metadata-token") == "token"
 
 
 class Switch(conftest.Writer):
@@ -452,6 +455,20 @@ class TestScalerPaused:
         with scaler_paused(client):
             pass
         assert client.written(SCALER_CMD) == []
+
+    def test_should_say_that_a_scaler_that_was_off_stays_off(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with scaler_paused(Controller(False)):
+            pass
+        assert "scaler was off before the deploy" in capsys.readouterr().out
+
+    def test_should_say_nothing_about_a_scaler_that_was_on(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with scaler_paused(Controller()):
+            pass
+        assert "scaler was off" not in capsys.readouterr().out
 
     def test_should_turn_the_scaler_on_again_when_the_block_fails(self) -> None:
         client = Controller()

@@ -56,8 +56,7 @@ export class MiddlewareCollector {
   }
 
   /**
-   * Executes middleware in order, passing the the metadata to each middleware until the
-   * end of the chain is reached. It then calls the finalizer with the metadata.
+   * Runs each middleware in order with the context, then calls the finalizer with it.
    * @param ctx - The context to pass to the middleware.
    * @returns The context produced by the chain. Throws if any middleware or the
    * finalizer throws.

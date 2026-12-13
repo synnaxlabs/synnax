@@ -15,16 +15,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Folder built-in name upgrade", func() {
 	It("Should start on a v0.62 store with a top-level folder named as a built-in "+
 		"channel that v0.62 did not have", func(ctx SpecContext) {
-		const builtIn = "sy_reference_change"
+		const builtin = "sy_reference_change"
 		n := testutil.NewNode(ctx)
-		held := folder(builtIn)
+		held := folder(builtin)
 		stored := storeV062(
 			ctx,
 			n,
@@ -32,14 +32,14 @@ var _ = Describe("Folder built-in name upgrade", func() {
 			func(cs []channelv1.Channel) { cs[0].Group = &held.Key },
 			held,
 		)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		var ch channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(builtIn)).
+			Where(channel.MatchNames(builtin)).
 			Entry(&ch).
 			Exec(ctx, n.DB)).To(Succeed())
-		Expect(l.Channel.IsBuiltIn(ch.Key())).To(BeTrue())
-		Expect(folderName(ctx, n, held.Key)).To(Equal(builtIn + "_2"))
+		Expect(l.Channel.IsBuiltin(ch.Key())).To(BeTrue())
+		Expect(folderName(ctx, n, held.Key)).To(Equal(builtin + "_2"))
 		var pressure channel.Channel
 		Expect(l.Channel.NewRetrieve().
 			Where(channel.MatchKeys(stored[0].Key())).
@@ -48,7 +48,7 @@ var _ = Describe("Folder built-in name upgrade", func() {
 		Expect(pressure.Name).To(Equal("pressure"))
 		Expect(pressure.Group).To(HaveValue(Equal(held.Key)))
 		Expect(renameStatuses(ctx, n)).To(HaveKeyWithValue(
-			builtIn+"_2",
+			builtin+"_2",
 			HaveField("Message", "Renamed folder"),
 		))
 	})

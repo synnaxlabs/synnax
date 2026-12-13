@@ -13,7 +13,7 @@ import { deep, TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Staleness } from "@/vis/staleness";
 

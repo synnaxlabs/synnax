@@ -12,6 +12,7 @@
 package v2
 
 import (
+	"encoding"
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -100,6 +101,8 @@ func (c *Color) DecodeMsgpack(dec *msgpack.Decoder) error {
 	*c, err = Parse(s)
 	return err
 }
+
+var _ encoding.TextMarshaler = Color{}
 
 // MarshalText returns the color as its Hex string.
 func (c Color) MarshalText() ([]byte, error) { return []byte(c.Hex()), nil }

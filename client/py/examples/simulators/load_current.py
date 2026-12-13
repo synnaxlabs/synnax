@@ -56,7 +56,7 @@ class LoadCurrentSimDAQ(SimDAQ):
             retrieve_if_name_exists=True,
         )
 
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         client.write(
             now,
             {
@@ -75,7 +75,7 @@ class LoadCurrentSimDAQ(SimDAQ):
         load_current = 0.0
 
         with self.client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=[self.daq_time.name, "load_current"],
             name="Load Current Sim DAQ",
         ) as writer:
@@ -85,7 +85,7 @@ class LoadCurrentSimDAQ(SimDAQ):
 
                 writer.write(
                     {
-                        self.daq_time.name: sy.TimeStamp.now(),
+                        self.daq_time.name: sy.Timestamp.now(),
                         "load_current": noisy_current,
                     }
                 )

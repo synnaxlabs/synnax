@@ -17,11 +17,13 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/ethercat/slave/actions.gen.h"
-#include "client/cpp/ethercat/slave/proto.gen.h"
+#include "client/cpp/ethercat/slave/json.gen.h"
 #include "client/cpp/ethercat/slave/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
 #include "core/pkg/transport/grpc/ethercat/slave/slave.pb.h"

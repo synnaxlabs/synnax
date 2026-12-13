@@ -78,9 +78,9 @@ func (p *Provider) add(
 	return nil
 }
 
-// Ready returns a channel that closes once Run has opened its writer, or has
-// returned. Run opens its writer on its own goroutine, so a caller that needs the
-// goroutines of the writer to exist waits on Ready.
+// Ready returns a channel that closes once Run has opened its writer, or has returned.
+// Run opens its writer on its own goroutine, so a caller that needs the goroutines of
+// the writer to exist waits on Ready.
 func (p *Provider) Ready() <-chan struct{} { return p.ready }
 
 func (p *Provider) markReady() { p.readyOnce.Do(func() { close(p.ready) }) }

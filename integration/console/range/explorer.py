@@ -150,13 +150,7 @@ class Explorer(Surface):
         self.layout.hide_visualization_toolbar()
         self.notifications.close_all()
         item = self.get_item(name)
-        item.wait_for(state="visible", timeout=5000)
-        self.ctx_menu.open_on(item)
-        menu = self.layout.page.get_by_role("menu")
-        add_btn = self._any_text_locator(menu, FAVORITE_ACTIONS)
-        remove_btn = self._any_text_locator(menu, UNFAVORITE_ACTIONS)
-        add_btn.or_(remove_btn).wait_for(state="visible", timeout=2000)
-        if remove_btn.is_visible():
+        if self._open_favorite_menu(item):
             self.ctx_menu.close()
             return
         self._click_visible_option(FAVORITE_ACTIONS)
@@ -182,7 +176,6 @@ class Explorer(Surface):
             expect(checked).to_have_count(remaining - 1, timeout=5000)
 
     def _select_many(self, names: list[str]) -> Locator:
-        """Select multiple explorer ranges via their checkbox labels."""
         return self.layout.select_items(names, get_item_fn=self.get_item)
 
     def favorite_many(self, names: list[str]) -> None:

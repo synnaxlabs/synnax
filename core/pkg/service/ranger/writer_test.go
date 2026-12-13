@@ -21,13 +21,11 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/color"
+	colortestutil "github.com/synnaxlabs/synnax/pkg/service/color/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -472,16 +470,10 @@ var _ = Describe("Writer broadcasts", func() {
 	It(
 		"Should broadcast the color a range keeps when a named color delete inlines it",
 		func(ctx SpecContext) {
-			gone := color.Named{
-				Name:  "Fault",
-				Light: MustSucceed(xcolor.Parse("#ff0000")),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return colorSvc.NewWriter(tx).Create(ctx, &gone)
-			})).To(Succeed())
+			gone := colortestutil.CreateNamed(ctx, db, colorSvc, "Fault", "#ff0000")
 			openTx()
 			r := newRange()
-			r.Color = &color.Ref{Variant: color.NamedRef{Key: gone.Key}}
+			r.Color = colortestutil.Ref(gone)
 			Expect(w.Create(ctx, r)).To(Succeed())
 			commit(ctx, r.Key)
 			rec := &Recorder[ranger.Key, ranger.Action]{}

@@ -111,14 +111,14 @@ var _ = Describe("NameRuleMigration", func() {
 	It("Should keep each legal name, built-ins and repeats in other groups included",
 		func(ctx SpecContext) {
 			a, b := uuid.New(), uuid.New()
-			builtIn := channel(3, "sy_node_1_metrics", nil)
-			builtIn.Internal = true
+			builtin := channel(3, "sy_node_1_metrics", nil)
+			builtin.Internal = true
 			names := migrate(
 				ctx,
 				channel(1, "Stand A-01", nil),
 				channel(2, "pressure", &a),
 				channel(4, "pressure", &b),
-				builtIn,
+				builtin,
 			)
 			Expect(names).To(Equal(map[v1.LocalKey]string{
 				1: "Stand A-01",
@@ -160,18 +160,18 @@ var _ = Describe("NameRuleMigration", func() {
 
 	It("Should move a channel that holds the name of a built-in in its group, even "+
 		"with a lower key", func(ctx SpecContext) {
-		builtIn := channel(9, "sy_node_1_metrics", nil)
-		builtIn.Internal = true
-		names := migrate(ctx, channel(1, "sy_node_1_metrics", nil), builtIn)
+		builtin := channel(9, "sy_node_1_metrics", nil)
+		builtin.Internal = true
+		names := migrate(ctx, channel(1, "sy_node_1_metrics", nil), builtin)
 		Expect(names[9]).To(Equal("sy_node_1_metrics"))
 		Expect(names[1]).To(Equal("sy_node_1_metrics_2"))
 	})
 
 	It("Should keep the name of a built-in, even one that breaks the rule",
 		func(ctx SpecContext) {
-			builtIn := channel(9, "sy.metrics", nil)
-			builtIn.Internal = true
-			names := migrate(ctx, channel(1, "sy.metrics", nil), builtIn)
+			builtin := channel(9, "sy.metrics", nil)
+			builtin.Internal = true
+			names := migrate(ctx, channel(1, "sy.metrics", nil), builtin)
 			Expect(names[9]).To(Equal("sy.metrics"))
 			Expect(names[1]).To(Equal("sy_metrics"))
 		})

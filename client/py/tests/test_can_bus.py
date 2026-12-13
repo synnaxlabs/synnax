@@ -1,0 +1,67 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import pydantic
+import pytest
+
+import synnax as sy
+from synnax import can
+from tests.bus import new_bus
+
+
+@pytest.mark.can
+class TestBusClient:
+    def test_defaults(self) -> None:
+        """Should fill the bus defaults."""
+        bus = can.bus.Bus(
+            rack=1,
+            name="Engine bus",
+            adapter=can.bus.SocketcanAdapter(interface="can0"),
+        )
+        assert bus.bitrate == 500000
+        assert bus.fd is None
+        assert bus.listen_only is False
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"adapter": {"backend": "socketcan", "interface": ""}},
+            {"adapter": {"backend": "pcan", "interface": "can0"}},
+            {"adapter": None},
+            {"bitrate": 0},
+        ],
+    )
+    def test_invalid(self, change: dict[str, object]) -> None:
+        """Should reject an invalid bus."""
+        valid = {
+            "rack": 1,
+            "name": "Engine bus",
+            "adapter": {"backend": "socketcan", "interface": "can0"},
+        }
+        with pytest.raises(pydantic.ValidationError):
+            can.bus.Bus.model_validate({**valid, **change})
+
+    def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should apply the actions and keep the other fields."""
+        created = client.can.buses.create(new_bus(rack))
+        client.can.buses.dispatch(
+            created.key,
+            [
+                can.bus.set(can.bus.SetPayload(path=["name"], value="R")),
+                can.bus.set(can.bus.SetPayload(path=["bitrate"], value=250000)),
+                can.bus.set(
+                    can.bus.SetPayload(path=["fd"], value={"data_bitrate": 5000000})
+                ),
+            ],
+        )
+        stored = client.can.buses.retrieve(created.key)
+        assert stored.name == "R"
+        assert stored.bitrate == 250000
+        assert stored.fd == can.bus.FD(data_bitrate=5000000)
+        assert stored.adapter == can.bus.SocketcanAdapter(interface="can0")

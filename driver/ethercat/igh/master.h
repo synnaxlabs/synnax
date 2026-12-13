@@ -131,7 +131,7 @@ class Master final : public master::Master {
     /// @brief whether IgH aligned the slave clocks to the application time.
     bool clocks_aligned = false;
     /// @brief what dc_time() returns.
-    std::optional<x::telem::TimeStamp> latest_dc;
+    std::optional<x::telem::Timestamp> latest_dc;
     /// @brief whether the latest check() found a slave with its AL error flag set.
     bool faulted = false;
     /// @brief the resets that recover() asked for since check() last found every slave
@@ -234,7 +234,7 @@ public:
     /// runs a DC mode, until a slave gives a working counter, since IgH aligns the
     /// slave clocks to the host clock only after activation, and for a frame that
     /// carried no time.
-    [[nodiscard]] std::optional<x::telem::TimeStamp> dc_time() const override {
+    [[nodiscard]] std::optional<x::telem::Timestamp> dc_time() const override {
         return this->latest_dc;
     }
 

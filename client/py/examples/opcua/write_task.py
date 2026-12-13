@@ -51,7 +51,7 @@ else:
 client = sy.Synnax()
 
 # Retrieve the OPC UA server from Synnax
-dev = client.devices.retrieve(name=DEVICE_NAME)
+server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 
 # Create command channels that will be used to send control values to the OPC UA nodes.
 # These are regular Synnax channels - the write task will listen to them and forward
@@ -99,7 +99,7 @@ cmd_channel_2 = client.channels.create(
 # The server prints them on startup like: "command_0: ns=2;i=42"
 tsk = sy.opcua.WriteTask(
     name="OPC UA Write Task Example",
-    device=dev.key,
+    device=server.key,
     auto_start=False,  # We'll start it manually for this example
     channels=[
         # Map Synnax command channels to OPC UA node IDs
@@ -127,7 +127,7 @@ with tsk.run():
     # Open a writer to send commands to the OPC UA server
     # IMPORTANT: Must include each command's index channel along with the command
     with client.open_writer(
-        start=sy.TimeStamp.now(),
+        start=sy.Timestamp.now(),
         channels=[
             opcua_cmd_0_time.key,
             cmd_channel_0.key,
@@ -147,7 +147,7 @@ with tsk.run():
             print(f"{i + 1:<8} {val0:>12.1f} {val1:>12.1f} {val2:>12.1f}")
 
             # Write timestamps to the index channels along with command values
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             writer.write(
                 {
                     opcua_cmd_0_time.key: now,

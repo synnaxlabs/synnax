@@ -71,6 +71,10 @@ Control::set_channels(const std::vector<synnax::channel::Key> &channels) {
     return x::errors::NIL;
 }
 
+void Control::waiting(const x::errors::Error &err) {
+    this->sink->waiting_for_core(err);
+}
+
 bool Control::run_once() {
     synnax::framer::StreamerConfig config;
     {
@@ -106,16 +110,25 @@ bool Control::run_once() {
         return false;
     }
     this->breaker.reset_unlimited();
+    // A streamer that opened only its local half reports its Core error after this, so
+    // the sink never takes the open for a Core that it has not reached.
     this->sink->opened();
+    this->streamer->watch_core([sink = this->sink](const x::errors::Error &err) {
+        if (err)
+            sink->waiting_for_core(err);
+        else
+            sink->core_reopened();
+    });
 
     x::errors::Error sink_err = x::errors::NIL;
     while (breaker.running()) {
         auto [cmd_frame, cmd_err] = this->streamer->read();
         if (cmd_err) break;
-        if (sink_err = this->sink->write(cmd_frame); sink_err) {
-            if (sink_err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                breaker.wait(sink_err.message()))
+        if (auto err = this->sink->write(cmd_frame)) {
+            if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
+                breaker.wait(err.message()))
                 continue;
+            sink_err = err;
             break;
         }
         this->breaker.reset();
@@ -131,7 +144,7 @@ bool Control::run_once() {
     // A stop that came as the streamer opened cancels the streamer as well.
     if (cancelled && close_err.matches(x::errors::CANCELLED))
         close_err = x::errors::NIL;
-    if (this->wait_for_core(close_err, true)) return true;
+    if (!sink_err && this->wait_for_core(close_err, true)) return true;
     if (sink_err)
         this->sink->stopped_with_err(sink_err);
     else if (close_err)

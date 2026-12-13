@@ -14,7 +14,8 @@ export const VARIANT_LABELS: Record<connection.NonErrorStatus["variant"], string
   success: "Connected",
   info: "Connected",
   loading: "Connecting",
-  warning: "Reconnecting",
+  // The only warning state is a Core that denies the stream of changes.
+  warning: "No live updates",
   disabled: "Disconnected",
 };
 

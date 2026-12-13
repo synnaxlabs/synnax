@@ -223,8 +223,8 @@ class FakeLinear:
         self.comments: list[dict[str, Any]] = []
         self.labels = LABELS
         self.fail = False
-        # For each kind of request, how its next calls time out: "before" Linear acts
-        # on the call, or "after".
+        # For each kind of request, how its next calls time out: "before" Linear acts on
+        # the call, or "after".
         self.timeouts: dict[str, list[str]] = {}
 
     def __call__(

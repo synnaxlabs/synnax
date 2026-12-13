@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -247,6 +248,15 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		now:        s.cfg.Now,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// Idempotency returns the idempotency index of certificates.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
+// Observe returns an observable that notifies on each committed change to the stored
+// certificates.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Certificate]] {
+	return s.table.Observe()
 }
 
 // NewRetrieve opens a query that retrieves certificates.

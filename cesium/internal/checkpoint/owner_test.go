@@ -14,6 +14,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,17 +27,28 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-const logSize = 8 << 20
+const (
+	// reserve is the delete reserve of each log under test, smaller than the default
+	// so that a log fills in fewer and smaller entries.
+	reserve = 64 << 10
+	logSize = 8 * reserve
+)
 
 // fileTimeout bounds a wait for synced file work, which can pass 1 s on a busy box.
 const fileTimeout = 10 * time.Second
 
-// fillers is how many entries of 10,000 intents pass three quarters of a log.
-const fillers = 48
+const (
+	// intents is the count of intents in a filler entry, of 16 bytes each.
+	intents = 625
+	// fillers is how many filler entries pass three quarters of a log.
+	fillers = 48
+)
 
 func goExec(f func()) {
 	go func() {
@@ -364,6 +376,7 @@ var _ = Describe("Owner", func() {
 					Append:   func(e *log.Entry) { l.Append(e) },
 					Executor: goExec,
 					OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+					Now:      func() telem.TimeStamp { return 0 },
 				}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
 				cp = MustSucceed(checkpoint.New(checkpoint.Config{
 					FS:      fs,
@@ -389,9 +402,10 @@ var _ = Describe("Owner", func() {
 					OnSwitched: func(g uint64) {
 						Expect(st.Switch(g)).To(Succeed())
 					},
-					DB:         db,
-					Generation: 1,
-					Sequence:   1,
+					DB:            db,
+					Generation:    1,
+					Sequence:      1,
+					DeleteReserve: reserve,
 				}))
 				ctx, cancel := context.WithCancel(context.Background())
 				DeferCleanup(cancel)
@@ -434,8 +448,8 @@ var _ = Describe("Owner", func() {
 					Should(Receive(Equal(uint64(2))))
 				for i := range uint32(fillers) {
 					var filler log.Entry
-					for k := range uint32(10_000) {
-						filler.Add(&log.Intent{Key: 1_000_000 + i*10_000 + k})
+					for k := range uint32(intents) {
+						filler.Add(&log.Intent{Key: 1_000_000 + i*intents + k})
 					}
 					MustSucceed(l.Append(&filler).Wait())
 				}
@@ -450,15 +464,74 @@ var _ = Describe("Owner", func() {
 				Expect(head.Sequence).To(Equal(next.Sequence - 1))
 				Expect(slices.Collect(head.Channels[0].All())[0].Sealed).
 					To(BeFalse(), "sealed after the switch")
-				Expect(len(head.Intents) % 10_000).To(BeZero())
-				Expect(len(head.Intents)).To(BeNumerically("<", fillers*10_000))
-				Expect(MustSucceed(st.Snapshot()).Intents).To(HaveLen(fillers * 10_000))
-				Eventually(
-					func() bool { return slices.Collect(st.Channel(5).All())[0].Sealed },
-				).
-					WithTimeout(fileTimeout).
-					Should(BeTrue())
+				Expect(len(head.Intents) % intents).To(BeZero())
+				Expect(len(head.Intents)).To(BeNumerically("<", fillers*intents))
+				Expect(
+					MustSucceed(st.Snapshot()).Intents,
+				).To(HaveLen(fillers * intents))
+				Expect(slices.Collect(st.Channel(5).All())[0].Sealed).
+					To(BeFalse(), "a switch keeps an unheld segment below its bounds open")
 			},
 		)
 	}
+})
+
+var _ = Describe("Switch timer", func() {
+	timed := func(clock *timetestutil.Clock, asks *atomic.Int32) checkpoint.Config {
+		return checkpoint.Config{
+			FS:             xfs.NewMem(),
+			DB:             db,
+			LogSize:        logSize,
+			OnPrepared:     func(uint64, error) {},
+			OnFailed:       noFailure,
+			Executor:       goExec,
+			Clock:          clock,
+			SwitchInterval: 24 * time.Hour,
+			Switch:         func() { asks.Add(1) },
+		}
+	}
+
+	DescribeTable(
+		"Should refuse a switch interval with a field that it needs not set",
+		func(change func(*checkpoint.Config), field string) {
+			cfg := timed(timetestutil.NewClock(time.Unix(0, 0)), &atomic.Int32{})
+			change(&cfg)
+			Expect(checkpoint.New(cfg)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(field)),
+			))
+		},
+		Entry("clock", func(c *checkpoint.Config) { c.Clock = nil }, "clock"),
+		Entry("switch", func(c *checkpoint.Config) { c.Switch = nil }, "switch"),
+		Entry(
+			"a negative interval",
+			func(c *checkpoint.Config) { c.SwitchInterval = -time.Hour },
+			"switch_interval",
+		),
+	)
+
+	It("Should ask for a switch once the last head is the switch interval old", func() {
+		clock := timetestutil.NewClock(time.Unix(0, 0))
+		var asks atomic.Int32
+		c := MustSucceed(checkpoint.New(timed(clock, &asks)))
+		start(c)
+		Eventually(clock.Pending).Should(Equal(1))
+		clock.Advance(23 * time.Hour)
+		c.Head(2, sample(2))
+		clock.Advance(time.Hour)
+		Consistently(asks.Load).Should(BeZero())
+		clock.Advance(23 * time.Hour)
+		Eventually(asks.Load).Should(Equal(int32(1)))
+	})
+
+	It("Should stop the switch timer at Close", func() {
+		clock := timetestutil.NewClock(time.Unix(0, 0))
+		var asks atomic.Int32
+		c := MustSucceed(checkpoint.New(timed(clock, &asks)))
+		start(c)
+		Eventually(clock.Pending).Should(Equal(1))
+		c.Close()
+		clock.Advance(24 * time.Hour)
+		Consistently(asks.Load).Should(BeZero())
+	})
 })

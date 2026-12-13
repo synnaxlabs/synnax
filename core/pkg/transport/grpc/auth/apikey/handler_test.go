@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	svcapikey "github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	grpcauth "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
@@ -108,13 +109,35 @@ var _ = Describe("APIKey", func() {
 					Subject: &grpcauth.Subject{Type: string(id.Type), Key: id.Key},
 					Name:    "ci",
 				},
-			))).To(Equal(apikey.CreateRequest{Subject: id, Name: "ci"}))
+			))).To(Equal(apikey.CreateRequest{
+				Subject: id,
+				Name:    "ci",
+				Expiry:  svcapikey.Expiry{Variant: svcapikey.LongestExpiry{}},
+			}))
 		})
-		It("Should translate the expiry", func(ctx SpecContext) {
+		It("Should translate the longest expiry", func(ctx SpecContext) {
 			Expect(MustSucceed(keyCreate.RequestTranslator.Backward(
 				ctx,
-				&grpcauth.APIKeyCreateRequest{Name: "ci", Expires: 7},
-			)).Expires).To(Equal(telem.TimeStamp(7)))
+				&grpcauth.APIKeyCreateRequest{
+					Expiry: &grpcauth.APIKeyCreateRequest_Longest{},
+				},
+			)).Expiry.Variant).To(Equal(svcapikey.LongestExpiry{}))
+		})
+		It("Should translate a lifetime", func(ctx SpecContext) {
+			Expect(MustSucceed(keyCreate.RequestTranslator.Backward(
+				ctx,
+				&grpcauth.APIKeyCreateRequest{
+					Expiry: &grpcauth.APIKeyCreateRequest_Lifetime{Lifetime: 7},
+				},
+			)).Expiry.Variant).To(Equal(svcapikey.LifetimeExpiry{Value: 7}))
+		})
+		It("Should translate a time", func(ctx SpecContext) {
+			Expect(MustSucceed(keyCreate.RequestTranslator.Backward(
+				ctx,
+				&grpcauth.APIKeyCreateRequest{
+					Expiry: &grpcauth.APIKeyCreateRequest_At{At: 7},
+				},
+			)).Expiry.Variant).To(Equal(svcapikey.AtExpiry{Value: 7}))
 		})
 	})
 

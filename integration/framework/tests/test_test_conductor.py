@@ -22,6 +22,11 @@ class TestRunOptions:
         assert options.core_binary == Path("core")
         assert options.driver_binary == Path("driver")
 
+    def test_release_driver_binary(self) -> None:
+        """Should hand the release-stamped Driver to test cases."""
+        options = run_options(parse_args(["--release-driver-binary", "driver"]))
+        assert options.release_driver_binary == Path("driver")
+
     def test_defaults(self) -> None:
         """Should match the options of a run with no flags."""
         assert run_options(parse_args([])) == DEFAULT_OPTIONS

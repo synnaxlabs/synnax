@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { errors } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 import {
   type Crude,

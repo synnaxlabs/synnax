@@ -43,11 +43,6 @@ func QualifiedVariantTypeName(unionCppName, variantValue string) string {
 // its JSON codec, and its proto translators cannot disagree.
 func Namespace(outputPath string) string {
 	parts := strings.Split(outputPath, "/")
-	if len(parts) == 0 {
-		return "synnax"
-	}
-
-	// Determine the top-level namespace based on the path prefix
 	var topLevel string
 	rest := parts[len(parts)-1:]
 	switch {

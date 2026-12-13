@@ -48,21 +48,21 @@ var _ = Describe("Create", func() {
 		keyFile := "key.pem"
 		MustSucceed(client.Exec(ctx, &grpccertificate.CreateRequest{
 			Certificates: []*grpccertificate.Input{{
-				Name:            "Plant",
-				Source:          string(secret.SourceFile),
-				CertificatePath: "/etc/plant/cert.pem",
-				PrivateKeyFile:  &keyFile,
-				Details:         MustSucceed(certificatepb.DetailsToPB(details)),
-				Rack:            3,
+				Name:           "Plant",
+				Source:         string(secret.SourceFile),
+				Path:           "/etc/plant/cert.pem",
+				PrivateKeyFile: &keyFile,
+				Details:        MustSucceed(certificatepb.DetailsToPB(details)),
+				Rack:           3,
 			}},
 		}))
 		Expect(received.Certificates).To(Equal([]certificate.Input{{
-			Name:            "Plant",
-			Source:          secret.SourceFile,
-			CertificatePath: "/etc/plant/cert.pem",
-			PrivateKeyFile:  &keyFile,
-			Details:         &details,
-			Rack:            rack.Key(3),
+			Name:           "Plant",
+			Source:         secret.SourceFile,
+			Path:           "/etc/plant/cert.pem",
+			PrivateKeyFile: &keyFile,
+			Details:        &details,
+			Rack:           rack.Key(3),
 		}}))
 	})
 })

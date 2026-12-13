@@ -10,7 +10,7 @@
 import vm from "node:vm";
 
 import { describe, expect, it, type Mock, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
 import {
@@ -1173,6 +1173,36 @@ describe("Series", () => {
     });
   });
 
+  describe("data", () => {
+    const store = new Float32Array([1, 2]);
+    it.each([
+      [
+        "an ArrayBuffer",
+        () => new Series({ data: store.slice().buffer, dataType: DataType.FLOAT32 }),
+      ],
+      ["a typed array", () => new Series(store.slice())],
+    ])("should give the same view of a full series backed by %s", (_, create) => {
+      const s = create();
+      const view = s.data;
+      expect(s.data).toBe(view);
+      expect(s.buffer).toBe(view.buffer);
+      expect(view).toEqual(new Float32Array([1, 2]));
+    });
+
+    it("should give the same view of a partly written series until a write", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32 });
+      s.write(new Series(new Float32Array([1])));
+      const first = s.data;
+      expect(s.data).toBe(first);
+      s.write(new Series(new Float32Array([2, 3])));
+      const second = s.data;
+      expect(second).not.toBe(first);
+      expect(s.data).toBe(second);
+      expect(second).toEqual(new Float32Array([1, 2, 3]));
+      expect(second.buffer).toBe(s.buffer);
+    });
+  });
+
   describe("webgl buffering", () => {
     it("should correctly buffer a new lazy array", () => {
       const series = new Series({
@@ -1684,7 +1714,6 @@ describe("Series", () => {
 
     describe("property preservation during conversion", () => {
       it("should preserve all properties when converting a series with .as()", () => {
-        // Create a series with all possible properties set
         const timeRange = new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200));
         const original = new Series({
           data: new Float32Array([1, 2, 3, 4, 5]),
@@ -1696,10 +1725,8 @@ describe("Series", () => {
           key: "test-series-key",
         });
 
-        // Convert to number type using .as()
         const converted = original.as("number");
 
-        // Verify all properties are preserved
         expect(converted.dataType).toEqual(original.dataType);
         expect(converted.timeRange).toBe(original.timeRange);
         expect(converted.sampleOffset).toBe(10);
@@ -1709,17 +1736,14 @@ describe("Series", () => {
         expect(converted.length).toBe(5);
         expect(converted.alignmentBounds).toEqual({ lower: 100n, upper: 125n });
 
-        // Verify data is still accessible and correct with offset applied
         expect(converted.at(0)).toBe(11); // 1 + sampleOffset(10)
         expect(converted.at(1)).toBe(12); // 2 + sampleOffset(10)
         expect(converted.at(4)).toBe(15); // 5 + sampleOffset(10)
 
-        // Verify alignment access still works
         expect(converted.atAlignment(100n)).toBe(11);
         expect(converted.atAlignment(105n)).toBe(12);
         expect(converted.atAlignment(120n)).toBe(15);
 
-        // Verify buffer is the same (no copy)
         expect(converted.buffer).toBe(original.buffer);
       });
 
@@ -1776,7 +1800,6 @@ describe("Series", () => {
 
         const stringConverted = uuidSeries.as("string");
 
-        // All non-data properties should be preserved
         expect(stringConverted.dataType).toEqual(DataType.UUID);
         expect(stringConverted.timeRange).toBe(timeRange);
         expect(stringConverted.alignment).toBe(1000n);
@@ -1785,7 +1808,6 @@ describe("Series", () => {
         expect(stringConverted.length).toBe(2);
         expect(stringConverted.alignmentBounds).toEqual({ lower: 1000n, upper: 1200n });
 
-        // Verify data access still works
         expect(stringConverted.at(0)).toBe("123e4567-e89b-40d3-8056-426614174000");
         expect(stringConverted.atAlignment(1000n)).toBe(
           "123e4567-e89b-40d3-8056-426614174000",
@@ -1807,21 +1829,18 @@ describe("Series", () => {
           key: "original-key",
         });
 
-        // Create new series from existing one
         const copy = new Series(original);
 
-        // All properties should be preserved
         expect(copy.dataType).toEqual(original.dataType);
         expect(copy.timeRange).toBe(original.timeRange);
         expect(copy.sampleOffset).toBe(0.5);
         expect(copy.alignment).toBe(15n);
         expect(copy.alignmentMultiple).toBe(2n);
-        expect(copy.key).toBe("original-key"); // Key is preserved when creating from existing series
+        expect(copy.key).toBe("original-key");
         expect(copy.length).toBe(3);
         expect(copy.alignmentBounds).toEqual({ lower: 15n, upper: 21n });
-        expect(copy.buffer).toBe(original.buffer); // Should share buffer
+        expect(copy.buffer).toBe(original.buffer);
 
-        // Data access with offset
         expect(copy.at(0)).toBe(2); // 1.5 + 0.5
         expect(copy.at(1)).toBe(3); // 2.5 + 0.5
         expect(copy.at(2)).toBe(4); // 3.5 + 0.5

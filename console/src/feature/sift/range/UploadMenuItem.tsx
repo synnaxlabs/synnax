@@ -12,7 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 
-import { Device } from "@/feature/sift/device";
+import { Environment } from "@/feature/sift/environment";
 import { useUploadModal } from "@/feature/sift/range/useUploadModal";
 
 export interface UploadMenuItemProps {
@@ -22,11 +22,11 @@ export interface UploadMenuItemProps {
 
 /**
  * Opens a modal that uploads the data of a range to Sift. It renders nothing while the
- * Core has no Sift connection.
+ * Core has no Sift environment.
  */
 export const UploadMenuItem = ({ rangeKey, rangeName }: UploadMenuItemProps) => {
   const open = useUploadModal();
-  const connected = Device.useConnected();
+  const connected = Environment.useConnected();
   if (!connected) return null;
   return (
     <Menu.Item
@@ -48,7 +48,7 @@ export interface UploadRegionMenuItemProps {
 
 /**
  * Opens a modal that uploads a plain time span to Sift. It renders nothing while the
- * Core has no Sift connection.
+ * Core has no Sift environment.
  */
 export const UploadRegionMenuItem = ({
   name,
@@ -56,7 +56,7 @@ export const UploadRegionMenuItem = ({
 }: UploadRegionMenuItemProps) => {
   const open = useUploadModal();
   const handleError = Status.useErrorHandler();
-  const connected = Device.useConnected();
+  const connected = Environment.useConnected();
   const handleClick = () =>
     handleError(async () => {
       const tr = await getTimeRange();

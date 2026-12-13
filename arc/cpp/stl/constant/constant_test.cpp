@@ -16,6 +16,7 @@
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/constant/constant.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::constant {
 runtime::node::Context make_context() {
@@ -31,13 +32,7 @@ struct TestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const types::Kind kind, const x::json::json &value):
-        ir(build_ir(kind, value)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(kind, value)), state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("const")); }
 
@@ -286,7 +281,7 @@ TEST(ConstantTest, TimestampOutputOnFirstNext) {
     Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
 
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(5 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
     node.next(ctx);
 
     auto checker = setup.make_node();
@@ -333,14 +328,14 @@ TEST(ConstantTest, StampsEveryNextFromItsCycle) {
     Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
 
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(5 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
     node.next(ctx);
 
     const auto checker = setup.make_node();
     const auto &output_time = checker.output_time(0);
     const auto ts1 = output_time->at<int64_t>(0);
 
-    ctx.cycle.now = x::telem::TimeStamp(6 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(6 * x::telem::SECOND);
     node.next(ctx);
 
     const auto ts2 = output_time->at<int64_t>(0);
@@ -359,13 +354,7 @@ public:
     std::unique_ptr<runtime::node::Node> node;
 
     VarBound(const types::Kind kind, x::json::json initial):
-        prog(build_ir(kind, std::move(initial))),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = prog, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {
+        prog(build_ir(kind, std::move(initial))), state(testutil::open_state(prog)) {
         Module module;
         auto state_node = ASSERT_NIL_P(this->state->node("n"));
         this->node = ASSERT_NIL_P(module.create(

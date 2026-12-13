@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,6 +29,10 @@ var _ = Describe("Socket", func() {
 		Name:   "Telemetry downlink",
 		Local:  net.BindAddress{Host: new(net.IP("0.0.0.0")), Port: new(uint16(5020))},
 		Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
+		Reads: map[string]socket.ReadChannels{
+			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/lat": 2}},
+		},
+		Writes: map[string]socket.WriteChannel{"target#cmd": {Channel: 3}},
 	}
 	with := func(change func(*socket.Socket)) socket.Socket {
 		s := valid
@@ -39,6 +44,16 @@ var _ = Describe("Socket", func() {
 		var got socket.Socket
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(valid)), &got)).To(Succeed())
 		Expect(got).To(Equal(valid))
+	})
+
+	It("Should default to no reads and no writes", func() {
+		var got socket.Socket
+		Expect(json.Unmarshal(
+			[]byte(`{"rack":1,"name":"Downlink","local":{}}`),
+			&got,
+		)).To(Succeed())
+		Expect(got.Reads).To(BeEmpty())
+		Expect(got.Writes).To(BeEmpty())
 	})
 
 	It("Should accept a valid socket", func() {

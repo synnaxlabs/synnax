@@ -17,8 +17,11 @@ import pytest
 
 from reliability import (
     JOB_NAME,
+    JOBS,
+    KEYS,
     TC_ARTIFACT,
     TC_JOB_NAME,
+    UNLISTED,
     Cases,
     case_rows,
     ci_jobs,
@@ -32,6 +35,8 @@ from reliability import (
     spaces_key,
     suite_jobs,
 )
+
+CI = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yaml"
 
 FILES = {
     "core/frame_test.go": (
@@ -495,12 +500,13 @@ class TestJobName:
     @pytest.mark.parametrize(
         ("name", "key"),
         [
-            ("core / Test (ubuntu-latest)", "core"),
+            ("Core / Test (ubuntu-latest)", "Core"),
+            ("X (Go) / Test (windows-build-bot)", "X (Go)"),
+            ("Scripts / Test", "Scripts"),
             ("x-go / Test (windows-build-bot)", "x-go"),
-            ("scripts / Test", "scripts"),
         ],
     )
-    def test_should_read_the_key_with_or_without_a_runner(
+    def test_should_read_the_name_with_or_without_a_runner(
         self, name: str, key: str
     ) -> None:
         m = JOB_NAME.match(name)
@@ -508,10 +514,21 @@ class TestJobName:
         assert m.group(1) == key
 
     @pytest.mark.parametrize(
-        "name", ["integration / Test (arc) / ubuntu", "oracle / Lint"]
+        "name",
+        [
+            "Integration / Test (arc) / ubuntu",
+            "integration / Test (arc) / ubuntu",
+            "Oracle / Lint",
+        ],
     )
     def test_should_reject_other_jobs(self, name: str) -> None:
         assert JOB_NAME.match(name) is None
+
+    def test_should_key_every_named_suite_in_ci(self) -> None:
+        job = re.compile(r"^  ([a-z0-9-]+):\n    name: (.+)$", re.MULTILINE)
+        names = dict(job.findall(CI.read_text()))
+        suites = (set(JOBS) | UNLISTED) & set(names)
+        assert {KEYS.get(names[k]) for k in suites} == suites
 
 
 class TestIntegrationNames:
@@ -520,7 +537,8 @@ class TestIntegrationNames:
     @pytest.mark.parametrize(
         ("name", "os", "job"),
         [
-            ("integration / Test (windows) / arc", "windows", "arc"),
+            ("Integration / Test (windows) / arc", "windows", "arc"),
+            ("Integration / Test (ubuntu) / console-2", "ubuntu", "console-2"),
             ("integration / Test (ubuntu) / console-2", "ubuntu", "console-2"),
         ],
     )
@@ -551,18 +569,18 @@ class TestCiJobs:
     """CI jobs read from the run of a workflow."""
 
     def test_should_keep_every_job_of_a_ci_run(self) -> None:
-        jobs = [{"name": "core / Test (ubuntu-latest)"}, {"name": "changes"}]
+        jobs = [{"name": "Core / Test (ubuntu-latest)"}, {"name": "Changes"}]
         assert ci_jobs(".github/workflows/ci.yaml", jobs=jobs) == jobs
 
     def test_should_keep_only_called_ci_jobs_without_their_prefix(self) -> None:
         jobs = [
-            {"name": "CI / core / Test (ubuntu-latest)", "conclusion": "success"},
-            {"name": "CI / integration / Test (windows) / arc"},
+            {"name": "CI / Core / Test (ubuntu-latest)", "conclusion": "success"},
+            {"name": "CI / Integration / Test (windows) / arc"},
             {"name": "Publish Core"},
         ]
         assert ci_jobs(".github/workflows/release.yaml", jobs=jobs) == [
-            {"name": "core / Test (ubuntu-latest)", "conclusion": "success"},
-            {"name": "integration / Test (windows) / arc"},
+            {"name": "Core / Test (ubuntu-latest)", "conclusion": "success"},
+            {"name": "Integration / Test (windows) / arc"},
         ]
 
     def test_should_return_nothing_for_a_workflow_that_does_not_call_ci(
@@ -580,45 +598,54 @@ class TestSuiteJobs:
     """Unit suites read from CI jobs."""
 
     def test_should_key_a_suite_by_its_job_and_os(self) -> None:
-        core = job("core / Test (macos-latest)", runner="macos-latest")
-        assert suite_jobs([core, job("changes", runner="ubuntu-latest")]) == {
+        core = job("Core / Test (macos-latest)", runner="macos-latest")
+        assert suite_jobs([core, job("Changes", runner="ubuntu-latest")]) == {
             ("core", "macos"): core
         }
 
+    def test_should_key_a_suite_of_a_run_from_before_the_jobs_had_names(
+        self,
+    ) -> None:
+        x = job("x-go / Test (windows-build-bot)", runner="windows-build-bot")
+        assert suite_jobs([x]) == {("x-go", "windows"): x}
+
     def test_should_report_a_sharded_suite_through_a_shard_that_failed(self) -> None:
         failed = job(
-            "console / Test (ubuntu-latest, 2/3)",
+            "Console / Test (ubuntu-latest, 2/3)",
             runner="ubuntu-latest",
             conclusion="failure",
         )
         assert suite_jobs(
             [
-                job("console / Test (ubuntu-latest, 1/3)", runner="ubuntu-latest"),
+                job("Console / Test (ubuntu-latest, 1/3)", runner="ubuntu-latest"),
                 failed,
-                job("console / Test (ubuntu-latest, 3/3)", runner="ubuntu-latest"),
+                job("Console / Test (ubuntu-latest, 3/3)", runner="ubuntu-latest"),
             ]
         ) == {("console", "ubuntu"): failed}
 
     def test_should_leave_out_unlisted_jobs(self) -> None:
         assert (
-            suite_jobs([job("www / Test (ubuntu-latest)", runner="ubuntu-latest")])
+            suite_jobs([job("Website / Test (ubuntu-latest)", runner="ubuntu-latest")])
             == {}
         )
 
-    @pytest.mark.parametrize("key", ["eslint-config", "stylelint-config"])
-    def test_should_include_the_lint_rule_suites(self, key: str) -> None:
-        lint = job(f"{key} / Test (ubuntu-latest)", runner="ubuntu-latest")
+    @pytest.mark.parametrize(
+        ("name", "key"),
+        [("ESLint config", "eslint-config"), ("Stylelint config", "stylelint-config")],
+    )
+    def test_should_include_the_lint_rule_suites(self, name: str, key: str) -> None:
+        lint = job(f"{name} / Test (ubuntu-latest)", runner="ubuntu-latest")
         assert suite_jobs([lint]) == {(key, "ubuntu"): lint}
 
     def test_should_leave_out_the_thread_sanitizer_rerun_of_driver_tests(self) -> None:
-        tsan = job("driver-tsan / Test (ubuntu-build-bot)", runner="ubuntu-build-bot")
+        tsan = job("Driver (TSan) / Test (ubuntu-build-bot)", runner="ubuntu-build-bot")
         assert suite_jobs([tsan]) == {}
 
     def test_should_leave_out_the_oldest_dependency_rerun_of_client_tests(
         self,
     ) -> None:
         lowest = job(
-            "client-py-lowest / Test (ubuntu-latest, Python oldest)",
+            "Python client (lowest) / Test (ubuntu-latest, Python oldest)",
             runner="ubuntu-latest",
         )
         assert suite_jobs([lowest]) == {}

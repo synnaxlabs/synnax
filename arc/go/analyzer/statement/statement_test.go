@@ -421,6 +421,21 @@ var _ = Describe("Statement", func() {
 				),
 			)
 
+			It("rejects an alias of a channel parameter", func(bCtx SpecContext) {
+				ctx := context.NewRoot(
+					bCtx,
+					MustSucceed(parser.Parse(
+						"stage hold(out chan f64) {\n    alias := out\n}\n",
+					)),
+					NewRoot(nil),
+				)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
+					"a channel parameter cannot have an alias, use 'out' directly",
+				))
+			})
+
 			It("keeps a bare alias to a literal a literal", func(bCtx SpecContext) {
 				root := NewRoot(nil, sensorChan...)
 				declareIn(bCtx, root, "gain := 42.0")

@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { project } from "@synnaxlabs/client";
-import z from "zod";
+import * as z from "zod";
 
 export const sliceStateZ = z.object({
   version: z.literal(0).default(0),

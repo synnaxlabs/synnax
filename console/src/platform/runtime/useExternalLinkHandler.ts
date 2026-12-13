@@ -22,10 +22,8 @@ const handle = (e: MouseEvent) => {
 };
 
 /**
- * Routes `<a target="_blank">` clicks to the system browser when running in Tauri.
- * Tauri's WebView silently drops `target="_blank"` clicks by default; this hook
- * intercepts those and hands the URL to the shell plugin's `open`. In the browser build
- * this is a no-op — native `target="_blank"` already opens a new tab.
+ * Opens `<a target="_blank">` clicks in the system browser, because the Tauri WebView
+ * drops them. In the browser build, the hook does nothing.
  */
 export const useExternalLinkHandler = (): void => {
   useEffect(() => {

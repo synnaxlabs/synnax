@@ -41,8 +41,8 @@ class Writer {
     std::variant<codec::BinaryEncoder, codec::TextEncoder, codec::JSONEncoder> encoder;
     /// @brief channels holds the command channel of each binding.
     std::vector<synnax::channel::Key> channels;
-    /// @brief last holds the last good command of each binding, or no sample before its
-    /// first.
+    /// @brief last holds the last good command of each binding in the data type of its
+    /// series, or no sample before its first.
     std::vector<x::telem::Series> last;
     /// @brief commands is scratch space that holds the series of each binding in a
     /// frame, in frame order.
@@ -100,10 +100,11 @@ public:
 
     /// @brief encodes a payload for each row of commands in fr, and passes it to send.
     /// The commands of a channel are the samples of its series in fr, in frame order,
-    /// and row i holds command i of each bound channel that has one. A command that its
-    /// field cannot hold, or a command outside the min and max of its field, is
-    /// dropped. A row with no good command sends nothing. After an error, the write
-    /// sends nothing more, but each field still keeps its last good command in fr.
+    /// and row i holds command i of each bound channel that has one. Each field reads a
+    /// command by the data type of its series. A command that its field cannot hold, or
+    /// a command outside the min and max of its field, is dropped. A row with no good
+    /// command sends nothing. After an error, the write sends nothing more, but each
+    /// field still keeps its last good command in fr.
     [[nodiscard]] Result write(const x::telem::Frame &fr, const Send &send);
 
     /// @brief keeps the last good command of each field in fr, as write does, and sends

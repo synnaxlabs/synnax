@@ -43,8 +43,8 @@ func (r ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 	return r
 }
 
-// Reporter is used to attach reports (key-value metadata) to Instrumentation. It's
-// typically used for recording the configuration of a service.
+// Reporter attaches reports (key-value metadata) to Instrumentation, such as the config
+// of a service.
 type Reporter struct {
 	reports map[string]ReportProvider
 }
@@ -59,9 +59,8 @@ func NewReporter(configs ...ReporterConfig) (*Reporter, error) {
 	return &Reporter{}, nil
 }
 
-// Report is key-value Metadata that can be attached to an Instrumentation. All values
-// stores in a report must be JSON-serializable. Otherwise, it's up to the user to
-// decide what to do store. We recommend using snake_case for keys.
+// Report is key-value metadata that you attach to an Instrumentation. All values must
+// be JSON-serializable. Use snake_case for keys.
 type Report map[string]any
 
 // ZapFields generates a set of zap.Fields that can be used to log the report.

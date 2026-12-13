@@ -11,44 +11,44 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+import "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
 
 // BaseChannel carries the fields every OPC UA channel shares.
-type BaseChannel = v2.BaseChannel
+type BaseChannel = v3.BaseChannel
 
 // ReadChannel is a single OPC UA node the task reads from.
-type ReadChannel = v2.ReadChannel
+type ReadChannel = v3.ReadChannel
 
 // WriteChannel is a single OPC UA node the task drives.
-type WriteChannel = v2.WriteChannel
+type WriteChannel = v3.WriteChannel
 
 // ReadConfig configures an OPC UA read task.
-type ReadConfig = v2.ReadConfig
+type ReadConfig = v3.ReadConfig
 
 // WriteConfig configures an OPC UA write task.
-type WriteConfig = v2.WriteConfig
+type WriteConfig = v3.WriteConfig
 
 // ScanConfig configures an OPC UA scan task.
-type ScanConfig = v2.ScanConfig
+type ScanConfig = v3.ScanConfig
 
 // Sampling selects how a read task samples its nodes.
-type Sampling = v2.Sampling
+type Sampling = v3.Sampling
 
 // SamplingVariant is implemented by every Sampling variant.
-type SamplingVariant = v2.SamplingVariant
+type SamplingVariant = v3.SamplingVariant
 
 // SamplingType is the "type" value that selects a variant of Sampling.
-type SamplingType = v2.SamplingType
+type SamplingType = v3.SamplingType
 
 const (
 	// UnarySamplingType reads one sample per node at the sample rate.
-	UnarySamplingType SamplingType = v2.UnarySamplingType
+	UnarySamplingType SamplingType = v3.UnarySamplingType
 	// ArraySamplingType reads an array of samples from each node on each read.
-	ArraySamplingType SamplingType = v2.ArraySamplingType
+	ArraySamplingType SamplingType = v3.ArraySamplingType
 )
 
 // UnarySampling reads one sample per node at the sample rate.
-type UnarySampling = v2.UnarySampling
+type UnarySampling = v3.UnarySampling
 
 // ArraySampling reads an array of samples from each node on each read.
-type ArraySampling = v2.ArraySampling
+type ArraySampling = v3.ArraySampling

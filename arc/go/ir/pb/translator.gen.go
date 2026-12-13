@@ -365,6 +365,7 @@ func ScopeToPB(r ir.Scope) (*Scope, error) {
 	}
 	pb := &Scope{
 		Key:         r.Key,
+		Label:       r.Label,
 		Mode:        modeVal,
 		Liveness:    livenessVal,
 		Activations: activationsVal,
@@ -417,6 +418,7 @@ func ScopeFromPB(pb *Scope) (ir.Scope, error) {
 		return ir.Scope{}, err
 	}
 	r.Key = pb.Key
+	r.Label = pb.Label
 	return r, nil
 }
 

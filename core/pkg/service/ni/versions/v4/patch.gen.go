@@ -65,6 +65,8 @@ func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&awc.WriteConfig.StateRate, c.Next(), func(def *AnalogWriteConfig) {
 			awc.WriteConfig.StateRate = def.WriteConfig.StateRate
 		})
+	case "execution_rate":
+		return patch.Value(&awc.WriteConfig.ExecutionRate, c.Next())
 	case "channels":
 		return patch.List(&awc.Channels, c.Next())
 	default:
@@ -77,6 +79,7 @@ func (awc *AnalogWriteConfig) HashContent(h *content.Hash) {
 	h.Bool(awc.WriteConfig.PersistConfig.StartConfig.AutoStart)
 	h.Bool(awc.WriteConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(awc.WriteConfig.StateRate))
+	h.Float(float64(awc.WriteConfig.ExecutionRate))
 	h.Len(len(awc.Channels))
 	for i0 := range awc.Channels {
 		awc.Channels[i0].HashContent(h)
@@ -254,6 +257,8 @@ func (dwc *DigitalWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&dwc.WriteConfig.StateRate, c.Next(), func(def *DigitalWriteConfig) {
 			dwc.WriteConfig.StateRate = def.WriteConfig.StateRate
 		})
+	case "execution_rate":
+		return patch.Value(&dwc.WriteConfig.ExecutionRate, c.Next())
 	case "channels":
 		return patch.List(&dwc.Channels, c.Next())
 	default:
@@ -266,6 +271,7 @@ func (dwc *DigitalWriteConfig) HashContent(h *content.Hash) {
 	h.Bool(dwc.WriteConfig.PersistConfig.StartConfig.AutoStart)
 	h.Bool(dwc.WriteConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(dwc.WriteConfig.StateRate))
+	h.Float(float64(dwc.WriteConfig.ExecutionRate))
 	h.Len(len(dwc.Channels))
 	for i0 := range dwc.Channels {
 		dwc.Channels[i0].HashContent(h)
@@ -4183,8 +4189,8 @@ func (cidcc *CIDutyCycleChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cjc *CJC) Patch(c patch.Cursor) error {
 	switch v := cjc.Variant.(type) {
-	case BuiltInCJC:
-		c, ok := c.Guard("source", "built_in")
+	case BuiltinCJC:
+		c, ok := c.Guard("source", "builtin")
 		if !ok {
 			return nil
 		}
@@ -4230,8 +4236,8 @@ func (cjc *CJC) Patch(c patch.Cursor) error {
 // HashContent writes the content of the value to h, without its keys.
 func (cjc *CJC) HashContent(h *content.Hash) {
 	switch v := cjc.Variant.(type) {
-	case BuiltInCJC:
-		h.String("built_in")
+	case BuiltinCJC:
+		h.String("builtin")
 		v.HashContent(h)
 	case ConstValCJC:
 		h.String("const_val")
@@ -4245,7 +4251,7 @@ func (cjc *CJC) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (bicjc *BuiltInCJC) Patch(c patch.Cursor) error {
+func (bcjc *BuiltinCJC) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	default:
 		return c.UnknownField()
@@ -4253,7 +4259,7 @@ func (bicjc *BuiltInCJC) Patch(c patch.Cursor) error {
 }
 
 // HashContent writes the content of the value to h, without its keys.
-func (bicjc *BuiltInCJC) HashContent(h *content.Hash) {
+func (bcjc *BuiltinCJC) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.

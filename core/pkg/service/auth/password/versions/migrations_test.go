@@ -66,7 +66,10 @@ var _ = Describe("MoveLegacy", func() {
 	})
 	It("Should give each user its password and drop the orphan", func(ctx SpecContext) {
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
-		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		for _, u := range users {
 			Expect(MustSucceed(logIn(ctx, svc, u.Username)).Subject).
 				To(Equal(u.ResourceID()))
@@ -87,7 +90,10 @@ var _ = Describe("MoveLegacy", func() {
 			Namespace:  "User",
 			Migrations: userversions.Migrations,
 		})).To(Succeed())
-		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		for _, u := range users {
 			Expect(MustSucceed(logIn(ctx, svc, u.Username)).Subject).
 				To(Equal(u.ResourceID()))

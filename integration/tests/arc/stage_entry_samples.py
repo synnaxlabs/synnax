@@ -166,15 +166,15 @@ class StageEntrySamples(ArcCase):
     def _entered_time(self, p: str) -> str:
         return f"{self._ch(p, 'entered')}_time"
 
-    def _enter_b(self, p: str) -> sy.TimeStamp:
+    def _enter_b(self, p: str) -> sy.Timestamp:
         """Move the sequence into stage B and return its entry cycle stamp."""
         self.wait_for_eq(self._ch(p, "log"), "a")
         self.writer.write(self._ch(p, "go_cmd"), 1)
         self.wait_for_gt(self._entered_time(p), 0)
-        return sy.TimeStamp(int(self.read_tlm(self._entered_time(p), 0)))
+        return sy.Timestamp(int(self.read_tlm(self._entered_time(p), 0)))
 
     def _write_pt(
-        self, p: str, stamps: list[sy.TimeStamp], values: list[float]
+        self, p: str, stamps: list[sy.Timestamp], values: list[float]
     ) -> None:
         pt = self._ch(p, "pt")
         with self.client.open_writer(

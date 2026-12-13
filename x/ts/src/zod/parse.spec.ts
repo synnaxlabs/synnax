@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { errors } from "@/errors";
 import { zod } from "@/zod";
@@ -134,6 +134,20 @@ describe("zod.parse", () => {
   {
   ✗ "name": 42,     × expected string
   ✗ "port": "8080"  × expected number
+  }`,
+      );
+    });
+
+    it("should render every issue on a field that fails more than one check", () => {
+      expect(
+        parseExpectingError(z.object({ name: z.string().min(3).regex(/x/) }), {
+          name: "ab",
+        }).message,
+      ).toBe(
+        `Failed to parse value (2 issues)
+
+  {
+  ✗ "name": "ab"  × string too small: expected >=3; expected regex format
   }`,
       );
     });

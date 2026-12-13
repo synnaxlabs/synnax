@@ -32,7 +32,8 @@ examples can retrieve it.
 device:
 
 - `DEVICE_NAME`: A friendly name for your device
-- `MODEL`: Device model (`labjack.T4`, `labjack.T7`, or `labjack.T8`)
+- `IDENTIFIER`: The prefix of the device's channel names
+- `MODEL`: Device model (`MODEL_T4`, `MODEL_T7`, or `MODEL_T8`)
 - `SERIAL_NUMBER`: The serial number on the device label, or `None` for the first device
   of `MODEL`
 
@@ -97,7 +98,7 @@ When finished, remove the device registration:
 uv run python examples/labjack/delete_device.py
 ```
 
-This will remove the device and all associated tasks from Synnax.
+This removes the device from Synnax. Delete its tasks first.
 
 ## Network devices
 
@@ -141,7 +142,7 @@ because the device is on another subnet, add the device's IP address to LJM's
 - **Thermocouples**: Typically 10 Hz maximum (due to CJC calculations)
 - **Digital I/O**: Up to 50 kHz
 
-**Stream Rate**: Set lower than sample rate to buffer samples before streaming to
+**Stream rate**: Set lower than sample rate to buffer samples before streaming to
 Synnax. For example, 100 Hz sampling with 25 Hz streaming sends 4 samples per packet.
 
 ## Troubleshooting

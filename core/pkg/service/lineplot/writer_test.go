@@ -480,7 +480,7 @@ var _ = Describe("Writer", func() {
 						Path:  []string{"title", "visible"},
 						Value: true,
 					}),
-					`unknown object member name "title"`,
+					`[title]: the path names no editable field`,
 				),
 				Entry(
 					"a remove of the name",

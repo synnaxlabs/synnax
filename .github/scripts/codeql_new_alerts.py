@@ -33,13 +33,14 @@ each new alert instead. Environment: GH_TOKEN and GITHUB_REPOSITORY.
 
 import json
 import os
-import subprocess
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import gh
 
 # A push to main can take 60 minutes to analyze.
 TIMEOUT = 3600.0
@@ -254,23 +255,14 @@ def check(
     return (1 if new else 0), summary(ref, base, new, stale)
 
 
-def _gh_api(*args: str) -> str:
-    return subprocess.run(
-        [str(Path(__file__).parent / "gh_api.sh"), *args],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-
-
 def main(argv: list[str]) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     if argv[1] == "--work":
-        for line in work(_gh_api, repo, *argv[2:5]):
+        for line in work(gh.api, repo, *argv[2:5]):
             print(line)
         return
     ref, base, sha, *categories = argv[1:]
-    status, text = check(_gh_api, repo, ref, base, sha, set(categories))
+    status, text = check(gh.api, repo, ref, base, sha, set(categories))
     if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(step_summary).open("a") as f:
             f.write(text)

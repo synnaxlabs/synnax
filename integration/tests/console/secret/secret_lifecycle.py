@@ -92,9 +92,9 @@ class SecretLifecycle(ConsoleCase):
         self.log("Testing: Replace secret value")
         [before] = self.client.secrets.retrieve(name=[self.secret_name])
         self.console.secrets.replace_value(self.secret_name, value="hunter3")
-        deadline = sy.TimeStamp.now() + sy.TimeSpan.SECOND * 5
+        deadline = sy.Timestamp.now() + sy.TimeSpan.SECOND * 5
         while self.client.secrets.retrieve(key=before.key).updated <= before.updated:
-            assert sy.TimeStamp.now() < deadline, "The Core kept the old value"
+            assert sy.Timestamp.now() < deadline, "The Core kept the old value"
             self.page.wait_for_timeout(100)
 
     def test_open_certificate_from_used_by(self) -> None:

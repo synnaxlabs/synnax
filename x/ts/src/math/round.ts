@@ -52,8 +52,8 @@ export const smartRound = (value: number, b?: bounds.Bounds<number>): number => 
   return roundTo(value, SIGNIFICANT_FIGURES - magnitude - 1);
 };
 
-// The scaled value overflows when the value is too large to hold a fraction, or when
-// it is so small that the multiplier itself overflows. Neither can be rounded.
+// The scaled value overflows when the value is too large to hold a fraction, or when it
+// is so small that the multiplier itself overflows. Neither can be rounded.
 const roundTo = (value: number, decimalPlaces: number): number => {
   const multiplier = 10 ** decimalPlaces;
   const scaled = value * multiplier;

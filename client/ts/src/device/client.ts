@@ -17,7 +17,7 @@ import {
   type record,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, reduceAll } from "@/device/actions";
@@ -193,8 +193,7 @@ export class Client extends query.Retriever<
     const statusStore = statuses.store;
     const affectedDeviceKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, "device");
-    // Explicitly omit 'status' from the device type to make sure we aren't
-    // storing two copies of the statuses in the store.
+    // The status table holds device statuses, so this table omits them.
     const store = cache.createTable<Key, Omit<Device, "status">>({
       name: "devices",
       fetch: async (keys) =>
@@ -208,10 +207,7 @@ export class Client extends query.Retriever<
       store,
       listed: (action) =>
         action.type === "set_rack" || actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/device/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -219,7 +215,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // Composed rows carry any cached status; includeStatus only gates fetch flags.
     const composed = cache.derive<Key, Omit<Device, "status">, Device>({
-      name: "device.composed",
+      name: "devices",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [

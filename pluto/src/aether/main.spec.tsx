@@ -21,7 +21,7 @@ import {
   useRef,
 } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
@@ -172,7 +172,9 @@ const newProvider = async (): Promise<[FC<TestProviderProps>, aether.Root]> => {
   const [workerSide, mainSide] = aether.createMockPair();
   const root = aether.render({ worker: workerSide, registry: REGISTRY });
   return [
-    (props: TestProviderProps) => <Aether.Provider worker={mainSide} {...props} />,
+    (props: TestProviderProps) => (
+      <Aether.Provider worker={mainSide} strictWriters {...props} />
+    ),
     root,
   ];
 };
@@ -242,6 +244,72 @@ const MinimalLeaf = (): null => {
   return null;
 };
 
+interface RenderInvokeOptions extends Omit<TestProviderProps, "children"> {
+  /** The invoke timeout of the component, not of the provider. */
+  componentTimeout?: TimeSpan;
+  /** Calls during the first render, while the handle is staged and not attached. */
+  duringRender?: boolean;
+}
+
+/** Renders one InvokeLeaf whose component passes its methods to call once. */
+const renderInvoke = async (
+  call: (methods: aether.CallersFromSchema<typeof invokeMethodsSchema>) => void,
+  { componentTimeout, duringRender = false, ...props }: RenderInvokeOptions = {},
+) => {
+  const [Provider, root] = await newProvider();
+  const C = () => {
+    const [, , , methods] = Aether.use({
+      type: InvokeLeaf.TYPE,
+      schema: exampleProps,
+      initialState: { x: 0 },
+      methods: invokeMethodsSchema,
+      invokeTimeout: componentTimeout,
+    });
+    const called = useRef(false);
+    if (duringRender && !called.current) {
+      called.current = true;
+      call(methods);
+    }
+    useEffect(() => {
+      if (!duringRender) call(methods);
+    }, [methods]);
+    return null;
+  };
+  const utils = render(
+    <Provider {...props}>
+      <C />
+    </Provider>,
+  );
+  await waitFor(() => expect(root.children.length).toBe(1));
+  return { ...utils, leaf: root.children[0] as InvokeLeaf };
+};
+
+const DURING_RENDER: RenderInvokeOptions = { duringRender: true };
+
+/** Renders a component three times and expects the hook to return one value. */
+const expectStableAcrossRerenders = async (useValue: () => unknown): Promise<void> => {
+  const [Provider, root] = await newProvider();
+  const captured: unknown[] = [];
+  const C = ({ trigger }: { trigger: number }) => {
+    captured.push(useValue());
+    return <span>{trigger}</span>;
+  };
+  const { rerender } = render(
+    <Provider>
+      <C trigger={1} />
+    </Provider>,
+  );
+  await waitFor(() => expect(root.children.length).toBe(1));
+  for (const trigger of [2, 3])
+    rerender(
+      <Provider>
+        <C trigger={trigger} />
+      </Provider>,
+    );
+  expect(captured.length).toBeGreaterThanOrEqual(3);
+  for (let i = 1; i < captured.length; i++) expect(captured[i]).toBe(captured[0]);
+};
+
 describe("Aether Main", () => {
   describe("leaf", () => {
     it("should set the initial state correctly", async () => {
@@ -297,169 +365,69 @@ describe("Aether Main", () => {
   });
   describe("invoke", () => {
     it("should invoke fire-and-forget method on worker", async () => {
-      const [Provider, root] = await newProvider();
-      const InvokeLeafC = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
-        });
-        const called = useRef(false);
-        if (!called.current) {
-          called.current = true;
-          methods.fireAndForget();
-        }
-        return null;
-      };
-      render(
-        <Provider>
-          <InvokeLeafC />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
-      const leaf = root.children[0] as InvokeLeaf;
+      const { leaf } = await renderInvoke((methods) => {
+        methods.fireAndForget();
+      }, DURING_RENDER);
       await waitFor(() => expect(leaf.fireAndForgetSpy).toHaveBeenCalled());
     });
     it("should resolve async invoke with worker return value", async () => {
-      const [Provider, root] = await newProvider();
       let result: number | null = null;
-      const InvokeLeafC = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
+      await renderInvoke((methods) => {
+        void methods.getValue().then((v) => {
+          result = v;
         });
-        const called = useRef(false);
-        if (!called.current) {
-          called.current = true;
-          void methods.getValue().then((v) => {
-            result = v;
-          });
-        }
-        return null;
-      };
-      render(
-        <Provider>
-          <InvokeLeafC />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
+      }, DURING_RENDER);
       await waitFor(() => expect(result).not.toBeNull());
       expect(result).toBe(42);
     });
     it("should reject async invoke when worker method throws", async () => {
-      const [Provider, root] = await newProvider();
       const captured: { error: Error | null } = { error: null };
-      const InvokeLeafC = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
+      await renderInvoke((methods) => {
+        void methods.throwError().catch((e: unknown) => {
+          captured.error = errors.fromUnknown(e);
         });
-        const called = useRef(false);
-        if (!called.current) {
-          called.current = true;
-          void methods.throwError().catch((e: unknown) => {
-            captured.error = errors.fromUnknown(e);
-          });
-        }
-        return null;
-      };
-      render(
-        <Provider>
-          <InvokeLeafC />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
+      }, DURING_RENDER);
       await waitFor(() => expect(captured.error).not.toBeNull());
       expect(captured.error?.message).toContain("Test error");
     });
     it("should reject async invoke on timeout", async () => {
-      const [Provider, root] = await newProvider();
       const captured: { error: Error | null } = { error: null };
-      const InvokeLeafC = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
-        });
-        const called = useRef(false);
-        if (!called.current) {
-          called.current = true;
+      await renderInvoke(
+        (methods) => {
           void methods.neverResponds().catch((e: unknown) => {
             captured.error = errors.fromUnknown(e);
           });
-        }
-        return null;
-      };
-      render(
-        <Provider invokeTimeout={TimeSpan.milliseconds(250)}>
-          <InvokeLeafC />
-        </Provider>,
+        },
+        { ...DURING_RENDER, invokeTimeout: TimeSpan.milliseconds(250) },
       );
-      await waitFor(() => expect(root.children.length).toBe(1));
       expect(captured.error).toBeNull();
       await waitFor(() => expect(captured.error).not.toBeNull());
       expect(captured.error?.name).toBe("TimeoutError");
     });
     it("should prefer the invoke timeout of the component", async () => {
-      const [Provider, root] = await newProvider();
       const captured: { error: Error | null } = { error: null };
-      const InvokeLeafC = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
-          invokeTimeout: TimeSpan.milliseconds(50),
-        });
-        const called = useRef(false);
-        if (!called.current) {
-          called.current = true;
+      await renderInvoke(
+        (methods) => {
           void methods.neverResponds().catch((e: unknown) => {
             captured.error = errors.fromUnknown(e);
           });
-        }
-        return null;
-      };
-      render(
-        <Provider invokeTimeout={TimeSpan.seconds(60)}>
-          <InvokeLeafC />
-        </Provider>,
+        },
+        {
+          ...DURING_RENDER,
+          componentTimeout: TimeSpan.milliseconds(50),
+          invokeTimeout: TimeSpan.seconds(60),
+        },
       );
-      await waitFor(() => expect(root.children.length).toBe(1));
       await waitFor(() => expect(captured.error).not.toBeNull());
       expect(captured.error?.name).toBe("TimeoutError");
     });
     it("should abort pending invoke on component unmount", async () => {
-      const [Provider, root] = await newProvider();
       const captured: { error: Error | null } = { error: null };
-      const InvokeLeafC = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
+      const { unmount } = await renderInvoke((methods) => {
+        void methods.neverResponds().catch((e: unknown) => {
+          captured.error = errors.fromUnknown(e);
         });
-        const called = useRef(false);
-        if (!called.current) {
-          called.current = true;
-          void methods.neverResponds().catch((e: unknown) => {
-            captured.error = errors.fromUnknown(e);
-          });
-        }
-        return null;
-      };
-      const { unmount } = render(
-        <Provider>
-          <InvokeLeafC />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
+      }, DURING_RENDER);
       expect(captured.error).toBeNull();
       unmount();
       await waitFor(() => expect(captured.error).not.toBeNull());
@@ -511,58 +479,24 @@ describe("Aether Main", () => {
     });
 
     it("should forward multiple positional args spread to the worker handler", async () => {
-      const [Provider, root] = await newProvider();
       const captured: { result: [number, string] | null } = { result: null };
-      const C = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
+      const { leaf } = await renderInvoke((methods) => {
+        void methods.echo(7, "hello").then((r) => {
+          captured.result = r;
         });
-        useEffect(() => {
-          void methods.echo(7, "hello").then((r) => {
-            captured.result = r;
-          });
-        }, [methods]);
-        return null;
-      };
-      render(
-        <Provider>
-          <C />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
-      const leaf = root.children[0] as InvokeLeaf;
+      });
       await waitFor(() => expect(leaf.echoSpy).toHaveBeenCalled());
       expect(leaf.echoSpy.mock.calls[0]).toEqual([7, "hello"]);
       await waitFor(() => expect(captured.result).not.toBeNull());
       expect(captured.result).toEqual([7, "hello"]);
     });
     it("should resolve multiple concurrent invokes to their own callers", async () => {
-      const [Provider, root] = await newProvider();
       const results: number[] = [];
-      const C = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
-        });
-        useEffect(() => {
-          void methods.slowEcho(1).then((r) => results.push(r));
-          void methods.slowEcho(2).then((r) => results.push(r));
-          void methods.slowEcho(3).then((r) => results.push(r));
-        }, [methods]);
-        return null;
-      };
-      render(
-        <Provider>
-          <C />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
-      const leaf = root.children[0] as InvokeLeaf;
+      const { leaf } = await renderInvoke((methods) => {
+        void methods.slowEcho(1).then((r) => results.push(r));
+        void methods.slowEcho(2).then((r) => results.push(r));
+        void methods.slowEcho(3).then((r) => results.push(r));
+      });
       await waitFor(() => expect(leaf.slowEchoResolvers.length).toBe(3));
       // Resolve out of order to confirm correlation, not ordering, matters.
       leaf.slowEchoResolvers[2]();
@@ -572,28 +506,11 @@ describe("Aether Main", () => {
       expect(results.sort()).toEqual([1, 2, 3]);
     });
     it("should invoke fire-and-forget methods in submission order", async () => {
-      const [Provider, root] = await newProvider();
-      const C = () => {
-        const [, , , methods] = Aether.use({
-          type: InvokeLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-          methods: invokeMethodsSchema,
-        });
-        useEffect(() => {
-          methods.fireAndForget();
-          methods.fireAndForget();
-          methods.fireAndForget();
-        }, [methods]);
-        return null;
-      };
-      render(
-        <Provider>
-          <C />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
-      const leaf = root.children[0] as InvokeLeaf;
+      const { leaf } = await renderInvoke((methods) => {
+        methods.fireAndForget();
+        methods.fireAndForget();
+        methods.fireAndForget();
+      });
       await waitFor(() => expect(leaf.fireAndForgetSpy).toHaveBeenCalledTimes(3));
     });
   });
@@ -702,99 +619,35 @@ describe("Aether Main", () => {
       await waitFor(() => expect(observed.x).toBe(3));
     });
     it("should keep setState identity stable across re-renders", async () => {
-      const [Provider, root] = await newProvider();
-      const captured: unknown[] = [];
-      const C = ({ trigger }: { trigger: number }) => {
+      await expectStableAcrossRerenders(() => {
         const [, , setState] = Aether.use({
           type: ExampleLeaf.TYPE,
           schema: exampleProps,
           initialState: { x: 0 },
         });
-        captured.push(setState);
-        return <span>{trigger}</span>;
-      };
-      const { rerender } = render(
-        <Provider>
-          <C trigger={1} />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
-      rerender(
-        <Provider>
-          <C trigger={2} />
-        </Provider>,
-      );
-      rerender(
-        <Provider>
-          <C trigger={3} />
-        </Provider>,
-      );
-      expect(captured.length).toBeGreaterThanOrEqual(3);
-      expect(captured[0]).toBe(captured.at(-1));
-      for (let i = 1; i < captured.length; i++) expect(captured[i]).toBe(captured[0]);
+        return setState;
+      });
     });
     it("should keep path identity stable across re-renders", async () => {
-      const [Provider, root] = await newProvider();
-      const captured: unknown[] = [];
-      const C = ({ trigger }: { trigger: number }) => {
+      await expectStableAcrossRerenders(() => {
         const [{ path }] = Aether.use({
           type: ExampleLeaf.TYPE,
           schema: exampleProps,
           initialState: { x: 0 },
         });
-        captured.push(path);
-        return <span>{trigger}</span>;
-      };
-      const { rerender } = render(
-        <Provider>
-          <C trigger={1} />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
-      rerender(
-        <Provider>
-          <C trigger={2} />
-        </Provider>,
-      );
-      rerender(
-        <Provider>
-          <C trigger={3} />
-        </Provider>,
-      );
-      expect(captured.length).toBeGreaterThanOrEqual(3);
-      for (let i = 1; i < captured.length; i++) expect(captured[i]).toBe(captured[0]);
+        return path;
+      });
     });
     it("should keep methods identity stable when methodsSchema reference is stable", async () => {
-      const [Provider, root] = await newProvider();
-      const captured: unknown[] = [];
-      const C = ({ trigger }: { trigger: number }) => {
+      await expectStableAcrossRerenders(() => {
         const [, , , methods] = Aether.use({
           type: InvokeLeaf.TYPE,
           schema: exampleProps,
           initialState: { x: 0 },
           methods: invokeMethodsSchema,
         });
-        captured.push(methods);
-        return <span>{trigger}</span>;
-      };
-      const { rerender } = render(
-        <Provider>
-          <C trigger={1} />
-        </Provider>,
-      );
-      await waitFor(() => expect(root.children.length).toBe(1));
-      rerender(
-        <Provider>
-          <C trigger={2} />
-        </Provider>,
-      );
-      rerender(
-        <Provider>
-          <C trigger={3} />
-        </Provider>,
-      );
-      expect(captured.length).toBeGreaterThanOrEqual(3);
-      for (let i = 1; i < captured.length; i++) expect(captured[i]).toBe(captured[0]);
+        return methods;
+      });
     });
     it("should ignore changes to initialState after the first render", async () => {
       const [Provider, root] = await newProvider();
@@ -1729,6 +1582,128 @@ describe("Aether Main", () => {
       expect(leaf.state).toEqual({ x: 1, y: "b" });
       await deliverToMain();
       expect(handle.getState()).toEqual({ x: 1, y: "b" });
+    });
+
+    it("should post nothing for an update that changes no field", async () => {
+      const { handle, toWorker } = await stageLive();
+      const listener = vi.fn();
+      handle.subscribe(listener);
+      handle.setState((p) => ({ ...p }));
+      await scheduler.nextTask();
+      expect(toWorker.flat()).toEqual([]);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("strictWriters", () => {
+    // xBeforeAttach is set before the create flushes, so it rides on the create.
+    const stageLive = async ({
+      strictWriters = true,
+      xBeforeAttach,
+    }: { strictWriters?: boolean; xBeforeAttach?: number } = {}) => {
+      const pair = createHeldPair();
+      const root = aether.render({
+        worker: pair.workerSide,
+        registry: { [MultiLeaf.TYPE]: MultiLeaf },
+      });
+      const store = new Aether.Store({ worker: pair.mainSide, strictWriters });
+      const handle = store.stage({
+        type: MultiLeaf.TYPE,
+        schema: multiProps,
+        path: ["root", "multi"],
+        initialState: { x: 0, y: "a" },
+      });
+      if (xBeforeAttach != null) handle.setState((p) => ({ ...p, x: xBeforeAttach }));
+      handle.attach();
+      await pair.deliverToWorker();
+      await pair.deliverToMain();
+      const leaf = root.children[0] as MultiLeaf;
+      return { ...pair, store, handle, leaf };
+    };
+
+    const SHARED_X =
+      "[aether.store] main and the worker both write x of MultiLeaf at root / multi. Give each top-level state field one writer.";
+
+    it("should report a field that main changes after the worker changed it", async () => {
+      const { store, handle, leaf, deliverToMain } = await stageLive();
+      leaf.setState((p) => ({ ...p, x: 1 }));
+      await deliverToMain();
+      expect(store.getError()).toBeNull();
+      handle.setState((p) => ({ ...p, x: 2 }));
+      expect(store.getError()).toStrictEqual(new Error(SHARED_X));
+    });
+
+    it("should report a field that the worker changes after main changed it", async () => {
+      const { store, handle, leaf, deliverToMain, deliverToWorker } = await stageLive();
+      handle.setState((p) => ({ ...p, x: 1 }));
+      await deliverToWorker();
+      leaf.setState((p) => ({ ...p, x: 2 }));
+      await deliverToMain();
+      expect(store.getError()).toStrictEqual(new Error(SHARED_X));
+    });
+
+    it("should accept fields that each side writes alone", async () => {
+      const { store, handle, leaf, deliverToMain, deliverToWorker } = await stageLive();
+      handle.setState((p) => ({ ...p, y: "b" }));
+      leaf.setState((p) => ({ ...p, x: 1 }));
+      await deliverToWorker();
+      await deliverToMain();
+      handle.setState((p) => ({ ...p, y: "c" }));
+      leaf.setState((p) => ({ ...p, x: 2 }));
+      await deliverToWorker();
+      await deliverToMain();
+      expect(store.getError()).toBeNull();
+      expect(handle.getState()).toEqual({ x: 2, y: "c" });
+    });
+
+    it("should not count the state that rides on the create", async () => {
+      const { store, leaf, deliverToMain } = await stageLive({ xBeforeAttach: 5 });
+      leaf.setState((p) => ({ ...p, x: 6 }));
+      await deliverToMain();
+      expect(store.getError()).toBeNull();
+    });
+
+    it("should report nothing when off", async () => {
+      const { store, handle, leaf, deliverToMain } = await stageLive({
+        strictWriters: false,
+      });
+      leaf.setState((p) => ({ ...p, x: 1 }));
+      await deliverToMain();
+      handle.setState((p) => ({ ...p, x: 2 }));
+      expect(store.getError()).toBeNull();
+    });
+
+    it("should throw a shared field to the error boundary", async () => {
+      const [Provider] = await newProvider();
+      const captured: CapturedError = { current: null };
+      // EchoOnUpdateLeaf pushes x + 1 once, after its first update.
+      const C = () => {
+        const [, { x }, setState] = Aether.use({
+          type: EchoOnUpdateLeaf.TYPE,
+          schema: exampleProps,
+          initialState: { x: 0 },
+          aetherKey: "echo",
+        });
+        useEffect(() => {
+          if (x === 1) setState({ x: 5 });
+        }, [x]);
+        return null;
+      };
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      render(
+        <ErrorBoundary captured={captured}>
+          <Provider strictWriters>
+            <C />
+          </Provider>
+        </ErrorBoundary>,
+      );
+      await waitFor(() => expect(captured.current).not.toBeNull());
+      expect(captured.current).toStrictEqual(
+        new Error(
+          "[aether.store] main and the worker both write x of EchoOnUpdateLeaf at root / echo. Give each top-level state field one writer.",
+        ),
+      );
+      errorSpy.mockRestore();
     });
   });
 

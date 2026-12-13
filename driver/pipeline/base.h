@@ -44,7 +44,7 @@ class Base {
     }
 
     void run_internal() {
-        if (!this->thread_name.empty()) x::thread::set_name(this->thread_name.c_str());
+        if (!this->thread_name.empty()) x::thread::set_name(this->thread_name);
         try {
             this->run();
         } catch (const std::exception &e) {
@@ -79,7 +79,10 @@ protected:
         const auto kind = synnax::errors::classify(err);
         const bool retries = kind == synnax::errors::Kind::TRANSIENT ||
                              (resendable && kind == synnax::errors::Kind::INTERRUPTED);
-        return retries && this->breaker.wait_unlimited(err);
+        // A stopped pipeline exits, so it shows no wait.
+        if (!retries || !this->breaker.running()) return false;
+        this->waiting(err);
+        return this->breaker.wait_unlimited(err);
     }
 
     /// @brief returns the canceler for one open. A stop cancels it until end_open runs,
@@ -99,6 +102,9 @@ protected:
         this->opening.reset();
         return cancelled;
     }
+
+    /// @brief called by wait_for_core before each wait for the Core after err.
+    virtual void waiting(const x::errors::Error &err) {}
 
     /// @brief unblocks a pipeline thread that waits in a call the breaker cannot wake,
     /// such as a hardware read. Called by a stop() from another thread that stops the
@@ -132,11 +138,9 @@ public:
     /// start().
     /// @returns false if this is an N+1 call to stop() since the last call to
     /// start().
-    /// @details this function is safe to call from within the pipeline operation thread
-    /// itself. If done so, the pipeline breaker will be stopped, but the thread will
-    /// not be joined. If calling stop() from within the pipeline itself, it's important
-    /// that stop() be called again before the pipeline is destructed to properly join
-    /// the thread.
+    /// @details this function is safe to call from within the pipeline thread itself.
+    /// It then stops the breaker but does not join the thread, so call stop() again
+    /// before the pipeline is destroyed.
     virtual bool stop() {
         const auto stopped = this->breaker.stop();
         {

@@ -12,10 +12,12 @@ package checkpoint
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -60,6 +62,20 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Executor func(f func())
+	// SwitchInterval is how old the last head may get before the owner calls Switch, so
+	// that a log that fills slowly still switches. Zero turns it off.
+	//
+	// [OPTIONAL]
+	SwitchInterval time.Duration
+	// Clock times SwitchInterval. It is required when SwitchInterval is set.
+	//
+	// [OPTIONAL]
+	Clock xtime.Clock
+	// Switch asks the log to switch. It must return at once. It is required when
+	// SwitchInterval is set.
+	//
+	// [OPTIONAL]
+	Switch func()
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -71,6 +87,11 @@ func (c Config) validate() error {
 	v.NotNil("on_prepared", c.OnPrepared)
 	v.NotNil("on_failed", c.OnFailed)
 	v.NotNil("executor", c.Executor)
+	v.Ternary("switch_interval", c.SwitchInterval < 0, "must not be negative")
+	if c.SwitchInterval > 0 {
+		v.NotNil("clock", c.Clock)
+		v.NotNil("switch", c.Switch)
+	}
 	return v.Error()
 }
 
@@ -87,6 +108,8 @@ type Owner struct {
 		prepare []uint64
 		heads   []head
 		closed  bool
+		// timer calls Switch once the last head is SwitchInterval old.
+		timer xtime.Timer
 	}
 	stepped chan bool
 }
@@ -133,16 +156,45 @@ type head struct {
 func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 	o.mu.Lock()
 	o.mu.heads = append(o.mu.heads, head{generation: generation, snapshot: s})
+	o.armLocked()
 	o.mu.Unlock()
 	o.signal()
 }
 
+// armLocked sets the timer to call Switch once SwitchInterval passes from now. The
+// caller holds o.mu.
+func (o *Owner) armLocked() {
+	if o.cfg.SwitchInterval <= 0 || o.mu.closed {
+		return
+	}
+	if o.mu.timer != nil {
+		o.mu.timer.Stop()
+	}
+	at := o.cfg.Clock.Now().Add(o.cfg.SwitchInterval)
+	o.mu.timer = o.cfg.Clock.RunAt(at, o.cfg.Switch)
+}
+
+// disarm stops the timer.
+func (o *Owner) disarm() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.mu.timer != nil {
+		o.mu.timer.Stop()
+		o.mu.timer = nil
+	}
+}
+
 // Run runs one step of the owner each time work is queued, until Close or until ctx is
-// done. It returns the error of ctx, or nil at Close. When ctx ends, Run reports each
-// queued log file to OnPrepared and each queued head to OnFailed, with the error of
-// ctx.
+// done. While it runs, it calls Switch once SwitchInterval passes from its start or
+// from the last Head. It returns the error of ctx, or nil at Close. When ctx ends, Run
+// reports each queued log file to OnPrepared and each queued head to OnFailed, with the
+// error of ctx.
 func (o *Owner) Run(ctx context.Context) error {
 	defer close(o.exit)
+	o.mu.Lock()
+	o.armLocked()
+	o.mu.Unlock()
+	defer o.disarm()
 	for {
 		if err := ctx.Err(); err != nil {
 			o.drop(err)

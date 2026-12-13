@@ -8,5 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/sift/client";
-export * from "@/sift/environment";
+export { siftEnvironment as environment } from "@/sift/environment";
 export * from "@/sift/types.gen";

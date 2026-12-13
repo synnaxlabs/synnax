@@ -35,3 +35,15 @@ var ReadMigration = migrate.NewEntry(
 	"v63_mqtt_read_binding_data_type",
 	MigrateReadConfig,
 )
+
+// MigrateEdgeConfig lifts a v2 edge config to v3, which names the broker that the
+// device move gives its device.
+func MigrateEdgeConfig(ctx context.Context, old v2.EdgeConfig) (EdgeConfig, error) {
+	return autoMigrateEdgeConfig(ctx, old)
+}
+
+// EdgeMigration lifts stored edge configs from v2 to v3.
+var EdgeMigration = migrate.NewEntry(
+	"v63_mqtt_edge_broker",
+	MigrateEdgeConfig,
+)

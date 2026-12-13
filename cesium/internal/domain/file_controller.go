@@ -143,8 +143,8 @@ func dataFileSizes(fsys fs.FS) (map[uint16]int64, error) {
 
 // realFileSizeCap returns the maximum allowed size of a file — though it may be
 // exceeded if commits are sparse. fc.Config.FileSize is the nominal file size to not
-// exceed, in reality, this size is set to 0.8 * the actual file size cap, therefore
-// the real size is 1.25 * the nominal size.
+// exceed, in reality, this size is set to 0.8 * the actual file size cap, therefore the
+// real size is 1.25 * the nominal size.
 func (fc *fileController) realFileSizeCap() telem.Size {
 	return telem.Size(math.Round(1.25 * float64(fc.FileSize)))
 }
@@ -273,12 +273,12 @@ func (fc *fileController) newWriter(
 			lastFileKey = key
 			continue
 		}
-		w, size, err := fc.openWriterFile(key, os.O_WRONLY|os.O_APPEND)
+		w, size, err := fc.openWriterFile(key, os.O_RDWR|os.O_APPEND)
 		return w, size, span.Error(err)
 	}
 
 	if lastFileKey != 0 {
-		w, size, err := fc.openWriterFile(lastFileKey, os.O_WRONLY|os.O_APPEND)
+		w, size, err := fc.openWriterFile(lastFileKey, os.O_RDWR|os.O_APPEND)
 		return w, size, span.Error(err)
 	}
 
@@ -291,13 +291,15 @@ func (fc *fileController) newWriter(
 	}
 	w, size, err := fc.openWriterFile(
 		uint16(nextCtr),
-		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
+		os.O_CREATE|os.O_EXCL|os.O_RDWR,
 	)
 	return w, size, span.Error(err)
 }
 
 // openWriterFile opens the file and adds its handle to writers.open. The caller must
-// hold the writers lock. The file stays closed and unregistered on an error.
+// hold the writers lock. The file stays closed and unregistered on an error. flag must
+// open the file for reading too, since a writer reads back the bytes past its last
+// commit at a file switch.
 func (fc *fileController) openWriterFile(
 	key uint16,
 	flag int,

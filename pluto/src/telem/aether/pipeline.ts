@@ -9,7 +9,7 @@
 
 import { ValidationError } from "@synnaxlabs/client";
 import type { destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Factory } from "@/telem/aether/factory";
 import {

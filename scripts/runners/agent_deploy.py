@@ -35,7 +35,7 @@ from mypy_boto3_ssm.type_defs import CommandInvocationTypeDef
 from agent_log import WINDOWS_RUNNER_DIRS
 from aws import AWS
 from common import Samples, Writes, add_connection_args, connect, parameter_store
-from scaler import SCALER_CMD, SCALER_ENABLED
+from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED
 
 SOURCE = "https://raw.githubusercontent.com/synnaxlabs/synnax/{}/scripts/runners"
 IMDS = "http://169.254.169.254/latest"
@@ -47,14 +47,16 @@ GONE = {"shutting-down", "terminated"}
 # Tags a host that has no GitHub runner with the name its agent reports under.
 USAGE_TAG = "RunnerAgent"
 NAME = re.compile(r"[A-Za-z0-9_]+")
-# The controller beats the scaler state every 5 s while it runs.
-BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 
 # The runner name prefix and the labels each pool's runners register with, by the Name
-# tag of their instances.
+# tag of their instances. The build bots also take C++ jobs, which wait on a full C++
+# pool.
 STARTS = {
-    "ubuntu-build-new": ("ubuntu-build-bot", "self-hosted,linux,x64,ubuntu-build-bot"),
+    "ubuntu-build-new": (
+        "ubuntu-build-bot",
+        "self-hosted,linux,x64,ubuntu-build-bot,ubuntu-cpp-bot",
+    ),
     "ubuntu-cpp-new": ("ubuntu-cpp-bot", "self-hosted,linux,x64,ubuntu-cpp-bot"),
     "ubuntu": (
         "ubuntu-tester",
@@ -89,8 +91,8 @@ def metadata(request: Request) -> bytes:
         return bytes(response.read())
 
 
-def public_address(fetch: Callable[[Request], bytes]) -> str:
-    """The public IPv4 address of this instance, where the agents reach the Core."""
+def public_hostname(fetch: Callable[[Request], bytes]) -> str:
+    """The public DNS name of this instance, where the agents reach the Core."""
     token = fetch(
         Request(
             f"{IMDS}/api/token",
@@ -98,13 +100,13 @@ def public_address(fetch: Callable[[Request], bytes]) -> str:
             headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"},
         )
     ).decode()
-    address = fetch(
+    name = fetch(
         Request(
-            f"{IMDS}/meta-data/public-ipv4",
+            f"{IMDS}/meta-data/public-hostname",
             headers={"X-aws-ec2-metadata-token": token},
         )
     )
-    return address.decode().strip()
+    return name.decode().strip()
 
 
 def check_pools(found: dict[str, dict]) -> None:
@@ -309,7 +311,14 @@ def scaler_paused(client: Core) -> Iterator[None]:
 
     :raises TimeoutError: if the controller does not turn the scaler off.
     """
-    if not scaler_enabled(client):
+    enabled = scaler_enabled(client)
+    if enabled is False:
+        print(
+            "The scaler was off before the deploy and stays off after it. Turn it on "
+            f"with {SCALER_CMD}.",
+            flush=True,
+        )
+    if not enabled:
         yield
         return
     switch_scaler(client, enabled=False)
@@ -340,7 +349,7 @@ def main() -> int:
     if args.action == "stop":
         stop = (STOP_LINUX, STOP_WINDOWS)
         return 0 if run(aws, commands=lambda _: stop) else 1
-    host = public_address(metadata)
+    host = public_hostname(metadata)
     ca = base64.b64encode(Path(args.ca_cert).read_bytes()).decode()
 
     def install_on(info: dict) -> tuple[list[str], list[str]]:

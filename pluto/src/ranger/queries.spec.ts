@@ -10,6 +10,7 @@
 import { label, ranger } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -38,6 +39,20 @@ const createRange = async (name: string): Promise<ranger.Range> =>
     name,
     timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
   });
+
+/** Records the order in which a KV mutation's callbacks run. */
+const trackOrder = () => {
+  const order: string[] = [];
+  const callbacks = {
+    afterOptimistic: ({ data }: { data: { key: string } }) => {
+      order.push(`optimistic:${data.key}`);
+    },
+    afterSuccess: () => {
+      order.push("success");
+    },
+  };
+  return { order, callbacks };
+};
 
 /** Creates a range with a child and a grandchild. */
 const createChain = async (timeRange: TimeRange, topName: string = "top") => {
@@ -350,19 +365,8 @@ describe("queries", () => {
     it("should run afterOptimistic before the set commits", async () => {
       const rng = await createRange("set_kv_hook_optimistic");
       await rng.kv.create("foo", "old");
-      const order: string[] = [];
-      const { result } = renderHook(
-        () =>
-          Ranger.useUpdateKV({
-            afterOptimistic: ({ data }) => {
-              order.push(`optimistic:${data.key}`);
-            },
-            afterSuccess: () => {
-              order.push("success");
-            },
-          }),
-        { wrapper },
-      );
+      const { order, callbacks } = trackOrder();
+      const { result } = renderHook(() => Ranger.useUpdateKV(callbacks), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
           rangeKey: rng.key,
@@ -389,19 +393,8 @@ describe("queries", () => {
     it("should run afterOptimistic before the delete commits", async () => {
       const rng = await createRange("delete_kv_hook_optimistic");
       await rng.kv.create("foo", "bar");
-      const order: string[] = [];
-      const { result } = renderHook(
-        () =>
-          Ranger.useDeleteKV({
-            afterOptimistic: ({ data }) => {
-              order.push(`optimistic:${data.key}`);
-            },
-            afterSuccess: () => {
-              order.push("success");
-            },
-          }),
-        { wrapper },
-      );
+      const { order, callbacks } = trackOrder();
+      const { result } = renderHook(() => Ranger.useDeleteKV(callbacks), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ rangeKey: rng.key, key: "foo" });
       });
@@ -790,7 +783,7 @@ describe("useForm", () => {
     act(() => result.current.form.set(path.name, "Cold flow"));
     expect(result.current.form.get(path.name).value).toBe("Cold flow");
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(send.mock.calls.map(([target]) => target)).toContain("/range/dispatch");
+    expect(dispatchesTo(send, "/range/dispatch", rng.key)).not.toHaveLength(0);
     expect((await createTestClient().ranges.retrieve(rng.key)).name).toBe("Cold flow");
   });
 

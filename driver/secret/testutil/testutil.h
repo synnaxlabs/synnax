@@ -52,35 +52,31 @@ create_certificate(synnax::Synnax &client, const std::string &pem) {
     return create_stored_certificate(client).private_key.value();
 }
 
-/// @returns the key of a grant that lets rack run cmd once with secrets. It logs in to
-/// the Core that test_client_config names and posts to its HTTP route, as the Console
-/// does, since the C++ client has no grant create.
-[[nodiscard]] inline x::uuid::UUID create_grant(
-    const synnax::rack::Key rack,
-    const synnax::task::Command &cmd,
-    const std::vector<synnax::secret::Key> &secrets
-) {
+/// @returns the response to a POST of body to path on the HTTP route of the Core that
+/// test_client_config names, as its admin user. The C++ client has no route for the
+/// grant and secret creates that specs need.
+[[nodiscard]] inline x::json::json
+post_as_admin(const std::string &path, const x::json::json &body) {
     const auto cfg = test_client_config();
     const auto base = "http://" + cfg.host + ":" + std::to_string(cfg.port);
     driver::http::Processor processor;
-    const auto post = [&](const std::string &path,
-                          const x::json::json &body,
-                          const std::string &token) {
-        std::vector<std::string> headers{"Content-Type: application/json"};
-        if (!token.empty()) headers.push_back("Authorization: Bearer " + token);
-        const auto res = ASSERT_NIL_P(processor.execute(
-            driver::http::Request{
-                .url = base + "/api/v1" + path,
-                .base_url = base,
-                .method = driver::http::Method::POST,
-                .timeout = 5 * x::telem::SECOND,
-                .headers = headers,
-                .body = body.dump(),
-            }
-        ));
-        EXPECT_EQ(res.status_code, 200) << res.body;
-        return x::json::json::parse(res.body);
-    };
+    const auto post =
+        [&](const std::string &p, const x::json::json &b, const std::string &token) {
+            std::vector<std::string> headers{"Content-Type: application/json"};
+            if (!token.empty()) headers.push_back("Authorization: Bearer " + token);
+            const auto res = ASSERT_NIL_P(processor.execute(
+                driver::http::Request{
+                    .url = base + "/api/v1" + p,
+                    .base_url = base,
+                    .method = driver::http::Method::POST,
+                    .timeout = 5 * x::telem::SECOND,
+                    .headers = headers,
+                    .body = b.dump(),
+                }
+            ));
+            EXPECT_EQ(res.status_code, 200) << res.body;
+            return x::json::json::parse(res.body);
+        };
     const auto session = post(
         "/auth/session/create",
         {{"proof",
@@ -89,16 +85,40 @@ create_certificate(synnax::Synnax &client, const std::string &pem) {
            {"password", cfg.password}}}},
         ""
     );
+    return post(path, body, session.at("token").get<std::string>());
+}
+
+/// @returns the key of a grant that lets rack run cmd once with secrets.
+[[nodiscard]] inline x::uuid::UUID create_grant(
+    const synnax::rack::Key rack,
+    const synnax::task::Command &cmd,
+    const std::vector<synnax::secret::Key> &secrets
+) {
     x::json::json keys = x::json::json::array();
     for (const auto &k: secrets)
         keys.push_back(k.to_string());
-    const auto res = post(
+    const auto res = post_as_admin(
         "/secret/grant/create",
         {{"subject", {{"type", "rack"}, {"key", std::to_string(rack)}}},
          {"secrets", keys},
-         {"command", cmd.to_json()}},
-        session.at("token").get<std::string>()
+         {"command", cmd.to_json()}}
     );
     return ASSERT_NIL_P(x::uuid::UUID::parse(res.at("grant").get<std::string>()));
+}
+
+/// @returns the key of a new file secret that rack reads from filename.
+[[nodiscard]] inline synnax::secret::Key
+create_file_secret(const synnax::rack::Key rack, const std::string &filename) {
+    const auto res = post_as_admin(
+        "/secret/create",
+        {{"secrets",
+          {{{"source", "file"},
+            {"name", "secret " + x::uuid::create().to_string()},
+            {"filename", filename},
+            {"rack", rack}}}}}
+    );
+    return ASSERT_NIL_P(
+        x::uuid::UUID::parse(res.at("secrets").at(0).at("key").get<std::string>())
+    );
 }
 }

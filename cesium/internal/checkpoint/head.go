@@ -50,7 +50,7 @@ const (
 var (
 	magic = []byte("CSCHKPT\x00")
 	// recordSizes holds the record size of each section kind of a head, from 1.
-	recordSizes = [sectionCount + 1]uint32{0, 48, 1, 24, 20, 32, 36, 80, 4, 4}
+	recordSizes = [sectionCount + 1]uint32{0, 48, 1, 24, 20, 32, 36, 96, 4, 4}
 )
 
 // Name returns the filename of the head of generation.
@@ -64,7 +64,7 @@ func encode(db, generation uint64, s *state.Snapshot) []byte {
 	for _, c := range s.Channels {
 		l.counts[sectionSegs] += uint64(c.Len())
 		for seg := range c.All() {
-			l.counts[sectionPtrs] += uint64(len(seg.Pointers))
+			l.counts[sectionPtrs] += uint64(seg.Pointers.Len())
 		}
 	}
 	l.counts[sectionClocks] = uint64(len(clocks))
@@ -132,12 +132,12 @@ func putChannels(b []byte, l *layout, s *state.Snapshot) {
 				b[sAt+27] = flagSealed
 			}
 			sAt += uint64(recordSizes[sectionSegs])
-			for _, p := range seg.Pointers {
+			for _, p := range seg.Pointers.All() {
 				putLE64(b[pAt:], uint64(p.First), uint64(p.Last), uint64(p.Alignment))
 				putLE32(b[pAt+24:], p.Offset, p.Length, p.Samples)
 				pAt += uint64(recordSizes[sectionPtrs])
 			}
-			ptrs += uint32(len(seg.Pointers))
+			ptrs += uint32(seg.Pointers.Len())
 			segs++
 		}
 	}

@@ -9,7 +9,7 @@
 
 import { type access, user } from "@synnaxlabs/client";
 import { array, deep, errors, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 

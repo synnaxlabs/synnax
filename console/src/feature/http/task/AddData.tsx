@@ -9,7 +9,7 @@
 
 import "@/feature/http/task/AddData.css";
 
-import { type icd, status } from "@synnaxlabs/client";
+import { type http, type icd, status } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -18,7 +18,7 @@ import { type json, math } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { Device } from "@/feature/http/device";
+import { Server } from "@/feature/http/server";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
 import { Modals } from "@/platform/modals";
@@ -34,7 +34,7 @@ export interface HeldMessage {
 }
 
 /** An endpoint whose response Add data shows. */
-export interface Source extends Device.Request {
+export interface Source extends Server.SampleRequest {
   key: string;
   /** The JSON messages that the endpoint reads, in the order of its reads. */
   messages: HeldMessage[];
@@ -53,14 +53,14 @@ export interface Addition {
 export type Additions = Map<string, Addition>;
 
 export interface Params {
-  device: Device.Device;
+  device: http.server.Server;
   sources: Source[];
   /** The key of the endpoint whose response shows first. */
   initial: string;
 }
 
 /** @returns the name of an endpoint, such as `GET /status`. */
-const nameOf = ({ method, path }: Pick<Device.Request, "method" | "path">) =>
+const nameOf = ({ method, path }: Pick<Server.SampleRequest, "method" | "path">) =>
   `${method} ${path}`.trim();
 
 type Sampled =
@@ -205,7 +205,7 @@ const ResponseValues = ({ source, response, value, onChange }: ResponseValuesPro
 
 /** The scan task that sends the requests. */
 interface Listing {
-  scanTask: Device.ScanTask;
+  scanTask: Server.ScanTask;
 }
 
 type AddDataProps = Modals.ContentProps<Params, Additions>;
@@ -218,7 +218,7 @@ const AddData = ({ device, sources, initial, close }: AddDataProps) => {
   const [selected, setSelected] = useState(initial);
   const [additions, setAdditions] = useState<Additions>(() => new Map());
   const { result, listen, follow, reads } = ICD.Picker.useListen<Listing, Sampled>(
-    async (client) => ({ scanTask: await Device.retrieveScanTask(client, device) }),
+    async (client) => ({ scanTask: await Server.retrieveScanTask(client, device) }),
     { message: "Failed to send requests", name: device.name },
     [device.key],
   );
@@ -229,10 +229,10 @@ const AddData = ({ device, sources, initial, close }: AddDataProps) => {
   // The scan task runs one command at a time, so each request waits for the one before
   // it. The deadline of its reply then starts when the Driver can send it.
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const sendNow = async (source: Source, scanTask: Device.ScanTask) => {
+  const sendNow = async (source: Source, scanTask: Server.ScanTask) => {
     try {
       const data = await follow(
-        async () => await Device.sample(scanTask, device, source),
+        async () => await Server.sample(scanTask, device, source),
       );
       if (data != null) reads.set(source.key, { variant: "success", data });
     } catch (e) {
@@ -245,7 +245,7 @@ const AddData = ({ device, sources, initial, close }: AddDataProps) => {
       });
     }
   };
-  const send = async (source: Source, scanTask: Device.ScanTask) => {
+  const send = async (source: Source, scanTask: Server.ScanTask) => {
     reads.set(source.key, { variant: "loading" });
     const sent = queue.current.then(async () => await sendNow(source, scanTask));
     queue.current = sent;

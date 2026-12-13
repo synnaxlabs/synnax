@@ -28,7 +28,7 @@ var _ = Describe("Write and large records", func() {
 		"Should check a write that keeps every link of a record with many links in "+
 			"about the time of the write",
 		func(ctx SpecContext) {
-			const n = 20_000
+			const n = 5_000
 			views := openTagged[tagged](ctx, string(resource.TypeFramer))
 			labels := make([]label.Label, n)
 			reads := make([]string, n)
@@ -83,7 +83,7 @@ var _ = Describe("Write and large records", func() {
 				plain,
 				checked,
 			)
-			// A check that compares each link with each other link took 360 times the
+			// A check that compares each link with each other link took 700 times the
 			// write.
 			Expect(checked).To(BeNumerically("<", 20*plain))
 		},

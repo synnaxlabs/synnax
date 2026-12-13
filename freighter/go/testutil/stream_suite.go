@@ -12,7 +12,6 @@ package testutil
 import (
 	"context"
 	"io"
-	"sync/atomic"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
@@ -203,8 +202,8 @@ func streamErrorSpecs(deps streamDeps) {
 	)
 }
 
-// openFailedStream opens a stream to a handler that fails after its first receive,
-// and checks that the client receives the error. The returned channel closes when the
+// openFailedStream opens a stream to a handler that fails after its first receive, and
+// checks that the client receives the error. The returned channel closes when the
 // handler exits.
 func openFailedStream(
 	ctx context.Context,
@@ -328,6 +327,11 @@ func sendAfterServerClose(deps streamDeps) streamSpec {
 }
 
 func streamMiddlewareSpecs(deps streamDeps) {
+	// Runs first, as a server middleware that a later spec adds outlives that spec.
+	ginkgo.It(
+		"Should let a client middleware set a param for the server",
+		passClientParamToStreamServer(deps),
+	)
 	ginkgo.It(
 		"Should correctly execute a middleware in the chain",
 		executeMiddleware(deps),
@@ -340,6 +344,28 @@ func streamMiddlewareSpecs(deps streamDeps) {
 		"Should return the error when a middleware rejects with a zero context",
 		rejectWithZeroContext(deps),
 	)
+}
+
+func passClientParamToStreamServer(deps streamDeps) streamSpec {
+	return func(ctx ginkgo.SpecContext) {
+		server, client, addr := deps()
+		clientCtx := useClientParam(client)
+		server.BindHandler(func(
+			ctx context.Context,
+			stream freighter.ServerStream[Request, Response],
+		) error {
+			return stream.Send(
+				Response{Message: getParam(freighter.MDFromContext(ctx))},
+			)
+		})
+		cancelCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
+		gomega.Expect(stream.Receive()).To(gomega.Equal(Response{Message: "abc"}))
+		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
+		gomega.Expect(clientCtx().Role).To(gomega.Equal(freighter.RoleClient))
+		gomega.Expect(clientCtx().Variant).To(gomega.Equal(freighter.VariantStream))
+	}
 }
 
 func executeMiddleware(deps streamDeps) streamSpec {
@@ -394,19 +420,7 @@ func rejectWithZeroContext(deps streamDeps) streamSpec {
 				return nil
 			},
 		)
-		// the server outlives this spec, so the middleware must stop rejecting
-		var rejecting atomic.Bool
-		rejecting.Store(true)
-		ginkgo.DeferCleanup(func() { rejecting.Store(false) })
-		server.Use(freighter.MiddlewareFunc(func(
-			ctx freighter.Context,
-			next freighter.Next,
-		) (freighter.Context, error) {
-			if !rejecting.Load() {
-				return next(ctx)
-			}
-			return freighter.Context{}, errors.New("middleware error")
-		}))
+		rejectWithZeroContextUntilCleanup(server, errors.New("middleware error"))
 		cancelCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		gomega.Expect(client.Stream(cancelCtx, addr)).

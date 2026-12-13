@@ -11,6 +11,8 @@ use std::cmp::Ordering;
 use std::io;
 use std::str::FromStr;
 
+use desktop::tls_proxy;
+
 use serde::Serialize;
 use tauri::{Manager, ResourceId, Runtime, Url, Webview};
 use tauri_plugin_updater::{Error, UpdaterExt};
@@ -24,6 +26,8 @@ pub struct Metadata {
     version: String,
     /// True when the release is older than the running Console.
     downgrade: bool,
+    /// True when the manifest has an ML-DSA signature for the file of the release.
+    ml_dsa_signed: bool,
     raw_json: serde_json::Value,
 }
 
@@ -115,18 +119,26 @@ fn takes(current: &Version, release: &Version, core: &Version, secure: bool) -> 
 /// Checks the manifest at endpoint for a release at the minor of core_version. Only a
 /// newer release qualifies, except that a secure connection also takes a release at an
 /// older minor and sets downgrade. Returns None when the endpoint serves no manifest, or
-/// none for this platform. The plugin's download and install commands take the update by
-/// its rid.
+/// none for this platform. The `updater_download` and `updater_install` commands take the
+/// update by its rid. With cnsa2, the check and the download use the TLS of the CNSA 2.0
+/// proxy.
 #[tauri::command]
 pub async fn updater_check<R: Runtime>(
     webview: Webview<R>,
     endpoint: Url,
     core_version: String,
     secure: bool,
+    cnsa2: bool,
 ) -> Result<Option<Metadata>, Error> {
     let core_version: Version = core_version.parse()?;
-    let updater = webview
-        .updater_builder()
+    let mut builder = webview.updater_builder();
+    if cnsa2 {
+        let ca = std::env::var_os(tls_proxy::CA_CERT_VAR);
+        let tls = tls_proxy::config(ca.as_deref())?;
+        builder =
+            builder.configure_client(move |client| client.tls_backend_preconfigured(tls.clone()));
+    }
+    let updater = builder
         .endpoints(vec![endpoint])?
         .version_comparator(move |current, release| {
             let remote = release.version;
@@ -162,6 +174,7 @@ pub async fn updater_check<R: Runtime>(
         current_version: update.current_version.clone(),
         version: update.version.clone(),
         downgrade,
+        ml_dsa_signed: crate::release::ml_dsa_signed(&update),
         raw_json: update.raw_json.clone(),
         rid: webview.resources_table().add(update),
     }))
@@ -169,6 +182,8 @@ pub async fn updater_check<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
     use super::*;
 
     fn v(version: &str) -> Version {
@@ -279,5 +294,29 @@ mod tests {
         for secure in [true, false] {
             assert!(!takes(&v("0.61.0"), &v("0.61.0"), &v("0.61.0"), secure));
         }
+    }
+
+    // updater_check passes the raw value of the CA variable, as the proxy does.
+    #[test]
+    fn treats_an_empty_ca_variable_as_unset_in_the_cnsa2_check() {
+        for value in ["", " \n\t"] {
+            assert!(
+                tls_proxy::config(Some(OsStr::new(value))).is_ok(),
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn trims_a_padded_ca_variable_in_the_cnsa2_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("ca.pem");
+        let padded = format!(" {}\n", missing.display());
+        let err = tls_proxy::config(Some(OsStr::new(&padded))).unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with(&format!("cannot read {}:", missing.display())),
+            "{err}"
+        );
     }
 }

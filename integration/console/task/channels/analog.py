@@ -107,32 +107,6 @@ class Analog(FormMixin):
         except Exception:
             return False
 
-    def _configure_dropdown(
-        self,
-        label: str,
-        value: str | None,
-        *,
-        track: bool = True,
-    ) -> None:
-        """Configure a dropdown field.
-
-        :param label: The UI label for the dropdown
-        :param value: The value to select, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
-        if value is not None:
-            value = console_label(value)
-            # A single-option dropdown (e.g. sound pressure units) already shows its
-            # only value, and opening it renders no selectable list, so selecting the
-            # value it already holds would hang. Skip when it already matches.
-            if self.layout.get_dropdown_value(label) != value:
-                self.layout.click_btn(label)
-                self.layout.select_from_dropdown(value, exact=True)
-            if track:
-                self.form_values[label] = value
-        elif track:
-            self.form_values[label] = self.layout.get_dropdown_value(label)
-
     def _configure_symbol_dropdown(self, trigger_text: str, value: str | None) -> None:
         """Select a value in a dropdown whose options carry special characters.
 

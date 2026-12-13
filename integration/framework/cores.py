@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
+
 from framework.models import SynnaxConnection
 
 _READY_TIMEOUT = 60.0
@@ -83,16 +85,51 @@ class Process:
             self._args, stdout=self._log, stderr=subprocess.STDOUT, creationflags=flags
         )
 
+    def stop(self) -> None:
+        """Interrupts the Core so it stops its Driver, and kills it if it does not exit
+        in time. Keeps the log and the data directory for start."""
+        self._interrupt()
+        self._wait_exited()
+
+    def kill(self) -> None:
+        """Kills the Core and its embedded Driver with no clean close: SIGKILL, or
+        TerminateProcess on Windows. Keeps the log and the data directory for start."""
+        if self._popen.poll() is not None:
+            return
+        # The Driver runs in a process group of its own, so it outlives the Core unless
+        # it is killed by itself.
+        children = psutil.Process(self._popen.pid).children(recursive=True)
+        self._popen.kill()
+        for child in children:
+            try:
+                child.kill()
+            except psutil.NoSuchProcess:
+                pass
+        self._popen.wait()
+        psutil.wait_procs(children, timeout=_STOP_TIMEOUT)
+
+    def start(self, binary: Path | None = None) -> None:
+        """Starts the stopped Core on the same address and data directory, and blocks
+        until it runs. A Core that is not persisted starts empty.
+
+        :param binary: Runs another Core binary on the same data, as an upgrade does.
+            Defaults to the binary that ran last.
+        :raises RuntimeError: If the Core still runs, or does not start.
+        """
+        if self._popen.poll() is None:
+            raise RuntimeError(f"Core at {self.core.address} is still running")
+        if binary is not None:
+            self._args[0] = str(binary)
+        self._launch()
+        self.wait_ready()
+
     def restart(self) -> None:
-        """Stops the Core, starts it again on the same address and data directory,
-        and blocks until it runs. A Core that is not persisted starts empty.
+        """Stops the Core, then starts it again as start does.
 
         :raises RuntimeError: If the Core does not start again.
         """
-        self._interrupt()
-        self._wait_exited()
-        self._launch()
-        self.wait_ready()
+        self.stop()
+        self.start()
 
     def wait_ready(self) -> None:
         """Blocks until the Core and its Driver are running.

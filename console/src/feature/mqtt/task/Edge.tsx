@@ -21,22 +21,23 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 
-import { Device } from "@/feature/mqtt/device";
+import { Broker } from "@/feature/mqtt/broker";
 import {
   fromSparkplugDataType,
   sparkplugPropertiesKey,
 } from "@/feature/mqtt/task/sparkplug";
 import { SparkplugNodeFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import { SparkplugTypeField } from "@/feature/mqtt/task/SparkplugTypeField";
+import { retrieveStored, saveStored } from "@/feature/mqtt/task/stored";
 import {
   deployEdgeConfigZ,
   EDGE_SCHEMAS,
   type EdgeSchemas,
   type EdgeTag,
 } from "@/feature/mqtt/task/types";
+import { wrapForm } from "@/feature/mqtt/task/wrapForm";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
 
@@ -44,7 +45,7 @@ const root = deep.path<Task.Values<EdgeSchemas>>();
 
 const Properties = () => (
   <>
-    <Device.Select />
+    <Broker.Select />
     <SparkplugNodeFields path={root.config} />
     <Flex.Box x grow>
       <PForm.NumericField
@@ -134,7 +135,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   );
 };
 
-const NAME_INPUT_PROPS = { placeholder: "oven/temperature" } as const;
+const NAME_INPUT_PROPS = { "aria-label": "Tag name" } as const;
 
 const listItem = Component.renderProp(TagListItem);
 
@@ -223,18 +224,11 @@ const Content = () => (
   />
 );
 
-const Form = PlatformDevice.wrapTaskForm({
-  use: Device.use,
-  useConfigure: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Content,
-});
+const Form = wrapForm(Content);
 
 const onConfigure: Task.OnConfigure<EdgeSchemas["config"]> = async (client, config) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
+  if (config.device == null) throw new Error("Select a broker for the task");
+  const dev = await retrieveStored(client, config.device);
   const before = deep.copy(dev.properties);
   const { group, edgeNode } = config;
   try {
@@ -257,7 +251,7 @@ const onConfigure: Task.OnConfigure<EdgeSchemas["config"]> = async (client, conf
       );
     }
   } finally {
-    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    await saveStored(client, dev, before);
   }
   return [config, dev.rack];
 };

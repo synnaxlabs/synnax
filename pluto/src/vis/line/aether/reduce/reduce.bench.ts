@@ -50,7 +50,7 @@ const createSource = (props: telem.ChannelDataProps): telem.ChannelData =>
 const channel = core.data[0].key;
 const x = createSource({
   channel,
-  useIndexOfChannel: true,
+  time: true,
   window: dynamicWindow(SPAN),
 });
 const y = createSource({ channel, window: dynamicWindow(SPAN) });

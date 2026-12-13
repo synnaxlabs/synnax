@@ -12,7 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, isNull, max } from "drizzle-orm";
 
 import { type Reader, schema, type Store } from "@/server/db";
-import { badRequest, forbidden, notFound } from "@/server/errors";
+import { badRequest, concealed, forbidden, notFound } from "@/server/errors";
 import { build } from "@/server/license/claims";
 import { changes, requireChannels } from "@/server/license/issue";
 import { desktopCap } from "@/server/license/limits";
@@ -100,6 +100,7 @@ export const machinesFor = async (
  * machine and with the channel cap of the organization, and returns its license key
  * beside the secret that renews it. A machine that logs in again replaces its earlier
  * link, so it stays one entry. Nothing is stored when signing fails.
+ * @throws {HTTPError} 500, as an unexpected failure does, when the user is banned.
  */
 export const link = async (
   store: Store,
@@ -111,10 +112,14 @@ export const link = async (
   const linked = await store.transact(async (tx) => {
     // Serializes a user's links, so a concurrent one sees this link and supersedes it.
     const [locked] = await tx
-      .select({ desktopChannels: schema.organization.desktopChannels })
+      .select({
+        desktopChannels: schema.organization.desktopChannels,
+        bannedAt: schema.organization.bannedAt,
+      })
       .from(schema.organization)
       .where(eq(schema.organization.key, org.key))
       .for("update");
+    if (locked.bannedAt != null) throw concealed();
     const previous = await lastUse(tx, org.key);
     const machines = await machinesFor(tx, org.key);
     for (const old of superseded(machines, fingerprint)) {
@@ -217,8 +222,8 @@ export interface Renewed {
 /**
  * renew slides the expiry of a machine's license, gives it the channel cap of its
  * organization, and returns a fresh license key. Throws a 403 with the code `unlinked`
- * when the machine was unlinked after `resolve` found it. Nothing is stored when
- * signing fails.
+ * when the machine was unlinked after `resolve` found it, or when its owner is banned,
+ * so it logs out as an unlinked machine does. Nothing is stored when signing fails.
  */
 export const renew = async (
   store: Store,
@@ -231,12 +236,14 @@ export const renew = async (
       .select({
         owner: schema.organization.ownerUserID,
         desktopChannels: schema.organization.desktopChannels,
+        bannedAt: schema.organization.bannedAt,
       })
       .from(schema.organization)
       .where(eq(schema.organization.key, row.license.organization))
       .for("update");
     if (org?.owner == null)
       throw new Error(`desktop license ${row.license.key} has no personal owner`);
+    if (org.bannedAt != null) throw forbidden(LOGGED_OUT, UNLINKED);
     const previous = await lastUse(tx, row.license.organization);
     const [held] = await tx
       .select({ channels: schema.license.channels })
@@ -401,3 +408,44 @@ export const setChannels = async (
     }
   });
 };
+
+export interface SetBannedArgs {
+  /** userID is the Clerk user ID of the user to ban or unban. */
+  userID: string;
+  banned: boolean;
+  actor: string;
+  now: Date;
+}
+
+/**
+ * setBanned bans a user from Synnax Desktop, or lifts the ban. A banned user cannot log
+ * in, and their machines log out at their next renewal. The user is not told: the
+ * log-in fails as an outage does, and a renewal fails as it does for a machine logged
+ * out from the portal. Staff only.
+ * @throws {HTTPError} 404 when the user has no personal organization.
+ */
+export const setBanned = async (
+  store: Store,
+  { userID, banned, actor, now }: SetBannedArgs,
+): Promise<void> =>
+  await store.transact(async (tx) => {
+    // Locks the personal organization first, as link and renew do.
+    const [org] = await tx
+      .select()
+      .from(schema.organization)
+      .where(eq(schema.organization.ownerUserID, userID))
+      .for("update");
+    if (org == null) throw notFound("Personal organization");
+    if ((org.bannedAt != null) === banned) return;
+    await tx
+      .update(schema.organization)
+      .set({ bannedAt: banned ? now : null })
+      .where(eq(schema.organization.key, org.key));
+    await tx.insert(schema.event).values({
+      at: now,
+      kind: banned ? "ban" : "unban",
+      actor,
+      organization: org.key,
+      detail: {},
+    });
+  });

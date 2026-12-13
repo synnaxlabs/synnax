@@ -21,7 +21,7 @@ import {
   uuid,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { color } from "@/color";
@@ -34,6 +34,18 @@ import { symbol } from "@/schematic/symbol";
 export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
 export const flexAlignmentZ = z.enum(FLEX_ALIGNMENTS);
 export type FlexAlignment = z.infer<typeof flexAlignmentZ>;
+
+export const ENDS = [
+  "plain",
+  "welded",
+  "flanged",
+  "socket_weld",
+  "tri_clamp",
+  "grooved",
+  "compression",
+] as const;
+export const endsZ = z.enum(ENDS);
+export type Ends = z.infer<typeof endsZ>;
 
 export const PAGE_TYPES = ["schematic", "lineplot", "log", "table"] as const;
 export const pageTypeZ = z.enum(PAGE_TYPES);
@@ -50,6 +62,18 @@ export type ComponentSize = z.infer<typeof componentSizeZ>;
 export const BUTTON_MODES = ["fire", "momentary", "pulse"] as const;
 export const buttonModeZ = z.enum(BUTTON_MODES);
 export type ButtonMode = z.infer<typeof buttonModeZ>;
+
+export const VESSEL_SHAPES = ["vertical", "horizontal", "sphere"] as const;
+export const vesselShapeZ = z.enum(VESSEL_SHAPES);
+export type VesselShape = z.infer<typeof vesselShapeZ>;
+
+export const VESSEL_HEADS = ["flat", "dished", "round", "cone"] as const;
+export const vesselHeadsZ = z.enum(VESSEL_HEADS);
+export type VesselHeads = z.infer<typeof vesselHeadsZ>;
+
+export const VESSEL_SUPPORTS = ["legs", "skirt", "saddles", "lugs"] as const;
+export const vesselSupportsZ = z.enum(VESSEL_SUPPORTS);
+export type VesselSupports = z.infer<typeof vesselSupportsZ>;
 
 /**
  * Handle is a reference to a specific connection point on a specific node. For
@@ -198,12 +222,7 @@ export const edgeLabelPositionZ = z.object({
 export interface EdgeLabelPosition extends z.infer<typeof edgeLabelPositionZ> {}
 
 /** Order is a sort of schematics. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -292,28 +311,19 @@ export type Where = {
   grouped?: boolean;
   projects?: project.Key[];
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** groups matches the schematics in any of the given groups. */
+    groups: zod.nullToUndefined(group.keyZ.array()),
+    /** grouped matches the schematics in a group, or in no group when false. */
+    grouped: z.boolean().optional(),
+    /** projects matches the schematics in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** groups matches the schematics in any of the given groups. */
-  groups: zod.nullToUndefined(group.keyZ.array()),
-  /** grouped matches the schematics in a group, or in no group when false. */
-  grouped: z.boolean().optional(),
-  /** projects matches the schematics in any of the given projects. */
-  projects: zod.nullToUndefined(project.keyZ.array()),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of schematics: the sort value and the key of a
@@ -360,17 +370,13 @@ export const segmentedEdgeConfigZ = z.object({
 export interface SegmentedEdgeConfig extends z.infer<typeof segmentedEdgeConfigZ> {}
 
 /** RetrieveRequest is a request to retrieve schematics. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the schematics to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the schematics that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the schematics. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the schematics strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most schematics to return. */
-  limit: z.uint32().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
@@ -782,14 +788,28 @@ export const tankNodeConfigZ = labeledConfigZ
     fillColor: zod.nullToUndefined(color.refZ),
     /** dimensions is the rendered size of the tank in pixels. */
     dimensions: spatial.dimensionsZ.prefault({ width: 125, height: 200 }),
-    /** borderRadius is the corner radius of the tank. Absent draws 50 by 10 percent. */
+    /**
+     * borderRadius is the corner radius of the tank, drawn while it has no heads. Absent
+     * draws 50 by 10 percent.
+     */
     borderRadius: border.radiusZ.optional(),
+    /** shape is how the tank stands. Absent stands it up. */
+    shape: vesselShapeZ.optional(),
+    /**
+     * heads is how the ends of the tank close. Absent draws its corners from its border
+     * radius.
+     */
+    heads: vesselHeadsZ.optional(),
+    /** supports is what the tank stands or hangs on. Absent draws none. */
+    supports: vesselSupportsZ.optional(),
     /** caretVisible shows the caret marking the current level. */
     caretVisible: z.boolean().default(false),
     /** scaleVisible shows the axis and its tick labels. */
     scaleVisible: z.boolean().default(false),
     /** side is the edge the axis is drawn along. */
     side: spatial.outerLocationZ.default("left"),
+    /** ends is how pipes join the tank's nozzles. Absent takes the schematic's ends. */
+    ends: endsZ.optional(),
   });
 export interface TankNodeConfig extends z.infer<typeof tankNodeConfigZ> {}
 
@@ -812,6 +832,8 @@ export const symbolNodeConfigZ = labeledConfigZ
     variant: z.literal("symbol"),
     /** spec is the symbol that the node draws. */
     spec: symbol.refZ,
+    /** ends is how pipes join the symbol's handles. Absent takes the schematic's ends. */
+    ends: endsZ.optional(),
     /** color is the color that node paint reads. */
     color: zod.nullToUndefined(color.refZ),
     /** disabled is true when the node takes no clicks. */
@@ -1110,19 +1132,19 @@ export const schematicZ = z.object({
   group: group.keyZ.optional(),
   /** project is the project that holds the schematic. */
   project: project.keyZ.optional(),
+  /**
+   * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
+   * plain ends.
+   */
+  ends: endsZ.optional(),
 });
 export interface Schematic extends z.infer<typeof schematicZ> {}
 export interface New extends z.input<typeof schematicZ> {}
 
 /** RetrieveResponse holds the schematics a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** schematics are the schematics the request selects. */
   schematics: schematicZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

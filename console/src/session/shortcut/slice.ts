@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import z from "zod";
+import * as z from "zod";
 
 export const SLICE_NAME = "shortcut";
 

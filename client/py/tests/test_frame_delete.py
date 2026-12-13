@@ -39,14 +39,14 @@ class TestDeleter:
 
         client.delete(
             [idx_ch.key if by == "key" else idx_ch.name],
-            sy.TimeRange(0, sy.TimeStamp(25 * sy.TimeSpan.SECOND)),
+            sy.TimeRange(0, sy.Timestamp(25 * sy.TimeSpan.SECOND)),
         )
 
         series = idx_ch.read(sy.TimeRange.MAX)
         assert series.to_numpy().size == 26
         assert series.time_range == sy.TimeRange(
-            sy.TimeStamp(25 * sy.TimeSpan.SECOND),
-            sy.TimeStamp(50 * sy.TimeSpan.SECOND) + sy.TimeSpan.NANOSECOND,
+            sy.Timestamp(25 * sy.TimeSpan.SECOND),
+            sy.Timestamp(50 * sy.TimeSpan.SECOND) + sy.TimeSpan.NANOSECOND,
         )
 
     def test_delete_channel_not_found_key(
@@ -66,13 +66,13 @@ class TestDeleter:
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
         idx_ch, _ = indexed_pair
-        with client.open_writer(sy.TimeStamp(1 * sy.TimeSpan.SECOND), idx_ch.key):
+        with client.open_writer(sy.Timestamp(1 * sy.TimeSpan.SECOND), idx_ch.key):
             with pytest.raises(sy.UnauthorizedError):
                 client.delete(
                     [idx_ch.key],
                     sy.TimeRange(
-                        sy.TimeStamp(1 * sy.TimeSpan.SECOND).range(
-                            sy.TimeStamp(2 * sy.TimeSpan.SECOND)
+                        sy.Timestamp(1 * sy.TimeSpan.SECOND).range(
+                            sy.Timestamp(2 * sy.TimeSpan.SECOND)
                         )
                     ),
                 )
@@ -92,11 +92,11 @@ class TestDeleter:
 
         ch2 = client.channels.create(ch2)
         timestamps = [
-            sy.TimeStamp(0),
-            sy.TimeStamp(1 * sy.TimeSpan.SECOND),
-            sy.TimeStamp(2 * sy.TimeSpan.SECOND),
-            sy.TimeStamp(3 * sy.TimeSpan.SECOND),
-            sy.TimeStamp(4 * sy.TimeSpan.SECOND),
+            sy.Timestamp(0),
+            sy.Timestamp(1 * sy.TimeSpan.SECOND),
+            sy.Timestamp(2 * sy.TimeSpan.SECOND),
+            sy.Timestamp(3 * sy.TimeSpan.SECOND),
+            sy.Timestamp(4 * sy.TimeSpan.SECOND),
         ]
         client.write(
             0,
@@ -114,8 +114,8 @@ class TestDeleter:
             client.delete(
                 [ch1.key],
                 sy.TimeRange(
-                    sy.TimeStamp(1 * sy.TimeSpan.SECOND).range(
-                        sy.TimeStamp(2 * sy.TimeSpan.SECOND)
+                    sy.Timestamp(1 * sy.TimeSpan.SECOND).range(
+                        sy.Timestamp(2 * sy.TimeSpan.SECOND)
                     )
                 ),
             )

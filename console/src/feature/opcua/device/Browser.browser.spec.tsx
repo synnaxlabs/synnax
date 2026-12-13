@@ -17,7 +17,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createOPCDevice, createScannedDevice } from "@/feature/opcua/testutil";
+import { createOPCServer, createScannedDevice } from "@/feature/opcua/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -67,7 +67,7 @@ describe("opc device haul utilities", () => {
 describe("Browser", () => {
   it("should surface a scan task retrieval failure as an error status", async () => {
     const client = createTestClient();
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const { wrapper } = await createConsoleWrapper({ client });
     let statuses: Status.NotificationSpec[] = [];
     const { container } = render(
@@ -130,8 +130,12 @@ describe("Browser structures", () => {
     );
     // The command stream decodes the args, so node_id reads as nodeId here.
     const rootArgs = (await root.answered).args;
-    expect(rootArgs).toMatchObject({ device: dev.key, nodeId: "", field: "" });
-    expect(rootArgs).not.toHaveProperty("connection");
+    expect(rootArgs).toMatchObject({
+      serverConnection: { endpoint: dev.connection.endpoint },
+      nodeId: "",
+      field: "",
+    });
+    expect(rootArgs).not.toHaveProperty("device");
     const members = await browse([
       member("Speed", "Speed", "float64"),
       member("Position", "Position", ""),
@@ -256,11 +260,11 @@ describe("Browser search", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     const { args } = await read.answered;
     expect(args).toMatchObject({
-      device: dev.key,
+      serverConnection: { endpoint: dev.connection.endpoint },
       nodeId: "ns=2;s=TankPressure",
       field: "",
     });
-    expect(args).not.toHaveProperty("connection");
+    expect(args).not.toHaveProperty("device");
     await screen.findByText("Read, History");
   });
 

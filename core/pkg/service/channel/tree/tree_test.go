@@ -12,6 +12,7 @@ package tree_test
 import (
 	"bytes"
 	"context"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -104,10 +105,12 @@ var _ = Describe("Service", Ordered, func() {
 				),
 			},
 		}))
-		svc = MustSucceed(tree.OpenService(tree.ServiceConfig{
-			Channel:  channels,
-			Group:    groups,
-			RecordOf: recordOf,
+		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			Channel:     channels,
+			Group:       groups,
+			RecordOf:    recordOf,
+			DB:          db,
+			TextHolders: map[resource.Type]tree.TextHolder{},
 		}))
 	})
 
@@ -138,6 +141,12 @@ var _ = Describe("Service", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		return ch
 	}
+	renameFolder := func(ctx SpecContext, k group.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).Rename(ctx, k, UniqueChannelName())
+		})).To(Succeed())
+	}
 	// deleteShown creates a channel that a display shows in folder g and deletes it, so
 	// a tombstone keeps its path.
 	deleteShown := func(ctx SpecContext, g group.Group) channel.Channel {
@@ -155,9 +164,6 @@ var _ = Describe("Service", Ordered, func() {
 			Path:   new(path),
 		}
 	}
-	hiding := func(id resource.ID) func(resource.ID) bool {
-		return func(other resource.ID) bool { return other != id }
-	}
 	folderExists := func(ctx SpecContext, g group.Group) bool {
 		GinkgoHelper()
 		return MustSucceed(groups.NewRetrieve().
@@ -166,13 +172,60 @@ var _ = Describe("Service", Ordered, func() {
 	}
 
 	Describe("OpenService", func() {
-		It("Should refuse a config with no services or record lookup", func() {
-			Expect(tree.OpenService()).Error().To(SatisfyAll(
+		It("Should refuse a config with no services or record lookup", func(
+			ctx SpecContext,
+		) {
+			Expect(tree.OpenService(ctx)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),
 				MatchError(ContainSubstring("record_of")),
 			))
+		})
+	})
+
+	Describe("PrepareRename", func() {
+		It("Should return no pass when it fails to read the text of a holder", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx, UniqueChannelName(), createFolder(ctx, nil))
+			var (
+				errRead = errors.New("read failed")
+				failing atomic.Bool
+				id      = resource.ID{Type: "holder", Key: "a"}
+			)
+			holder := tree.TextHolder{
+				Written: func(
+					_ context.Context,
+					_ gorp.Snapshot,
+					since uint64,
+				) ([]resource.ID, uint64, error) {
+					if since == 0 {
+						return []resource.ID{id}, 1, nil
+					}
+					return nil, 1, nil
+				},
+				Read: func(
+					context.Context,
+					gorp.Snapshot,
+					resource.ID,
+				) (string, bool, error) {
+					if failing.Load() {
+						return "", false, errRead
+					}
+					return "x := " + ch.Name, true, nil
+				},
+			}
+			failingSvc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+				Channel:     channels,
+				Group:       groups,
+				RecordOf:    recordOf,
+				DB:          db,
+				TextHolders: map[resource.Type]tree.TextHolder{id.Type: holder},
+			}))
+			failing.Store(true)
+			Expect(failingSvc.PrepareRename(ctx, ch.Key(), UniqueChannelName())).
+				Error().To(MatchError(errRead))
 		})
 	})
 
@@ -182,28 +235,13 @@ var _ = Describe("Service", Ordered, func() {
 		) {
 			g := createFolder(ctx, nil)
 			dead := deleteShown(ctx, g)
-			p := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			p := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}))
 			Expect(p.Records).To(Equal([]resource.ID{g.ResourceID()}))
 			Expect(p.Entries).To(Equal([]impact.Entry{
 				entryOf(dead, g.Name+"."+dead.Name),
 			}))
 			Expect(p.Token).ToNot(BeEmpty())
 		})
-
-		It("Should count a tombstone on a path through a folder the caller cannot see",
-			func(ctx SpecContext) {
-				parent := createFolder(ctx, nil)
-				g := createFolder(ctx, &parent)
-				deleteShown(ctx, g)
-				p := MustSucceed(svc.PlanDelete(
-					ctx,
-					db,
-					[]group.Key{g.Key},
-					hiding(parent.ResourceID()),
-				))
-				Expect(p.Entries).To(BeEmpty())
-				Expect(p.Hidden.Delete).To(BeEquivalentTo(1))
-			})
 
 		It("Should end the path of a tombstone in a stored folder cycle", func(
 			ctx SpecContext,
@@ -219,7 +257,7 @@ var _ = Describe("Service", Ordered, func() {
 			done := make(chan impact.Plan, 1)
 			go func() {
 				defer GinkgoRecover()
-				done <- MustSucceed(svc.PlanDelete(ctx, db, []group.Key{top.Key}, nil))
+				done <- MustSucceed(svc.PlanDelete(ctx, db, []group.Key{top.Key}))
 			}()
 			var p impact.Plan
 			Eventually(done).WithTimeout(time.Second).Should(Receive(&p))
@@ -234,7 +272,7 @@ var _ = Describe("Service", Ordered, func() {
 				return groups.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
 			Expect(
-				svc.PlanDelete(ctx, db, []group.Key{g.Key}, nil),
+				svc.PlanDelete(ctx, db, []group.Key{g.Key}),
 			).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -248,7 +286,7 @@ var _ = Describe("Service", Ordered, func() {
 		It("Should delete the folders and their tombstones", func(ctx SpecContext) {
 			g := createFolder(ctx, nil)
 			deleteShown(ctx, g)
-			planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}))
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				applied, err = svc.ApplyDelete(
@@ -256,7 +294,6 @@ var _ = Describe("Service", Ordered, func() {
 					tx,
 					[]group.Key{g.Key},
 					planned.Token,
-					nil,
 				)
 				return err
 			})).To(Succeed())
@@ -270,16 +307,10 @@ var _ = Describe("Service", Ordered, func() {
 		) {
 			g := createFolder(ctx, nil)
 			deleteShown(ctx, g)
-			planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}))
 			later := deleteShown(ctx, g)
 			err := db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyDelete(
-					ctx,
-					tx,
-					[]group.Key{g.Key},
-					planned.Token,
-					nil,
-				)
+				_, err := svc.ApplyDelete(ctx, tx, []group.Key{g.Key}, planned.Token)
 				return err
 			})
 			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
@@ -290,6 +321,33 @@ var _ = Describe("Service", Ordered, func() {
 			Expect(folderExists(ctx, g)).To(BeTrue())
 		})
 
+		DescribeTable(
+			"Should fail with the plan as it is now when another viewer changes its path",
+			func(ctx SpecContext, renamed func(g, parent group.Group) group.Key) {
+				parent := createFolder(ctx, nil)
+				g := createFolder(ctx, &parent)
+				keys := []group.Key{g.Key}
+				planned := MustSucceed(svc.PlanDelete(ctx, db, keys))
+				renameFolder(ctx, renamed(g, parent))
+				err := db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.ApplyDelete(ctx, tx, keys, planned.Token)
+					return err
+				})
+				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+				Expect(
+					changed.Plan,
+				).To(Equal(MustSucceed(svc.PlanDelete(ctx, db, keys))))
+				Expect(folderExists(ctx, g)).To(BeTrue())
+			},
+			Entry("a rename of the folder", func(g, _ group.Group) group.Key {
+				return g.Key
+			}),
+			Entry("a rename of its parent", func(_, parent group.Group) group.Key {
+				return parent.Key
+			}),
+		)
+
 		It("Should return only the records when the token is empty", func(
 			ctx SpecContext,
 		) {
@@ -297,7 +355,7 @@ var _ = Describe("Service", Ordered, func() {
 			deleteShown(ctx, g)
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				applied, err = svc.ApplyDelete(ctx, tx, []group.Key{g.Key}, "", nil)
+				applied, err = svc.ApplyDelete(ctx, tx, []group.Key{g.Key}, "")
 				return err
 			})).To(Succeed())
 			Expect(
@@ -310,15 +368,9 @@ var _ = Describe("Service", Ordered, func() {
 			g := createFolder(ctx, nil)
 			dead := deleteShown(ctx, g)
 			create(ctx, UniqueChannelName(), g)
-			planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyDelete(
-					ctx,
-					tx,
-					[]group.Key{g.Key},
-					planned.Token,
-					nil,
-				)
+				_, err := svc.ApplyDelete(ctx, tx, []group.Key{g.Key}, planned.Token)
 				return err
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -338,7 +390,7 @@ var _ = Describe("Service", Ordered, func() {
 			parent := createFolder(ctx, nil)
 			createFolder(ctx, &parent)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyDelete(ctx, tx, []group.Key{parent.Key}, "", nil)
+				_, err := svc.ApplyDelete(ctx, tx, []group.Key{parent.Key}, "")
 				return err
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -350,7 +402,7 @@ var _ = Describe("Service", Ordered, func() {
 		})
 	})
 
-	Describe("ReplacedEntries", func() {
+	Describe("DeleteEntries", func() {
 		// replaceShown deletes a shown channel in g, then plans the delete of a shown
 		// channel at the same path, whose tombstone replaces the first one's.
 		replaceShown := func(
@@ -371,33 +423,12 @@ var _ = Describe("Service", Ordered, func() {
 		) {
 			g := createFolder(ctx, nil)
 			dead, live, effects := replaceShown(ctx, g)
-			shown, hidden := MustSucceed2(svc.ReplacedEntries(
+			Expect(svc.DeleteEntries(
 				ctx,
 				db,
 				[]resource.ID{channel.ResourceID(live.Key())},
 				effects,
-				nil,
-			))
-			Expect(shown).To(Equal([]impact.Entry{entryOf(dead, g.Name+"."+dead.Name)}))
-			Expect(hidden).To(BeEmpty())
-		})
-
-		It("Should hide the tombstone whose folder the caller cannot see", func(
-			ctx SpecContext,
-		) {
-			g := createFolder(ctx, nil)
-			dead, live, effects := replaceShown(ctx, g)
-			shown, hidden := MustSucceed2(svc.ReplacedEntries(
-				ctx,
-				db,
-				[]resource.ID{channel.ResourceID(live.Key())},
-				effects,
-				hiding(g.ResourceID()),
-			))
-			Expect(shown).To(BeEmpty())
-			Expect(
-				hidden,
-			).To(Equal([]impact.Entry{entryOf(dead, g.Name+"."+dead.Name)}))
+			)).To(Equal([]impact.Entry{entryOf(dead, g.Name+"."+dead.Name)}))
 		})
 	})
 
@@ -442,7 +473,7 @@ var _ = Describe("Service", Ordered, func() {
 		) (impact.Plan, error) {
 			var applied impact.Plan
 			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				applied, err = svc.ApplyUngroup(ctx, tx, keys, token, nil)
+				applied, err = svc.ApplyUngroup(ctx, tx, keys, nil, token)
 				return err
 			})
 			return applied, err
@@ -540,23 +571,6 @@ var _ = Describe("Service", Ordered, func() {
 				},
 			)
 
-			It("Should count a dropped tombstone behind a hidden folder", func(
-				ctx SpecContext,
-			) {
-				p := createFolder(ctx, nil)
-				g := createFolder(ctx, &p)
-				dead := deleteNamed(ctx, UniqueChannelName(), g)
-				create(ctx, dead.Name, p)
-				plan := MustSucceed(svc.PlanUngroup(
-					ctx,
-					db,
-					[]group.Key{g.Key},
-					hiding(p.ResourceID()),
-				))
-				Expect(plan.Entries).To(BeEmpty())
-				Expect(plan.Hidden.Drop).To(BeEquivalentTo(1))
-			})
-
 			It("Should refuse a group that is not a channel folder", func(
 				ctx SpecContext,
 			) {
@@ -582,7 +596,7 @@ var _ = Describe("Service", Ordered, func() {
 					g := createFolder(ctx, nil)
 					keys := []group.Key{g.Key}
 					ungrouped := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))
-					deleted := MustSucceed(svc.PlanDelete(ctx, db, keys, nil))
+					deleted := MustSucceed(svc.PlanDelete(ctx, db, keys))
 					Expect(ungrouped.Token).ToNot(Equal(deleted.Token))
 				},
 			)
@@ -792,6 +806,31 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(folderExists(ctx, g)).To(BeTrue())
 			})
+
+			DescribeTable(
+				"Should fail with the plan as it is now when another viewer changes its "+
+					"path",
+				func(ctx SpecContext, renamed func(g, parent group.Group) group.Key) {
+					parent := createFolder(ctx, nil)
+					g := createFolder(ctx, &parent)
+					keys := []group.Key{g.Key}
+					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))
+					renameFolder(ctx, renamed(g, parent))
+					_, err := ungroup(ctx, planned.Token, g.Key)
+					changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+					Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+					Expect(
+						changed.Plan,
+					).To(Equal(MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))))
+					Expect(folderExists(ctx, g)).To(BeTrue())
+				},
+				Entry("a rename of the folder", func(g, _ group.Group) group.Key {
+					return g.Key
+				}),
+				Entry("a rename of its parent", func(_, parent group.Group) group.Key {
+					return parent.Key
+				}),
+			)
 
 			It("Should return only the records when the token is empty", func(
 				ctx SpecContext,

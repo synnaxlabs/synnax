@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any, Literal, overload
+from typing import Any, overload
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -16,6 +16,7 @@ import synnax.ranger.types_gen as ranger
 from freighter import UnaryClient
 from synnax.exceptions import NotFoundError, ValidationError
 from synnax.ranger.kv.payload import Pair
+from synnax.util import DispatchRequest, SetAction
 from x import patch
 from x.lists import normalize
 
@@ -32,17 +33,6 @@ class _RetrieveResponse(BaseModel):
 class _CreateRequest(BaseModel):
     pairs: list[Pair]
     dispatch_key: str
-
-
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: patch.Set
-
-
-class _DispatchRequest(BaseModel):
-    key: str
-    dispatch_key: str
-    actions: list[_SetAction]
 
 
 class _DeleteRequest(BaseModel):
@@ -100,10 +90,10 @@ class Client:
         :raises NotFoundError: If the range has no pair with the key.
         """
         pair = Pair(range=self._rng_key, key=key, value=value)
-        req = _DispatchRequest(
+        req = DispatchRequest[str, SetAction](
             key=f"{self._rng_key}<--->{key}",
             dispatch_key=str(uuid4()),
-            actions=[_SetAction(set=patch.Set(path=["value"], value=pair.value))],
+            actions=[SetAction(set=patch.Set(path=["value"], value=pair.value))],
         )
         self._client.send("/range/kv/dispatch", req, _EmptyResponse)
 

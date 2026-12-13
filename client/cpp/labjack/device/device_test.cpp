@@ -115,16 +115,14 @@ Device t7_with_ports() {
 /// @brief it should keep the port maps of a device through protobuf.
 TEST(Device, RoundTripsThroughProto) {
     const auto dev = t7_with_ports();
-    const auto pb = ASSERT_NIL_P(dev.to_proto());
-    const auto got = ASSERT_NIL_P(Device::from_proto(pb));
-    ASSERT_EQ(got.to_json(), dev.to_json());
+    x::testutil::expect_proto_round_trip(dev);
 }
 
 /// @brief it should refuse a protobuf port that the model does not have.
 TEST(Device, RefusesUnknownPortFromProto) {
     auto pb = ASSERT_NIL_P(t7_with_ports().to_proto());
     (*pb.mutable_ports()->mutable_t7()->mutable_digital_input())["DIO99"] = 4;
-    ASSERT_OCCURRED_AS_P(Device::from_proto(pb), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(Device::from_proto(pb), x::errors::DECODE);
 }
 
 /// @brief it should round trip a set action through JSON.

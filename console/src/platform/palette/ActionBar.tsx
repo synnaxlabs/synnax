@@ -84,11 +84,11 @@ export interface ActionBarProps {
 }
 
 /**
- * The actions of the highlighted result, each with its key. It provides the commands
- * of the actions and of More while it is mounted, so their keys never reach the
- * workspace, even when the result has no action for a key. Actions that do not fit fold
- * into More, which opens the menu of the result. Render it at the foot of a palette
- * pane, inside the palette's list.
+ * The actions of the highlighted result, each with its key. It provides the commands of
+ * the actions and of More while it is mounted, so their keys never reach the workspace,
+ * even when the result has no action for a key. Actions that do not fit fold into More,
+ * which opens the menu of the result. Render it at the foot of a palette pane, inside
+ * the palette's list.
  */
 export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
   const { close } = Dialog.useContext();
@@ -159,8 +159,8 @@ export interface ActionItemsProps {
 }
 
 /**
- * The actions as menu items with their keys, to lead the menu of the result. They are
- * a group of their own, since they show no icons.
+ * The actions as menu items with their keys, to lead the menu of the result. They are a
+ * group of their own, since they show no icons.
  */
 export const ActionItems = ({ actions }: ActionItemsProps): ReactElement => (
   <>

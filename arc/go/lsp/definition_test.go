@@ -59,6 +59,21 @@ func main() {
 			// Column should be at "func" keyword or function name
 		})
 
+		It("should give the range of the function name", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, `func add() {x i32} i32 {
+    return x
+}
+
+func main() {
+    result := add(1)
+}`)
+			locations := Definition(server, ctx, uri, 5, 15)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+			Expect(locations[0].Range.Start.Character).To(Equal(uint32(5)))
+			Expect(locations[0].Range.End.Character).To(Equal(uint32(8)))
+		})
+
 		It(
 			"should jump to function definition when hovering over declaration",
 			func(ctx SpecContext) {
@@ -94,6 +109,34 @@ func main() {
 			Expect(locations).To(HaveLen(1))
 			Expect(locations[0].URI).To(Equal(uri))
 			Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+		})
+	})
+
+	Describe("Sequence and stage definitions", func() {
+		It("should give the range of the sequence name", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+				"    stage first {}\n"+
+				"}\n"+
+				"1 => main")
+			locations := Definition(server, ctx, uri, 3, 7) // 1 => m|ain
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+			Expect(locations[0].Range.Start.Character).To(Equal(uint32(9)))
+			Expect(locations[0].Range.End.Character).To(Equal(uint32(13)))
+		})
+
+		It("should give the range of the stage name", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+				"    stage first {\n"+
+				"        1 => second\n"+
+				"    }\n"+
+				"    stage second {}\n"+
+				"}")
+			locations := Definition(server, ctx, uri, 2, 15) // => s|econd
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(4)))
+			Expect(locations[0].Range.Start.Character).To(Equal(uint32(10)))
+			Expect(locations[0].Range.End.Character).To(Equal(uint32(16)))
 		})
 	})
 
@@ -134,6 +177,22 @@ func main() {
 			).To(Equal(uint32(1)))
 			// Line 1: count u32 $= 0
 		})
+
+		It(
+			"should give the range of the element variable of a for clause",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, uri, "func test() {\n"+
+					"    for i, e := [1.5, 2.5] {\n"+
+					"        y := e\n"+
+					"    }\n"+
+					"}")
+				locations := Definition(server, ctx, uri, 2, 13) // y := e|
+				Expect(locations).To(HaveLen(1))
+				Expect(locations[0].Range.Start.Line).To(Equal(uint32(1)))
+				Expect(locations[0].Range.Start.Character).To(Equal(uint32(11)))
+				Expect(locations[0].Range.End.Character).To(Equal(uint32(12)))
+			},
+		)
 
 		It("should jump to a dashed variable declaration", func(ctx SpecContext) {
 			server = MustSucceed(lsp.New(lsp.Config{
@@ -255,6 +314,26 @@ func main() {
 				locations := Definition(server, ctx, uri, 5, 26)        // |m.f
 				Expect(locations).To(HaveLen(1))
 				Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+			},
+		)
+
+		It(
+			"should give the range of a module name that is a keyword",
+			func(ctx SpecContext) {
+				sources := map[string]string{
+					"authority": "export func f() i64 {\n    return 1\n}",
+				}
+				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+					return NewModuleRoot(sources)
+				}}))
+				server.SetClient(&MockClient{})
+				content := "import authority\n\ninterval(period=100ms) -> authority.f()"
+				OpenArcDocument(server, ctx, uri, content)
+				locations := Definition(server, ctx, uri, 2, 27) // a|uthority.f
+				Expect(locations).To(HaveLen(1))
+				Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
+				Expect(locations[0].Range.Start.Character).To(Equal(uint32(7)))
+				Expect(locations[0].Range.End.Character).To(Equal(uint32(16)))
 			},
 		)
 	})

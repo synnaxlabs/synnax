@@ -30,24 +30,14 @@
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/compile.h"
 #include "arc/cpp/stl/strings/state.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/time/time.h"
 
 namespace arc::stl::time {
 /// @brief drops every warning, for tests that do not check them.
 const Reporter discard = [](const std::string &, const std::string &) {};
 
-runtime::node::Context make_context(
-    const x::telem::TimeSpan elapsed,
-    const runtime::node::RunReason reason = runtime::node::RunReason::TimerTick
-) {
-    return runtime::node::Context{
-        .cycle = {.elapsed = elapsed, .reason = reason},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 struct TickResult {
     bool fired = false;
@@ -364,7 +354,7 @@ TEST(IntervalTest, SetsTimestampOnFire) {
     Interval node(setup.make_node());
 
     auto ctx = make_context(x::telem::SECOND * 5);
-    ctx.cycle.now = x::telem::TimeStamp(3 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(3 * x::telem::SECOND);
     ASSERT_NIL(node.next(ctx));
 
     auto checker = setup.make_node();
@@ -802,7 +792,7 @@ TEST(WaitTest, SetsTimestampOnFire) {
     node.next(ctx1);
 
     auto ctx2 = make_context(x::telem::SECOND * 3);
-    ctx2.cycle.now = x::telem::TimeStamp(4 * x::telem::SECOND);
+    ctx2.cycle.now = x::telem::Timestamp(4 * x::telem::SECOND);
     node.next(ctx2);
 
     auto checker = setup.make_node();
@@ -1094,7 +1084,7 @@ TEST(NowTest, OutputsTheCycleStamp) {
     time::Now node(inputs, setup.make_node());
 
     auto ctx = make_context(x::telem::SECOND * 5);
-    ctx.cycle.now = x::telem::TimeStamp(3 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(3 * x::telem::SECOND);
     bool changed = false;
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
@@ -1133,7 +1123,7 @@ TEST(NowTest, OutputAndOutputTimeMatch) {
     time::Now node(inputs, setup.make_node());
 
     auto ctx = make_context(x::telem::SECOND);
-    ctx.cycle.now = x::telem::TimeStamp(3 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(3 * x::telem::SECOND);
     ASSERT_NIL(node.next(ctx));
 
     auto checker = setup.make_node();
@@ -1486,6 +1476,7 @@ sequence main {
         time.interval(period=q) -> %b%
     }
 }
+true => main
 )",
             60
         },
@@ -1505,6 +1496,7 @@ sequence main {
         q = i64 ns(45ms)
     }
 }
+true => main
 )",
             10
         },
@@ -1524,6 +1516,7 @@ sequence main {
         q = i64 ns(3 * 20ms)
     }
 }
+true => main
 )",
             60
         },
@@ -1551,6 +1544,7 @@ sequence main {
         e = i64 ns(35ms)
     }
 }
+true => main
 )",
             30
         },
@@ -1565,6 +1559,7 @@ sequence main {
         time.wait(duration=d) -> %b%
     }
 }
+true => main
 )",
             75
         },
@@ -1584,6 +1579,7 @@ sequence main {
         d = i64 ns(30ms)
     }
 }
+true => main
 )",
             30
         },
@@ -1603,6 +1599,7 @@ sequence main {
         d = i64 ns(3 * 15ms)
     }
 }
+true => main
 )",
             75
         },
@@ -1620,6 +1617,7 @@ sequence main {
         d = i64 ns(45ms)
     }
 }
+true => main
 )",
             45
         },
@@ -1640,6 +1638,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
+true => main
 )",
             30
         },
@@ -1657,6 +1656,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
+true => main
 )",
             30
         },
@@ -1672,6 +1672,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
+true => main
 )",
             30
         }
@@ -1725,7 +1726,7 @@ TEST_P(ShortestSpanUnitTest, IsTheShortestSpanOfAVariableInAUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\n"
+            c.reassigned + "\n    }\n}\ntrue => main\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));
@@ -1857,7 +1858,7 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\n"
+            c.reassigned + "\n    }\n}\ntrue => main\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));
@@ -2285,7 +2286,7 @@ TEST(FormatTest, MatchesTheCLibraryOnSampledDays) {
         char buf[256];
         const size_t n = std::strftime(buf, sizeof(buf), format, &tm);
         ASSERT_GT(n, 0u) << sec;
-        const auto ts = x::telem::TimeStamp(sec * 1'000'000'000);
+        const auto ts = x::telem::Timestamp(sec * 1'000'000'000);
         EXPECT_EQ(strftime(ts, format), std::string(buf, n)) << sec;
         const size_t c_n = std::strftime(buf, sizeof(buf), standard_c, &tm);
         ASSERT_GT(c_n, 0u) << sec;

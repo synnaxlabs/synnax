@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "client/cpp/device/key.h"
+#include "client/cpp/http/server/json.gen.h"
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/task/json.gen.h"
@@ -68,7 +68,7 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::PersistConfig &>(
         result
     ) = ::synnax::task::PersistConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::http::server::Key>>("device");
     result.rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(1));
     result.endpoints = parser.field<std::vector<ReadEndpoint>>(
         "endpoints",
@@ -89,7 +89,7 @@ inline x::json::json ReadConfig::to_json() const {
     if (const auto parent = ::synnax::task::PersistConfig::to_json();
         parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["rate"] = this->rate;
     j["endpoints"] = x::json::to_array(this->endpoints);
     j["nan_fill_enabled"] = this->nan_fill_enabled;
@@ -133,7 +133,7 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::StartConfig &>(
         result
     ) = ::synnax::task::StartConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::http::server::Key>>("device");
     result.endpoints = parser.field<std::vector<WriteEndpoint>>(
         "endpoints",
         std::vector<WriteEndpoint>{}
@@ -145,7 +145,7 @@ inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["endpoints"] = x::json::to_array(this->endpoints);
     return j;
 }

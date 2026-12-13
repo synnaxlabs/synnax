@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type destructor, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
@@ -42,11 +42,11 @@ export class LatestSample extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   private report(): void {
-    const { time } = this.internal.source.value();
-    if (time == null) return;
+    const { end } = this.internal.source.value();
+    if (end == null) return;
     const prev = this.state.time;
-    if (prev != null && time.valueOf() - prev.valueOf() < MIN_STEP) return;
-    this.setState((p) => ({ ...p, time }));
+    if (prev != null && end.valueOf() - prev.valueOf() < MIN_STEP) return;
+    this.setState((p) => ({ ...p, time: end }));
   }
 
   override afterDelete(): void {

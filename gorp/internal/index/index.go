@@ -93,11 +93,14 @@ type delta[K, V comparable] struct {
 	keys  []K
 	// peak is the most entries that one map of d held since the last reset. A cleared
 	// map keeps the room of its peak, so reset drops the maps by it.
-	peak int
+	peak     int
+	retained int
 }
 
-func newDelta[K, V comparable]() *delta[K, V] {
-	return &delta[K, V]{state: make(map[K]staged[V])}
+func newDelta[K, V comparable](retained int) func() *delta[K, V] {
+	return func() *delta[K, V] {
+		return &delta[K, V]{state: make(map[K]staged[V]), retained: retained}
+	}
 }
 
 func (d *delta[K, V]) isEmpty() bool { return len(d.state) == 0 }
@@ -105,7 +108,7 @@ func (d *delta[K, V]) isEmpty() bool { return len(d.state) == 0 }
 // reset empties d for the next scope and keeps its storage for reuse. It drops the
 // storage when it grew past retained, so that one large transaction does not hold it.
 func (d *delta[K, V]) reset() {
-	if max(d.peak, cap(d.arena), cap(d.keys)) > retained {
+	if max(d.peak, cap(d.arena), cap(d.keys)) > d.retained {
 		d.state, d.forward = make(map[K]staged[V]), nil
 		d.arena, d.keys = nil, nil
 	} else {
@@ -118,9 +121,8 @@ func (d *delta[K, V]) reset() {
 	d.peak = 0
 }
 
-// retained is the most entries that the storage of staged changes keeps room for
-// between scopes.
-const retained = 1024
+// DefaultRetained is the room for staged entries that Gorp gives its indexes.
+const DefaultRetained = 1024
 
 // set stages values for key. The delta owns values from then on.
 func (d *delta[K, V]) set(key K, values []V) {

@@ -487,6 +487,9 @@ describe("Select.Simple multiple", () => {
       });
       const root = createRoot(container);
       root.render(element);
+      // A busy browser can take more than one task to commit the first render, so wait
+      // for that commit before giving later renders time to land.
+      await expect.poll(() => seen.length).toBeGreaterThan(0);
       await sleep.sleep(TimeSpan.milliseconds(50));
       observer.disconnect();
       root.unmount();

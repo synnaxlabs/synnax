@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// auto_copy.go generates migrate_auto.gen.go files containing autoMigrateX
-// functions that convert between frozen and live type versions.
+// auto_copy.go generates the autoMigrateX functions of migrate.gen.go files, which
+// convert between frozen and live type versions.
 
 package migrate
 
@@ -87,8 +87,6 @@ func generateAutoCopy(
 
 const errorsImportPath = "github.com/synnaxlabs/x/errors"
 
-// --- Data types ---
-
 type fileData struct {
 	Package string
 	Imports []importEntry
@@ -165,8 +163,6 @@ type classification struct {
 	// type-checks.
 	omit bool
 }
-
-// --- Template ---
 
 var autoCopyTmpl = template.Must(
 	template.New("autoCopy").Parse(`{{define "preamble"}}
@@ -278,8 +274,6 @@ func autoMigrate{{$fn.GoName}}({{- if $fn.UsesCtx}}ctx{{else}}_{{end}} context.C
 {{end}}
 {{- end}}`),
 )
-
-// --- Collector ---
 
 type collector struct {
 	pkg, outputPath, repoRoot string
@@ -414,9 +408,8 @@ func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) fu
 	), sf.TypeParams)
 }
 
-// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms
-// does, and first flattens the parents that the Go struct of either side does not
-// embed.
+// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms does,
+// and first flattens the parents that the Go struct of either side does not embed.
 func (c *collector) flatStructFunc(
 	goName, oldTypeName, newTypeName string,
 	oldSF, newSF resolution.StructForm,
@@ -1133,8 +1126,6 @@ func (c *collector) sliceFunc(
 	}
 }
 
-// --- Field classification ---
-
 func (c *collector) classifyField(
 	ref resolution.TypeRef, accessor, goName string, isOptional bool,
 ) classification {
@@ -1227,8 +1218,6 @@ func (c *collector) classifyMap(
 		ElemExpr: c.requireFunc(valResolved) + "(ctx, v)",
 	}}
 }
-
-// --- Type resolution helpers ---
 
 // isSameType reports whether both versions denote typ with one Go type, making any
 // migration a pure copy. A version that aliases the name back to the declaring version
@@ -1369,8 +1358,6 @@ func (c *collector) resolveRef(ref resolution.TypeRef) (resolution.Type, bool) {
 	return resolution.Type{}, false
 }
 
-// --- Type introspection ---
-
 func (c *collector) isOracleDefined(typ resolution.Type) bool {
 	nt, ok := c.newCounterpart(typ)
 	return ok && output.GetPath(nt, "go") != ""
@@ -1404,6 +1391,10 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	switch form := typ.Form.(type) {
 	case resolution.StructForm:
 		return true
+	// The variant interface of a union differs between versions, so no Go conversion
+	// bridges two versions of a union.
+	case resolution.UnionForm:
+		return true
 	case resolution.AliasForm:
 		// An alias to an array of an oracle struct (e.g. Members = Member[]) is
 		// struct-like: its elements need a per-element migrate, not a slice cast.
@@ -1413,7 +1404,8 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 			}
 		}
 		if r, ok := form.Target.Resolve(c.oldTable); ok {
-			if _, s := r.Form.(resolution.StructForm); s {
+			switch r.Form.(type) {
+			case resolution.StructForm, resolution.UnionForm:
 				return true
 			}
 		}
@@ -1431,8 +1423,6 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	}
 	return false
 }
-
-// --- Pure helpers ---
 
 func needsAutoMigrate(
 	types []resolution.Type,

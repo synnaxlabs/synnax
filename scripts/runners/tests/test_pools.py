@@ -38,6 +38,11 @@ class TestPools:
     def test_should_map_the_cpp_pool_apart_from_the_build_pool(self) -> None:
         assert pool_of(CPP | {"Linux"}) == "ubuntu-cpp-bot"
 
+    def test_should_map_a_build_bot_that_takes_cpp_jobs_to_the_build_pool(
+        self,
+    ) -> None:
+        assert pool_of(BUILD | CPP) == "ubuntu-build-bot"
+
     def test_should_map_an_unscaled_pool(self) -> None:
         assert pool_of(MAC) == "macos-build-bot"
 
@@ -73,6 +78,22 @@ class TestPoolCounts:
         assert values["runner_ubuntu_build_idle"] == 1
         assert values["runner_ubuntu_build_starting"] == 1
         assert values["runner_ubuntu_build_offline"] == 1
+
+    def test_should_count_a_runner_with_two_pool_labels_once(self) -> None:
+        values = pool_counts(
+            status={"a": BUSY, "b": IDLE, "c": IDLE},
+            labels={"a": BUILD | CPP, "b": BUILD | CPP, "c": CPP},
+            queued={"ubuntu-cpp-bot": 4},
+            booting=set(),
+        )
+        assert values["runner_ubuntu_build_busy"] == 1
+        assert values["runner_ubuntu_build_idle"] == 1
+        assert values["runner_ubuntu_cpp_busy"] == 0
+        assert values["runner_ubuntu_cpp_idle"] == 1
+        assert values["runner_ubuntu_cpp_queued"] == 4
+        assert values["runner_ubuntu_build_queued"] == 0
+        assert values["runner_total_busy"] == 1
+        assert values["runner_total_idle"] == 2
 
     def test_should_total_the_pools(self) -> None:
         values = pool_counts(

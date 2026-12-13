@@ -56,7 +56,11 @@ try {
         <Licenses.License
             client:load
             license={view.license}
-            organization={view.organization}
+            organization={{
+                key: view.organization.key,
+                name: view.organization.name,
+                kind: view.organization.kind,
+            }}
             activations={view.activations}
             events={events}
             actors={actors}

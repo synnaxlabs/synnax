@@ -12,6 +12,7 @@ import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
+import { AccessDeniedError } from "@/errors";
 import { testCoreAddress } from "@/testutil/address";
 import { createSeverableProxy, type SeverableProxy } from "@/testutil/proxy";
 
@@ -26,7 +27,7 @@ export const testClientParams = (): SynnaxParams => ({
   ...testCoreAddress(),
   ...TEST_CREDENTIALS,
   // The test Core runs with --insecure.
-  secure: false,
+  insecure: true,
   retry: {
     maxRetries: 4,
     baseInterval: TimeSpan.seconds(1),
@@ -51,15 +52,39 @@ afterAll(async () => {
     );
 });
 
+/** Reports whether the error, or any error in its cause chain, is an access denial. */
+const isDenial = (err: unknown): boolean =>
+  AccessDeniedError.matches(err) ||
+  (err instanceof Error && err.cause != null && isDenial(err.cause));
+
+const logAllButDenials = (err: Error): void => {
+  if (!isDenial(err)) console.error(err);
+};
+
+// The Core refuses a restricted user by design, and work the client runs on its own
+// reports each refusal as an internal error. Root is never refused, so only a client of
+// another user drops denials.
+const createClient = ({
+  onInternalError,
+  ...params
+}: Partial<SynnaxParams> = {}): Synnax => {
+  const restricted =
+    params.username != null && params.username !== TEST_CREDENTIALS.username;
+  if (onInternalError == null && restricted) onInternalError = logAllButDenials;
+  return new Synnax({ ...testClientParams(), ...params, onInternalError });
+};
+
 /**
  * Creates a client connected to the local test cluster. A client made inside a test or
  * its hooks closes when that test finishes, and any other closes once every test in the
- * spec file has finished, so callers do not need to close it themselves.
+ * spec file has finished, so callers do not need to close it themselves. Unless params
+ * give a handler, a client that signs in as a user other than root logs every internal
+ * error but an access denial.
  */
 export const createTestClient = (params?: Partial<SynnaxParams>): Synnax => {
   // An open client keeps its change stream, so later tests would pay for its frames.
   if (TestRunner.getCurrentTest() == null) return createFileTestClient(params);
-  const client = new Synnax({ ...testClientParams(), ...params });
+  const client = createClient(params);
   onTestFinished(async () => await client.close());
   return client;
 };
@@ -67,9 +92,10 @@ export const createTestClient = (params?: Partial<SynnaxParams>): Synnax => {
 /**
  * Creates a client connected to the local test cluster that stays open until every test
  * in the current spec file has finished, for a client that a spec reuses across tests.
+ * It handles internal errors as {@link createTestClient} does.
  */
 export const createFileTestClient = (params?: Partial<SynnaxParams>): Synnax => {
-  const client = new Synnax({ ...testClientParams(), ...params });
+  const client = createClient(params);
   openClients.push(client);
   return client;
 };
@@ -106,6 +132,10 @@ export const createProxiedTestClient = async (
 export const spyOnSend = (client: Synnax, field: "transport" = "transport") =>
   vi.spyOn(client[field].unary, "send");
 
+/** Spies on the downloads of client, such as the requests of a read. */
+export const spyOnDownload = (client: Synnax, field: "transport" = "transport") =>
+  vi.spyOn(client[field].file, "download");
+
 /**
  * @returns the request bodies that send carried to target. The client sends requests
  * of its own in the background, so specs check one target, not every call.
@@ -114,6 +144,21 @@ export const requestsTo = (
   send: ReturnType<typeof spyOnSend>,
   target: string,
 ): unknown[] => send.mock.calls.filter(([t]) => t === target).map(([, req]) => req);
+
+/**
+ * @returns the request bodies that send carried to target for the document with the
+ * key. The client sends a document's dispatch after the Core answers the one before
+ * it, so a dispatch that an earlier spec made can go out while a later spec runs. A
+ * spec reads only the dispatches to its own documents.
+ */
+export const dispatchesTo = (
+  send: ReturnType<typeof spyOnSend>,
+  target: string,
+  key: string | number,
+): unknown[] =>
+  requestsTo(send, target).filter(
+    (req) => typeof req === "object" && req != null && "key" in req && req.key === key,
+  );
 
 /** Records each response to target from now on, as the promise the caller awaits. */
 export const recordResponses = (

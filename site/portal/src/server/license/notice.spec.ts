@@ -20,6 +20,7 @@ const TEAM: schema.Organization = {
   clerkOrgID: "org_acme",
   ownerUserID: null,
   desktopChannels: null,
+  bannedAt: null,
   createdAt: new Date("2026-09-01T00:00:00Z"),
 };
 

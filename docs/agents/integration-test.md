@@ -16,8 +16,8 @@ see `docs/agents/testing.md`.
 
 Model new Arc tests on the existing ones — they are the source of truth for API and
 style: `inline_bodies.py` (inline `stage {}`/`sequence {}` bodies, nesting),
-`stl_string.py` / `stl_math.py` (shared-trigger pattern, `@dataclass` case lists),
-`stage_routing.py` / `thermal_monitor.py` (sequence/stage transitions).
+`stl_math.py` (shared-trigger pattern, `@dataclass` case lists), `stage_routing.py` /
+`thermal_monitor.py` (sequence/stage transitions).
 
 Headless Arc tests extend `ArcCase` (`tests.arc.arc`) and must define `arc_source`,
 `arc_name_prefix`, `start_cmd_channel`, `subscribe_channels`. Keep broad tests readable:
@@ -29,7 +29,7 @@ Headless Arc tests extend `ArcCase` (`tests.arc.arc`) and must define `arc_sourc
 - Create channels in typed buckets via `create_virtual_channels`.
 - One `_verify_*` method per section, called in order from `verify_sequence_execution`.
 - `@dataclass` case list + loop when the same assertion repeats over varying inputs (as
-  in the stl tests).
+  in `stl_math.py`).
 
 ## Triggers: Shared start by default
 

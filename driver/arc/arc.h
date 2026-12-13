@@ -16,7 +16,8 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/thread/rt/rt.h"
 
@@ -58,8 +59,6 @@ struct Config {
 class Factory final : public task::Factory {
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     Config config;
-    /// @brief the keys of resolved status sets, or the error that kept them from
-    /// loading, whose data tells the user what to do.
     std::pair<std::shared_ptr<status::Keys>, x::errors::Error> keys;
 
     /// @brief configures an arc runtime task.

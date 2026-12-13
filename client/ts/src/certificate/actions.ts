@@ -9,7 +9,7 @@
 
 import type { patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
@@ -20,7 +20,6 @@ import {
 } from "@/certificate/actions.gen";
 import type { Certificate } from "@/certificate/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({ name: z.string() });
 
 const applyPath = (state: Draft<Certificate>, action: patch.Action): HandlerResult =>

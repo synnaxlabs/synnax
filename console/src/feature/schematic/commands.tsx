@@ -25,7 +25,7 @@ const CreateCommand = Command.create({
 /**
  * The commands that move, turn, flip, or reorder the selected symbols. A schematic in
  * edit mode provides them, their keys act only while the canvas has the focus, and the
- * Arrange menu shows their keys.
+ * Align and Arrange menus show their keys.
  */
 export const ARRANGE_COMMANDS = {
   alignLeft: Command.create({

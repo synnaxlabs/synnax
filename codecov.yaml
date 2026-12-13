@@ -50,4 +50,7 @@ ignore:
   # generate_mock.py
   - "driver/ni/daqmx/mock.h"
   - "**/examples/**"
+  # The Go HTTP latency bench
+  - "core/bench/**"
+  - "freighter/go/bench/**"
   - "stylelint.config.js"

@@ -57,4 +57,46 @@ var _ = Describe("Signals", func() {
 		})).To(Succeed())
 		Expect(testutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{d.Key}))
 	})
+
+	It("Should expect the create and dispatched actions of a service", func(
+		ctx SpecContext,
+	) {
+		env := testutil.OpenSignals(ctx)
+		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			DB:      env.Node.DB,
+			Status:  env.Status,
+			Signals: env.Provider,
+		}))
+		env.Run()
+		acts := env.OpenStreamer(ctx, "sy_labjack_device_action_set")
+		d := device.Device{
+			Rack:       env.Rack.EmbeddedKey,
+			Name:       "T7-0002",
+			Serial:     470010002,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT7,
+			Ports:      device.Ports{Variant: device.T7Ports{}},
+		}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		testutil.ExpectDispatchedActions(acts, d.Key, func(name string) error {
+			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
+					ctx,
+					d.Key,
+					device.NewSetAction(device.SetPayload{
+						Path:  []string{"name"},
+						Value: name,
+					}),
+				)
+			})
+		})
+		var renamed device.Device
+		Expect(svc.NewRetrieve().
+			Where(device.MatchKeys(d.Key)).
+			Entry(&renamed).
+			Exec(ctx, env.Node.DB)).To(Succeed())
+		Expect(renamed.Name).To(Equal("Renamed"))
+	})
 })

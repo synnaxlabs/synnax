@@ -9,6 +9,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ni/chassis/chassis.h"
+#include "client/cpp/ni/chassis/proto.gen.h"
 
 namespace synnax::ni::chassis {
 Client::Client(

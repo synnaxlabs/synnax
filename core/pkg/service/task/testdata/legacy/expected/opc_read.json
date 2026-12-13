@@ -25,7 +25,7 @@
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-opc-device",
+  "device": "b8a1b2f2-9e70-59c6-8297-939de365d88c",
   "nan_fill_enabled": false,
   "sample_rate": 432.5,
   "sampling": {

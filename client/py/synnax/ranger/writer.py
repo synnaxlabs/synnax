@@ -13,6 +13,7 @@ from alamos import NOOP, Instrumentation, trace
 from freighter import Empty, UnaryClient
 from synnax.ranger import actions_gen
 from synnax.ranger.types_gen import Key, Payload
+from synnax.util import DeleteRequest, DispatchRequest
 
 
 class _CreateRequest(BaseModel):
@@ -21,16 +22,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     ranges: list[Payload] = []
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
 
 
 class Writer:
@@ -53,10 +44,10 @@ class Writer:
 
     @trace("debug", key="range.delete")
     def delete(self, keys: list[Key]) -> None:
-        req = _DeleteRequest(keys=keys)
+        req = DeleteRequest[Key](keys=keys)
         self._client.send("/range/delete", req, Empty)
 
     @trace("debug", key="range.dispatch")
     def dispatch(self, key: Key, actions: list[actions_gen.Action]) -> None:
-        req = _DispatchRequest(key=key, actions=actions)
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=actions)
         self._client.send("/range/dispatch", req, Empty)

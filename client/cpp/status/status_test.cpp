@@ -47,7 +47,7 @@ TEST(StatusTest, SetSingleStatus) {
     s.key = "test-status-1";
     s.variant = synnax::status::VARIANT_INFO;
     s.message = "Test message";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     ASSERT_NIL(client.statuses.set(s));
     EXPECT_EQ(s.key, "test-status-1");
 }
@@ -59,7 +59,7 @@ TEST(StatusTest, RetrieveStatus) {
     s.key = "test-status-retrieve";
     s.variant = synnax::status::VARIANT_SUCCESS;
     s.message = "Retrievable";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     ASSERT_NIL(client.statuses.set(s));
     const auto retrieved = ASSERT_NIL_P(client.statuses.retrieve(s.key));
     EXPECT_EQ(retrieved.key, s.key);
@@ -74,7 +74,7 @@ TEST(StatusTest, DeleteStatus) {
     s.key = "test-status-delete";
     s.variant = synnax::status::VARIANT_INFO;
     s.message = "To delete";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     ASSERT_NIL(client.statuses.set(s));
     ASSERT_NIL(client.statuses.del(s.key));
     ASSERT_OCCURRED_AS_P(client.statuses.retrieve(s.key), x::errors::NOT_FOUND);
@@ -89,7 +89,7 @@ TEST(StatusTest, SetMultipleStatuses) {
         s.key = "test-batch-" + std::to_string(i);
         s.variant = synnax::status::VARIANT_INFO;
         s.message = "Batch status " + std::to_string(i);
-        s.time = x::telem::TimeStamp::now();
+        s.time = x::telem::Timestamp::now();
         statuses.push_back(s);
     }
     ASSERT_NIL(client.statuses.set(statuses));
@@ -107,7 +107,7 @@ TEST(StatusTest, RetrieveMultipleStatuses) {
         s.key = "test-multi-retrieve-" + std::to_string(i);
         s.variant = synnax::status::VARIANT_SUCCESS;
         s.message = "Multi retrieve " + std::to_string(i);
-        s.time = x::telem::TimeStamp::now();
+        s.time = x::telem::Timestamp::now();
         to_create.push_back(s);
     }
     ASSERT_NIL(client.statuses.set(to_create));
@@ -134,7 +134,7 @@ TEST(StatusTest, RetrieveWhere) {
         s.key = std::string("test-where-") + variant + "-" + suffix;
         s.variant = variant;
         s.message = "Where";
-        s.time = x::telem::TimeStamp::now();
+        s.time = x::telem::Timestamp::now();
         statuses.push_back(s);
     }
     ASSERT_NIL(client.statuses.set(statuses));
@@ -153,7 +153,7 @@ TEST(StatusTest, RetrieveOneWhere) {
     Status<x::json::json> s;
     s.key = "test-one-where-" + x::uuid::create().to_string();
     s.variant = VARIANT_INFO;
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     ASSERT_NIL(client.statuses.set(s));
     const auto got = ASSERT_NIL_P(
         client.statuses.retrieve(Where{.key = s.key}, x::filter::one)
@@ -178,7 +178,7 @@ TEST(StatusTest, RetrieveOneWhereMultipleFound) {
     for (size_t i = 0; i < statuses.size(); i++) {
         statuses[i].key = "test-one-twice-" + std::to_string(i) + "-" + suffix;
         statuses[i].variant = VARIANT_INFO;
-        statuses[i].time = x::telem::TimeStamp::now();
+        statuses[i].time = x::telem::Timestamp::now();
     }
     ASSERT_NIL(client.statuses.set(statuses));
     ASSERT_OCCURRED_AS_P(
@@ -217,7 +217,7 @@ TEST(StatusTest, RetrieveListPage) {
         s.key = "test-page-" + std::to_string(i) + "-" + suffix;
         s.variant = VARIANT_INFO;
         s.message = "Page";
-        s.time = x::telem::TimeStamp::now();
+        s.time = x::telem::Timestamp::now();
         statuses.push_back(s);
         keys.push_back(s.key);
     }
@@ -237,12 +237,12 @@ TEST(StatusTest, UpdateExistingStatus) {
     s.key = "test-status-update";
     s.variant = synnax::status::VARIANT_INFO;
     s.message = "Original message";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     ASSERT_NIL(client.statuses.set(s));
     s.variant = synnax::status::VARIANT_WARNING;
     s.message = "Updated message";
     s.description = "Added description";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     ASSERT_NIL(client.statuses.set(s));
     const auto retrieved = ASSERT_NIL_P(client.statuses.retrieve(s.key));
     EXPECT_EQ(retrieved.key, "test-status-update");
@@ -259,7 +259,7 @@ TEST(StatusTest, SetOwnedStatusAssignsKey) {
     Status<x::json::json> s;
     s.variant = synnax::status::VARIANT_INFO;
     s.message = "Owned";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     s.owner = synnax::rack::resource_id(r.key);
     ASSERT_NIL(client.statuses.set(s));
     EXPECT_FALSE(s.key.empty());
@@ -275,13 +275,13 @@ TEST(StatusTest, SetOwnedStatusUpdatesOwnerStatus) {
     Status<x::json::json> first;
     first.variant = synnax::status::VARIANT_INFO;
     first.message = "First";
-    first.time = x::telem::TimeStamp::now();
+    first.time = x::telem::Timestamp::now();
     first.owner = synnax::rack::resource_id(r.key);
     ASSERT_NIL(client.statuses.set(first));
     Status<x::json::json> second;
     second.variant = synnax::status::VARIANT_WARNING;
     second.message = "Second";
-    second.time = x::telem::TimeStamp::now();
+    second.time = x::telem::Timestamp::now();
     second.owner = synnax::rack::resource_id(r.key);
     ASSERT_NIL(client.statuses.set(second));
     EXPECT_EQ(second.key, first.key);
@@ -298,7 +298,7 @@ TEST(StatusTest, RetrieveByOwner) {
     Status<x::json::json> s;
     s.variant = synnax::status::VARIANT_INFO;
     s.message = "Owned";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     s.owner = synnax::rack::resource_id(r.key);
     ASSERT_NIL(client.statuses.set(s));
     const auto retrieved = ASSERT_NIL_P(
@@ -337,7 +337,7 @@ TEST(StatusTest, DeleteMultipleStatuses) {
         s.key = "test-multi-delete-" + std::to_string(i);
         s.variant = synnax::status::VARIANT_INFO;
         s.message = "To be deleted " + std::to_string(i);
-        s.time = x::telem::TimeStamp::now();
+        s.time = x::telem::Timestamp::now();
         to_create.push_back(s);
     }
     ASSERT_NIL(client.statuses.set(to_create));
@@ -357,7 +357,7 @@ TEST(StatusTest, DetailsRoundTrip) {
     s.key = "test-status-details";
     s.variant = synnax::status::VARIANT_INFO;
     s.message = "Testing details";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     ASSERT_NIL(client.statuses.set(s));
     const auto retrieved = ASSERT_NIL_P(client.statuses.retrieve(s.key));
     EXPECT_EQ(retrieved.key, s.key);
@@ -370,7 +370,7 @@ TEST(StatusTest, ScalarDetailsRoundTrip) {
     Status<x::json::json> s;
     s.key = "test-status-scalar-details";
     s.variant = synnax::status::VARIANT_INFO;
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     s.details = 42;
     const auto pb = ASSERT_NIL_P(s.to_proto());
     ASSERT_EQ(ASSERT_NIL_P(Status<x::json::json>::from_proto(pb)).details, 42);
@@ -382,7 +382,7 @@ TEST(StatusTest, BatchConversionErrorNamesTheStatus) {
     Status<x::json::json> ok;
     ok.key = "test-batch-convertible";
     ok.variant = synnax::status::VARIANT_INFO;
-    ok.time = x::telem::TimeStamp::now();
+    ok.time = x::telem::Timestamp::now();
     Status<x::json::json> bad = ok;
     bad.key = "test-batch-unconvertible-details";
     bad.details = x::json::deeply_nested_object();
@@ -400,7 +400,7 @@ TEST(StatusTest, CustomDetailsSetAndRetrieve) {
     s.variant = synnax::status::VARIANT_ERROR;
     s.message = "Device error occurred";
     s.description = "Critical device failure";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     s.details.device_id = "device-alpha-123";
     s.details.error_code = 42;
     s.details.critical = true;
@@ -429,7 +429,7 @@ TEST(StatusTest, CustomDetailsSetMultiple) {
         s.key = "test-custom-batch-" + std::to_string(i);
         s.variant = synnax::status::VARIANT_WARNING;
         s.message = "Warning " + std::to_string(i);
-        s.time = x::telem::TimeStamp::now();
+        s.time = x::telem::Timestamp::now();
         s.details.device_id = "device-" + std::to_string(i);
         s.details.error_code = i * 10;
         s.details.critical = (i % 2 == 0);
@@ -465,7 +465,7 @@ TEST(StatusTest, CustomDetailsUpdate) {
     s.key = "test-custom-update";
     s.variant = synnax::status::VARIANT_WARNING;
     s.message = "Initial warning";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
     s.details.device_id = "device-xyz";
     s.details.error_code = 100;
     s.details.critical = false;
@@ -497,7 +497,7 @@ TEST(StatusTest, CustomDetailsEmptyFields) {
     s.key = "test-custom-empty";
     s.variant = synnax::status::VARIANT_INFO;
     s.message = "Empty details test";
-    s.time = x::telem::TimeStamp::now();
+    s.time = x::telem::Timestamp::now();
 
     ASSERT_NIL(client.statuses.set<CustomStatusDetails>(s));
 
@@ -512,7 +512,7 @@ TEST(StatusTest, CustomDetailsEmptyFields) {
 // Unique suffix per test to avoid cross-run contamination on a shared cluster.
 static std::string unique_name(const std::string &prefix) {
     return prefix + std::to_string(
-                        static_cast<unsigned>(x::telem::TimeStamp::now().nanoseconds())
+                        static_cast<unsigned>(x::telem::Timestamp::now().nanoseconds())
                     );
 }
 
@@ -521,7 +521,7 @@ TEST(StatusTest, SetByKeyOrNameCreatesNewByName) {
     const auto client = new_test_client();
     const auto name = unique_name("by_kon_create_");
     const auto res = ASSERT_NIL_P(
-        client.statuses.set_by_key_or_name(name, "hello", "info", x::telem::TimeStamp())
+        client.statuses.set_by_key_or_name(name, "hello", "info", x::telem::Timestamp())
     );
     EXPECT_FALSE(res.key.empty());
     EXPECT_FALSE(res.multiple_matches);
@@ -539,12 +539,12 @@ TEST(StatusTest, SetByKeyOrNameUpdatesByName) {
 
     const auto preset = ASSERT_NIL_P(
         client.statuses
-            .set_by_key_or_name(name, "initial", "info", x::telem::TimeStamp())
+            .set_by_key_or_name(name, "initial", "info", x::telem::Timestamp())
     );
 
     const auto res = ASSERT_NIL_P(
         client.statuses
-            .set_by_key_or_name(name, "updated", "warning", x::telem::TimeStamp())
+            .set_by_key_or_name(name, "updated", "warning", x::telem::Timestamp())
     );
     EXPECT_EQ(res.key, preset.key);
     EXPECT_FALSE(res.multiple_matches);
@@ -561,12 +561,12 @@ TEST(StatusTest, SetByKeyOrNameUpdatesByUUID) {
 
     const auto preset = ASSERT_NIL_P(
         client.statuses
-            .set_by_key_or_name(name, "initial", "info", x::telem::TimeStamp())
+            .set_by_key_or_name(name, "initial", "info", x::telem::Timestamp())
     );
 
     const auto res = ASSERT_NIL_P(
         client.statuses
-            .set_by_key_or_name(preset.key, "via uuid", "error", x::telem::TimeStamp())
+            .set_by_key_or_name(preset.key, "via uuid", "error", x::telem::Timestamp())
     );
     EXPECT_EQ(res.key, preset.key);
     EXPECT_FALSE(res.multiple_matches);
@@ -585,26 +585,26 @@ TEST(StatusTest, SetByKeyOrNameMultiMatch) {
     Status a, b;
     a.key = "by_kon_multi_a_" +
             std::to_string(
-                static_cast<unsigned>(x::telem::TimeStamp::now().nanoseconds())
+                static_cast<unsigned>(x::telem::Timestamp::now().nanoseconds())
             );
     a.name = name;
     a.variant = "info";
     a.message = "first";
-    a.time = x::telem::TimeStamp::now();
+    a.time = x::telem::Timestamp::now();
     b.key = "by_kon_multi_b_" +
             std::to_string(
-                static_cast<unsigned>(x::telem::TimeStamp::now().nanoseconds()) + 1
+                static_cast<unsigned>(x::telem::Timestamp::now().nanoseconds()) + 1
             );
     b.name = name;
     b.variant = "info";
     b.message = "second";
-    b.time = x::telem::TimeStamp::now();
+    b.time = x::telem::Timestamp::now();
     ASSERT_NIL(client.statuses.set(a));
     ASSERT_NIL(client.statuses.set(b));
 
     const auto res = ASSERT_NIL_P(
         client.statuses
-            .set_by_key_or_name(name, "updated", "warning", x::telem::TimeStamp())
+            .set_by_key_or_name(name, "updated", "warning", x::telem::Timestamp())
     );
     EXPECT_TRUE(res.multiple_matches);
     EXPECT_TRUE(res.key == a.key || res.key == b.key);
@@ -614,7 +614,7 @@ TEST(StatusTest, SetByKeyOrNameMultiMatch) {
 TEST(StatusTest, SetByKeyOrNameKeepsTime) {
     const auto client = new_test_client();
     const auto name = unique_name("by_kon_time_");
-    const auto time = x::telem::TimeStamp::now() - x::telem::SECOND;
+    const auto time = x::telem::Timestamp::now() - x::telem::SECOND;
     const auto res = ASSERT_NIL_P(
         client.statuses.set_by_key_or_name(name, "hello", "info", time)
     );
@@ -626,9 +626,9 @@ TEST(StatusTest, SetByKeyOrNameKeepsTime) {
 TEST(StatusTest, SetByKeyOrNameZeroTimeMeansNow) {
     const auto client = new_test_client();
     const auto name = unique_name("by_kon_zero_time_");
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     const auto res = ASSERT_NIL_P(
-        client.statuses.set_by_key_or_name(name, "hello", "info", x::telem::TimeStamp())
+        client.statuses.set_by_key_or_name(name, "hello", "info", x::telem::Timestamp())
     );
     const auto retrieved = ASSERT_NIL_P(client.statuses.retrieve(res.key));
     EXPECT_GE(retrieved.time, before);
@@ -638,7 +638,7 @@ TEST(StatusTest, SetByKeyOrNameZeroTimeMeansNow) {
 TEST(StatusTest, SetByKeyOrNameOlderTimeDoesNotReplace) {
     const auto client = new_test_client();
     const auto name = unique_name("by_kon_older_");
-    const auto time = x::telem::TimeStamp::now();
+    const auto time = x::telem::Timestamp::now();
     const auto preset = ASSERT_NIL_P(
         client.statuses.set_by_key_or_name(name, "newer", "success", time)
     );
@@ -658,7 +658,7 @@ TEST(StatusTest, SetByKeyOrNameInvalidVariant) {
     const auto client = new_test_client();
     const auto name = unique_name("by_kon_iv_");
     const auto res = ASSERT_OCCURRED_AS_P(
-        client.statuses.set_by_key_or_name(name, "x", "bogus", x::telem::TimeStamp()),
+        client.statuses.set_by_key_or_name(name, "x", "bogus", x::telem::Timestamp()),
         x::errors::VALIDATION
     );
     EXPECT_TRUE(res.key.empty());
@@ -666,7 +666,7 @@ TEST(StatusTest, SetByKeyOrNameInvalidVariant) {
 
 /// @brief it should fall back to the current time when the JSON omits it.
 TEST(StatusTest, ParsesMissingTime) {
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     x::json::Parser parser(
         x::json::json{
             {"variant", "info"},

@@ -19,7 +19,11 @@ import type {
 import type { channel } from "@/channel";
 import type { status } from "@/status";
 
-/** Draws a channel across a window with about count points. */
+/**
+ * Draws a channel across a window with about count points. Under a view, it also draws
+ * the stored sample in the bound nearest each side of its tiles, so a line crosses a
+ * view that holds no sample.
+ */
 export interface PointsLimit {
   variant: "points";
   /** About how many points to draw across the view. Finite and not negative. */
@@ -71,6 +75,20 @@ export type SubscribeRequest = PointsRequest | LatestRequest;
 export interface Snapshot {
   /** The channel's samples in time order. */
   series: MultiSeries;
+  /**
+   * The time of each sample: one series for each series of series, with the same
+   * length. Undefined while the time of one sample is unknown. A points request gives
+   * no time for a channel with no clock. For a latest request, the first read of time
+   * starts to load it, and the subscription notifies when it arrives. A latest request
+   * times a channel with no index by the stamps of its writes.
+   */
+  time?: MultiSeries;
+  /**
+   * For a points request, the stretch of each series of series: the alignment number
+   * of each series' samples on its clock. A draw joins series of one stretch. Undefined
+   * while the stretch of one series is unknown.
+   */
+  stretches?: bigint[];
   /** The worst of the channel's stream and read statuses. */
   status: status.Status;
   /**
@@ -78,7 +96,7 @@ export interface Snapshot {
    * window, of any in the window for a static one that streams, and of the streamed
    * samples otherwise.
    */
-  time?: TimeStamp;
+  end?: TimeStamp;
   /**
    * For a points request, true while its window takes streamed samples: a dynamic
    * window, or a static one whose end has not passed the commit point.

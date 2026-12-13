@@ -50,12 +50,6 @@ class TestSerialPort:
         with pytest.raises(ValidationError):
             sy.serial.port.Port.model_validate({**PORT, **change})
 
-    def test_properties_reuse_line(self) -> None:
-        """Should parse the legacy properties with the line settings of a port."""
-        props = sy.serial.Properties.model_validate({"port": "COM3", "parity": "even"})
-        assert props.parity == "even"
-        assert props.baud_rate == 9600
-
     def test_resource_id(self) -> None:
         """Should name the serial port type in its resource ID."""
         assert sy.serial.port.resource_id(uuid4()).type == "serial_port"

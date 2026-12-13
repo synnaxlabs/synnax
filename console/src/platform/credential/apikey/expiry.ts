@@ -1,0 +1,96 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type auth, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+
+const LIFETIMES = {
+  "30d": TimeSpan.days(30),
+  "90d": TimeSpan.days(90),
+  "1y": TimeSpan.days(365),
+} as const;
+
+/** When a new API key expires, as the user picks it. */
+export type Expiry = keyof typeof LIFETIMES | "custom" | "longest";
+
+const DEFAULT_LIFETIME: keyof typeof LIFETIMES = "90d";
+
+/** The expiry a new API key gets unless the user picks another. */
+const DEFAULT_EXPIRY: Expiry = DEFAULT_LIFETIME;
+
+/** The Core's limit on the lifetime of a new key, or null when it sets none. */
+type MaxLifetime = TimeSpan | null;
+
+const fits = (expiry: Expiry, max: MaxLifetime): boolean => {
+  if (max == null || expiry === "custom" || expiry === "longest") return true;
+  return LIFETIMES[expiry].lessThanOrEqual(max);
+};
+
+const ORDER: Expiry[] = ["30d", "90d", "1y", "custom", "longest"];
+
+/** @returns the expiries a user may pick under the Core's lifetime limit. */
+export const choices = (max: MaxLifetime): Expiry[] =>
+  ORDER.filter((e) => fits(e, max));
+
+/**
+ * @returns the expiry to preselect: {@link DEFAULT_EXPIRY} when it fits within the
+ * limit, else the longest preset that fits, else "longest".
+ */
+export const preselect = (max: MaxLifetime): Expiry => {
+  if (fits(DEFAULT_EXPIRY, max)) return DEFAULT_EXPIRY;
+  return choices(max).findLast((e) => e in LIFETIMES) ?? "longest";
+};
+
+/**
+ * @returns the custom expiry to preselect for a key created at now. Under a limit
+ * shorter than the default, it stops an hour short of the limit, or half the limit when
+ * that is under two hours, so a Core clock behind this one still accepts it.
+ */
+export const preselectCustom = (now: TimeStamp, max: MaxLifetime): TimeStamp => {
+  const preset = LIFETIMES[DEFAULT_LIFETIME];
+  if (max == null || !max.lessThan(preset)) return now.add(preset);
+  const margin = max.lessThan(TimeSpan.hours(2)) ? max.div(2) : TimeSpan.HOUR;
+  return now.add(max).sub(margin);
+};
+
+/** @returns the expiry to send to the Core for what the user picked. */
+export const resolve = (expiry: Expiry, custom: TimeStamp): auth.apiKey.Expiry => {
+  if (expiry === "longest") return { type: "longest" };
+  if (expiry === "custom") return { type: "at", value: custom };
+  return { type: "lifetime", value: LIFETIMES[expiry] };
+};
+
+const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+
+const UNITS = [
+  { span: TimeSpan.DAY, name: "day" },
+  { span: TimeSpan.HOUR, name: "hour" },
+  { span: TimeSpan.MINUTE, name: "minute" },
+] as const;
+
+// Rounds up, so the label changes a whole unit before the expiry.
+const count = (left: TimeSpan): { unit: (typeof UNITS)[number]; n: number } => {
+  const unit = UNITS.find((u) => left.greaterThan(u.span)) ?? UNITS[2];
+  return { unit, n: Math.ceil(Number(left.valueOf()) / Number(unit.span.valueOf())) };
+};
+
+/** @returns how long until expires, such as "in 12 days". */
+export const relative = (expires: TimeStamp, now: TimeStamp): string => {
+  const { unit, n } = count(now.span(expires));
+  return RELATIVE.format(n, unit.name);
+};
+
+/**
+ * @returns when the label of a key that expires at expires next changes, or null when
+ * the key never expires or has expired.
+ */
+export const nextChange = (expires: TimeStamp, now: TimeStamp): TimeStamp | null => {
+  if (expires.equals(TimeStamp.MAX) || !expires.after(now)) return null;
+  const { unit, n } = count(now.span(expires));
+  return expires.sub(unit.span.mult(n - 1));
+};

@@ -191,7 +191,7 @@ export const SearchField = ({ search }: SearchFieldProps): ReactElement => {
     };
     results.dispatchEvent(new window.KeyboardEvent("keydown", down));
     // A real Down gets its own release. Enter does not, so the Down it sends gets one,
-    // or the triggers keep Down held.
+    // or the cursor of the results keeps its repeat of Down.
     if (e.key === "Enter")
       results.dispatchEvent(new window.KeyboardEvent("keyup", down));
   };

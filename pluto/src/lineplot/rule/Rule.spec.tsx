@@ -10,7 +10,7 @@
 import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
@@ -33,13 +33,24 @@ const RULE_PATH = [
 
 const POINTER = { pointerId: 1, button: 0, isPrimary: true };
 
-const drag = async (el: Element, dy: number): Promise<void> => {
+const press = async (el: Element, dy: number): Promise<void> => {
   fireEvent.pointerDown(el, { ...POINTER, clientX: 0, clientY: 0 });
   fireEvent.pointerMove(window, { ...POINTER, clientX: 0, clientY: dy });
   // Moves are coalesced and delivered on the next animation frame.
   await act(scheduler.nextFrame);
+};
+
+const release = (dy: number): void => {
   fireEvent.pointerUp(window, { ...POINTER, clientX: 0, clientY: dy });
 };
+
+const drag = async (el: Element, dy: number): Promise<void> => {
+  await press(el, dy);
+  release(dy);
+};
+
+const tagTop = (container: HTMLElement): string | undefined =>
+  container.querySelector<HTMLElement>(".pluto-rule")?.style.top;
 
 const RemountableViewport = (): ReactElement => {
   const [key, setKey] = useState(0);
@@ -94,14 +105,45 @@ describe("Rule", () => {
     });
   });
 
-  it("should start each drag from where the previous drag ended", async () => {
+  it("should start each drag from where the worker last drew the rule", async () => {
     const { container, leaf } = await setup(undefined, { onPositionChange: () => {} });
     const handle = container.querySelector(".pluto-rule__drag-handle");
     assert(handle != null);
-    await drag(handle, 20);
-    await waitFor(() => expect(leaf.state.pixelPosition).toBe(30));
-    await drag(handle, 5);
-    await waitFor(() => expect(leaf.state.pixelPosition).toBe(35));
+    await press(handle, 20);
+    await waitFor(() => expect(leaf.state.drag).toBe(30));
+    expect(tagTop(container)).toBe("calc(30px - 0.5rem)");
+    release(20);
+    await waitFor(() => expect(leaf.state.drag).toBeNull());
+    act(() => leaf.setState((p) => ({ ...p, pixelPosition: 30 })));
+    await waitFor(() => expect(tagTop(container)).toBe("calc(30px - 0.5rem)"));
+    await press(handle, 5);
+    await waitFor(() => expect(leaf.state.drag).toBe(35));
+    release(5);
+  });
+
+  it("should call onPositionChange once for each worker proposal", async () => {
+    const onPositionChange = vi.fn();
+    const { container, leaf } = await setup(undefined, { onPositionChange });
+    act(() => leaf.setState((p) => ({ ...p, proposal: { key: 1, position: 4 } })));
+    await waitFor(() => expect(onPositionChange).toHaveBeenCalledWith(4));
+    act(() => leaf.setState((p) => ({ ...p, pixelPosition: 20 })));
+    await waitFor(() => expect(tagTop(container)).toBe("calc(20px - 0.5rem)"));
+    expect(onPositionChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("should not call onPositionChange when the worker moves the rule", async () => {
+    const onPositionChange = vi.fn();
+    const { container } = await setup(undefined, { onPositionChange });
+    expect(tagTop(container)).toBe("calc(10px - 0.5rem)");
+    expect(onPositionChange).not.toHaveBeenCalled();
+  });
+
+  it("should show the value the worker draws at, when it has one", async () => {
+    const { getByText, leaf } = await setup();
+    act(() => leaf.setState((p) => ({ ...p, value: 2.5 })));
+    await waitFor(() => expect(getByText("2.50")).toBeDefined());
+    act(() => leaf.setState((p) => ({ ...p, value: null })));
+    await waitFor(() => expect(getByText("1.00")).toBeDefined());
   });
 
   describe("without change handlers", () => {
@@ -116,7 +158,7 @@ describe("Rule", () => {
       const handle = container.querySelector(".pluto-rule__drag-handle");
       assert(handle != null);
       await drag(handle, 20);
-      expect(leaf.state.dragging).toBe(false);
+      expect(leaf.state.drag).toBeNull();
       expect(leaf.state.pixelPosition).toBe(10);
     });
   });

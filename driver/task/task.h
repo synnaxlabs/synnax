@@ -13,6 +13,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -31,12 +32,38 @@
 #include "x/cpp/log/log.h"
 
 #include "driver/bypass/bypass.h"
+#include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/outbox/outbox.h"
 #include "driver/task/operation.h"
 #include "driver/task/status_cache.h"
 
 namespace driver::task {
+/// @brief a warning that the rack status shows. Empty when there is none.
+struct RackWarning {
+    /// @brief what happened, in one short line.
+    std::string message;
+    /// @brief why it happened and what to do now.
+    std::string description;
+    /// @brief when the warning stops showing, or zero to show it until it is replaced.
+    x::telem::Timestamp clears_at = x::telem::Timestamp(0);
+
+    [[nodiscard]] bool empty() const { return this->message.empty(); }
+
+    /// @returns the warning as it shows at now: empty once it clears.
+    [[nodiscard]] RackWarning at(const x::telem::Timestamp now) const {
+        if (this->clears_at != x::telem::Timestamp(0) && now >= this->clears_at)
+            return {};
+        return *this;
+    }
+
+    bool operator==(const RackWarning &) const = default;
+};
+
+/// @brief how long a task or the rack retries a Core error before it shows a warning.
+const x::telem::TimeSpan DEFAULT_CORE_WARNING_DELAY = 30 * x::telem::SECOND;
+/// @brief the longest Core warning delay that the Driver accepts.
+const x::telem::TimeSpan MAX_CORE_WARNING_DELAY = x::telem::HOUR;
 /// @brief interface for a task that can be executed by the driver. Tasks should be
 /// constructed by an @see Factory.
 class Task {
@@ -86,6 +113,14 @@ public:
     /// @brief returns the local telemetry bus, or nullptr if not available.
     virtual std::shared_ptr<bypass::Bus> bus() { return nullptr; }
 
+    /// @brief returns how long a task retries a Core error before it shows a warning.
+    virtual x::telem::TimeSpan core_warning_delay() {
+        return DEFAULT_CORE_WARNING_DELAY;
+    }
+
+    /// @brief returns the warning that the rack status shows.
+    virtual RackWarning rack_warning() { return {}; }
+
     /// @brief returns the shared control authority states.
     virtual std::shared_ptr<control::States> control_states() { return nullptr; }
 
@@ -93,6 +128,14 @@ public:
     /// it from opening, whose data tells the user what to do.
     virtual std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>
     outbox() = 0;
+
+    /// @brief returns the budget that all tasks share for frames that wait for the
+    /// Core, or nullptr if not available.
+    virtual std::shared_ptr<bypass::Budget> queue_budget() { return nullptr; }
+
+    /// @brief returns how tasks hold frames for the Core while it is slow or
+    /// unreachable.
+    virtual bypass::OutageConfig outage() { return {}; }
 
     /// @brief returns the rack key for this driver, used as the group identity for
     /// Core-side deduplication filtering.
@@ -125,10 +168,6 @@ public:
     /// @returns the first error of the writes. Call it again on error.
     [[nodiscard]] virtual x::errors::Error resend_statuses() = 0;
 
-    /// @brief keeps the status as the latest status of its device, for the next flush
-    /// to write. Never waits for the Core.
-    virtual void set_device_status(synnax::device::Status status) = 0;
-
     /// @brief keeps the status as the latest status of its device, a typed resource
     /// such as a TCP server, for the next flush to write. Never waits for the Core.
     virtual void set_device_status(synnax::status::Status<x::json::json> status) = 0;
@@ -152,14 +191,18 @@ public:
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
     std::mutex mu;
-    std::vector<synnax::device::Status> device_statuses;
-    std::vector<synnax::status::Status<x::json::json>> resource_statuses;
+    std::vector<synnax::status::Status<x::json::json>> device_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
     std::shared_ptr<control::States> states;
 
 public:
     std::vector<synnax::task::Status> statuses;
+    /// @brief what core_warning_delay returns.
+    x::telem::TimeSpan warning_delay = DEFAULT_CORE_WARNING_DELAY;
+    /// @brief runs at the start of each set_status, such as to block it like a slow
+    /// Core. Set it before any status is sent.
+    std::function<void()> on_set_status;
 
     explicit MockContext(
         const std::shared_ptr<synnax::Synnax> &client,
@@ -186,7 +229,10 @@ public:
 
     std::shared_ptr<control::States> control_states() override { return this->states; }
 
+    x::telem::TimeSpan core_warning_delay() override { return this->warning_delay; }
+
     void set_status(synnax::task::Status &status) override {
+        if (this->on_set_status) this->on_set_status();
         mu.lock();
         statuses.push_back(status);
         mu.unlock();
@@ -194,14 +240,9 @@ public:
 
     x::errors::Error resend_statuses() override { return x::errors::NIL; }
 
-    void set_device_status(synnax::device::Status status) override {
-        std::lock_guard lock(this->mu);
-        this->device_statuses.push_back(std::move(status));
-    }
-
     void set_device_status(synnax::status::Status<x::json::json> status) override {
         std::lock_guard lock(this->mu);
-        this->resource_statuses.push_back(std::move(status));
+        this->device_statuses.push_back(std::move(status));
     }
 
     x::errors::Error flush_device_statuses() override { return x::errors::NIL; }
@@ -223,18 +264,18 @@ public:
         return this->statuses;
     }
 
-    /// @brief returns a copy of the device statuses, safe to read while tasks send
-    /// more.
-    std::vector<synnax::device::Status> device_snapshot() {
+    /// @brief returns the last status, or an empty status before the first. Safe to
+    /// read while tasks send more.
+    synnax::task::Status last_status() {
         std::lock_guard lock(this->mu);
-        return this->device_statuses;
+        return this->statuses.empty() ? synnax::task::Status{} : this->statuses.back();
     }
 
-    /// @brief returns a copy of the statuses of typed devices, safe to read while tasks
-    /// send more.
-    std::vector<synnax::status::Status<x::json::json>> resource_snapshot() {
+    /// @brief returns a copy of the device statuses, safe to read while tasks send
+    /// more.
+    std::vector<synnax::status::Status<x::json::json>> device_snapshot() {
         std::lock_guard lock(this->mu);
-        return this->resource_statuses;
+        return this->device_statuses;
     }
 
     /// @brief drops every status, safe to call while tasks send more.
@@ -242,7 +283,6 @@ public:
         std::lock_guard lock(this->mu);
         this->statuses.clear();
         this->device_statuses.clear();
-        this->resource_statuses.clear();
     }
 };
 
@@ -251,10 +291,16 @@ public:
 class SynnaxContext final : public Context {
     std::shared_ptr<bypass::Bus> bypass_bus;
     std::shared_ptr<control::States> states;
+    std::shared_ptr<bypass::Budget> budget;
+    bypass::OutageConfig outage_cfg;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
     std::shared_ptr<DeviceStatusCache> device_statuses;
     std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> calls;
+    x::telem::TimeSpan warning_delay;
+    /// @brief guards warning.
+    std::mutex warning_mu;
+    RackWarning warning;
     /// @brief guards operations and cancelled.
     std::mutex operations_mu;
     /// @brief the open operations and the cancelled ones, by the key of their command.
@@ -272,7 +318,7 @@ class SynnaxContext final : public Context {
     }
 
     void write(synnax::task::Status &status) {
-        if (status.time == 0) status.time = x::telem::TimeStamp::now();
+        if (status.time == 0) status.time = x::telem::Timestamp::now();
         status.details.rack = this->rack;
         if (const auto err = this->statuses->set(status); err)
             LOG(ERROR) << "[task.context] failed to write task status update: " << err;
@@ -286,19 +332,41 @@ public:
         std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
         const std::shared_ptr<bypass::Bus> &bus = nullptr,
         const std::shared_ptr<control::States> &control_states = nullptr,
-        const synnax::rack::Key rack_key = 0
+        const synnax::rack::Key rack_key = 0,
+        const bypass::OutageConfig &outage = {},
+        const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY
     ):
         Context(client),
         bypass_bus(bus),
         states(control_states),
+        budget(std::make_shared<bypass::Budget>(outage.queue_size)),
+        outage_cfg(outage),
         rack(rack_key),
         statuses(std::move(statuses)),
         device_statuses(std::move(device_statuses)),
-        calls(std::move(outbox)) {}
+        calls(std::move(outbox)),
+        warning_delay(core_warning_delay) {}
 
     std::shared_ptr<bypass::Bus> bus() override { return this->bypass_bus; }
 
+    x::telem::TimeSpan core_warning_delay() override { return this->warning_delay; }
+
+    RackWarning rack_warning() override {
+        std::lock_guard lock{this->warning_mu};
+        return this->warning.at(x::telem::Timestamp::now());
+    }
+
+    /// @brief sets the warning that the rack status shows. An empty one clears it.
+    void set_rack_warning(RackWarning w) {
+        std::lock_guard lock{this->warning_mu};
+        this->warning = std::move(w);
+    }
+
     std::shared_ptr<control::States> control_states() override { return this->states; }
+
+    std::shared_ptr<bypass::Budget> queue_budget() override { return this->budget; }
+
+    bypass::OutageConfig outage() override { return this->outage_cfg; }
 
     synnax::rack::Key rack_key() override { return this->rack; }
 
@@ -325,10 +393,6 @@ public:
         const auto err = this->statuses->resend();
         const auto device_err = this->device_statuses->resend();
         return err ? err : device_err;
-    }
-
-    void set_device_status(synnax::device::Status status) override {
-        this->device_statuses->set(status);
     }
 
     void set_device_status(synnax::status::Status<x::json::json> status) override {
@@ -505,6 +569,9 @@ struct ManagerConfig {
     x::telem::TimeSpan shutdown_timeout = 30 * x::telem::SECOND;
     /// @brief number of worker threads for task operations.
     size_t worker_count = 4;
+    /// @brief how long a task or the rack retries a Core error before it shows a
+    /// warning.
+    x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY;
 
     template<typename Parser>
     void override(Parser &p) {
@@ -532,6 +599,23 @@ struct ManagerConfig {
         );
         this->worker_count = std::max<size_t>(this->worker_count, 1);
         this->worker_count = std::min<size_t>(this->worker_count, 64);
+        const auto core_warning_delay_s = p.field(
+            "core_warning_delay",
+            this->core_warning_delay.seconds()
+        );
+        // The cast is undefined for NaN or a value out of range, so check first.
+        const auto core_warning_delay_ns = core_warning_delay_s * 1e9;
+        if (!(core_warning_delay_ns >= 1 &&
+              core_warning_delay_ns <=
+                  static_cast<double>(MAX_CORE_WARNING_DELAY.nanoseconds())))
+            p.field_err(
+                "core_warning_delay",
+                "must be more than 0 and at most 3600 seconds"
+            );
+        else
+            this->core_warning_delay = x::telem::TimeSpan(
+                static_cast<int64_t>(core_warning_delay_ns)
+            );
     }
 
     friend std::ostream &operator<<(std::ostream &os, const ManagerConfig &cfg) {
@@ -542,7 +626,9 @@ struct ManagerConfig {
            << "  " << x::log::SHALE() << "shutdown timeout" << x::log::RESET() << ": "
            << cfg.shutdown_timeout.seconds() << "s\n"
            << "  " << x::log::SHALE() << "worker count" << x::log::RESET() << ": "
-           << cfg.worker_count;
+           << cfg.worker_count << "\n"
+           << "  " << x::log::SHALE() << "core warning delay" << x::log::RESET() << ": "
+           << cfg.core_warning_delay.seconds() << "s";
         return os;
     }
 };
@@ -551,12 +637,18 @@ struct ManagerConfig {
 /// control tasks.
 class Manager {
 public:
+    /// @brief sets the warning that the rack status shows. An empty one clears it.
+    void set_rack_warning(RackWarning warning) {
+        this->ctx->set_rack_warning(std::move(warning));
+    }
+
     Manager(
         synnax::rack::Rack rack,
         const std::shared_ptr<synnax::Synnax> &client,
         std::unique_ptr<Factory> factory,
         std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
-        const ManagerConfig &cfg = {}
+        const ManagerConfig &cfg = {},
+        const bypass::OutageConfig &outage = {}
     ):
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
@@ -569,7 +661,9 @@ public:
             std::move(outbox),
             std::make_shared<bypass::Bus>(),
             this->control_states,
-            this->rack.key
+            this->rack.key,
+            outage,
+            cfg.core_warning_delay
         )),
         factory(std::move(factory)),
         op_timeout(cfg.op_timeout),
@@ -719,7 +813,8 @@ private:
     /// @brief configures the tasks and applies the events of the Core until the
     /// streamer stops.
     x::errors::Error serve(const std::function<void()> &on_started);
-    /// @brief opens the streamer for task set/delete/cmd channels.
+    /// @brief opens the streamer for the task set, delete, and command channels, the
+    /// control state channel, and the rack set channel.
     x::errors::Error open_streamer();
     /// @brief closes the streamer and clears it.
     x::errors::Error close_streamer();

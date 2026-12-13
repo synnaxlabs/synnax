@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { createOf, reduceAll } from "@/access/role/actions";
 import { type Action, scopedActionZ } from "@/access/role/actions.gen";
@@ -87,10 +87,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
     const dispatcher = new actions.Controller<Key, Role, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       createOf,
     });

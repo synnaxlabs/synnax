@@ -50,7 +50,13 @@ concurrency_from_pb(::x::control::pb::Concurrency pb) {
         case ::x::control::pb::CONCURRENCY_SHARED:
             return {Concurrency::Shared, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Concurrency protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Concurrency protobuf value"
+                )
+            };
     }
 }
 

@@ -82,7 +82,7 @@ class SimDAQ:
         # Simulation state
         self.valve_states: dict[str, float] = {}
         self.ao_states: dict[str, float] = {}
-        self.time_offset = sy.TimeStamp.now()
+        self.time_offset = sy.Timestamp.now()
         self.noise = random.Random()
 
         self.indices: dict[str, sy.Channel] = {}
@@ -199,7 +199,6 @@ class SimDAQ:
     def _create_analog_outputs(
         self, channels: list[_ChannelConfig], filename: str
     ) -> None:
-        """Create analog output channels."""
         print(f"[{filename}] Analog outputs")
 
         state_idx = self.get_index("daq_time")
@@ -259,7 +258,6 @@ class SimDAQ:
     def _generate_sensor_name(
         self, ch: _ChannelConfig, port: int | str, ch_type: str, index: int
     ) -> str:
-        """Generate a descriptive sensor name."""
         if ch_type == "ai_voltage":
             return f"voltage_{port}"
 
@@ -286,7 +284,7 @@ class SimDAQ:
         print(f"  Total mappings: {len(self.channel_mapping)}\n")
 
     def generate_sensor_value(
-        self, name: str, *, ch_type: str, timestamp: sy.TimeStamp
+        self, name: str, *, ch_type: str, timestamp: sy.Timestamp
     ) -> float:
         """Generate realistic sensor data."""
         t = (timestamp - self.time_offset) / sy.TimeSpan.SECOND
@@ -356,7 +354,7 @@ class SimDAQ:
                 print(f"  ⚠ Warning: {e}")
 
         writer = self.client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=write_channels,
             name="CTS Sim DAQ",
             enable_auto_commit=True,
@@ -365,7 +363,7 @@ class SimDAQ:
 
         loop = sy.Loop(sy.Rate.HZ * 100)
         iteration = 0
-        last_status = sy.TimeStamp.now()
+        last_status = sy.Timestamp.now()
 
         print(f"\n{'=' * 70}")
         print("RUNNING (Ctrl+C to stop)")
@@ -373,7 +371,7 @@ class SimDAQ:
 
         try:
             while self.running and loop.wait():
-                timestamp = sy.TimeStamp.now()
+                timestamp = sy.Timestamp.now()
 
                 if streamer:
                     try:
@@ -401,7 +399,7 @@ class SimDAQ:
                         if iteration % 1000 == 0:
                             print(f"  ⚠ Error: {e}")
 
-                frame_data: dict[str, sy.TimeStamp | float] = {"daq_time": timestamp}
+                frame_data: dict[str, sy.Timestamp | float] = {"daq_time": timestamp}
 
                 for name, ch_type in self.sensor_channels:
                     frame_data[name] = self.generate_sensor_value(

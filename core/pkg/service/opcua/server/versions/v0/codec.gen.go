@@ -14,6 +14,7 @@ package v0
 import (
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -326,6 +327,12 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	if s.Group != nil {
+		w.Bool(true)
+		w.Write((*s.Group)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -402,46 +409,59 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Group = &hv
+		}
+	}
 	return nil
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (st ServerTrust) EncodeOrc(w *orc.Writer) error {
-	switch v := st.Variant.(type) {
-	case FirstUseServerTrust:
+func (t Trust) EncodeOrc(w *orc.Writer) error {
+	switch v := t.Variant.(type) {
+	case FirstUseTrust:
 		w.String("first_use")
-	case PinnedServerTrust:
+	case PinnedTrust:
 		w.String("pinned")
 		w.Write(v.Certificate[:])
-	case ValidationDisabledServerTrust:
+	case ValidationDisabledTrust:
 		w.String("validation_disabled")
 	default:
-		return errors.Newf("ServerTrust: nil or unknown variant %T", st.Variant)
+		return errors.Newf("Trust: nil or unknown variant %T", t.Variant)
 	}
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
-func (st *ServerTrust) DecodeOrc(r *orc.Reader) error {
+func (t *Trust) DecodeOrc(r *orc.Reader) error {
 	tag, err := r.StringBytes()
 	if err != nil {
 		return err
 	}
 	switch string(tag) {
 	case "first_use":
-		var v FirstUseServerTrust
-		st.Variant = v
+		var v FirstUseTrust
+		t.Variant = v
 	case "pinned":
-		var v PinnedServerTrust
+		var v PinnedTrust
 		if _, err := r.Read(v.Certificate[:]); err != nil {
 			return err
 		}
-		st.Variant = v
+		t.Variant = v
 	case "validation_disabled":
-		var v ValidationDisabledServerTrust
-		st.Variant = v
+		var v ValidationDisabledTrust
+		t.Variant = v
 	default:
-		return errors.Newf("ServerTrust: unknown variant %q", tag)
+		return errors.Newf("Trust: unknown variant %q", tag)
 	}
 	return nil
 }

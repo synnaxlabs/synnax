@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,7 +33,7 @@ var _ = Describe("Arc deploy check", func() {
 	It("Should record the deployed lists when the Core's Driver configures an Arc "+
 		"task", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		l := svctestutil.StartLayer(ctx, n)
+		l := layer.Start(ctx, n)
 		// The Core's own Driver runs Arc tasks on its rack, which is not the rack of
 		// the embedded Driver.
 		core := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(

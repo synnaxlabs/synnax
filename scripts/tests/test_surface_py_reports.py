@@ -42,9 +42,10 @@ class TestCLIReport:
 class TestStateReport:
     def test_lists_the_config_keys_and_keyring_entries(self) -> None:
         assert surface_py_state.report().splitlines() == [
-            "config.json.clusters.default.options.ca_cert str",
-            "config.json.clusters.default.options.host str",
-            "config.json.clusters.default.options.port int",
-            "config.json.clusters.default.options.secure bool",
+            ".config/synnax/config.json.clusters.default.options.ca_cert str",
+            ".config/synnax/config.json.clusters.default.options.host str",
+            ".config/synnax/config.json.clusters.default.options.insecure bool",
+            ".config/synnax/config.json.clusters.default.options.port int",
+            ".config/synnax/config.json.clusters.default.options.secure bool",
             "keyring synnax.api_key default@host:9090",
         ]

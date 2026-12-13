@@ -30,7 +30,6 @@ func String() StringZ {
 	s := StringZ{
 		dataType: StringT, expectedType: reflect.TypeFor[string](),
 	}
-	s.wrapper = s
 	return s
 }
 
@@ -42,16 +41,6 @@ func (s StringZ) Optional() StringZ { s.optional = true; return s }
 // Shape returns the base shape of the string schema.
 func (s StringZ) Shape() Shape { return s.baseZ }
 
-// Validate checks that the data is a valid string without parsing into a destination.
-func (s StringZ) Validate(data any) error {
-	if s.expectedType != nil {
-		dest := reflect.New(s.expectedType).Interface()
-		return s.Parse(data, dest)
-	}
-	var dest any
-	return s.Parse(data, &dest)
-}
-
 // validateDestinationValue validates that the destination is compatible with string
 // data.
 func (s StringZ) validateDestinationValue(dest reflect.Value) error {
@@ -62,7 +51,7 @@ func (s StringZ) validateDestinationValue(dest reflect.Value) error {
 	for destType.Kind() == reflect.Pointer {
 		destType = destType.Elem()
 	}
-	if destType.Kind() == reflect.String || destType.String() == "uuid.UUID" {
+	if destType.Kind() == reflect.String || destType == reflect.TypeFor[uuid.UUID]() {
 		return nil
 	}
 	if s.expectedType != nil &&
@@ -124,10 +113,11 @@ func (s StringZ) Dump(data any) (any, error) {
 }
 
 // Parse converts the given data from a string to the destination type. It validates the
-// data and returns an error if the data is invalid. For UUID fields, it ensures the
-// string is a valid UUID format and can parse into a UUID type. For regular string
-// fields, it accepts:
+// data and returns an error if the data is invalid. For UUID fields, or for any
+// uuid.UUID destination, it ensures the string is a valid UUID format. For regular
+// string fields, it accepts:
 //   - string values
+//   - uuid.UUID values (converted to string)
 //   - numeric values (converted to string)
 //   - boolean values (converted to string)
 func (s StringZ) Parse(data, dest any) error {
@@ -160,7 +150,9 @@ func (s StringZ) Parse(data, dest any) error {
 			}
 			dataVal = dataVal.Elem()
 		}
-		if strData, ok = formatScalar(dataVal); !ok {
+		if id, isUUID := reflect.TypeAssert[uuid.UUID](dataVal); isUUID {
+			strData = id.String()
+		} else if strData, ok = formatScalar(dataVal); !ok {
 			return invalidStringTypeError(dataVal)
 		}
 	}
@@ -171,7 +163,7 @@ func (s StringZ) Parse(data, dest any) error {
 		}
 		destVal = destVal.Elem()
 	}
-	if s.expectedType != nil && s.expectedType == reflect.TypeFor[uuid.UUID]() {
+	if s.dataType == UUIDT || destVal.Type() == reflect.TypeFor[uuid.UUID]() {
 		return s.setUUID(destVal, strData)
 	}
 	destVal.SetString(strData)

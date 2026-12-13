@@ -66,15 +66,15 @@ type document struct {
 
 const propertiesField = "properties"
 
-// edit applies a, which writes path, to a copy of the device's document. A document
-// that gains a member it does not declare, such as a path to the device's rack, is
-// rejected. An action inside the properties, which hold any JSON, skips the JSON round
-// trip of the whole document.
+// edit applies a, which writes path, to a copy of the device's document. An action
+// outside the document, such as a path to the device's rack, is rejected. An action
+// inside the properties, which hold any JSON, skips the JSON round trip of the whole
+// document.
 func edit(d Device, path []string, a patch.Action) (Device, error) {
 	if len(path) > 1 && path[0] == propertiesField {
 		return editProperties(d, path, a)
 	}
-	doc, err := patch.Edit(documentOf(d), a.Apply)
+	doc, err := patch.Edit(documentOf(d), a)
 	if err != nil {
 		return Device{}, err
 	}

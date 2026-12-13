@@ -397,7 +397,7 @@ type ImportOptions struct {
 	// envelope reaches an Importer, and a Write ignores the field.
 	Filename string
 	// Parent is the resource to create the imported resource under, such as the project
-	// of a workspace item. The registry passes it through untouched; each Importer
+	// of a schematic. The registry passes it through untouched; each Importer
 	// decides how the parent applies to its resource type, and whether it needs one.
 	Parent resource.ID
 	// Group is the group a groupable resource sits in, or nil for none. An importer

@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -177,7 +178,7 @@ struct Security {
     /// certificate.
     bool first_certificate_trusted = false;
     /// @brief returns the time to check the server certificate's validity against.
-    x::telem::NowFunc now = x::telem::TimeStamp::now;
+    x::telem::NowFunc now = x::telem::Timestamp::now;
 };
 
 /// @brief resolves the client identity for the configuration: the identity that
@@ -387,6 +388,9 @@ public:
         std::chrono::milliseconds min_cooldown = MIN_COOLDOWN;
         /// @brief the longest pause. Each pause in a row doubles up to it.
         std::chrono::milliseconds max_cooldown = MAX_COOLDOWN;
+        /// @brief the clock that times the pauses.
+        std::function<std::chrono::steady_clock::time_point()>
+            now = std::chrono::steady_clock::now;
     };
 
     /// @param store the source of the Driver certificate for secured connections.
@@ -428,7 +432,7 @@ public:
 
     /// @returns the time of the last reply from the server on a connection with the
     /// configuration, or a zero timestamp if none replied.
-    x::telem::TimeStamp last_reply(const Config &cfg) const;
+    x::telem::Timestamp last_reply(const Config &cfg) const;
 
     size_t size() const;
     size_t available_count(const std::string &endpoint) const;
@@ -469,7 +473,7 @@ private:
         /// @returns the error for an acquire that the open breaker refuses. A
         /// security error repeats, since waiting does not fix it.
         [[nodiscard]] x::errors::Error open_error() const;
-        [[nodiscard]] bool open() const;
+        [[nodiscard]] bool open(const Timing &timing) const;
         void failed(
             const x::errors::Error &err,
             const Timing &timing,
@@ -491,7 +495,7 @@ private:
     /// @brief the key of the client certificate that each group of settings uses now.
     std::unordered_map<std::string, std::string> current_keys;
     /// @brief the time of the last reply from each server, by pool key.
-    std::unordered_map<std::string, x::telem::TimeStamp> replies;
+    std::unordered_map<std::string, x::telem::Timestamp> replies;
 
     void release(const std::string &key, const std::shared_ptr<UA_Client> &client);
 

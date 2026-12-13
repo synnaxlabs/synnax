@@ -35,8 +35,8 @@ var _ = Describe("Certificate", func() {
 			Details: details,
 		}}
 		file = v1.Certificate{Variant: v1.FileCertificate{
-			Base:            v1.Base{Key: key, Name: "Plant file"},
-			CertificatePath: "/c.pem",
+			Base: v1.Base{Key: key, Name: "Plant file"},
+			Path: "/c.pem",
 		}}
 	})
 

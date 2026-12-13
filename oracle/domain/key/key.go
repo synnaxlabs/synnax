@@ -68,7 +68,6 @@ func ResolvePrimitive(ref resolution.TypeRef, table *resolution.Table) string {
 	if resolution.IsPrimitive(ref.Name) {
 		return ref.Name
 	}
-	// Use Resolve to get the type, which handles the name resolution
 	typ, ok := ref.Resolve(table)
 	if !ok {
 		return ""

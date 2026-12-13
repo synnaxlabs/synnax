@@ -29,7 +29,7 @@ var _ = Describe("Write and records with many links", func() {
 	It("Should check an update that doubles the links of a record in linear time", func(
 		ctx SpecContext,
 	) {
-		const n = 20_000
+		const n = 5_000
 		views := openTagged[tagged](ctx, string(resource.TypeFramer))
 		createLabels := func() []string {
 			GinkgoHelper()

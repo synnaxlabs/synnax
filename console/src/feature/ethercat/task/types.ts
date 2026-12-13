@@ -9,7 +9,7 @@
 
 import { channel, ethercat, type task } from "@synnaxlabs/client";
 import { DataType, id, primitive } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/feature/ethercat/device";
 import { READ_TYPE, WRITE_TYPE } from "@/feature/ethercat/types";
@@ -55,19 +55,10 @@ export const deployReadConfigZ = ethercat.readConfigZ
   })
   .check(Task.validateStreamRate);
 
-const readStatusDataZ = z
-  .object({
-    running: z.boolean(),
-    message: z.string(),
-    errors: z.array(z.object({ message: z.string(), path: z.string() })).optional(),
-  })
-  .nullish()
-  .optional();
-
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),
   config: readConfigZ,
-  statusData: readStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type ReadSchemas = typeof READ_SCHEMAS;
@@ -83,19 +74,10 @@ export const deployWriteConfigZ = ethercat.writeConfigZ.extend({
   executionRate: z.number().positive(),
 });
 
-const writeStatusDataZ = z
-  .object({
-    running: z.boolean(),
-    message: z.string(),
-    errors: z.array(z.object({ message: z.string(), path: z.string() })).optional(),
-  })
-  .nullish()
-  .optional();
-
 export const WRITE_SCHEMAS = {
   type: z.literal(WRITE_TYPE),
   config: writeConfigZ,
-  statusData: writeStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type WriteSchemas = typeof WRITE_SCHEMAS;

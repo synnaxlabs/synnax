@@ -1,0 +1,58 @@
+2026-12-09T05:13:53.5723456Z [31m     [31m×[31m should read no more ICDs once it has read every ICD[39m[33m 935[2mms[22m[39m
+2026-12-09T05:13:53.5726798Z      [32m✓[39m should read only the first page for no messages[32m 110[2mms[22m[39m
+2026-12-09T05:13:54.4453333Z  [32m✓[39m [30m[46m webkit [49m[39m src/app/pluto/Context.browser.spec.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 577[2mms[22m[39m
+2026-12-09T05:13:54.4454541Z    [32m✓[39m Pluto.Context [2m(2)[22m
+2026-12-09T05:13:54.4455454Z      [33m[2m✓[22m[39m should run a command on the keys a person set for it[33m 384[2mms[22m[39m
+2026-12-09T05:13:54.4529408Z 
+2026-12-09T05:13:54.4530480Z [31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+2026-12-09T05:13:54.4530831Z 
+2026-12-09T05:13:54.4535665Z [41m[1m FAIL [22m[49m [30m[46m webkit [49m[39m src/platform/icd/stored/useHolders.browser.spec.ts[2m > [22museHolders[2m > [22mshould read pages only until it finds each message
+2026-12-09T05:13:54.4539551Z [31m[1mTimeoutError[22m: locator.hover: Timeout 14894ms exceeded.
+2026-12-09T05:13:54.4540089Z Call log:
+2026-12-09T05:13:54.4540558Z   - waiting for locator('[data-vitest="true"]').contentFrame().locator('#styletest-corner')
+2026-12-09T05:13:54.4541389Z [39m
+2026-12-09T05:13:54.4542203Z [90m [2m❯[22m hover ../lyra/src/styletest/styletest.tsx:[2m61:23[22m[39m
+2026-12-09T05:13:54.4542767Z 
+2026-12-09T05:13:54.4551760Z 
+2026-12-09T05:13:54.4552088Z Trace:
+2026-12-09T05:13:54.4552959Z [2m  step   locator                        start  duration  location[22m
+2026-12-09T05:13:54.4553999Z [31m  hover  [36mlocator('#styletest-corner')[31m  +334ms   15014ms  [2m../lyra/src/styletest/styletest.tsx:61:23[22m[39m
+2026-12-09T05:13:54.4554482Z 
+2026-12-09T05:13:54.4554751Z [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+2026-12-09T05:13:54.4554981Z 
+2026-12-09T05:13:54.4564207Z [41m[1m FAIL [22m[49m [30m[46m webkit [49m[39m src/platform/icd/stored/useHolders.browser.spec.ts[2m > [22museHolders[2m > [22mshould read no more ICDs once it has read every ICD
+2026-12-09T05:13:54.4566412Z [31m[1mAssertionError[22m: expected "more" to be called 1 times, but got 2 times[39m
+2026-12-09T05:13:54.4567131Z 
+2026-12-09T05:13:54.4567376Z Failure screenshot:
+2026-12-09T05:13:54.4569102Z   - [2m.vitest/attachments/failure-screenshots/useHolders.browser.spec.ts/useHolders---should-read-no-more-ICDs-once-it-has-read-every-ICD.png[22m
+2026-12-09T05:13:54.4570324Z 
+2026-12-09T05:13:54.4571391Z [36m [2m❯[22m toHaveBeenCalledTimes src/platform/icd/stored/useHolders.browser.spec.ts:[2m106:18[22m[39m
+2026-12-09T05:13:54.4601672Z     [90m104|[39m     await waitFor(() => expect(keysOf(result.current)).toEqual([holder…
+2026-12-09T05:13:54.4602725Z     [90m105|[39m     [34mrerender[39m()[33m;[39m
+2026-12-09T05:13:54.4603870Z     [90m106|[39m     [34mexpect[39m(more)[33m.[39m[34mtoHaveBeenCalledTimes[39m(reads)[33m;[39m
+2026-12-09T05:13:54.4604859Z     [90m   |[39m                  [31m^[39m
+2026-12-09T05:13:54.4605497Z     [90m107|[39m   })[33m;[39m
+2026-12-09T05:13:54.4606017Z     [90m108|[39m
+2026-12-09T05:13:54.4606253Z 
+2026-12-09T05:13:54.4622079Z 
+2026-12-09T05:13:54.4623350Z [2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m6 passed[39m[22m[90m (7)[39m
+2026-12-09T05:13:54.4624086Z 
+2026-12-09T05:13:54.4624270Z Trace:
+2026-12-09T05:13:54.4625147Z [2m  step   locator                        start  duration  location[22m
+2026-12-09T05:13:54.4626624Z   hover  [36mlocator('#styletest-corner')[39m  +832ms      24ms  [2m../lyra/src/styletest/styletest.tsx:61:23[22m
+2026-12-09T05:13:54.4627456Z 
+2026-12-09T05:13:54.4627984Z [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+2026-12-09T05:13:54.4628420Z 
+2026-12-09T05:13:54.4629322Z [2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m158 passed[39m[22m[90m (160)[39m
+2026-12-09T05:13:54.4630363Z [2m   Start at [22m 05:12:38
+2026-12-09T05:13:54.4632098Z [2m   Duration [22m 75.65s[2m (tests 53%, import 18%, setup 16%, worker 13%)[22m
+2026-12-09T05:13:54.4635504Z 
+2026-12-09T05:13:54.4651606Z 
+2026-12-09T05:13:54.4665911Z ##[error]AssertionError: expected "more" to be called 1 times, but got 2 times
+ ❯ toHaveBeenCalledTimes src/platform/icd/stored/useHolders.browser.spec.ts:106:18
+
+
+2026-12-09T05:13:54.9014556Z [ELIFECYCLE] Test failed. See above for more details.
+2026-12-09T05:13:54.9032503Z ##[error]command (/home/runner/work/synnax/synnax/console) /home/runner/setup-pnpm/pnpm run test --run --project *webkit --maxWorkers=2 --shard=10/40 exited (1)
+2026-12-09T05:13:54.9035583Z @synnaxlabs/console#test:  ERROR  command (/home/runner/work/synnax/synnax/console) /home/runner/setup-pnpm/pnpm run test --run --project *webkit --maxWorkers=2 --shard=10/40 exited (1)
+2026-12-09T05:13:54.9036320Z 

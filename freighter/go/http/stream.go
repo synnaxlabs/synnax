@@ -52,8 +52,8 @@ type WSMessage[P freighter.Payload] struct {
 	Payload P `json:"payload"`
 	// Err is the error payload to send if the WSMessage type is WSMessageTypeClose.
 	Err errors.Payload `json:"error"`
-	// Type represents the type of WSMessage being sent. One of WSMessageTypeData or
-	// WSMessageTypeClose.
+	// Type represents the type of WSMessage being sent. One of WSMessageTypeData,
+	// WSMessageTypeClose, or WSMessageTypeOpen.
 	Type WSMessageType `json:"type"`
 }
 
@@ -84,14 +84,11 @@ type streamCoreConfig struct {
 	alamos.Instrumentation
 	writeDeadline time.Duration
 	// forced closes when a server middleware ends the handler's context with a cause.
-	// Nil on a client.
 	forced <-chan struct{}
-	// cause is nil on a client.
-	cause func() error
+	cause  func() error
 }
 
-// streamCore is the common functionality implemented by both the client and server
-// streams.
+// streamCore reads and writes the messages of a server stream.
 type streamCore[I, O freighter.Payload] struct {
 	// peerMu guards peerCloseErr, which Send and Receive can touch from different
 	// goroutines.
@@ -102,8 +99,6 @@ type streamCore[I, O freighter.Payload] struct {
 	successfulShutdown chan struct{}
 	streamCoreConfig
 }
-
-func (c *streamCore[I, O]) peerClosed() bool { return c.peerError() != nil }
 
 func (c *streamCore[I, O]) peerError() error {
 	c.peerMu.Lock()
@@ -195,9 +190,6 @@ func (c *streamCore[I, O]) close() error {
 }
 
 func (c *streamCore[I, O]) forcedCause() error {
-	if c.cause == nil {
-		return nil
-	}
 	cause := c.cause()
 	if cause == nil || errors.Is(cause, context.Canceled) {
 		return nil

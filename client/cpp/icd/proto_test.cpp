@@ -164,10 +164,7 @@ const x::json::json FULL_ICD = {
 };
 
 void expect_round_trips(const x::json::json &j) {
-    const auto ic = parse_icd(j);
-    const auto pb = ASSERT_NIL_P(ic.to_proto());
-    const auto parsed = ASSERT_NIL_P(ICD::from_proto(pb));
-    EXPECT_EQ(parsed.to_json(), ic.to_json());
+    x::testutil::expect_proto_round_trip(parse_icd(j));
 }
 
 /// @brief expects the value that j parses to to come back from protobuf as j.

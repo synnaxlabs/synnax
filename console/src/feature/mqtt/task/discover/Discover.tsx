@@ -21,7 +21,6 @@ import { type json, math, payload, search } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { useEffect, useState } from "react";
 
-import type { Device } from "@/feature/mqtt/device";
 import {
   type Choices,
   findKinds,
@@ -41,6 +40,7 @@ import {
   type TopicPicks,
   useTopicListen,
 } from "@/feature/mqtt/task/discover/Topics";
+import type { StoredBroker } from "@/feature/mqtt/task/stored";
 import type { HeldEntry } from "@/feature/mqtt/task/types";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
@@ -109,7 +109,7 @@ export interface Kind<E> {
 }
 
 export interface Params<E> {
-  device: Device.Device;
+  device: StoredBroker;
   /** What the task holds now. */
   entries: HeldEntry[];
   /**

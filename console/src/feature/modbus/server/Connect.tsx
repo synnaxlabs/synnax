@@ -9,7 +9,7 @@
 
 import "@/feature/modbus/device/Connect.css";
 
-import { modbus, TimeSpan } from "@synnaxlabs/client";
+import { modbus, status, TimeSpan } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -18,6 +18,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
+import type { Flux } from "@synnaxlabs/pluto";
 import { deep, Density } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -27,8 +28,10 @@ import {
   type formSchema,
   INITIAL_CONNECTIONS,
   INITIAL_VALUES,
+  type RetrieveQuery,
   useForm,
 } from "@/feature/modbus/server/queries";
+import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -38,13 +41,53 @@ const tcp = deep.variant(connectionPath, "transport", "tcp");
 const serial = deep.variant(connectionPath, "transport", "rtu");
 const policyPath = formPath.requestPolicy;
 
-/** The connect form of a typed Modbus server. Closes with the key of the server. */
-export const Connect = ({
+// Matches PROBE_WAIT in the Driver: how long a probe waits for its turn on a connection
+// that other units' requests keep busy.
+const PROBE_WAIT = TimeSpan.seconds(10);
+
+// The base covers the command round trip. Each attempt can spend one timeout to connect
+// and one to wait for the reply.
+const testConnectionTimeout = (
+  { timeout, retries }: modbus.server.Connection,
+  { delay }: modbus.server.RequestPolicy,
+): TimeSpan =>
+  TimeSpan.seconds(10)
+    .add(PROBE_WAIT)
+    .add(
+      new TimeSpan(timeout)
+        .mult(2)
+        .add(delay)
+        .mult(retries + 1),
+    );
+
+/** Saves the server only when the Driver on its rack reaches it. */
+const testConnection = async ({
+  client,
+  get,
+}: Flux.FormBeforeSaveParams<RetrieveQuery, typeof formSchema>): Promise<boolean> => {
+  const scanTask = await client.tasks.retrieve({
+    type: Device.SCAN_TYPE,
+    rack: get(formPath.rack).value,
+    one: true,
+  });
+  const connection = get(connectionPath).value;
+  const requestPolicy = get(policyPath).value;
+  const res = await scanTask.executeCommandSync({
+    type: Device.TEST_CONNECTION_COMMAND_TYPE,
+    timeout: testConnectionTimeout(connection, requestPolicy),
+    args: { serverConnection: connection, requestPolicy },
+  });
+  if (res.variant === "error") throw status.toError(res);
+  return true;
+};
+
+const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
+  const { capture } = Analytics.use();
   const {
     form,
     save,
@@ -53,7 +96,11 @@ export const Connect = ({
   } = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => close(get(formPath.key).value),
+    beforeSave: testConnection,
+    afterSave: ({ get }) => {
+      if (deviceKey == null) capture("device_connected", { integration: "modbus" });
+      close(get(formPath.key).value);
+    },
   });
   const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
@@ -215,6 +262,19 @@ export const Connect = ({
   );
 };
 
+export const NETWORK: PlatformDevice.Network = {
+  key: Device.INTEGRATION_KEY,
+  name: "Modbus",
+  title: "Modbus server",
+  description: "Read and write registers and coils over Modbus TCP or Modbus RTU.",
+  icon: <Icon.Logo.Modbus />,
+  make: Device.MAKE,
+  scanType: Device.SCAN_TYPE,
+  location: { shape: "address" },
+  Connect,
+};
+
+/** Opens the connect form of a new Modbus server, or of the one with the key. */
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
   Device.INTEGRATION_KEY,

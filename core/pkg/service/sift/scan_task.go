@@ -15,12 +15,10 @@ import (
 
 	assetsv1 "github.com/sift-stack/sift/go/gen/sift/assets/v1"
 	pingv1 "github.com/sift-stack/sift/go/gen/sift/ping/v1"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -31,9 +29,7 @@ import (
 )
 
 const (
-	// testConnectionCommand pings a proposed Sift connection.
-	testConnectionCommand = "test_connection"
-	// listAssetsCommand lists the assets that a Sift device can see.
+	// listAssetsCommand lists the assets that a Sift environment can see.
 	listAssetsCommand = "list_assets"
 	// uploadCommand queues an upload of the data of a range or a time range.
 	uploadCommand = "upload"
@@ -41,26 +37,15 @@ const (
 	listUploadsCommand = "list_uploads"
 )
 
-// grantArgs are the arguments of a command that carries a grant. The task runs the
-// command that the grant stores, not the carrier's.
-type grantArgs struct {
-	Grant grant.Key `json:"grant"`
-}
-
-type testConnectionArgs struct {
-	// Connection is the connection to test.
-	Connection Properties `json:"connection"`
-}
-
 type listAssetsArgs struct {
-	// Device is the key of the Sift device to list the assets of.
-	Device device.Key `json:"device"`
+	// Environment is the key of the Sift environment to list the assets of.
+	Environment environment.Key `json:"environment"`
 }
 
 type listAssetsResult struct {
 	// Assets are the names of the assets, in the order Sift lists them.
 	Assets []string `json:"assets"`
-	// Last is the asset of the newest upload from the device, or empty.
+	// Last is the asset of the newest upload to the environment, or empty.
 	Last string `json:"last"`
 }
 
@@ -84,18 +69,18 @@ type listUploadsResult struct {
 // listAssetsPageSize is the most assets Sift returns in one page.
 const listAssetsPageSize = 1000
 
-// scanner checks Sift devices and answers their commands.
+// scanner checks the Sift environments of a rack and answers their commands.
 type scanner struct {
 	cfg FactoryConfig
-	// rack is the rack of the task, which reads the API key a connection test names.
+	// rack is the rack of the task, which must hold the environment a command names.
 	rack rack.Key
 }
 
-var _ driver.Scanner[device.Device] = scanner{}
+var _ driver.Scanner[environment.Environment] = scanner{}
 
 // Check implements driver.Scanner.
-func (s scanner) Check(ctx context.Context, dev device.Device) error {
-	return s.withDevice(ctx, dev, ping)
+func (s scanner) Check(ctx context.Context, e environment.Environment) error {
+	return withEnvironment(ctx, s.cfg, e, ping)
 }
 
 func ping(ctx context.Context, conn *grpc.ClientConn) error {
@@ -109,8 +94,6 @@ func (s scanner) Exec(
 	cmd task.Command,
 ) (msgpack.EncodedJSON, error) {
 	switch cmd.Type {
-	case testConnectionCommand:
-		return nil, s.testConnection(ctx, cmd)
 	case listAssetsCommand:
 		return s.listAssets(ctx, cmd)
 	case uploadCommand:
@@ -140,45 +123,6 @@ func (s scanner) Exec(
 	}
 }
 
-func (s scanner) testConnection(ctx context.Context, cmd task.Command) error {
-	var carrier grantArgs
-	if err := cmd.Args.Unmarshal(&carrier); err != nil {
-		return errors.Wrap(err, "invalid grant")
-	}
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout.Duration())
-	defer cancel()
-	g, values, err := s.cfg.Secret.Resolve(
-		ctx,
-		s.rack.ResourceID(),
-		cmd.Task,
-		carrier.Grant,
-	)
-	if err != nil {
-		return err
-	}
-	var args testConnectionArgs
-	if err = g.Command.Args.Unmarshal(&args); err != nil {
-		return errors.Wrap(err, "invalid connection")
-	}
-	if err = args.Connection.validate(); err != nil {
-		return err
-	}
-	apiKey, ok := values[args.Connection.APIKey]
-	if !ok {
-		return errors.Wrapf(
-			access.ErrDenied,
-			"grant does not hold API key %s",
-			args.Connection.APIKey,
-		)
-	}
-	return withConnection(
-		ctx,
-		s.cfg,
-		uriConnection(args.Connection.URI, string(apiKey)),
-		ping,
-	)
-}
-
 func (s scanner) listAssets(
 	ctx context.Context,
 	cmd task.Command,
@@ -187,17 +131,15 @@ func (s scanner) listAssets(
 	if err := cmd.Args.Unmarshal(&args); err != nil {
 		return nil, errors.Wrap(err, "invalid arguments")
 	}
-	var dev device.Device
-	if err := s.cfg.Device.NewRetrieve().
-		Where(device.MatchKeys(args.Device)).
-		Entry(&dev).
-		Exec(ctx, s.cfg.DB); err != nil {
+	e, err := retrieveEnvironment(ctx, s.cfg, args.Environment, s.rack)
+	if err != nil {
 		return nil, err
 	}
 	res := listAssetsResult{Assets: []string{}}
-	if err := s.withDevice(
+	if err = withEnvironment(
 		ctx,
-		dev,
+		s.cfg,
+		e,
 		func(ctx context.Context, conn *grpc.ClientConn) error {
 			client := assetsv1.NewAssetServiceClient(conn)
 			req := &assetsv1.ListAssetsRequest{PageSize: listAssetsPageSize}
@@ -218,29 +160,25 @@ func (s scanner) listAssets(
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	if res.Last, err = lastAsset(ctx, s.cfg.DB, s.cfg.Status, dev.Key); err != nil {
+	if res.Last, err = lastAsset(ctx, s.cfg.DB, s.cfg.Status, e.Key); err != nil {
 		return nil, err
 	}
 	return msgpack.NewEncodedJSON(res)
 }
 
-// withDevice connects to the Sift API of dev and calls f with the connection. f must
+// withEnvironment connects to the Sift API of e and calls f with the connection. f must
 // return within the factory timeout.
-func (s scanner) withDevice(
+func withEnvironment(
 	ctx context.Context,
-	dev device.Device,
+	cfg FactoryConfig,
+	e environment.Environment,
 	f func(context.Context, *grpc.ClientConn) error,
 ) error {
-	props, err := decodeProperties(dev)
+	c, err := connectionOf(ctx, cfg, e)
 	if err != nil {
 		return err
 	}
-	c, err := deviceConnection(ctx, s.cfg.Secret, s.cfg.DB, props)
-	if err != nil {
-		return err
-	}
-	return withConnection(ctx, s.cfg, c, f)
+	return withConnection(ctx, cfg, c, f)
 }
 
 // withConnection opens c and calls f with the connection. f must return within the

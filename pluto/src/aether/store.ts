@@ -126,6 +126,14 @@ interface Entry<
    * it has not seen, so they ride out immediately after it. */
   pendingInvokes: aether.MainInvokeRequest[];
   invokeTimeout?: CrudeTimeSpan;
+  /** The top-level keys each side changed after the create, kept only when the store
+   * runs with `strictWriters`. */
+  writers: Writers | null;
+}
+
+interface Writers {
+  main: Set<string>;
+  worker: Set<string>;
 }
 
 /** Arguments accepted by {@link Store.stage}. */
@@ -195,6 +203,9 @@ export interface StoreConfig {
   workerEnabled?: boolean;
   /** Default timeout for async method invocations. Defaults to 5s. */
   invokeTimeout?: CrudeTimeSpan;
+  /** Reports an error when main and the worker both change one top-level field of a
+   * component's state. For specs: the check keeps a key set per component. */
+  strictWriters?: boolean;
 }
 
 /**
@@ -391,6 +402,10 @@ export class Store {
       transfer: [...initialTransfer],
       pendingInvokes: [],
       invokeTimeout,
+      writers:
+        this.config.strictWriters === true
+          ? { main: new Set(), worker: new Set() }
+          : null,
     };
     return this.buildHandle(entry, methodsSchema);
   }
@@ -480,6 +495,7 @@ export class Store {
     // Drop pushes for a detached path — possible when delete/update messages cross
     // in flight, or after a StrictMode pseudo-unmount.
     if (entry == null) return;
+    this.recordWrites(entry, "worker", state);
     entry.state = zod.parse(
       entry.schema,
       { ...entry.state, ...state },
@@ -487,6 +503,29 @@ export class Store {
     );
     this.listeners.get(id)?.forEach((l) => l());
     entry.onReceiveRef?.current?.(entry.state);
+  }
+
+  /** Adds the keys of a delta to the writer's set and reports each key that the other
+   * side changed too. A no-op unless the store runs with `strictWriters`. */
+  private recordWrites(
+    entry: Entry,
+    writer: keyof Writers,
+    changed: record.Unknown,
+  ): void {
+    const { writers } = entry;
+    if (writers == null) return;
+    const other = writer === "main" ? writers.worker : writers.main;
+    const shared: string[] = [];
+    for (const key of Object.keys(changed)) {
+      writers[writer].add(key);
+      if (other.has(key)) shared.push(key);
+    }
+    if (shared.length === 0) return;
+    this.setError(
+      new Error(
+        `[aether.store] main and the worker both write ${shared.join(", ")} of ${entry.type} at ${entry.path.join(" / ")}. Give each top-level state field one writer.`,
+      ),
+    );
   }
 
   private buildHandle<
@@ -507,16 +546,16 @@ export class Store {
       // the state rides along on that message instead and the transfer list merges
       // into it. Ownership of each Transferable still moves exactly once.
       if (entry.phase !== "live") entry.transfer.push(...transfer);
-      else
-        this.outbound.send(
-          {
-            variant: "update",
-            path: entry.path,
-            state: aether.delta(prev, entry.state),
-            type: entry.type,
-          },
-          transfer,
-        );
+      else {
+        const changed = aether.delta(prev, entry.state);
+        if (Object.keys(changed).length > 0) {
+          this.recordWrites(entry, "main", changed);
+          this.outbound.send(
+            { variant: "update", path: entry.path, state: changed, type: entry.type },
+            transfer,
+          );
+        }
+      }
       this.listeners.get(id)?.forEach((l) => l());
     };
 

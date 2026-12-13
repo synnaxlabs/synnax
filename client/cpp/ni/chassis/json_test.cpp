@@ -23,8 +23,6 @@ TEST(Chassis, RoundTripsProto) {
         .resource_name = "{GUID}",
         .model = "cDAQ-9189",
     };
-    const auto pb = ASSERT_NIL_P(chassis.to_proto());
-    const auto parsed = ASSERT_NIL_P(Chassis::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), chassis.to_json());
+    x::testutil::expect_proto_round_trip(chassis);
 }
 }

@@ -15,6 +15,7 @@ import (
 	"path"
 	"sync"
 
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
@@ -63,6 +64,8 @@ type Handle struct {
 	prev, next *Handle
 }
 
+var _ io.WriterAt = (*Handle)(nil)
+
 // acquire returns the open file of h and counts the caller as a user of it. When every
 // open file of the budget is in use, acquire waits for one to become idle, or opens the
 // file past the limit when past is true.
@@ -109,6 +112,12 @@ func (h *Handle) openFile() (xfs.File, error) {
 	if err != nil {
 		if !h.held {
 			b.open--
+		}
+		if h.flag == openFlag && errors.Is(err, os.ErrNotExist) {
+			return nil, errors.Mark(
+				errors.Wrapf(err, "segment file %s is missing", h.name),
+				place.ErrCorrupt,
+			)
 		}
 		return nil, err
 	}

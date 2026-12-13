@@ -10,7 +10,6 @@
 package arc_test
 
 import (
-	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -44,24 +43,15 @@ var _ = Describe("Change propagation", Ordered, func() {
 	resynced := func(actual any) AsyncAssertion {
 		return Eventually(actual).WithTimeout(5 * time.Second)
 	}
-	// write runs fn in a transaction of its own, so its commit schedules resyncs.
-	write := func(ctx context.Context, fn func(arc.Writer) error) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
-	}
 	textSource := func(raw string) arc.Source {
 		return arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}}
 	}
 	createArc := func(ctx SpecContext, t arc.Type, name, raw string) arc.Arc {
 		GinkgoHelper()
-		a := newArc(t, arc.Base{Name: name, Source: textSource(raw)})
-		Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
-			To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
-		return a
+		return createDeleted(
+			ctx,
+			newArc(t, arc.Base{Name: name, Source: textSource(raw)}),
+		)
 	}
 	// editor is the last replica that overwrite used. Each call takes a new one, so its
 	// character ids never collide with an earlier call's.

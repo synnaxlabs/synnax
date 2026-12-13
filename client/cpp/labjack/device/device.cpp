@@ -9,6 +9,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/labjack/device/device.h"
+#include "client/cpp/labjack/device/proto.gen.h"
 
 namespace synnax::labjack::device {
 Client::Client(

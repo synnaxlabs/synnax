@@ -246,7 +246,7 @@ const PaintControl = ({ drawingColor }: PaintControlProps): ReactElement => {
     value?.type === "entry"
       ? values.states.find((s) => s.key === value.state)
       : undefined,
-    at == null ? new Map() : Spec.stateValues(at),
+    Spec.stateValues(at),
   );
   return (
     <Paint
@@ -421,6 +421,7 @@ const SizeFields = (): ReactElement => (
           value={Math.round(value * 100)}
           onChange={(v) => onChange(v / 100)}
           bounds={SCALE_BOUNDS}
+          integer
           dragScale={0.5}
           endContent="%"
           tooltip="The scale of a new node"

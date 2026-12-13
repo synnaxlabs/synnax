@@ -137,8 +137,8 @@ export const resolveKeybindings = async (): Promise<IKeybindingService> => {
  * Gives the page each of its keys that reaches commands from a text field, when an
  * editor has focus, as any other field does. The key leaves Monaco's VS Code workbench
  * commands, such as Mod+P to open a file, but Monaco's own editing keeps it, such as
- * Mod+/ to comment a line. The submit key always goes to the page. The rules follow
- * the bindings of the nearest shortcut provider.
+ * Mod+/ to comment a line. The submit key always goes to the page. The rules follow the
+ * bindings of the nearest shortcut provider.
  */
 export const usePageKeys = (
   monaco: Monaco | null,

@@ -27,8 +27,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// openLog opens and runs Cesium on the pointer log in fs, with opts, and returns its
-// close.
+// openLog opens and runs Cesium on the pointer log in fs, with the smallest log and
+// opts, and returns its close. The smallest log keeps each crash image small: an open
+// writes its whole log file as zeros.
 func openLog(
 	ctx context.Context,
 	fs xfs.FS,
@@ -37,7 +38,9 @@ func openLog(
 	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
+		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
+		cesium.WithLogFileSize(minLogFileSize),
 	}, opts...)...)
 	if err != nil {
 		return nil, nil, err
@@ -254,7 +257,7 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should put the Restart in log 1 when a crash past three quarters of it finds "+
 		"no room for log 2", func(ctx SpecContext) {
-		const size = log.MinFileSize
+		const size = minLogFileSize
 		small := cesium.WithLogFileSize(telem.Size(size))
 		disk := MustSucceed(fault.New(fault.Config{}))
 		end := &atomic.Int64{}
@@ -263,7 +266,9 @@ var _ = Describe("Pointer log open check", func() {
 		)
 		// The open fills log 1 with zeros.
 		end.Store(0)
-		Expect(fillLog(ctx, db, 1, end, size/4*3+32*log.BlockSize)).To(Succeed())
+		Expect(
+			fillLog(ctx, db, 1, endsPast(end, size/4*3+32*log.BlockSize)),
+		).To(Succeed())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{
 			Image: fault.Config{Capacity: size + 1<<20},
 		}))
@@ -274,12 +279,15 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should create a channel on a disk with room for it but not for the next log",
 		func(ctx SpecContext) {
-			disk := MustSucceed(fault.New(fault.Config{Capacity: log.FileSize + 1<<20}))
+			disk := MustSucceed(
+				fault.New(fault.Config{Capacity: minLogFileSize + 1<<20}),
+			)
 			db, closeDB := MustSucceed2(openLog(ctx, disk))
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: 1, IsIndex: true, DataType: telem.TimestampT,
 			})).To(Succeed())
 			Expect(closeDB()).To(Succeed())
+			Expect(disk.Stat(log.Name(2))).Error().To(MatchError(os.ErrNotExist))
 		},
 	)
 })

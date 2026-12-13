@@ -208,6 +208,55 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		)
 
 		It(
+			"Should publish no diagnostic for a comment on the last line",
+			func(ctx SpecContext) {
+				client := &MockClient{}
+				server.SetClient(client)
+				OpenDocument(
+					server,
+					ctx,
+					generateBlockURI("diagnostic-comment"),
+					"x := sensor * 2.0\nreturn x // doubled",
+					"arc",
+				)
+				Expect(client.Diagnostics()).To(BeEmpty())
+			},
+		)
+
+		DescribeTable(
+			"Should place a parse error at the end of an unfinished last line",
+			func(ctx SpecContext, content string, end protocol.Position) {
+				client := &MockClient{}
+				server.SetClient(client)
+				OpenDocument(
+					server,
+					ctx,
+					generateBlockURI("diagnostic-unfinished"),
+					content,
+					"arc",
+				)
+				diags := client.Diagnostics()
+				Expect(diags).ToNot(BeEmpty())
+				Expect(diags[0].Range.Start).To(Equal(end))
+			},
+			Entry(
+				"on one line",
+				"return sensor *",
+				protocol.Position{Line: 0, Character: 15},
+			),
+			Entry(
+				"on the second line",
+				"x := sensor * 2.0\nreturn x *",
+				protocol.Position{Line: 1, Character: 10},
+			),
+			Entry(
+				"that ends in a newline",
+				"return sensor *\n",
+				protocol.Position{Line: 1, Character: 0},
+			),
+		)
+
+		It(
 			"Should place a parse error on the first line at its block position",
 			func(ctx SpecContext) {
 				client := &MockClient{}

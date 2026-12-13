@@ -84,19 +84,19 @@ var _ = Describe("Channel limit count", func() {
 		Expect(create(ctx, &ch)).To(Succeed())
 		rollback := errors.New("rollback")
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			builtIn := channel.Channel{
+			builtin := channel.Channel{
 				Name:     ch.Name,
 				DataType: ch.DataType,
 				IsIndex:  true,
 			}
-			if err := chSvc.NewWriter(tx).Declare(ctx, &builtIn); err != nil {
+			if err := chSvc.NewWriter(tx).Declare(ctx, &builtin); err != nil {
 				return err
 			}
-			Expect(builtIn.Key()).To(Equal(ch.Key()))
+			Expect(builtin.Key()).To(Equal(ch.Key()))
 			gorp.BeforeCommit(tx, func(context.Context) error { return rollback })
 			return nil
 		})).To(MatchError(rollback))
-		Expect(chSvc.IsBuiltIn(ch.Key())).To(BeFalse())
+		Expect(chSvc.IsBuiltin(ch.Key())).To(BeFalse())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return chSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})).To(Succeed())

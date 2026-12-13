@@ -29,8 +29,8 @@ export type TextProps<E extends Generic.ElementType = "p"> = Base.TextProps<E> &
       }
     | {
         /**
-         * A binding to print that no command owns, such as a mouse gesture. Its key
-         * may be Click.
+         * A binding to print that no command owns, such as a mouse gesture. Its key may
+         * be Click.
          */
         binding: Binding;
         command?: never;
@@ -61,8 +61,8 @@ const OPTION = <Icon.Keyboard.Option />;
 const SHIFT = <Icon.Keyboard.Shift />;
 const COMMAND = <Icon.Keyboard.Command />;
 
-// macOS prints modifiers in Apple's order, ⌃ ⌥ ⇧ ⌘. Other platforms spell them out,
-// and Control is the same key as Mod there.
+// macOS prints modifiers in Apple's order, ⌃ ⌥ ⇧ ⌘. Other platforms spell them out, and
+// Control is the same key as Mod there.
 const symbols = (chord: Chord, mac: boolean): (ReactElement | string)[] => {
   const out: (ReactElement | string)[] = [];
   if (mac) {

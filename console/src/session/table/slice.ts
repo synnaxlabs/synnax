@@ -11,7 +11,7 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { table } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { Properties } from "@synnaxlabs/pluto";
-import z from "zod";
+import * as z from "zod";
 
 import { Window } from "@/session/window";
 

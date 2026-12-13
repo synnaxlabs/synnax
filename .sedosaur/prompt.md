@@ -25,6 +25,9 @@ Do not report:
   worse. Unchanged code that the change makes wrong is in scope, such as a type or a doc
   that still names the old shape.
 - A narrow bug, except as "How likely it is" allows.
+- A claim that rests only on a document outside the repository that you cannot read,
+  such as a standard, a regulation, a spec, vendor docs, or release notes. Your memory
+  of such a document can be out of date, and no one can show you the current text.
 
 ## How to review
 

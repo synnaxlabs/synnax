@@ -60,17 +60,13 @@ type Resolver struct {
 
 // ResolveTypeRef converts a TypeRef to a language-specific type string.
 func (r *Resolver) ResolveTypeRef(typeRef resolution.TypeRef, ctx *Context) string {
-	// Handle type parameters
 	if typeRef.IsTypeParam() && typeRef.TypeParam != nil {
-		// For languages that don't support advanced generics, substitute
-		// type parameters with defaults using their default value
 		if ctx.SubstituteDefaultedTypeParams && typeRef.TypeParam.HasDefault() {
 			return r.ResolveTypeRef(*typeRef.TypeParam.Default, ctx)
 		}
 		return typeRef.TypeParam.Name
 	}
 
-	// Handle Array<T> - both dynamic [] and fixed-size [N]
 	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
 		elemType := r.ResolveTypeRef(typeRef.TypeArgs[0], ctx)
 		if typeRef.ArraySize != nil {
@@ -79,14 +75,12 @@ func (r *Resolver) ResolveTypeRef(typeRef resolution.TypeRef, ctx *Context) stri
 		return r.Formatter.FormatArray(elemType)
 	}
 
-	// Handle Map<K, V>
 	if typeRef.Name == "Map" && len(typeRef.TypeArgs) >= 2 {
 		keyType := r.ResolveTypeRef(typeRef.TypeArgs[0], ctx)
 		valType := r.ResolveTypeRef(typeRef.TypeArgs[1], ctx)
 		return r.Formatter.FormatMap(keyType, valType)
 	}
 
-	// Handle primitives
 	if primitives.IsPrimitive(typeRef.Name) {
 		mapping := r.PrimitiveMapper.Map(typeRef.Name)
 		for _, imp := range mapping.Imports {
@@ -95,7 +89,6 @@ func (r *Resolver) ResolveTypeRef(typeRef resolution.TypeRef, ctx *Context) stri
 		return mapping.TargetType
 	}
 
-	// Resolve named type
 	resolved, ok := typeRef.Resolve(ctx.Table)
 	if !ok {
 		return r.Formatter.FallbackType()

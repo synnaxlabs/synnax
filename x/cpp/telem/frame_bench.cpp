@@ -79,50 +79,19 @@ static void BM_SeriesDeepCopy(benchmark::State &state) {
     state.SetBytesProcessed(state.iterations() * num_bytes);
 }
 
-BENCHMARK(BM_SeriesDeepCopy)
-    ->ArgNames({"bytes"})
-    ->Arg(32)
-    ->Arg(16384)
-    ->Arg(65536)
-    ->Arg(491520);
+BENCHMARK(BM_SeriesDeepCopy)->ArgNames({"bytes"})->Arg(32)->Arg(16384)->Arg(65536);
 
-static void BM_SeriesMove(benchmark::State &state) {
-    const auto num_bytes = state.range(0);
-    const auto num_samples = static_cast<size_t>(num_bytes) / sizeof(float);
-    for (auto _: state) {
-        state.PauseTiming();
-        auto series = make_float_series(num_samples);
-        state.ResumeTiming();
-        auto moved = x::telem::Series(std::move(series));
-        benchmark::DoNotOptimize(moved);
-    }
-    state.SetBytesProcessed(state.iterations() * num_bytes);
-}
-
-BENCHMARK(BM_SeriesMove)
-    ->ArgNames({"bytes"})
-    ->Arg(32)
-    ->Arg(16384)
-    ->Arg(65536)
-    ->Arg(491520);
-
+/// @brief a shallow copy only adds a reference, so its cost does not depend on the
+/// size of the series.
 static void BM_SeriesShallowCopy(benchmark::State &state) {
-    const auto num_bytes = state.range(0);
-    const auto num_samples = static_cast<size_t>(num_bytes) / sizeof(float);
-    auto series = make_float_series(num_samples);
+    auto series = make_float_series(1000);
     for (auto _: state) {
         auto copy = series.shallow_copy();
         benchmark::DoNotOptimize(copy);
     }
-    state.SetBytesProcessed(state.iterations() * num_bytes);
 }
 
-BENCHMARK(BM_SeriesShallowCopy)
-    ->ArgNames({"bytes"})
-    ->Arg(32)
-    ->Arg(16384)
-    ->Arg(65536)
-    ->Arg(491520);
+BENCHMARK(BM_SeriesShallowCopy);
 
 static void BM_FrameShallowCopy(benchmark::State &state) {
     const auto &w = WORKLOADS[state.range(0)];
@@ -131,52 +100,23 @@ static void BM_FrameShallowCopy(benchmark::State &state) {
         auto copy = frame.shallow_copy();
         benchmark::DoNotOptimize(copy);
     }
-    state.SetBytesProcessed(
-        static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(w.total_bytes())
-    );
     state.SetLabel(w.name);
 }
 
 BENCHMARK(BM_FrameShallowCopy)->DenseRange(0, 3);
 
-static void BM_FrameDeepCopy(benchmark::State &state) {
+/// @brief builds a frame as a read task does: a series of the channel's data type and
+/// capacity for each channel, filled from the driver's buffer with write_casted.
+static void BM_FrameFromBuffer(benchmark::State &state) {
     const auto &w = WORKLOADS[state.range(0)];
-    auto frame = make_frame(w.channels, w.samples, w.dt);
-    for (auto _: state) {
-        auto copy = frame.deep_copy();
-        benchmark::DoNotOptimize(copy);
-    }
-    state.SetBytesProcessed(
-        static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(w.total_bytes())
-    );
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_FrameDeepCopy)->DenseRange(0, 3);
-
-static void BM_FrameMove(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    for (auto _: state) {
-        state.PauseTiming();
-        auto frame = make_frame(w.channels, w.samples, w.dt);
-        state.ResumeTiming();
-        auto moved = x::telem::Frame(std::move(frame));
-        benchmark::DoNotOptimize(moved);
-    }
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_FrameMove)->DenseRange(0, 3);
-
-static void BM_FrameConstruct(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    std::vector<std::vector<float>> data(w.channels);
-    for (auto &d: data)
-        d.assign(w.samples, 1.0f);
+    const std::vector<double> buf(w.channels * w.samples, 1.0);
     for (auto _: state) {
         x::telem::Frame frame(w.channels);
-        for (uint32_t ch = 0; ch < w.channels; ch++)
-            frame.emplace(ch + 1, x::telem::Series(data[ch]));
+        for (uint32_t ch = 0; ch < w.channels; ch++) {
+            x::telem::Series s(w.dt, w.samples);
+            s.write_casted(buf.data() + ch * w.samples, w.samples);
+            frame.emplace(ch + 1, std::move(s));
+        }
         benchmark::DoNotOptimize(frame);
     }
     state.SetBytesProcessed(
@@ -185,7 +125,7 @@ static void BM_FrameConstruct(benchmark::State &state) {
     state.SetLabel(w.name);
 }
 
-BENCHMARK(BM_FrameConstruct)->DenseRange(0, 3);
+BENCHMARK(BM_FrameFromBuffer)->DenseRange(0, 3);
 
 static void BM_FrameIterate(benchmark::State &state) {
     const auto &w = WORKLOADS[state.range(0)];

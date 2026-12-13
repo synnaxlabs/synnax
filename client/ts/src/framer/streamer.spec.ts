@@ -35,7 +35,7 @@ import {
   vi,
 } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -47,16 +47,15 @@ import {
   SessionEndedError,
 } from "@/index";
 import {
+  countRequests,
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
   newIndexedPair,
   newVirtualBoolChannel,
   newVirtualChannel,
-  requestsTo,
+  RECONCILE_RETRY,
   secondsLinspace,
-  spyOnSend,
-  waitForStreamLive,
 } from "@/testutil";
 
 const quiet = (): void => {};
@@ -137,15 +136,18 @@ describe("Streamer", () => {
       expect(Array.from(fr.get(path))).toEqual([2]);
     });
 
-    test("should open on cached keys with no channel retrieve", async () => {
-      const ch = await newVirtualChannel(client);
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      await local.channels.retrieve([ch.key]);
-      const send = spyOnSend(local);
-      await using _ = await local.openStreamer([ch.key]);
-      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(0);
-    });
+    test(
+      "should open on cached keys with no channel retrieve",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const ch = await newVirtualChannel(client);
+        const local = createTestClient();
+        await local.channels.retrieve([ch.key]);
+        const count = await countRequests(local);
+        await using _ = await local.openStreamer([ch.key]);
+        expect(count.to("/channel/retrieve")).toHaveLength(0);
+      },
+    );
 
     describe("dispose", () => {
       test("should close the streamer once at the end of a using block", async () => {
@@ -508,21 +510,8 @@ describe("Streamer", () => {
             await sleep.sleep(TimeSpan.milliseconds(5));
           }
 
-          const receivedFrames: framer.Frame[] = [];
-          const deadline = TimeStamp.now().add(TimeSpan.milliseconds(500));
-          while (TimeStamp.now().before(deadline))
-            try {
-              const frame = await Promise.race([
-                streamer.read(),
-                sleep.sleep(TimeSpan.milliseconds(100)).then(() => null),
-              ]);
-              if (frame) receivedFrames.push(frame);
-              else break;
-            } catch {
-              break;
-            }
-
-          expect(receivedFrames.length).toBeGreaterThan(0);
+          const frame = await streamer.read();
+          expect(frame.get(ch.key).length).toBeGreaterThan(0);
           // Should take at least the throttle period
           expect(TimeStamp.since(start).milliseconds).toBeGreaterThanOrEqual(16); // ~1/60Hz
         } finally {

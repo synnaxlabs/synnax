@@ -43,7 +43,7 @@ class RangeExplorer(ConsoleCase):
         self.console.labels.create(name=self.label_a_name)
         self.console.labels.create(name=self.label_b_name)
 
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         tr = sy.TimeRange(now - sy.TimeSpan.HOUR, now + sy.TimeSpan.HOUR)
         for name in [
             self.range_c_name,

@@ -21,7 +21,7 @@ const createChannel = (
   isIndex = false,
 ): Drop.Channel => ({ key: next++, name, dataType, isIndex });
 
-const VALVE = Node.BUILT_INS.get("valve");
+const VALVE = Node.BUILTINS.get("gate_valve");
 
 const binding = (key: number, command?: number): schematic.StateBinding =>
   schematic.stateBindingZ.parse({
@@ -77,7 +77,7 @@ describe("Drop.configsOf", () => {
     expect(rest).toEqual([]);
     expect(config).toMatchObject({
       variant: "symbol",
-      spec: { type: "builtin", name: "valve" },
+      spec: { type: "builtin", name: "gate_valve" },
       label: { label: "ox_vlv" },
       states: [binding(state.key, cmd.key)],
     });
@@ -219,6 +219,6 @@ describe("Drop.fill", () => {
       spec: { type: "builtin", name: "light" },
     });
     const cmd = createChannel("lamp_cmd", DataType.UINT8);
-    expect(Drop.fill(light, [cmd], Node.BUILT_INS.get("light"))).toBeNull();
+    expect(Drop.fill(light, [cmd], Node.BUILTINS.get("light"))).toBeNull();
   });
 });

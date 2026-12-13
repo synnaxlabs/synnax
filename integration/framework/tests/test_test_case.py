@@ -75,6 +75,16 @@ class TestParam:
             read()
 
 
+class TestShouldStop:
+    """Reports that a case should stop once its manual timeout passes."""
+
+    def test_should_stop_after_the_manual_timeout(self) -> None:
+        case = Case(None)
+        case.configure(loop_rate=0.001, manual_timeout=0.01)
+        case.start_time = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        assert case.should_stop
+
+
 class TestTaskStatus:
     """Reads the latest recorded status of a task with task_status."""
 
@@ -88,7 +98,7 @@ class TestTaskStatus:
                 key="status",
                 variant="info",
                 message="Burn complete",
-                time=sy.TimeStamp.now(),
+                time=sy.Timestamp.now(),
                 owner=sy.task.resource_id(key),
                 details=sy.task.StatusDetails(running=False),
             ).model_dump(mode="json")

@@ -149,8 +149,8 @@ const positionKey = (code: string): string | null => {
  * digit row. A symbol that Shift typed, such as "?", also matches without Shift.
  */
 export const eventChords = (e: KeyboardEvent, os: runtime.OS | undefined): Chord[] => {
-  // The input method owns a key while it composes. Safari marks the first such key
-  // only with the keyCode.
+  // The input method owns a key while it composes. Safari marks the first such key only
+  // with the keyCode.
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   if (e.isComposing || e.keyCode === 229) return [];
   if (e.getModifierState("AltGraph")) return [];

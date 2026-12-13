@@ -64,13 +64,13 @@ class Abcd(Latency):
             self.add_channel(
                 name="t_a",
                 data_type=sy.DataType.TIMESTAMP,
-                initial_value=sy.TimeStamp.now(),
+                initial_value=sy.Timestamp.now(),
                 append_name=False,
             )
             self.add_channel(
                 name="t_d",
                 data_type=sy.DataType.TIMESTAMP,
-                initial_value=sy.TimeStamp.now(),
+                initial_value=sy.Timestamp.now(),
                 append_name=False,
             )
             self.subscribe(["t_c"])
@@ -79,7 +79,7 @@ class Abcd(Latency):
             self.add_channel(
                 name="t_b",
                 data_type=sy.DataType.TIMESTAMP,
-                initial_value=sy.TimeStamp.now(),
+                initial_value=sy.Timestamp.now(),
                 append_name=False,
             )
             self.subscribe("t_a")
@@ -88,7 +88,7 @@ class Abcd(Latency):
             self.add_channel(
                 name="t_c",
                 data_type=sy.DataType.TIMESTAMP,
-                initial_value=sy.TimeStamp.now(),
+                initial_value=sy.Timestamp.now(),
                 append_name=False,
             )
             self.subscribe("t_b")
@@ -111,7 +111,7 @@ class Abcd(Latency):
                 if td is not None:
                     self.write_tlm("t_d", td)
 
-                self.write_tlm("t_a", sy.TimeStamp.now())
+                self.write_tlm("t_a", sy.Timestamp.now())
 
         elif self.mode == "b":
             while self.should_continue:
@@ -148,12 +148,12 @@ class Abcd(Latency):
                 if t_a is None or t_b is None or t_c is None or t_d is None:
                     continue
                 if not (
-                    isinstance(t_a, sy.TimeStamp)
-                    and isinstance(t_b, sy.TimeStamp)
-                    and isinstance(t_c, sy.TimeStamp)
-                    and isinstance(t_d, sy.TimeStamp)
+                    isinstance(t_a, sy.Timestamp)
+                    and isinstance(t_b, sy.Timestamp)
+                    and isinstance(t_c, sy.Timestamp)
+                    and isinstance(t_d, sy.Timestamp)
                 ):
-                    self.fail("t_a, t_b, t_c, and t_d must hold TimeStamps")
+                    self.fail("t_a, t_b, t_c, and t_d must hold Timestamps")
 
                 d_ab = (t_a - t_b).seconds
                 d_bc = (t_b - t_c).seconds

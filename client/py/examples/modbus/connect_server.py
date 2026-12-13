@@ -32,6 +32,7 @@ Configuration:
 import sys
 
 import synnax as sy
+from x import net
 
 # Configuration
 DEVICE_NAME = "Modbus Server"
@@ -50,13 +51,12 @@ print(f"Port: {PORT}")
 print()
 
 # Check if server already exists
-existing_device = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
+existing = client.modbus.servers.retrieve(name=[DEVICE_NAME])
 
-if existing_device is not None:
+if existing:
     print("✓ Server already connected!")
-    print(f"- Name: {existing_device.name}")
-    print(f"- Key: {existing_device.key}")
-    print(f"- Location: {existing_device.location}")
+    print(f"- Name: {existing[0].name}")
+    print(f"- Key: {existing[0].key}")
     print()
     print("No action needed - server is ready to use.")
     print("=" * 70)
@@ -82,22 +82,19 @@ if response in ("", "y", "yes"):
         rack = client.racks.retrieve_embedded_rack("modbus")
         print(f"Using rack: {rack.name} (key={rack.key})")
 
-        device = sy.modbus.Device(
-            host=HOST,
-            port=PORT,
-            name=DEVICE_NAME,
-            location=f"{HOST}:{PORT}",
-            rack=rack.key,
-            swap_bytes=False,
-            swap_words=False,
+        created = client.modbus.servers.create(
+            sy.modbus.server.Server(
+                rack=rack.key,
+                name=DEVICE_NAME,
+                connection=sy.modbus.server.TCPConnection(
+                    address=net.Address(host=HOST, port=PORT)
+                ),
+            )
         )
 
-        created_device = client.devices.create(device)
-
         print("✓ Server connected successfully!")
-        print(f"  - Name: {created_device.name}")
-        print(f"  - Key: {created_device.key}")
-        print(f"  - Location: {created_device.location}")
+        print(f"  - Name: {created.name}")
+        print(f"  - Key: {created.key}")
         print(f"  - Rack: {rack.name}")
         print()
         print("Server is ready to use.")

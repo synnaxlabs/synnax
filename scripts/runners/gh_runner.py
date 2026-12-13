@@ -183,7 +183,9 @@ class Runner:
             else ("stop", "stopping", "stopped")
         )
         self.pending = None
-        if enabled == self.process(LISTENER):
+        # On Windows the task can be up with no listener yet, while start-runner.ps1
+        # waits for the boot jobs, so a stop always stops the task.
+        if enabled == self.process(LISTENER) and (enabled or sys.platform != "win32"):
             self.state = enabled
             self.log(f"gh_cmd={enabled} ({why}): runner already {done}")
             return

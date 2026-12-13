@@ -10,6 +10,7 @@
 package formatter_test
 
 import (
+	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
@@ -154,6 +155,12 @@ var _ = Describe("ReplaceToken", func() {
 		Expect(
 			applied(source, formatter.ReplaceToken(token, "$=")),
 		).To(Equal("stage s {}\nx $= 1"))
+	})
+
+	It("Should give a token with no place in the source an empty range at 0", func() {
+		token := antlr.NewCommonToken(&antlr.TokenSourceCharStreamPair{}, 0, 0, -1, -1)
+		token.SetText("<missing '='>")
+		Expect(formatter.ReplaceToken(token, "$=").Range).To(Equal(protocol.Range{}))
 	})
 })
 

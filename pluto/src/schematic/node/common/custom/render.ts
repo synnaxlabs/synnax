@@ -154,7 +154,7 @@ export interface UseRenderParams {
   /** The color of the whole symbol. */
   strokeColor?: color.Crude;
   /** Marks markup that ships with Pluto, which mounts without the sanitizer. */
-  builtIn?: boolean;
+  builtin?: boolean;
   /** motion moves the parts of the drawing by its looks. With none, nothing moves. */
   motion?: MotionParams;
   /**
@@ -238,6 +238,14 @@ const buildDrawing = (
   for (const { namespaceURI, name, value } of Array.from(root.attributes))
     if (namespaceURI !== XMLNS_NAMESPACE && !ROOT_ONLY_ATTRIBUTES.has(name))
       drawing.setAttributeNS(namespaceURI, name, value);
+  // The view box of the host starts at zero, so the drawing moves its own view box
+  // there.
+  const { x, y } = Region.origin(root);
+  if (x !== 0 || y !== 0) {
+    const shift = `translate(${-x} ${-y})`;
+    const own = drawing.getAttribute("transform");
+    drawing.setAttribute("transform", own == null ? shift : `${own} ${shift}`);
+  }
   while (root.firstChild != null) drawing.appendChild(root.firstChild);
   moveMotionStyles(drawing);
   host.appendChild(drawing);
@@ -282,7 +290,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
     paints = NO_PAINTS,
     onMount,
     strokeColor,
-    builtIn = false,
+    builtin = false,
     mirrored = false,
   } = params;
   if (spec == null) return;
@@ -290,7 +298,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   if (state.prevSvg !== markup) {
     state.prevSvg = markup;
     state.prevPaints = NO_PAINTS;
-    const root = builtIn ? Region.parseTrusted(markup) : Region.parseSVG(markup);
+    const root = builtin ? Region.parseTrusted(markup) : Region.parseSVG(markup);
     if (root == null) {
       stopMotion(state);
       state.drawing?.remove();

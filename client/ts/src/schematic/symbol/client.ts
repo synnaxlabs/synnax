@@ -9,7 +9,7 @@
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
 import { array, filter } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
@@ -108,7 +108,7 @@ export class Client extends query.Retriever<
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, Symbol>({
-      name: "schematicSymbols",
+      name: "symbols",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
@@ -125,10 +125,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Symbol, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(
         cfg.unary,
         "/schematic/symbol/dispatch",

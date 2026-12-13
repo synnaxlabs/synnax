@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -54,20 +55,21 @@ import (
 )
 
 type CoreConfig struct {
-	insecure                  *bool
-	fips                      *bool
-	hybridKeyExchangeRequired *bool
-	debug                     *bool
-	autoCert                  *bool
-	validateChannelNames      *bool
-	memBacked                 *bool
-	noDriver                  *bool
-	updateBackupDisabled      *bool
+	insecure             *bool
+	fips                 *bool
+	weakPasswordHashes   *bool
+	debug                *bool
+	autoCert             *bool
+	validateChannelNames *bool
+	memBacked            *bool
+	noDriver             *bool
+	updateBackupDisabled *bool
 	alamos.Instrumentation
 	dataPath             string
 	secretsKeyFile       string
 	secretsDir           string
 	licenseKey           string
+	keyExchange          security.KeyExchange
 	rootCredentials      auth.Credentials
 	listeners            listener.Configs
 	disabledIntegrations []string
@@ -81,6 +83,8 @@ type CoreConfig struct {
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
 	sessionIdleTimeout   time.Duration
+	idempotencyTTL       time.Duration
+	apiKeyMaxLifetime    time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
 }
@@ -89,10 +93,13 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
-		certFactoryConfig: cert.DefaultFactoryConfig(),
+		certFactoryConfig:  cert.DefaultFactoryConfig(),
+		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
+		idempotencyTTL:     idempotency.DefaultTTL,
 		streamPartSize:     defaultStreamPartSize,
+		keyExchange:        security.KeyExchangeAny,
 		authMethods: []auth.Method{
 			auth.MethodPassword,
 			auth.MethodAPIKey,
@@ -121,12 +128,18 @@ func (c CoreConfig) Validate() error {
 	v := validate.New("core.config")
 	v.NotNil("insecure", c.insecure)
 	v.NotNil("fips", c.fips)
-	v.NotNil("hybrid_key_exchange_required", c.hybridKeyExchangeRequired)
+	v.Ternaryf(
+		"key_exchange",
+		!c.keyExchange.IsValid(),
+		"unknown mode %q, must be %s",
+		c.keyExchange,
+		security.KeyExchangeModes,
+	)
 	v.Ternary(
-		"hybrid_key_exchange_required",
+		"key_exchange",
 		c.insecure != nil && *c.insecure &&
-			c.hybridKeyExchangeRequired != nil && *c.hybridKeyExchangeRequired,
-		"cannot be used with insecure, which turns off TLS",
+			c.keyExchange.IsValid() && c.keyExchange != security.KeyExchangeAny,
+		"must be any with insecure, which turns off TLS",
 	)
 	v.NotNil("debug", c.debug)
 	v.NotNil("auto_cert", c.autoCert)
@@ -139,6 +152,8 @@ func (c CoreConfig) Validate() error {
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
 	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
+	v.Positive("idempotency_ttl", c.idempotencyTTL)
+	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotEmptySlice("auth_methods", c.authMethods)
@@ -193,6 +208,11 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.sessionIdleTimeout,
 			other.sessionIdleTimeout,
 		),
+		idempotencyTTL: override.Numeric(c.idempotencyTTL, other.idempotencyTTL),
+		apiKeyMaxLifetime: override.Numeric(
+			c.apiKeyMaxLifetime,
+			other.apiKeyMaxLifetime,
+		),
 		noDriver: override.Nil(c.noDriver, other.noDriver),
 		updateBackupDisabled: override.Nil(
 			c.updateBackupDisabled,
@@ -231,9 +251,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.validateChannelNames,
 			other.validateChannelNames,
 		),
-		hybridKeyExchangeRequired: override.Nil(
-			c.hybridKeyExchangeRequired,
-			other.hybridKeyExchangeRequired,
+		keyExchange: override.String(c.keyExchange, other.keyExchange),
+		weakPasswordHashes: override.Nil(
+			c.weakPasswordHashes,
+			other.weakPasswordHashes,
 		),
 	}
 }
@@ -248,12 +269,15 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 		return c.secretsKey, nil
 	}
 	if c.secretsKeyFile != "" {
-		return secret.LoadEncryptionKey(c.secretsKeyFile)
+		return secret.LoadEncryptionKey(c.Instrumentation, c.secretsKeyFile)
 	}
 	if *c.memBacked {
 		return secret.NewEncryptionKey(), nil
 	}
-	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFilename))
+	return secret.LoadEncryptionKey(
+		c.Instrumentation,
+		filepath.Join(c.dataPath, secretsKeyFilename),
+	)
 }
 
 // stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for
@@ -329,9 +353,9 @@ func BootupCore(
 	}()
 
 	securityProvider, err := security.NewProvider(security.ProviderConfig{
-		LoaderConfig:              cfg.certFactoryConfig.LoaderConfig,
-		Insecure:                  cfg.insecure,
-		HybridKeyExchangeRequired: cfg.hybridKeyExchangeRequired,
+		LoaderConfig: cfg.certFactoryConfig.LoaderConfig,
+		Insecure:     cfg.insecure,
+		KeyExchange:  cfg.keyExchange,
 	})
 	if !ok(err, nil) {
 		return errors.Mark(err, validate.ErrValidation)
@@ -381,8 +405,8 @@ func BootupCore(
 	}
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
-	// The storage layer reports its faults before the status service opens, so the
-	// reporter holds them until the service layer binds it.
+	// The storage and service layers report faults before the status service opens, so
+	// the reporter holds them until the service layer binds it.
 	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
 	var storageLife context.Context
 	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
@@ -436,9 +460,13 @@ func BootupCore(
 		CA:                 ca,
 		Listeners:          presented,
 		Storage:            storageLayer,
+		ErrorHandler:       faults.Handle,
 		RootCredentials:    cfg.rootCredentials,
 		FIPS:               cfg.fips,
+		WeakPasswordHashes: cfg.weakPasswordHashes,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
+		IdempotencyTTL:     cfg.idempotencyTTL,
+		APIKeyMaxLifetime:  cfg.apiKeyMaxLifetime,
 		AuthMethods:        cfg.authMethods,
 		OIDCProviders:      cfg.oidcProviders,
 		License: license.ServiceConfig{
@@ -533,10 +561,8 @@ func BootupCore(
 	rootServer, err := server.Serve(
 		server.Config{
 			Branches: []server.Branch{
-				&server.SecureHTTPBranch{
-					Transports: []http.BindableTransport{r, embeddedConsole},
-				},
 				&server.GRPCBranch{Transports: transportLayer.GRPC},
+				&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
 				server.NewHTTPRedirectBranch(),
 			},
 			Debug:           cfg.debug,

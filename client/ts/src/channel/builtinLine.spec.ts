@@ -11,12 +11,12 @@ import { id, observe } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import {
-  builtInsFetches,
+  builtinsFetches,
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
   holdResponses,
-  isBuiltInsFetch,
+  isBuiltinsFetch,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -45,15 +45,15 @@ describe("Built-in line across a reconnect", () => {
     let later = false;
     const held = holdResponses(
       client,
-      (target, req) => later && isBuiltInsFetch(target, req),
+      (target, req) => later && isBuiltinsFetch(target, req),
     );
     const send = spyOnSend(client);
     await client.connect();
     await waitForStreamLive(client.connection);
-    await expect.poll(() => builtInsFetches(send).length).toBeGreaterThanOrEqual(1);
-    await builtInsFetches(send)[0];
+    await expect.poll(() => builtinsFetches(send).length).toBeGreaterThanOrEqual(1);
+    await builtinsFetches(send)[0];
     later = true;
-    const prefix = `built_in_${id.create()}`;
+    const prefix = `builtin_${id.create()}`;
     const list = client.channels.watch({
       where: { builtin: { eq: false }, name: { startsWith: prefix } },
     });
@@ -67,7 +67,7 @@ describe("Built-in line across a reconnect", () => {
     );
     await proxy.restore();
     await waitForStreamLive(client.connection);
-    await expect.poll(() => builtInsFetches(send).length).toBe(2);
+    await expect.poll(() => builtinsFetches(send).length).toBe(2);
     const ch = await remote.channels.create({
       name: `${prefix}_a`,
       dataType: "float32",

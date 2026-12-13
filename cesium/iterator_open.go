@@ -14,7 +14,10 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // OpenIterator opens an iterator over the channels of cfg. It returns an error for a
@@ -26,16 +29,36 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
+	if err = db.validateTimed(cfg); err != nil {
+		return nil, err
+	}
 	var (
-		internal []*unary.Iterator
-		cache    = index.NewCache()
+		internal   []*unary.Iterator
+		cache      = index.NewCache()
+		_, limited = cfg.Reduction.Variant.(telem.LimitReduction)
+		it         = &Iterator{
+			cache:     cache,
+			limited:   limited,
+			chunkSize: db.chunkSize,
+			ins:       db.Instrumentation,
+			guard:     &db.guard,
+		}
 	)
+	it.clocks = it.clockArr[:0]
+	var timed set.Set[ChannelKey]
+	if len(cfg.Timed) > 0 {
+		timed = set.New(cfg.Timed...)
+		it.stamps = unary.NewStampCache()
+	}
 	defer func() {
 		if err == nil {
 			return
 		}
 		for _, u := range internal {
 			err = errors.Combine(err, u.Close())
+		}
+		for _, c := range it.clocks {
+			c.release()
 		}
 	}()
 	for _, key := range cfg.Channels {
@@ -44,9 +67,11 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			AutoChunkSize: cfg.AutoChunkSize,
 			Reduction:     cfg.Reduction,
 			Cache:         cache,
+			Timed:         timed.Contains(key),
+			Stamps:        it.stamps,
 		}
 		if db.engine != nil {
-			iter, iterErr := db.openLogIterator(key, ucfg)
+			iter, iterErr := db.openLogIterator(key, ucfg, it)
 			if iterErr != nil {
 				return nil, iterErr
 			}
@@ -55,7 +80,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 		uDB, ok := db.mu.dbs.unary[key]
 		if !ok {
-			return nil, channel.Wrap(key, channel.ErrNotFound)
+			return nil, db.noChannelError(key)
 		}
 		u, err := uDB.OpenIterator(ucfg)
 		if err != nil {
@@ -63,37 +88,178 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 		internal = append(internal, u)
 	}
-	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
-	return &Iterator{
-		internal:  internal,
-		cache:     cache,
-		limited:   limited,
-		chunkSize: db.chunkSize,
-		ins:       db.Instrumentation,
-		guard:     &db.guard,
-	}, nil
+	it.internal = internal
+	return it, nil
 }
 
-// openLogIterator opens the iterator of key on the pointer log layout, which takes the
-// stamps of a data channel from its clock. The caller holds db.mu.
+// validateTimed returns an error that wraps validate.ErrValidation for the first timed
+// channel of cfg that is not a channel of cfg, is an index, or has an index that cfg
+// reads. The caller holds db.mu.
+func (db *DB) validateTimed(cfg IteratorConfig) error {
+	if len(cfg.Timed) == 0 {
+		return nil
+	}
+	read := set.New(cfg.Channels...)
+	for _, key := range cfg.Timed {
+		if !read.Contains(key) {
+			return channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"timed channel is not a channel of the read",
+			))
+		}
+		ch, err := db.retrieveChannel(key)
+		if err != nil {
+			return err
+		}
+		if ch.IsIndex {
+			return channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"timed channel is an index",
+			))
+		}
+		if read.Contains(ch.Index) {
+			return channel.Wrap(key, errors.Wrapf(
+				validate.ErrValidation,
+				"index <%d> of the timed channel is a channel of the read",
+				ch.Index,
+			))
+		}
+	}
+	return nil
+}
+
+// logClock is the view, the index, and the source of the index of a home clock, which
+// the keys of a read on it share. first is the source of the first data key of the
+// read. The engine pools a logClock, which must not be copied.
+type logClock struct {
+	view  logView
+	src   logSource
+	first logSource
+	idx   index.Domain
+}
+
+var _ unary.Indexes = (*logClock)(nil)
+
+// Of implements unary.Indexes. It panics when clock is not a clock of the view of c,
+// since every range of a key of the view comes from a load that added the clocks of the
+// key.
+func (c *logClock) Of(clock uint32) *index.Domain {
+	if c.view.keys[0] == clock {
+		return &c.idx
+	}
+	for _, x := range c.view.extra {
+		if c.view.keys[x.src.nth] == clock {
+			return &x.idx
+		}
+	}
+	panic(errors.Newf("cesium: clock %d is not a clock of the view of clock %d",
+		clock, c.view.keys[0]))
+}
+
+// clocks returns the number of clocks of the view of c.
+func (c *logClock) clocks() int { return 1 + len(c.view.extra) }
+
+// index returns the index of clock k of the view of c: the home clock at 0, and then
+// each clock of extra.
+func (c *logClock) index(k int) *index.Domain {
+	if k == 0 {
+		return &c.idx
+	}
+	return &c.view.extra[k-1].idx
+}
+
+// live panics in a build with invariants when c went back to the engine.
+func (c *logClock) live() {
+	if invariants.Enabled && c.view.e == nil {
+		panic("cesium: use of a pointer log clock after the Close of its iterator")
+	}
+}
+
+// maxScannedClocks is the most clocks of a read that its open finds by a scan. The open
+// of a read on more clocks finds them in a map, so it stays linear in the channels.
+const maxScannedClocks = 8
+
+// clock returns the clock of the read of i with key, or nil.
+func (i *Iterator) clock(key ChannelKey) *logClock {
+	if i.byClock != nil {
+		return i.byClock[key]
+	}
+	for _, c := range i.clocks {
+		if c.view.keys[0] == key {
+			return c
+		}
+	}
+	return nil
+}
+
+// addClock adds c to the clocks of the read of i, and builds byClock when the read
+// holds more than maxScannedClocks clocks. In a build with invariants, it panics when
+// byClock misses a clock of the read.
+func (i *Iterator) addClock(c *logClock) {
+	i.clocks = append(i.clocks, c)
+	switch {
+	case i.byClock != nil:
+		i.byClock[c.view.keys[0]] = c
+	case len(i.clocks) > maxScannedClocks:
+		i.byClock = make(map[ChannelKey]*logClock, len(i.clocks))
+		for _, c := range i.clocks {
+			i.byClock[c.view.keys[0]] = c
+		}
+	}
+	if invariants.Enabled && i.byClock != nil && len(i.byClock) != len(i.clocks) {
+		panic("cesium: the clock map of a read misses a clock of the read")
+	}
+}
+
+// release clears c and gives it back to the engine. The iterators of the read on c must
+// be closed, and c must not be used after it.
+func (c *logClock) release() {
+	c.live()
+	e := c.view.e
+	*c = logClock{}
+	e.clocks.Put(c)
+}
+
+// openLogIterator opens the iterator of key on the pointer log layout, where each range
+// of a key takes its stamps from the clock that its segment names. The keys whose
+// channel names one clock share its view and its indexes in the clocks of iter, so they
+// read one state in each step and share the lookups of cfg.Cache. The caller holds
+// db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
+	iter *Iterator,
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
-		return nil, channel.Wrap(key, channel.ErrNotFound)
+		return nil, db.noChannelError(key)
 	}
 	clock := ch.Clock()
-	idx := db.mu.channels[clock].idx
-	if idx == nil {
-		// Open skipped the channel file of the clock, which keeps its segments.
-		idx = &index.Domain{
-			Instrumentation: db.Instrumentation,
-			DB:              &logSource{e: db.engine, key: clock},
+	c := iter.clock(clock)
+	if c == nil {
+		if c, ok = db.engine.clocks.Get().(*logClock); !ok {
+			c = &logClock{}
+		} else if invariants.Enabled && c.view.e != nil {
+			panic("cesium: the engine pools a pointer log clock that its release did " +
+				"not clear")
 		}
+		c.view.init(db.engine, db.Instrumentation, clock)
+		c.src = logSource{view: &c.view, clock: true}
+		c.idx = index.Domain{
+			Instrumentation: db.Instrumentation,
+			DB:              &c.src,
+			Channel:         db.mu.channels[clock].Channel,
+		}
+		iter.addClock(c)
 	}
-	return ch.reads.OpenIterator(idx, cfg)
+	data := &c.first
+	if nth := c.view.add(key); nth == 1 {
+		c.first = logSource{view: &c.view, nth: nth}
+	} else {
+		data = &logSource{view: &c.view, nth: nth}
+	}
+	cfg.Index = c
+	return ch.reads.OpenIterator(data, &c.idx, cfg)
 }
 
 // logChannel is a channel of the pointer log layout, with the reads of its key, which
@@ -101,23 +267,8 @@ func (db *DB) openLogIterator(
 type logChannel struct {
 	Channel
 	reads *unary.Reads
-	// idx reads the stamps of an index channel, and is nil for a data channel.
-	idx *index.Domain
 }
 
-// newLogChannel returns the logChannel of ch.
 func (db *DB) newLogChannel(ch Channel) logChannel {
-	src := &logSource{e: db.engine, key: ch.Key}
-	lc := logChannel{
-		Channel: ch,
-		reads:   unary.NewReads(db.Instrumentation, ch, src),
-	}
-	if ch.IsIndex {
-		lc.idx = &index.Domain{
-			Instrumentation: db.Instrumentation,
-			DB:              src,
-			Channel:         ch,
-		}
-	}
-	return lc
+	return logChannel{Channel: ch, reads: unary.NewReads(db.Instrumentation, ch)}
 }

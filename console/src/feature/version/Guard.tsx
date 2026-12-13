@@ -50,7 +50,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
   const url =
     target == null
       ? undefined
-      : `${target.secure ? "https" : "http"}://${target.host}:${target.port}`;
+      : `${target.insecure ? "http" : "https"}://${target.host}:${target.port}`;
   return (
     <Shell.Frame className={CSS.B("version-mismatch")} connection={target}>
       <Flex.Box
@@ -68,7 +68,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
             color={11}
             className={CSS.BE("version-mismatch", "text")}
           >
-            {`Console ${clientVersion} cannot work with Core ${nodeVersion}`}
+            {`Console ${Version.format(clientVersion)} cannot work with Core ${Version.format(nodeVersion)}`}
           </Text.Text>
           <Text.Text level="p" color={9} className={CSS.BE("version-mismatch", "text")}>
             The Console and the Core must have the same minor version.

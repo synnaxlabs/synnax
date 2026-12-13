@@ -46,23 +46,23 @@ SAMPLE_COUNT = 100_000
 # We'll start our write at the current time. A second run reuses the same channels, so
 # if an earlier run wrote data that ends after now, start one period after that data
 # instead. Writing over stored data fails.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 latest = client.read_latest(time_channel.key)
 if len(latest) > 0:
-    start = max(start, sy.TimeStamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
+    start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 
 # Space the int64 timestamps one period apart. The end of the time range is exclusive,
 # so it is one period after the last timestamp.
 stamps = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
-end = sy.TimeStamp(int(stamps[-1]) + int(RATE.period))
+end = sy.Timestamp(int(stamps[-1]) + int(RATE.period))
 
 # Generate a sine wave with some noise as our data
 data = (
     np.sin(np.linspace(1, 10, SAMPLE_COUNT)) * 20 + np.random.randn(SAMPLE_COUNT)
 ).astype(np.float32)
 
-# Write the data to the Synnax cluster through the channels. Note that we need to write
-# to the index channel first, otherwise our write will fail.
+# Write the data to the Synnax cluster through the channels. Write to the index channel
+# first, or the write fails.
 time_channel.write(start, stamps)
 data_channel.write(start, data)
 

@@ -180,3 +180,35 @@ var _ = Describe("Dispatch", func() {
 		})).Error().To(MatchError(ContainSubstring(`"path":["actions","0"]`)))
 	})
 })
+
+var _ = Describe("Delete", func() {
+	It("Should decode the keys of the servers to delete", func(ctx SpecContext) {
+		key := uuid.New()
+		var received server.DeleteRequest
+		transport.OPCUAServerDelete.BindHandler(func(
+			_ context.Context,
+			req server.DeleteRequest,
+		) (struct{}, error) {
+			received = req
+			return struct{}{}, nil
+		})
+		MustSucceed(grpcserver.NewOPCUAServerDeleteServiceClient(conn).Exec(
+			ctx,
+			&grpcserver.DeleteRequest{Keys: []string{key.String()}},
+		))
+		Expect(received.Keys).To(Equal([]svcserver.Key{key}))
+	})
+
+	It("Should refuse a key that is not a UUID", func(ctx SpecContext) {
+		transport.OPCUAServerDelete.BindHandler(func(
+			context.Context,
+			server.DeleteRequest,
+		) (struct{}, error) {
+			return struct{}{}, nil
+		})
+		Expect(grpcserver.NewOPCUAServerDeleteServiceClient(conn).Exec(
+			ctx,
+			&grpcserver.DeleteRequest{Keys: []string{uuid.New().String(), "bad"}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["keys","1"]`)))
+	})
+})

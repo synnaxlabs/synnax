@@ -8,19 +8,22 @@
 // included in the file licenses/APL.txt.
 
 import { json, payload, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
-import { device } from "@/device";
+import { mqttBroker } from "@/mqtt/broker";
 
 const millisecondsZ = TimeSpan.z.transform((span) => span.milliseconds);
 
 /** The arguments of a browse command of the MQTT scan task. */
 export const browseArgsZ = z.object({
-  /** device is the key of the broker device. */
-  device: device.keyZ,
+  /** broker is the key of the broker. */
+  broker: mqttBroker.keyZ,
   /** filter selects the topics to listen to. Defaults to every topic. */
   filter: z.string().optional(),
-  /** duration is how long to listen. Defaults to 3 seconds, at most 20. */
+  /**
+   * duration is the longest time to listen. Defaults to 3 seconds, at most 20. The
+   * browse ends early once its answer is full, but not before 1 second.
+   */
   duration: millisecondsZ.optional(),
   /** limit is the most topics to list. Defaults to 500. */
   limit: z.number().optional(),
@@ -33,7 +36,10 @@ export const browsedTopicZ = z.object({
   topic: z.string(),
   /** count is the number of messages that arrived. */
   count: z.number(),
-  /** rate is the number of messages per second, without a retained message. */
+  /**
+   * rate is the number of messages per second over the time that the Core listened,
+   * without a retained message.
+   */
   rate: z.number(),
   lastSeen: TimeStamp.z,
   /** payload is the start of the last payload. Empty when it is not text. */
@@ -61,8 +67,8 @@ export interface BrowseResult extends z.infer<typeof browseResultZ> {}
 
 /** The arguments of a sample command of the MQTT scan task. */
 export const sampleArgsZ = z.object({
-  /** device is the key of the broker device. */
-  device: device.keyZ,
+  /** broker is the key of the broker. */
+  broker: mqttBroker.keyZ,
   /** topics are the topics or topic filters to read. */
   topics: z.array(z.string()),
   /** count is the most messages to keep from each topic. Defaults to 20. */

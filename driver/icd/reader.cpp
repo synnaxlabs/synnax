@@ -405,7 +405,7 @@ std::vector<synnax::channel::Key> Reader::channels() const {
 
 std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
     const std::span<const std::uint8_t> payload,
-    const x::telem::TimeStamp received,
+    const x::telem::Timestamp received,
     x::telem::Frame &fr,
     const std::size_t cap,
     const bool nan_filled
@@ -428,7 +428,42 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
     );
     this->failed.clear();
     if (err || !i.has_value()) return {i, err};
-    const auto msg = *i;
+    this->add(*i, received, fr, cap, nan_filled);
+    return {i, x::errors::NIL};
+}
+
+std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
+    const std::uint32_t id,
+    const bool extended,
+    const std::span<const std::uint8_t> payload,
+    const x::telem::Timestamp received,
+    x::telem::Frame &fr,
+    const std::size_t cap,
+    const bool nan_filled
+) {
+    this->failed.clear();
+    auto *binary = std::get_if<codec::Binary>(&this->decoder);
+    if (binary == nullptr)
+        return {
+            std::nullopt,
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "a CAN frame cannot match a message that is not binary"
+            ),
+        };
+    const auto [i, err] = binary->decode(id, extended, payload);
+    if (err || !i.has_value()) return {i, err};
+    this->add(*i, received, fr, cap, nan_filled);
+    return {i, x::errors::NIL};
+}
+
+void Reader::add(
+    const std::size_t msg,
+    const x::telem::Timestamp received,
+    x::telem::Frame &fr,
+    const std::size_t cap,
+    const bool nan_filled
+) {
     auto &m = this->messages[msg];
     const auto &samples = std::visit(
         [msg](const auto &d) -> const std::vector<x::telem::Series> & {
@@ -461,7 +496,7 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
         const auto &[key, field] = m.indexes[g];
         series(fr, key, x::telem::TIMESTAMP_T, cap, m.index_positions[g])
             .write(
-                field.has_value() ? samples[*field].at<x::telem::TimeStamp>(0)
+                field.has_value() ? samples[*field].at<x::telem::Timestamp>(0)
                                   : received
             );
     }
@@ -476,6 +511,5 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
         else if (!samples[k].empty())
             series(fr, m.channels[k], dt, cap, m.positions[k]).write(samples[k]);
     }
-    return {msg, x::errors::NIL};
 }
 }

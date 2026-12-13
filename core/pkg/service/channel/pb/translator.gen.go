@@ -94,22 +94,16 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	operationsVal, err := OperationsToPB(r.Operations)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Channel{
 		Name:        r.Name,
-		Leaseholder: uint32(r.Leaseholder),
 		DataType:    string(r.DataType),
 		IsIndex:     r.IsIndex,
 		LocalKey:    uint32(r.LocalKey),
 		LocalIndex:  uint32(r.LocalIndex),
 		Virtual:     r.Virtual,
-		Expression:  r.Expression,
 		Description: r.Description,
+		Leaseholder: uint32(r.Leaseholder),
 		Concurrency: concurrencyVal,
-		Operations:  operationsVal,
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -129,22 +123,20 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Leaseholder, err = xpb.Narrow[node.Key](pb.Leaseholder)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.Concurrency, err = controlpb.ConcurrencyFromPB(pb.Concurrency)
 	if err != nil {
 		return channel.Channel{}, err
 	}
-	r.Operations, err = OperationsFromPB(pb.Operations)
-	if err != nil {
-		return channel.Channel{}, err
-	}
 	r.Name = pb.Name
-	r.Leaseholder = node.Key(pb.Leaseholder)
 	r.DataType = telem.DataType(pb.DataType)
 	r.IsIndex = pb.IsIndex
 	r.LocalKey = channel.LocalKey(pb.LocalKey)
 	r.LocalIndex = channel.LocalKey(pb.LocalIndex)
 	r.Virtual = pb.Virtual
-	r.Expression = pb.Expression
 	r.Description = pb.Description
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
@@ -310,11 +302,27 @@ func NodeKeySetFromPB(pb *NodeKeySet) (filter.Set[node.Key], error) {
 		return r, nil
 	}
 	if pb.Eq != nil {
-		v := node.Key(*pb.Eq)
+		v, err := xpb.Narrow[node.Key](*pb.Eq)
+		if err != nil {
+			return filter.Set[node.Key]{}, err
+		}
 		r.Eq = &v
 	}
 	if pb.In != nil {
-		r.In = xpb.ListValues(lo.Map(pb.In.Values, func(v uint32, _ int) node.Key { return node.Key(v) }))
+		vals, err := func() ([]node.Key, error) {
+			result := make([]node.Key, len(pb.In.Values))
+			for i, v := range pb.In.Values {
+				var err error
+				if result[i], err = xpb.Narrow[node.Key](v); err != nil {
+					return nil, err
+				}
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return filter.Set[node.Key]{}, err
+		}
+		r.In = xpb.ListValues(vals)
 	}
 	return r, nil
 }

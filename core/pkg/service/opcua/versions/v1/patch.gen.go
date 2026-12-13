@@ -74,32 +74,3 @@ func (wc *WriteChannel) HashContent(h *content.Hash) {
 	h.String(string(wc.BaseChannel.DataType))
 	h.Uint(uint64(wc.CmdChannel))
 }
-
-// Patch applies the path action at c, which is not done, to the value.
-func (wc *WriteConfig) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&wc.WriteConfig.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
-	case "auto_start":
-		return patch.Value(&wc.WriteConfig.PersistConfig.StartConfig.AutoStart, c.Next())
-	case "data_saving_disabled":
-		return patch.Value(&wc.WriteConfig.PersistConfig.DataSavingDisabled, c.Next())
-	case "device":
-		return patch.Value(&wc.WriteConfig.Device, c.Next())
-	case "channels":
-		return patch.List(&wc.Channels, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (wc *WriteConfig) HashContent(h *content.Hash) {
-	h.Bool(wc.WriteConfig.PersistConfig.StartConfig.AutoStart)
-	h.Bool(wc.WriteConfig.PersistConfig.DataSavingDisabled)
-	h.String(wc.WriteConfig.Device)
-	h.Len(len(wc.Channels))
-	for i0 := range wc.Channels {
-		wc.Channels[i0].HashContent(h)
-	}
-}

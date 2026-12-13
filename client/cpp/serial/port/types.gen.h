@@ -20,11 +20,15 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
+
+#include "core/pkg/api/serial/port/pb/serial_port.pb.h"
+#include "core/pkg/service/serial/port/pb/serial_port.pb.h"
 
 namespace synnax::serial::port {
 
@@ -61,9 +65,17 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief port is the key of the port.
     Key port;
+    /// @brief connected is true when a task on the port holds it open.
+    bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::serial_port::pb::StatusDetails;
+    [[nodiscard]] std::pair<::service::serial_port::pb::StatusDetails, x::errors::Error>
+    to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::serial_port::pb::StatusDetails &pb);
 };
 
 /// @brief Where is a filter that selects serial ports.
@@ -108,6 +120,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::serial_port::pb::Where;
+    [[nodiscard]] std::pair<::service::serial_port::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::serial_port::pb::Where &pb);
 };
 
 /// @brief Cursor is a position in an order of ports: the sort value and the key of a
@@ -120,6 +138,12 @@ struct Cursor {
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::serial_port::pb::Cursor;
+    [[nodiscard]] std::pair<::api::serial_port::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::serial_port::pb::Cursor &pb);
 };
 
 /// @brief Line is the framing and speed of the characters on a serial port.
@@ -137,6 +161,12 @@ struct Line {
 
     static Line parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::serial_port::pb::Line;
+    [[nodiscard]] std::pair<::service::serial_port::pb::Line, x::errors::Error>
+    to_proto() const;
+    static std::pair<Line, x::errors::Error>
+    from_proto(const ::service::serial_port::pb::Line &pb);
 };
 
 /// @brief Order is a sort of ports.
@@ -149,6 +179,12 @@ struct Order {
 
     static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::serial_port::pb::Order;
+    [[nodiscard]] std::pair<::api::serial_port::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::serial_port::pb::Order &pb);
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
@@ -196,6 +232,12 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::serial_port::pb::RetrieveRequest;
+    [[nodiscard]] std::pair<::api::serial_port::pb::RetrieveRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::serial_port::pb::RetrieveRequest &pb);
 };
 
 /// @brief Port is a serial port that a rack's Driver opens.
@@ -215,6 +257,12 @@ struct Port {
 
     static Port parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::serial_port::pb::Port;
+    [[nodiscard]] std::pair<::service::serial_port::pb::Port, x::errors::Error>
+    to_proto() const;
+    static std::pair<Port, x::errors::Error>
+    from_proto(const ::service::serial_port::pb::Port &pb);
 };
 
 /// @brief RetrieveResponse holds the ports a RetrieveRequest selects.
@@ -227,6 +275,12 @@ struct RetrieveResponse {
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::serial_port::pb::RetrieveResponse;
+    [[nodiscard]] std::pair<::api::serial_port::pb::RetrieveResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::serial_port::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("serial_port", "");

@@ -18,7 +18,10 @@ interface Entry {
 }
 
 const createTable = (errors: Error[] = []): query.Table<string, Entry> =>
-  new query.Table<string, Entry>({ onError: (err) => errors.push(err) });
+  new query.Table<string, Entry>({
+    name: "documents",
+    onError: (err) => errors.push(err),
+  });
 
 describe("subscribe utils", () => {
   describe("onDelete", () => {

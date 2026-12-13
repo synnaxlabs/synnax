@@ -11,6 +11,7 @@ import re
 from collections.abc import Callable
 
 import synnax as sy
+from framework.utils import create_indexed_pair
 from synnax import kafka
 from tests.driver.kafka_task import (
     KafkaWriteTaskCase,
@@ -32,8 +33,8 @@ REFUSALS = [(150.0, "150 is above the max 100"), (-5.0, "-5 is below the min 0")
 
 def write_commands(client: sy.Synnax, commands: list[tuple[sy.Channel, float]]) -> None:
     """Write each command in one frame, with the time now on its index."""
-    now = sy.TimeStamp.now()
-    frame: dict[int, float | sy.TimeStamp] = {}
+    now = sy.Timestamp.now()
+    frame: dict[int, float | sy.Timestamp] = {}
     for ch, value in commands:
         frame[ch.index] = now
         frame[ch.key] = value
@@ -172,12 +173,9 @@ class KafkaWriteEachChannel(KafkaWriteTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.WriteTarget]:
         x, y = (
-            create_channel(
-                client,
-                name=f"kafka_point_{axis}_cmd",
-                data_type=sy.DataType.FLOAT64,
-                index=create_index(client, f"kafka_point_{axis}_cmd_time").key,
-            )
+            create_indexed_pair(
+                client, f"kafka_point_{axis}_cmd", data_type=sy.DataType.FLOAT64
+            ).key
             for axis in ("x", "y")
         )
         return [

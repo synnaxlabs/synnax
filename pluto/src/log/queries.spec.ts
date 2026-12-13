@@ -21,7 +21,12 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Log } from "@/log";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -306,32 +311,16 @@ describe("log queries", () => {
   describe("useMultiple", () => {
     it("should retrieve the logs with the keys", async () => {
       const [a, b] = await Promise.all([createLog(), createLog()]);
-      const { result } = await renderHookSuspended(
-        () => Log.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(Log.useMultiple, [a.key, b.key], wrapper);
     });
 
     it("should update when one of the logs is renamed", async () => {
       const [a, b] = await Promise.all([createLog(), createLog()]);
-      const { result } = await renderHookSuspended(
-        () => Log.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      const name = `renamed_${a.key}`;
-      await act(async () => {
-        await client.logs.rename(a.key, name);
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name }),
-        ),
+      await expectMultipleRename(
+        Log.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.logs.rename(key, name),
+        wrapper,
       );
     });
   });

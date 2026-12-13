@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, icd, mqtt, type Synnax, task } from "@synnaxlabs/client";
+import { channel, icd, mqtt, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -20,10 +20,10 @@ import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createBroker, openScanner } from "@/feature/mqtt/testutil";
-import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
+  createTextFormat,
   focusedIn,
   isDimmed,
   pickMessage,
@@ -37,11 +37,11 @@ import {
 } from "@/platform/icd/testutil";
 import {
   clickDeploy,
+  clickListButton,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
-  findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -52,7 +52,7 @@ import { getSwitchInput } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(MQTT.Task.FORMS);
+await preloadForms(MQTT.Task.FORMS);
 
 // Drafts carry no key; the created task mints its own.
 const ZERO_DRAFT: task.New<MQTT.Task.WriteSchemas> = {
@@ -133,7 +133,7 @@ const createWriteConfig = (
 
 interface RenderWriteOptions extends RenderTaskFormTabOptions {
   /** The broker of the task. Absent creates one. */
-  dev?: device.Device;
+  dev?: mqtt.broker.Broker;
 }
 
 // The form body renders against a configured broker only.
@@ -191,11 +191,9 @@ const createFormatTarget = async (fields: icd.JSONField[]) => {
 
 // The add button renders once the form leaves its loading preview.
 const openAddTargets = async () => {
-  fireEvent.click(await findListButton("Add targets"));
+  await clickListButton("Add targets");
   return within(await screen.findByRole("dialog"));
 };
-
-const TOPIC_PLACEHOLDER = "plant/line1/valve/set";
 
 /** Opens the prompt of Add a topic by name. @returns its Topic input. */
 const promptTopic = async (): Promise<HTMLElement> => {
@@ -211,7 +209,7 @@ const addTopic = async (topic = "plant/kiln/set"): Promise<void> => {
 };
 
 const setTopic = async (topic: string): Promise<void> => {
-  const input = await screen.findByPlaceholderText(TOPIC_PLACEHOLDER);
+  const input = await screen.findByLabelText(/^Topic( \*)?$/);
   fireEvent.change(input, { target: { value: topic } });
   fireEvent.blur(input);
 };
@@ -373,10 +371,9 @@ describe("MQTT Write form", () => {
     const [next] = boundChannels(moved.config.targets[0]);
     expect(next).not.toBe(0);
     expect(next).not.toBe(stored);
-    const updated = await client.devices.retrieve({
-      key: first.dev.key,
-      schemas: MQTT.Device.SCHEMAS,
-    });
+    const updated = MQTT.Task.storedBrokerOf(
+      await client.mqtt.brokers.retrieve({ key: first.dev.key }),
+    );
     expect(updated.properties.write).toEqual({
       [`plant/valve/set#${setpoint.key}`]: stored,
       [`plant/valve/speed#${setpoint.key}`]: next,
@@ -698,7 +695,7 @@ describe("MQTT Write form", () => {
       const dialog = await openAddTargets();
       fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
       fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
-      const group = await screen.findByPlaceholderText("plant");
+      const group = await screen.findByLabelText(/^Group/);
       await waitFor(() => expect(document.activeElement).toBe(group));
     });
 
@@ -706,7 +703,9 @@ describe("MQTT Write form", () => {
       const { draft } = await renderWrite();
       await screen.findByText("No targets");
       await addTag();
-      expect(screen.getByPlaceholderText("Optional")).toBeTruthy();
+      expect(
+        screen.getByRole<HTMLInputElement>("textbox", { name: "Device" }).placeholder,
+      ).toBe("None");
       expect(screen.queryByText("JSON type")).toBeNull();
       await selectFromDropdown("Double", "DateTime");
       await waitFor(async () =>
@@ -831,19 +830,7 @@ describe("MQTT Write form", () => {
       const { target, message } = await createFormatTarget([
         createField("value", "float"),
       ]);
-      const level = icd.textFieldZ.parse({
-        name: "level",
-        encoding: "delimited",
-        position: 1,
-      });
-      const text = icd.messageZ.parse({
-        name: uniqueName("line"),
-        payload: { format: "text", fields: [level] },
-      });
-      const textICD = await client.icds.create({
-        name: uniqueName("line"),
-        messages: [text],
-      });
+      const { level, message: text, ic: textICD } = await createTextFormat(client);
       const { draft } = await renderWrite([target]);
       await pickMessageFormat(message.name, text.name, textICD.name);
       await waitFor(async () =>
@@ -1934,7 +1921,7 @@ describe("MQTT Write form", () => {
       await waitFor(() => expect(document.activeElement).toBe(name));
       expect([name.selectionStart, name.selectionEnd]).toEqual([0, "Field 2".length]);
       screen.getByDisplayValue("/field_2");
-      fireEvent.change(screen.getByPlaceholderText("/temperature"), {
+      fireEvent.change(screen.getByPlaceholderText("Whole document"), {
         target: { value: "/limit" },
       });
       let added: icd.JSONField | undefined;
@@ -2551,19 +2538,7 @@ describe("MQTT Write form", () => {
     });
 
     it("should send a picked text message format", async () => {
-      const level = icd.textFieldZ.parse({
-        name: "level",
-        encoding: "delimited",
-        position: 1,
-      });
-      const message = icd.messageZ.parse({
-        name: uniqueName("line"),
-        payload: { format: "text", fields: [level] },
-      });
-      const ic = await client.icds.create({
-        name: uniqueName("valve"),
-        messages: [message],
-      });
+      const { level, message, ic } = await createTextFormat(client, "valve");
       const { dialog, draft } = await openOnPickedTopic();
       await pickMessageFormat("Select message format", message.name, ic.name);
       fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));
@@ -2992,10 +2967,9 @@ describe("MQTT Write form", () => {
       const keys = created.config.targets.map((t) =>
         t.type === "sparkplug" ? t.channel : 0,
       );
-      const updated = await client.devices.retrieve({
-        key: dev.key,
-        schemas: MQTT.Device.SCHEMAS,
-      });
+      const updated = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key: dev.key }),
+      );
       expect(updated.properties.write).toEqual({
         "spBv1.0/plant/line1/ovenA/zone 1/setpoint": keys[0],
         "spBv1.0/plant/line1//running": keys[1],
@@ -3036,22 +3010,14 @@ describe("MQTT Write form", () => {
     });
 
     it("should reuse the command channel of a tag that the device stores", async () => {
-      const dev = await createBroker(client);
       const storedCh = await client.channels.create({
         name: uniqueName("mqtt_cmd"),
         dataType: "float64",
         virtual: true,
       });
-      const properties = {
-        ...MQTT.Device.ZERO_PROPERTIES,
-        write: { "spBv1.0/plant/line1//setpoint": storedCh.key },
-      };
-      await Device.setProperties(
-        client,
-        { key: dev.key, properties },
-        MQTT.Device.ZERO_PROPERTIES,
-        MQTT.Device.SCHEMAS,
-      );
+      const dev = await createBroker(client, {
+        properties: { write: { "spBv1.0/plant/line1//setpoint": storedCh.key } },
+      });
       const config = createWriteConfig(dev.key, [createTagTarget("s1", "setpoint")]);
       const draft = await createDraft(client, config);
       const { container } = await renderTaskFormTab(
@@ -3142,10 +3108,9 @@ describe("MQTT Write form", () => {
         `${prefix}_value_cmd`,
         `${prefix}_open_cmd`,
       ]);
-      const updated = await client.devices.retrieve({
-        key: dev.key,
-        schemas: MQTT.Device.SCHEMAS,
-      });
+      const updated = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key: dev.key }),
+      );
       expect(updated.properties.write).toEqual({
         [`${topic}#${value.key}`]: keys[0],
         [`${topic}#${open.key}`]: keys[1],
@@ -3179,17 +3144,19 @@ describe("MQTT Write form", () => {
         index: index.key,
       });
       // Configure stores each command channel that it gives a field.
-      await Device.setProperties(
-        client,
-        {
-          key: dev.key,
-          properties: {
-            ...MQTT.Device.ZERO_PROPERTIES,
-            write: { [`plant/valve/set#${count.key}`]: old.key },
-          },
-        },
-        MQTT.Device.ZERO_PROPERTIES,
-        MQTT.Device.SCHEMAS,
+      await client.mqtt.brokers.dispatch(
+        dev.key,
+        mqtt.broker.set({
+          path: ["writes"],
+          value: [
+            {
+              type: "plain",
+              topic: "plant/valve/set",
+              field: count.key,
+              channel: old.key,
+            },
+          ],
+        }),
       );
       const draft = await createDraft(
         client,

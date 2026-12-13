@@ -81,13 +81,12 @@ before the start time. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to download
 
 ## CSV format
 
-- The first line is a header with the name of each channel.
-- Synnax adds the index channel of each channel that you select. Index channels hold the
-  timestamps.
-- Timestamps are integers in nanoseconds since the Unix epoch (UTC).
+- The first line is a header with `time`, then the name of each channel.
+- An index channel has no column of its own. Its timestamps are in the `time` column.
+- The `time` column holds the timestamps, as integers in nanoseconds since the Unix
+  epoch (UTC).
 - Each line holds the samples that share one timestamp. Lines are in time order.
-- Channels with different index channels have different timestamp columns. A cell is
-  empty when a channel has no sample at the timestamp of that line.
+- A cell is empty when a channel has no sample at the timestamp of that line.
 
 <Divider.Divider x />
 

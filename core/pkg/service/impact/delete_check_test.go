@@ -15,12 +15,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,7 +48,7 @@ var _ = Describe("Delete checks", func() {
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			proj := project.Project{Name: "Impact checks"}
 			input := channel.Channel{
 				Name:     UniqueChannelName(),
@@ -60,15 +61,14 @@ var _ = Describe("Delete checks", func() {
 				}
 				return layer.Channel.NewWriter(tx).Create(ctx, &input)
 			})).To(Succeed())
-			calc := channel.Channel{
+			calc := MustSucceed(calctestutil.Creator{
+				DB:          db,
+				Channel:     layer.Channel,
+				Calculation: layer.Calculation,
+			}.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
 				Expression: "return " + input.Name + " * 2",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &calc)
-			})).To(Succeed())
+			}))
 			Expect(calc.Index()).ToNot(BeZero())
 			// The plot holds the calculation's synthesized index, which the delete of
 			// the calculation also removes.

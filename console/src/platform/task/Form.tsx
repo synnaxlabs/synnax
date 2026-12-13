@@ -10,7 +10,6 @@
 import "@/platform/task/Form.css";
 
 import {
-  type device,
   DisconnectedError,
   type rack,
   status,
@@ -22,7 +21,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
-import { deep, narrow, primitive } from "@synnaxlabs/x";
+import { caseconv, deep, narrow, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 
@@ -33,7 +32,8 @@ import { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
 import { Controls } from "@/platform/task/controls";
 import { Rack } from "@/platform/task/Rack";
-import { formPath } from "@/platform/task/types";
+import { fieldErrorsZ, formPath } from "@/platform/task/types";
+import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
 
 export interface OnConfigure<Config extends z.ZodType = z.ZodType> {
@@ -70,9 +70,9 @@ export const useFlushFirst = (flush: Flush): void => {
 
 export interface getInitialValuesParams {
   client: Synnax;
-  deviceKey?: device.Key;
+  deviceKey?: string;
   /** The devices the task starts on, deviceKey included. */
-  deviceKeys: device.Key[];
+  deviceKeys: string[];
   config?: unknown;
 }
 
@@ -86,7 +86,7 @@ export interface FormTabProps {
   taskKey: task.Key;
 }
 
-export interface Forms extends Record<string, FC<FormTabProps>> {}
+export interface Forms extends Record<string, Panel.LazyComponent<FormTabProps>> {}
 
 // Puts each class instance of original, such as a DataType, back in copy, where
 // structuredClone made it a plain object.
@@ -163,6 +163,44 @@ const Header = () => (
   </div>
 );
 
+/**
+ * Shows each field error of the task status on its config field. Each new status
+ * replaces the errors of the last one, and leaves a status that replaced one alone. The
+ * Driver names a field by its snake_case config path, with list indexes.
+ *
+ * @returns a function that clears the errors.
+ */
+const useFieldErrors = <Z extends z.ZodType>(
+  form: PForm.ContextValue<Z>,
+  configZ: z.ZodType,
+): (() => void) => {
+  const status = useStatus(form);
+  const shown = useRef<{ target: deep.Target<unknown>; message: string }[]>([]);
+  const clear = () => {
+    shown.current.forEach(({ target, message }) => {
+      const state = form.get(target, { optional: true });
+      if (state == null || state.status.message === message) form.clearStatus(target);
+    });
+    shown.current = [];
+  };
+  useEffect(() => {
+    clear();
+    const data = status?.details.data;
+    if (!narrow.isObject(data) || !("errors" in data)) return;
+    const values = form.value();
+    fieldErrorsZ.parse(data).errors.forEach(({ path, message }) => {
+      const converted = caseconv.snakeToCamelPath(path.split(deep.SEPARATOR), {
+        schema: configZ,
+      });
+      const raw = [String(formPath.config), ...converted.path].join(deep.SEPARATOR);
+      const target = deep.target(deep.resolvePath(raw, values));
+      form.setStatus(target, { variant: "error", message });
+      shown.current.push({ target, message });
+    });
+  }, [status, form, configZ, clear]);
+  return clear;
+};
+
 export const wrapForm = <S extends task.Schemas = task.Schemas>({
   Properties,
   Form,
@@ -189,6 +227,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       query: { key: taskKey },
       beforeSend: async () => await Promise.all([...nested].map((f) => f())),
     });
+    const clearFieldErrors = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
 
     // The form saves on every edit, so a subject who cannot write the task gets it
     // read-only rather than fields that revert once the save is refused.
@@ -234,6 +273,8 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
 
     const deploy = async () => {
       if (client == null) throw new DisconnectedError();
+      // A start replaces the field errors of the last one.
+      clearFieldErrors();
       if (canEdit) {
         const flushed = await Promise.all([flush(), ...[...nested].map((f) => f())]);
         if (!flushed.every(Boolean)) return;

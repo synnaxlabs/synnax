@@ -27,7 +27,10 @@ export const blockActivation = (e: {
   if (ACTIVATION_KEYS.includes(e.key)) e.preventDefault();
 };
 
-/** True when the target accepts text entry, so the keystroke belongs to it. */
+/**
+ * True when the target accepts text entry, so the keystroke belongs to it. A target
+ * inside an editing host counts, such as markup pasted into it.
+ */
 export const isInputOrContentEditable = (e: {
   target: EventTarget | null;
 }): boolean => {
@@ -35,6 +38,6 @@ export const isInputOrContentEditable = (e: {
     return true;
   if (!(e.target instanceof HTMLElement)) return false;
   return (
-    e.target.getAttribute("contenteditable") === "true" || e.target.role === "textbox"
+    e.target.closest('[contenteditable="true"]') != null || e.target.role === "textbox"
   );
 };

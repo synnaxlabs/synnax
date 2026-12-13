@@ -91,7 +91,7 @@ var _ = Describe("Built-in channels", func() {
 		ch := command()
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).ToNot(BeZero())
-		Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+		Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		Expect(retrieve(ctx, ch.Name)).To(HaveLen(1))
 	})
 
@@ -117,10 +117,10 @@ var _ = Describe("Built-in channels", func() {
 		Expect(free.Free()).To(BeTrue())
 		Expect(leased.Free()).To(BeFalse())
 		for _, ch := range []channel.Channel{free, leased} {
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		}
 		for _, ch := range []channel.Channel{before, beforeIndex, after, afterIndex} {
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeFalse())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
 		}
 	})
 
@@ -133,7 +133,7 @@ var _ = Describe("Built-in channels", func() {
 		ch.Name = held.Name
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).To(Equal(held.Key()))
-		Expect(svc.IsBuiltIn(held.Key())).To(BeTrue())
+		Expect(svc.IsBuiltin(held.Key())).To(BeTrue())
 	})
 
 	It("Should take an adopted channel out of the license count", func(
@@ -224,10 +224,8 @@ var _ = Describe("Built-in channels", func() {
 	})
 
 	It(
-		"Should rename a channel of the same shape in a folder and create at the root",
-		func(
-			ctx SpecContext,
-		) {
+		"Should create at the top level and leave a folder channel of the name",
+		func(ctx SpecContext) {
 			g := group.Group{Name: "folder", Scope: resource.TypeChannel}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
@@ -240,9 +238,8 @@ var _ = Describe("Built-in channels", func() {
 			Expect(declare(ctx, &ch)).To(Succeed())
 			Expect(ch.Key()).ToNot(Equal(held.Key()))
 			Expect(ch.Group).To(BeNil())
-			renamed := retrieve(ctx, held.Name+"_2")
-			Expect(renamed).To(HaveLen(1))
-			Expect(renamed[0].Key()).To(Equal(held.Key()))
+			Expect(channel.KeysFromChannels(retrieve(ctx, held.Name))).
+				To(ConsistOf(held.Key(), ch.Key()))
 			// The user can still empty the folder and delete it.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.NewWriter(tx).Delete(ctx, held.Key(), false); err != nil {
@@ -256,19 +253,19 @@ var _ = Describe("Built-in channels", func() {
 	It("Should skip a suffix that a folder beside the renamed channel holds", func(
 		ctx SpecContext,
 	) {
-		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
-		createFolder(ctx, &parent)
 		held := command()
-		held.Group = &parent.Key
+		held.DataType = telem.Float32T
 		create(ctx, &held)
-		beside := group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel}
-		beside.Parent = new(group.ResourceID(parent.Key))
-		createFolder(ctx, &beside)
-		// A folder at the top holds no name in parent.
 		createFolder(
 			ctx,
-			&group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel},
+			&group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel},
 		)
+		// A folder in another folder holds no name at the top level.
+		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
+		createFolder(ctx, &parent)
+		nested := group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel}
+		nested.Parent = new(group.ResourceID(parent.Key))
+		createFolder(ctx, &nested)
 		ch := command()
 		ch.Name = held.Name
 		Expect(declare(ctx, &ch)).To(Succeed())
@@ -298,7 +295,7 @@ var _ = Describe("Built-in channels", func() {
 				create(ctx, &member)
 				take(ctx, ch.Name+"_2")
 				Expect(declare(ctx, &ch)).To(Succeed())
-				Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+				Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 				Expect(ch.Group).To(BeNil())
 				Expect(retrieveFolder(ctx, held.Key).Name).To(Equal(ch.Name + suffix))
 				members := retrieve(ctx, member.Name)
@@ -357,22 +354,9 @@ var _ = Describe("Built-in channels", func() {
 			inner.Parent = new(group.ResourceID(parent.Key))
 			createFolder(ctx, &inner)
 			Expect(declare(ctx, &ch)).To(Succeed())
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(retrieveFolder(ctx, inner.Key).Name).To(Equal(ch.Name))
 		})
-	})
-
-	It("Should refuse a calculated channel", func(ctx SpecContext) {
-		ch := command()
-		ch.DataType = telem.Float32T
-		ch.Expression = "return 1"
-		Expect(declare(ctx, &ch)).To(And(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				`built-in channel "`+ch.Name+`" can't be calculated`,
-			)),
-		))
-		Expect(retrieve(ctx, ch.Name)).To(BeEmpty())
 	})
 
 	It("Should let a renamed user channel be deleted", func(ctx SpecContext) {
@@ -432,7 +416,7 @@ var _ = Describe("Built-in channels", func() {
 					create(ctx, &held)
 				}
 				rollBack(ctx, &ch, end)
-				Expect(svc.IsBuiltIn(ch.Key())).To(BeFalse())
+				Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
 			},
 			Entry(
 				"a new channel whose transaction returns an error",
@@ -468,7 +452,7 @@ var _ = Describe("Built-in channels", func() {
 			again.Name = ch.Name
 			rollBack(ctx, &again, laterHookFails)
 			Expect(again.Key()).To(Equal(ch.Key()))
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		})
 	})
 
@@ -532,8 +516,8 @@ var _ = Describe("Built-in channels across restarts", func() {
 			defer func() { Expect(statusSvc.Close()).To(Succeed()) }()
 			svc := MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: node.Channel,
-				DB:      node.DB,
 				TS:      node.Storage.TS,
+				DB:      node.DB,
 				Framer:  node.Framer,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
@@ -548,7 +532,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &ch)
 			})).To(Succeed())
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			return ch.Key()
 		}
 		first := declare()

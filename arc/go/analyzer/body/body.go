@@ -1,0 +1,594 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package body analyzes the sequences and stages of an Arc program. It declares them in
+// the symbol table and checks their bodies.
+package body
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/flow"
+	"github.com/synnaxlabs/arc/analyzer/function"
+	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/formatter"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
+)
+
+// RejectReactiveAssignment reports that '=' cannot write to target in a reactive scope.
+// A flow must be used instead.
+func RejectReactiveAssignment(
+	ctx context.Context[parser.IAssignmentContext],
+	target *symbol.Symbol,
+) {
+	assign := ctx.AST
+	name := parser.AssignmentName(assign).String()
+	diag := codes.AssignmentTarget.Atf(
+		assign,
+		"use '<value> -> %s' to write to '%s'",
+		name,
+		name,
+	)
+	ctx.Diagnostics.Add(withFlowWrite(ctx, target, diag))
+}
+
+// withFlowWrite gives diag the fix that changes the assignment of ctx to a flow that
+// writes target.
+func withFlowWrite(
+	ctx context.Context[parser.IAssignmentContext],
+	target *symbol.Symbol,
+	diag diagnostics.Diagnostic,
+) diagnostics.Diagnostic {
+	assign := ctx.AST
+	// A module cannot have a top-level flow, so it gets no fix.
+	if ctx.Module || assign.IndexOrSlice() != nil {
+		return diag
+	}
+	name := parser.AssignmentName(assign).String()
+	value := parser.GetExpressionText(assign.Expression())
+	if compound := assign.CompoundOp(); compound != nil {
+		op := strings.TrimSuffix(compound.GetText(), "=")
+		// A flow that reads the channel that it writes triggers itself.
+		if !target.IsLiteral() ||
+			!takesOperator(ctx.Constraints.ApplySubstitutions(target.Type), op) {
+			return diag
+		}
+		if !isOperand(assign.Expression()) {
+			value = "(" + value + ")"
+		}
+		value = name + " " + op + " " + value
+	}
+	write := value + " -> " + name
+	return diag.WithEdits("Change to `"+write+"`", formatter.Replace(assign, write))
+}
+
+// takesOperator reports whether the arithmetic operator op works on a value of type t.
+func takesOperator(t types.Type, op string) bool {
+	switch {
+	case t.Kind == types.KindSeries:
+		// A flow cannot write a series to a variable.
+		return false
+	case t.Kind == types.KindString:
+		return op == "+"
+	case t.IsFloat() || untypedFloat(t):
+		// The compiler has no modulo for a float that is not in a series.
+		return op != "%"
+	default:
+		return t.IsNumeric()
+	}
+}
+
+// untypedFloat reports whether t is the type of a literal that defaults to a float.
+func untypedFloat(t types.Type) bool {
+	return t.Kind == types.KindVariable && t.Constraint != nil &&
+		t.Constraint.Kind != types.KindIntegerConstant
+}
+
+// isOperand reports whether node is one operand with no operator outside it.
+func isOperand(node antlr.Tree) bool {
+	for {
+		if _, ok := node.(parser.IPostfixExpressionContext); ok {
+			return true
+		}
+		if node.GetChildCount() != 1 {
+			return false
+		}
+		node = node.GetChild(0)
+	}
+}
+
+// analyzeReactiveAssignment type-checks an '=' reassignment by the target's kind.
+func analyzeReactiveAssignment[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	assign parser.IAssignmentContext,
+) {
+	sym, err := ctx.ResolveName(parser.AssignmentName(assign))
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, assign))
+		return
+	}
+	if assign.CompoundOp() != nil || assign.IndexOrSlice() != nil {
+		kind := "variable"
+		if sym.Kind == symbol.KindChannel || sym.IsChannelReadWrite() {
+			kind = "channel"
+		}
+		statement := "compound"
+		if assign.IndexOrSlice() != nil {
+			statement = "indexed"
+		}
+		diag := codes.AssignmentTarget.Atf(assign,
+			"%s assignment to a %s is not supported", statement, kind)
+		ctx.Diagnostics.Add(withFlowWrite(ctx.Child(assign), sym, diag))
+		return
+	}
+	switch {
+	case sym.IsSequenceInput() && sym.Type.Kind != types.KindChan:
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(assign,
+			"cannot reassign parameter '%s'", sym.Name))
+	case sym.IsChannelReadWrite():
+		target, ok := channelRebindTarget(ctx, assign.Expression())
+		if !ok {
+			RejectReactiveAssignment(ctx.Child(assign), sym)
+			return
+		}
+		analyzeRebind(ctx.Child(assign), sym, target)
+	case sym.IsValueVariable():
+		statement.AnalyzeAssignment(ctx.Child(assign))
+		if expr := assign.Expression(); expr != nil &&
+			statement.CastConstValue(ctx, expr, sym.Type) == nil {
+			flow.AnalyzeSingleExpression(ctx.Child(expr))
+			flow.BindOutput(ctx, expr, sym.Type.UnwrapChan())
+		}
+	default:
+		RejectReactiveAssignment(ctx.Child(assign), sym)
+	}
+}
+
+// analyzeRebind re-points a channel alias at the channel rhs, recording rhs for read
+// and write routing. It rejects a top-level alias and a channel of another type.
+func analyzeRebind(
+	ctx context.Context[parser.IAssignmentContext],
+	alias, rhs *symbol.Symbol,
+) {
+	if ctx.RejectTopLevel(alias, alias.Name) {
+		return
+	}
+	if !types.Equal(alias.Type.Unwrap(), rhs.Type.Unwrap()) {
+		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(ctx.AST,
+			"type mismatch: cannot rebind '%s' (%s) to '%s' (%s)",
+			alias.Name, alias.Type, rhs.Name, rhs.Type))
+		return
+	}
+	alias.Reassigned = true
+	if alias.Channels.Write == nil {
+		alias.Channels = types.NewChannels()
+	}
+	key := uint32(rhs.ID)
+	if rhs.SourceID != nil {
+		key = uint32(*rhs.SourceID)
+	}
+	alias.Channels.Read[key] = rhs.Name
+	alias.Channels.Write[key] = rhs.Name
+}
+
+// channelRebindTarget resolves expr to the global channel a channel read/write rebind
+// targets, reporting ok=false when expr is not a bare reference to a channel.
+func channelRebindTarget[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+) (*symbol.Symbol, bool) {
+	if expr == nil {
+		return nil, false
+	}
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
+		return nil, false
+	}
+	sym, err := ctx.ResolveName(n)
+	if err != nil {
+		return nil, false
+	}
+	if sym.Kind != symbol.KindChannel || sym.Type.Kind != types.KindChan {
+		return nil, false
+	}
+	return sym, true
+}
+
+// CollectDeclarations registers all sequences and their children in the symbol table.
+// This is called during the first pass of AnalyzeProgram to establish scopes before
+// analyzing function bodies that may reference sequences or stages.
+func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
+	var bodies []func()
+	for _, item := range ctx.AST.AllTopLevelItem() {
+		// An export or a module has an error for no name that inline does not fix.
+		decl := declarationOf(ctx, item, item.EXPORT() == nil && !ctx.Module)
+		if scope := collectDecl(ctx, decl, ctx.Scope); scope != nil {
+			bodies = append(bodies, func() { collectBodies(ctx, decl.Body(), scope) })
+		}
+	}
+	// A name in a body conflicts with a top-level name above or below it.
+	for _, collect := range bodies {
+		collect()
+	}
+	desugarAnonymousDecls(ctx)
+}
+
+// desugarAnonymousDecls registers a synth scope under the lexically enclosing
+// scope for each anonymous stage/sequence body used as a flow target.
+func desugarAnonymousDecls(ctx context.Context[parser.IProgramContext]) {
+	counter := 0
+	var walk func(enclosing *symbol.Symbol, node antlr.Tree)
+	walk = func(enclosing *symbol.Symbol, node antlr.Tree) {
+		if fn, ok := node.(parser.IFlowNodeContext); ok {
+			if decl := declarationOf(ctx, fn, true); decl != nil {
+				if synth := registerAnonymousBody(
+					ctx,
+					enclosing,
+					decl,
+					&counter,
+				); synth != nil {
+					walk(synth, decl)
+				}
+				return
+			}
+		}
+		next := enclosing
+		var decl antlr.ParserRuleContext
+		switch n := node.(type) {
+		case parser.ISequenceDeclarationContext:
+			decl = n
+		case parser.IStageDeclarationContext:
+			decl = n
+		}
+		if decl != nil {
+			if c, err := enclosing.GetChildByParserRule(decl); err == nil {
+				next = c
+			}
+		}
+		for i := range node.GetChildCount() {
+			walk(next, node.GetChild(i))
+		}
+	}
+	walk(ctx.Scope, ctx.AST)
+}
+
+// registerAnonymousBody registers a synth scope under parentScope for an anonymous
+// routing case body; named bodies emit a diagnostic and return nil.
+func registerAnonymousBody(
+	ctx context.Context[parser.IProgramContext],
+	parentScope *symbol.Symbol,
+	decl parser.Declaration,
+	counter *int,
+) *symbol.Symbol {
+	collectParameters(ctx, decl, "", "", false)
+	if decl.IDENTIFIER() != nil {
+		ctx.Diagnostics.Add(namedFlowBody(decl))
+		return nil
+	}
+	synth, err := parentScope.Add(ctx, symbol.Symbol{
+		Name: ir.AnonymousPrefix + strconv.Itoa(*counter),
+		Kind: symbol.KindSequence,
+		Type: types.Sequence(),
+		AST:  decl,
+	})
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, decl))
+		return nil
+	}
+	*counter++
+	collectBodies(ctx, decl.Body(), synth)
+	return synth
+}
+
+// collectBodies registers each stage and sequence that body declares under scope.
+func collectBodies[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	body parser.IBodyContext,
+	scope *symbol.Symbol,
+) {
+	for _, item := range parser.BodyItems(body) {
+		decl := declarationOf(ctx, item, true)
+		if nested := collectDecl(ctx, decl, scope); nested != nil {
+			collectBodies(ctx, decl.Body(), nested)
+		}
+	}
+}
+
+// collectDecl registers the stage or sequence decl under parent and returns its scope.
+func collectDecl[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	decl parser.Declaration,
+	parent *symbol.Symbol,
+) *symbol.Symbol {
+	switch decl := decl.(type) {
+	case parser.IStageDeclarationContext:
+		return collectStageDecl(ctx.Child(decl), parent)
+	case parser.ISequenceDeclarationContext:
+		return collectSequenceDecl(ctx.Child(decl), parent)
+	}
+	return nil
+}
+
+// namedFlowBody returns the diagnostic for decl, with the fix that removes its name.
+func namedFlowBody(decl parser.Declaration) diagnostics.Diagnostic {
+	return codes.NamedFlowBody.At(decl).WithEdits(
+		"Remove name", formatter.RemoveToken(decl.IDENTIFIER().GetSymbol()),
+	)
+}
+
+// declarationOf returns the stage or sequence that node declares, and reports it.
+func declarationOf[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node interface {
+		StageDeclaration() parser.IStageDeclarationContext
+		SequenceDeclaration() parser.ISequenceDeclarationContext
+		InlineBody() parser.IInlineBodyContext
+	},
+	needsInline bool,
+) parser.Declaration {
+	decl, inline := parser.DeclarationOf(node)
+	if decl == nil {
+		return nil
+	}
+	named := decl.IDENTIFIER() != nil
+	if inline && named {
+		ctx.Diagnostics.Add(namedFlowBody(decl))
+		return nil
+	}
+	// A parameter list on a body with no name has an error of its own.
+	if !inline && !named && needsInline && decl.LPAREN() == nil {
+		noun := "sequence"
+		if _, ok := decl.(parser.IStageDeclarationContext); ok {
+			noun = "stage"
+		}
+		ctx.Diagnostics.Add(
+			flow.MissingInline(decl, "an anonymous %s needs inline", noun),
+		)
+	}
+	return decl
+}
+
+// AnalyzeAnonymous analyzes every synth anonymous scope in the tree; must run
+// after the top-level analyze loop so bodies can resolve forward references.
+func AnalyzeAnonymous(ctx context.Context[parser.IProgramContext]) {
+	var walk func(parent *symbol.Symbol)
+	walk = func(parent *symbol.Symbol) {
+		for _, child := range parent.Children() {
+			if strings.HasPrefix(child.Name, ir.AnonymousPrefix) {
+				switch decl := child.AST.(type) {
+				case parser.IStageDeclarationContext:
+					AnalyzeTopLevelStage(ctx.Child(decl).WithScope(parent))
+				case parser.ISequenceDeclarationContext:
+					AnalyzeSequence(ctx.Child(decl).WithScope(parent))
+				}
+			}
+			walk(child)
+		}
+	}
+	walk(ctx.Scope)
+}
+
+// emptyParameters returns the diagnostic for the empty parentheses of decl.
+func emptyParameters(decl parser.Declaration) diagnostics.Diagnostic {
+	open, closed := decl.LPAREN().GetSymbol(), decl.RPAREN().GetSymbol()
+	start := protocol.Position{
+		Line:      uint32(open.GetLine() - 1),
+		Character: uint32(open.GetColumn()),
+	}
+	end := protocol.Position{
+		Line:      uint32(closed.GetLine() - 1),
+		Character: uint32(closed.GetColumn() + 1),
+	}
+	// The fix also removes the blanks between the name and the parentheses.
+	from := start
+	for input, i := open.GetInputStream(), open.GetStart()-1; i >= 0; i-- {
+		if c := input.GetText(i, i); c != " " && c != "\t" {
+			break
+		}
+		from.Character--
+	}
+	return codes.BodyDeclaration.Atf(decl, "a parameter list cannot be empty").
+		WithRange(start, end).
+		WithNote("add a parameter or remove the parentheses").
+		WithEdits(
+			"Remove the empty parentheses",
+			protocol.TextEdit{Range: protocol.Range{Start: from, End: end}},
+		)
+}
+
+// collectParameters returns the parameters of a named top-level sequence or stage.
+func collectParameters[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	decl parser.Declaration,
+	kind, name string,
+	topLevel bool,
+) types.Params {
+	if decl == nil {
+		return nil
+	}
+	inputList := decl.InputList()
+	if inputList == nil {
+		if decl.LPAREN() != nil {
+			ctx.Diagnostics.Add(emptyParameters(decl))
+		}
+		return nil
+	}
+	if !topLevel {
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(inputList,
+			"only a top-level stage or sequence can have parameters"))
+		return nil
+	}
+	if name == "" {
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(inputList,
+			"a %s with parameters needs a name", kind))
+		return nil
+	}
+	for _, input := range inputList.AllInput() {
+		t, lit := input.Type_(), input.Literal()
+		if lit == nil || t == nil || t.ChannelType() == nil {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+			lit,
+			"channel parameter '%s' cannot have a default",
+			input.IDENTIFIER().GetText(),
+		))
+	}
+	var inputs types.Params
+	function.CollectInputs(ctx, inputList, &inputs)
+	return inputs
+}
+
+// collectSequenceDecl registers a sequence and returns its scope, nil on an error.
+// Anonymous sequences (no IDENTIFIER) get a synthetic name from
+// AutoName so the scope is still addressable via GetChildByParserRule.
+func collectSequenceDecl(
+	ctx context.Context[parser.ISequenceDeclarationContext],
+	parentScope *symbol.Symbol,
+) *symbol.Symbol {
+	name := ""
+	if id := ctx.AST.IDENTIFIER(); id != nil {
+		name = id.GetText()
+	}
+	t := types.Sequence()
+	t.Inputs = collectParameters(
+		ctx, ctx.AST, "sequence", name, parentScope == ctx.Scope,
+	)
+	seqScope, err := parentScope.Add(ctx, symbol.Symbol{
+		Name: name,
+		Kind: symbol.KindSequence,
+		Type: t,
+		AST:  ctx.AST,
+	})
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return nil
+	}
+	if name == "" {
+		seqScope.AutoName("seq_")
+	}
+	return seqScope
+}
+
+// collectStageDecl registers a stage and returns its scope, nil on an error.
+// Anonymous stages get a synthetic name so they remain addressable.
+func collectStageDecl(
+	ctx context.Context[parser.IStageDeclarationContext],
+	parentScope *symbol.Symbol,
+) *symbol.Symbol {
+	stageName := ""
+	if id := ctx.AST.IDENTIFIER(); id != nil {
+		stageName = id.GetText()
+	}
+	t := types.Stage()
+	t.Inputs = collectParameters(
+		ctx, ctx.AST, "stage", stageName, parentScope == ctx.Scope,
+	)
+	stageScope, err := parentScope.Add(ctx, symbol.Symbol{
+		Name: stageName,
+		Kind: symbol.KindStage,
+		Type: t,
+		AST:  ctx.AST,
+	})
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return nil
+	}
+	if stageName == "" {
+		stageScope.AutoName("stage_")
+	}
+	return stageScope
+}
+
+// analyzeBody analyzes the items of a stage or sequence body in ctx.Scope, and flags
+// each declaration that follows a step.
+func analyzeBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	body parser.IBodyContext,
+) {
+	sawStep := false
+	for _, item := range parser.BodyItems(body) {
+		varDecl := item.VariableDeclaration()
+		if varDecl == nil {
+			sawStep = true
+		} else {
+			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
+			if sawStep {
+				ctx.Diagnostics.Add(codes.DeclarationAfterStep.At(varDecl))
+			}
+		}
+		decl, _ := parser.DeclarationOf(item)
+		switch decl := decl.(type) {
+		case parser.IStageDeclarationContext:
+			analyzeStage(ctx.Child(decl))
+		case parser.ISequenceDeclarationContext:
+			AnalyzeSequence(ctx.Child(decl))
+		}
+		if body := item.InlineBody(); body != nil {
+			flow.AnalyzeInline(ctx.Child(body))
+		}
+		if assign := item.Assignment(); assign != nil {
+			analyzeReactiveAssignment(ctx, assign)
+		}
+		if flowStmt := item.FlowStatement(); flowStmt != nil {
+			flow.Analyze(ctx.Child(flowStmt))
+		}
+		if single := item.SingleInvocation(); single != nil {
+			analyzeSingleInvocation(ctx.Child(single))
+		}
+	}
+}
+
+// AnalyzeSequence performs second-pass semantic analysis on a sequence declaration.
+func AnalyzeSequence(ctx context.Context[parser.ISequenceDeclarationContext]) {
+	seqScope, err := context.ResolveOwnScope(ctx)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+	ctx = ctx.WithScope(seqScope)
+	function.AddInputsToScope(ctx, ctx.AST.InputList(), seqScope)
+	analyzeBody(ctx, ctx.AST.Body())
+}
+
+// AnalyzeTopLevelStage performs semantic analysis on a top-level stage declaration.
+func AnalyzeTopLevelStage(ctx context.Context[parser.IStageDeclarationContext]) {
+	analyzeStage(ctx)
+}
+
+func analyzeStage(ctx context.Context[parser.IStageDeclarationContext]) {
+	// Top-level stages have no owned child scope; keep ctx.Scope when absent.
+	if stageScope, err := context.ResolveOwnScope(ctx); err == nil {
+		ctx = ctx.WithScope(stageScope)
+		function.AddInputsToScope(ctx, ctx.AST.InputList(), stageScope)
+	}
+	analyzeBody(ctx, ctx.AST.Body())
+}
+
+func analyzeSingleInvocation(ctx context.Context[parser.ISingleInvocationContext]) {
+	if fn := ctx.AST.Function(); fn != nil {
+		flow.AnalyzeSingleFunction(ctx.Child(fn))
+		return
+	}
+	if expr := ctx.AST.Expression(); expr != nil {
+		if flow.AnalyzeBodyName(ctx.Child(expr)) {
+			return
+		}
+		flow.AnalyzeSingleExpression(ctx.Child(expr))
+	}
+}

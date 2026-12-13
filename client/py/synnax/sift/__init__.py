@@ -12,10 +12,8 @@ from synnax.sift.client import Client
 from synnax.sift.types import (
     INTEGRATION,
     MAKE,
-    MODEL,
     SCAN_TYPE,
     UPLOAD_COMMAND_TYPE,
-    Device,
     StreamTask,
     upload,
 )
@@ -32,12 +30,10 @@ from synnax.sift.types_gen import (
 __all__ = [
     "INTEGRATION",
     "MAKE",
-    "MODEL",
     "SCAN_TYPE",
     "UPLOAD_COMMAND_TYPE",
     "ChannelPosition",
     "Client",
-    "Device",
     "Position",
     "Properties",
     "ScanConfig",

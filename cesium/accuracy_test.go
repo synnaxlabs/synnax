@@ -50,19 +50,7 @@ var _ = Describe("Accuracy", func() {
 				)
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idxKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      key,
-							Index:    idxKey,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idxKey, key, telem.Int64T)
 					Expect(
 						writeSeries(
 							ctx, db,

@@ -33,7 +33,7 @@
 
 namespace driver::ethercat::master {
 /// @brief the distributed clock epoch, 2000-01-01, as a Unix timestamp.
-inline const x::telem::TimeStamp DC_EPOCH(x::telem::SECOND * 946684800);
+inline const x::telem::Timestamp DC_EPOCH(x::telem::SECOND * 946684800);
 
 /// @brief the most frames that a master keeps in flight after a send(), so a caller
 /// can reserve room for their results.
@@ -217,7 +217,7 @@ public:
     /// clock is not aligned to the host clock. Valid after a receive() that returns
     /// NIL, or errors::WORKING_COUNTER_ERROR while the slaves move to OP. After that, a
     /// short frame can miss the reference clock and leave the previous time.
-    [[nodiscard]] virtual std::optional<x::telem::TimeStamp> dc_time() const = 0;
+    [[nodiscard]] virtual std::optional<x::telem::Timestamp> dc_time() const = 0;
 
     /// @brief reads the condition of each enabled slave. Safe to call from one thread
     /// while another runs receive() and send(). Valid between activate() and

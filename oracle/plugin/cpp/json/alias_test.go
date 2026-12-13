@@ -20,6 +20,7 @@ const aliasTelem = `
 
 TimeStamp int64 {
 	@cpp hand
+	@cpp name "Timestamp"
 }
 
 TimeSpan int64 {

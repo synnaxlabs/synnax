@@ -43,8 +43,6 @@ TYPE_RACK: Literal["rack"] = "rack"
 
 TYPE_RANGE: Literal["range"] = "range"
 
-TYPE_RANGE_ALIAS: Literal["range-alias"] = "range-alias"
-
 TYPE_ROLE: Literal["role"] = "role"
 
 TYPE_SCHEMATIC: Literal["schematic"] = "schematic"
@@ -101,6 +99,12 @@ TYPE_UDP_SOCKET: Literal["udp_socket"] = "udp_socket"
 
 TYPE_SERIAL_PORT: Literal["serial_port"] = "serial_port"
 
+TYPE_CAN_BUS: Literal["can_bus"] = "can_bus"
+
+TYPE_CALCULATION: Literal["calculation"] = "calculation"
+
+TYPE_WEBSOCKET_SERVER: Literal["websocket_server"] = "websocket_server"
+
 
 Type = Literal[
     "arc",
@@ -118,7 +122,6 @@ Type = Literal[
     "project",
     "rack",
     "range",
-    "range-alias",
     "role",
     "schematic",
     "schematic_symbol",
@@ -147,4 +150,7 @@ Type = Literal[
     "tcp_server",
     "udp_socket",
     "serial_port",
+    "can_bus",
+    "calculation",
+    "websocket_server",
 ]

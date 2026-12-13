@@ -60,7 +60,6 @@ func (c Certificate) EncodeOrc(w *orc.Writer) error {
 		if err := v.Base.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.String(v.CertificatePath)
 		if v.PrivateKeyFile != nil {
 			w.Bool(true)
 			w.String(*v.PrivateKeyFile)
@@ -76,6 +75,7 @@ func (c Certificate) EncodeOrc(w *orc.Writer) error {
 			w.Bool(false)
 		}
 		w.Uint32(uint32(v.Rack))
+		w.String(v.Path)
 	default:
 		return errors.Newf("Certificate: nil or unknown variant %T", c.Variant)
 	}
@@ -119,9 +119,6 @@ func (c *Certificate) DecodeOrc(r *orc.Reader) error {
 		if err := v.Base.DecodeOrc(r); err != nil {
 			return err
 		}
-		if v.CertificatePath, err = r.String(); err != nil {
-			return err
-		}
 		{
 			present, err := r.Bool()
 			if err != nil {
@@ -154,6 +151,9 @@ func (c *Certificate) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			v.Rack = rack.Key(rawV)
+		}
+		if v.Path, err = r.String(); err != nil {
+			return err
 		}
 		c.Variant = v
 	default:

@@ -117,11 +117,11 @@ func (v *exprRead) Reset(node.Context) { v.AbsorbInputs() }
 func (v *exprRead) Next(ctx node.Context) {
 	repointed := false
 	if v.selIdx >= 0 {
-		if _, ok := v.ConsumeInput(v.selIdx); ok {
+		if _, _, ok := v.ConsumeInput(v.selIdx); ok {
 			repointed = true
 		}
 	}
-	data, ok := v.ConsumeInput(0)
+	data, _, ok := v.ConsumeInput(0)
 	if !ok || repointed {
 		return
 	}

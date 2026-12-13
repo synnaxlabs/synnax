@@ -9,7 +9,7 @@
 
 import { status } from "@synnaxlabs/client";
 import { type state, strings } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 /** Carries `initialStatusDetails` only when the query declares a details schema. */
 export type InitialStatusDetailsContainer<

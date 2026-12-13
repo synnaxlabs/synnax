@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import z from "zod";
+import * as z from "zod";
 
 export const SLICE_NAME = "theme";
 

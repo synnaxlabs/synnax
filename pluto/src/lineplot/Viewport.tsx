@@ -9,6 +9,7 @@
 
 import "@/lineplot/Viewport.css";
 
+import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -51,7 +52,7 @@ export const Viewport = ({
   onDragLeave,
   ...rest
 }: ViewportProps): ReactElement => {
-  const { setViewport, setViewportElement, closeBreaks, selectBound } =
+  const { setViewport, setViewportElement, closeBreaks, selectBound, pointerRef } =
     useContext("LinePlot.Viewport");
   const { loading, fetching, loadingMessage } = useFetchContext("LinePlot.Viewport");
 
@@ -82,6 +83,7 @@ export const Viewport = ({
     setViewportElement(maskRef.current);
     return () => setViewportElement(null);
   }, [maskRef, setViewportElement]);
+  const combinedRef = useCombinedRefs(maskRef, pointerRef);
 
   return (
     <Base.Mask
@@ -93,6 +95,7 @@ export const Viewport = ({
       onDragEnter={onDragEnter}
       onDragLeave={onDragLeave}
       {...maskProps}
+      ref={combinedRef}
     >
       {loading && (
         <Status.Loading className={CSS.BE("line-plot", "loading")}>

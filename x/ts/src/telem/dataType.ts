@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import type { primitive } from "@/primitive";
 import { Density } from "@/telem/density";
@@ -134,7 +134,7 @@ export class DataType
 
   /**
    * @returns the density of the DataType.
-   * @example DataType.INT16.density // Density.BIT32
+   * @example DataType.INT16.density // Density.BIT16
    * @example DataType.FLOAT32.density // Density.BIT32
    */
   get density(): Density {
@@ -145,8 +145,8 @@ export class DataType
 
   /**
    * @returns true if the DataType is an unsigned integer.
-   * @example DataType.UINT32.isUnsigned // true
-   * @example DataType.INT32.isUnsigned // false
+   * @example DataType.UINT32.isUnsignedInteger // true
+   * @example DataType.INT32.isUnsignedInteger // false
    */
   get isUnsignedInteger(): boolean {
     return (
@@ -159,8 +159,8 @@ export class DataType
 
   /**
    * @returns true if the DataType is a signed integer.
-   * @example DataType.INT32.isSigned // true
-   * @example DataType.UINT32.isSigned // false
+   * @example DataType.INT32.isSignedInteger // true
+   * @example DataType.UINT32.isSignedInteger // false
    */
   get isSignedInteger(): boolean {
     return (

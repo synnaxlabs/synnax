@@ -17,11 +17,13 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/ni/chassis/actions.gen.h"
-#include "client/cpp/ni/chassis/proto.gen.h"
+#include "client/cpp/ni/chassis/json.gen.h"
 #include "client/cpp/ni/chassis/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/ni/chassis/pb/ni_chassis.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"

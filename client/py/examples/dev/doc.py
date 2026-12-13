@@ -20,6 +20,7 @@ time_index = client.channels.create(
     name="time",
     data_type=sy.DataType.TIMESTAMP,
     is_index=True,
+    retrieve_if_name_exists=True,
 )
 
 sensor_one = sy.Channel(
@@ -45,5 +46,6 @@ data_channels = client.channels.create(
         sensor_one,
         sensor_two,
         sensor_three,
-    ]
+    ],
+    retrieve_if_name_exists=True,
 )

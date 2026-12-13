@@ -10,6 +10,7 @@
 import { icd, mqtt, NotFoundError, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -19,7 +20,12 @@ import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ICD } from "@/icd";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -49,32 +55,16 @@ describe("ICD queries", () => {
   describe("useMultiple", () => {
     it("should retrieve the ICDs with the keys", async () => {
       const [a, b] = await Promise.all([createICD(), createICD()]);
-      const { result } = await renderHookSuspended(
-        () => ICD.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(ICD.useMultiple, [a.key, b.key], wrapper);
     });
 
     it("should update when one of the ICDs is renamed", async () => {
       const [a, b] = await Promise.all([createICD(), createICD()]);
-      const { result } = await renderHookSuspended(
-        () => ICD.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      const name = `renamed_${a.key}`;
-      await act(async () => {
-        await client.icds.rename(a.key, name);
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name }),
-        ),
+      await expectMultipleRename(
+        ICD.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.icds.rename(key, name),
+        wrapper,
       );
     });
   });
@@ -290,7 +280,7 @@ describe("ICD queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(ICD.formPath.messages[state.key].name, "Mode"));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(send.mock.calls.map(([target]) => target)).toContain("/icd/dispatch");
+      expect(dispatchesTo(send, "/icd/dispatch", ic.key)).not.toHaveLength(0);
       const stored = await createTestClient().icds.retrieve({ key: ic.key });
       expect(stored.messages[0]).toEqual({ ...state, name: "Mode" });
     });

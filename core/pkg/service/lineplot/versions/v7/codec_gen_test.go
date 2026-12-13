@@ -25,6 +25,7 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -383,6 +384,10 @@ var _ = Describe("Codec", func() {
 				Rules: []v7.Rule{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v7.LinePlot]()).To(Equal("LinePlot"))
+			Expect(types.Name[*v7.LinePlot]()).To(Equal("LinePlot"))
+		})
 	})
 })
 

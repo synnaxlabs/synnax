@@ -139,10 +139,10 @@ Each operation is a method on the client.
 
 ## Languages
 
-| Language   | Package                                                                         | Runs on                                                |
-| ---------- | ------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Python     | [`synnax`](https://pypi.org/project/synnax/) on PyPI                            | Python 3.13 or later on Linux, macOS, or Windows       |
-| TypeScript | [`@synnaxlabs/client`](https://www.npmjs.com/package/@synnaxlabs/client) on npm | Node.js 22.20, 24.5, or later, a browser, Deno, or Bun |
+| Language   | Package                                                                         | Runs on                                                    |
+| ---------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Python     | [`synnax`](https://pypi.org/project/synnax/) on PyPI                            | Python 3.13 or later on Linux, macOS, or Windows           |
+| TypeScript | [`@synnaxlabs/client`](https://www.npmjs.com/package/@synnaxlabs/client) on npm | Node.js 22.20, 24.5, 26, or later, a browser, Deno, or Bun |
 
 The TypeScript client is an ES module only. It works the same in Node.js and in a
 browser.
@@ -157,12 +157,38 @@ train />. When the major or minor version differs, the client prints a warning. 
 TypeScript client cannot read the replies of the Core, its connection status shows
 [Core version not supported](/reference/client/troubleshooting#core-version-not-supported).
 
-The Python client is pure Python. It installs on each computer where its dependencies,
-such as NumPy, pandas, and Pydantic, have wheels. This includes Linux on ARM, such as a
-Raspberry Pi or an NVIDIA Jetson, where no Core or Driver runs.
+### Python client support
 
-The Python client also runs on free-threaded Python 3.14t and later, which has no global
-interpreter lock, so its threads run in parallel.
+The Python client is pure Python, but some of its dependencies, such as NumPy and
+pandas, are not. The client supports the platforms where these dependencies have wheels:
+
+| Platform | Supported                                                               |
+| -------- | ----------------------------------------------------------------------- |
+| Python   | CPython 3.13, 3.14, and 3.15, 64-bit                                    |
+| Linux    | x86_64 and aarch64, with glibc 2.27 or later, or with musl 1.2 or later |
+| macOS    | 11 or later on Apple silicon, and 10.15 or later on Intel               |
+| Windows  | x64 and ARM64                                                           |
+
+This includes Alpine Linux, and 64-bit Raspberry Pi OS or an NVIDIA Jetson, where no
+Core or Driver runs. The client also runs on free-threaded CPython 3.14t and later,
+which has no global interpreter lock, so its threads run in parallel. On an Intel Mac,
+3.14t needs macOS 14 or later.
+
+The client has best-effort support on 32-bit Raspberry Pi OS. PyPI has no 32-bit Arm
+wheels for NumPy and pandas, but Raspberry Pi OS sets pip to also get wheels from
+[piwheels](https://www.piwheels.org). Piwheels builds wheels only for the Python of each
+Raspberry Pi OS release. On the release based on Debian 13 (Trixie), pip installs the
+client and each of its dependencies from wheels for the system Python 3.13. Use pip in a
+virtual environment, not uv: uv does not read the pip setting that adds piwheels. We do
+not test the client on a 32-bit operating system.
+
+The Python client does not support:
+
+- **32-bit x86 operating systems**, such as 32-bit Windows or Linux on i686 -> pandas
+  has no wheels for them, so pip tries to build it from source.
+- **Free-threaded CPython 3.13t** -> NumPy, pandas, and Pydantic have no wheels for it.
+- **PyPy** -> NumPy and pandas have no wheels for it.
+- **Pyodide** -> it cannot open the sockets that the client uses to connect to the Core.
 
 ### TypeScript client support
 
@@ -177,8 +203,8 @@ The TypeScript client supports:
 - **Browsers** -> each version that is
   [Baseline Widely available](https://web.dev/baseline), and at least Chrome 122,
   Firefox 127, or Safari 17.4.
-- **Deno and Bun** -> the latest stable release. Deno needs the `--allow-net` flag, and
-  the flags in
+- **Deno and Bun** -> the latest stable release. Deno needs the `--allow-net` and
+  `--allow-env=NODE_ENV` flags, and the flags in
   [connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop) to
   find Synnax Desktop.
 
@@ -186,5 +212,5 @@ The TypeScript client does not support:
 
 - **Cloudflare Workers and the Vercel Edge runtime** -> the client starts a connection
   check loop and opens a stream that stays open. These runtimes stop the work of a
-  request when it ends.
+  request when it ends. The constructor throws `UnsupportedRuntimeError` in them.
 - **React Native** -> it does not have the stream APIs that file downloads use.

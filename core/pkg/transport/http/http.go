@@ -25,6 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	"github.com/synnaxlabs/synnax/pkg/api/calculation"
+	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
@@ -68,6 +70,7 @@ import (
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
@@ -128,6 +131,22 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AuthOIDCUnlink: unary[oidc.UnlinkRequest, struct{}](
 			router,
 			"/api/v1/auth/oidc/unlink",
+		),
+		AuthOIDCInviteCreate: unary[oidc.CreateInviteRequest, oidc.CreateInviteResponse](
+			router,
+			"/api/v1/auth/oidc/invite/create",
+		),
+		AuthOIDCInviteRetrieve: unary[
+			oidc.RetrieveInvitesRequest,
+			oidc.RetrieveInvitesResponse,
+		](router, "/api/v1/auth/oidc/invite/retrieve"),
+		AuthOIDCInviteDelete: unary[oidc.DeleteInvitesRequest, struct{}](
+			router,
+			"/api/v1/auth/oidc/invite/delete",
+		),
+		AuthOIDCInviteRedeem: unary[oidc.RedeemInviteRequest, session.CreateResponse](
+			router,
+			"/api/v1/auth/oidc/invite/redeem",
 		),
 		AuthPasswordCreate: unary[password.CreateRequest, struct{}](
 			router,
@@ -195,7 +214,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// CONNECTIVITY
-		ConnectivityCheck: unary[struct{}, connectivity.CheckResponse](
+		ConnectivityCheck: unary[connectivity.CheckRequest, connectivity.CheckResponse](
 			router,
 			"/api/v1/connectivity/check",
 		),
@@ -537,6 +556,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/color/retrieve-builtins",
 		),
 
+		// CALCULATION
+		CalculationCreate: unary[
+			calculation.CreateRequest,
+			calculation.CreateResponse,
+		](router, "/api/v1/calculation/create"),
+		CalculationRetrieve: unary[
+			calculation.RetrieveRequest,
+			calculation.RetrieveResponse,
+		](router, "/api/v1/calculation/retrieve"),
+		CalculationDelete: unary[calculation.DeleteRequest, struct{}](
+			router,
+			"/api/v1/calculation/delete",
+		),
+		CalculationDispatch: unary[calculation.DispatchRequest, calculation.DispatchResponse](
+			router,
+			"/api/v1/calculation/dispatch",
+		),
+
 		// ENUMERATION
 		EnumerationCreate: unary[
 			enumeration.CreateRequest,
@@ -863,6 +900,42 @@ func Bind(layer *api.Layer, router *http.Router) {
 		SerialPortDelete: unary[serialport.DeleteRequest, struct{}](
 			router,
 			"/api/v1/serial/port/delete",
+		),
+
+		// CAN BUS
+		CANBusCreate: unary[canbus.CreateRequest, canbus.CreateResponse](
+			router,
+			"/api/v1/can/bus/create",
+		),
+		CANBusRetrieve: unary[canbus.RetrieveRequest, canbus.RetrieveResponse](
+			router,
+			"/api/v1/can/bus/retrieve",
+		),
+		CANBusDispatch: unary[canbus.DispatchRequest, struct{}](
+			router,
+			"/api/v1/can/bus/dispatch",
+		),
+		CANBusDelete: unary[canbus.DeleteRequest, struct{}](
+			router,
+			"/api/v1/can/bus/delete",
+		),
+
+		// WEBSOCKET SERVER
+		WebSocketServerCreate: unary[
+			websocketserver.CreateRequest,
+			websocketserver.CreateResponse,
+		](router, "/api/v1/websocket/server/create"),
+		WebSocketServerRetrieve: unary[
+			websocketserver.RetrieveRequest,
+			websocketserver.RetrieveResponse,
+		](router, "/api/v1/websocket/server/retrieve"),
+		WebSocketServerDispatch: unary[websocketserver.DispatchRequest, struct{}](
+			router,
+			"/api/v1/websocket/server/dispatch",
+		),
+		WebSocketServerDelete: unary[websocketserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/websocket/server/delete",
 		),
 
 		// ACCESS

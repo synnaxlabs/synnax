@@ -114,9 +114,9 @@ when no production-observable assert exists. For example, proving a command _rea
 arrived is done by reading the task command channel, not by spying on `executeCommand`.
 
 **Never inject an ad-hoc fake to suppress a flake** (a hand-rolled streamer, a stubbed
-network seam). The acceptable moves, in order: accept the flake; restructure the test so
-its assertion is attributable without isolation (unique names, positive controls, real
-signals); fix production so the condition is genuinely testable.
+network seam). The acceptable moves, in order: restructure the test so its assertion is
+attributable without isolation (unique names, positive controls, real signals); fix
+production so the condition is genuinely testable.
 
 **Correct: real cluster is the default for data-touching tests:**
 

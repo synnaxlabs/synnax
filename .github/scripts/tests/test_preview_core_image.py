@@ -24,10 +24,12 @@ COPY core ./core
 """
 
 # Answers "docker manifest inspect <image>" with success only for the images listed in
-# the file "images".
+# the file "images", and with the error GHCR gives an expired token for the others.
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $*" >> "$FAKE_DIR/calls"
-grep -qxF "$3" "$FAKE_DIR/images" 2> /dev/null
+grep -qxF "$3" "$FAKE_DIR/images" 2> /dev/null && exit 0
+echo "denied: denied" >&2
+exit 1
 """
 
 
@@ -37,6 +39,7 @@ class Repo:
     def __init__(self, path: Path) -> None:
         self.path = path / "repo"
         self.output = path / "output"
+        self.stderr = ""
         self.images = path / "images"
         bin_dir = path / "bin"
         bin_dir.mkdir()
@@ -120,6 +123,7 @@ class Repo:
             text=True,
         )
         assert result.returncode == 0, result.stderr
+        self.stderr = result.stderr
         if not self.output.exists():
             return {}
         lines = self.output.read_text().splitlines()
@@ -215,6 +219,11 @@ class TestFind:
     def test_should_find_nothing_without_an_image(self, repo: Repo) -> None:
         repo.pull_request("console/app.ts", "export const a = 1;\n")
         assert repo.find() == {}
+
+    def test_should_print_the_error_of_a_failed_lookup(self, repo: Repo) -> None:
+        repo.pull_request("console/app.ts", "export const a = 1;\n")
+        assert repo.find() == {}
+        assert "denied: denied" in repo.stderr
 
     def test_should_check_each_tag_once(self, repo: Repo) -> None:
         repo.write("console/app.ts", "export const b = 2;\n")

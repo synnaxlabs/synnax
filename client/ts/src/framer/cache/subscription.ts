@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos } from "@synnaxlabs/alamos";
+import type { alamos } from "@synnaxlabs/alamos";
 import { deep, type destructor, type TimeStamp } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
@@ -129,12 +129,12 @@ export class Handle implements Subscription {
     queueMicrotask(() => {
       this.notifying = false;
       if (this.closed) return;
-      const { instrumentation = alamos.NOOP } = this.props;
+      const { instrumentation } = this.props;
       this.handlers.forEach((h) => {
         try {
           h();
         } catch (e) {
-          instrumentation.L.error("subscription change handler failed", { error: e });
+          instrumentation?.L.error("subscription change handler failed", { error: e });
         }
       });
     });

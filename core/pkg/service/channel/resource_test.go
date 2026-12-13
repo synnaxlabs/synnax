@@ -29,12 +29,12 @@ var _ = Describe("Resources", func() {
 	createChannel := func(
 		ctx SpecContext,
 		ch channel.Channel,
-		builtIn bool,
+		builtin bool,
 	) channel.Channel {
 		GinkgoHelper()
 		ch.DataType, ch.Virtual = telem.Float32T, true
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if builtIn {
+			if builtin {
 				return svc.NewWriter(tx).Declare(ctx, &ch)
 			}
 			return svc.NewWriter(tx).Create(ctx, &ch)
@@ -46,9 +46,9 @@ var _ = Describe("Resources", func() {
 		})
 		return ch
 	}
-	create := func(ctx SpecContext, name string, builtIn bool) channel.Channel {
+	create := func(ctx SpecContext, name string, builtin bool) channel.Channel {
 		GinkgoHelper()
-		return createChannel(ctx, channel.Channel{Name: name}, builtIn)
+		return createChannel(ctx, channel.Channel{Name: name}, builtin)
 	}
 
 	It("Should leave built-in channels out of a search", func(ctx SpecContext) {
@@ -230,14 +230,6 @@ var _ = Describe("Resource", Ordered, func() {
 		)
 	})
 	Describe("ToPayload", func() {
-		It("Should include operations when the channel has them", func() {
-			ch := channel.Channel{
-				Name:       "with_ops",
-				DataType:   telem.Float64T,
-				Operations: []channel.Operation{{Type: channel.OperationTypeAvg}},
-			}
-			Expect(ch.ToPayload()).To(HaveKeyWithValue("operations", ch.Operations))
-		})
 		It("Should include the concurrency of the channel", func() {
 			ch := channel.Channel{
 				Name:        "shared",
@@ -248,8 +240,9 @@ var _ = Describe("Resource", Ordered, func() {
 			Expect(ch.ToPayload()).
 				To(HaveKeyWithValue("concurrency", control.ConcurrencyShared))
 		})
-		It("Should omit the operations key when the channel has no operations", func() {
-			ch := channel.Channel{Name: "no_ops", DataType: telem.Float64T}
+		It("Should hold neither an expression nor operations", func() {
+			ch := channel.Channel{Name: "payload", DataType: telem.Float64T}
+			Expect(ch.ToPayload()).ToNot(HaveKey("expression"))
 			Expect(ch.ToPayload()).ToNot(HaveKey("operations"))
 		})
 	})

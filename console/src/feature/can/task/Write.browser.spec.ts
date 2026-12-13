@@ -1,0 +1,84 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { icd } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { CAN } from "@/feature/can";
+import { createBus, createBusRack } from "@/feature/can/testutil";
+import { createTarget } from "@/platform/icd/testutil";
+import {
+  awaitEditableForm,
+  preloadForms,
+  renderTaskFormTab,
+  selectFromDropdown,
+} from "@/platform/task/testutil";
+
+await preloadForms(CAN.Task.FORMS);
+
+const client = createTestClient();
+
+const VALVE = icd.binaryPayloadZ.parse({
+  format: "binary",
+  identifier: icd.canIdentifierZ.parse({ type: "can", id: 0x123 }),
+  fields: [
+    icd.binaryFieldZ.parse({
+      name: "valve",
+      kind: "unsigned",
+      startBit: 0,
+      bitLength: 8,
+    }),
+  ],
+});
+
+describe("CAN write task form", () => {
+  it("should keep the device and show why the Core refuses a listen-only one", async () => {
+    const dev = await createBus(client, (await createBusRack(client)).key);
+    const listening = await createBus(client, dev.rack, {
+      adapter: { backend: "socketcan", interface: "can1" },
+      listenOnly: true,
+    });
+    const draft = await client.tasks.create(
+      {
+        name: "write task",
+        type: CAN.Task.WRITE_TYPE,
+        config: CAN.Task.WRITE_SCHEMAS.config.parse({
+          device: dev.key,
+          targets: [await createTarget(client, VALVE)],
+        }),
+      },
+      CAN.Task.WRITE_SCHEMAS,
+    );
+    const onStatuses = vi.fn();
+    await renderTaskFormTab(CAN.Task.FORMS[CAN.Task.WRITE_TYPE], {
+      client,
+      taskKey: draft.key,
+      onStatuses,
+    });
+    await awaitEditableForm();
+    await selectFromDropdown(dev.name, listening.name, "Search devices...");
+    await waitFor(() =>
+      expect(onStatuses.mock.calls.flat(2)).toContainEqual(
+        expect.objectContaining({
+          message: "Failed to save change",
+          description: expect.stringContaining(
+            `CAN bus ${listening.name} is listen-only, so a write task cannot send on it`,
+          ),
+        }),
+      ),
+    );
+    const { config } = await client.tasks.retrieve({
+      key: draft.key,
+      schemas: CAN.Task.WRITE_SCHEMAS,
+    });
+    expect(config.device).toBe(dev.key);
+  });
+});

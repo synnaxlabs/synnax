@@ -31,7 +31,7 @@ from synnax import mqtt
 
 client = sy.Synnax()
 
-dev = client.devices.retrieve(name="MQTT Broker")
+broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
 mqtt_time = client.channels.create(
     name="mqtt_time",
@@ -90,7 +90,7 @@ plant = client.icds.create(name="MQTT Plant", messages=[sensors])
 
 tsk = mqtt.ReadTask(
     name="MQTT Py - Read Task",
-    device=dev.key,
+    device=broker.key,
     entries=[
         mqtt.PlainReadEntry(
             topic="plant/sensors",

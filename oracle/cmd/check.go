@@ -75,11 +75,8 @@ Examples:
 		"Include unified diffs in drift findings")
 	cmd.Flags().Bool(checkWarningsAsErrorsFlag, false,
 		"Treat analyzer warnings as errors")
-	// A failed gate is a normal exit - the user does not want cobra dumping the usage
-	// block underneath the gate findings, nor a duplicate "Error: ..." line repeating
-	// what the renderer already printed. The exit code (set by Execute via
-	// exitCodeError) is the machine-readable signal; the rendered report is the human
-	// one.
+	// The report already shows a failed gate and exitCodeError carries its exit code,
+	// so cobra prints neither the usage nor the error.
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
 	cmd.RunE = runE(runCheck)
@@ -262,9 +259,8 @@ func loadCheckCache(repoRoot string) *format.Cache {
 	return format.LoadCache(repoRoot)
 }
 
-// exitCodeError carries a specific exit code back through cobra's error path. The
-// Execute helper in root.go checks for this type before falling back to its generic
-// os.Exit(1).
+// exitCodeError carries a specific exit code back through cobra's error path. Execute
+// in root.go returns its code, and returns 1 for any other error.
 type exitCodeError struct {
 	code int
 	msg  string
@@ -272,8 +268,7 @@ type exitCodeError struct {
 
 func (e *exitCodeError) Error() string { return e.msg }
 
-// gateSet is a small helper for "is this gate name in the enabled subset?". Empty set
-// means "all gates" (no --gates filter passed).
+// gateSet holds the gates that --gates enables, or all gates when the flag is absent.
 type gateSet struct {
 	all bool
 	in  set.Set[string]

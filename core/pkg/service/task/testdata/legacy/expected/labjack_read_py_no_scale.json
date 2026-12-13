@@ -41,7 +41,7 @@
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-labjack-device",
+  "device": "e206c2ab-7986-5a5f-9e49-8cd4579c4aa6",
   "sample_rate": 875,
   "stream_rate": 87
 }

@@ -30,7 +30,7 @@ using namespace testutil;
 
 TEST_F(SchedulerTest, EmptyProgramDoesNotCrash) {
     const auto s = build(ir::IR{});
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
 }
 
 TEST_F(SchedulerTest, ExecutesAllPhaseZeroMembers) {
@@ -43,7 +43,7 @@ TEST_F(SchedulerTest, ExecutesAllPhaseZeroMembers) {
         root_scope({ir::node_member("A"), ir::node_member("B"), ir::node_member("C")})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(mocks["A"]->next_called, 1);
     EXPECT_EQ(mocks["B"]->next_called, 1);
     EXPECT_EQ(mocks["C"]->next_called, 1);
@@ -53,13 +53,9 @@ TEST_F(SchedulerTest, RunsAnEntryPhase0MemberOncePerActivation) {
     auto &a = mock("A");
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 3 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(x::telem::MILLISECOND));
+    s->next(tick(2 * x::telem::MILLISECOND));
+    s->next(tick(3 * x::telem::MILLISECOND));
     // A has no inputs, so it is an entry node: one run per activation.
     EXPECT_EQ(a.next_called, 1);
 }
@@ -67,15 +63,9 @@ TEST_F(SchedulerTest, RunsAnEntryPhase0MemberOncePerActivation) {
 TEST_F(SchedulerTest, PhaseNSkipsWithoutIncomingChange) {
     auto &a = mock("A");
     auto &b = mock("B");
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {continuous_edge("A", "output", "B", "input")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(continuous_edge("A", "output", "B", "input"));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 0);
 }
@@ -84,15 +74,9 @@ TEST_F(SchedulerTest, ContinuousEdgePropagatesToDownstream) {
     auto &a = mock("A");
     auto &b = mock("B");
     a.on_next = mark_on_next(0);
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {continuous_edge("A", "output", "B", "input")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(continuous_edge("A", "output", "B", "input"));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 1);
 }
@@ -104,21 +88,13 @@ TEST_F(SchedulerTest, ConditionalEdgeGatedOnSourceTruthiness) {
         ctx.mark_changed(0);
         ctx.mark_self_changed();
     };
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {conditional_edge("A", "output", "B", "input")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(conditional_edge("A", "output", "B", "input"));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 0);
 
     a.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
 }
 
@@ -137,7 +113,7 @@ TEST_F(SchedulerTest, FiresOnlyTheEdgeWhoseSourceParamWasMarked) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 0);
 }
@@ -157,7 +133,7 @@ TEST_F(SchedulerTest, FansOutToMultipleDownstreamMembers) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 1);
@@ -179,15 +155,15 @@ TEST_F(SchedulerTest, JoinNodeRunsOnceWhenMultipleInputsFire) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(c.next_called, 1);
 }
 
 TEST_F(SchedulerTest, NextReturnsTheHighestStampItsNodesReserved) {
     auto &a = mock("A");
     auto &b = mock("B");
-    auto first_a = x::telem::TimeStamp(0);
-    auto first_b = x::telem::TimeStamp(0);
+    auto first_a = x::telem::Timestamp(0);
+    auto first_b = x::telem::Timestamp(0);
     a.on_next = [&first_a](node::Context &ctx) { first_a = ctx.reserve_stamps(2); };
     b.on_next = [&first_b](node::Context &ctx) { first_b = ctx.reserve_stamps(3); };
     auto ir = program_of(
@@ -197,28 +173,28 @@ TEST_F(SchedulerTest, NextReturnsTheHighestStampItsNodesReserved) {
     );
     const auto s = build(std::move(ir));
     const auto highest = s->next(
-        {.now = x::telem::TimeStamp(100), .reason = node::RunReason::TimerTick}
+        {.now = x::telem::Timestamp(100), .reason = node::RunReason::TimerTick}
     );
-    EXPECT_EQ(first_a, x::telem::TimeStamp(100));
-    EXPECT_EQ(first_b, x::telem::TimeStamp(102));
-    EXPECT_EQ(highest, x::telem::TimeStamp(104));
+    EXPECT_EQ(first_a, x::telem::Timestamp(100));
+    EXPECT_EQ(first_b, x::telem::Timestamp(102));
+    EXPECT_EQ(highest, x::telem::Timestamp(104));
 }
 
 TEST_F(SchedulerTest, NextRestartsReservationsAtEachCyclesStamp) {
     auto &a = mock("A");
-    auto first = x::telem::TimeStamp(0);
+    auto first = x::telem::Timestamp(0);
     a.on_next = [&first](node::Context &ctx) {
         first = ctx.reserve_stamps(5);
         ctx.mark_self_changed();
     };
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next({.now = x::telem::TimeStamp(100), .reason = node::RunReason::TimerTick});
+    s->next({.now = x::telem::Timestamp(100), .reason = node::RunReason::TimerTick});
     const auto highest = s->next(
-        {.now = x::telem::TimeStamp(200), .reason = node::RunReason::TimerTick}
+        {.now = x::telem::Timestamp(200), .reason = node::RunReason::TimerTick}
     );
-    EXPECT_EQ(first, x::telem::TimeStamp(200));
-    EXPECT_EQ(highest, x::telem::TimeStamp(204));
+    EXPECT_EQ(first, x::telem::Timestamp(200));
+    EXPECT_EQ(highest, x::telem::Timestamp(204));
 }
 
 TEST_F(SchedulerTest, NextReturnsZeroWhenNoNodeReservesAStamp) {
@@ -231,9 +207,9 @@ TEST_F(SchedulerTest, NextReturnsZeroWhenNoNodeReservesAStamp) {
     const auto s = build(std::move(ir));
     EXPECT_EQ(
         s->next(
-            {.now = x::telem::TimeStamp(100), .reason = node::RunReason::TimerTick}
+            {.now = x::telem::Timestamp(100), .reason = node::RunReason::TimerTick}
         ),
-        x::telem::TimeStamp(0)
+        x::telem::Timestamp(0)
     );
 }
 
@@ -258,7 +234,7 @@ TEST_F(SchedulerTest, DiamondSinkRunsExactlyOnce) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(d.next_called, 1);
 }
 
@@ -272,7 +248,7 @@ TEST_F(SchedulerTest, IgnoresEdgesWithEndpointsOutsideMembership) {
         root_scope({ir::node_member("A"), ir::node_member("B")})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 1);
 }
@@ -281,21 +257,11 @@ TEST_F(SchedulerTest, ConditionalFiresEveryCycleWhileTruthy) {
     auto &a = mock("A", {true});
     a.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
     auto &b = mock("B");
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {conditional_edge("A", "output", "B", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(conditional_edge("A", "output", "B", "in"));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 3 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(x::telem::MILLISECOND));
+    s->next(tick(2 * x::telem::MILLISECOND));
+    s->next(tick(3 * x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 3);
 }
 
@@ -303,21 +269,13 @@ TEST_F(SchedulerTest, ConditionalStopsFiringWhenSourceBecomesFalsy) {
     auto &a = mock("A", {true});
     a.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
     auto &b = mock("B");
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {conditional_edge("A", "output", "B", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(conditional_edge("A", "output", "B", "in"));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
 
     a.output_truthy[0] = false;
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
 }
 
@@ -325,15 +283,9 @@ TEST_F(SchedulerTest, ContinuousEdgesIgnoreSourceTruthiness) {
     auto &a = mock("A");
     auto &b = mock("B");
     a.on_next = mark_on_next(0);
-    auto ir = program_of(
-        {ir_node("A", {"output"}), ir_node("B")},
-        {continuous_edge("A", "output", "B", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
+    auto ir = two_strata_program(continuous_edge("A", "output", "B", "in"));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
 }
 
@@ -355,7 +307,7 @@ TEST_F(SchedulerTest, ConditionalEdgesIndependentPerParam) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 0);
 }
@@ -388,16 +340,10 @@ TEST_F(SchedulerTest, SelfChangedReplaysUntilNodeStopsMarking) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 3 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 4 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(x::telem::MILLISECOND));
+    s->next(tick(2 * x::telem::MILLISECOND));
+    s->next(tick(3 * x::telem::MILLISECOND));
+    s->next(tick(4 * x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 3);
 }
 
@@ -406,12 +352,8 @@ TEST_F(SchedulerTest, ElapsedTimePassedThrough) {
     a.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next(
-        {.elapsed = 5 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 10 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(5 * x::telem::MILLISECOND));
+    s->next(tick(10 * x::telem::MILLISECOND));
     ASSERT_EQ(a.elapsed_values.size(), 2);
     EXPECT_EQ(a.elapsed_values[0], 5 * x::telem::MILLISECOND);
     EXPECT_EQ(a.elapsed_values[1], 10 * x::telem::MILLISECOND);
@@ -433,7 +375,7 @@ TEST_F(SchedulerTest, NextDeadlineDefaultsToMax) {
     mock("A");
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(s->next_deadline().at, x::telem::TimeSpan::max());
     EXPECT_EQ(s->next_deadline().span, x::telem::TimeSpan::max());
 }
@@ -475,11 +417,9 @@ TEST_F(SchedulerTest, NextDeadlineResetsBetweenCycles) {
     };
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(s->next_deadline().at, x::telem::SECOND);
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(s->next_deadline().at, x::telem::TimeSpan::max());
     EXPECT_EQ(s->next_deadline().span, x::telem::TimeSpan::max());
 }
@@ -497,7 +437,7 @@ TEST_F(SchedulerTest, ContinuesAfterErrorReport) {
         root_scope({ir::node_member("A"), ir::node_member("B"), ir::node_member("C")})
     );
     const auto s = build_with_handler(std::move(ir), h.handler);
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 1);
@@ -518,7 +458,7 @@ TEST_F(SchedulerTest, ReportedErrorCarriesItsNode) {
         root_scope({ir::node_member("A"), ir::node_member("B")})
     );
     const auto s = build_with_handler(std::move(ir), h.handler);
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     ASSERT_EQ(h.errors.size(), 1);
     EXPECT_EQ(h.node_keys[0], "B");
     EXPECT_TRUE(h.errors[0].matches(errors::WARNING));
@@ -537,7 +477,7 @@ TEST_F(SchedulerTest, AccumulatesMultipleErrors) {
         root_scope({ir::node_member("A"), ir::node_member("B")})
     );
     const auto s = build_with_handler(std::move(ir), h.handler);
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(h.errors.size(), 2);
 }
 
@@ -606,10 +546,7 @@ public:
         const int count,
         const x::telem::TimeSpan start = x::telem::MILLISECOND) {
         for (int i = 0; i < count; i++)
-            s.next(
-                {.elapsed = start + i * x::telem::MILLISECOND,
-                 .reason = node::RunReason::TimerTick}
-            );
+            s.next(tick(start + i * x::telem::MILLISECOND));
     }
 };
 
@@ -709,7 +646,7 @@ TEST_F(SchedulerTest, ZeroElapsedTimeAccepted) {
     auto &a = mock("A");
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::TimeSpan(0), .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::TimeSpan(0)));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(a.elapsed_values[0], x::telem::TimeSpan(0));
 }
@@ -723,7 +660,7 @@ TEST_F(SchedulerTest, SelfLoopEdgeDoesNotCrash) {
         root_scope({ir::node_member("A")})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
 }
 
@@ -742,7 +679,7 @@ TEST_F(SchedulerTest, EmptySequentialScopeTolerated) {
         root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(trigger.next_called, 1);
 }
 }

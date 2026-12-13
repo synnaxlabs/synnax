@@ -179,6 +179,36 @@ var _ = Describe("Writer", func() {
 			},
 		)
 	})
+
+	Describe("Replace", func() {
+		var from, to role.Role
+		BeforeEach(func(ctx SpecContext) {
+			from = role.Role{Name: "from"}
+			to = role.Role{Name: "to"}
+			Expect(w.Create(ctx, &from)).To(Succeed())
+			Expect(w.Create(ctx, &to)).To(Succeed())
+		})
+
+		It("Should delete the replaced role and keep the other", func(ctx SpecContext) {
+			Expect(w.Replace(ctx, from.Key, to.Key)).To(Succeed())
+			Expect(svc.NewRetrieve().
+				Where(role.MatchKeys(from.Key)).
+				Exists(ctx, tx)).To(BeFalse())
+			Expect(svc.NewRetrieve().
+				Where(role.MatchKeys(to.Key)).
+				Exists(ctx, tx)).To(BeTrue())
+		})
+
+		It("Should reject a role replaced by itself", func(ctx SpecContext) {
+			Expect(w.Replace(ctx, from.Key, from.Key)).
+				To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should fail when the replacing role does not exist", func(ctx SpecContext) {
+			Expect(w.Replace(ctx, from.Key, uuid.New())).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
 })
 
 var _ = Describe("Retrieve", func() {
@@ -398,5 +428,17 @@ var _ = Describe("Resources", func() {
 			Expect(ids[0]).To(Equal(roles[0].ResourceID()))
 			Expect(ids[1]).To(Equal(roles[1].ResourceID()))
 		})
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[role.Key]{
+			Keys: []role.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })

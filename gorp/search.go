@@ -41,7 +41,7 @@ func NewSearchIndex[K Key, E Entry[K]](
 	return &SearchIndex[K, E]{
 		name:  name,
 		text:  text,
-		store: index.NewSearch[*txState, K](),
+		store: index.NewSearch[*txState, K](index.DefaultRetained),
 	}
 }
 

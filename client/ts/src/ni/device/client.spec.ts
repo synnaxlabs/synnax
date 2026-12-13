@@ -10,15 +10,16 @@
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
+  countRequests,
   createTestClient,
   expectLive,
-  requestsTo,
-  spyOnSend,
+  RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -291,55 +292,61 @@ describe("NI device", async () => {
       await expect(client.ni.devices.dispatch(d.key, [])).resolves.toBeUndefined();
     });
 
-    it("should resolve once the Core stores the actions, with no retrieve", async () => {
-      const d = await create();
-      await client.ni.devices.retrieve({ key: d.key });
-      const send = spyOnSend(client);
-      await client.ni.devices.dispatch(
-        d.key,
-        ni.device.set({ path: ["name"], value: "Stored" }),
-      );
-      send.mockRestore();
-      expect(requestsTo(send, "/ni/device/retrieve")).toEqual([]);
-      expect(expectLive(client.ni.devices.watch(d.key).getCached()).name).toBe(
-        "Stored",
-      );
-    });
+    it(
+      "should resolve once the Core stores the actions, with no retrieve",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const d = await create();
+        await client.ni.devices.retrieve({ key: d.key });
+        const count = await countRequests(client);
+        await client.ni.devices.dispatch(
+          d.key,
+          ni.device.set({ path: ["name"], value: "Stored" }),
+        );
+        expect(count.to("/ni/device/retrieve")).toEqual([]);
+        expect(expectLive(client.ni.devices.watch(d.key).getCached()).name).toBe(
+          "Stored",
+        );
+      },
+    );
 
-    it("should clear a cached chassis that a dispatch sets to null", async () => {
-      const chassis = await client.ni.chassis.create({
-        rack: rack.key,
-        name: "PXI1",
-        resourceName: id.create(),
-        model: "PXIe-1083",
-      });
-      const d = await client.ni.devices.create({
-        rack: rack.key,
-        name: "Dev1",
-        resourceName: id.create(),
-        model: "PXIe-4300",
-        chassis: chassis.key,
-      });
-      await other.ni.devices.retrieve({ key: d.key });
-      await waitForStreamLive(other.connection);
-      expect(expectLive(other.ni.devices.watch(d.key).getCached()).chassis).toBe(
-        chassis.key,
-      );
-      const send = spyOnSend(other);
-      const serial = id.create();
-      await client.ni.devices.dispatch(d.key, [
-        ni.device.set({ path: ["serial"], value: serial }),
-        ni.device.set({ path: ["chassis"], value: null }),
-      ]);
-      await expect
-        .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
-        .toBe(serial);
-      send.mockRestore();
-      expect(
-        expectLive(other.ni.devices.watch(d.key).getCached()).chassis,
-      ).toBeUndefined();
-      expect(requestsTo(send, "/ni/device/retrieve")).toEqual([]);
-    });
+    it(
+      "should clear a cached chassis that a dispatch sets to null",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const chassis = await client.ni.chassis.create({
+          rack: rack.key,
+          name: "PXI1",
+          resourceName: id.create(),
+          model: "PXIe-1083",
+        });
+        const d = await client.ni.devices.create({
+          rack: rack.key,
+          name: "Dev1",
+          resourceName: id.create(),
+          model: "PXIe-4300",
+          chassis: chassis.key,
+        });
+        await other.ni.devices.retrieve({ key: d.key });
+        await waitForStreamLive(other.connection);
+        expect(expectLive(other.ni.devices.watch(d.key).getCached()).chassis).toBe(
+          chassis.key,
+        );
+        const count = await countRequests(other);
+        const serial = id.create();
+        await client.ni.devices.dispatch(d.key, [
+          ni.device.set({ path: ["serial"], value: serial }),
+          ni.device.set({ path: ["chassis"], value: null }),
+        ]);
+        await expect
+          .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
+          .toBe(serial);
+        expect(
+          expectLive(other.ni.devices.watch(d.key).getCached()).chassis,
+        ).toBeUndefined();
+        expect(count.to("/ni/device/retrieve")).toEqual([]);
+      },
+    );
 
     it("should keep the last of several dispatches after the echoes arrive", async () => {
       const d = await create();
@@ -456,6 +463,27 @@ describe("NI device", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a device into a group of its rack and back out", async () => {
+      const rackID = { type: "rack" as const, key: String(rack.key) };
+      const g = await client.groups.create({ name: "Pumps", parent: rackID });
+      const { key } = await create();
+      const id = ni.device.resourceID(key);
+      await client.batch.send(
+        client.groups.moveRequests([id], group.resourceID(g.key)),
+      );
+      expect((await client.ni.devices.retrieve({ key })).group).toEqual(g.key);
+      const grouped = await client.ni.devices.retrieve({ where: { groups: [g.key] } });
+      expect(grouped.map((r) => r.key)).toEqual([key]);
+      const loose = await client.ni.devices.retrieve({
+        where: { rack: { eq: rack.key }, grouped: false },
+      });
+      expect(loose.map((r) => r.key)).not.toContain(key);
+      await client.batch.send(client.groups.moveRequests([id], rackID));
+      expect((await client.ni.devices.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

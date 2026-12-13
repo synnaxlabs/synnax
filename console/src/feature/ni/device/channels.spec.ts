@@ -56,7 +56,7 @@ describe("NI.Device read channels with typed devices", () => {
     const dev = await createDevice();
     const index = await createIndex();
     const [ai0, ai3, temp] = await Promise.all([1, 2, 3].map(() => createData(index)));
-    const channels = { "0": ai0, "3": ai3, [NI.Device.BUILT_IN_TEMP_KEY]: temp };
+    const channels = { "0": ai0, "3": ai3, [NI.Device.BUILTIN_TEMP_KEY]: temp };
     await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, {
       index,
       channels,

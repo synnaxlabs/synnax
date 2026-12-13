@@ -34,7 +34,7 @@ func autoMigrateAnalogReadConfig(ctx context.Context, old v3.AnalogReadConfig) (
 }
 
 func autoMigrateAnalogWriteConfig(ctx context.Context, old v3.AnalogWriteConfig) (AnalogWriteConfig, error) {
-	writeConfig, err := autoMigrateWriteConfig(ctx, old.WriteConfig)
+	writeConfig, err := MigrateWriteConfig(ctx, old.WriteConfig)
 	if err != nil {
 		return AnalogWriteConfig{}, err
 	}
@@ -77,7 +77,7 @@ func autoMigrateDigitalReadConfig(ctx context.Context, old v3.DigitalReadConfig)
 }
 
 func autoMigrateDigitalWriteConfig(ctx context.Context, old v3.DigitalWriteConfig) (DigitalWriteConfig, error) {
-	writeConfig, err := autoMigrateWriteConfig(ctx, old.WriteConfig)
+	writeConfig, err := MigrateWriteConfig(ctx, old.WriteConfig)
 	if err != nil {
 		return DigitalWriteConfig{}, err
 	}
@@ -985,8 +985,6 @@ func autoMigrateCJC(_ context.Context, old v3.CJC) (CJC, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return CJC{}, nil
-	case v3.BuiltInCJC:
-		return CJC{Variant: BuiltInCJC{}}, nil
 	case v3.ConstValCJC:
 		return CJC{Variant: ConstValCJC{
 			Val: variant.Val,

@@ -84,8 +84,11 @@ var _ = Describe("Budget check", func() {
 
 	It("Should refuse a write after another caller's sync of the handle failed",
 		func() {
-			var tried, wrote []uint64
-			for runKey := range uint64(128) {
+			var (
+				mu           sync.Mutex
+				tried, wrote []uint64
+			)
+			eachRunKey(128, func(runKey uint64) {
 				ffs := MustSucceed(fault.New(fault.Config{
 					RunKey:        runKey,
 					SyncErrorRate: 0.5,
@@ -95,7 +98,7 @@ var _ = Describe("Budget check", func() {
 				h := MustSucceed(budget.Create(g, "1.seg"))
 				if budget.Sync([]*segment.Handle{h}) != nil {
 					Expect(h.Close()).To(Succeed())
-					continue
+					return
 				}
 				bErr := make(chan error, 1)
 				at := int64(0)
@@ -120,12 +123,14 @@ var _ = Describe("Budget check", func() {
 				Eventually(bErr).Should(Receive(MatchError(syscall.EIO)))
 				var wErr error
 				Eventually(wDone).Should(Receive(&wErr))
+				Expect(h.Close()).To(Succeed())
+				mu.Lock()
+				defer mu.Unlock()
 				tried = append(tried, runKey)
 				if wErr == nil {
 					wrote = append(wrote, runKey)
 				}
-				Expect(h.Close()).To(Succeed())
-			}
+			})
 			Expect(len(tried)).To(BeNumerically(">=", 32))
 			Expect(wrote).To(BeEmpty(), fmt.Sprintf(
 				"of %d run keys, a write after a failed sync of the file passed",

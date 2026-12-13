@@ -42,7 +42,6 @@ class NICounterReadForms(NIRackCase):
 
         self.create_test_ni_rack(rack_name, device_name=device_name)
 
-        # All available channel type verifiers
         all_verifiers = [
             self.verify_edge_count_inputs,
             self.verify_frequency_inputs,
@@ -57,7 +56,6 @@ class NICounterReadForms(NIRackCase):
             self.verify_angular_position_inputs,
         ]
 
-        # Select random 1/4 of verifiers
         sample_size = max(1, len(all_verifiers) // 4)
         selected = random.sample(all_verifiers, sample_size)
 
@@ -65,7 +63,6 @@ class NICounterReadForms(NIRackCase):
         for verifier in selected:
             verifier(ni_ci, device_name=device_name)
 
-        # Assert the set values with form state
         ch_names = ni_ci.channels_by_name.copy()
         random.shuffle(ch_names)
         self.log(f"Asserting {len(ch_names)} channel forms in random order")

@@ -58,6 +58,10 @@ ProdAPI::ProdAPI(std::unique_ptr<x::lib::Shared> &lib_): lib(std::move(lib_)) {
         const_cast<void *>(this->lib->get_func_ptr("NISysCfgNextResource"))
     );
 
+    function_pointers.NextExpertInfo = reinterpret_cast<NextExpertInfoPtr>(
+        const_cast<void *>(this->lib->get_func_ptr("NISysCfgNextExpertInfo"))
+    );
+
     function_pointers.GetResourceProperty = reinterpret_cast<GetResourcePropertyPtr>(
         const_cast<void *>(this->lib->get_func_ptr("NISysCfgGetResourceProperty"))
     );
@@ -165,6 +169,16 @@ NISYSCFGCFUNC ProdAPI::NextResource(
 ) {
     return function_pointers
         .NextResource(sessionHandle, resourceEnumHandle, resourceHandle);
+}
+
+NISYSCFGCFUNC ProdAPI::NextExpertInfo(
+    NISysCfgEnumExpertHandle expertEnumHandle,
+    char expertName[],
+    char displayName[],
+    char version[]
+) {
+    return function_pointers
+        .NextExpertInfo(expertEnumHandle, expertName, displayName, version);
 }
 
 NISYSCFGCFUNC ProdAPI::GetResourceProperty(

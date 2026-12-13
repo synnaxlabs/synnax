@@ -19,7 +19,13 @@ import { direct, overlay, stage, synthesize } from "@/director";
 import type { Edit, Format, Overlays } from "@/film";
 import type { Core } from "@/fixtures";
 import type { FilmProps } from "@/remotion/Film";
-import { type HeroProps, type Region, SHOT, type ShotProps } from "@/remotion/Mail";
+import {
+  type HeroProps,
+  type Region,
+  SHOT,
+  type ShotProps,
+  type StillShotProps,
+} from "@/remotion/Mail";
 import { parse, type Timeline } from "@/timeline";
 
 export interface VideoScript {
@@ -175,18 +181,18 @@ export interface RenderRunOptions {
 }
 
 /**
- * withBundle bundles the Remotion entry, serving captureDir as its public dir, and runs
- * render against the bundle's serve URL. The bundle holds a copy of every captured
- * frame, so it is deleted when render settles.
+ * withBundle bundles the Remotion entry, serving captureDir as its public dir when one
+ * is given, and runs render against the bundle's serve URL. The bundle holds a copy of
+ * every captured frame, so it is deleted when render settles.
  */
 const withBundle = async (
-  captureDir: string,
+  captureDir: string | null,
   render: (serveUrl: string) => Promise<void>,
 ): Promise<void> => {
   const src = path.resolve(import.meta.dirname, "../..");
   const serveUrl = await bundle({
     entryPoint: path.join(src, "remotion/entry.ts"),
-    publicDir: captureDir,
+    publicDir: captureDir ?? undefined,
     webpackOverride: (config) => ({
       ...config,
       resolve: {
@@ -322,23 +328,32 @@ export const runFilmStills = async (opts: FilmStillsOptions): Promise<string[]> 
 
 const MAIL = { imageFormat: "jpeg", jpegQuality: 85, scale: 2 } as const;
 
-export interface MailHero {
-  /** source is a still in the bundle's public dir. */
+export interface MailStill {
+  /** source is the URL of the still. */
   source: string;
+  /** width is the width of the still in CSS pixels. */
+  width: number;
+  /**
+   * region is the box of the still to show as a feature image, in CSS pixels of the
+   * still. Null shows the still as a window on the hero gradient.
+   */
+  region: Region | null;
   /** output is where the JPEG goes. */
   output: string;
 }
 
-/** runMailHeroes renders each still in `dir` as a window on the hero gradient. */
-export const runMailHeroes = async (dir: string, heroes: MailHero[]): Promise<void> =>
-  await withBundle(dir, async (serveUrl) => {
-    for (const { source, output } of heroes) {
-      const inputProps: HeroProps = { source };
-      const composition = await selectComposition({
-        serveUrl,
-        id: "mail-hero",
-        inputProps,
-      });
+/**
+ * runMailStills renders each still as a window on the hero gradient, or as a feature
+ * image of its region.
+ */
+export const runMailStills = async (stills: MailStill[]): Promise<void> =>
+  await withBundle(null, async (serveUrl) => {
+    for (const { source, width, region, output } of stills) {
+      const [id, inputProps]: [string, HeroProps | StillShotProps] =
+        region == null
+          ? ["mail-hero", { source }]
+          : ["mail-still-shot", { source, width, region }];
+      const composition = await selectComposition({ serveUrl, id, inputProps });
       await renderStill({ composition, serveUrl, output, inputProps, ...MAIL });
     }
   });

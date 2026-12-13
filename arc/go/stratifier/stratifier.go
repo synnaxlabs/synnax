@@ -128,7 +128,7 @@ func stratifyParallel(
 	stratum, ok := assignStrata(members, edges, ownership, bumped)
 	if !ok {
 		cycle := findCycle(members, edges, ownership)
-		diag.Add(codes.DataflowCycle.Atf(
+		diag.Add(codes.FlowLoop.Atf(
 			nil,
 			"cycle detected in dataflow graph within scope '%s': %v",
 			s.Key, cycle,

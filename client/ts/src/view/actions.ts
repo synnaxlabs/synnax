@@ -9,7 +9,7 @@
 
 import { color, type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { ranger } from "@/ranger";
@@ -28,8 +28,6 @@ const BASE = {
   color: zod.nullToUndefined(color.colorZ),
 };
 
-// The fields that path actions edit for each type of view, checked for shape only. The
-// Core validates them.
 const DOCUMENTS: Record<Type, z.ZodObject> = {
   range: z.object({
     ...BASE,

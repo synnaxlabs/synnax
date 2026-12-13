@@ -10,6 +10,7 @@
 import { NotFoundError, type project, query, schematic } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -31,7 +32,13 @@ import type { z } from "zod";
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
 import { Schematic } from "@/schematic";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
+  renderHookSuspended,
+  renderSuspendable,
+} from "@/testutil";
 
 const path = deep.path<schematic.TankNodeConfig>();
 const display = deep.path<schematic.StringDisplayNodeConfig>();
@@ -72,16 +79,7 @@ const loadSchematic = async (
     Schematic.useEnsure({ key });
     return <div data-testid="loaded" />;
   };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Wrapper>
-        <Errors.SuspenseBoundary loading={null}>
-          <Bootstrap />
-        </Errors.SuspenseBoundary>
-      </Wrapper>,
-    );
-  });
+  const utils = await renderSuspendable(<Bootstrap />, Wrapper);
   await within(utils.container).findByTestId("loaded");
   return utils;
 };
@@ -105,16 +103,7 @@ describe("schematic queries", () => {
         return <div data-testid="name">{s.name}</div>;
       };
 
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={null}>
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(<Display />, Wrapper);
 
       await waitFor(() =>
         expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic"),
@@ -130,16 +119,11 @@ describe("schematic queries", () => {
         return <div data-testid="name">{s.name}</div>;
       };
 
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={<div data-testid="fallback" />}>
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(
+        <Display />,
+        Wrapper,
+        <div data-testid="fallback" />,
+      );
 
       expect(utils.queryByTestId("fallback")).toBeNull();
       expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic");
@@ -152,15 +136,7 @@ describe("schematic queries", () => {
         createTestSchematic(proj.key),
         createTestSchematic(proj.key),
       ]);
-      const { result } = await renderHookSuspended(
-        () => Schematic.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper: Wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(Schematic.useMultiple, [a.key, b.key], Wrapper);
     });
 
     it("should update when one of the schematics changes", async () => {
@@ -168,18 +144,11 @@ describe("schematic queries", () => {
         createTestSchematic(proj.key),
         createTestSchematic(proj.key),
       ]);
-      const { result } = await renderHookSuspended(
-        () => Schematic.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper: Wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      await act(async () => {
-        await client.schematics.rename(a.key, "renamed_schematic");
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name: "renamed_schematic" }),
-        ),
+      await expectMultipleRename(
+        Schematic.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.schematics.rename(key, name),
+        Wrapper,
       );
     });
   });
@@ -752,6 +721,7 @@ describe("schematic queries", () => {
     let getEdgeCfg: () => EdgeCfg | undefined;
     let getNode: (k: string) => schematic.Node | undefined;
     let dispatch: (...actions: schematic.Action[]) => Promise<void>;
+    let dispatchFrames: (...frames: schematic.Action[]) => Promise<void>;
     let undo: () => Promise<void>;
     let cleanup: () => void;
 
@@ -778,6 +748,16 @@ describe("schematic queries", () => {
       dispatch = async (...actions) =>
         await act(async () => {
           await disp.result.current.dispatchAsync({ key: schem.key, actions });
+        });
+      // Sends each frame as its own dispatch with no wait for the one before, as the
+      // frames of a drag go out, so every frame lands in one coalesce window.
+      dispatchFrames = async (...frames) =>
+        await act(async () => {
+          await Promise.all(
+            frames.map((frame) =>
+              disp.result.current.dispatchAsync({ key: schem.key, actions: [frame] }),
+            ),
+          );
         });
       undo = async () =>
         await act(async () => {
@@ -817,8 +797,7 @@ describe("schematic queries", () => {
       await dispatch(
         schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
       );
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/schematic/dispatch", schem.key);
       expect(req).toMatchObject({
         actions: [
           { type: "set_node_position" },
@@ -834,8 +813,7 @@ describe("schematic queries", () => {
         schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
       );
       await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 0 }));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/schematic/dispatch", schem.key);
       expect(req).toMatchObject({ actions: [{ type: "set_node_position" }] });
       expect(getEdgeCfg()?.segments).toEqual([]);
     });
@@ -942,12 +920,11 @@ describe("schematic queries", () => {
       await dispatch(setSegments(longSegments));
       await waitFor(() => expect(getEdgeCfg()?.segments).toEqual(longSegments));
 
-      await dispatch(
+      await dispatchFrames(
         schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
-      );
-      await dispatch(
         schematic.setNodePosition({ key: "n1", position: { x: 40, y: 0 } }),
       );
+      await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 40, y: 0 }));
 
       await undo();
 
@@ -1194,8 +1171,7 @@ describe("schematic queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(path.scaleVisible, true));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/schematic/dispatch", schem.key);
       expect(req).toMatchObject({
         actions: [
           {
@@ -1222,8 +1198,7 @@ describe("schematic queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(pipePath.strokeColor, red));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/schematic/dispatch", schem.key);
       expect(req).toMatchObject({
         actions: [
           {

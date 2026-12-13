@@ -16,8 +16,8 @@ namespace driver::ethercat::engine {
 TEST(Clock, AnchorsTheFirstTimeToTheHost) {
     Clock clock;
     EXPECT_EQ(
-        clock.map(x::telem::TimeStamp(1'000), x::telem::TimeStamp(5'000)),
-        x::telem::TimeStamp(5'000)
+        clock.map(x::telem::Timestamp(1'000), x::telem::Timestamp(5'000)),
+        x::telem::Timestamp(5'000)
     );
 }
 
@@ -25,9 +25,9 @@ TEST(Clock, AnchorsTheFirstTimeToTheHost) {
 /// jitters.
 TEST(Clock, KeepsDCSpacingThroughHostJitter) {
     Clock clock;
-    const x::telem::TimeStamp start(x::telem::SECOND);
-    const x::telem::TimeStamp dc(x::telem::MILLISECOND);
-    clock.map(x::telem::TimeStamp(0), start);
+    const x::telem::Timestamp start(x::telem::SECOND);
+    const x::telem::Timestamp dc(x::telem::MILLISECOND);
+    clock.map(x::telem::Timestamp(0), start);
     EXPECT_EQ(
         clock.map(dc, start + x::telem::MICROSECOND * 1'500),
         start + x::telem::MILLISECOND + x::telem::NANOSECOND * 500
@@ -37,10 +37,10 @@ TEST(Clock, KeepsDCSpacingThroughHostJitter) {
 /// @brief it should anchor again to the host time when the host clock jumps.
 TEST(Clock, ReanchorsWhenTheHostJumps) {
     Clock clock;
-    const x::telem::TimeStamp start(x::telem::SECOND);
-    clock.map(x::telem::TimeStamp(0), start);
+    const x::telem::Timestamp start(x::telem::SECOND);
+    clock.map(x::telem::Timestamp(0), start);
     EXPECT_EQ(
-        clock.map(x::telem::TimeStamp(x::telem::MILLISECOND), start + x::telem::SECOND),
+        clock.map(x::telem::Timestamp(x::telem::MILLISECOND), start + x::telem::SECOND),
         start + x::telem::SECOND
     );
 }
@@ -51,8 +51,8 @@ TEST(Clock, FollowsAHostClockThatRunsFaster) {
     Clock clock;
     x::telem::TimeSpan error;
     for (int64_t i = 0; i < 20'000; ++i) {
-        const x::telem::TimeStamp host((x::telem::MILLISECOND + 100) * i);
-        error = host - clock.map(x::telem::TimeStamp(x::telem::MILLISECOND * i), host);
+        const x::telem::Timestamp host((x::telem::MILLISECOND + 100) * i);
+        error = host - clock.map(x::telem::Timestamp(x::telem::MILLISECOND * i), host);
     }
     EXPECT_LT(error.abs(), x::telem::MICROSECOND * 125);
 }

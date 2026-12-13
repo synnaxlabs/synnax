@@ -132,7 +132,7 @@ class Streamer:
     @overload
     def read(self, *, timeout: CrudeTimeSpan) -> Frame | None:
         """Reads the next frame of telemetry from the streamer, or returns None when no
-        frame arrives within the timeout. Raises an exception if the read fails.
+        frame arrives within the timeout.
 
         :param timeout: The maximum amount of time to wait for a frame to be received
         before returning None. This can be a float or integer representing the number
@@ -144,13 +144,12 @@ class Streamer:
     @overload
     def read(self) -> Frame:
         """Reads the next frame of telemetry from the streamer, blocking until a frame
-        arrives. Raises an exception if the read fails.
+        arrives.
         """
 
     @deprecate_positional("timeout")
     def read(self, *, timeout: CrudeTimeSpan | None = None) -> Frame | None:
-        """Reads the next frame of telemetry from the streamer. Raises an exception if
-        the read fails.
+        """Reads the next frame of telemetry from the streamer.
 
         :param timeout: The maximum amount of time to wait for a frame before returning
         None. With no timeout, the read blocks until a frame arrives.
@@ -223,7 +222,8 @@ class Streamer:
 class AsyncStreamer:
     """An asynchronous version of the Streamer class. This class is used to stream
     frames of telemetry in real-time from a Synnax cluster. It should not be constructed
-    directly, and should instead be created using the client's `open_streamer` method.
+    directly, and should instead be created using the client's `open_async_streamer`
+    method.
 
     To open an async streamer, use the `open_async_streamer` method on the client and
     pass in the list of channels you'd like to stream. Once a new async streamer has
@@ -278,8 +278,7 @@ class AsyncStreamer:
             raise
 
     async def read(self) -> Frame:
-        """Reads the next frame of telemetry from the streamer. Raises an exception if
-        the read fails.
+        """Reads the next frame of telemetry from the streamer.
 
         :raises Unreachable: If the link stalls past the client's keep-alive timeout.
         """

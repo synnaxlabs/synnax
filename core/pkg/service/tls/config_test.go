@@ -74,10 +74,10 @@ var _ = Describe("ClientConfig", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "cert.pem")
 		Expect(os.WriteFile(path, []byte(chain), 0o600)).To(Succeed())
 		c := certificate.Certificate{Variant: certificate.FileCertificate{
-			Base:            certificate.Base{Name: "Broker"},
-			CertificatePath: path,
-			PrivateKeyFile:  keyFile,
-			Rack:            coreRack,
+			Base:           certificate.Base{Name: "Broker"},
+			Path:           path,
+			PrivateKeyFile: keyFile,
+			Rack:           coreRack,
 		}}
 		Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
