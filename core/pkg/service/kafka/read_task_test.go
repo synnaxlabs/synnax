@@ -761,7 +761,7 @@ var _ = Describe("Read task", func() {
 
 	It("Should resume consuming without duplicates when the cluster comes back",
 		func(ctx SpecContext) {
-			broker := MustSucceed(kfake.NewCluster(kfake.NumBrokers(1)))
+			broker := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
 			DeferCleanup(broker.Close)
 			addr := broker.ListenAddrs()[0]
 			index, data := createIndexed(ctx, telem.Float64T)
@@ -819,7 +819,7 @@ var _ = Describe("Read task", func() {
 
 	It("Should report a record skipped in the first poll after reconnecting",
 		func(ctx SpecContext) {
-			broker := MustSucceed(kfake.NewCluster(kfake.NumBrokers(1)))
+			broker := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
 			DeferCleanup(broker.Close)
 			addr := broker.ListenAddrs()[0]
 			index, data := createIndexed(ctx, telem.Float64T)

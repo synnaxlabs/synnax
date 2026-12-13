@@ -44,6 +44,17 @@ class TaskTargets:
             )
         ).key
 
+    def websocket_server(self) -> UUID:
+        """Creates a WebSocket server on rack and returns its key, which attach
+        keeps."""
+        return self._client.websocket.servers.create(
+            sy.websocket.server.Server(
+                rack=self.rack,
+                name=random_name(),
+                address=net.Address(host="feed.example.com"),
+            )
+        ).key
+
     def attach(self, config: BaseModel) -> None:
         """Points each channel and device field of config at a new channel or device,
         one for each distinct key, and creates each status that config names. It keeps

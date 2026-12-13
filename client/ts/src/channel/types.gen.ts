@@ -120,8 +120,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     /** builtin matches the built-in channels, or every other channel when false. */
     builtin: filter.boolZ.optional(),
     /**
-     * virtual matches virtual channels that are not calculated, or every other channel
-     * when false.
+     * virtual matches virtual channels, or every other channel when false. The channel
+     * API counts the output of a calculation as not virtual.
      */
     virtual: z.boolean().optional(),
     /**
@@ -235,6 +235,16 @@ export const payloadZ = z.object({
     .string()
     .check(zod.maxLength(1024, { label: "Description" }))
     .default(""),
+  /**
+   * calculated is true if a calculation writes the channel, whether or not the caller
+   * can retrieve the calculation.
+   */
+  calculated: z.boolean().default(false),
+  /**
+   * calculation is the key of the calculation that writes the channel. It is set only
+   * when the caller can retrieve the calculation.
+   */
+  calculation: z.uuid().optional(),
 });
 export interface Payload extends z.infer<typeof payloadZ> {}
 

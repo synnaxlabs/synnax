@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/sift/asset";
-export * from "@/feature/sift/ContextMenuItems";
 export * from "@/feature/sift/environment";
 export * from "@/feature/sift/notifications";
 export * from "@/feature/sift/range";

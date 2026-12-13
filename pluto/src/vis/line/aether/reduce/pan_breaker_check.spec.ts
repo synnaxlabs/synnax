@@ -48,7 +48,7 @@ const ys = new MultiSeries([
 
 const GROUP = 2;
 
-// Draws the line as Line.render does for a sorted x: build, cut to the view, reduce.
+// Draws the line as Line.layout does for a sorted x: build, cut to the view, reduce.
 const draw = (r: reduce.Reducer, view: { lower: number; upper: number }) =>
   r.reduce(
     reduce.inView(line.buildDrawOperations(xs, ys, THRESHOLD), view, GROUP),

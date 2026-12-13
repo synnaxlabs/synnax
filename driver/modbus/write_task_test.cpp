@@ -499,11 +499,8 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 300);
 }
 
-/// Regression test for buffer size calculation bug with UINT8 holding registers.
-/// This test ensures that multiple sequential UINT8 holding registers can be written
-/// correctly, especially the last register which was previously affected by an
-/// off-by-one error in the buffer size calculation (density / 2 should be ceiling
-/// division).
+/// @brief it should write each of several sequential UINT8 holding registers,
+/// including the last. The buffer size rounds density / 2 up.
 TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;

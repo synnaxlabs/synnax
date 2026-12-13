@@ -567,7 +567,10 @@ class TestCalculatedChannelIteration:
 
 class _OperationRig:
     """A source channel, an optional reset channel, and a calculated channel that
-    applies one operation to the source."""
+    applies one operation to the source. The reset channel shares the source's index,
+    so a reset sample has the stamp of the source sample written with it. The start is
+    a multiple of 30 seconds, so each window, which starts at a multiple of its
+    duration, holds the same samples on every pass of a spec."""
 
     def __init__(
         self,
@@ -582,7 +585,7 @@ class _OperationRig:
         self.reset: sy.Channel | None = None
         if reset:
             self.reset = client.channels.create(
-                name=random_name(), data_type=sy.DataType.BOOLEAN, virtual=True
+                name=random_name(), data_type=sy.DataType.BOOLEAN, index=self.idx.key
             )
         self.calc = client.channels.create(
             name=random_name(),
@@ -595,7 +598,8 @@ class _OperationRig:
                 )
             ],
         )
-        self.start = sy.Timestamp.now()
+        now = int(sy.Timestamp.now())
+        self.start = sy.Timestamp(now - now % int(30 * sy.TimeSpan.SECOND))
         self.keys = [self.idx.key, self.data.key]
         if self.reset is not None:
             self.keys.append(self.reset.key)
@@ -652,7 +656,8 @@ class TestCalculationOperations:
             first_alignment = rig.expect(streamer, 20.0)
             assert first_alignment != 0
             rig.write(writer, [4, 5, 6], [40.0, 50.0, 60.0])
-            assert rig.expect(streamer, 35.0) == first_alignment + 1
+            # An output takes the alignment of the last source sample it folds.
+            assert rig.expect(streamer, 35.0) == first_alignment + 3
 
     def test_avg_duration_reset_triggers_on_boundary(self, client: sy.Synnax) -> None:
         rig = _OperationRig(client, "avg", duration=5 * sy.TimeSpan.SECOND)
@@ -669,7 +674,7 @@ class TestCalculationOperations:
             first_alignment = rig.expect(streamer, 10.0)
             assert first_alignment != 0
             rig.write(writer, [6, 7], [50.0, 40.0])
-            assert rig.expect(streamer, 40.0) == first_alignment + 1
+            assert rig.expect(streamer, 40.0) == first_alignment + 2
 
     def test_max_operation_duration_reset(self, client: sy.Synnax) -> None:
         rig = _OperationRig(client, "max", duration=5 * sy.TimeSpan.SECOND)
@@ -678,7 +683,7 @@ class TestCalculationOperations:
             first_alignment = rig.expect(streamer, 30.0)
             assert first_alignment != 0
             rig.write(writer, [6, 7], [15.0, 25.0])
-            assert rig.expect(streamer, 25.0) == first_alignment + 1
+            assert rig.expect(streamer, 25.0) == first_alignment + 2
 
     def test_avg_signal_reset_triggers_on_channel(self, client: sy.Synnax) -> None:
         rig = _OperationRig(client, "avg", reset=True)
@@ -771,12 +776,14 @@ class TestCalculationOperations:
             rig.expect(streamer, 35.0, single=False)
 
     def test_avg_signal_reset_fast_pulse(self, client: sy.Synnax) -> None:
+        """Should restart the average at the stamp of each true reset sample, so the
+        second true sample of one write leaves only its own source sample."""
         rig = _OperationRig(client, "avg", reset=True)
         with rig.open() as (streamer, writer):
             rig.write(writer, [1, 2], [10.0, 20.0], reset=[False, False])
             rig.expect(streamer, 15.0, single=False)
             rig.write(writer, [3, 4, 5], [30.0, 40.0, 50.0], reset=[True, False, True])
-            rig.expect(streamer, 40.0, single=False)
+            rig.expect(streamer, 50.0, single=False)
 
     def test_derivative_computes_rate_of_change(self, client: sy.Synnax) -> None:
         """Should compute pointwise derivative in units per second."""
@@ -1223,17 +1230,16 @@ class TestCalculationsAcrossDomains:
         # Verify domain 0 alignments for concrete channels
         assert s1_multi.series[0].alignment.domain_index == 0
         assert s2_multi.series[0].alignment.domain_index == 0
-        # Calculated channels have summed alignment: calc_mixed uses 2 inputs,
-        # calc_nested uses calc_mixed. For domain 0: (0+0)*2 = 0
+        # A calculation takes the alignment of its primary input, and calc_nested
+        # takes that of calc_mixed.
         assert calc_multi.series[0].alignment.domain_index == 0
         assert idx_multi.series[0].alignment.domain_index == 0
 
         # Verify domain 1 alignments for concrete channels
         assert s1_multi.series[1].alignment.domain_index == 1
         assert s2_multi.series[1].alignment.domain_index == 1
-        # For domain 1: calc_mixed = (1+1) = 2, calc_nested uses calc_mixed = 2
-        assert calc_multi.series[1].alignment.domain_index == 2
-        assert idx_multi.series[1].alignment.domain_index == 2
+        assert calc_multi.series[1].alignment.domain_index == 1
+        assert idx_multi.series[1].alignment.domain_index == 1
 
         assert np.allclose(
             s1_multi.series[0], np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float32)
@@ -1653,10 +1659,10 @@ class TestCalculationsAcrossDomains:
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
-        # Alignments are summed: (0,0)+(0,0)=(0,0), (1,0)+(1,0)=(2,0)
+        # A calculation takes the alignment of its primary input.
         assert calc_multi.series[0].alignment.domain_index == 0
         assert calc_multi.series[0].alignment.sample_index == 0
-        assert calc_multi.series[1].alignment.domain_index == 2
+        assert calc_multi.series[1].alignment.domain_index == 1
         assert calc_multi.series[1].alignment.sample_index == 0
 
         # Domain 0: [1,2,3,4] + [10,10,10,10] = [11,12,13,14]
@@ -1722,9 +1728,10 @@ class TestStatOperationsAlignment:
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
+        # Each output takes the alignment of the last source sample it folds.
         for domain in (0, 1):
             assert calc_multi.series[domain].alignment.domain_index == domain
-            assert calc_multi.series[domain].alignment.sample_index == 0
+            assert calc_multi.series[domain].alignment.sample_index == 2
             assert idx_multi.series[domain].alignment.domain_index == domain
             assert calc_multi.series[domain][0] == pytest.approx(expected[domain])
             assert (

@@ -129,6 +129,12 @@ inline const x::errors::Error SPILL_STORED("bypass.spill_stored", "");
 /// writer that starts at the next frame it sends.
 inline const x::errors::Error SPILL_SHARED("bypass.spill_shared", "");
 
+/// @returns true when err shows that the spool can never take a frame, as the frame
+/// is too large or does not match the channels of its segment.
+inline bool never_spooled(const x::errors::Error &err) {
+    return err.matches(spool::TOO_LARGE) || err.matches(spool::MISMATCH);
+}
+
 /// @brief the bytes a queued Spill holds.
 constexpr size_t SPILL_OVERHEAD = sizeof(Spill) + 2 * ALLOCATION_OVERHEAD;
 
@@ -155,8 +161,9 @@ struct Drops {
     size_t stopped = 0;
     /// @brief frames still queued when a Core error stopped the forwarder.
     size_t failed = 0;
-    /// @brief frames that the spool did not take while the Core was unreachable or the
-    /// queue was full.
+    /// @brief frames that the spool can never take, as they are too large or do not
+    /// match the channels of their segment, and spilled frames that the spool refused
+    /// while the Core was unreachable.
     size_t unspooled = 0;
     /// @brief replayed frames in a commit that the Core took without control of all
     /// of their channels, so it may have dropped them.
@@ -821,37 +828,31 @@ class Forwarder {
     }
 
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
-    /// does not take, adds the segments of its spills to the outage, and keeps its
-    /// authority changes for the next open.
-    /// When the spool cannot start a segment yet, it puts the rest of batch back in
-    /// the queue.
+    /// can never take, adds the segments of its spills to the outage, and keeps its
+    /// authority changes for the next open. When the spool cannot take a frame now, as
+    /// when it is full, it puts that frame or spill and the rest of batch back in the
+    /// queue.
     /// @returns true when it put ops back in the queue.
     bool spool_batch() {
         size_t unspooled = 0;
-        bool unready = false;
+        bool refused = false;
         const auto kept = this->kept_frames();
         for (size_t i = 0; i < this->batch.size(); i++) {
             const auto &entry = this->batch[i];
             if (std::holds_alternative<x::telem::Frame>(entry.op)) {
                 const auto err = kept[i].empty() ? x::errors::NIL
                                                  : this->store(kept[i]);
-                if (err.matches(SPOOL_UNREADY)) {
-                    this->batch.erase(
-                        this->batch.begin(),
-                        this->batch.begin() + static_cast<std::ptrdiff_t>(i)
-                    );
-                    this->unsent();
-                    unready = true;
-                    break;
-                }
-                if (err) {
+                if (err && !err.matches(SPOOL_UNREADY)) {
                     if (!this->spool_err)
                         LOG(WARNING)
                             << "[bypass.forwarder] " << this->config.subject.name
                             << " cannot spool frames: " << err;
                     this->spool_err = err;
-                    unspooled++;
                 }
+                if (never_spooled(err))
+                    unspooled++;
+                else if (err)
+                    refused = true;
             } else if (
                 const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry.op)
             ) {
@@ -864,21 +865,35 @@ class Forwarder {
                 );
                 (*run)->keys.clear();
                 // The frames that the spool refused for the Core go after the keys.
-                for (const auto &fr: (*run)->unstored)
-                    if (this->store(fr)) unspooled++;
-                (*run)->unstored.clear();
-                this->spill_refused = false;
+                auto &unstored = (*run)->unstored;
+                for (; !unstored.empty(); unstored.pop_front()) {
+                    const auto err = this->store(unstored.front());
+                    if (err && !never_spooled(err)) {
+                        refused = true;
+                        break;
+                    }
+                    if (err) unspooled++;
+                }
+                if (!refused) this->spill_refused = false;
             } else
                 std::get<::driver::pipeline::Authorities>(entry.op).apply(this->config);
+            if (refused) {
+                this->batch.erase(
+                    this->batch.begin(),
+                    this->batch.begin() + static_cast<std::ptrdiff_t>(i)
+                );
+                this->unsent();
+                break;
+            }
             this->unqueue(entry);
             this->budget->release(entry.bytes);
         }
         this->batch.clear();
-        if (unspooled == 0) return unready;
+        if (unspooled == 0) return refused;
         std::lock_guard lock(this->mu);
         this->drops.unspooled += unspooled;
         this->dropped_total = this->drops.total();
-        return unready;
+        return refused;
     }
 
     /// @brief closes the segment of the outage, and keeps its keys in outage.
@@ -1580,7 +1595,7 @@ class Forwarder {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name << " retry "
                      << this->failures << " in " << interval.seconds() << " s: " << err;
         const auto until = std::chrono::steady_clock::now() + interval.chrono();
-        // The queue keeps the frames that the spool cannot take yet.
+        // The queue keeps the frames that the spool cannot take now.
         bool spooling = spooled;
         while (true) {
             const auto woke = this->wait_batch(until, spooling);

@@ -82,14 +82,14 @@ var _ = Describe("Check: decode-only codec states", func() {
 			[]telem.Series{telem.NewSeriesV(1.5, 2.5), telem.NewSeriesV[int32](7, 8)},
 		)
 		decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, first))))
-		Expect(decoded.Get(f64Key).Series[0]).To(MatchSeriesData(first.SeriesAt(0)))
-		Expect(decoded.Get(i32Key).Series[0]).To(MatchSeriesData(first.SeriesAt(1)))
+		Expect(decoded.Get(f64Key).Series[0]).To(MatchSeriesData(SeriesAt(first, 0)))
+		Expect(decoded.Get(i32Key).Series[0]).To(MatchSeriesData(SeriesAt(first, 1)))
 		Expect(enc.Update(ctx, channel.Keys{i32Key, strKey})).To(Succeed())
 		dec.UpdateDecodeOnly(channel.Keys{strKey, i32Key})
 		second := frame.NewUnary(strKey, telem.NewSeriesV("a", "bc"))
 		decoded = MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, second))))
 		Expect(channel.Keys(decoded.KeysSlice())).To(Equal(channel.Keys{strKey}))
-		Expect(decoded.SeriesAt(0)).To(MatchSeriesData(second.SeriesAt(0)))
+		Expect(SeriesAt(decoded, 0)).To(MatchSeriesData(SeriesAt(second, 0)))
 		Expect(decRes.calls).To(BeZero())
 	})
 
@@ -100,7 +100,7 @@ var _ = Describe("Check: decode-only codec states", func() {
 		enc := codec.NewStatic(channel.Keys{missing}, []telem.DataType{telem.Int64T})
 		fr := frame.NewUnary(missing, telem.NewSeriesV[int64](4))
 		decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
-		Expect(decoded.SeriesAt(0)).To(MatchSeriesData(fr.SeriesAt(0)))
+		Expect(SeriesAt(decoded, 0)).To(MatchSeriesData(SeriesAt(fr, 0)))
 	})
 
 	It("Should panic on Encode while the newest state is decode-only, and count the "+
@@ -122,7 +122,7 @@ var _ = Describe("Check: decode-only codec states", func() {
 		peer.UpdateDecodeOnly(channel.Keys{i32Key})
 		peer.UpdateDecodeOnly(channel.Keys{f64Key})
 		decoded := MustSucceed(peer.Decode(encoded))
-		Expect(decoded.SeriesAt(0)).To(MatchSeriesData(fr.SeriesAt(0)))
+		Expect(SeriesAt(decoded, 0)).To(MatchSeriesData(SeriesAt(fr, 0)))
 		// A peer one update behind reads the frame against another state.
 		behind := codec.NewDynamic(res)
 		behind.UpdateDecodeOnly(channel.Keys{f64Key})
