@@ -2966,8 +2966,8 @@
     {
       "key": "tp_201",
       "position": {
-        "x": 1412.6,
-        "y": 353.3
+        "x": 1413.4,
+        "y": 354.1
       },
       "z_index": 0,
       "config": {
@@ -2985,7 +2985,7 @@
         "staleness_timeout": "5000000000",
         "spec": {
           "type": "builtin",
-          "name": "turbo_compressor"
+          "name": "vacuum_pump"
         },
         "color": {
           "type": "named",

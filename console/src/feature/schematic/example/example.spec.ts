@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { schematic } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -26,6 +29,22 @@ const roles = new RoleClients(client);
 
 const { SECTION } = Schematic.Example;
 const EXAMPLES = SECTION.groups?.flatMap((g) => g.selectables) ?? [];
+
+interface Export {
+  name: string;
+  nodes: unknown[];
+  edges: unknown[];
+}
+
+// The example files, by the name that each gives its copy.
+const FILES = new Map(
+  readdirSync(import.meta.dirname)
+    .filter((f) => f.endsWith(".json"))
+    .map((f): [string, Export] => {
+      const file = JSON.parse(readFileSync(join(import.meta.dirname, f), "utf8"));
+      return [file.name, file];
+    }),
+);
 
 /** refOf returns the symbol that a node or its wall draws, if any. */
 const refOf = (config: schematic.NodeConfig): schematic.symbol.Ref | undefined => {
@@ -86,7 +105,7 @@ describe("schematic/Example", () => {
       expect(result.current.notifications.statuses).toEqual([]);
     });
 
-    it("should load with every symbol and outline drawn by a built-in", async () => {
+    it("should keep every node and line, each symbol drawn by a built-in", async () => {
       const proj = await client.projects.retrieve(await testProjectKey());
       const { wrapper, store } = await createConsoleWrapper({
         client,
@@ -100,6 +119,10 @@ describe("schematic/Example", () => {
       );
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       const { nodes, edges } = await client.schematics.retrieve(tab.resource.key);
+      const file = FILES.get(example.title);
+      if (file == null) throw new Error(`no example file is named ${example.title}`);
+      expect(nodes).toHaveLength(file.nodes.length);
+      expect(edges).toHaveLength(file.edges.length);
       const missing = nodes.flatMap(({ key, config }) => {
         const ref = refOf(config);
         if (ref == null) return [];

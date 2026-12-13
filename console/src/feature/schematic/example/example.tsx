@@ -19,7 +19,7 @@ import type { Selector } from "@/platform/selector";
 import { Session } from "@/session";
 
 interface Example {
-  /** type names the example's button in the selector. */
+  /** type identifies the example's button in the selector. */
   type: string;
   title: string;
   /** load returns the text of the example's schematic file. */
