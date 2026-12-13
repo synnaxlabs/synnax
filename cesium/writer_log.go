@@ -1161,19 +1161,6 @@ func (w *logWriter) breakStretch() error {
 	return w.dropKept()
 }
 
-// writes reports whether keys, which hold no key twice, are the keys of w.
-func (w *logWriter) writes(keys []ChannelKey) bool {
-	if len(keys) != len(w.keys) {
-		return false
-	}
-	for _, k := range keys {
-		if _, ok := w.byKey[k]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
 // checkHandoff returns the refusal of a handoff of w to to: when w has uncommitted
 // samples, or when to does not write a key of w.
 func (w *logWriter) checkHandoff(to *logWriter) error {

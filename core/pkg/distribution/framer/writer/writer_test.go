@@ -37,7 +37,6 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
@@ -1287,20 +1286,23 @@ var _ = Describe("Writer", func() {
 				"Should return a failed sync of the samples that a handoff moved to "+
 					"the last holder of a clock",
 				func(ctx SpecContext) {
-					tsFS := segmentSyncFaultFS{FS: xfs.NewMem(), fail: &atomic.Bool{}}
+					tsFS := &segmentSyncFaultFS{
+						FS:      xfs.NewMem(),
+						failing: &atomic.Bool{},
+					}
 					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
 					write(taker, 14)
-					tsFS.fail.Store(true)
-					Expect(taker.Commit()).Error().To(MatchError(errSegmentSync))
-					tsFS.fail.Store(false)
+					tsFS.failing.Store(true)
+					Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
+					tsFS.failing.Store(false)
 					Expect(holder.Commit()).Error().To(SatisfyAll(
-						MatchError(errSegmentSync),
+						MatchError(errSegmentSyncFault),
 						MatchError(ContainSubstring("durable after its transfer")),
 					))
-					Expect(taker.Close()).To(MatchError(errSegmentSync))
+					Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
 					Expect(holder.Close()).To(Succeed())
 					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0}))
 				},
@@ -2876,41 +2878,3 @@ func freeWriterScenario(ctx context.Context) scenario {
 
 // frameBuilder builds a frame of the given data values at the given seconds.
 type frameBuilder = func(values []int64, seconds ...telem.TimeStamp) frame.Frame
-
-// errSegmentSync is the error of a segment sync that segmentSyncFaultFS fails.
-var errSegmentSync = errors.New("segment sync failed")
-
-// segmentSyncFaultFS fails the sync of each segment file with errSegmentSync while fail
-// is true.
-type segmentSyncFaultFS struct {
-	xfs.FS
-	fail *atomic.Bool
-}
-
-func (f segmentSyncFaultFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return segmentSyncFaultFS{FS: sub, fail: f.fail}, nil
-}
-
-func (f segmentSyncFaultFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return segmentSyncFaultFile{File: file, fail: f.fail}, nil
-}
-
-type segmentSyncFaultFile struct {
-	xfs.File
-	fail *atomic.Bool
-}
-
-func (f segmentSyncFaultFile) Sync() error {
-	if f.fail.Load() {
-		return errSegmentSync
-	}
-	return f.File.Sync()
-}
