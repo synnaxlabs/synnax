@@ -603,9 +603,9 @@ const plume = (x0: number, r: number, length: number): string => {
 
 /**
  * thrust draws a regeneratively cooled thrust chamber firing along +x: the injector
- * head, the chamber, the throat, and the bell. Fuel enters a manifold past the throat
- * and cools the walls on its way to the head. The plume and the burning gas show while
- * it fires.
+ * head, the chamber, the throat, and the bell. Fuel enters a manifold past the throat,
+ * through a port on each side, and cools the walls on its way to the head. The plume
+ * and the burning gas show while it fires.
  */
 const thrust = (): Sketch.Sketch => {
   const g = ENGINE;
@@ -629,20 +629,24 @@ const thrust = (): Sketch.Sketch => {
     `${n(m0 + 3)} ${n(k * top)}H${n(m1 - 3)}Q${n(m1)} ${n(k * top)} ${n(m1)} ` +
     `${n(k * (top - 3))}V${n(k * (radius(w, m1) - 2))}Z`;
   const r1 = radius(w, m1);
-  const edges =
-    `M${n(m0)} ${n(-r0)}V${n(-(top - 3))}Q${n(m0)} ${n(-top)} ${n(m0 + 3)} ${n(-top)}` +
-    `H${n(m1 - 3)}Q${n(m1)} ${n(-top)} ${n(m1)} ${n(-(top - 3))}V${n(-r1)}` +
-    `M${n(m0)} ${n(r0)}V${n(top - 3)}Q${n(m0)} ${n(top)} ${n(m0 + 3)} ${n(top)}` +
-    `H${n(M - pipe - FILLET)}Q${n(M - pipe)} ${n(top)} ` +
-    `${n(M - pipe)} ${n(top + FILLET)}` +
-    `M${n(M + pipe)} ${n(top + FILLET)}Q${n(M + pipe)} ${n(top)} ` +
-    `${n(M + pipe + FILLET)} ${n(top)}H${n(m1 - 3)}Q${n(m1)} ${n(top)} ${n(m1)} ` +
-    `${n(top - 3)}V${n(r1)}`;
+  const edge = (k: number): string =>
+    `M${n(m0)} ${n(k * r0)}V${n(k * (top - 3))}Q${n(m0)} ${n(k * top)} ` +
+    `${n(m0 + 3)} ${n(k * top)}H${n(M - pipe - FILLET)}Q${n(M - pipe)} ` +
+    `${n(k * top)} ${n(M - pipe)} ${n(k * (top + FILLET))}` +
+    `M${n(M + pipe)} ${n(k * (top + FILLET))}Q${n(M + pipe)} ${n(k * top)} ` +
+    `${n(M + pipe + FILLET)} ${n(k * top)}H${n(m1 - 3)}Q${n(m1)} ${n(k * top)} ` +
+    `${n(m1)} ${n(k * (top - 3))}V${n(k * r1)}`;
+  // A mouth tints apart from its lobe: a lobe below the axis winds the other way, so
+  // one path would leave their overlap empty.
+  const mouth = (k: number): string =>
+    box(M - pipe, k < 0 ? -top - FILLET : top - 1, 2 * pipe, FILLET + 1);
+  const edges = edge(-1) + edge(1);
   const core = `${side(w, -1)}${back(w, 1)}Z`;
   const shapes =
     plume(exit - 1, g.re, PLUME) +
     tint(channels, LIQUID) +
-    tint(lobe(-1) + lobe(1) + box(M - pipe, top - 1, 2 * pipe, FILLET + 1), LIQUID) +
+    tint(lobe(-1) + lobe(1), LIQUID) +
+    tint(mouth(-1) + mouth(1), LIQUID) +
     Sketch.fill(core, GROUND) +
     burning(core) +
     Sketch.stroke(side(w, -1) + side(w, 1), FLAME, WALL) +
@@ -658,7 +662,7 @@ const thrust = (): Sketch.Sketch => {
     handles: [
       ["1", "left", [-g.head - FILLET, 0]],
       ["2", "right", [exit, 0]],
-      ["3", "top", [M, -top]],
+      ["3", "top", [M, -top - FILLET]],
       ["4", "bottom", [M, top + FILLET]],
     ],
   };
