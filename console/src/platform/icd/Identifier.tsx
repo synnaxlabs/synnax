@@ -42,7 +42,14 @@ const create = (
 ): icd.Identifier => {
   switch (type) {
     case "can":
-      return { type, id: 0, extended: false, fd: false, bitrateSwitched: false };
+      return {
+        type,
+        id: 0,
+        extended: false,
+        fd: false,
+        bitrateSwitched: false,
+        transport: { type: "frame" },
+      };
     case "field": {
       const [first] = fields;
       const value: icd.RawValue = {
@@ -122,8 +129,62 @@ interface CANFieldsProps {
   path: deep.Path<icd.CANIdentifier>;
 }
 
+const TRANSPORT_NAMES: Record<icd.TransportType, string> = {
+  frame: "Single frame",
+  j1939: "J1939",
+  fast_packet: "NMEA 2000 fast packet",
+};
+
+/**
+ * @returns id with transport. J1939 and NMEA 2000 send only classic frames with an
+ * extended ID.
+ */
+const withTransport = (
+  id: icd.CANIdentifier,
+  transport: icd.TransportType,
+): icd.CANIdentifier =>
+  transport === "frame"
+    ? { ...id, transport: { type: transport } }
+    : {
+        ...id,
+        extended: true,
+        fd: false,
+        bitrateSwitched: false,
+        transport: { type: transport },
+      };
+
+const Transport = ({ path }: CANFieldsProps): ReactElement => {
+  const { get, set, mode } = Form.useContext();
+  const { type } = Form.useFieldValue(path.transport);
+  return (
+    <Input.Item label="Transport" padHelpText>
+      <Select.Buttons<icd.TransportType>
+        value={type}
+        onChange={(next: icd.TransportType) =>
+          set(path, withTransport(get(path).value, next))
+        }
+        preview={mode === "preview"}
+      >
+        {record.entries(TRANSPORT_NAMES).map(([key, name]) => (
+          <Select.Item<icd.TransportType> key={key} itemKey={key}>
+            {name}
+          </Select.Item>
+        ))}
+      </Select.Buttons>
+    </Input.Item>
+  );
+};
+
 const CANFields = ({ path }: CANFieldsProps): ReactElement => {
-  const fd = Form.useFieldValue(path.fd);
+  const { extended, fd, transport } = Form.useFieldValue(path);
+  // A flag that breaks a rule of the transport stays enabled, so a person can fix it.
+  const single = transport.type === "frame";
+  const states = [
+    Form.useFieldState(path.extended),
+    Form.useFieldState(path.fd),
+    Form.useFieldState(path.bitrateSwitched),
+  ];
+  const error = states.find((s) => s?.status.variant === "error")?.status;
   return (
     <>
       <Flex.Box x>
@@ -142,12 +203,23 @@ const CANFields = ({ path }: CANFieldsProps): ReactElement => {
           parse={parseMask}
         />
       </Flex.Box>
-      <Input.Item label="Frame type" padHelpText>
+      <Transport path={path} />
+      <Input.Item
+        label="Frame type"
+        padHelpText
+        helpText={error?.message}
+        status={error?.variant}
+      >
         <Flex.Box x wrap align="center" className={CSS.BE("icd-identifier", "flags")}>
-          <Flag path={path.extended} label="Extended ID" />
+          <Flag
+            path={path.extended}
+            label="Extended ID"
+            disabled={!single && extended}
+          />
           <Flag
             path={path.fd}
             label="CAN FD"
+            disabled={!single && !fd}
             onChange={(next, { set }) => {
               if (!next) set(path.bitrateSwitched, false);
             }}
