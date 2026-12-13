@@ -327,13 +327,18 @@ The root holds `<g>.log` (the pointer log of generation `g`, 64 MiB), `<g>.head`
 version 0 segment), `<key>/<S>.chk` (its check file), and `<key>/channel`. The channel
 file replaces `meta.json` on the new layout until Phase 8 removes the channel list
 (§4.0): an 8-byte header (the body length, then a CRC32C of the length and the body over
-a place of kind 6) and the encoded channel. It holds no clock flag (§5.8). `<g>`, `<p>`,
-and `<S>` are 16 lowercase hex digits, and `<key>` is decimal (`cesium/delete.go:69`).
-All integers are little-endian. Cesium renames no file while it runs, so no rename
-crosses two directories. `SyncDir` of the directory follows each create and each remove
-that a later step depends on. A file is unlinked only after a durable head or a durable
-later frame covers the record that makes it dead, and no reader pins it, so the cut of
-an acked frame (§6, fault 5d) never leaves a live segment with no file.
+a place of kind 6) and the encoded channel. It holds no clock flag (§5.8). A clock that
+has no record has a directory with segments and no channel file: the log writer makes
+the directory and syncs the root before the Create record of its first segment, and open
+loads a directory with no channel file as such a clock when each segment that the state
+holds of its key is a clock segment of that key. A channel file that fails its check, or
+data segments with no channel file, still skip the key with a report. `<g>`, `<p>`, and
+`<S>` are 16 lowercase hex digits, and `<key>` is decimal (`cesium/delete.go:69`). All
+integers are little-endian. Cesium renames no file while it runs, so no rename crosses
+two directories. `SyncDir` of the directory follows each create and each remove that a
+later step depends on. A file is unlinked only after a durable head or a durable later
+frame covers the record that makes it dead, and no reader pins it, so the cut of an
+acked frame (§6, fault 5d) never leaves a live segment with no file.
 
 Every checksum is CRC32C (Castagnoli, initial value and final XOR `0xFFFFFFFF`) over a
 32-byte place and then the covered bytes. The place is never stored.
