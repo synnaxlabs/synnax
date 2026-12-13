@@ -16,7 +16,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -164,6 +163,7 @@ protected:
     std::size_t max_message_size = std::size_t{1} << 20;
     /// @brief url is the URL of the device, or empty for the route /feed of dev.
     std::string url;
+    x::telem::TimeSpan connect_timeout = CONNECT_TIMEOUT;
 
     void SetUp() override { this->dev.server.start(); }
 
@@ -183,7 +183,7 @@ protected:
                     .url = url,
                     .address = url,
                     .max_message_size = this->max_message_size,
-                    .connect_timeout = CONNECT_TIMEOUT,
+                    .connect_timeout = this->connect_timeout,
                     .ping_interval = PING_INTERVAL,
                     .pong_timeout = PONG_TIMEOUT,
                 },
@@ -307,7 +307,8 @@ TEST_F(WebSocketTasks, WarnsAboutDroppedMessage) {
 
 namespace {
 /// @brief RawTasks runs WebSocket tasks against a server that reads and writes single
-/// frames.
+/// frames. The server answers the upgrade on a thread of the test, so the connect
+/// waits as long as the server does, and only a hang reaches its timeout.
 class RawTasks : public WebSocketTasks {
 protected:
     testutil::RawServer raw;
@@ -315,6 +316,7 @@ protected:
     void SetUp() override {
         WebSocketTasks::SetUp();
         this->url = this->raw.url();
+        this->connect_timeout = testutil::RawServer::TIMEOUT.count() * x::telem::SECOND;
     }
 };
 }
@@ -346,9 +348,10 @@ TEST_F(RawTasks, AnswersPingsOnIdleWriteConnection) {
         2,
         std::move(commands)
     );
-    std::thread accept([this] { this->raw.accept(); });
-    ASSERT_TRUE(this->writer->start("start", this->cancel));
-    accept.join();
+    auto accepted = this->raw.accept();
+    const bool started = this->writer->start("start", this->cancel);
+    ASSERT_NO_THROW(accepted.get());
+    ASSERT_TRUE(started);
     const auto command = this->raw.read();
     EXPECT_EQ(command.opcode, 0x1);
     EXPECT_EQ(command.payload, "4.5");
