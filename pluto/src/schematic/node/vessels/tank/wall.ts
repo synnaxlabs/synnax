@@ -227,8 +227,8 @@ export const level = (
 
 /**
  * frame returns where a pipe that leaves the wall on side meets the wall, at the
- * point along that side, and how far the side runs each way from it. c holds the corners
- * of the middle of the wall.
+ * point along that side, and how far the side runs each way from it. c holds the
+ * corners of the middle of the wall.
  */
 export const frame = (
   dims: dimensions.Dimensions,
