@@ -1040,10 +1040,13 @@ describe("Schematic editing", () => {
     });
 
     describe("where two handles of a symbol meet", () => {
-      // b draws a valve with a third handle at the point of handle 1, and the pipe e
-      // leaves b from handle 1. Handle 3 draws over handle 1, so a pointer there hits
-      // handle 3.
-      const renderTwin = async (): Promise<Rendered> => {
+      // b draws a valve with a third handle at the point of handle 1, and by default
+      // the pipe e leaves b from handle 1. Handle 3 draws over handle 1, so a pointer
+      // there hits handle 3.
+      const renderTwin = async (
+        edges: NewEdge[] = [pipe("e", ["b", "1"], ["a", "2"])],
+        options: RenderOptions = {},
+      ): Promise<Rendered> => {
         const data = Schematic.Node.BUILTINS.get("valve");
         const inlet = data?.handles.find((h) => h.key === "1");
         if (data == null || inlet == null) throw new Error("no built-in valve");
@@ -1062,8 +1065,25 @@ describe("Schematic editing", () => {
         };
         return await renderSchematic(
           [valve("a", { x: 100, y: 100 }), twin, valve("c", { x: 500, y: 300 })],
-          [pipe("e", ["b", "1"], ["a", "2"])],
+          edges,
+          [],
+          options,
         );
+      };
+
+      /** renderStacked renders a stored pipe on each handle at the point for a viewer,
+       * then turns on edit mode and waits for the tee. */
+      const renderStacked = async (): Promise<Rendered> => {
+        const s = await renderTwin(
+          [pipe("e", ["b", "1"], ["a", "2"]), pipe("f", ["b", "3"], ["c", "1"])],
+          { editable: false },
+        );
+        s.edit();
+        await waitFor(async () => {
+          const { nodes, edges } = await s.stored();
+          expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+        });
+        return s;
       };
 
       /** lit returns whether a port lights as a free target while a line is drawn. */
@@ -1111,6 +1131,21 @@ describe("Schematic editing", () => {
         await waitFor(async () =>
           expect(ends((await s.stored()).edges)).toEqual(["c:1>a:2"]),
         );
+      });
+
+      it("should put a tee where stored pipes end on both handles once a person edits", async () => {
+        await renderStacked();
+      });
+
+      it("should move the end of the pipe a converted point keeps", async () => {
+        const s = await renderStacked();
+        await drag(port("b", "3"), port("a", "1"));
+        await waitFor(async () => {
+          const { edges } = await s.stored();
+          const handles = edges.flatMap((e) => [e.source, e.target]);
+          expect(handles).toContainEqual({ node: "a", param: "1" });
+          expect(handles.filter((h) => h.node === "b")).toEqual([]);
+        });
       });
     });
 
