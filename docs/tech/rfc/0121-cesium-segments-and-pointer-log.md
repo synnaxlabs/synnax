@@ -1451,10 +1451,15 @@ update backup of RFC 0102.
      last record and no unused bytes lie right before it, as when a write made it
      longer: it then keeps the samples that have stamps.
 
-   One class stays: a crossing record with the times of one record and the bytes of
-   another, where a write out of time order put the unused bytes elsewhere, or a stretch
-   with no data hides the third sign. Every field looks right, so the conversion keeps
-   it, as the old layout reads it.
+   Two classes stay. The first is a crossing record with the times of one record and the
+   bytes of another, where a write out of time order put the unused bytes elsewhere, or
+   a stretch with no data hides the third sign. Every field looks right, so the
+   conversion keeps it, as the old layout reads it. The second is a record cut inside
+   its start, from before a delete that took its last stamps too: its samples take the
+   stamps before that delete. No test of its end is safe. A delete that starts on a
+   stamp ends a record there, not 1 ns after its last stamp, and can leave no stamp and
+   no index record at that time. So such a test would drop good samples of a database
+   with no tear.
 
 3. Apply the rule of `TruncateToIndex` once, in memory: a data pointer keeps the samples
    that its clock has stamps for. Log each cut. The cut of step 2 runs first, so a
