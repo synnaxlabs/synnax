@@ -24,6 +24,20 @@ const OLD: Array<[name: keyof typeof Agitators.SIZED, width: number, height: num
     ["cross_beam_agitator", 69.6, 69.6],
     ["helical_agitator", 69.6, 69.6],
   ];
+/** HANDLES holds where each agitator's handle 4 sits in its box, as a share of its
+ * size: where it sat on main for the agitators that drew before this family. */
+const HANDLES: Record<string, { x: number; y: number }> = {
+  agitator: { x: 0.5, y: 0.01 },
+  propeller_agitator: { x: 0.51, y: 0.02 },
+  flat_blade_agitator: { x: 0.51, y: 0.02 },
+  paddle_agitator: { x: 0.51, y: 0.02 },
+  cross_beam_agitator: { x: 0.51, y: 0.02 },
+  helical_agitator: { x: 0.51, y: 0.02 },
+  anchor_agitator: { x: 0.5, y: 0.02 },
+  sawtooth_disperser: { x: 0.5, y: 0.02 },
+  two_impeller_agitator: { x: 0.5, y: 0.02 },
+  side_entry_agitator: { x: 0.02, y: 0.5 },
+};
 /** NEW are the agitators this family adds, which keep a box the size of the old. */
 const NEW: Array<keyof typeof Agitators.SIZED> = [
   "anchor_agitator",
@@ -196,21 +210,24 @@ describe("Agitators", () => {
       for (const el of bars) expect(el.getAttribute("stroke")).toBe(REST);
     });
 
-    it("should keep its handle at the middle of its box's edge", () => {
+    it("should keep its handle where the box it keeps holds it", () => {
       const { x, y, frame } = handleIn(name, "4");
-      if (name === "side_entry_agitator") {
-        expect(x).toBeCloseTo(frame.width, 3);
-        expect(y).toBeCloseTo(frame.height / 2, 3);
-      } else {
-        expect(x).toBeCloseTo(frame.width / 2, 3);
-        expect(y).toBeCloseTo(frame.height, 3);
-      }
+      expect(x / frame.width).toBeCloseTo(HANDLES[name].x, 4);
+      expect(y / frame.height).toBeCloseTo(HANDLES[name].y, 4);
     });
 
-    it("should hang its shaft and impellers past its box into the vessel", () => {
+    it("should draw its impellers inside its box, with its drive outside it", () => {
       const { inset } = handleIn(name, "4");
-      if (name === "side_entry_agitator") expect(inset.right).toBeLessThan(-40);
-      else expect(inset.bottom).toBeLessThan(-100);
+      if (name === "side_entry_agitator") {
+        expect(inset.left).toBeLessThan(-20);
+        for (const side of ["right", "top", "bottom"] as const)
+          expect(inset[side]).toBeGreaterThanOrEqual(-0.5);
+        return;
+      }
+      expect(inset.top).toBeLessThan(-25);
+      expect(Math.abs(inset.bottom)).toBeLessThan(0.05);
+      expect(inset.left).toBeGreaterThanOrEqual(-0.5);
+      expect(inset.right).toBeGreaterThanOrEqual(-0.5);
     });
 
     it("should fit the flange it stands on to the pipe that holds its mount", () => {

@@ -152,12 +152,33 @@ describe("Agitators", () => {
     },
   );
 
+  /** impellerOf returns the box on the screen around each part of a node's impeller. */
+  const impellerOf = (node: HTMLElement): DOMRect => {
+    const parts = [
+      ...node.querySelectorAll(".pluto-agitator__impeller, .pluto-agitator__arms"),
+    ].map((el) => el.getBoundingClientRect());
+    if (parts.length === 0) throw new Error("expected an impeller");
+    const [left, top] = [
+      Math.min(...parts.map((r) => r.left)),
+      Math.min(...parts.map((r) => r.top)),
+    ];
+    const [right, bottom] = [
+      Math.max(...parts.map((r) => r.right)),
+      Math.max(...parts.map((r) => r.bottom)),
+    ];
+    return new DOMRect(left, top, right - left, bottom - top);
+  };
+
   describe.each([
-    ["agitator", 70.4, 68.8],
-    ["cross_beam_agitator", 69.6, 69.6],
-    ["anchor_agitator", 69.6, 69.6],
-  ])("%s as a node", (name, width, height) => {
-    it("should keep its box, with its mount at its bottom's middle", async () => {
+    ["agitator", 70.4, 68.8, 0.5, 0.01],
+    ["propeller_agitator", 69.6, 69.6, 0.51, 0.02],
+    ["flat_blade_agitator", 69.6, 69.6, 0.51, 0.02],
+    ["paddle_agitator", 69.6, 69.6, 0.51, 0.02],
+    ["cross_beam_agitator", 69.6, 69.6, 0.51, 0.02],
+    ["helical_agitator", 69.6, 69.6, 0.51, 0.02],
+    ["anchor_agitator", 69.6, 69.6, 0.5, 0.02],
+  ])("%s as a node", (name, width, height, x, y) => {
+    it("should keep the box and handle 4 that a stored node from main drew", async () => {
       const node = await asNode(name);
       const frame = await frameOf(node);
       expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
@@ -168,18 +189,27 @@ describe("Agitators", () => {
       );
       const box = frame.getBoundingClientRect();
       const mount = center(handleOf(node, "4"));
-      expect(mount.x).toBeCloseTo(box.left + box.width / 2, 0);
-      expect(mount.y).toBeCloseTo(box.bottom, 0);
+      expect(mount.x).toBeCloseTo(box.left + x * box.width, 0);
+      expect(mount.y).toBeCloseTo(box.top + y * box.height, 0);
     });
 
-    it("should hang its shaft and impeller below its box", async () => {
+    it("should keep its impeller in the box, where main drew the old one", async () => {
+      const node = await asNode(name);
+      const box = (await frameOf(node)).getBoundingClientRect();
+      const impeller = impellerOf(node);
+      expect(impeller.left).toBeGreaterThanOrEqual(box.left);
+      expect(impeller.right).toBeLessThanOrEqual(box.right);
+      expect(impeller.top).toBeGreaterThan(box.top + box.height / 4);
+      expect(impeller.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
+      expect(impeller.bottom).toBeGreaterThan(box.bottom - 4);
+    });
+
+    it("should stand its drive above its box", async () => {
       const node = await asNode(name);
       const box = (await frameOf(node)).getBoundingClientRect();
       const svg = node.querySelector("svg");
       if (svg == null) throw new Error("expected the drawing");
-      const drawn = svg.getBoundingClientRect();
-      expect(drawn.bottom).toBeGreaterThan(box.bottom + 100);
-      expect(drawn.top).toBeGreaterThanOrEqual(box.top - 1);
+      expect(svg.getBoundingClientRect().top).toBeLessThan(box.top - 25);
     });
   });
 

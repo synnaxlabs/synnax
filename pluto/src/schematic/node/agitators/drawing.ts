@@ -22,27 +22,35 @@ const WALL = 1.5;
 const PIPE = 10;
 /** FACE is the thickness of one ring of a flange pair, a third of the pair. */
 const FACE = Part.FLANGE / 3;
-/** SHAFT is the width of an agitator's shaft. */
-const SHAFT = 2.5;
+/**
+ * SCALE is the size an agitator draws the board's agitator at. The board draws it for
+ * a vessel 140 px wide, and an agitator's box is half that, the box agitators had
+ * before this family. Its strokes keep their width on the page, and its flange fits
+ * its pipe on the page.
+ */
+const SCALE = 0.5;
+/** SHAFT is the width of an agitator's shaft on the page. */
+const SHAFT = 1.5;
 /** THICK is the thickness of a blade, seen while it points at the viewer. */
 const THICK = 1.6;
-/** ARM is the width of the bars of an anchor, a gate, and a ribbon. */
-const ARM = 3;
-/** HALO is the width of the edge in the ground that keeps a blade in front apart from
- * what is behind it. */
-const HALO = 1.4;
+/** ARM is the width on the page of the bars of an anchor, a gate, and a ribbon. */
+const ARM = 2;
+/** HALO is the width on the page of the edge in the ground that keeps a blade in
+ * front apart from what is behind it. */
+const HALO = 1;
 /** BACK is the strength of a part while it is behind the shaft. */
 const BACK = 0.65;
 /**
- * NECK is how far the flange of a mount stands above the middle of its vessel's wall,
- * where the board puts it, so the impellers sit at their depths when a short pipe joins
- * the mount to the vessel.
+ * NECK is how far the flange of a mount stands above the middle of its vessel's wall on
+ * the board, so the impellers sit at their depths when a short pipe joins the mount to
+ * the vessel.
  */
 const NECK = 8.25;
-/** BASE is where the drive's stool stands, just inside the cover's outer face. */
-const BASE = -Part.FLANGE + 0.75;
-/** MARGIN is the room around a drawing for half its widest stroke. */
-const MARGIN = 1.5;
+/** BASE is where the drive's stool stands on the board, just inside the outer face of
+ * the flange. */
+const BASE = (-Part.FLANGE + 0.75) / SCALE;
+/** MARGIN is the room around a drawing for half its widest stroke, on the page. */
+const MARGIN = 2;
 
 const GROUND = "var(--pluto-gray-l0)";
 const COLOR = "var(--pluto-symbol-display)";
@@ -89,9 +97,9 @@ const boxOf = (pts: Point[], pad: number): Sketch.Box => ({
 // ---- Vessels
 
 /**
- * Vessel is the vessel that the board draws an agitator in: a tank that stands on
- * dished heads, filled to level. An agitator sizes its impellers to this vessel, and a
- * person scales the agitator to the vessel it stands on.
+ * Vessel is the vessel that an agitator is drawn for: a tank that stands on dished
+ * heads, filled to level. An agitator sizes its impellers to it, as the board does, and
+ * a person scales the agitator to the vessel it stands on.
  */
 interface Vessel {
   w: number;
@@ -99,10 +107,12 @@ interface Vessel {
   level: number;
 }
 
-/** STIRRED is the vessel of one impeller. */
-const STIRRED: Vessel = { w: 140, h: 180, level: 0.72 };
-/** TALL is the vessel of two impellers on one shaft. */
-const TALL: Vessel = { w: 120, h: 210, level: 0.72 };
+/** LEVEL is how full the vessel an agitator is drawn for stands, as on the board. */
+const LEVEL = 0.72;
+/** STIRRED is how many times taller than wide the board draws a vessel with one
+ * impeller, and TALL a vessel with two. */
+const STIRRED = 180 / 140;
+const TALL = 210 / 120;
 
 /** Wall is the inside of a vessel's wall around a hub, in the hub's frame. */
 interface Wall {
@@ -497,29 +507,69 @@ interface Impeller {
 }
 
 /**
- * Mount is an agitator on a vessel's nozzle: the vessel it is sized to and its
- * impellers, from the top down. A side mount sets its propeller's radius and how far
- * past the wall its hub sits, in place of a depth.
+ * Mount is an agitator on a vessel's nozzle: its impellers, from the top down. A side
+ * mount sets its propeller's radius and how far past the wall its hub sits instead.
  */
 interface Mount {
-  vessel: Vessel;
   impellers: Impeller[];
+  /** tall is how many times taller than wide the board draws the mount's vessel. */
+  tall?: number;
   side?: { R: number; reach: number };
 }
+
+/** Room is the room an agitator's impellers take: the width of its box, and how far
+ * the box reaches below its handle. */
+interface Room {
+  width: number;
+  depth: number;
+}
+
+/** impellersIn draws impellers down the shaft of a mount on vessel v. */
+const impellersIn = (impellers: Impeller[], v: Vessel): Drawn[] =>
+  impellers.map(({ kind, at }) => {
+    const k: Kind = KINDS[kind];
+    const y = depth(v, at ?? k.at);
+    return k.draw(v, NECK + y, y);
+  });
+
+/**
+ * vesselFor returns the vessel, of the board's proportion tall, whose impellers reach
+ * down to the bottom of room on the page, at most as wide as room. The lowest point of
+ * the impellers moves down nearly evenly as the vessel grows, so a few secant steps
+ * find its height.
+ */
+const vesselFor = (impellers: Impeller[], tall: number, room: Room): Vessel => {
+  const vessel = (h: number): Vessel => ({
+    w: Math.min(room.width / SCALE, h / tall),
+    h,
+    level: LEVEL,
+  });
+  const bottom = (room.depth - MARGIN) / SCALE;
+  const miss = (h: number): number =>
+    Math.max(...impellersIn(impellers, vessel(h)).map((d) => d.box.y1)) - bottom;
+  let [h0, h1] = [100, 200];
+  let [m0, m1] = [miss(h0), miss(h1)];
+  for (let i = 0; i < 8 && Math.abs(m1) > 0.01; i++) {
+    const h = h1 - (m1 * (h1 - h0)) / (m1 - m0);
+    [h0, m0, h1, m1] = [h1, m1, h, miss(h)];
+  }
+  return vessel(h1);
+};
 
 /**
  * mount draws an agitator that stands on the flange of a vessel's top nozzle, with the
  * handle where its pipe meets the flange at the origin: the drive above, and the shaft
- * with each impeller in the liquid below. The flange fits a pipe of half width half.
+ * with each impeller below, sized to fill room. The flange fits a pipe of half width
+ * half on the page, and the rest draws the board's agitator at SCALE.
  */
-const mount = ({ vessel, impellers, side }: Mount, half: number): Sketch.Sketch => {
+const mount = (
+  { impellers, tall = STIRRED, side }: Mount,
+  half: number,
+  room: Room,
+): Sketch.Sketch => {
   const drawn: Drawn[] =
     side == null
-      ? impellers.map(({ kind, at }) => {
-          const k: Kind = KINDS[kind];
-          const y = depth(vessel, at ?? k.at);
-          return k.draw(vessel, NECK + y, y);
-        })
+      ? impellersIn(impellers, vesselFor(impellers, tall, room))
       : [blades(propeller(side.R), NECK + side.reach)];
   const deepest = Math.max(...drawn.map((d) => d.stem));
   const shaft = `M0 ${n(BASE + WINDOW[0])}V${n(BASE + WINDOW[1])}M0 0V${n(deepest)}`;
@@ -527,20 +577,20 @@ const mount = ({ vessel, impellers, side }: Mount, half: number): Sketch.Sketch 
   const box = drawn
     .map((d) => d.box)
     .reduce(union, { x0: -14, x1: 14, y0: BASE - HEIGHT, y1: 0 });
+  const drawing =
+    drawn.map((d) => d.back).join("") +
+    drive(BASE) +
+    Sketch.stroke(shaft, REST, SHAFT, {
+      cap: "butt",
+      extra: ` stroke-opacity="${STEM}"`,
+    }) +
+    drawn.map((d) => d.middle + d.front).join("");
   return {
-    shapes:
-      drawn.map((d) => d.back).join("") +
-      flange(half) +
-      drive(BASE) +
-      Sketch.stroke(shaft, REST, SHAFT, {
-        cap: "butt",
-        extra: ` stroke-opacity="${STEM}"`,
-      }) +
-      drawn.map((d) => d.middle + d.front).join(""),
-    x0: Math.min(box.x0, -ring) - MARGIN,
-    x1: Math.max(box.x1, ring) + MARGIN,
-    y0: box.y0 - MARGIN,
-    y1: box.y1 + MARGIN,
+    shapes: flange(half) + Sketch.group(` transform="scale(${SCALE})"`, drawing),
+    x0: Math.min(box.x0 * SCALE, -ring) - MARGIN,
+    x1: Math.max(box.x1 * SCALE, ring) + MARGIN,
+    y0: box.y0 * SCALE - MARGIN,
+    y1: box.y1 * SCALE + MARGIN,
     handles: [["4", "bottom", [0, 0]]],
   };
 };
@@ -560,22 +610,22 @@ const sideways = ({ shapes, x0, x1, y0, y1 }: Sketch.Sketch): Sketch.Sketch => (
 
 /** MOUNTS are the agitators that stand on a vessel's nozzle, by kind. */
 const MOUNTS = {
-  pitched: { vessel: STIRRED, impellers: [{ kind: "pitched" }] },
-  propeller: { vessel: STIRRED, impellers: [{ kind: "propeller" }] },
-  flat: { vessel: STIRRED, impellers: [{ kind: "flat" }] },
-  paddle: { vessel: STIRRED, impellers: [{ kind: "paddle" }] },
-  gate: { vessel: STIRRED, impellers: [{ kind: "gate" }] },
-  anchor: { vessel: STIRRED, impellers: [{ kind: "anchor" }] },
-  ribbon: { vessel: STIRRED, impellers: [{ kind: "ribbon" }] },
-  sawtooth: { vessel: STIRRED, impellers: [{ kind: "sawtooth" }] },
+  pitched: { impellers: [{ kind: "pitched" }] },
+  propeller: { impellers: [{ kind: "propeller" }] },
+  flat: { impellers: [{ kind: "flat" }] },
+  paddle: { impellers: [{ kind: "paddle" }] },
+  gate: { impellers: [{ kind: "gate" }] },
+  anchor: { impellers: [{ kind: "anchor" }] },
+  ribbon: { impellers: [{ kind: "ribbon" }] },
+  sawtooth: { impellers: [{ kind: "sawtooth" }] },
   two: {
-    vessel: TALL,
+    tall: TALL,
     impellers: [
       { kind: "pitched", at: 0.62 },
       { kind: "flat", at: 0.2 },
     ],
   },
-  side: { vessel: STIRRED, impellers: [], side: { R: 18, reach: 36 } },
+  side: { impellers: [], side: { R: 18, reach: 36 } },
 } as const satisfies Record<string, Mount>;
 
 /** MountName names a kind of agitator that stands on a vessel's nozzle. */
@@ -713,17 +763,17 @@ const round = (s: Sketch.Sketch): Sketch.Layout =>
     handles: (s.handles ?? []).map(([key, side, p]) => [key, side, [n(p[0]), n(p[1])]]),
   });
 
-/** sketchOf draws kind on a pipe of half width half. */
-const sketchOf = (kind: KindName, half: number): Sketch.Sketch => {
+/** sketchOf draws kind on a pipe of half width half, with its impellers in room. */
+const sketchOf = (kind: KindName, half: number, room: Room): Sketch.Sketch => {
   if (kind === "rotorStator") return rotorStator(half);
-  const s = mount(MOUNTS[kind], half);
+  const s = mount(MOUNTS[kind], half, room);
   return kind === "side" ? sideways(s) : s;
 };
 
 /** specOf returns the spec of kind drawn on a pipe of half width half. Each reads the
  * pump enumeration and starts and stops with a click. */
-const specOf = (kind: KindName, half: number): schematic.symbol.Spec => {
-  const s = sketchOf(kind, half);
+const specOf = (kind: KindName, half: number, room: Room): schematic.symbol.Spec => {
+  const s = sketchOf(kind, half, room);
   const looks = kind === "rotorStator" ? MIXER : looksOf(s.shapes);
   return Sketch.createBuiltin(round(s), { family: "pump", ...looks });
 };
@@ -768,10 +818,13 @@ const frameOf = (
 /**
  * sized returns an agitator or a mixer of kind that draws for the width of its pipe,
  * inside box: its flange, or its casing's pipe walls, meet the walls of the pipe at
- * any width and scale, while its handle stays at one point of the box.
+ * any width and scale, while its handle stays at one point of the box. An agitator's
+ * impellers fill the box below its handle, and its drive stands above the box.
  */
 export const sized = (kind: KindName, box: Box): Custom.Sized => {
-  const base = sketchOf(kind, PIPE / 2);
+  const { width, height } = box.dimensions;
+  const room: Room = { width, depth: height * (1 - box.at.y) };
+  const base = sketchOf(kind, PIPE / 2, room);
   const frame = frameOf(kind, base, round(base), box);
   const drawn = new Map<number, schematic.symbol.Spec>();
   return {
@@ -780,7 +833,7 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
       const half = n(tube / (2 * scale));
       let spec = drawn.get(half);
       if (spec == null) {
-        spec = specOf(kind, half);
+        spec = specOf(kind, half, room);
         // A resize draws at each scale it passes, so the oldest drawings give way.
         for (const old of drawn.keys()) {
           if (drawn.size < KEPT) break;

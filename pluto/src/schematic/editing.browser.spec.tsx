@@ -87,11 +87,11 @@ const part = (key: string, position: xy.XY): NewNode => ({
   },
 });
 
-/** BOXES maps the agitators that the specs place to the size of the box each keeps,
- * whose bottom edge holds its mount, its only handle, at the middle. */
-const BOXES: Record<string, { width: number; height: number }> = {
-  agitator: { width: 70.4, height: 68.8 },
-  anchor_agitator: { width: 69.6, height: 69.6 },
+/** BOXES maps the agitators that the specs place to the box each keeps and where in
+ * that box its mount, its only handle, sits, as a share of its size. */
+const BOXES: Record<string, { width: number; height: number; at: xy.XY }> = {
+  agitator: { width: 70.4, height: 68.8, at: { x: 0.5, y: 0.01 } },
+  anchor_agitator: { width: 69.6, height: 69.6, at: { x: 0.5, y: 0.02 } },
 };
 
 /** laid returns a length as the page lays it out, in steps of 1/64 px. */
@@ -100,10 +100,13 @@ const laid = (v: number): number => Math.floor(v * 64) / 64;
 /** agitator is an agitator of the built-in with the name, whose mount sits at mount.
  * A node draws its box 1 px in from its position. */
 const agitator = (key: string, mount: xy.XY, name: string = "agitator"): NewNode => {
-  const { width, height } = BOXES[name];
+  const { width, height, at } = BOXES[name];
   return {
     key,
-    position: { x: mount.x - 1 - laid(width) / 2, y: mount.y - 1 - laid(height) },
+    position: {
+      x: mount.x - 1 - laid(width) * at.x,
+      y: mount.y - 1 - laid(height) * at.y,
+    },
     config: { variant: "symbol", spec: { type: "builtin", name }, orientation: "left" },
   };
 };
@@ -1336,6 +1339,156 @@ describe("Schematic editing", () => {
           { edge: "top", at: 0.5, blind: false },
         ]);
         expect(ends(stored.edges)).toEqual([`g:4>t:${added[0][0]}`]);
+      });
+    });
+
+    describe("an agitator that lands on a tank", () => {
+      const SIDE = { n: { edge: "left", at: 0.3, blind: true } } as const;
+      const TOP = { edge: "top", at: 0.5, blind: false } as const;
+
+      /** move drags agitator g by its body so its mount lands at `to`. The diagram
+       * starts a drag once the pointer moves 5 px and measures it from there, so the
+       * pointer first leads off by a few pixels. */
+      const move = async (to: xy.XY): Promise<void> => {
+        const from = body("g");
+        const lead = { x: 0, y: 6 };
+        const end = xy.translate(from, xy.sub(to, port("g", "4")), lead);
+        await step("pointerdown", from, 1);
+        await step("pointermove", xy.translate(from, lead), 1);
+        await glide(xy.translate(from, lead), end, 1);
+        await step("pointerup", end, 0);
+      };
+
+      /** stands checks that the mount of agitator g stands over nozzle on the tank's
+       * top, with the neck between them straight. */
+      const stands = async (s: Rendered, nozzle: string): Promise<void> => {
+        const neck = (await s.stored()).edges[0].key;
+        await waitFor(() => {
+          const [mount, end] = [toFlow(port("g", "4")), toFlow(port("t", nozzle))];
+          expect(Math.abs(mount.x - end.x)).toBeLessThan(0.5);
+          expect(end.y - mount.y).toBeGreaterThan(4);
+          expect(end.y - mount.y).toBeLessThan(14);
+          const points = pointsOf(neck);
+          expect(points).toHaveLength(2);
+          expect(Math.abs(points[0].x - points[1].x)).toBeLessThan(0.5);
+        });
+      };
+
+      it("should form a nozzle under an agitator dragged onto the top, and undo both in one step", async () => {
+        const s = await renderSchematic([
+          tank("t", { x: 400, y: 160 }, SIDE),
+          agitator("g", { x: 200, y: 100 }, "anchor_agitator"),
+        ]);
+        const before = (await s.stored()).nodes.find((n) => n.key === "g")?.position;
+        // The mount lands a few pixels over the top, near its middle.
+        await move(xy.translate(wallAt("top", 0.5), { x: 3, y: -5 }));
+        let nozzle = "";
+        await waitFor(async () => {
+          const stored = await s.stored();
+          const added = Object.entries(nozzlesOf(stored)).filter(([k]) => k !== "n");
+          expect(added.map(([, n]) => n)).toEqual([TOP]);
+          [[nozzle]] = added;
+          expect(ends(stored.edges)).toEqual([`g:4>t:${nozzle}`]);
+        });
+        await stands(s, nozzle);
+        s.undo();
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(stored.edges).toEqual([]);
+          expect(nozzlesOf(stored)).toEqual(SIDE);
+          expect(stored.nodes.find((n) => n.key === "g")?.position).toEqual(before);
+        });
+      });
+
+      it("should take a free nozzle that an agitator lands near", async () => {
+        const nozzles = { m: TOP } as const;
+        const s = await renderSchematic([
+          tank("t", { x: 400, y: 160 }, nozzles),
+          agitator("g", { x: 200, y: 100 }),
+        ]);
+        await move(xy.translate(port("t", "m"), { x: -4, y: -10 }));
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(ends(stored.edges)).toEqual(["g:4>t:m"]);
+          expect(nozzlesOf(stored)).toEqual(nozzles);
+        });
+        await stands(s, "m");
+      });
+
+      it("should leave an agitator where it lands near a nozzle that a pipe holds", async () => {
+        const nozzles = { m: TOP } as const;
+        const s = await renderSchematic(
+          [
+            tank("t", { x: 400, y: 160 }, nozzles),
+            agitator("g", { x: 200, y: 100 }),
+            valve("v", { x: 600, y: 40 }),
+          ],
+          [pipe("vt", ["v", "1"], ["t", "m"])],
+        );
+        await move(xy.translate(port("t", "m"), { x: -4, y: -10 }));
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(stored.nodes.find((n) => n.key === "g")?.position.x).toBeGreaterThan(
+            300,
+          );
+        });
+        await act(async () => {
+          await frame();
+          await frame();
+        });
+        const stored = await s.stored();
+        expect(ends(stored.edges)).toEqual(["v:1>t:m"]);
+        expect(nozzlesOf(stored)).toEqual(nozzles);
+      });
+
+      it("should join an agitator dropped from the symbol list onto the top, in one undo step", async () => {
+        const s = await renderSchematic([tank("t", { x: 400, y: 160 }, SIDE)]);
+        const config = {
+          variant: "symbol",
+          spec: { type: "builtin", name: "agitator" },
+          orientation: "left",
+        } as const;
+        await s.haul(
+          [Schematic.createHaulItem({ key: "g", config })],
+          xy.translate(wallAt("top", 0.5), { x: 2, y: -3 }),
+        );
+        let nozzle = "";
+        await waitFor(async () => {
+          const stored = await s.stored();
+          const added = Object.entries(nozzlesOf(stored)).filter(([k]) => k !== "n");
+          expect(added.map(([, n]) => n)).toEqual([TOP]);
+          [[nozzle]] = added;
+          expect(ends(stored.edges)).toEqual([`g:4>t:${nozzle}`]);
+        });
+        await stands(s, nozzle);
+        s.undo();
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(stored.nodes.map((n) => n.key)).toEqual(["t"]);
+          expect(stored.edges).toEqual([]);
+          expect(nozzlesOf(stored)).toEqual(SIDE);
+        });
+      });
+
+      it("should leave an agitator where it lands away from a tank's wall", async () => {
+        const s = await renderSchematic([
+          tank("t", { x: 400, y: 160 }, SIDE),
+          agitator("g", { x: 200, y: 100 }),
+        ]);
+        await move(xy.translate(port("g", "4"), { x: 0, y: 120 }));
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(stored.nodes.find((n) => n.key === "g")?.position.y).toBeGreaterThan(
+            100,
+          );
+        });
+        await act(async () => {
+          await frame();
+          await frame();
+        });
+        const stored = await s.stored();
+        expect(stored.edges).toEqual([]);
+        expect(nozzlesOf(stored)).toEqual(SIDE);
       });
     });
 

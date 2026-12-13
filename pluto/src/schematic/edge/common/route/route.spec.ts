@@ -114,6 +114,63 @@ describe("Route.route", () => {
     );
   });
 
+  describe("a handle that faces into its own symbol", () => {
+    // An agitator's mount sits at the top of its box and its neck leaves down through
+    // the box, into a nozzle just below.
+    const AGITATOR = box.construct({ x: 65, y: 100 }, { width: 70, height: 70 });
+    const neck = (gap: number): Route.Request => ({
+      key: "a",
+      source: { position: { x: 100, y: 101 }, orientation: "bottom" },
+      target: { position: { x: 100, y: 101 + gap }, orientation: "top" },
+      sourceBox: AGITATOR,
+      targetBox: box.construct({ x: 30, y: 100 + gap }, { width: 140, height: 180 }),
+    });
+
+    it.each([0, 1, 6, 12])(
+      "should leave it by the stub alone and run straight to a port %d px ahead",
+      (gap) => {
+        const points = Route.route({
+          requests: [neck(gap)],
+          obstacles: [{ key: "agitator", box: AGITATOR }],
+        }).get("a");
+        expect(points).toEqual([
+          { x: 100, y: 101 - Route.TUCK },
+          { x: 100, y: 101 + gap + Route.TUCK },
+        ]);
+      },
+    );
+
+    it("should clear its own symbol from a handle inside it that faces past its middle", () => {
+      // An angled valve's actuator port sits just left of the middle of its box and
+      // faces right, and its line ends below and to the left of the valve.
+      const VALVE = box.construct({ x: 100, y: 100 }, { width: 65.5, height: 92 });
+      const points = Route.route({
+        requests: [
+          {
+            key: "a",
+            source: { position: { x: 130.8, y: 131.6 }, orientation: "right" },
+            target: { position: { x: 60, y: 320 }, orientation: "top" },
+            sourceBox: VALVE,
+            targetBox: box.construct({ x: 60, y: 320 }, { width: 0, height: 0 }),
+          },
+        ],
+        obstacles: [{ key: "valve", box: VALVE }],
+      }).get("a")!;
+      expect(points[1].x).toBeGreaterThan(box.right(VALVE));
+      expect(points[1].y).toBe(131.6);
+    });
+
+    it("should still clear its own symbol from a handle on the face it points at", () => {
+      const points = Route.route({
+        requests: [request("a", 0, 200)],
+        obstacles: [],
+      }).get("a")!;
+      expect(points[1].x - points[0].x).toBeGreaterThanOrEqual(
+        Route.DEFAULT_OPTIONS.margin,
+      );
+    });
+  });
+
   it("should take the path with fewer corners over a slightly shorter one", () => {
     const points = Route.route({ requests: [request("a", 0, 200)], obstacles: [] }).get(
       "a",
