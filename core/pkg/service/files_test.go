@@ -11,7 +11,6 @@ package service_test
 
 import (
 	"encoding/json/v2"
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
@@ -84,7 +84,8 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		proj project.Project
 		key  channel.Key
 		path string
-		tsk  task.Task
+		// tasks are the tasks of the project, one for each type.
+		tasks []task.Task
 	)
 
 	BeforeAll(func(ctx SpecContext) {
@@ -157,30 +158,79 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			if err := l.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
-			tsk = task.Task{
-				Name: "Read",
-				Type: "modbus_read",
-				Config: msgpack.EncodedJSON{
-					"device": dev.Key,
-					"channels": []any{map[string]any{
-						"type":    "coil",
-						"key":     "coil-1",
-						"channel": key,
-					}},
+			field := icd.JSONField{Variant: icd.FloatJSONField{}}
+			field.SetBase(icd.JSONBaseField{
+				Key: uuid.New(), Name: "value", Scale: 1, Pointer: "/value",
+			})
+			msg := icd.Message{
+				Key:  uuid.New(),
+				Name: "Value",
+				Payload: icd.Payload{Variant: icd.JSONPayload{
+					Fields: []icd.JSONField{field},
+				}},
+			}
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{msg}}
+			if err := l.ICD.NewWriter(tx).Create(ctx, &ic); err != nil {
+				return err
+			}
+			tasks = []task.Task{
+				{
+					Name: "Modbus read",
+					Type: "modbus_read",
+					Config: msgpack.EncodedJSON{
+						"device": dev.Key,
+						"channels": []any{map[string]any{
+							"type":    "coil",
+							"key":     "coil-1",
+							"channel": key,
+						}},
+					},
+				},
+				{
+					Name: "WebSocket read",
+					Type: "websocket_read",
+					Config: msgpack.EncodedJSON{"entries": []any{map[string]any{
+						"key": "entry-1",
+						"icd": ic.Key,
+						"messages": []any{map[string]any{
+							"message": msg.Key,
+							"bindings": []any{map[string]any{
+								"field": field.Base().Key, "channel": key,
+							}},
+						}},
+					}}},
+				},
+				{
+					Name: "WebSocket write",
+					Type: "websocket_write",
+					Config: msgpack.EncodedJSON{"targets": []any{map[string]any{
+						"key": "target-1",
+						"icd": ic.Key,
+						"message": map[string]any{
+							"message": msg.Key,
+							"bindings": []any{map[string]any{
+								"type":    "channel",
+								"field":   field.Base().Key,
+								"channel": key,
+							}},
+						},
+					}}},
 				},
 			}
-			if err := l.Task.NewWriter(tx).Create(ctx, &tsk); err != nil {
-				return err
+			tabs := make([]panel.Tab, len(tasks))
+			for i := range tasks {
+				if err := l.Task.NewWriter(tx).Create(ctx, &tasks[i]); err != nil {
+					return err
+				}
+				tabs[i] = panel.Tab{Variant: panel.ResourceTab{
+					Key:      uuid.New(),
+					Resource: tasks[i].ResourceID(),
+				}}
 			}
 			pn := panel.Panel{
 				Name:    "Panel",
 				Project: &proj.Key,
-				Root: panel.Node{Variant: panel.LeafNode{Tabs: []panel.Tab{{
-					Variant: panel.ResourceTab{
-						Key:      uuid.New(),
-						Resource: tsk.ResourceID(),
-					},
-				}}}},
+				Root:    panel.Node{Variant: panel.LeafNode{Tabs: tabs}},
 			}
 			return l.Panel.NewWriter(tx).Create(ctx, &pn)
 		})).To(Succeed())
@@ -190,7 +240,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		files, _ := MustSucceed2(
 			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
-		Expect(files).To(HaveLen(7))
+		Expect(files).To(HaveLen(9))
 		for p, data := range files {
 			var body map[string]any
 			Expect(json.Unmarshal(data, &body)).To(Succeed())
@@ -244,17 +294,19 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			return lg.Project
 		}, imported).Channels[0].Channel).To(Equal(key))
 
-		var tasks []task.Task
-		Expect(l.Task.NewRetrieve().
-			Where(task.MatchTypes("modbus_read")).
-			Entries(&tasks).
-			Exec(ctx, tx)).To(Succeed())
-		tasks = slices.DeleteFunc(tasks, func(t task.Task) bool {
-			return t.Key == tsk.Key
-		})
-		Expect(tasks).To(HaveLen(1))
-		Expect(tasks[0].Config["channels"]).To(ConsistOf(
-			HaveKeyWithValue("channel", BeNumerically("==", key)),
-		))
+		for _, t := range tasks {
+			By(t.Type)
+			var all []task.Task
+			Expect(l.Task.NewRetrieve().
+				Where(task.MatchTypes(t.Type)).
+				Entries(&all).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(all).To(HaveLen(2))
+			Expect(all[0].Key).ToNot(Equal(all[1].Key))
+			// The config of a task holds the key of the task.
+			delete(all[0].Config, "key")
+			delete(all[1].Config, "key")
+			Expect(all[0].Config).To(Equal(all[1].Config))
+		}
 	})
 })
