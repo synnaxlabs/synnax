@@ -2311,6 +2311,50 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should keep the bottom of a tank on legs when its top left corner keeps its aspect", async () => {
+      const dimensions = { width: 125, height: 200 };
+      const tank = (key: string, x: number, legs: boolean): NewNode => ({
+        key,
+        position: { x, y: 100 },
+        config: {
+          variant: "tank",
+          heads: "dished",
+          dimensions,
+          ...(legs ? { supports: "legs" } : {}),
+        },
+      });
+      const s = await renderSchematic(
+        [tank("t", 100, true), tank("u", 400, false)],
+        [],
+        ["t"],
+      );
+      const corner = (key: string): xy.XY => {
+        const c = center(
+          query(
+            `.react-flow__node[data-id="${key}"] .react-flow__resize-control.top.left`,
+          ),
+        );
+        return { x: Math.round(c.x), y: Math.round(c.y) };
+      };
+      const from = corner("t");
+      await drag(from, xy.translate(from, { x: 40, y: 40 }));
+      await tap(body("u"));
+      await waitFor(() => corner("u"));
+      const bare = corner("u");
+      await drag(bare, xy.translate(bare, { x: 40, y: 40 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        const bottom = (key: string): number => {
+          const node = nodes.find((n) => n.key === key);
+          if (node == null) throw new Error(`no ${key}`);
+          const { height } = schematic.tankNodeConfigZ.parse(node.config).dimensions;
+          expect(height).toBeLessThan(dimensions.height);
+          return node.position.y + height;
+        };
+        expect(Math.abs(bottom("t") - bottom("u"))).toBeLessThan(1);
+      });
+    });
+
     it("should take back a resize with a pause in one undo step", async () => {
       const dimensions = { width: 100, height: 200 };
       const s = await renderSchematic(
