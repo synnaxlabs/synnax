@@ -72,7 +72,8 @@ type pathMove struct{ from, to, bare string }
 
 // change is what a change does to the paths that text names.
 type change struct {
-	// channels maps each live channel whose path changes on its own to its move.
+	// channels maps to its move each live channel whose path changes on its own, and
+	// each channel that Arc cannot read by its path below a folder of prefixes.
 	channels map[channel.Key]pathMove
 	// prefixes maps the path of each folder whose path changes to its new path. Every
 	// channel below it moves with it.
@@ -154,26 +155,34 @@ func (c change) to(ref text.Reference, ch *symbol.Symbol) (string, bool) {
 	return to, ok
 }
 
-// touches reports whether a holder whose text holds the reference texts refs can take
-// an entry from c.
-func (c change) touches(refs []string) bool {
-	for _, r := range refs {
-		if _, ok := c.rebind[r]; ok {
-			return true
+// touches returns a function that reports whether a holder whose text holds the
+// reference texts refs can take an entry from c. It reads each ref in constant time in
+// the count of channels that c moves.
+func (c change) touches() func(refs []string) bool {
+	moved := make(set.Set[string], len(c.channels))
+	for _, m := range c.channels {
+		moved.Add(m.from)
+		if m.bare != "" {
+			moved.Add(lastSegment(m.from))
 		}
-		if _, ok := c.tombstones[r]; ok {
-			return true
-		}
-		if _, ok := c.prefixed(r); ok {
-			return true
-		}
-		for _, m := range c.channels {
-			if r == m.from || (m.bare != "" && r == lastSegment(m.from)) {
+	}
+	return func(refs []string) bool {
+		for _, r := range refs {
+			if _, ok := c.rebind[r]; ok {
+				return true
+			}
+			if _, ok := c.tombstones[r]; ok {
+				return true
+			}
+			if moved.Contains(r) {
+				return true
+			}
+			if _, ok := c.prefixed(r); ok {
 				return true
 			}
 		}
+		return false
 	}
-	return false
 }
 
 // lastSegment returns the name of the channel at path.
@@ -344,7 +353,7 @@ func (s *Service) prepare(
 		return p, nil
 	}
 	var ids []resource.ID
-	ids, p.stamps = s.index.touched(p.change.touches)
+	ids, p.stamps = s.index.touched(p.change.touches())
 	var err error
 	if p.holders, err = s.planTexts(ctx, s.cfg.DB, p.change, ids); err != nil {
 		return nil, err
@@ -483,7 +492,7 @@ func (s *Service) startTexts(
 	if p != nil && p.change.equal(c) {
 		return maps.Clone(p.holders), p.stamps, nil
 	}
-	ids, stamps := s.index.touched(c.touches)
+	ids, stamps := s.index.touched(c.touches())
 	return make(map[resource.ID]holderText), stamps, ids
 }
 
@@ -497,6 +506,7 @@ func (s *Service) planWritten(
 	stamps map[resource.Type]uint64,
 ) (set.Set[resource.ID], error) {
 	cfg := s.textConfig()
+	touches := c.touches()
 	written := make(set.Set[resource.ID])
 	for t, h := range s.cfg.TextHolders {
 		ids, _, err := h.Written(ctx, tx, stamps[t])
@@ -510,7 +520,7 @@ func (s *Service) planWritten(
 			if err != nil {
 				return nil, err
 			}
-			if !ok || !c.touches(referenceTexts(src, cfg)) {
+			if !ok || !touches(referenceTexts(src, cfg)) {
 				continue
 			}
 			if holders[id], _, err = s.planSource(ctx, tx, c, id, src); err != nil {
@@ -645,7 +655,8 @@ func join(path, name string) string {
 }
 
 // renamePaths returns the change of the rename of the channel key to name, as snap sees
-// it.
+// it. A bare reference to the channel takes its new path. When Arc cannot read that
+// path, the reference keeps its text and takes the unreadable_path note.
 func (s *Service) renamePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -667,7 +678,8 @@ func (s *Service) renamePaths(
 	if err != nil {
 		return change{}, err
 	}
-	m := pathMove{from: join(dir, ch.Name), to: join(dir, name), bare: name}
+	m := pathMove{from: join(dir, ch.Name), to: join(dir, name)}
+	m.bare = m.to
 	c := change{channels: map[channel.Key]pathMove{key: m}}
 	if !s.readable(m.from) || !s.readable(m.to) {
 		c.rebind = addRebind(c.rebind, ch.Name, key)
@@ -677,7 +689,9 @@ func (s *Service) renamePaths(
 
 // movePaths returns the change of the move of the channels keys to the folder to, or to
 // the top for nil, with each index that a moved channel takes along, as snap sees it. A
-// bare reference keeps its text, since a bare name reads a channel in any folder.
+// bare reference to a channel that the move puts in a folder takes the channel's new
+// path. When Arc cannot read that path, the reference keeps its text and takes the
+// unreadable_path note.
 func (s *Service) movePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -725,17 +739,20 @@ func (s *Service) movePaths(
 		if m.from == m.to {
 			continue
 		}
-		c.channels[ch.Key()] = m
-		if !s.readable(m.from) || !s.readable(m.to) {
-			c.rebind = addRebind(c.rebind, ch.Name, ch.Key())
+		if next != "" {
+			m.bare = m.to
 		}
+		c.channels[ch.Key()] = m
 	}
 	return c, nil
 }
 
 // folderPaths returns the change of moving each folder of to to the path that it maps
 // to, with every channel and tombstone below it, as snap sees it. dropped holds the
-// tombstones that the change deletes instead of moving.
+// tombstones that the change deletes instead of moving. A bare reference to a channel
+// below takes the channel's new path when the channel stays in a folder. When Arc
+// cannot read that path, the reference keeps its text and takes the unreadable_path
+// note.
 func (s *Service) folderPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -743,7 +760,6 @@ func (s *Service) folderPaths(
 	dropped set.Set[channel.Key],
 ) (change, error) {
 	c := change{prefixes: make(map[string]string, len(to))}
-	unreadable := false
 	for k, next := range to {
 		from, err := folderPath(ctx, snap, &k)
 		if err != nil {
@@ -753,8 +769,6 @@ func (s *Service) folderPaths(
 			continue
 		}
 		c.prefixes[from] = next
-		unreadable = unreadable || !s.readable(from) ||
-			(next != "" && !s.readable(next))
 	}
 	if len(c.prefixes) == 0 {
 		return change{}, nil
@@ -782,9 +796,6 @@ func (s *Service) folderPaths(
 			c.tombstones[paths[i]] = next
 		}
 	}
-	if !unreadable {
-		return c, nil
-	}
 	var members []channel.Channel
 	if err = s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchGroups(below...)).
@@ -792,8 +803,23 @@ func (s *Service) folderPaths(
 		Exec(ctx, snap); err != nil {
 		return change{}, err
 	}
-	for _, m := range members {
-		c.rebind = addRebind(c.rebind, m.Name, m.Key())
+	memberPaths, err := channel.Paths(ctx, snap, members)
+	if err != nil {
+		return change{}, err
+	}
+	for i, from := range channel.PathTexts(memberPaths) {
+		next, ok := c.prefixed(from)
+		if !ok || s.readable(from) {
+			continue
+		}
+		m := pathMove{from: from, to: next}
+		if lastSegment(next) != next {
+			m.bare = next
+		}
+		if c.channels == nil {
+			c.channels = make(map[channel.Key]pathMove)
+		}
+		c.channels[members[i].Key()] = m
 	}
 	return c, nil
 }

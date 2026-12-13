@@ -116,6 +116,19 @@ export const matched = (state: schematic.symbol.State, value: StateValues): numb
   return v >= lower && v < upper ? 1 : 0;
 };
 
+/**
+ * @returns the value that state draws at value. A driven valve whose channel has no
+ * data draws as shut, in its color and its looks. Any other state draws its match.
+ */
+export const drawn = (state: schematic.symbol.State, value: StateValues): number => {
+  const shut =
+    state.type === "enumeration" && state.enumeration != null
+      ? MUTED.get(state.enumeration)
+      : undefined;
+  const v = typeof value === "number" ? value : value.get(state.key);
+  return shut != null && v != null && Number.isNaN(v) ? shut : matched(state, value);
+};
+
 const entryColor = (
   state: schematic.symbol.State | undefined,
   ctx: PaintContext,
@@ -125,7 +138,8 @@ const entryColor = (
     state.enumeration == null
       ? []
       : (ctx.enumerations.get(state.enumeration)?.entries ?? []);
-  const value = matched(state, ctx.value);
+  const muted = state.enumeration == null ? undefined : MUTED.get(state.enumeration);
+  const value = drawn(state, ctx.value);
   const entry =
     entries.find((e) => e.value === value) ??
     entries.find((e) => e.value === state.default);
@@ -133,7 +147,6 @@ const entryColor = (
   if (own != null) return own;
   // A valve with no source shows no state, so it never draws muted.
   const sourced = typeof ctx.value === "number" || ctx.value.has(state.key);
-  const muted = state.enumeration == null ? undefined : MUTED.get(state.enumeration);
   return sourced && muted === value ? ctx.mutedEntryColor : ctx.defaultEntryColor;
 };
 
@@ -195,7 +208,7 @@ export const applies = (
 ): boolean => {
   if (look.when == null) return true;
   const state = states.get(look.when.state);
-  return state != null && look.when.values.includes(matched(state, value));
+  return state != null && look.when.values.includes(drawn(state, value));
 };
 
 interface ResolvedLook {

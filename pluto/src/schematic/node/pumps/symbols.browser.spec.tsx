@@ -64,8 +64,13 @@ interface Rendered {
   box: DOMRect;
 }
 
-/** Renders the built-in pump on a pipe of outer width tube at scale. */
-const renderPump = async (name: string, tube: number, scale = 1): Promise<Rendered> => {
+/** Renders the built-in pump at scale, with a pipe of outer width tube on each handle
+ * of pipes. */
+const renderPump = async (
+  name: string,
+  pipes: Array<[handle: string, tube: number]>,
+  scale = 1,
+): Promise<Rendered> => {
   const SymbolNode = Node.REGISTRY.symbol.Node;
   const config = Node.createConfig({
     variant: "symbol",
@@ -77,14 +82,14 @@ const renderPump = async (name: string, tube: number, scale = 1): Promise<Render
       <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
     ),
   };
-  const occupied = Node.Handle.occupiedOf([
-    {
-      key: "p",
-      source: { node: "p", param: "1" },
-      target: { node: "x", param: "1" },
+  const occupied = Node.Handle.occupiedOf(
+    pipes.map(([handle, tube]) => ({
+      key: `p${handle}`,
+      source: { node: "p", param: handle },
+      target: { node: `x${handle}`, param: "1" },
       tube: { width: tube, wall: WALL },
-    },
-  ]);
+    })),
+  );
   const { container } = await renderThemed(
     <SynnaxWrapper>
       <div style={{ width: 800, height: 800 }}>
@@ -141,10 +146,9 @@ const renderPump = async (name: string, tube: number, scale = 1): Promise<Render
   };
 };
 
-/** expectMeets expects the casing walls that end at a port to stand where the walls
- * of a pipe of outer width tube do. */
-const expectMeets = async (name: string, key: string, tube: number, scale = 1) => {
-  const { handle, ends } = await renderPump(name, tube, scale);
+/** expectMeetsAt expects the casing walls that end at the port of handle key to stand
+ * where the walls of a pipe of outer width tube do. */
+const expectMeetsAt = ({ handle, ends }: Rendered, key: string, tube: number): void => {
   const port = handle(key);
   const across = key === "4" ? "x" : "y";
   const along = key === "4" ? "y" : "x";
@@ -157,6 +161,10 @@ const expectMeets = async (name: string, key: string, tube: number, scale = 1) =
   expect(Math.abs(meeting[0] + half)).toBeLessThan(TOLERANCE);
   expect(Math.abs(meeting[1] - half)).toBeLessThan(TOLERANCE);
 };
+
+/** expectMeets expects a pump with one pipe, on handle key, to meet its walls. */
+const expectMeets = async (name: string, key: string, tube: number, scale = 1) =>
+  expectMeetsAt(await renderPump(name, [[key, tube]], scale), key, tube);
 
 describe("Pump symbols", () => {
   describe.each(SUCTIONS)("%s handle %s", (name, key) => {
@@ -173,12 +181,33 @@ describe("Pump symbols", () => {
     await expectMeets(name, "1", 20);
   });
 
+  it.each(SUCTIONS.filter(([, key]) => key === "1").map(([name]) => name))(
+    "should meet a suction pipe 12 wide and a discharge pipe 8 wide with %s",
+    async (name) => {
+      const rendered = await renderPump(name, [
+        ["1", 12],
+        ["2", 8],
+      ]);
+      expectMeetsAt(rendered, "1", 12);
+      expectMeetsAt(rendered, "2", 8);
+    },
+  );
+
+  it("should meet a motive pipe 12 wide and a suction stub 6 wide", async () => {
+    const rendered = await renderPump("ejection_pump", [
+      ["1", 12],
+      ["4", 6],
+    ]);
+    expectMeetsAt(rendered, "1", 12);
+    expectMeetsAt(rendered, "4", 6);
+  });
+
   it.each([
     ["pump", 64],
     ["turbo_compressor", 66],
     ["screw_pump", 64],
   ])("should keep the box %s had, centered on its suction", async (name, frame) => {
-    const { box, handle } = await renderPump(name, 10);
+    const { box, handle } = await renderPump(name, [["1", 10]]);
     const size = frame * Node.Primitive.BASE_SCALE;
     expect(box.width).toBeCloseTo(size, 0);
     expect(box.height).toBeCloseTo(size, 0);
@@ -186,7 +215,7 @@ describe("Pump symbols", () => {
   });
 
   it("should raise the discharge of a volute above its suction", async () => {
-    const { handle } = await renderPump("pump", 10);
+    const { handle } = await renderPump("pump", [["1", 10]]);
     expect(handle("2").y).toBeLessThan(handle("1").y - 10);
   });
 });

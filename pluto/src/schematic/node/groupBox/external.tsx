@@ -30,4 +30,5 @@ export const spec: Spec<typeof VARIANT, Config> = {
   Preview,
   zIndex: -1,
   routing: "through",
+  labelInside: true,
 };

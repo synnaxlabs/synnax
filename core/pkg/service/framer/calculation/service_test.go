@@ -12,6 +12,7 @@ package calculation_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -174,6 +175,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 			DB:      dist.DB,
 			Channel: channelSvc,
+			Framer:  dist.Framer,
 		}))
 		creator = calctestutil.Creator{
 			DB:          dist.DB,
@@ -764,6 +766,72 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(MatchSeriesDataV[float32](2, 8))
 			})
 
+			Specify("Output keeps the alignment of its stored primary", func(
+				ctx SpecContext,
+			) {
+				indexes := []channel.Channel{
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+				}
+				bases := []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+				}
+				w, sOutlet, calcs, cancel := open(
+					ctx,
+					&indexes,
+					&bases,
+					[]calctestutil.Calculation{{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s * %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}},
+					func(calcs []channel.Channel) channel.Keys {
+						return channel.Keys{calcs[0].Key(), indexes[0].Key()}
+					},
+				)
+				defer cancel()
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{
+						indexes[0].Key(),
+						bases[0].Key(),
+						indexes[1].Key(),
+						bases[1].Key(),
+					},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesV[float32](1, 2, 3),
+						telem.NewSeriesSecondsTSV(2, 3),
+						telem.NewSeriesV[float32](2, 4),
+					},
+				))).To(BeTrue())
+				got := make(map[channel.Key]telem.Series)
+				for got[calcs[0].Key()].Len() == 0 ||
+					got[calcs[0].Index()].Len() == 0 ||
+					got[indexes[0].Key()].Len() == 0 {
+					var res framer.StreamerResponse
+					Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
+					maps.Insert(got, res.Frame.Entries())
+				}
+				// The output starts at the primary's second sample.
+				Expect(got[calcs[0].Key()]).To(MatchSeriesDataV[float32](4, 12))
+				primary := got[indexes[0].Key()].Alignment.AddSamples(1)
+				Expect(got[calcs[0].Key()].Alignment).To(Equal(primary))
+				Expect(got[calcs[0].Index()].Alignment).To(Equal(primary))
+			})
+
 			Specify("Unique Indexes", func(ctx SpecContext) {
 				var (
 					indexes = []channel.Channel{
@@ -824,7 +892,10 @@ var _ = Describe("Calculation", Ordered, func() {
 					},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2),
-						telem.NewSeriesSecondsTSV(3, 4),
+						telem.NewSeriesV(
+							500*telem.MillisecondTS,
+							1500*telem.MillisecondTS,
+						),
 						telem.NewSeriesV[float32](1, 2),
 						telem.NewSeriesV[float32](2, 4),
 					},
@@ -887,13 +958,8 @@ var _ = Describe("Calculation", Ordered, func() {
 					baseCh2 = bases[1]
 					calcCh  = calcs[0]
 				)
-				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{idxCh1.Key(), baseCh1.Key()},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(3, 4),
-						telem.NewSeriesV[float32](2, 4),
-					},
-				))).To(BeTrue())
+				// A live join waits for no input, so the input other than the primary
+				// writes first.
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{idxCh2.Key(), baseCh2.Key()},
 					[]telem.Series{
@@ -901,11 +967,19 @@ var _ = Describe("Calculation", Ordered, func() {
 						telem.NewSeriesV[float32](2, 4),
 					},
 				))).To(BeTrue())
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{idxCh1.Key(), baseCh1.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(3, 4),
+						telem.NewSeriesV[float32](2, 4),
+					},
+				))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
+				// At 3s and 4s, the second input holds its sample at 2s.
 				Expect(
 					res.Frame.Get(calcCh.Key()).Series[0],
-				).To(MatchSeriesDataV[float32](4, 16))
+				).To(MatchSeriesDataV[float32](8, 16))
 			})
 		})
 

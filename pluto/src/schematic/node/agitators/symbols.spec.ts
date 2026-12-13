@@ -232,13 +232,14 @@ describe("Agitators", () => {
 
     it("should fit the flange it stands on to the pipe that holds its mount", () => {
       const sized = Agitators.SIZED[name];
+      const tubes = new Map(specOf(name).handles.map((h) => [h.key, 20]));
       const ring = (s: schematic.symbol.Spec): string | null =>
         parse(s).querySelector(".pluto--solid")?.getAttribute("d") ?? null;
       // A ring stands 3 px out of each wall, with 0.75 px corners.
       expect(ring(sized.draw())).toMatch(/^M-7\.25 /);
-      expect(ring(sized.draw(20))).toMatch(/^M-12\.25 /);
-      expect(ring(sized.draw(20, 2))).toMatch(/^M-7\.25 /);
-      expect(sized.draw(20)).toBe(sized.draw(20));
+      expect(ring(sized.draw(tubes))).toMatch(/^M-12\.25 /);
+      expect(ring(sized.draw(tubes, 2))).toMatch(/^M-7\.25 /);
+      expect(sized.draw(tubes)).toBe(sized.draw(tubes));
     });
   });
 
@@ -302,9 +303,10 @@ describe("Agitators", () => {
     });
 
     it("should draw its casing for the width of its pipe", () => {
-      const wide = sized.draw(20);
+      const tubes = new Map(spec.handles.map((h) => [h.key, 20]));
+      const wide = sized.draw(tubes);
       expect(wide.drawing.markup).not.toEqual(spec.drawing.markup);
-      expect(sized.draw(20, 2).drawing.markup).toEqual(spec.drawing.markup);
+      expect(sized.draw(tubes, 2).drawing.markup).toEqual(spec.drawing.markup);
     });
   });
 });

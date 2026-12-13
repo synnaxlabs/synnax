@@ -100,12 +100,18 @@ export const useChangeSymbol = () => {
         throw new Error(`No spec to change ${k} to a symbol node`);
       const next: Node.Config = Node.changeConfig(config, input, spec);
       if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
-      if (
+      const reads =
         "label" in config &&
         "label" in next &&
-        config.label.label === defaultLabel(client, config)
-      )
+        config.label.label === defaultLabel(client, config);
+      if (reads && "label" in next)
         next.label.label = defaultLabel(client, next) ?? next.label.label;
+      if ("label" in next)
+        next.label.orientation = Node.placeLabel(
+          next.label.orientation,
+          reads,
+          Node.insideOf(next),
+        );
       return schematic.setChanged({ key: k, base: config, next });
     });
     if (actions.length > 0) dispatch(actions);
