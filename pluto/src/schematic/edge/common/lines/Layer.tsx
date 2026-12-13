@@ -298,9 +298,9 @@ export const Drawing = ({
     });
     ln.fittings?.forEach((fitting, i) => {
       if (fitting == null) return;
-      const transform = fittings.frame(ln.points, i === 0);
+      const transform = fittings.frame(ln.points, i === 0, fitting.at);
       if (transform == null) return;
-      const { walls, over, ground } = fittings.shapes(fitting, ln.width / 2);
+      const { walls, over, ground } = fittings.shapes(fitting.look, ln.width / 2);
       const k = `${key}:fitting:${i}`;
       if (walls !== "")
         into.walls.push(

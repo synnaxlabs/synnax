@@ -51,6 +51,8 @@
   clamp, grooved, or compression. A symbol or tank sets it, or takes the schematic's. A
   pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
   flange itself, in its own color, clear of the fillets.
+- At a tank nozzle, a pipe draws every look but flanged in its own color, from where the
+  tank's flange would stand.
 - A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.

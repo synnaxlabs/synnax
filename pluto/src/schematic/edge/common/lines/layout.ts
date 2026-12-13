@@ -11,7 +11,7 @@ import type { color, schematic } from "@synnaxlabs/client";
 import { box, type location, xy } from "@synnaxlabs/x";
 
 import { Crossings } from "@/schematic/edge/common/lines/crossings";
-import type { fittings } from "@/schematic/edge/common/lines/fittings";
+import { fittings } from "@/schematic/edge/common/lines/fittings";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import { Labels } from "@/schematic/edge/common/lines/labels";
 import { Pen } from "@/schematic/edge/common/pen";
@@ -60,6 +60,9 @@ export interface End {
   handle: diagram.EdgeEndpoint;
   /** fitting is what the pipe draws where it meets the part at the end. */
   fitting?: fittings.Look;
+  /** start is where on the pipe the fitting starts, just outside the part's outline
+   * when absent. */
+  start?: xy.XY;
 }
 
 /** Pipe is one edge and the settings that shape how it draws. */
@@ -121,7 +124,7 @@ export interface Line {
   joint?: joints.Joint;
   /** fittings are what the line draws where it meets the parts at its first and last
    * points. */
-  fittings?: [fittings.Look | undefined, fittings.Look | undefined];
+  fittings?: [fittings.Fitting | undefined, fittings.Fitting | undefined];
   /** drawn is the path the line draws, where it differs from points: it runs on past a
    * handle to the center of a line part, under the part. It is for drawing alone. */
   drawn?: xy.XY[];
@@ -344,6 +347,17 @@ const legOf = (
   };
 };
 
+/** fittingAt returns the fitting a line draws where its end, at point, meets a part. */
+const fittingAt = (
+  { fitting, start }: End,
+  point: xy.XY | undefined,
+): fittings.Fitting | undefined => {
+  if (fitting == null || fitting === "plain") return undefined;
+  const at =
+    start == null || point == null ? fittings.STANDOFF : xy.distance(point, start);
+  return { look: fitting, at };
+};
+
 /**
  * layout turns pipes into drawn lines. A pipe with drawn corners keeps them, and the
  * router draws the leg from each handle to its nearest corner. A pipe with a dragged
@@ -495,7 +509,10 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       color: pipe.color,
       tubular: pipe.tubular,
       labels: [],
-      fittings: [pipe.source.fitting, pipe.target.fitting],
+      fittings: [
+        fittingAt(pipe.source, points[0]),
+        fittingAt(pipe.target, points[points.length - 1]),
+      ],
     });
   }
   const met = joints.meet(

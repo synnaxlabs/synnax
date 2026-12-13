@@ -33,12 +33,20 @@ const dot = (x: number, y: number, r: number): string =>
   `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
   `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
 
-/** STANDOFF is half the width of a symbol's outline, so a fitting starts outside it. */
-const STANDOFF = 1;
-
 /** Look is what a pipe draws where it meets a part: the part's ends look, or a mate,
  * the pipe's own ring of a flange whose face the part draws. */
 export type Look = schematic.Ends | "mate";
+
+/** Fitting is the look a line draws at one of its ends, and where. */
+export interface Fitting {
+  look: Look;
+  /** at is how far into the line from its end the look starts. */
+  at: number;
+}
+
+/** STANDOFF is half the width of a symbol's outline, so a fitting at a symbol starts
+ * outside it. */
+export const STANDOFF = 1;
 
 /**
  * Shapes are what a pipe draws for a fitting at its end, in a frame where x runs from
@@ -114,16 +122,16 @@ export const shapes = (look: Look, a: number): Shapes => {
 };
 
 /** frame returns the SVG transform that draws shapes at the end of points, where first
- * is true for the end at points[0], from just outside the part's outline. It returns
- * null for a line with no length. */
-export const frame = (points: xy.XY[], first: boolean): string | null => {
-  const at = first ? points[0] : points[points.length - 1];
+ * is true for the end at points[0], starting at along the line. It returns null for a
+ * line with no length. */
+export const frame = (points: xy.XY[], first: boolean, at: number): string | null => {
+  const start = first ? points[0] : points[points.length - 1];
   const step = first ? 1 : -1;
   for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
-    const len = xy.distance(at, points[i]);
+    const len = xy.distance(start, points[i]);
     if (len === 0) continue;
-    const u = xy.scale(xy.sub(points[i], at), 1 / len);
-    const o = xy.translate(at, xy.scale(u, STANDOFF));
+    const u = xy.scale(xy.sub(points[i], start), 1 / len);
+    const o = xy.translate(start, xy.scale(u, at));
     return `matrix(${n(u.x)} ${n(u.y)} ${n(-u.y)} ${n(u.x)} ${n(o.x)} ${n(o.y)})`;
   }
   return null;
