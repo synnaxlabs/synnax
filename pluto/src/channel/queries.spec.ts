@@ -939,7 +939,7 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
-      const operations: calculation.Operation[] = [
+      const operations: calculation.AvgOperation[] = [
         { type: "avg", reset: reset.key, duration: TimeSpan.seconds(5) },
       ];
       act(() => {
