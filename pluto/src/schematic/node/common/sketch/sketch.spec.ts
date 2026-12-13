@@ -34,6 +34,21 @@ describe("Sketch", () => {
     });
   });
 
+  describe("member", () => {
+    it("should draw a bar w wide around the line between its ends", () => {
+      expect(Sketch.member(0, 0, 0, 10, 2).d).toBe("M-1 0L-1 10L1 10L1 0Z");
+    });
+
+    it("should light its left edge whichever way it runs", () => {
+      expect(Sketch.member(0, 0, 0, 10, 2).lit).toBe("M-0.4 0.6L-0.4 9.4");
+      expect(Sketch.member(0, 10, 0, 0, 2).lit).toBe("M-0.4 9.4L-0.4 0.6");
+    });
+
+    it("should light the top edge of a level bar", () => {
+      expect(Sketch.member(0, 0, 10, 0, 2).lit).toBe("M0.6 -0.4L9.4 -0.4");
+    });
+  });
+
   describe("paint", () => {
     it("should fill every shape in one path and draw their lit edges in another", () => {
       const markup = Sketch.paint(
