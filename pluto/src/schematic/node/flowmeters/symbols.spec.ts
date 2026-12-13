@@ -37,6 +37,17 @@ const UPRIGHT = "flowmeter_float_sensor";
 const ACROSS = NAMES.filter((name) => name !== UPRIGHT);
 /** WALL is the width of a pipe's wall. */
 const WALL = 1.5;
+/** SHARED are the meters that share the general meter's box and ports. */
+const SHARED = [
+  "flowmeter_general",
+  "flowmeter_electromagnetic",
+  "flowmeter_turbine",
+  "flowmeter_pulse",
+  "flowmeter_ultrasonic",
+  "flowmeter_thermal_mass",
+  "flowmeter_variable_area",
+  "flowmeter_nozzle",
+];
 
 const specOf = (name: string): schematic.symbol.Spec => {
   const spec = Node.BUILTINS.get(name);
@@ -56,6 +67,30 @@ const handle = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Hand
   const found = spec.handles.find((h) => h.key === key);
   if (found == null) throw new Error(`expected handle ${key}`);
   return found;
+};
+
+/** portsInBox returns where handles 1 and 2 of a meter sit, in pixels from the top left
+ * of the box it keeps. */
+const portsInBox = (name: string): number[][] => {
+  const spec = specOf(name);
+  const placed = Node.Custom.placeInFrame({ spec, frame: sizedOf(name).frame });
+  if (placed == null) throw new Error(`expected ${name} to draw in its frame`);
+  const { frame, inset } = placed;
+  const width = frame.width - inset.left - inset.right;
+  const height = frame.height - inset.top - inset.bottom;
+  return ["1", "2"].map((key) => {
+    const { x, y } = handle(spec, key).position;
+    return [inset.left + x * width, inset.top + y * height];
+  });
+};
+
+/** sharesPorts reports whether a meter's ports sit within a thousandth of a pixel of
+ * the general meter's. */
+const sharesPorts = (name: string): boolean => {
+  const general = portsInBox("flowmeter_general");
+  return portsInBox(name).every((p, i) =>
+    p.every((v, axis) => Math.abs(v - general[i][axis]) < 1e-3),
+  );
 };
 
 const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
@@ -290,8 +325,20 @@ describe("Flowmeters", () => {
   });
 
   describe.each(NEW)("%s", (name) => {
-    it("should keep the general meter's box, so a swap of meter moves no pipe", () => {
+    it("should keep the general meter's box", () => {
       expect(sizedOf(name).frame).toEqual(sizedOf("flowmeter_general").frame);
+    });
+  });
+
+  describe.each(SHARED)("%s", (name) => {
+    it("should share the general meter's ports, so a swap moves no pipe", () => {
+      expect(sharesPorts(name)).toBe(true);
+    });
+  });
+
+  describe.each(NAMES.filter((name) => !SHARED.includes(name)))("%s", (name) => {
+    it("should not share the general meter's ports", () => {
+      expect(sharesPorts(name)).toBe(false);
     });
   });
 
