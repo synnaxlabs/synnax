@@ -95,4 +95,17 @@ var _ = Describe("Check: a writer against the stamps of a clock that a delete cl
 			tombstone()
 			Eventually(opened).Should(Receive(BeNil()))
 		})
+
+		It("Should wait to hand on a writer to a start that the delete reaches until "+
+			"the delete ends", func(ctx SpecContext) {
+			data := MustSucceed(s.OpenWriter(ctx, dataWriter(true)))
+			moved := make(chan bool, 1)
+			go func() {
+				defer GinkgoRecover()
+				moved <- MustSucceed(data.HandOn(ctx, 115, "next"))
+			}()
+			Consistently(moved, 50*time.Millisecond).ShouldNot(Receive())
+			tombstone()
+			Eventually(moved).Should(Receive(BeTrue()))
+		})
 	})
