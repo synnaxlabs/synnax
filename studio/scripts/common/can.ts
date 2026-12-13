@@ -87,7 +87,7 @@ export const canBus = (name: string, { engine = false } = {}): Device => ({
         await client.can.buses.create({
           rack,
           name,
-          interface: VCAN,
+          adapter: { backend: "socketcan", interface: VCAN },
           bitrate: 500000,
         });
       },

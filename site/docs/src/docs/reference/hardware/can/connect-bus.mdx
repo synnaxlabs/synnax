@@ -60,7 +60,12 @@ from synnax import can
 
 rack = client.racks.retrieve_embedded_rack("can")
 bus = client.can.buses.create(
-    can.bus.Bus(name="Engine", rack=rack.key, interface="can0", bitrate=500000)
+    can.bus.Bus(
+        name="Engine",
+        rack=rack.key,
+        adapter=can.bus.SocketcanAdapter(interface="can0"),
+        bitrate=500000,
+    )
 )
 ```
 
@@ -72,7 +77,7 @@ const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
 const bus = await client.can.buses.create({
   name: "Engine",
   rack: rack.key,
-  interface: "can0",
+  adapter: { backend: "socketcan", interface: "can0" },
   bitrate: 500000,
 });
 ```
@@ -87,15 +92,15 @@ socket, so many tasks can run on one bus.
 
 ## Bus settings
 
-| Console label | Client field      | Default     | Notes                                                    |
-| ------------- | ----------------- | ----------- | -------------------------------------------------------- |
-| Interface     | `interface`       |             |                                                          |
-| Backend       | `backend`         | `socketcan` | Only SocketCAN.                                          |
-| Connect from  | `rack`            |             |                                                          |
-| Bitrate       | `bitrate`         | `500000`    | The nominal bitrate, in bits per second.                 |
-| CAN FD        | `fd`              | Off         |                                                          |
-| Data bitrate  | `fd.data_bitrate` | `2000000`   | The bitrate of the CAN FD data phase.                    |
-| Listen only   | `listen_only`     | Off         | The Driver never sends a frame. Only read tasks can run. |
+| Console label | Client field        | Default     | Notes                                                    |
+| ------------- | ------------------- | ----------- | -------------------------------------------------------- |
+| Interface     | `adapter.interface` |             |                                                          |
+| Backend       | `adapter.backend`   | `socketcan` | Only SocketCAN.                                          |
+| Connect from  | `rack`              |             |                                                          |
+| Bitrate       | `bitrate`           | `500000`    | The nominal bitrate, in bits per second.                 |
+| CAN FD        | `fd`                | Off         |                                                          |
+| Data bitrate  | `fd.data_bitrate`   | `2000000`   | The bitrate of the CAN FD data phase.                    |
+| Listen only   | `listen_only`       | Off         | The Driver never sends a frame. Only read tasks can run. |
 
 TypeScript uses camel case, such as `listenOnly` and `fd.dataBitrate`.
 
