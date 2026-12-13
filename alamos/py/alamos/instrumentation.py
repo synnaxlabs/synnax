@@ -85,16 +85,12 @@ class Instrumentation:
 
 NOOP = Instrumentation(key="")
 """
-Noop is instrumentation that does nothing. We highly recommend using this as a default
-value for instrumentation fields or function arguments.
+Instrumentation that does nothing, for use as the default of an instrumentation field
+or function argument.
 """
 
 
 class _Traceable(Protocol):
-    """
-    A protocol for classes whose methods can be traced using the trace decorator.
-    """
-
     instrumentation: Instrumentation
 
 
@@ -123,7 +119,7 @@ def trace(env: Environment, *, key: str | None = None) -> _Decorator:
 
     :param key: The key of the span. Defaults to the name of the method.
     :param env: The environment to run this span under. If the Tracer's environment
-        filter reject the env, a no-op span is returned.
+        filter rejects the env, the method runs under a no-op span.
     """
 
     @overload
