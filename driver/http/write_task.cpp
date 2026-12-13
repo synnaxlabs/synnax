@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <string>
@@ -482,13 +483,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     }
 
     {
-        // A retry that is on the wire would land after the newer command.
-        std::unique_lock lock(this->mu);
-        this->cv.wait(lock, [&] {
-            return std::ranges::none_of(pending, [&](const auto &p) {
-                return this->retries[p.ep_idx].sending;
-            });
-        });
+        std::lock_guard lock(this->mu);
         for (const auto &p: pending)
             this->retries[p.ep_idx].request.reset();
     }
@@ -496,11 +491,29 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     std::vector<std::string> error_msgs;
     std::string first_error_type;
     std::vector<bool> accepted(this->endpoints.size(), false);
+    std::vector<PendingRequest> failing;
 
     while (!pending.empty()) {
+        std::vector<PendingRequest> sendable;
+        std::vector<PendingRequest> deferred;
+        {
+            // A retry that is on the wire would land after the newer command, so its
+            // endpoint waits for it, and the other endpoints send.
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [&] {
+                return std::ranges::any_of(pending, [&](const auto &p) {
+                    return !this->retries[p.ep_idx].sending;
+                });
+            });
+            for (auto &p: pending)
+                if (this->retries[p.ep_idx].sending)
+                    deferred.push_back(std::move(p));
+                else
+                    sendable.push_back(std::move(p));
+        }
         std::vector<Request> batch;
-        batch.reserve(pending.size());
-        for (const auto &p: pending)
+        batch.reserve(sendable.size());
+        for (const auto &p: sendable)
             batch.push_back(p.request);
         auto results = processor->execute(batch);
 
@@ -509,7 +522,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         x::telem::Frame success_frame;
 
         for (size_t i = 0; i < results.size(); i++) {
-            auto &p = pending[i];
+            auto &p = sendable[i];
             auto &[resp, req_err] = results[i];
             const auto err = send_error(p.request, resp, req_err);
 
@@ -531,8 +544,11 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         }
 
         if (!success_frame.empty()) this->set_state(success_frame);
-        pending = std::move(still_pending);
-        if (!made_progress) break;
+        if (!made_progress)
+            std::ranges::move(still_pending, std::back_inserter(failing));
+        else
+            std::ranges::move(still_pending, std::back_inserter(deferred));
+        pending = std::move(deferred);
     }
 
     {
@@ -540,7 +556,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         for (size_t i = 0; i < accepted.size(); i++)
             if (accepted[i]) this->retries[i].dropped = x::errors::NIL;
         const auto now = Clock::now();
-        for (auto &p: pending) {
+        for (auto &p: failing) {
             error_msgs.push_back(p.err.data);
             auto &r = this->retries[p.ep_idx];
             r.dropped = x::errors::NIL;
