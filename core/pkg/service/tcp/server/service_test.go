@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -83,6 +84,17 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) server.Action {
 		return server.NewSetAction(server.SetPayload{Path: path, Value: value})
 	}
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[server.Key]{
+				Keys: []server.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key, store the server, and write a pending status", func(
@@ -250,37 +262,20 @@ var _ = Describe("Service", func() {
 				return nil
 			})).To(Succeed())
 		})
-		names := func(ctx context.Context, o server.Order) []string {
+		names := func(ctx SpecContext, o server.Order) []string {
 			GinkgoHelper()
 			var res []server.Server
 			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, env.DB)).
 				To(Succeed())
 			return lo.Map(res, func(s server.Server, _ int) string { return s.Name })
 		}
-		DescribeTable(
-			"Should walk the servers by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"servers",
+			server.OrderByName,
+			func(dir gorp.Direction) server.Order {
+				return server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 	})
 

@@ -310,7 +310,7 @@ var _ = Describe("Hover", func() {
 			Expect(hover).ToNot(BeNil())
 			Expect(HoverContents(hover)).To(ContainSubstring("#### select"))
 			Expect(HoverContents(hover)).To(
-				ContainSubstring("Triggers the 'true' or 'false' routing entry"),
+				ContainSubstring("Routes each boolean input"),
 			)
 		})
 

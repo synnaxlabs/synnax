@@ -307,5 +307,9 @@ describe("organization", () => {
     it("should return undefined for an unknown key", async () => {
       expect(await retrieve(store, uuid.create())).toBeUndefined();
     });
+
+    it("should return undefined for a key that is not a UUID", async () => {
+      expect(await retrieve(store, "not-a-key")).toBeUndefined();
+    });
   });
 });

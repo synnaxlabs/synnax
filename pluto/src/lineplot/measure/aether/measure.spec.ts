@@ -141,6 +141,24 @@ describe("Measure", () => {
       expect(m.layout({ ...ctx, pointer: HOVER }).hover?.key).toEqual("line");
       expect(m.layout({ ...ctx, pointer: null }).hover).toBeNull();
     });
+
+    it("should skip a line with no value at the pointer", () => {
+      const m = create(false, canvasTest.record());
+      // A hidden line, or one with no sample at the pointer, reports no value.
+      const missing = { ...point({ x: 0, y: 0 }, { x: NaN, y: NaN }), key: "missing" };
+      const found = point({ x: 0.75, y: 0.75 }, { x: 1, y: 0 });
+      const ctx = {
+        findByXValue: () => [],
+        closedBetween: () => false,
+        region: REGION,
+        canvases: ["upper2d" as const],
+        pointer: { x: 10, y: 190 },
+      };
+      expect(
+        m.layout({ ...ctx, findByXDecimal: () => [missing, found] }).hover?.key,
+      ).toEqual("line");
+      expect(m.layout({ ...ctx, findByXDecimal: () => [missing] }).hover).toBeNull();
+    });
   });
 
   describe("hover", () => {

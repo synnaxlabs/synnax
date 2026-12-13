@@ -22,16 +22,16 @@ var _ = Describe("Retrieve with a prefix and an order", func() {
 		db := DeferClose(wrapMsgpack(memkv.New()))
 		StartRun(db.Run)
 		labelIdx := gorp.NewSortedIndex(
-			"label", func(e *relationEntry) string { return e.Label },
+			"label", func(e **relationEntry) string { return (*e).Label },
 		)
 		table := DeferClose(openIndexedTable(ctx, db, labelIdx))
-		entries := []relationEntry{
+		entries := []*relationEntry{
 			{From: "a", To: "1", Label: "z"},
 			{From: "a", To: "2", Label: "y"},
 			{From: "b", To: "1", Label: "x"},
 		}
 		Expect(table.NewCreate().Entries(&entries).Exec(ctx, db)).To(Succeed())
-		var res []relationEntry
+		var res []*relationEntry
 		Expect(table.NewRetrieve().
 			WherePrefix([]byte("a->")).
 			OrderBy(labelIdx.Ordered(gorp.DirectionAsc)).

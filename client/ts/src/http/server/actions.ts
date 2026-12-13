@@ -12,23 +12,17 @@ import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { httpAuth } from "@/http/auth";
 import {
   type Action,
   createReduceAll,
   type HandlerResult,
   type Handlers,
 } from "@/http/server/actions.gen";
-import {
-  authZ,
-  healthCheckZ,
-  readZ,
-  type Server,
-  writeZ,
-} from "@/http/server/types.gen";
+import { healthCheckZ, readZ, type Server, writeZ } from "@/http/server/types.gen";
 import { rack } from "@/rack";
 import { tls } from "@/tls";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
@@ -37,7 +31,7 @@ const documentZ = z.object({
   basePath: z.string(),
   timeout: numericTimeSpanZ,
   maxConcurrentRequests: z.number(),
-  auth: authZ,
+  auth: httpAuth.authZ,
   healthCheck: healthCheckZ,
   reads: readZ.array(),
   writes: writeZ.array(),

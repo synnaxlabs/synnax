@@ -18,7 +18,7 @@ import {
   TimeStamp,
   type xy,
 } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -65,9 +65,9 @@ const UPPER = ["upper2d"] as const;
 const pointers = new WeakMap<range.Provider, xy.XY | null>();
 
 // draw runs one frame of provider with its pointer.
-const draw = (provider: range.Provider, props: range.ProviderProps): void => {
+const draw = (provider: range.Provider, props: range.ProviderProps): range.Layout => {
   const pointer = pointers.get(provider) ?? null;
-  canvasTest.frame(provider, { ...props, canvases: UPPER, pointer }, pointer);
+  return canvasTest.frame(provider, { ...props, canvases: UPPER, pointer }, pointer);
 };
 
 interface Mounted {
@@ -113,15 +113,15 @@ const createAnchor = (anchors: TimeRange = ANCHORS): TimeStamp =>
 // runner.
 const pollDrawn = <T>(draw: () => T) => expect.poll(draw, { timeout: 10_000 });
 
-const pollRendered = (
-  provider: range.Provider,
-  props: range.ProviderProps,
-  field: "count" | "height" = "count",
-) =>
+const pollRendered = (provider: range.Provider, props: range.ProviderProps) =>
   pollDrawn(() => {
     draw(provider, props);
-    return provider.state[field];
+    return provider.state.count;
   });
+
+// pollHeight draws until the strip takes height.
+const pollHeight = (provider: range.Provider, props: range.ProviderProps) =>
+  pollDrawn(() => draw(provider, props).height);
 
 /** Creates the ranges, and deletes them once the test finishes. */
 const create = async (ranges: rangerClient.New[]): Promise<rangerClient.Range[]> => {
@@ -210,7 +210,7 @@ describe("Provider", () => {
     ]);
     const { provider, point } = mount();
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
-    await pollRendered(provider, props, "height").toEqual(72);
+    await pollHeight(provider, props).toEqual(72);
     // The 2 to 6 second range holds the middle lane, from 46 to 26 px above the plot.
     point({ x: 300, y: -36 });
     draw(provider, props);
@@ -243,6 +243,28 @@ describe("Provider", () => {
     provider.setState((s) => ({ ...s, menuOpen: false }));
     draw(provider, props);
     expect(provider.state.hovered?.key).toEqual(ranges[1].key);
+  });
+
+  it("picks the bar under a press while the menu holds another", async () => {
+    const start = createAnchor();
+    const ranges = await createRanges(start, [
+      [0, 4],
+      [6, 10],
+    ]);
+    const { provider, point } = mount();
+    const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
+    await pollRendered(provider, props).toEqual(2);
+    point({ x: 200, y: -14 });
+    draw(provider, props);
+    provider.setState((s) => ({ ...s, menuOpen: true }));
+    const press = { x: 800, y: -14 };
+    const layout = provider.layout({ ...props, canvases: UPPER, pointer: press });
+    const hit = provider.hit(layout, press, range.STRIPS);
+    assert(hit != null);
+    expect(provider.pick(layout, hit).range.key).toEqual(ranges[1].key);
+    // The menu still holds the hovered range.
+    draw(provider, props);
+    expect(provider.state.hovered?.key).toEqual(ranges[0].key);
   });
 
   it("hides the tooltip while the menu is open", async () => {
@@ -284,10 +306,8 @@ describe("Provider", () => {
       draw(provider, renderProps(bounds, shown));
       return provider.state.count;
     }).toEqual(3);
-    draw(provider, renderProps(bounds));
-    expect(provider.state.height).toEqual(28);
-    draw(provider, renderProps(bounds, shown));
-    expect(provider.state.height).toEqual(28);
+    expect(draw(provider, renderProps(bounds)).height).toEqual(28);
+    expect(draw(provider, renderProps(bounds, shown)).height).toEqual(28);
   });
 
   it("draws no bar for a range with no color", async () => {
@@ -373,7 +393,7 @@ describe("Provider", () => {
     ]);
     const { provider, point } = mount();
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(30))));
-    await pollRendered(provider, props, "height").toEqual(72);
+    await pollHeight(provider, props).toEqual(72);
     // The 5 to 10 second range holds the third lane, from 24 to 4 px above the plot.
     point({ x: 250, y: -14 });
     draw(provider, props);
@@ -391,7 +411,7 @@ describe("Provider", () => {
     ]);
     const { provider, point } = mount();
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
-    await pollRendered(provider, props, "height").toEqual(84);
+    await pollHeight(provider, props).toEqual(84);
     // The innermost range holds the last thin lane, from 8 to 4 px above the plot.
     point({ x: 500, y: -6 });
     draw(provider, props);
@@ -488,7 +508,7 @@ describe("Provider", () => {
     }
   });
 
-  it("redraws at once when the cache answers its requery", async () => {
+  it("asks for one more frame when the cache answers its requery", async () => {
     const start = createAnchor();
     const later = start.add(TimeSpan.hours(1));
     await createRanges(start, [
@@ -503,12 +523,12 @@ describe("Provider", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       // The frame lays out the answer of far, then the cache answers near at once.
+      requested.mockClear();
       draw(provider, near);
       expect(provider.state.count).toEqual(0);
-      // The render loop drops the frames that a frame asks for.
-      requested.mockClear();
+      expect(requested.mock.calls).toEqual([["tool", "low"]]);
       vi.advanceTimersByTime(1);
-      expect(requested).toHaveBeenCalledWith("tool");
+      expect(requested).toHaveBeenCalledOnce();
       draw(provider, near);
       expect(provider.state.count).toEqual(1);
     } finally {
@@ -591,6 +611,26 @@ describe("Provider", () => {
       draw(provider, props);
       expect(provider.state.hovered?.key).toEqual(rng.key);
       expect(provider.state.hovered?.viewport.upper).toBeCloseTo(0.75);
+    });
+
+    it("should ask at low priority for the redraws of its loads and its pulse", async () => {
+      const now = createAnchor();
+      await createRunning(now);
+      try {
+        const { provider } = mount();
+        const props = { ...lastMinute(now), newest: now.sub(TimeSpan.seconds(75)) };
+        await pollRendered(provider, props).toEqual(1);
+        expect(requested).toHaveBeenCalledWith("tool", "low");
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        requested.mockImplementation(() => draw(provider, props));
+        draw(provider, props);
+        requested.mockClear();
+        vi.advanceTimersByTime(1000);
+        expect(requested.mock.calls).toEqual(Array(15).fill(["tool", "low"]));
+      } finally {
+        requested.mockReset();
+        vi.useRealTimers();
+      }
     });
 
     it("should redraw as the strip changes, and stop when it hides", async () => {
@@ -761,12 +801,27 @@ describe("Provider", () => {
         provider,
         provider.layout({ ...props, canvases: UPPER, pointer }),
       );
-      en.hit(pointer);
+      en.hit(pointer, range.STRIPS);
       en.draw(range.STRIPS);
       // The bar label.
       expect(names()).toEqual(1);
       en.draw(range.TOOLTIP);
       expect(names()).toEqual(2);
+    });
+
+    it("should take a hit only in the pass of its bars", async () => {
+      const start = createAnchor();
+      await createRanges(start, [[0, 10]]);
+      const { provider } = mount();
+      const props = segmentedProps(start, [
+        [0, 10],
+        [3600, 3610],
+      ]);
+      await pollRendered(provider, props).toEqual(1);
+      const pointer = { x: 250, y: -14 };
+      const layout = provider.layout({ ...props, canvases: UPPER, pointer });
+      expect(provider.hit(layout, pointer, range.STRIPS)).not.toBeNull();
+      expect(provider.hit(layout, pointer, range.TOOLTIP)).toBeNull();
     });
 
     it("should cut a bar at each seam that its range crosses", async () => {

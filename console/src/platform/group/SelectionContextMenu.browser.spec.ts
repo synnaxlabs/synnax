@@ -10,7 +10,6 @@
 import {
   channel,
   DataType,
-  device,
   ethercat,
   group,
   label,
@@ -25,6 +24,7 @@ import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil"
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
 import {
   createResource,
@@ -99,10 +99,15 @@ describe("Group.SelectionContextMenu", () => {
     });
     expect(created.scope).toBe("channel");
     expect(created.parent).toBeUndefined();
-    expect((await client.groups.retrieve({ key: child.key })).parent).toEqual(
-      group.resourceID(created.key),
+    // In the channel tree, the selection moves into the group once the Core creates it.
+    await waitFor(async () =>
+      expect((await client.groups.retrieve({ key: child.key })).parent).toEqual(
+        group.resourceID(created.key),
+      ),
     );
-    expect((await client.channels.retrieve(ch.key)).group).toBe(created.key);
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(created.key),
+    );
   });
 });
 
@@ -140,7 +145,7 @@ describe("Group.SelectionContextMenu with typed devices", () => {
     await renderTreeContextMenu(mixed, {
       client,
       resources: ids.map((id) => createResource(id, id.key)),
-      rootID: device.TYPE_RESOURCE_ID,
+      rootID: Device.SCOPE_RESOURCE_ID,
       parentID: rack.resourceID(1),
     });
   };

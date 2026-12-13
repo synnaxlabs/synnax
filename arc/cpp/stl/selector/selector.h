@@ -35,8 +35,7 @@ inline constexpr size_t FALSE_OUTPUT_IDX = 1;
 /// @brief Select gates the "true" or "false" branch of a routing table: true
 /// input samples fire the true output, false samples fire the false output.
 /// Each fired output emits 1 so truthy-gated transitions fire on either
-/// branch. The value never reaches an entry; entries define their own
-/// sources.
+/// branch.
 class Select : public runtime::node::Node {
     runtime::state::Node state;
     size_t input_idx;

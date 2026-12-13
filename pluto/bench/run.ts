@@ -84,6 +84,10 @@ const START_VALUE = 7401;
 const VIEWPORT = { width: 1100, height: 600 };
 // The plot's drawing area inside its axes, in page pixels.
 const AREA = { left: 120, right: 950, top: 40, bottom: 420 };
+// The drawing area of the first plot of the contend case, which has the tooltip.
+const CONTEND_AREA = { left: 135, right: 190, top: 50, bottom: 150 };
+// How long the contend case waits after each move. Live frames draw all the while.
+const CONTEND_WAIT_MS = 100;
 
 const sh = (cmd: string, args: string[], cwd: string): string =>
   execFileSync(cmd, args, {
@@ -105,10 +109,15 @@ const pnpm = (args: string[], cwd: string): string =>
 interface Renderer {
   name: string;
   launch: () => Promise<Browser>;
-  /** The renderer string that the worker's WebGL2 context must report. */
+  /** The renderer string that Pluto's WebGL2 context must report. */
   matches: RegExp;
   /** True when the browser speaks CDP, so main-thread time can be read. */
   cdp: boolean;
+}
+
+/** A renderer, with the renderer string that its probe read from Pluto's context. */
+interface ProbedRenderer extends Renderer {
+  glRenderer: string;
 }
 
 const NO_SWIFTSHADER = ["--enable-unsafe-swiftshader"];
@@ -330,9 +339,9 @@ const quiet = async (page: Page): Promise<void> => {
   }
 };
 
-const pointIn = (random: Random): { x: number; y: number } => ({
-  x: AREA.left + random() * (AREA.right - AREA.left),
-  y: AREA.top + random() * (AREA.bottom - AREA.top),
+const pointIn = (random: Random, area = AREA): { x: number; y: number } => ({
+  x: area.left + random() * (area.right - area.left),
+  y: area.top + random() * (area.bottom - area.top),
 });
 
 /**
@@ -358,6 +367,45 @@ const eventToDraw = async (
     const frame = frames.find((f) => f.start >= t);
     return frame == null ? [] : [frame.end - t];
   });
+};
+
+interface Contention {
+  /** For each move, the count of frames from the move to the first that drew a tool. */
+  frames: number[];
+  /** For each move, the time from the move to the end of that frame. */
+  delays: number[];
+}
+
+/**
+ * Moves the pointer over the first plot of the contend case while every plot draws live
+ * data, so the tool asks for the same frames as their requests.
+ */
+const contend = async (
+  page: Page,
+  info: RendererInfo,
+  random: Random,
+): Promise<Contention> => {
+  const first = await page.evaluate<number>("window.bench.moves.length");
+  for (let i = 0; i < MOVES; i++) {
+    const { x, y } = pointIn(random, CONTEND_AREA);
+    await page.mouse.move(x, y);
+    await sleep(CONTEND_WAIT_MS);
+  }
+  const moves = (await page.evaluate<number[]>("window.bench.moves")).slice(first);
+  const frames = (await statsOf(page, false)).frames.map((f) => ({
+    start: info.origin + f.start,
+    end: info.origin + f.start + f.cpu,
+    tool: f.reasons.includes("tool"),
+  }));
+  const result: Contention = { frames: [], delays: [] };
+  moves.forEach((t) => {
+    const after = frames.filter((f) => f.start >= t);
+    const i = after.findIndex((f) => f.tool);
+    if (i === -1) return;
+    result.frames.push(i + 1);
+    result.delays.push(after[i].end - t);
+  });
+  return result;
 };
 
 const pan = async (page: Page, random: Random): Promise<void> => {
@@ -414,6 +462,26 @@ const countsOf = (report: render.StatsReport): Record<string, number> => {
   };
 };
 
+/** @returns the CPU time and text draws of each pass over every request, per frame. */
+const drawPassesOf = (report: render.StatsReport): Record<string, number> => {
+  const frames = Math.max(report.frames.length, 1);
+  const totals = new Map<string, { cpu: number; text: number }>();
+  for (const r of Object.values(report.requests))
+    // A build from before pass stats reports no passes.
+    for (const [key, p] of Object.entries(r.passes ?? {})) {
+      const t = totals.get(key) ?? { cpu: 0, text: 0 };
+      t.cpu += p.cpu;
+      t.text += p.text;
+      totals.set(key, t);
+    }
+  const measures: Record<string, number> = {};
+  totals.forEach((t, key) => {
+    measures[`${key} pass cpu ms per frame`] = t.cpu / frames;
+    measures[`${key} pass text per frame`] = t.text / frames;
+  });
+  return measures;
+};
+
 const measuresOf = (
   report: render.StatsReport,
   seconds: number,
@@ -452,7 +520,7 @@ type Sample = Pick<Pass, "browser" | "renderer" | "timer" | "measures">;
 
 /** One fresh browser, one page, one arm, and one case. */
 const measure = async (
-  r: Renderer,
+  r: ProbedRenderer,
   url: string,
   c: Case,
   random: Random,
@@ -465,8 +533,11 @@ const measure = async (
     await page.goto(url);
     await until(page, "window.bench?.ready === true && window.bench.renderer != null");
     const info = await page.evaluate<RendererInfo>("window.bench.renderer");
-    if (!r.matches.test(info.renderer))
-      throw new Error(`the ${r.name} arm drew with "${info.renderer}"`);
+    // The floors are of the probe's GPU, so a pass on another GPU cannot use them.
+    if (info.renderer !== r.glRenderer)
+      throw new Error(
+        `the ${r.name} arm drew with "${info.renderer}", not "${r.glRenderer}"`,
+      );
     if (!(await page.evaluate<boolean>("self.crossOriginIsolated")))
       throw new Error("the page is not cross-origin isolated");
     await until(page, "window.bench.stats(false).then((s) => s.frames.length > 0)");
@@ -475,13 +546,20 @@ const measure = async (
     const [m0, t0] = [await messagesOf(page), await metricsOf(cdp)];
     const start = performance.now();
     let delays: number[] = [];
+    let toolFrames: number[] = [];
     if (c.name === "hover") delays = await eventToDraw(page, info, random);
+    else if (c.name === "contend")
+      ({ frames: toolFrames, delays } = await contend(page, info, random));
     else if (c.name === "pan") await pan(page, random);
     else await sleep(MEASURE_MS);
     const seconds = (performance.now() - start) / 1000;
     const [m1, t1] = [await messagesOf(page), await metricsOf(cdp)];
     const report = await statsOf(page, true);
-    const measures = { ...measuresOf(report, seconds), ...countsOf(report) };
+    const measures = {
+      ...measuresOf(report, seconds),
+      ...countsOf(report),
+      ...drawPassesOf(report),
+    };
     // The hover case reads the stats between moves, which posts messages of its own.
     if (c.name !== "hover") measures["messages per s"] = (m1 - m0) / seconds;
     if (cdp != null) {
@@ -490,6 +568,7 @@ const measure = async (
       measures["heap MB"] = t1.JSHeapUsedSize / 2 ** 20;
     }
     if (delays.length > 0) measures["event to draw ms"] = median(delays);
+    if (toolFrames.length > 0) measures["frames to tool draw"] = median(toolFrames);
     if (c.name === "hover") Object.assign(measures, await storm(page, cdp, random));
     return {
       browser: `${browser.browserType().name()} ${browser.version()}`,
@@ -505,7 +584,7 @@ const measure = async (
 /** Runs a pass until the host keeps it, at most {@link TRIES} times. */
 const keptPass = async (
   host: Host,
-  r: Renderer,
+  r: ProbedRenderer,
   url: string,
   c: Case,
   arm: Arm,
@@ -551,7 +630,7 @@ interface CaseResult {
 const measureAll = async (
   host: Host,
   port: number,
-  renderers: Renderer[],
+  renderers: ProbedRenderer[],
   cases: Case[],
   pairs: number,
   into: CaseResult[],
@@ -628,11 +707,32 @@ const covers = (floors: Floors, cases: Case[]): boolean =>
 const resultName = (): string =>
   path.join(RESULTS, new Date().toISOString().replace(/[:.]/g, "-"));
 
-const browserOf = async (r: Renderer): Promise<string> => {
+interface Probe {
+  browser: string;
+  glRenderer: string;
+}
+
+/**
+ * Loads the page once in the renderer's browser.
+ * @returns the browser's version and the renderer string of Pluto's context.
+ * @throws if the renderer string does not match the renderer.
+ */
+const probe = async (r: Renderer, url: string): Promise<Probe> => {
   const browser = await r.launch();
-  const version = `${browser.browserType().name()} ${browser.version()}`;
-  await browser.close();
-  return version;
+  try {
+    const page = await browser.newPage({ viewport: VIEWPORT });
+    await page.goto(url);
+    await until(page, "window.bench?.renderer != null");
+    const info = await page.evaluate<RendererInfo>("window.bench.renderer");
+    if (!r.matches.test(info.renderer))
+      throw new Error(`the ${r.name} arm drew with "${info.renderer}"`);
+    return {
+      browser: `${browser.browserType().name()} ${browser.version()}`,
+      glRenderer: info.renderer,
+    };
+  } finally {
+    await browser.close();
+  }
 };
 
 // The largest floor of each measure and the case it came from.
@@ -714,18 +814,22 @@ const main = async (): Promise<void> => {
   const aaResults: CaseResult[] = [];
   const results: CaseResult[] = [];
   try {
-    // A host needs a noise floor of each case for each browser version and count of
-    // pairs before it compares builds.
+    // A host needs a noise floor of each case for each browser version, GPU, and count
+    // of pairs before it compares builds. Arm b serves the head in both modes.
+    const probed: ProbedRenderer[] = [];
     for (const r of renderers) {
-      const browser = await browserOf(r);
-      const key = { host: host.name, browser, renderer: r.name, pairs };
+      const url = `http://127.0.0.1:${port}/b/${queryOf(cases[0])}`;
+      const { browser, glRenderer } = await probe(r, url);
+      const p = { ...r, glRenderer };
+      probed.push(p);
+      const key = { host: host.name, browser, renderer: r.name, glRenderer, pairs };
       const known = readFloors(FLOORS, key);
       if (!values.aa && covers(known, cases)) {
         rendererFloors[r.name] = known;
         continue;
       }
-      console.log(`A/A check: ${r.name} on ${key.browser}`);
-      const measured = await measureAll(host, port, [r], cases, pairs, aaResults);
+      console.log(`A/A check: ${r.name} (${glRenderer}) on ${browser}`);
+      const measured = await measureAll(host, port, [p], cases, pairs, aaResults);
       const rows = compareAll(measured, {});
       aaRows.push(...rows);
       const check = checkAA(rows, createRandom(START_VALUE));
@@ -738,7 +842,7 @@ const main = async (): Promise<void> => {
     let compared: Row[] = [];
     if (!values.aa && values.base != null) {
       arms.a = buildBase(values.base);
-      await measureAll(host, port, renderers, cases, pairs, results);
+      await measureAll(host, port, probed, cases, pairs, results);
       compared = compareAll(results, rendererFloors);
     }
     const passes = [...aaResults, ...results].flatMap((r) => r.passes);
@@ -746,7 +850,8 @@ const main = async (): Promise<void> => {
       `host: ${host.name}`,
       ...aaChecks.map(
         (f) =>
-          `A/A ${f.renderer} on ${f.browser}: ${f.check.noisy ? "too noisy" : "quiet"}, ` +
+          `A/A ${f.renderer} (${f.glRenderer}) on ${f.browser}: ` +
+          `${f.check.noisy ? "too noisy" : "quiet"}, ` +
           `false rate ${(f.check.falseRate * 100).toFixed(1)}%, floors ${floorsOf(f.check)}`,
       ),
       ...report(compared),

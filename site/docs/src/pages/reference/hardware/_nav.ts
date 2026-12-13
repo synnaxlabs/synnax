@@ -21,6 +21,7 @@ import { OPC_UA_NAV } from "@/pages/reference/hardware/opc-ua/_nav";
 import { SERIAL_NAV } from "@/pages/reference/hardware/serial/_nav";
 import { TCP_NAV } from "@/pages/reference/hardware/tcp/_nav";
 import { UDP_NAV } from "@/pages/reference/hardware/udp/_nav";
+import { WEBSOCKET_NAV } from "@/pages/reference/hardware/websocket/_nav";
 
 export const HARDWARE_NAV: Nav.PageNavNode = {
   key: "hardware",
@@ -59,6 +60,7 @@ export const HARDWARE_NAV: Nav.PageNavNode = {
     SERIAL_NAV,
     TCP_NAV,
     UDP_NAV,
+    WEBSOCKET_NAV,
     {
       href: "/reference/hardware/custom",
       name: "Custom devices",

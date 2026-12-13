@@ -528,7 +528,7 @@ describe("Symbol node", () => {
     });
   });
 
-  it.each(["filter", "light", "thruster"])(
+  it.each(["nozzle", "light", "thruster"])(
     "should stroke the built-in %s in the node color",
     async (name) => {
       const { container } = renderNode({
@@ -546,6 +546,7 @@ describe("Symbol node", () => {
   it.each([
     ["t_junction", "path.pluto--solid"],
     ["flowmeter_orifice", "text"],
+    ["filter", 'path[fill="var(--pluto-gray-l0)"]'],
   ])(
     "should not stroke a shape of %s with no stroke of its own in a colored node",
     async (name, selector) => {

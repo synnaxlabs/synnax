@@ -13,6 +13,7 @@ package panel
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -83,6 +84,42 @@ type (
 		Panels []panel.Panel `json:"panels"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Panels, func(e panel.Panel, _ int) resource.ID {
+		return panel.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the panels of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, panel.Key] {
+	return bind.Replay[CreateResponse, panel.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []panel.Key {
+			return lo.Map(
+				res.Panels,
+				func(e panel.Panel, _ int) panel.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[panel.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(panel.MatchKeys(rec.Keys...)).
+				Entries(&res.Panels).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the panels. It returns a validation error when a panel does not belong
 // to a project, or when a panel with its key exists.

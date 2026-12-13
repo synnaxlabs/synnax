@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { capture } from "@/index";
+import { capture } from "@/index";
 
 import { createStand, pill } from "./common/panels";
 
@@ -31,8 +31,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(picker);
     await session.click(picker.locator(".lyra-color-swatch").nth(4), { zoom: false });
     await session.settle(400);
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settleWall(1500);
     await session.settle(1200);
     await session.still("window");

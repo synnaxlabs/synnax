@@ -151,5 +151,19 @@ describe("Channel.ContextMenu", () => {
       expect(await screen.findByText("Rename")).toBeTruthy();
       expect(screen.queryByText("Edit calculation")).toBeNull();
     });
+
+    it("should leave out Edit calculation when the user cannot retrieve it", async () => {
+      const ch = await createTestCalculatedChannel(client);
+      const user = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        update: [channel.TYPE_RESOURCE_ID],
+      });
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[ch.key]} onRename={() => {}} />,
+        { client: user },
+      );
+      expect(await screen.findByText("Rename")).toBeTruthy();
+      expect(screen.queryByText("Edit calculation")).toBeNull();
+    });
   });
 });

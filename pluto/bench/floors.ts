@@ -16,7 +16,13 @@ import type { Floors } from "./stats";
 export interface FloorKey {
   host: string;
   browser: string;
+  /** The name of the renderer, such as gpu or software. */
   renderer: string;
+  /**
+   * The renderer string of Pluto's WebGL2 context. A host with two GPUs has a floor of
+   * each.
+   */
+  glRenderer: string;
   /** The pairs of passes of each case. */
   pairs: number;
 }
@@ -32,8 +38,8 @@ interface FloorRecord extends FloorKey {
   cases: Record<string, CaseFloors>;
 }
 
-const keyOf = ({ host, browser, renderer, pairs }: FloorKey): string =>
-  `${host}|${browser}|${renderer}|${pairs}`;
+const keyOf = ({ host, browser, renderer, glRenderer, pairs }: FloorKey): string =>
+  `${host}|${browser}|${renderer}|${glRenderer}|${pairs}`;
 
 // JSON writes an infinite floor as null, and a record holds no other null, so a null
 // reads back as an infinite floor.

@@ -30,14 +30,12 @@ public:
     /// @returns the value of the Alignment as a uint64_t.
     [[nodiscard]] std::uint64_t uint64() const { return this->value; }
 
-    /// @returns the domain index of the Alignment. This is the index in
-    /// the array of arrays.
+    /// @returns the domain index of the Alignment.
     [[nodiscard]] std::uint32_t domain_index() const {
         return static_cast<uint32_t>(this->value >> 32);
     }
 
-    /// @returns the sample index of the Alignment. This is the index
-    /// inside a particular array.
+    /// @returns the sample index of the Alignment.
     [[nodiscard]] std::uint32_t sample_index() const {
         return static_cast<uint32_t>(this->value);
     }

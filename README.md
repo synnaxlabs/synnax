@@ -60,11 +60,13 @@ monorepo. The following is a summary of each:
 - [Drift](drift) - Redux state synchronization and declarative window management for
   building multi-window Tauri applications.
 - [Driver](driver) - An application that connects to NI, LabJack, EtherCAT, and HTTP
-  devices and OPC UA and Modbus servers, and runs control sequences on real-time
-  operating systems.
+  devices, OPC UA and Modbus servers, serial ports, TCP servers, UDP sockets, and CAN
+  buses, and runs control sequences on real-time operating systems.
 - [Freighter](freighter) - A protocol-agnostic network transport for cross-language
   unary and streaming communication with implementations in several languages (C++, Go,
   Python, and TypeScript) and protocols (gRPC, HTTP, and WebSocket).
+- [Gorp](gorp) - A type-safe object store on top of a key-value store, which the Core
+  uses to store its metadata.
 - [Integration](integration) - A Python-based test conductor framework for end-to-end
   integration and stress testing across the Synnax server and its clients.
 - [Oracle](oracle) - A schema definition language, code generator, and migration CLI

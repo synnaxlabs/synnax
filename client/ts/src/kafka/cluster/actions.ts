@@ -21,7 +21,6 @@ import {
 import { authZ, type Cluster, readZ, transportZ } from "@/kafka/cluster/types.gen";
 import { rack } from "@/rack";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),

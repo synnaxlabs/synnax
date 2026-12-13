@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -1149,15 +1150,188 @@ var _ = Describe("Writer", func() {
 
 		It("Should pin the clock of a writer of data against stored stamps, with no "+
 			"conflict with the clock's writer", func() {
-			open(clockWriter(100, false, 5))
+			c := open(clockWriter(100, false, 5))
+			clockID := MustSucceed(c.NewSegment(5))
+			n := MustSucceed(c.NewAlignment())
+			Expect(c.Commit(commit(2, n, 0, 150, 160, slot(clockID, 16)))).To(Succeed())
 			d := open(state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 150,
+			})
+			id := MustSucceed(d.NewSegment(6))
+			Expect(d.Commit(commit(2, n, 0, 150, 160, slot(id, 16)))).To(Succeed())
+		})
+	})
+
+	Describe("Data against stored stamps", func() {
+		var (
+			n          uint32
+			clock      *state.Writer
+			clockID    uint64
+			clockStamp *log.Commit
+			data       *state.Writer
+			id         uint64
+		)
+		BeforeEach(func() {
+			start(head(10, 4))
+			clock = open(clockWriter(100, false, 5))
+			clockID = MustSucceed(clock.NewSegment(5))
+			n = MustSucceed(clock.NewAlignment())
+			clockStamp = commit(3, n, 0, 100, 120, slot(clockID, 24))
+			Expect(clock.Commit(clockStamp)).To(Succeed())
+			data = open(state.WriterConfig{
 				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 				Clock: 5,
 				Start: 100,
 			})
-			id := MustSucceed(d.NewSegment(6))
-			n := MustSucceed(d.NewAlignment())
-			Expect(d.Commit(commit(1, n, 0, 150, 150, slot(id, 8)))).To(Succeed())
+			id = MustSucceed(data.NewSegment(6))
+		})
+
+		It("Should commit a sample on an inner stamp of the clock", func() {
+			Expect(data.Commit(commit(1, n, 1, 110, 110, slot(id, 8)))).To(Succeed())
+		})
+
+		DescribeTable(
+			"Should refuse a commit unless the clock holds its stamps",
+			func(samples, number, offset uint32, first, last int64) {
+				Expect(data.Commit(commit(samples, n+number, offset, first, last,
+					slot(id, samples*8)))).Error().To(SatisfyAll(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring("finds no stored stamps of clock 5")),
+				))
+			},
+			Entry("at an alignment number the clock does not hold", uint32(1),
+				uint32(1), uint32(0), int64(100), int64(100)),
+			Entry("past the last stamp of the clock", uint32(4), uint32(0), uint32(0),
+				int64(100), int64(130)),
+			Entry("at a first stamp that is not the clock's", uint32(1), uint32(0),
+				uint32(0), int64(105), int64(105)),
+			Entry("at a first stamp that is not the clock's, and a last stamp that is",
+				uint32(2), uint32(0), uint32(0), int64(105), int64(110)),
+			Entry("at a last stamp that is not the clock's", uint32(3), uint32(0),
+				uint32(0), int64(100), int64(125)),
+			Entry("at an inner stamp outside the pointer of the clock", uint32(1),
+				uint32(0), uint32(1), int64(130), int64(130)),
+		)
+
+		It("Should refuse a commit across a hole in a stretch of the clock", func() {
+			c := open(clockWriter(200, false, 7))
+			first := MustSucceed(c.NewSegment(7))
+			m := MustSucceed(c.NewAlignment())
+			Expect(c.Commit(commit(2, m, 0, 200, 210, slot(first, 16)))).To(Succeed())
+			MustSucceed(c.Seal(7))
+			second := MustSucceed(c.NewSegment(7))
+			Expect(c.Commit(commit(2, m, 3, 230, 240, slot(second, 16)))).To(Succeed())
+			d := open(state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 8, DataType: 4}},
+				Clock: 7,
+				Start: 200,
+			})
+			dataID := MustSucceed(d.NewSegment(8))
+			Expect(d.Commit(commit(5, m, 0, 200, 240, slot(dataID, 40)))).Error().
+				To(SatisfyAll(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring("finds no stored stamps of clock 7")),
+				))
+		})
+
+		It("Should commit across two segments of the clock in one stretch", func() {
+			c := open(clockWriter(200, false, 7))
+			first := MustSucceed(c.NewSegment(7))
+			m := MustSucceed(c.NewAlignment())
+			Expect(c.Commit(commit(2, m, 0, 200, 210, slot(first, 16)))).To(Succeed())
+			MustSucceed(c.Seal(7))
+			second := MustSucceed(c.NewSegment(7))
+			Expect(c.Commit(commit(2, m, 2, 220, 230, slot(second, 16)))).To(Succeed())
+			d := open(state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 8, DataType: 4}},
+				Clock: 7,
+				Start: 200,
+			})
+			dataID := MustSucceed(d.NewSegment(8))
+			Expect(d.Commit(commit(4, m, 0, 200, 230, slot(dataID, 32)))).To(Succeed())
+		})
+
+		It("Should find durable stamps in a pointer of the clock that a later commit "+
+			"extends, and not the stamps of the extension", func() {
+			durable(create(clockID, 5, 5), clockStamp)
+			Expect(clock.Commit(commit(1, n, 3, 130, 130, slot(clockID, 32)))).
+				To(Succeed())
+			inner := commit(1, n, 1, 110, 110, slot(id, 8))
+			Expect(data.Commit(inner)).To(Succeed())
+			Expect(data.StampsDurable(inner)).To(Succeed())
+			extended := commit(2, n, 2, 120, 130, slot(id, 24))
+			Expect(data.Commit(extended)).To(Succeed())
+			Expect(data.StampsDurable(extended)).To(SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				MatchError(ContainSubstring(
+					"clock 5 has not made the stamps from 120 to 130 durable",
+				)),
+			))
+		})
+
+		It("Should end a wait for stamps at its context while the clock's commit is "+
+			"not durable, and at once when it is", func() {
+			c := commit(1, n, 1, 110, 110, slot(id, 8))
+			Expect(data.Commit(c)).To(Succeed())
+			ctx, cancel := context.WithTimeout(
+				context.Background(),
+				50*time.Millisecond,
+			)
+			defer cancel()
+			undurable := MatchError(ContainSubstring(
+				"clock 5 has not made the stamps from 110 to 110 durable",
+			))
+			Expect(data.WaitStamps(ctx, c)).
+				To(SatisfyAll(MatchError(context.DeadlineExceeded), undurable))
+			Expect(data.StampsDurable(c)).
+				To(SatisfyAll(MatchError(index.ErrDiscontinuous), undurable))
+			durable(create(clockID, 5, 5), clockStamp)
+			Expect(data.WaitStamps(context.Background(), c)).To(Succeed())
+			Expect(data.StampsDurable(c)).To(Succeed())
+		})
+
+		It("Should end a parked wait for stamps at the durable apply of the clock's "+
+			"commit", func() {
+			c := commit(1, n, 1, 110, 110, slot(id, 8))
+			Expect(data.Commit(c)).To(Succeed())
+			waited := make(chan error, 1)
+			go func() { waited <- data.WaitStamps(context.Background(), c) }()
+			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
+			durable(create(clockID, 5, 5), clockStamp)
+			Eventually(waited).Should(Receive(BeNil()))
+		})
+
+		It("Should take back the visible data whose stamps the clock takes back, in "+
+			"the same step, and fail its wait", func() {
+			c := commit(1, n, 1, 110, 110, slot(id, 8))
+			Expect(data.Commit(c)).To(Succeed())
+			waited := make(chan error, 1)
+			go func() { waited <- data.WaitStamps(context.Background(), c) }()
+			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
+			MustSucceed2(clock.TakeBack())
+			Expect(segments(s.Channel(6))).To(ContainElement(
+				HaveField("Pointers", WithTransform(pointerList, BeEmpty())),
+			))
+			Eventually(waited).Should(Receive(SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				MatchError(
+					ContainSubstring("clock 5 took back the stamps from 110 to 110"),
+				),
+			)))
+		})
+
+		It("Should return as taken the visible data whose stamps the clock takes "+
+			"back, and not again at the data's own take back", func() {
+			Expect(data.Commit(commit(1, n, 1, 110, 110, slot(id, 8)))).To(Succeed())
+			_, taken := MustSucceed2(clock.TakeBack())
+			Expect(taken).To(Equal([]state.Taken{
+				{Key: 5, TimeRange: telem.TimeStamp(100).Range(121)},
+				{Key: 6, TimeRange: telem.TimeStamp(110).Range(111)},
+			}))
+			_, taken = MustSucceed2(data.TakeBack())
+			Expect(taken).To(BeEmpty())
 		})
 	})
 
@@ -1266,6 +1440,160 @@ var _ = Describe("Writer", func() {
 			Consistently(moved, 50*time.Millisecond).ShouldNot(Receive())
 			Expect(d.Release()).To(Succeed())
 			Eventually(moved).Should(Receive(BeTrue()))
+		})
+	})
+
+	Describe("TakeClock", func() {
+		var (
+			n               uint32
+			clockID, id     uint64
+			stamps, samples *log.Commit
+		)
+		BeforeEach(func() {
+			start(head(10, 4))
+			clock := open(clockWriter(100, false, 5))
+			clockID = MustSucceed(clock.NewSegment(5))
+			n = MustSucceed(clock.NewAlignment())
+			stamps = commit(3, n, 0, 100, 120, slot(clockID, 24))
+			Expect(clock.Commit(stamps)).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		})
+
+		// against opens a writer of key 6 against the stamps of clock 5 from 100, and
+		// commits samples on the stamps from 100 to 120.
+		against := func(bounded bool) *state.Writer {
+			GinkgoHelper()
+			w := open(state.WriterConfig{
+				Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock:   5,
+				Start:   100,
+				Bounded: bounded,
+			})
+			id = MustSucceed(w.NewSegment(6))
+			samples = commit(3, n, 0, 100, 120, slot(id, 24))
+			Expect(w.Commit(samples)).To(Succeed())
+			return w
+		}
+
+		It("Should make the clock a key of the writer, and claim it from the first "+
+			"stamp", func(ctx SpecContext) {
+			data := against(false)
+			Expect(data.NewSegment(5)).Error().To(MatchError(validate.ErrValidation))
+			Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
+			Expect(data.NewSegment(5)).To(BeNumerically(">", 0))
+			Expect(s.OpenWriter(ctx, clockWriter(300, false, 5))).Error().To(held(
+				5,
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 300, End: telem.TimeStampMax},
+				false,
+				BeNil(),
+			))
+		})
+
+		It("Should keep the pin of the clock over the earlier commits until Close",
+			func(ctx SpecContext) {
+				data := against(false)
+				durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
+				Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
+				Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(held(
+					5,
+					telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+					telem.TimeRange{Start: 100, End: 120},
+					false,
+					BeNil(),
+				))
+				Expect(data.Close()).To(Succeed())
+				d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120))
+				Expect(d.Release()).To(Succeed())
+			})
+
+		It("Should take over the open segment of the clock as an open does",
+			func(ctx SpecContext) {
+				data := against(false)
+				durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
+				Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
+				Expect(MustBeOk(MustSucceed2(data.Held(5))).ID).To(Equal(clockID))
+				Expect(data.Close()).To(Succeed())
+			})
+
+		It("Should release the pin that TakeClock kept at Unpin, and change nothing "+
+			"at an Unpin with no such pin", func(ctx SpecContext) {
+			data := against(false)
+			durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
+			pinned := held(
+				5,
+				telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 100, End: 120},
+				false,
+				BeNil(),
+			)
+			Expect(data.Unpin()).To(Succeed())
+			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(pinned)
+			Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
+			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(pinned)
+			Expect(data.Unpin()).To(Succeed())
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120))
+			Expect(d.Release()).To(Succeed())
+			Expect(data.Unpin()).To(Succeed())
+			Expect(s.OpenWriter(ctx, clockWriter(300, false, 5))).Error().To(held(
+				5,
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 300, End: telem.TimeStampMax},
+				false,
+				BeNil(),
+			))
+			Expect(data.Close()).To(Succeed())
+		})
+
+		DescribeTable("Should refuse a take as an open of the clock at the first "+
+			"stamp does", func(
+			ctx SpecContext,
+			setup func() int64,
+			refusal types.GomegaMatcher,
+		) {
+			data := against(false)
+			first := setup()
+			Expect(data.TakeClock(ctx, telem.TimeStamp(first), 4)).To(refusal)
+		},
+			Entry("a first stamp inside the stored stamps", func() int64 { return 110 },
+				SatisfyAll(
+					conflict(),
+					MatchError(
+						ContainSubstring("inside its stored data from 100 to 120"),
+					),
+				),
+			),
+			Entry("a claim that reaches the claim of another writer", func() int64 {
+				open(clockWriter(200, false, 5))
+				return 300
+			}, held(
+				5,
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 300, End: telem.TimeStampMax},
+				false,
+				BeNil(),
+			)),
+			Entry("a clock with a live delete intent", func() int64 {
+				durable(&log.Intent{Key: 5})
+				return 200
+			}, SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(ContainSubstring("key 5 has a delete intent")),
+			)),
+		)
+
+		It("Should wait for a delete that the claim at the first stamp reaches, and "+
+			"take the clock once the delete ends", func(ctx SpecContext) {
+			data := against(true)
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 250, 260))
+			took := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				took <- data.TakeClock(ctx, 255, 4)
+			}()
+			Consistently(took, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			Eventually(took).Should(Receive(BeNil()))
 		})
 	})
 

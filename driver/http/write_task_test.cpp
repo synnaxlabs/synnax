@@ -139,7 +139,7 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     };
 }
 
-/// @brief helper to count requests matching a given path.
+/// @brief counts the requests that match a given path.
 size_t count_requests_for_path(
     const std::vector<testutil::ReceivedRequest> &reqs,
     const std::string &path

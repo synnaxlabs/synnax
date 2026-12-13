@@ -256,7 +256,6 @@ func (m Moves[K, E, A, W]) createGroup(ctx context.Context, g *group.Group) {
 	})).To(gomega.Succeed())
 }
 
-// createGroupIn creates a group with the given name under the project p.
 func (m Moves[K, E, A, W]) createGroupIn(
 	ctx context.Context,
 	name string,

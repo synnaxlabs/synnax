@@ -65,6 +65,10 @@ func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	w.Bool(re.StartRequest != nil)
+	if re.StartRequest != nil {
+		w.WriteWithLen(re.StartRequest)
+	}
 	if re.Poll != nil {
 		w.Bool(true)
 		if err := re.Poll.EncodeOrc(w); err != nil {
@@ -103,6 +107,18 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 				if err = re.Messages[i].DecodeOrc(r); err != nil {
 					return err
 				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			re.StartRequest, err = r.ReadWithLen()
+			if err != nil {
+				return err
 			}
 		}
 	}

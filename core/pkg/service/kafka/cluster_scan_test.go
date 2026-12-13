@@ -165,7 +165,7 @@ var _ = Describe("Cluster scan", func() {
 
 	DescribeTable("Should authenticate with the password that a secret holds",
 		func(ctx SpecContext, mechanism string, auth func(secret.Key) kcluster.Auth) {
-			fake := MustSucceed(kfake.NewCluster(
+			fake := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.EnableSASL(),
 				kfake.Superuser(mechanism, "admin", "hunter2"),
@@ -234,7 +234,7 @@ var _ = Describe("Cluster scan", func() {
 		) kcluster.Cluster {
 			GinkgoHelper()
 			_, pair := createCertificate(ctx)
-			fake := MustSucceed(kfake.NewCluster(
+			fake := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{pair}}),
 			))
@@ -257,7 +257,7 @@ var _ = Describe("Cluster scan", func() {
 				_, pair := createCertificate(ctx)
 				serverCfg := &xtls.Config{Certificates: []xtls.Certificate{pair}}
 				curves := RecordCurves(serverCfg)
-				fake := MustSucceed(kfake.NewCluster(
+				fake := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(serverCfg),
 				))
@@ -360,7 +360,7 @@ var _ = Describe("Cluster scan", func() {
 	withTopic := func(ctx SpecContext, topic string) *kfake.Cluster {
 		GinkgoHelper()
 		fake := MustSucceed(
-			kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
+			newFakeCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
 		)
 		DeferCleanup(fake.Close)
 		cl := newKafkaClient(kgo.SeedBrokers(fake.ListenAddrs()...))
@@ -404,7 +404,7 @@ var _ = Describe("Cluster scan", func() {
 	// fake cluster that accepts it, and the key of the password.
 	saslCluster := func(ctx SpecContext) (kcluster.Cluster, secret.Key) {
 		GinkgoHelper()
-		fake := MustSucceed(kfake.NewCluster(
+		fake := MustSucceed(newFakeCluster(
 			kfake.NumBrokers(1),
 			kfake.EnableSASL(),
 			kfake.Superuser("PLAIN", "admin", "hunter2"),
@@ -488,7 +488,7 @@ var _ = Describe("Cluster scan", func() {
 					return certSvc.NewWriter(tx).Create(ctx, &cert, []byte(keyText))
 				})).To(Succeed())
 				pair := MustSucceed(xtls.X509KeyPair([]byte(pemText), []byte(keyText)))
-				fake := MustSucceed(kfake.NewCluster(
+				fake := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{pair}}),
 				))
@@ -692,7 +692,7 @@ var _ = Describe("Cluster scan", func() {
 				)
 				Expect(certs.CreateCAPair()).To(Succeed())
 				leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
-				fake := MustSucceed(kfake.NewCluster(
+				fake := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),
 				))

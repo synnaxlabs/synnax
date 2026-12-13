@@ -15,9 +15,20 @@ cc_library(
     hdrs = ["device.h"],
     visibility = ["//visibility:public"],
     deps = [
-        "//client/cpp/device",
+        "//client/cpp/rack:key",
         "//driver/transport",
         "//x/cpp/errors",
+    ],
+)
+
+cc_library(
+    name = "frame",
+    hdrs = ["frame.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/icd",
+        "//driver/transport",
+        "//x/cpp/strings",
     ],
 )
 
@@ -31,7 +42,6 @@ cc_library(
         ":sender",
         ":tasks",
         "//client/cpp/bus",
-        "//client/cpp/device",
         "//client/cpp/icd",
         "//client/cpp/status",
         "//client/cpp/task",
@@ -140,6 +150,7 @@ cc_library(
     hdrs = ["receiver.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":frame",
         "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/icd",
@@ -160,6 +171,7 @@ cc_library(
     hdrs = ["sender.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":frame",
         "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/icd",
