@@ -111,11 +111,6 @@ func openEnv(ctx SpecContext) *env {
 	e.devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     e.db,
 		Status: e.statuses,
-		Rack:   e.racks,
-		References: []gorp.Reference[device.Key, device.Device]{
-			opcua.PasswordReference(e.secrets),
-			opcua.CertificateReference(e.certs),
-		},
 	}))
 	return e
 }

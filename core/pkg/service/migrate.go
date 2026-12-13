@@ -575,6 +575,8 @@ var retiredChannelNames = []string{
 	"sy_range_alias_delete",
 	"sy_range_alias_action_set",
 	"sy_device_action_set",
+	"sy_device_set",
+	"sy_device_delete",
 }
 
 // deleteRetiredChannels deletes the retired channels an upgraded store still holds. It

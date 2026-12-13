@@ -213,30 +213,3 @@ func isLocal(uri string) bool {
 	}
 	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
-
-// APIKeyReference returns the reference from each Sift device to the secret that holds
-// its API key. Registered on the device table, it lists the device as a use of the
-// secret, stops the secret from being deleted while the device exists, and refuses a
-// file secret of a rack other than the device's.
-func APIKeyReference(
-	secrets *secret.Service,
-) gorp.Reference[device.Key, device.Device] {
-	return secret.NewReference(
-		secrets,
-		secret.ReferenceConfig[device.Key, device.Device]{
-			Name: "properties.api_key",
-			Targets: func(dev *device.Device) []secret.Key {
-				if dev.Make != Make {
-					return nil
-				}
-				var props Properties
-				if err := dev.Properties.Unmarshal(&props); err != nil ||
-					props.APIKey == uuid.Nil() {
-					return nil
-				}
-				return []secret.Key{props.APIKey}
-			},
-			Rack: func(dev *device.Device) rack.Key { return dev.Rack },
-		},
-	)
-}

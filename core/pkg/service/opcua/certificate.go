@@ -26,32 +26,6 @@ import (
 	"go.uber.org/zap"
 )
 
-// CertificateReference returns the reference from each OPC UA device to its client and
-// server certificates. Registered on the device table, it lists the device as a use of
-// each certificate, stops a certificate from being deleted while the device exists, and
-// refuses a file certificate of a rack other than the device's.
-func CertificateReference(
-	certs *certificate.Service,
-) gorp.Reference[device.Key, device.Device] {
-	return certificate.NewReference(
-		certs,
-		certificate.ReferenceConfig[device.Key, device.Device]{
-			Name: "properties.connection.certificates",
-			Targets: func(dev *device.Device) []certificate.Key {
-				props, ok := connectionOf(dev)
-				if !ok {
-					return nil
-				}
-				return keys(
-					props.Connection.ClientCertificate,
-					props.Connection.ServerCertificate,
-				)
-			},
-			Rack: func(dev *device.Device) rack.Key { return dev.Rack },
-		},
-	)
-}
-
 // pemHeader starts each certificate block of a PEM file.
 const pemHeader = "-----BEGIN CERTIFICATE-----"
 

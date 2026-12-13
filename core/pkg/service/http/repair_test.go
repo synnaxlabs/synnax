@@ -44,7 +44,6 @@ var _ = Describe("Upgrade repair", func() {
 			Stores: svc.Stores(),
 		}))
 		dev = uuid.New().String()
-		Expect(tasks.CreateDevice(ctx, dev)).To(Succeed())
 	})
 
 	// shipped returns a write config in the shape that a released Core stored.

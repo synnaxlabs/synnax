@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package testutil creates tasks, and the devices and statuses their configs reference,
-// for the specs of packages that store task configs.
+// Package testutil creates tasks, and the statuses their configs reference, for the
+// specs of packages that store task configs.
 package testutil
 
 import (
@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -44,11 +43,6 @@ type TasksConfig struct {
 	//
 	// [OPTIONAL]
 	Rack *rack.Service
-	// Device stores the devices that configs reference. OpenTasks opens one on DB when
-	// it is nil.
-	//
-	// [OPTIONAL]
-	Device *device.Service
 	// Stores keep the configs of the tasks.
 	//
 	// [REQUIRED]
@@ -92,16 +86,9 @@ func (t *Tasks) open(ctx context.Context, cfg TasksConfig) (err error) {
 			return err
 		}
 	}
-	if cfg.Device == nil {
-		if err := t.openDevice(ctx, &cfg); err != nil {
-			return err
-		}
-	}
 	t.Targets = NewTargets(TargetsConfig{
 		DB:     cfg.DB,
-		Device: cfg.Device,
 		Status: cfg.Status,
-		Rack:   cfg.Rack.EmbeddedKey,
 	})
 	configs, err := config.NewRegistry(cfg.Stores...)
 	if err != nil {
@@ -145,56 +132,23 @@ func (t *Tasks) openRack(ctx context.Context, cfg *TasksConfig) (err error) {
 	return nil
 }
 
-func (t *Tasks) openDevice(ctx context.Context, cfg *TasksConfig) (err error) {
-	if cfg.Device, err = device.OpenService(ctx, device.ServiceConfig{
-		DB:     cfg.DB,
-		Status: cfg.Status,
-		Rack:   cfg.Rack,
-	}); err != nil {
-		return err
-	}
-	t.closer = append(t.closer, cfg.Device)
-	return nil
-}
-
 // TargetsConfig is the configuration for Targets.
 type TargetsConfig struct {
-	// DB is the database that Targets creates devices and statuses in.
+	// DB is the database that Targets creates statuses in.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Device and Status store the devices and statuses that Targets creates.
+	// Status stores the statuses that Targets creates.
 	//
 	// [REQUIRED]
-	Device *device.Service
 	Status *status.Service
-	// Rack is the rack that Targets creates devices on.
-	//
-	// [REQUIRED]
-	Rack rack.Key
 }
 
-// Targets creates the devices and statuses that task configs reference.
+// Targets creates the statuses that task configs reference.
 type Targets struct{ cfg TargetsConfig }
 
-// NewTargets returns Targets that create devices and statuses through the services in
-// cfg.
+// NewTargets returns Targets that create statuses through the services in cfg.
 func NewTargets(cfg TargetsConfig) *Targets { return &Targets{cfg: cfg} }
-
-// CreateDevice creates a device with key on the configured rack for configs to
-// reference.
-func (t *Targets) CreateDevice(ctx context.Context, key device.Key) error {
-	return t.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return t.cfg.Device.NewWriter(tx).Create(ctx, &device.Device{
-			Key:      key,
-			Rack:     t.cfg.Rack,
-			Name:     key,
-			Make:     "test",
-			Model:    "test",
-			Location: "test",
-		})
-	})
-}
 
 // CreateStatus creates a status with key for configs to reference.
 func (t *Targets) CreateStatus(ctx context.Context, key status.Key) error {

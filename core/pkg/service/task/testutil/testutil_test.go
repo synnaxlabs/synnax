@@ -30,42 +30,17 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// openTargets opens the device and status services on a fresh DB and returns them,
-// with the embedded rack and the Targets that create through them.
-func openTargets(ctx SpecContext) (
-	*gorp.DB,
-	*device.Service,
-	*status.Service,
-	rack.Key,
-	*tasktestutil.Targets,
-) {
+// openTargets opens a status service on a fresh DB and returns it, with the Targets
+// that create through it.
+func openTargets(ctx SpecContext) (*gorp.DB, *status.Service, *tasktestutil.Targets) {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
-	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{
-		DB: db,
-	}))
-	racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-		DB:         db,
-		HostKey:    1,
-		Status:     statuses,
-		DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
-	}))
-	devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
-		DB:     db,
-		Status: statuses,
-		Rack:   racks,
-	}))
-	return db, devices, statuses, racks.EmbeddedKey, tasktestutil.NewTargets(
-		tasktestutil.TargetsConfig{
-			DB:     db,
-			Device: devices,
-			Status: statuses,
-			Rack:   racks.EmbeddedKey,
-		},
+	return db, statuses, tasktestutil.NewTargets(
+		tasktestutil.TargetsConfig{DB: db, Status: statuses},
 	)
 }
 
@@ -137,23 +112,9 @@ var _ = Describe("Tasks", func() {
 	})
 })
 
-var _ = Describe("CreateDevice", func() {
-	It("Should create a device on the configured rack", func(ctx SpecContext) {
-		db, devices, _, rackKey, targets := openTargets(ctx)
-		Expect(targets.CreateDevice(ctx, "dev-1")).To(Succeed())
-		var d device.Device
-		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys("dev-1")).
-			Entry(&d).
-			Exec(ctx, db)).To(Succeed())
-		Expect(d.Rack).To(Equal(rackKey))
-		Expect(d.Name).To(Equal("dev-1"))
-	})
-})
-
 var _ = Describe("CreateStatus", func() {
 	It("Should create an info status named after its key", func(ctx SpecContext) {
-		db, _, statuses, _, targets := openTargets(ctx)
+		db, statuses, targets := openTargets(ctx)
 		Expect(targets.CreateStatus(ctx, "status-1")).To(Succeed())
 		var s status.Status[any]
 		Expect(statuses.NewRetrieve[any]().
