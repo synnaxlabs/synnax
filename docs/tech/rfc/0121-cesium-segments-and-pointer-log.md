@@ -1202,13 +1202,13 @@ the damage; as RocksDB `RepairDB` does, it rebuilds what the files allow; as SQL
 `.recover` does, it lists what it cannot save. Fault 5b means that valid frames follow
 the bad one, so repair loses only the records of the bad frame.
 
-| A pointer needs  | Repair finds it in                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Key, clock, type | The Create record or the segment record of a head or part. With neither: the key from the directory name, and the one type code and clock key under which its full blocks pass, tried over every type code and over the candidate clocks: those of the key's own segments, the key of each orphan, and the clock of the first valid Commit after the damage that names the segment. For a data Commit against stored stamps, that is the clock whose pointers hold its alignment. A data segment also tries the index in its key's channel file, until Phase 8 removes that file. A 32-bit check passes a wrong guess with chance 2^-32, and because CRC32C is linear each other type code has exactly one clock key that passes every block, so the narrow list keeps such keys out, and two passing candidates place nothing |
-| Segment, version | The file name, and the place check: a block passes only with its segment identity, offset, and format version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Alignment        | The Commit record. A rebuilt range that no record names takes a fresh alignment number, so it reads as its own stretch and never joins another by mistake                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Time range       | The Commit record, or the stamps of the clock segment, read from checked blocks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Committed length | The Commit record. A rebuilt range ends at the last full block that passes its check in the clock segment and in every data segment of the clock write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| A pointer needs  | Repair finds it in                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Key, clock, type | The Create record or the segment record of a head or part. With neither: the key from the directory name, and the one type code and clock key under which its full blocks pass, or, with no full block, its bytes pass the tail checksum of the first later Commit or Seal that names it, tried over every type code and over the candidate clocks: those of the key's own segments, the key of each orphan, and the clock of the first valid Commit after the damage that names the segment. For a data Commit against stored stamps, that is the clock whose pointers hold its alignment. A data segment also tries the index in its key's channel file, until Phase 8 removes that file. A 32-bit check passes a wrong guess with chance 2^-32, and because CRC32C is linear each other type code has exactly one clock key that passes every block, so the narrow list keeps such keys out, and two passing candidates place nothing |
+| Segment, version | The file name, and the place check: a block passes only with its segment identity, offset, and format version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Alignment        | The Commit record. A rebuilt range that no record names takes a fresh alignment number, so it reads as its own stretch and never joins another by mistake                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Time range       | The Commit record, or the stamps of the clock segment, read from checked blocks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Committed length | The Commit record. A rebuilt range ends at the last full block that passes its check in the clock segment and in every data segment of the clock write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 1. Find the damage as recovery does (§5.5 steps 1 to 7). When an open would pass, say so
    and stop.
@@ -1229,30 +1229,34 @@ the bad one, so repair loses only the records of the bad frame.
    Commit against stored stamps that names a rebuilt range takes its cuts or its
    alignment again from its time range or its first stamp. A record that still breaks a
    rule of §5.2 only because a record of the bad frame is gone is skipped and listed. A
-   skipped Commit still moves each open segment that it names to its length and tail
-   checksum, with no pointer, so the next Commit takes none of its bytes, and those
-   bytes are listed unplaced. A valid Replace whose old segment has no file takes that
-   segment out of the state. Its copy takes the pointers that the Replace states when
-   they pass the checks of a Commit's pointers: the blocks pass, the pointers rise
-   inside the copy's length, and none overlaps a live pointer of the key. If not, the
-   copy's bytes are listed unplaced. Any other segment whose file is gone leaves the
-   state, and is listed, when a lost record can explain it: a sealed segment (a lost
-   Replace, delete, or Drop), or any segment of a key whose directory is gone (a lost
-   Drop). When the file of an open segment is gone while its key's directory remains, no
-   lost record explains it, and repair fails with an error that names the segment. With
-   both heads bad, the records of a log older than a part's switch are skipped for that
-   part's segments, which already hold them. A part's live segments were live at its
-   switch. So when one overlaps an older segment of its key in time, the older one had
-   left the state or lost that range. When the two hold the same alignments, the newer
-   one is a rewrite, and the older one leaves the state, as it does when its file is
-   gone. Else the record of a delete is lost, and repair fails with an error that names
-   the key, the time range, and both segment files, before it writes. An orphan segment
-   whose samples a live segment of its key already holds (equal bytes in version 1,
-   equal stamps in version 2) is the output of a lost rewrite: it is listed and renamed
-   `<S>.seg.unrecovered`, not placed. When the state holds the old segment of a lost
-   rewrite but its file is gone, the orphan takes the old segment's pointers, with their
-   alignments and time ranges, on an exact fit only. When two orphans fit one segment,
-   neither takes it.
+   Commit is taken slot by slot, as a rebuilt commit is: a slot that breaks a rule is
+   left out, and so is every slot when the clock's slot breaks one. When a Commit names
+   a segment that the state does not hold and no segment of its clock, the unknown
+   segment can be the clock's, so the other slots apply only when pointers of the clock
+   hold the alignment of the Commit for all its samples. A slot left out still moves its
+   open segment to its length and tail checksum, with no pointer, so the next Commit
+   takes none of its bytes, and those bytes are listed unplaced. A valid Replace whose
+   old segment has no file takes that segment out of the state. Its copy takes the
+   pointers that the Replace states when they pass the checks of a Commit's pointers:
+   the blocks pass, the pointers rise inside the copy's length, and none overlaps a live
+   pointer of the key. If not, the copy's bytes are listed unplaced. Any other segment
+   whose file is gone leaves the state, and is listed, when a lost record can explain
+   it: a sealed segment (a lost Replace, delete, or Drop), or any segment of a key whose
+   directory is gone (a lost Drop). When the file of an open segment is gone while its
+   key's directory remains, no lost record explains it, and repair fails with an error
+   that names the segment. With both heads bad, the records of a log older than a part's
+   switch are skipped for that part's segments, which already hold them. A part's live
+   segments were live at its switch. So when one overlaps an older segment of its key in
+   time, the older one had left the state or lost that range. When the two hold the same
+   alignments, the newer one is a rewrite, and the older one leaves the state, as it
+   does when its file is gone. Else the record of a delete is lost, and repair fails
+   with an error that names the key, the time range, and both segment files, before it
+   writes. An orphan segment whose samples a live segment of its key already holds
+   (equal bytes in version 1, equal stamps in version 2) is the output of a lost
+   rewrite: it is listed and renamed `<S>.seg.unrecovered`, not placed. When the state
+   holds the old segment of a lost rewrite but its file is gone, the orphan takes the
+   old segment's pointers, with their alignments and time ranges, on an exact fit only.
+   When two orphans fit one segment, neither takes it.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of its first pointer after it are
    one range, from the full blocks that pass their check in the clock segment and in
@@ -1271,9 +1275,9 @@ the bad one, so repair loses only the records of the bad frame.
      since its `tail_crc` was only in that frame;
    - each orphan that repair neither places nor leaves to the orphan pass (step 2), as
      when no valid record after the damage names it, or its full blocks pass for no
-     candidate type and clock, or for more than one, or it has no full block yet (under
-     64 KiB of samples): renamed `<S>.seg.unrecovered` before the commit point, never
-     removed;
+     candidate type and clock, or for more than one, or it has no full block and no
+     later record whose tail checksum its bytes pass: renamed `<S>.seg.unrecovered`
+     before the commit point, never removed;
    - each segment with no pointer that holds unplaced bytes or only an unchecked tail
      block, unless a Drop drops its key: it leaves the state, and its file is renamed in
      the same way, also when a Seal would bury it;
@@ -1437,11 +1441,12 @@ update backup of RFC 0102.
      stamps it stays, unless three signs of a tear between two records meet: unused
      bytes right before it and unused stamps right after it, each for at least its count
      of samples, and more samples between it and the record before it in the data file
-     than stamps between the two in the clock file. A write puts the stamp of each
-     sample in the clock file, so a file that no tear touched shows the third sign only
-     after a write out of time order or a compaction of the clock file. With another
-     count it goes, unless it is the last record and no unused bytes lie right before
-     it, as when a write made it longer: it then keeps the samples that have stamps.
+     than stamps between the two in the clock file. With no record before it, the third
+     sign does not show. A write puts the stamp of each sample in the clock file, so a
+     file that no tear touched shows the third sign only after a write out of time order
+     or a compaction of the clock file. With another count it goes, unless it is the
+     last record and no unused bytes lie right before it, as when a write made it
+     longer: it then keeps the samples that have stamps.
 
    One class stays: a crossing record with the times of one record and the bytes of
    another, where a write out of time order put the unused bytes elsewhere, or a stretch
