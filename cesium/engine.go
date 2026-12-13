@@ -13,12 +13,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -53,6 +55,7 @@ const (
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
 // checkpointer, and the budget of the segment file handles.
 type engine struct {
+	alamos.Instrumentation
 	// errorHandler gets each error that the engine survives and no call returns.
 	errorHandler func(error)
 	// clearHandler gets the marker of each fault of errorHandler that cleared.
@@ -112,6 +115,10 @@ type engine struct {
 	orphanHead *state.Snapshot
 	// converted is true when the open converted the old layout.
 	converted bool
+	// loaded is true when the open loaded a head. The open refuses a head whose
+	// identity the caller does not hold, so the caller stored the identity, and no undo
+	// needs the leftovers of the old layout.
+	loaded bool
 	// unread holds the old files that the conversion left unread.
 	unread []UnreadFile
 	// ready is closed once the orphan pass is done. A writer waits for it before its
@@ -159,22 +166,23 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		return nil, nil, err
 	}
 	e := &engine{
-		errorHandler: o.errorHandler,
-		clearHandler: o.clearHandler,
-		fs:           o.fs,
-		clock:        o.clock,
-		partSize:     int(o.partSize),
-		exec:         o.executor,
-		ready:        make(chan struct{}),
-		deletes:      make(chan struct{}, 1),
-		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
-		readsChecked: o.readsChecked,
-		reserve:      o.logDeleteReserve,
-		entryLimit:   log.EntryLimitAt(o.logDeleteReserve),
-		cover:        newCover(),
-		appends:      newAppendGate(),
-		drained:      make(chan struct{}),
-		logStopped:   make(chan struct{}),
+		Instrumentation: o.Instrumentation,
+		errorHandler:    o.errorHandler,
+		clearHandler:    o.clearHandler,
+		fs:              o.fs,
+		clock:           o.clock,
+		partSize:        int(o.partSize),
+		exec:            o.executor,
+		ready:           make(chan struct{}),
+		deletes:         make(chan struct{}, 1),
+		unstored:        telem.NewAlignmentCounter(telem.LeadingDomain),
+		readsChecked:    o.readsChecked,
+		reserve:         o.logDeleteReserve,
+		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),
+		cover:           newCover(),
+		appends:         newAppendGate(),
+		drained:         make(chan struct{}),
+		logStopped:      make(chan struct{}),
 	}
 	if o.readsChecked {
 		e.blocks = segment.NewCache(blockCacheSize)
@@ -188,7 +196,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 			return nil, nil, err
 		}
 	}
-	e.db, e.converted = r.db, created && old
+	e.db, e.converted, e.loaded = r.db, created && old, !created
 	e.stored = set.New[ChannelKey]()
 	for _, ch := range snapshot.Channels {
 		e.stored.Add(ch.Key)
@@ -859,8 +867,10 @@ func segmentFile(name string) bool {
 // orphans removes each segment and check file of a channel directory that neither
 // snapshot nor a live record in a part names, and cuts each named segment file to its
 // committed length. It leaves the directory of a key that a part it cannot read can
-// hold, and sends the error of each such part to the error handler. The checkpointer
-// cleans the root.
+// hold, and sends the error of each such part to the error handler. On an open that
+// loaded a head, it also removes the directories that a delete of the old layout
+// renamed, and handles the leftovers of the old layout in the directory of each channel
+// of snapshot through leftover. The checkpointer cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
 	named := make(map[uint64]int64)
 	keep := func(key ChannelKey, seg state.Segment) {
@@ -868,9 +878,12 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 		named[seg.ID] = max(named[seg.ID], com.FileOffset(com.Length))
 	}
 	files := make(map[oldFile]int)
+	// olds names the old data files of live segments.
+	olds := set.New[string]()
 	name := func(key ChannelKey, seg state.Segment) {
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
+			olds.Add(dataFileName(key, seg.ID, seg.File))
 			return
 		}
 		keep(key, seg)
@@ -896,14 +909,29 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 	if err != nil {
 		return err
 	}
+	removed := false
 	for _, info := range infos {
-		key, err := dirNameToKey(info.Name())
-		if err != nil || !info.IsDir() || unread.Contains(key) {
+		if !info.IsDir() {
 			continue
 		}
-		if err = e.orphansOf(key, named); err != nil {
+		if e.loaded && strings.Contains(info.Name(), deletedDirInfix) {
+			if err = e.fs.Remove(info.Name()); err != nil {
+				return err
+			}
+			removed = true
+			continue
+		}
+		key, err := dirNameToKey(info.Name())
+		if err != nil || unread.Contains(key) {
+			continue
+		}
+		_, stored := slices.BinarySearch(keys, key)
+		if err = e.orphansOf(key, stored, named, olds); err != nil {
 			return err
 		}
+	}
+	if removed {
+		return e.fs.SyncDir("")
 	}
 	return nil
 }
@@ -962,17 +990,35 @@ func (e *engine) scanSegments(
 	return unread, nil
 }
 
-// orphansOf removes each segment and check file in the directory of key that named does
-// not name, and cuts each other segment file to the size that named gives its identity.
-func (e *engine) orphansOf(key ChannelKey, named map[uint64]int64) error {
+// orphansOf runs the orphan pass in the directory of key. It removes each segment and
+// check file that named does not name, and cuts each other segment file to the size
+// that named gives its identity. stored is true when the head holds the channel of key,
+// and olds holds the old data files that a live segment names. The pass changes no
+// leftover of the old layout in a directory that the conversion skipped.
+func (e *engine) orphansOf(
+	key ChannelKey,
+	stored bool,
+	named map[uint64]int64,
+	olds set.Set[string],
+) error {
 	dir := keyToDirName(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
 		return err
 	}
-	removed := false
+	changed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
+		if stored {
+			left, moved, err := e.leftover(name, infos, olds)
+			if err != nil {
+				return err
+			}
+			changed = changed || moved
+			if left {
+				continue
+			}
+		}
 		if !segmentFile(name) {
 			continue
 		}
@@ -984,7 +1030,7 @@ func (e *engine) orphansOf(key ChannelKey, named map[uint64]int64) error {
 			if err = e.fs.Remove(name); err != nil {
 				return err
 			}
-			removed = true
+			changed = true
 			continue
 		}
 		if info.Size() > end {
@@ -993,10 +1039,82 @@ func (e *engine) orphansOf(key ChannelKey, named map[uint64]int64) error {
 			}
 		}
 	}
-	if removed {
+	if changed {
 		return e.fs.SyncDir(dir)
 	}
 	return nil
+}
+
+// truncatedTmpSuffix is the suffix of the copy of the bytes that an old truncate cuts,
+// which it renames once whole. The data file still holds those bytes.
+const truncatedTmpSuffix = ".truncated.tmp"
+
+// leftover handles name, a file of a channel directory among infos, when it is a
+// leftover of the old layout. It reports whether name is one, and whether it changed
+// the directory. On an open that loaded a head, it removes the copy of an old truncate.
+// It never removes a file of an old compaction.
+func (e *engine) leftover(
+	name string,
+	infos []xfs.FileInfo,
+	olds set.Set[string],
+) (bool, bool, error) {
+	switch {
+	case strings.HasSuffix(name, truncatedTmpSuffix):
+		if !e.loaded {
+			return true, false, nil
+		}
+		return true, true, e.fs.Remove(name)
+	case strings.HasSuffix(name, convert.TempSuffix),
+		strings.HasSuffix(name, convert.GCSuffix):
+		return true, e.oldCompaction(name, infos, olds), nil
+	}
+	return false, false, nil
+}
+
+// oldCompaction handles name, a file of an old compaction among infos, the files of its
+// directory. The open that converts logs it. An open that loaded a head moves
+// N.domain_temp to N.domain when N.domain is missing and a live segment names it, and
+// reports whether it did.
+func (e *engine) oldCompaction(
+	name string,
+	infos []xfs.FileInfo,
+	olds set.Set[string],
+) bool {
+	old, temp := strings.CutSuffix(name, convert.TempSuffix)
+	read := temp && olds.Contains(old) &&
+		!slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
+			return info.Name() == path.Base(old)
+		})
+	if e.converted {
+		e.L.Warn(
+			"kept a file of an old compaction, which can hold the bytes of an old "+
+				"data file",
+			zap.String("file", name),
+			zap.Bool("read", read),
+		)
+		return false
+	}
+	if !e.loaded || !read {
+		return false
+	}
+	// A reader can hold the file open, and Windows then refuses the rename. OldFS finds
+	// the file under either name, and the next open tries again.
+	if err := e.fs.Rename(name, old); err != nil {
+		e.L.Warn(
+			"failed to move the file that the conversion read for a missing old data "+
+				"file into place",
+			zap.String("file", name),
+			zap.Error(err),
+		)
+		return false
+	}
+	e.L.Info(
+		"moved the file that the conversion read for a missing old data file into "+
+			"place",
+		zap.String("file", name),
+		zap.String("to", old),
+	)
+	return true
 }
 
 // cut cuts the file name to size. The bytes past the committed length of a segment are

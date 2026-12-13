@@ -675,7 +675,7 @@ func (h *handle) size(key uint32, n uint16) (int64, error) {
 // can match either file.
 func (h *handle) warnBoth(key uint32, n uint16) error {
 	name := fileName(key, n)
-	for _, f := range []string{name, name + tempSuffix} {
+	for _, f := range []string{name, name + TempSuffix} {
 		if ok, err := h.fs.Exists(f); err != nil || !ok {
 			return err
 		}
@@ -685,7 +685,7 @@ func (h *handle) warnBoth(key uint32, n uint16) error {
 		"read a data file that an old compaction did not finish; its values can be "+
 			"wrong",
 		zap.String("file", name),
-		zap.String("copy", name+tempSuffix),
+		zap.String("copy", name+TempSuffix),
 	)
 	return nil
 }

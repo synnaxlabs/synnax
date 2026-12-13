@@ -1,0 +1,335 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/alamos/testutil"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
+)
+
+// afterOrphans waits for the orphan pass of the Run of db: a delete of an empty time
+// range waits for it and deletes nothing.
+func afterOrphans(ctx context.Context, db *cesium.DB) error {
+	return db.DeleteTimeRange(ctx, nil, telem.TimeRange{})
+}
+
+// treeOf returns the bytes of each file under fs by its path.
+func treeOf(fs xfs.FS) (map[string][]byte, error) {
+	files := make(map[string][]byte)
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		infos, err := fs.List(dir)
+		if err != nil {
+			return err
+		}
+		for _, info := range infos {
+			name := path.Join(dir, info.Name())
+			if info.IsDir() {
+				err = walk(name)
+			} else {
+				files[name], err = xfs.ReadFile(fs, name)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return files, walk("")
+}
+
+var _ = Describe("Leftovers of the old layout", func() {
+	const (
+		kept = "kept a file of an old compaction, which can hold the bytes of an old " +
+			"data file"
+		moved = "moved the file that the conversion read for a missing old data file " +
+			"into place"
+	)
+	// removable holds the leftovers that an open that holds the identity removes: a
+	// directory that an old delete renamed, and the copy that an old truncate was
+	// writing.
+	removable := []string{
+		"9-DELETE-77/meta.json",
+		"9-DELETE-77/1.domain",
+		"2/1-5.truncated.tmp",
+	}
+	// leftovers holds the leftovers that every open keeps: an old quarantine, the files
+	// of old compactions whose data file exists, and a directory that the conversion
+	// skips, with a copy of an old truncate in it.
+	leftovers := []string{
+		"2/1-5.truncated",
+		"2/2.domain_gc",
+		"3/1.domain_temp",
+		"50/meta.json",
+		"50/1.domain",
+		"50/1-5.truncated.tmp",
+	}
+	var (
+		disk *fault.FS
+		keys []cesium.ChannelKey
+		want map[cesium.ChannelKey][]byte
+	)
+	BeforeEach(func(ctx SpecContext) {
+		disk = MustSucceed(fault.New(fault.Config{}))
+		root := oldRootOf("one-writer")
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		keys = keysOf(root)
+		want = heldBy(ctx, root)
+		for i, name := range append(slices.Clone(removable), leftovers...) {
+			Expect(xfs.WriteFile(disk, name, []byte{byte(i), 1, 2})).To(Succeed())
+		}
+	})
+	// convert converts disk at a first open, and returns the identity of its heads.
+	convert := func(ctx SpecContext, opts ...cesium.Option) uint64 {
+		GinkgoHelper()
+		db, closeDB := openConverted(ctx, disk, opts...)
+		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+		Expect(afterOrphans(ctx, db)).To(Succeed())
+		id := db.Identity().DB
+		closeDB()
+		return id
+	}
+	// reopen opens disk with the identity id, checks its samples, and waits for its
+	// orphan pass.
+	reopen := func(ctx SpecContext, id uint64, opts ...cesium.Option) {
+		GinkgoHelper()
+		db, closeDB := openConverted(
+			ctx,
+			disk,
+			append([]cesium.Option{cesium.WithIdentity(id)}, opts...)...,
+		)
+		Expect(afterOrphans(ctx, db)).To(Succeed())
+		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+		closeDB()
+	}
+
+	It("Should keep every leftover at the conversion, and log each file of an old "+
+		"compaction", func(ctx SpecContext) {
+		before := filesOf(disk)
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+		convert(ctx, cesium.WithInstrumentation(ins))
+		after := filesOf(disk)
+		for _, name := range append(slices.Clone(removable), leftovers...) {
+			Expect(after).To(HaveKeyWithValue(name, before[name]), name)
+		}
+		Expect(logs.FilterMessage(kept).AllUntimed()).To(ConsistOf(
+			HaveField("Context", ContainElement(HaveField("String", "2/2.domain_gc"))),
+			HaveField(
+				"Context",
+				ContainElement(HaveField("String", "3/1.domain_temp")),
+			),
+		))
+	})
+
+	It("Should remove the renamed directories and the truncate copies at an open "+
+		"that holds the identity, and keep every other leftover and each skipped "+
+		"directory", func(ctx SpecContext) {
+		before := filesOf(disk)
+		id := convert(ctx)
+		for range 2 {
+			reopen(ctx, id)
+			after := filesOf(disk)
+			for _, name := range removable {
+				Expect(after).ToNot(HaveKey(name))
+			}
+			for _, name := range leftovers {
+				Expect(after).To(HaveKeyWithValue(name, before[name]), name)
+			}
+			Expect(disk.Exists("9-DELETE-77")).To(BeFalse())
+		}
+	})
+
+	It("Should read an old data file that only the file of its compaction holds, and "+
+		"move that file into place at an open that holds the identity",
+		func(ctx SpecContext) {
+			Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+			b := MustSucceed(xfs.ReadFile(disk, "2/1.domain_temp"))
+			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			id := convert(ctx, cesium.WithInstrumentation(ins))
+			Expect(logs.FilterMessage(kept).FilterField(zapcore.Field{
+				Key:    "file",
+				Type:   zapcore.StringType,
+				String: "2/1.domain_temp",
+			}).AllUntimed()).To(ConsistOf(HaveField("Context", ContainElement(
+				HaveField("Integer", int64(1)),
+			))))
+			Expect(disk.Exists("2/1.domain")).To(BeFalse())
+
+			reopen(ctx, id, cesium.WithInstrumentation(ins))
+			Expect(xfs.ReadFile(disk, "2/1.domain")).To(Equal(b))
+			Expect(disk.Exists("2/1.domain_temp")).To(BeFalse())
+			Expect(logs.FilterMessage(moved).Len()).To(Equal(1))
+			reopen(ctx, id, cesium.WithInstrumentation(ins))
+			Expect(logs.FilterMessage(moved).Len()).To(Equal(1))
+		})
+
+	It("Should remove the file of an old compaction that holds the only copy of an "+
+		"old data file once a delete frees its last segment, and keep one beside its "+
+		"data file", func(ctx SpecContext) {
+		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+		db, closeDB := openConverted(ctx, disk)
+		id := db.Identity().DB
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{2, 3},
+			telem.TimeRangeMax,
+		)).To(Succeed())
+		Eventually(func() []string {
+			var left []string
+			for name := range filesOf(disk) {
+				if strings.Contains(name, ".domain") &&
+					!strings.HasSuffix(name, "index.domain") &&
+					!strings.HasSuffix(name, "counter.domain") &&
+					(strings.HasPrefix(name, "2/") || strings.HasPrefix(name, "3/")) {
+					left = append(left, name)
+				}
+			}
+			return left
+		}).Should(ConsistOf("2/2.domain_gc", "3/1.domain_temp"))
+		closeDB()
+		want[2], want[3] = []byte{}, []byte{}
+		reopen(ctx, id)
+		Expect(disk.Exists("3/1.domain_temp")).To(BeTrue())
+	})
+
+	It("Should keep the old data files of each channel whose index file the "+
+		"conversion leaves unread", func(ctx SpecContext) {
+		before := filesOf(disk)
+		db, closeDB := openConverted(ctx, unsteadyFS{FS: disk, name: "1/index.domain"})
+		Expect(db.Identity().Unread).To(ContainElement(
+			HaveField("Name", "1/index.domain"),
+		))
+		id := db.Identity().DB
+		closeDB()
+		want = map[cesium.ChannelKey][]byte{1: {}, 2: {}, 3: {}}
+		reopen(ctx, id)
+		after := filesOf(disk)
+		for name, b := range before {
+			if strings.HasSuffix(name, ".domain") && !strings.HasPrefix(name, "9-") {
+				Expect(after).To(HaveKeyWithValue(name, b), name)
+			}
+		}
+	})
+
+	It("Should reach the same files and samples from a crash at each event of the "+
+		"leftover removal", func(ctx SpecContext) {
+		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+		temp := MustSucceed(xfs.ReadFile(disk, "2/1.domain_temp"))
+		id := convert(ctx)
+		disk.Writeback()
+		before := filesOf(disk)
+		// done reports whether fs holds the files of a whole leftover removal.
+		done := func(fs xfs.FS) error {
+			files, err := treeOf(fs)
+			if err != nil {
+				return err
+			}
+			for _, name := range removable {
+				if _, ok := files[name]; ok {
+					return errors.Newf("leftover %s remains", name)
+				}
+			}
+			for _, name := range leftovers {
+				if !bytes.Equal(files[name], before[name]) {
+					return errors.Newf("leftover %s changed", name)
+				}
+			}
+			if !bytes.Equal(files["2/1.domain"], temp) {
+				return errors.New("2/1.domain is not in place")
+			}
+			return nil
+		}
+		// check opens image, a crash image of the reopen, on a goroutine of that open,
+		// so it returns errors and asserts nothing. A second open of the image ends
+		// with the files of a whole removal.
+		check := func(image *fault.FS) error {
+			for range 2 {
+				db, err := cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(image),
+					cesium.WithPointerLog(),
+					cesium.WithIdentity(id),
+					cesium.WithLogFileSize(minLogFileSize),
+				)
+				if err != nil {
+					return err
+				}
+				stop := GoRun(ctx, db.Run)
+				err = afterOrphans(ctx, db)
+				data, readErr := dataOf(ctx, db, keys)
+				if err = errors.Join(err, readErr, stop(), db.Close(ctx)); err != nil {
+					return err
+				}
+				if !maps.EqualFunc(data, want, bytes.Equal) {
+					return errors.New("the read differs from the converted samples")
+				}
+			}
+			return done(image)
+		}
+		var (
+			mu       sync.Mutex
+			taking   = true
+			images   int
+			failures []string
+		)
+		take := func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if !taking {
+				return
+			}
+			image, err := disk.Crash(fault.CrashConfig{
+				RunKey:            uint64(images),
+				EntrySurvivalRate: 0.5,
+				DataSurvivalRate:  0.5,
+			})
+			if err == nil {
+				err = check(image)
+			}
+			if err != nil {
+				failures = append(failures, fmt.Sprintf("image %d: %v", images, err))
+			}
+			images++
+		}
+		db, closeDB := openConverted(
+			ctx,
+			eventFS{FS: disk, onEvent: take},
+			cesium.WithIdentity(id),
+		)
+		Expect(afterOrphans(ctx, db)).To(Succeed())
+		mu.Lock()
+		taking = false
+		mu.Unlock()
+		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+		closeDB()
+		Expect(images).To(BeNumerically(">", 3))
+		Expect(failures).To(BeEmpty())
+		Expect(done(disk)).To(Succeed())
+	})
+})

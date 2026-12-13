@@ -2443,4 +2443,65 @@ var _ = Describe("Read", func() {
 			)
 		})
 	})
+
+	Describe("Files of an old compaction", func() {
+		// writeRoot writes index key 1 with one pointer of three stamps in old file 1,
+		// whose bytes are in each named file.
+		writeRoot := func(r oldRoot, files map[string][]telem.TimeStamp) {
+			GinkgoHelper()
+			r.channel(idx(1))
+			r.pointers(1, old{
+				start: 1 * telem.SecondTS,
+				end:   3*telem.SecondTS + 1,
+				file:  1,
+				size:  24,
+			})
+			for name, ts := range files {
+				r.write(name, stamps(ts...))
+			}
+		}
+		// want returns the snapshot of a root whose old file 1 holds ts.
+		want := func(ts ...telem.TimeStamp) *state.Snapshot {
+			GinkgoHelper()
+			other := xfs.NewMem()
+			writeRoot(
+				oldRoot{fs: other},
+				map[string][]telem.TimeStamp{"1/1.domain": ts},
+			)
+			return MustSucceed(convert.Read(convert.Config{
+				FS:       other,
+				Codec:    codec,
+				Pointers: pointers,
+			})).Snapshot
+		}
+		ts := []telem.TimeStamp{
+			1 * telem.SecondTS,
+			2 * telem.SecondTS,
+			3 * telem.SecondTS,
+		}
+		moved := []telem.TimeStamp{
+			1*telem.SecondTS + 1,
+			2*telem.SecondTS + 1,
+			3*telem.SecondTS + 1,
+		}
+
+		It("Should read an old data file from the file of its compaction where the "+
+			"data file is missing", func() {
+			writeRoot(root, map[string][]telem.TimeStamp{"1/1.domain_temp": ts})
+			s, _ := read()
+			Expect(s).To(Equal(want(ts...)))
+		})
+
+		It("Should read the data file where the file of its compaction is beside it, "+
+			"as the old layout does", func() {
+			writeRoot(root, map[string][]telem.TimeStamp{
+				"1/1.domain":      ts,
+				"1/1.domain_temp": moved,
+				"1/1.domain_gc":   moved,
+			})
+			s, _ := read()
+			Expect(s).To(Equal(want(ts...)))
+			Expect(s).ToNot(Equal(want(moved...)))
+		})
+	})
 })
