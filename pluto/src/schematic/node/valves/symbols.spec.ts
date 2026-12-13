@@ -59,6 +59,15 @@ const SHIPPED: Record<string, Handles> = {
   valve: LINE,
 };
 
+describe("Valves.NAMES", () => {
+  // The symbols toolbar builds an item for each built-in from its names when it loads.
+  it("should name each built-in valve, and nothing else", () => {
+    expect(Object.keys(Valves.NAMES).sort()).toEqual(
+      Object.keys(Valves.BUILTINS).sort(),
+    );
+  });
+});
+
 describe("Valves.BUILTINS", () => {
   const cryogenic = Object.keys(Valves.BUILTINS).filter((n) =>
     n.endsWith("_cryogenic"),
