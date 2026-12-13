@@ -382,10 +382,10 @@ class Socket final : public Port {
     }
 
 public:
-    Socket(Fd fd, synnax::can::bus::Bus props, const Calls &calls, Link opened):
+    Socket(Fd fd, synnax::can::bus::Bus props, Calls calls, Link opened):
         fd(std::move(fd)),
         props(std::move(props)),
-        calls(calls),
+        calls(std::move(calls)),
         opened(std::move(opened)),
         health{
             .state = this->opened.state,
@@ -611,12 +611,12 @@ int restart(const int index) {
     const auto n = ::recv(fd.get(), reply.data(), reply.size(), 0);
     if (n < 0) return errno;
     const auto *h = reinterpret_cast<const nlmsghdr *>(reply.data());
-    if (!NLMSG_OK(h, static_cast<int>(n)) || h->nlmsg_type != NLMSG_ERROR)
-        return EBADMSG;
-    return -static_cast<const nlmsgerr *>(NLMSG_DATA(h))->error;
+    if (NLMSG_OK(h, static_cast<int>(n)) && h->nlmsg_type == NLMSG_ERROR)
+        return -static_cast<const nlmsgerr *>(NLMSG_DATA(h))->error;
+    return EBADMSG;
 }
 
-Backend::Backend(const Calls &calls): calls(calls) {}
+Backend::Backend(Calls calls): calls(std::move(calls)) {}
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &props) {

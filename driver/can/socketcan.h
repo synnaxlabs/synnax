@@ -71,7 +71,7 @@ class Backend final : public can::Backend {
     Calls calls;
 
 public:
-    explicit Backend(const Calls &calls = {});
+    explicit Backend(Calls calls = {});
 
     /// @brief opens a socket on the interface of bus, after check passes on the
     /// interface. The socket reads frames of the CAN FD size when bus has CAN FD.
