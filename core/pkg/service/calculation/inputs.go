@@ -54,11 +54,8 @@ type Unsaved struct {
 	Expression string
 	// Operations are the operations of the calculation.
 	Operations []Operation
-	// Compiled is true when a compile in the same transaction found Reads, so Inputs
-	// reads them instead of analyzing the expression again.
-	Compiled bool
-	// Reads are the channels that the stored calculation reads. Inputs reads them when
-	// Compiled is true, and otherwise passes them to the analysis as the kept channels.
+	// Reads are the channels that the stored calculation reads. Inputs passes them to
+	// the analysis as the kept channels.
 	Reads channel.Keys
 }
 
@@ -189,9 +186,6 @@ func calculationReads(
 	var resetKeys channel.Keys
 	if withResets {
 		resetKeys = resets(u.Operations)
-	}
-	if u.Compiled {
-		return slices.Concat(u.Reads, resetKeys), nil
 	}
 	result, err := analyzer.AnalyzeExpression(
 		ctx,

@@ -189,37 +189,51 @@ var _ = Describe("Old API breaker d", func() {
 			},
 		)
 
-		It("Should broadcast an old API set of the expression on the channel", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			ch := create(ctx, calculated(input))
-			edit := set("expression", fmt.Sprintf("return %s * 3", input.Name))
-			Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-				Key:         ch.Key,
-				DispatchKey: "breaker-d",
-				Actions:     []channel.Action{edit},
-			})).Error().To(Succeed())
-			Expect(actionsOn(ch.Key, "breaker-d")).To(ContainElement(edit))
-		})
+		// apply applies acts with the dispatch key breaker-d to the calculation that
+		// writes the channel with key, as the calculation API does.
+		apply := func(ctx SpecContext, key channel.Key, acts ...calculation.Action) {
+			GinkgoHelper()
+			var c calculation.Calculation
+			Expect(layer.Calculation.NewRetrieve().
+				Where(calculation.MatchOutputs(key)).
+				Entry(&c).
+				Exec(ctx, db)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Calculation.NewWriter(tx).
+					WithDispatchKey("breaker-d").
+					Apply(ctx, c.Key, acts...)
+				return err
+			})).To(Succeed())
+		}
 
-		It("Should broadcast the operations the calculation holds after an old API set",
+		It("Should broadcast a calculation API set of the expression on the channel",
 			func(ctx SpecContext) {
 				input := createChannel(ctx, telem.Float32T)
 				ch := create(ctx, calculated(input))
-				avg := channel.Operation{
-					Type:     channel.OperationTypeAvg,
-					Duration: telem.Second,
-				}
-				// The record drops the none operation.
-				sent := []channel.Operation{{Type: channel.OperationTypeNone}, avg}
-				Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-					Key:         ch.Key,
-					DispatchKey: "breaker-d",
-					Actions:     []channel.Action{set("operations", sent)},
-				})).Error().To(Succeed())
+				expression := fmt.Sprintf("return %s * 3", input.Name)
+				apply(ctx, ch.Key, calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{Expression: expression},
+				))
+				Expect(actionsOn(ch.Key, "breaker-d")).
+					To(ContainElement(set("expression", expression)))
+			},
+		)
+
+		It("Should broadcast the operations of a calculation API set on the channel",
+			func(ctx SpecContext) {
+				input := createChannel(ctx, telem.Float32T)
+				ch := create(ctx, calculated(input))
+				apply(ctx, ch.Key, calculation.NewSetAction(calculation.SetPayload{
+					Path: []string{"operations"},
+					Value: []calculation.Operation{{Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: telem.Second},
+					}}},
+				}))
 				Expect(actionsOn(ch.Key, "breaker-d")).To(ContainElement(
-					set("operations", []channel.Operation{avg}),
+					set("operations", []channel.Operation{{
+						Type:     channel.OperationTypeAvg,
+						Duration: telem.Second,
+					}}),
 				))
 			},
 		)
@@ -441,10 +455,9 @@ var _ = Describe("Old API breaker d", func() {
 				_, err := layer.Calculation.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
-					}),
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{Expression: expression},
+					),
 				)
 				return err
 			})).To(Succeed())

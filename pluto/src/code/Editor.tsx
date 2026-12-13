@@ -108,8 +108,9 @@ interface UseProps {
    */
   resource?: resource.ID;
   /**
-   * stored marks the document as the live text of a stored Arc. The language server
-   * gives it no edits of a channel rename, since the Core edits the stored text.
+   * stored marks the document as the live text of a stored record, such as an Arc or a
+   * calculation. The language server gives it no edits of a channel rename, since the
+   * Core edits the stored text.
    */
   stored?: boolean;
   scrollBeyondLastLine?: boolean;
@@ -274,8 +275,8 @@ const createCustomURI = (
   stored: boolean,
   res?: resource.ID,
 ): string | undefined => {
-  if (isBlock) return `${createURI("block", res)}#${BLOCK_FRAGMENT}`;
   const query = stored ? "?stored" : "";
+  if (isBlock) return `${createURI("block", res)}${query}#${BLOCK_FRAGMENT}`;
   if (isModule) return `${createURI("module", res)}${query}`;
   if (stored || res != null) return `${createURI("automation", res)}${query}`;
   return undefined;

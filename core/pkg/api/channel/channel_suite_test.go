@@ -113,7 +113,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		apiSvc.Replay(),
 	)
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.WritePreparedRetrievable(
+	dispatch = bind.WritePrepared(
 		binder,
 		apiSvc.PrepareDispatch,
 		apiSvc.DispatchPrepared,

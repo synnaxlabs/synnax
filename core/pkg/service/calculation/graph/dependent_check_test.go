@@ -95,9 +95,8 @@ var _ = Describe("Check: a calculation that reads another calculation",
 				_, err := calcs.Calculation.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: expression,
 					}),
 				)
 				return err

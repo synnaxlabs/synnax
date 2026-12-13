@@ -245,10 +245,7 @@ describe("channel.Client", () => {
       const { channels } = await createStreamedClient({
         added: [channel.set({ path: ["dataType"], value: DataType.INT64.toString() })],
       });
-      await channels.dispatch(
-        RENAMED.key,
-        channel.set({ path: ["expression"], value: "return 1" }),
-      );
+      await channels.dispatch(RENAMED.key, channel.rename({ name: "second" }));
       expect(channels.store.get(RENAMED.key)?.dataType).toEqual(DataType.INT64);
     });
   });
@@ -449,10 +446,7 @@ describe("channel.Client", () => {
       stream.push(createdFrame(1));
       await expect.poll(() => channels.store.has(CREATED_KEY)).toBe(true);
       const before = channels.store.get(CREATED_KEY);
-      const sent = channels.dispatch(
-        CREATED_KEY,
-        channel.set({ path: ["expression"], value: "return 1" }),
-      );
+      const sent = channels.dispatch(CREATED_KEY, channel.rename({ name: "second" }));
       stream.push(createdFrame(2));
       stream.push(
         new framer.Frame({

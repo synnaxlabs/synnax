@@ -166,9 +166,15 @@ func expressionOf(ctx context.Context, key channel.Key) string {
 // setExpression applies a set of the expression of the calculated channel with key.
 func setExpression(ctx context.Context, key channel.Key, expr string) {
 	GinkgoHelper()
-	Expect(creator.Apply(ctx, key, calculation.NewSetAction(
-		calculation.SetPayload{Path: []string{"expression"}, Value: expr},
-	))).To(Succeed())
+	Expect(
+		creator.Apply(
+			ctx,
+			key,
+			calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: expr},
+			),
+		),
+	).To(Succeed())
 }
 
 func retrieveChannelDataType(ctx context.Context, key channel.Key) telem.DataType {
@@ -1624,10 +1630,9 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 		}
 		expressionAction := func(expression string) calculation.Action {
-			return calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: expression,
-			})
+			return calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: expression},
+			)
 		}
 
 		It("Should name the first and the last primary input of two new picks", func(
@@ -1863,9 +1868,8 @@ var _ = Describe("Graph", func() {
 			Expect(creator.Apply(
 				ctx,
 				out.Key(),
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return pc_named_b * 2",
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+					Expression: "return pc_named_b * 2",
 				}),
 				calculation.NewSetAction(calculation.SetPayload{
 					Path:  []string{"primary"},

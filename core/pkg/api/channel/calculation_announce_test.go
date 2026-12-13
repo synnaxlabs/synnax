@@ -209,9 +209,7 @@ var _ = Describe("Calculation announcements", func() {
 			Value: value,
 		})
 	}
-	times := func(ch channel.Channel, n int) string {
-		return fmt.Sprintf("return %s * %d", ch.Name, n)
-	}
+	double := func(ch channel.Channel) string { return "return " + ch.Name + " * 2" }
 	calcOf := func(ctx SpecContext, output channel.Key) calculation.Calculation {
 		GinkgoHelper()
 		var c calculation.Calculation
@@ -243,11 +241,11 @@ var _ = Describe("Calculation announcements", func() {
 				w := layer.Calculation.NewWriter(tx)
 				hiddenCalc := calculation.Calculation{
 					Output:     open2.Key(),
-					Expression: times(secret, 3),
+					Expression: "return " + secret.Name + " * 3",
 				}
 				shownCalc := calculation.Calculation{
 					Output:     open1.Key(),
-					Expression: times(visible, 2),
+					Expression: double(visible),
 				}
 				if err := w.Create(ctx, &hiddenCalc); err != nil {
 					return err
@@ -260,7 +258,7 @@ var _ = Describe("Calculation announcements", func() {
 			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
-			Expect(expressions(received)).To(Equal([]string{times(visible, 2)}))
+			Expect(expressions(received)).To(Equal([]string{double(visible)}))
 			Expect(sets("calculation", received)).To(Equal(map[channel.Key][]any{
 				open1.Key(): {calcOf(ctx, open1.Key()).Key.String()},
 			}))
@@ -290,7 +288,7 @@ var _ = Describe("Calculation announcements", func() {
 				w := layer.Calculation.NewWriter(tx)
 				c := calculation.Calculation{
 					Output:     output.Key(),
-					Expression: times(secret, 2),
+					Expression: double(secret),
 				}
 				if err := w.Create(ctx, &c); err != nil {
 					return err
@@ -318,13 +316,13 @@ var _ = Describe("Calculation announcements", func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Virtual:    true,
-				Expression: times(visible, 2),
+				Expression: double(visible),
 			})
 			hiddenOut := createOld(ctx, apichannel.Channel{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Virtual:    true,
-				Expression: times(secret, 2),
+				Expression: double(secret),
 			})
 			shown, hidden := calcOf(ctx, shownOut.Key), calcOf(ctx, hiddenOut.Key)
 			s := reader(
@@ -358,8 +356,8 @@ var _ = Describe("Calculation announcements", func() {
 	)
 
 	It(
-		"Should send a reader the group set and no expression of an old API edit "+
-			"that makes the calculation read a hidden channel",
+		"Should send a reader the group set and no expression of a commit that also "+
+			"makes the calculation read a hidden channel",
 		func(ctx SpecContext) {
 			visible := createChannel(ctx, telem.Float32T)
 			secret := createChannel(ctx, telem.Float32T)
@@ -368,7 +366,7 @@ var _ = Describe("Calculation announcements", func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Virtual:    true,
-				Expression: times(visible, 2),
+				Expression: double(visible),
 			})
 			g := createChannelGroup(ctx, "announce-check-"+uuid.New().String())
 			s := reader(
@@ -379,14 +377,23 @@ var _ = Describe("Calculation announcements", func() {
 				channel.ResourceID(witness.Key()),
 			)
 			open(ctx, s, witness)
-			Expect(dispatch(AuthedCtx(ctx, admin), apichannel.DispatchRequest{
-				Key:         out.Key,
-				DispatchKey: "announce-check",
-				Actions: []channel.Action{
-					setOf("expression", times(secret, 4)),
-					setOf("group", g.Key.String()),
-				},
-			})).Error().To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if _, err := layer.Calculation.NewWriter(tx).Apply(
+					ctx,
+					calcOf(ctx, out.Key).Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return " + secret.Name + " * 4",
+					}),
+				); err != nil {
+					return err
+				}
+				_, err := apiSvc.Dispatch(ctx, tx, apichannel.DispatchRequest{
+					Key:         out.Key,
+					DispatchKey: "announce-check",
+					Actions:     []channel.Action{setOf("group", g.Key.String())},
+				})
+				return err
+			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
 			Expect(expressions(received)).To(BeEmpty())
@@ -408,7 +415,7 @@ var _ = Describe("Calculation announcements", func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Virtual:    true,
-				Expression: times(input, 2),
+				Expression: double(input),
 			})
 			rename(ctx, witness)
 			received := until(witness)
@@ -433,7 +440,7 @@ var _ = Describe("Calculation announcements", func() {
 			), witness)
 			c := calculation.Calculation{
 				Output:     output.Key(),
-				Expression: times(input, 2),
+				Expression: double(input),
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -500,7 +507,7 @@ var _ = Describe("Calculation announcements", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				c := calculation.Calculation{
 					Output:     output.Key(),
-					Expression: times(input, 2),
+					Expression: double(input),
 				}
 				return layer.Calculation.NewWriter(tx).Create(ctx, &c)
 			})).To(Succeed())

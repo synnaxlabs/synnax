@@ -12,6 +12,7 @@ package api_test
 import (
 	"context"
 	"io"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -96,6 +98,14 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("license edition", license.ErrEdition, "sy.license.edition"),
 		Entry("license fingerprint", license.ErrFingerprint, "sy.license.fingerprint"),
 		Entry("too many channels", license.ErrTooMany, "sy.license.too_many"),
+		Entry(
+			"changed expression",
+			calculation.ExpressionChangedError{
+				Key:        uuid.New(),
+				Expression: "return 2",
+			},
+			"sy.calculation.expression_changed",
+		),
 	)
 	DescribeTable(
 		"Should keep the wire type of a link refusal",

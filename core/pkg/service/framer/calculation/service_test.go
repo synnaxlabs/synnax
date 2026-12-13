@@ -446,9 +446,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				_, err := calcSvc.NewWriter(tx).Apply(
 					ctx,
 					record.Key,
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: fmt.Sprintf("return %s * 3", base.Name),
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: fmt.Sprintf("return %s * 3", base.Name),
 					}),
 				)
 				return err
@@ -1598,9 +1597,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				_, err := calcSvc.NewWriter(tx).Apply(
 					ctx,
 					record.Key,
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: expression,
 					}),
 				)
 				return err
@@ -2794,9 +2792,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(creator.Apply(
 					ctx,
 					calc.Key(),
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: fmt.Sprintf("return %s * 3", bases[0].Name),
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: fmt.Sprintf("return %s * 3", bases[0].Name),
 					}),
 				)).To(Succeed())
 				Eventually(changed).Should(Receive())
@@ -2848,9 +2845,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcs[0].Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", bases[0].Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", bases[0].Name),
 				}),
 			)).To(Succeed())
 
@@ -2912,9 +2908,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcCh.Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", baseCh.Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", baseCh.Name),
 				}),
 			)).To(Succeed())
 			Eventually(changed).Should(Receive())
@@ -2981,9 +2976,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcs[0].Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", baseCh2.Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", baseCh2.Name),
 				}),
 			)).To(Succeed())
 
