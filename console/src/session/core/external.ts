@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/session/core/middleware";
+export * from "@/session/core/params";
 export * from "@/session/core/selectors";
 export * from "@/session/core/slice";
 export * from "@/session/core/synchronizer";

@@ -24,18 +24,11 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/stable/stable.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::stable {
 namespace {
-runtime::node::Context make_context() {
-    return runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 /// @brief Builds an IR with an upstream source node connected to a stable_for node.
 struct TestSetup {
@@ -46,13 +39,7 @@ struct TestSetup {
         const int64_t duration_ns,
         const types::Kind kind = types::Kind::U8
     ):
-        ir(build_ir(duration_ns, kind)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(duration_ns, kind)), state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_stable_node() {
         return ASSERT_NIL_P(this->state->node("stable"));
@@ -505,33 +492,20 @@ TEST(StableModuleTest, CreatesNodeWithQualifiedTypeViaMultiFactory) {
 /// @brief A stable_for node carrying its duration config but missing the data
 /// input must fail at construction.
 TEST(StableConstructionTest, ErrorsWhenInputMissing) {
-    types::Param duration;
-    duration.name = "duration";
-    duration.type = types::Type{.kind = types::Kind::I64};
-    duration.value = 5 * x::telem::SECOND.nanoseconds();
-    types::Param out;
-    out.name = ir::default_output_param;
-    out.type = types::Type{.kind = types::Kind::U8};
-    ir::Node n;
-    n.key = "stable";
-    n.type = "stable_for";
-    n.inputs.push_back(duration);
-    n.outputs.push_back(out);
-    ir::IR ir;
-    ir.nodes.push_back(n);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
+    const auto f = testutil::fixture_of(
+        testutil::make_node(
+            "stable",
+            "stable_for",
+            {testutil::param(
+                "duration",
+                types::Kind::I64,
+                5 * x::telem::SECOND.nanoseconds()
+            )},
+            {testutil::param(ir::default_output_param, types::Kind::U8)}
         )
     );
     Module module;
-    ASSERT_OCCURRED_AS_P(
-        module.create(
-            runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(state->node("stable")))
-        ),
-        x::errors::NOT_FOUND
-    );
+    ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
 }
 
 /// @brief wires source -> stable with a var-bound duration: value holds the declared
@@ -551,12 +525,7 @@ public:
         const std::optional<types::Unit> &to = std::nullopt
     ):
         prog(build_ir(initial, from, to)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = prog, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )),
+        state(testutil::open_state(prog)),
         node(
             ASSERT_NIL_P(StableForInputs::create(this->prog.nodes[2].inputs)),
             ASSERT_NIL_P(this->state->node("stable")),

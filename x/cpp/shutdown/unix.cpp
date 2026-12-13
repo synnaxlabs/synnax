@@ -50,7 +50,8 @@ void listen_stdin() {
             break;
         }
         if (should_shutdown()) break;
-        if (ret > 0 && fds[0].revents & POLLIN) {
+        // A pipe whose writer closed reports only POLLHUP, and the read then sees EOF.
+        if (ret > 0 && fds[0].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
             const ssize_t n = read(STDIN_FILENO, buffer, sizeof(buffer) - 1);
             if (n <= 0) break;
 

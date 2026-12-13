@@ -43,12 +43,10 @@ func wrapText(text string, firstLineWidth, subsequentLineWidth int) []string {
 		return nil
 	}
 
-	// Split by paragraph breaks (double newline)
 	paragraphs := strings.Split(text, "\n\n")
 	var allLines []string
 
 	for pIdx, para := range paragraphs {
-		// Normalize single newlines to spaces within the paragraph
 		para = strings.ReplaceAll(para, "\n", " ")
 		// Collapse multiple spaces
 		words := strings.Fields(para)

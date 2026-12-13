@@ -316,6 +316,9 @@ type txState struct {
 	// changes is what the typed writes through the transaction changed. Only the
 	// goroutine that writes through the transaction touches it.
 	changes changeList
+	// deriving counts the calls of Derive that are running on the transaction. Only
+	// the goroutine that writes through the transaction touches it.
+	deriving int
 	// attached holds the values of each Attachment. Only the goroutine that writes
 	// through the transaction touches it.
 	attached []attached

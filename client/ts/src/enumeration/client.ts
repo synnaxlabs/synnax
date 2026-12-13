@@ -118,11 +118,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Enumeration, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/enumeration/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -137,8 +133,6 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // A matching enumeration whose uses the client does not hold fetches the query
-        // again.
         matches: (enumeration, req) =>
           uses.match(enumeration, req, matches(enumeration, req.where)),
         serverComputed: (req) => serverComputed(req.where),

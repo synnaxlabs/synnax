@@ -53,7 +53,7 @@ class SYMBOLS(Enum):
 
 @dataclass(frozen=True)
 class SynnaxConnection:
-    """Data class representing the Synnax connection parameters."""
+    """The Synnax connection parameters."""
 
     server_address: str = "localhost"
     port: int = 9090
@@ -99,7 +99,7 @@ DEFAULT_OPTIONS = RunOptions()
 
 @dataclass
 class Test:
-    """Data class to store test execution results."""
+    """The result of one test."""
 
     test_name: str
     status: STATUS

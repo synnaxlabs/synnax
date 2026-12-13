@@ -13,10 +13,11 @@ import { filter, http, id, net, payload, telem, uuid, zod } from "@synnaxlabs/x"
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import { group } from "@/group";
+import { httpAuth } from "@/http/auth";
 import { icd } from "@/icd";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
-import { secret } from "@/secret";
 import { status } from "@/status";
 import { tls } from "@/tls";
 
@@ -59,92 +60,6 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** NoneAuth sends no credentials. */
-export const noneAuthZ = z.object({
-  type: z.literal("none"),
-});
-export interface NoneAuth extends z.infer<typeof noneAuthZ> {}
-
-/** BearerAuth sends a bearer token in the Authorization header. */
-export const bearerAuthZ = z.object({
-  type: z.literal("bearer"),
-  /** token is the secret that holds the bearer token. */
-  token: secret.keyZ
-    .min(1, "Token is required")
-    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Token is required"),
-});
-export interface BearerAuth extends z.infer<typeof bearerAuthZ> {}
-
-/** BasicAuth sends a user name and password with HTTP basic authentication. */
-export const basicAuthZ = z.object({
-  type: z.literal("basic"),
-  /** username is the user name to authenticate with. */
-  username: z.string().min(1, "Username is required"),
-  /** password is the secret that holds the password. */
-  password: secret.keyZ
-    .min(1, "Password is required")
-    .refine(
-      (v) => v !== "00000000-0000-0000-0000-000000000000",
-      "Password is required",
-    ),
-});
-export interface BasicAuth extends z.infer<typeof basicAuthZ> {}
-
-/** APIKeyHeaderAuth sends an API key in a request header. */
-export const apiKeyHeaderAuthZ = z.object({
-  type: z.literal("api_key_header"),
-  /** key is the secret that holds the API key. */
-  key: secret.keyZ
-    .min(1, "Key is required")
-    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Key is required"),
-  /** header is the name of the header that carries the key. */
-  header: z.string().min(1, "Header is required"),
-});
-export interface APIKeyHeaderAuth extends z.infer<typeof apiKeyHeaderAuthZ> {}
-
-/** APIKeyQueryParamAuth sends an API key in a URL query parameter. */
-export const apiKeyQueryParamAuthZ = z.object({
-  type: z.literal("api_key_query_param"),
-  /** key is the secret that holds the API key. */
-  key: secret.keyZ
-    .min(1, "Key is required")
-    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Key is required"),
-  /** parameter is the name of the URL query parameter that carries the key. */
-  parameter: z.string().min(1, "Parameter is required"),
-});
-export interface APIKeyQueryParamAuth extends z.infer<typeof apiKeyQueryParamAuthZ> {}
-
-export const AUTH_TYPES = [
-  "none",
-  "bearer",
-  "basic",
-  "api_key_header",
-  "api_key_query_param",
-] as const;
-export const authTypeZ = z.enum(AUTH_TYPES);
-export type AuthType = z.infer<typeof authTypeZ>;
-
-/** Auth holds the credentials that the Driver sends with each request. */
-export const authZ = z.discriminatedUnion("type", [
-  noneAuthZ,
-  bearerAuthZ,
-  basicAuthZ,
-  apiKeyHeaderAuthZ,
-  apiKeyQueryParamAuthZ,
-]);
-export type Auth =
-  NoneAuth | BearerAuth | BasicAuth | APIKeyHeaderAuth | APIKeyQueryParamAuth;
-
-export const AUTH_SCHEMAS: {
-  [K in AuthType]: z.ZodType<Extract<Auth, { type: K }>>;
-} = {
-  none: noneAuthZ,
-  bearer: bearerAuthZ,
-  basic: basicAuthZ,
-  api_key_header: apiKeyHeaderAuthZ,
-  api_key_query_param: apiKeyQueryParamAuthZ,
-};
 
 /** StringResponse expects a string. */
 export const stringResponseZ = baseResponseZ.extend({
@@ -245,6 +160,8 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  groups?: group.Key[];
+  grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -254,6 +171,10 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     name: filter.stringZ.optional(),
     /** rack selects by rack. */
     rack: filter.setZ(rack.keyZ).optional(),
+    /** groups matches the servers in any of the given groups. */
+    groups: zod.nullToUndefined(group.keyZ.array()),
+    /** grouped matches the servers in a group, or in no group when false. */
+    grouped: z.boolean().optional(),
   },
   () => whereZ,
 );
@@ -331,7 +252,7 @@ export const serverZ = z.object({
    */
   maxConcurrentRequests: z.uint32().min(1).max(64).default(6),
   /** auth holds the credentials that the Driver sends with each request. */
-  auth: authZ.prefault({ type: "none" }),
+  auth: httpAuth.authZ.prefault({ type: "none" }),
   /** healthCheck is the request that the Driver checks the server with. */
   healthCheck: healthCheckZ.prefault({}),
   /** reads bind the values that read tasks poll to channels. */
@@ -348,6 +269,8 @@ export const serverZ = z.object({
     .default(() => []),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
+  /** group is the group the server sits in, if any. */
+  group: group.keyZ.optional(),
 });
 export interface Server extends z.infer<typeof serverZ> {}
 export interface New extends z.input<typeof serverZ> {}

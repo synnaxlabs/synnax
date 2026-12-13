@@ -9,7 +9,7 @@
 
 import "@/cursor/drag.css";
 
-import { box, xy } from "@synnaxlabs/x";
+import { box, scheduler, xy } from "@synnaxlabs/x";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { CSS } from "@/css";
@@ -71,17 +71,11 @@ export const useDrag = ({
     let started = false;
     const listeners = new AbortController();
 
-    // Moves are coalesced to one onMove per animation frame: WebKit delivers
-    // pointermove at input rate, not display rate, so forwarding each event
-    // would run multiple render passes per frame.
-    let frame: number | null = null;
-    let latest: PointerEvent | null = null;
-
-    const flush = (): void => {
-      frame = null;
-      if (latest == null) return;
-      onMove?.(box.construct(start, xy.construct(latest)), latest);
-    };
+    // WebKit sends pointermove at input rate, not display rate, so a call per event
+    // would draw more than once per frame.
+    const move = scheduler.throttleToFrame((me: PointerEvent) =>
+      onMove?.(box.construct(start, xy.construct(me)), me),
+    );
 
     const handleMove = (me: PointerEvent): void => {
       if (me.pointerId !== pointerId) return;
@@ -93,8 +87,7 @@ export const useDrag = ({
         listener?.onStart();
         onStart?.(start, el, press);
       }
-      latest = me;
-      if (frame == null) frame = requestAnimationFrame(flush);
+      move(me);
     };
 
     const handleEnd = (ee: PointerEvent): void => {
@@ -102,10 +95,7 @@ export const useDrag = ({
       listeners.abort();
       // A move queued for the next frame must still reach onMove: consumers
       // persist move-built state on end, and a release can outrun the frame.
-      if (frame != null) {
-        cancelAnimationFrame(frame);
-        flush();
-      }
+      move.flush();
       if (!started) return;
       if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
       onEnd?.(box.construct(start, xy.construct(ee)), ee);

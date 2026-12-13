@@ -74,8 +74,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.click(menu.getByText("Change icon", { exact: true }).first());
     await session.waitFor(page.locator(".console-appearance-dialog").first());
 
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     // Canvas content draws on wall time, which virtual ticks outrun.
     await session.settleWall(1500);
     await session.settle(1200);

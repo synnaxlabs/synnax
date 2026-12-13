@@ -24,6 +24,7 @@ import { uuid } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
+import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { Modals } from "@/platform/modals";
 
 const path = Channel.formPath;
@@ -185,6 +186,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               />
             )}
           </Form.Field>
+          <DescriptionField />
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>

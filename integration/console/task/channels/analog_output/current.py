@@ -29,5 +29,4 @@ class Current(Analog):
         device: str,
         **kwargs: Unpack[OutputOptions],
     ) -> None:
-        """Initialize current output channel with configuration."""
         super().__init__(layout=layout, name=name, device=device, **kwargs)

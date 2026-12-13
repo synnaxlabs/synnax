@@ -454,7 +454,6 @@ func (m *opcodeMatcher) FailureMessage(actual any) string {
 	var b strings.Builder
 	b.WriteString("Opcodes did not match:\n")
 
-	// Show side-by-side comparison
 	maxLen := max(len(actualOpcodes), len(m.expected))
 
 	fmt.Fprintf(&b, "\n%-4s  %-30s  %-30s\n", "Idx", "Expected", "Actual")

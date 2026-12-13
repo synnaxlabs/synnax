@@ -19,7 +19,6 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { type RetrieveMultipleQuery, useList } from "@/device/queries";
-import { StatusBadge } from "@/device/StatusBadge";
 import type { Flux } from "@/flux";
 import { Location } from "@/location";
 import { Status } from "@/status";
@@ -74,7 +73,9 @@ const DEVICE_ICON = <Icon.Device />;
 const DIALOG_PROPS = { className: CSS.BE("device-select", "dialog") };
 
 const renderStatus = (entry: unknown): ReactElement | undefined =>
-  entry == null ? undefined : <StatusBadge status={(entry as device.Device).status} />;
+  entry == null ? undefined : (
+    <Status.ConnectionBadge status={(entry as device.Device).status} />
+  );
 
 export interface SelectSingleProps
   extends

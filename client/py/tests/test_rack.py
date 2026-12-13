@@ -15,7 +15,7 @@ import pytest
 
 import synnax as sy
 from synnax import rack
-from x import filter
+from x import filter, net
 from x.testutil import assert_eventually, untyped
 
 
@@ -113,18 +113,16 @@ class TestRackClient:
     def test_delete_rack_attached(self, client: sy.Synnax) -> None:
         """Should raise a validation error if devices are attached to the rack"""
         rack = client.racks.create(name="test")
-        client.devices.create(
-            key=str(uuid4()),
-            name="test",
-            make="ni",
-            model="pxi",
-            rack=rack.key,
-            location="dev1",
-            properties={"foo": "bar"},
+        client.tcp.servers.create(
+            sy.tcp.server.Server(
+                rack=rack.key,
+                name="test",
+                address=net.Endpoint(host="10.0.0.2", port=502),
+            )
         )
         with pytest.raises(
             sy.ValidationError,
-            match=r"^cannot delete rack test because device test uses it as its rack$",
+            match=r"^cannot delete rack test because .* test uses it as its rack$",
         ):
             client.racks.delete([rack.key])
 

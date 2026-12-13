@@ -330,6 +330,41 @@ var _ = Describe("Go Filter Plugin", func() {
 				)
 		})
 
+		It("Should validate the enum values of a typed line of a list alias", func() {
+			resp := MustGenerate(thing+`
+				Kinds = Kind[]
+				Where filter Thing {
+					kinds Kinds
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"for i, v := range l {",
+					`errors.Wrapf(validate.ErrValidation, "invalid kinds %q", v),`,
+					"fs = append(fs, MatchKinds(l...))",
+				)
+		})
+
+		It(
+			"Should validate the enum values of a typed line of a generic list alias",
+			func() {
+				resp := MustGenerate(thing+`
+				List<T> = T[]
+				Where filter Thing {
+					kinds List<Kind>
+				}
+			`, "thing", loader, p)
+				ExpectContent(resp, "where.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"for i, v := range l {",
+						`errors.Wrapf(validate.ErrValidation, "invalid kinds %q", v),`,
+						"fs = append(fs, MatchKinds(l...))",
+					)
+			},
+		)
+
 		It(
 			"Should pass every value of an in to one call of a typed operator line",
 			func() {

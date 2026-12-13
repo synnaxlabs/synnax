@@ -44,7 +44,7 @@ class CANWrite(BusWriteCase[can.WriteTask]):
     def task(self, *, name: str, targets: list[sy.bus.WriteTarget]) -> can.WriteTask:
         return can.WriteTask(
             name=name,
-            device=self.retrieve_device().key,
+            device=self.client.can.buses.retrieve(name=self.device_name).key,
             targets=targets,
         )
 

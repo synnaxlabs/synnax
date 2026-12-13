@@ -332,8 +332,8 @@ int run(const Config &config) {
         LOG(ERROR) << "Application error: " << e.what();
     }
 
-    // Cleanup. On failure, send STOPPING=1 alone so the error stays visible as the
-    // unit's STATUS instead of being overwritten with "Stopping".
+    // On failure, send STOPPING=1 alone so the error stays visible as the unit's STATUS
+    // instead of being overwritten with "Stopping".
     if (failed)
         notify("STOPPING=1");
     else

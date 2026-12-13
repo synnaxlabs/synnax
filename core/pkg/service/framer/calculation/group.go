@@ -112,6 +112,7 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		ControlSubject: control.Subject{Name: "Calculation"},
 		Keys:           writeKeys,
 		Start:          telem.Now(),
+		Aligned:        new(true),
 	})
 	if err != nil {
 		return nil, errors.Join(err, cfg.calculators.Close())

@@ -1,0 +1,35 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/rack/v2"
+import "schemas/synnax/versions/status/v2"
+
+Key = v0.Key
+
+StatusDetails struct {
+    rack    rack.Key {
+        @doc value "is the key of the rack the chassis belongs to."
+    }
+    chassis Key      {
+        @doc value "is the key of the chassis."
+    }
+
+    @doc value "identifies the chassis and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the operational status of a chassis."
+}
+
+Chassis struct extends v0.Chassis {
+    group group.Key? {
+        @doc value "is the group the chassis sits in, if any."
+    }
+}

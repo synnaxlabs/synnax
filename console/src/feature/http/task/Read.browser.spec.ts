@@ -85,7 +85,7 @@ const createDraft = async (
   config: z.infer<HTTP.Task.ReadSchemas["config"]>,
 ) => await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.READ_SCHEMAS);
 
-preloadForms(HTTP.Task.FORMS);
+await preloadForms(HTTP.Task.FORMS);
 
 const client = createTestClient();
 
