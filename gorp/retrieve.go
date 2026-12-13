@@ -161,7 +161,8 @@ func (r Retrieve[K, E]) OrderBy(o OrderQuery[K, E]) Retrieve[K, E] {
 func (r Retrieve[K, E]) hasOrderBy() bool { return r.orderBy != nil }
 
 // Entries binds a slice that Exec fills with results. Repeated calls to Entry or
-// Entries will override all previous calls to Entries or Entry.
+// Entries will override all previous calls to Entries or Entry. Exec fails when entries
+// is nil.
 func (r Retrieve[K, E]) Entries(entries *[]E) Retrieve[K, E] {
 	r.entries.bindMultiple(entries)
 	r.nilEntries = entries == nil
@@ -190,7 +191,8 @@ func (r Retrieve[K, E]) keysRequired() bool {
 // When the filter is exactly Where(MatchKeys(...)) and SkipMissingKeys is not set, Exec
 // returns query.ErrNotFound, joined with any other error, if a requested key has no
 // entry. Otherwise a missing key is a non-match. A query bound to a single entry with
-// no result returns query.ErrNotFound for any filter shape.
+// no result returns query.ErrNotFound for any filter shape. A query that Entries bound
+// to a nil slice returns an error wrapping validate.ErrValidation.
 func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 	checkForNilTx("Retriever.Exec", snap)
 	if r.nilEntries {
