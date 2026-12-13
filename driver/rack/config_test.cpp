@@ -1016,7 +1016,10 @@ TEST_F(RackConfigTest, RunEveryBuiltIntegrationByDefault) {
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
     ASSERT_EQ(cfg.integrations, built_integrations());
     for (const auto &bus:
-         {serial::INTEGRATION_NAME, tcp::INTEGRATION_NAME, udp::INTEGRATION_NAME})
+         {serial::INTEGRATION_NAME,
+          tcp::INTEGRATION_NAME,
+          udp::INTEGRATION_NAME,
+          websocket::INTEGRATION_NAME})
         EXPECT_NE(std::ranges::find(cfg.integrations, bus), cfg.integrations.end());
 }
 

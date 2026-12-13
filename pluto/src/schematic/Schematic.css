@@ -26,11 +26,23 @@
     --xy-resize-background-color: var(--pluto-primary-z);
 
     /* A member of a selected group leaves its fill, its ring, and its grips to the
-       group box. */
-    .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered))
-        .pluto-symbol-primitive {
-        /* make an inset box shadow to simulate a background */
-        box-shadow: 0 0 0 1000px var(--pluto-primary-z-20) inset !important;
+       group box. A tank tints its own outline, which a box shadow cannot follow, and a
+       symbol drawn smaller than the box it keeps fills its drawing. */
+    .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered)) {
+        :is(
+            .pluto-symbol-primitive:not(
+                .pluto-tank,
+                :has(> .pluto-custom-drawing__frame)
+            ),
+            .pluto-custom-drawing__frame > svg
+        ) {
+            /* make an inset box shadow to simulate a background */
+            box-shadow: 0 0 0 1000px var(--pluto-primary-z-20) inset !important;
+        }
+
+        .pluto-tank__tint {
+            fill: var(--pluto-primary-z-20);
+        }
     }
 
     .react-flow__resize-control {
@@ -164,6 +176,7 @@
 
         & .pluto-symbol-primitive,
         & .pluto-symbol__part--clickable,
+        & .pluto-custom-drawing__frame > svg,
         .pluto-control-chip {
             pointer-events: none;
         }
@@ -208,13 +221,23 @@
         }
 
         /* After the focus rule, so a focused node keeps its ring. A highlighted node
-           takes the hover outline instead. */
+           takes the hover outline instead. A symbol drawn smaller than the box it keeps
+           rings its drawing. */
+        .react-flow__node.selected:not(
+                :has(
+                    > .pluto-schematic__node--covered,
+                    > .pluto-schematic__node--highlighted
+                ),
+                :has(.pluto-custom-drawing__frame)
+            ),
         .react-flow__node.selected:not(
                 :has(
                     > .pluto-schematic__node--covered,
                     > .pluto-schematic__node--highlighted
                 )
-            ) {
+            )
+            .pluto-custom-drawing__frame
+            > svg {
             border-radius: var(--pluto-border-radius);
             outline: 1px solid var(--pluto-primary-z-60);
             outline-offset: 2px;
@@ -231,7 +254,12 @@
 
         /* A symbol or group whose layer is under the pointer. The selection and focus
            rings leave the outline to it. */
-        .react-flow__node:has(> .pluto-schematic__node--highlighted) {
+        .react-flow__node:has(> .pluto-schematic__node--highlighted):not(
+                :has(.pluto-custom-drawing__frame)
+            ),
+        .react-flow__node:has(> .pluto-schematic__node--highlighted)
+            .pluto-custom-drawing__frame
+            > svg {
             border-radius: var(--pluto-border-radius);
             outline: 1px solid var(--pluto-primary-z);
             outline-offset: 2px;

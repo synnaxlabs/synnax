@@ -27,6 +27,7 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -64,7 +65,7 @@ func openStreamer(ctx context.Context, key channel.Key) (
 			var res framer.StreamerResponse
 			g.Expect(responses.Outlet()).To(Receive(&res))
 			lists := MustSucceed(
-				res.Frame.SeriesAt(0).DecodeJSON[[]distframer.HistoryChange](),
+				SeriesAt(res.Frame, 0).DecodeJSON[[]distframer.HistoryChange](),
 			)
 			var found bool
 			change, found = lo.Find(

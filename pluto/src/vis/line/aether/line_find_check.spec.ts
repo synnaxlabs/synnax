@@ -48,7 +48,7 @@ const findIn = (
   y: telemTest.TestSource<Data>,
   target: number,
 ): { x: number; y: number } => {
-  const l = lineTest.mount(x, y);
+  const { line: l } = lineTest.mount(x, y);
   lineTest.frame(l, PROPS);
   return l.findByXValue(PROPS, target).value;
 };

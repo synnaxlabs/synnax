@@ -27,7 +27,9 @@ dispatches every release ([RFC 0058](docs/tech/rfc/0058-release-workflow.md)).
   architecture. Never a file-by-file walk.
 - One review tier label. Answer every Sedosaur comment with a fix or a reason. A
   `review/bot` PR that is not a draft merges by itself once CI and the gate pass. The
-  author merges a `review/human` PR once the gate passes.
+  author merges a `review/human` PR once the gate passes. A `review/human` PR that the
+  bot opened merges by itself once a maintainer approves its head and CI and the gate
+  pass.
 - The `preview` label deploys a live Core with the Console for the PR, and each push
   while the label stays deploys it again. Add it when the PR changes the Console UI or
   needs a live Core to review. `preview/docs`, `preview/foundation`, `preview/landing`,
@@ -112,7 +114,8 @@ withdrawn finding out until its file changes. For a finding with no thread, they
 evidence in a PR comment that mentions `@sedosaur`. A comment starts no review: the
 review of the next push, or of a `repeat=true` dispatch, weighs it. Sedosaur answers any
 other reply of a writer or an agent, such as "Fixed in <commit>", with how to dismiss.
-The gate does not wait for a human approval on either tier, except on a fork. A change
+The gate does not wait for a human approval on either tier, except on a fork. Auto-merge
+of a bot `review/human` PR waits for a maintainer's approval of its head. A change
 request blocks the merge until its reviewer approves. When a person who wrote the PR
 asks that reviewer for a new review, `Dismiss - Review` dismisses the change request at
 once. The PR can then merge before the reviewer looks again, so ask only when the fix is

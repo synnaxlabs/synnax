@@ -58,8 +58,10 @@ import (
 	udpsocketversions "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
+	websocketserverversions "github.com/synnaxlabs/synnax/pkg/service/websocket/server/versions"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -69,7 +71,7 @@ func receiveSamples(responses confluence.Outlet[framer.StreamerResponse]) [][]by
 	var res framer.StreamerResponse
 	Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 	var samples [][]byte
-	for s := range res.Frame.SeriesAt(0).Samples() {
+	for s := range SeriesAt(res.Frame, 0).Samples() {
 		samples = append(samples, s)
 	}
 	return samples
@@ -387,6 +389,12 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[udpsocketversions.Key, udpsocketversions.Socket](),
 				"sy_udp_socket_set",
 				"sy_udp_socket_delete",
+			),
+			Entry(
+				"websocketserver.Server",
+				defaultChannelNames[websocketserverversions.Key, websocketserverversions.Server](),
+				"sy_websocket_server_set",
+				"sy_websocket_server_delete",
 			),
 		)
 	})

@@ -19,11 +19,13 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -58,11 +60,14 @@ var (
 	taskSvc    *task.Service
 	arcTaskSvc *arctask.Service
 	statusSvc  *status.Service
+	framerSvc  *framer.Service
 	rackSvc    *rack.Service
 	testRack   *rack.Rack
 	imexSvc    *imex.Service
 	arcTable   *arc.Table
 	clock      *timetestutil.Clock
+	// calculationSvc stores the calculations of the suite.
+	calculationSvc *calculation.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -70,6 +75,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	clock = timetestutil.NewClock(time.Now())
 	db = node.DB
+	framerSvc = node.Framer
 	groupSvc = MustOpen(
 		group.OpenService(
 			ctx,
@@ -90,6 +96,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
 		Group:   groupSvc,
+	}))
+	calculationSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		DB:      db,
+		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: db,
@@ -129,6 +140,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Task:                taskSvc,
 		MatchTasks:          arcTaskSvc.MatchArcs,
 		Status:              statusSvc,
+		Calculation:         calculationSvc,
 		ImEx:                imexSvc,
 		TextSweepQuiescence: 5 * telem.Second,
 		TextSweepThreshold:  1,

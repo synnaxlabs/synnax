@@ -24,6 +24,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -135,16 +136,20 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held:              apiauth.HeldTables(),
 	}))
 	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
-		DB:              db,
-		Arc:             arcSvc,
-		Status:          statusSvc,
-		Channel:         channelSvc,
-		Calculation:     svc.Calculation,
-		RBAC:            rbacSvc,
-		DispatchChannel: bind.WriteRetrievable(binder, apiChannelSvc.Dispatch),
-		Stopper:         svc.TaskStopper,
+		DB:          db,
+		Arc:         arcSvc,
+		Status:      statusSvc,
+		Channel:     channelSvc,
+		Calculation: svc.Calculation,
+		RBAC:        rbacSvc,
+		DispatchChannel: bind.WritePreparedRetrievable(
+			binder,
+			apiChannelSvc.PrepareDispatch,
+			apiChannelSvc.DispatchPrepared,
+		),
+		Stopper: svc.TaskStopper,
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.WritePrepared(binder, apiSvc.PrepareDelete, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	updateTask = bind.WritePrepared(binder, apiSvc.PrepareUpdateTask, apiSvc.UpdateTask)

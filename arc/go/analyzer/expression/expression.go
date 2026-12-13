@@ -172,11 +172,12 @@ func getEqualityOperator(ctx antlr.ParserRuleContext) string {
 
 func getAdditiveOperator(ctx antlr.ParserRuleContext) string {
 	if addCtx, ok := ctx.(parser.IAdditiveExpressionContext); ok {
-		if len(addCtx.AllPLUS()) > 0 {
-			return "+"
-		}
+		// A chain that mixes the operators reports '-', which takes fewer types.
 		if len(addCtx.AllMINUS()) > 0 {
 			return "-"
+		}
+		if len(addCtx.AllPLUS()) > 0 {
+			return "+"
 		}
 	}
 	return "additive"
@@ -334,6 +335,9 @@ func analyzeEquality(ctx context.Context[parser.IEqualityExpressionContext]) {
 	for _, relational := range relExpressions {
 		analyzeRelational(ctx.Child(relational))
 	}
+	if chainedComparison(ctx, len(relExpressions)) {
+		return
+	}
 	validateType(
 		ctx,
 		relExpressions,
@@ -344,19 +348,34 @@ func analyzeEquality(ctx context.Context[parser.IEqualityExpressionContext]) {
 	checkNaNComparison(ctx, relExpressions, getEqualityOperator(ctx.AST))
 }
 
+// chainedComparison rejects a comparison with more than two operands, such as
+// a < b < c, and reports whether it did.
+func chainedComparison[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	operands int,
+) bool {
+	if operands <= 2 {
+		return false
+	}
+	ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+		ctx.AST,
+		"comparisons cannot be chained, join each comparison with 'and'",
+	))
+	return true
+}
+
 // checkNaNComparison rejects a comparison with operator op that has the NaN constant as
-// one of the operands the compiler runs, the first two of a chain. Such a comparison
-// always has the same result. The error names the constant as the code wrote it, and
-// the module's is_nan when the module has one.
+// an operand. Such a comparison always has the same result. The error names the
+// constant as the code wrote it, and the module's is_nan when the module has one.
 func checkNaNComparison[T, O antlr.ParserRuleContext](
 	ctx context.Context[T],
 	operands []O,
 	op string,
 ) {
-	if len(operands) < 2 {
+	if len(operands) != 2 {
 		return
 	}
-	for i, operand := range operands[:2] {
+	for i, operand := range operands {
 		if value, ok := ctx.FloatConstant(operand); !ok || !math.IsNaN(value) {
 			continue
 		}
@@ -380,7 +399,7 @@ func checkNaNComparison[T, O antlr.ParserRuleContext](
 			op == "!=",
 			check,
 		)
-		if imported && len(operands) == 2 && (op == "==" || op == "!=") {
+		if imported && (op == "==" || op == "!=") {
 			d = d.WithFix(ctx.AST, check+"("+sourceText(operands[1-i])+")")
 		}
 		ctx.Diagnostics.Add(d)
@@ -392,6 +411,9 @@ func analyzeRelational(ctx context.Context[parser.IRelationalExpressionContext])
 	additives := ctx.AST.AllAdditiveExpression()
 	for _, additive := range additives {
 		analyzeAdditive(ctx.Child(additive))
+	}
+	if chainedComparison(ctx, len(additives)) {
+		return
 	}
 	validateType(
 		ctx,
@@ -431,6 +453,40 @@ func analyzeMultiplicative(
 		types.InferFromUnaryExpression,
 		numericOperand,
 	)
+	checkMixedModulo(ctx, unaries)
+}
+
+// checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or
+// '/'. The left operand of such a '%' has the unit of the chain to its left.
+func checkMixedModulo(
+	ctx context.Context[parser.IMultiplicativeExpressionContext],
+	unaries []parser.IUnaryExpressionContext,
+) {
+	others := len(ctx.AST.AllSTAR()) + len(ctx.AST.AllSLASH())
+	if len(ctx.AST.AllPERCENT()) == 0 || others == 0 {
+		return
+	}
+	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()
+	i := 0
+	for _, child := range ctx.AST.GetChildren() {
+		op, ok := child.(antlr.TerminalNode)
+		if !ok {
+			continue
+		}
+		i++
+		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
+		switch op.GetSymbol().GetTokenType() {
+		case parser.ArcLexerPERCENT:
+			if !units.ValidateBinaryOp(ctx, "%", left, right) {
+				return
+			}
+			left.Unit = basetypes.CommonUnit(left.Unit, right.Unit)
+		case parser.ArcLexerSLASH:
+			left.Unit = basetypes.QuotientUnit(left.Unit, right.Unit)
+		default:
+			left.Unit = basetypes.ProductUnit(left.Unit, right.Unit)
+		}
+	}
 }
 
 func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {

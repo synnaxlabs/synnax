@@ -9,7 +9,6 @@
 
 import {
   channel,
-  device,
   type framer,
   group,
   mqtt,
@@ -53,6 +52,7 @@ import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
+import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import type { Notifications } from "@/platform/notifications";
 import { Forward } from "@/platform/notifications/testutil";
@@ -84,7 +84,7 @@ const defaultClient = createTestClient();
 
 const TASK_FORM_READS = [
   task.TYPE_RESOURCE_ID,
-  device.TYPE_RESOURCE_ID,
+  Device.SCOPE_RESOURCE_ID,
   rack.TYPE_RESOURCE_ID,
   channel.TYPE_RESOURCE_ID,
   panel.TYPE_RESOURCE_ID,
@@ -740,15 +740,17 @@ export const selectFromDropdown = async (
   optionText: string,
   search?: string,
 ): Promise<void> => {
-  fireEvent.click(await findDialogTriggerByText(triggerText));
+  const trigger = await findDialogTriggerByText(triggerText);
+  // Opening the list and searching it render parts that can suspend on a query.
+  await act(async () => fireEvent.click(trigger));
   const dialog = await waitFor(() => {
     const dialogs = screen.getAllByRole("dialog");
     return dialogs[dialogs.length - 1];
   });
-  if (search != null)
-    fireEvent.change(within(dialog).getByPlaceholderText(search), {
-      target: { value: optionText },
-    });
+  if (search != null) {
+    const input = within(dialog).getByPlaceholderText(search);
+    await act(async () => fireEvent.change(input, { target: { value: optionText } }));
+  }
   const option = await waitFor(() => {
     if (search == null) return within(dialog).getByText(optionText);
     const [first, ...rest] = within(within(dialog).getByRole("listbox")).queryAllByRole(

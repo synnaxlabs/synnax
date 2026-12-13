@@ -45,6 +45,15 @@ const has = (config: Config, field: string): boolean =>
 const fieldOf = (config: Config, field: string): unknown =>
   (config as Record<string, unknown>)[field];
 
+const takesEnds = (config: Config): boolean =>
+  (config.variant === "tank" || config.variant === "symbol") &&
+  Schematic.Node.takesEnds(config);
+
+// A line part declares ends but draws its own, so ends paste only between two symbols
+// or tanks whose pipes draw their look.
+const pastes = (field: string, source: Config, target: Config): boolean =>
+  field !== "ends" || (takesEnds(source) && takesEnds(target));
+
 /** @returns the field that holds the main color of the element, if it has one. */
 export const mainColorOf = (config: Config): Schematic.MainColorField | undefined =>
   Schematic.MAIN_COLOR_FIELDS.find((f) => has(config, f));
@@ -68,10 +77,23 @@ const writes = (
   const from = category === "style" ? mainColorOf(source) : undefined;
   const { shared, own }: Schematic.TabFields = Schematic.TAB_FIELDS[category];
   for (const f of shared)
-    if (has(source, f) && has(target, f) && f !== main && f !== from)
+    if (
+      has(source, f) &&
+      has(target, f) &&
+      f !== main &&
+      f !== from &&
+      pastes(f, source, target)
+    )
       out.push([f, fieldOf(source, f)]);
   if (source.variant === target.variant)
     for (const f of own) if (has(target, f)) out.push([f, fieldOf(source, f)]);
+  // A tank that takes another shape turns or squares its box, as the shape field does.
+  if (category === "style" && source.variant === "tank" && target.variant === "tank")
+    if ((source.shape ?? "vertical") !== (target.shape ?? "vertical"))
+      out.push([
+        "dimensions",
+        Schematic.Node.vesselBox(target.dimensions, target.shape, source.shape),
+      ]);
   if (category === "style") {
     if (main != null && from != null) out.push([main, fieldOf(source, from)]);
     if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target))

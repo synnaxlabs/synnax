@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import type { device } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Access } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
+import { SCOPE_RESOURCE_ID } from "@/platform/device/scope";
 import type { SelectConnect, SelectSource } from "@/platform/device/Select";
 import {
   type RetrieveSelected,
@@ -63,9 +64,7 @@ const Body = ({
 }: BodyProps): ReactElement => {
   const ctx = Form.useContext();
   const isPreview = Task.useIsPreview(ctx);
-  const canConnect = Access.useCreateGranted(
-    connect.resource ?? device.TYPE_RESOURCE_ID,
-  );
+  const canConnect = Access.useCreateGranted(connect.resource ?? SCOPE_RESOURCE_ID);
   const handleChange = useHandleChange(onConfigure, path.config.device, retrieve);
   if (any)
     return (
@@ -92,8 +91,8 @@ const Body = ({
 
 /**
  * The body of a task form that has no device. With no device, it offers to connect one
- * and selects it. Otherwise, it opens the device select at
- * `config.device`. A read-only form offers neither.
+ * and selects it. Otherwise, it opens the device select at `config.device`. A read-only
+ * form offers neither.
  */
 export const NoneSelected = ({ source, ...rest }: NoneSelectedProps): ReactElement => (
   <source.Any>

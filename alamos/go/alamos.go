@@ -62,15 +62,14 @@ package alamos
 // Child to make the instrumentation of a part, such as ins.Child("db") or
 // ins.Child("api"). Treat each exported field as read-only.
 type Instrumentation struct {
-	// L is the Logger of this instrumentation.
+	// L writes logs. A nil L drops them.
 	L *Logger
-	// T is the Tracer of this instrumentation.
+	// T records trace spans. A nil T records none.
 	T *Tracer
-	// R is the Reporter of this instrumentation.
-	R *Reporter
-	// children stores all child instrumentation created by this instrumentation.
+	// R attaches reports (key-value metadata) to this instrumentation.
+	R        *Reporter
 	children map[string]Instrumentation
-	// Meta is the metadata of this instrumentation.
+	// Meta holds the key and the path of this instrumentation in the hierarchy.
 	Meta InstrumentationMeta
 }
 
@@ -148,7 +147,7 @@ func (im InstrumentationMeta) extendPath(v string) string {
 	return im.Path + "." + v
 }
 
-// IsZero returns true if the instrumentation is the zero value for its type.
+// IsZero returns true if the meta is the zero value for its type.
 func (im InstrumentationMeta) IsZero() bool { return im.Key == "" }
 
 // Option is an options pattern used with New.
