@@ -63,11 +63,12 @@ export const frame = (
 /** CLEAR is the length of pipe between the end of the fillets and a nozzle's flange. */
 const CLEAR = 2.5;
 
-/** Flange is the flange of a nozzle, drawn in the frame that transform sets. */
-export interface Flange extends Part.Flange {
-  /** transform is the SVG transform from the flange's frame, in screen pixels along the
-   * pipe and across it, to the vessel's drawing. */
-  transform: string;
+/** Flange is the flange of a nozzle, in the units of the vessel's drawing. */
+export interface Flange {
+  /** rings are the two rings. Fill them in the vessel's color. */
+  rings: Part.Placed;
+  /** seam is the gap between the rings. Fill it with the ground. */
+  seam: Part.Placed;
 }
 
 /** Opening is what a vessel draws where a pipe enters it. */
@@ -192,15 +193,18 @@ export const opening = (
     fillets += `M${pt(Q(sp, start))}Q${pt(Q(sp, vc))} ${pt(Q(se, ve))}`;
   }
   if (!flanged) return { covers, fillets };
-  // The flange stands clear of the fillets, as on a real nozzle.
+  // The flange stands clear of the fillets, as on a real nozzle. Its frame runs in
+  // screen pixels along the pipe and across it.
   const k = 1 / scale;
-  const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
+  const f: Part.Frame = {
+    origin: { x: round(at.x), y: round(at.y) },
+    along: { x: round(out.x * k), y: round(out.y * k) },
+    across: { x: round(across.x * k), y: round(across.y * k) },
+  };
+  const { rings, seam } = Part.flange(neck * scale + CLEAR, tube.width / 2);
   return {
     covers,
     fillets,
-    flange: {
-      ...Part.flange(neck * scale + CLEAR, tube.width / 2),
-      transform: `matrix(${axes.map(round).join(" ")})`,
-    },
+    flange: { rings: Part.place(rings.join(""), f), seam: Part.place(seam, f) },
   };
 };
