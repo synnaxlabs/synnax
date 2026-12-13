@@ -45,9 +45,9 @@ from pathlib import Path
 from typing import Any
 
 WAIT = timedelta(minutes=10)
-# A CI run attempt of a merge group ends within this time, with a margin over the 30
-# minute timeout of its longest job.
-STACK_WAIT = timedelta(hours=1)
+# A CI run attempt of a merge group ends within this time, with a margin over the 360
+# minute timeout of its Fail fast job, which lasts as long as the attempt.
+STACK_WAIT = timedelta(hours=7)
 FAILED = ("failure", "timed_out")
 GATE_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE")
 NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")

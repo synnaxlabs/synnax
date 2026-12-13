@@ -449,11 +449,23 @@ class TestSweep:
         assert sweep(api.read, api.write, REPO, NOW) is None
         assert api.writes == []
 
+    def test_should_skip_a_stack_whose_root_run_waits_for_groups_ahead(
+        self,
+    ) -> None:
+        root = entry(1, "AWAITING_CHECKS", head="a")
+        child = entry(2, "UNMERGEABLE", base="a")
+        building = run(
+            status="in_progress", conclusion="", started="2026-12-07T02:00:00Z"
+        )
+        api = FakeAPI([root, child], {"sha1": building})
+        assert sweep(api.read, api.write, REPO, NOW) is None
+        assert api.writes == []
+
     def test_should_flag_a_stack_whose_root_builds_past_the_limit(self) -> None:
         root = entry(1, "AWAITING_CHECKS", head="a")
         child = entry(2, "UNMERGEABLE", base="a")
         building = run(
-            status="in_progress", conclusion="", started="2026-12-07T06:00:00Z"
+            status="in_progress", conclusion="", started="2026-12-06T23:00:00Z"
         )
         api = FakeAPI([root, child], {"sha1": building})
         line = sweep(api.read, api.write, REPO, NOW)
