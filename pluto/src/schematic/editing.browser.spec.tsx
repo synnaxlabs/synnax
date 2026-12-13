@@ -3195,17 +3195,10 @@ describe("Schematic editing", () => {
   });
 
   describe("pipe ends", () => {
-    /** flanges returns the flanges that pipes draw where they meet symbols: the shape
-     * in the pipe's color of each, which the pass over every line draws before its
-     * seam. */
-    const flanges = (): Element[] => {
-      const passes = document.querySelectorAll(
-        `.${CSS.B("lines")} > g:nth-of-type(2) > g`,
-      );
-      const over = passes[passes.length - 1];
-      if (over == null) return [];
-      return [...over.querySelectorAll(`path:not(.${CSS.BE("lines", "ground")})`)];
-    };
+    /** flanges returns the flange pairs that pipes draw where they meet symbols. */
+    const flanges = (): Element[] => [
+      ...document.querySelectorAll(`.${CSS.B("lines")} g[transform]`),
+    ];
     const setEnds = async (key: string, value: schematic.Ends): Promise<void> =>
       await act(async () => {
         await client.schematics.dispatch(key, schematic.set({ path: ["ends"], value }));
@@ -3252,14 +3245,16 @@ describe("Schematic editing", () => {
       param: string,
     ): { rings: number; seam: number; from: number; ring: number } => {
       const at = port(node, param);
-      const center = (el: Element): xy.XY => {
-        const { left, top, width, height } = el.getBoundingClientRect();
-        return { x: left + width / 2, y: top + height / 2 };
+      const origin = (g: Element): xy.XY => {
+        const o = new DOMPoint(0, 0).matrixTransform(
+          (g as SVGGElement).getScreenCTM()!,
+        );
+        return { x: o.x, y: o.y };
       };
-      const over = flanges().reduce((a, b) =>
-        xy.distance(center(a), at) <= xy.distance(center(b), at) ? a : b,
+      const g = flanges().reduce((a, b) =>
+        xy.distance(origin(a), at) <= xy.distance(origin(b), at) ? a : b,
       );
-      const ground = over.nextElementSibling as SVGPathElement;
+      const [over, ground] = g.querySelectorAll<SVGPathElement>("path");
       return {
         rings: over.getAttribute("d")?.match(/M/g)?.length ?? 0,
         seam: ground.getBBox().width,

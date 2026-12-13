@@ -63,6 +63,13 @@ export const frame = (
 /** CLEAR is the length of pipe between the end of the fillets and a nozzle's flange. */
 const CLEAR = 2.5;
 
+/** Flange is the flange of a nozzle, drawn in the frame that transform sets. */
+export interface Flange extends Part.Flange {
+  /** transform is the SVG transform from the flange's frame, in screen pixels along the
+   * pipe and across it, to the vessel's drawing. */
+  transform: string;
+}
+
 /** Opening is what a vessel draws where a pipe enters it. */
 export interface Opening {
   /** covers are where the vessel wall opens across the pipe, and where the fillets
@@ -72,9 +79,8 @@ export interface Opening {
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
-  /** flange is the nozzle's flange, in the units of the vessel's drawing and in its
-   * color. Absent when it has none. */
-  flange?: Part.Flange;
+  /** flange is the nozzle's flange, in the vessel's color. Absent when it has none. */
+  flange?: Flange;
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -186,21 +192,15 @@ export const opening = (
     fillets += `M${pt(Q(sp, start))}Q${pt(Q(sp, vc))} ${pt(Q(se, ve))}`;
   }
   if (!flanged) return { covers, fillets };
-  // The flange stands clear of the fillets, as on a real nozzle. Its frame runs in
-  // screen pixels along the pipe and across it.
+  // The flange stands clear of the fillets, as on a real nozzle.
   const k = 1 / scale;
-  const f: Part.Frame = {
-    origin: { x: round(at.x), y: round(at.y) },
-    along: { x: round(out.x * k), y: round(out.y * k) },
-    across: { x: round(across.x * k), y: round(across.y * k) },
-  };
-  const { rings, seam } = Part.flange(neck * scale + CLEAR, tube.width / 2);
+  const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
   return {
     covers,
     fillets,
     flange: {
-      rings: [Part.place(rings[0], f), Part.place(rings[1], f)],
-      seam: Part.place(seam, f),
+      ...Part.flange(neck * scale + CLEAR, tube.width / 2),
+      transform: `matrix(${axes.map(round).join(" ")})`,
     },
   };
 };

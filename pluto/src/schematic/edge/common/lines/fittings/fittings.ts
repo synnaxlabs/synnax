@@ -84,7 +84,7 @@ const NONE: Shapes = { walls: "", over: "", ground: "" };
 
 /** shapes returns what a pipe of half width a draws for the look. A block draws a
  * square of half side a. */
-const shapes = (look: Look, a: number): Shapes => {
+export const shapes = (look: Look, a: number): Shapes => {
   switch (look) {
     case "olet":
       return {
@@ -155,10 +155,10 @@ const shapes = (look: Look, a: number): Shapes => {
   }
 };
 
-/** frame returns the frame that draws shapes at the end of points, where first is true
- * for the end at points[0], starting at along the line. It returns null for a line
- * with no length. */
-const frame = (points: xy.XY[], first: boolean, at: number): Part.Frame | null => {
+/** frame returns the SVG transform that draws shapes at the end of points, where first
+ * is true for the end at points[0], starting at along the line. It returns null for a
+ * line with no length. */
+export const frame = (points: xy.XY[], first: boolean, at: number): string | null => {
   const start = first ? points[0] : points[points.length - 1];
   const step = first ? 1 : -1;
   for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
@@ -166,42 +166,7 @@ const frame = (points: xy.XY[], first: boolean, at: number): Part.Frame | null =
     if (len === 0) continue;
     const u = xy.scale(xy.sub(points[i], start), 1 / len);
     const o = xy.translate(start, xy.scale(u, at));
-    return {
-      origin: { x: n(o.x), y: n(o.y) },
-      along: { x: n(u.x), y: n(u.y) },
-      across: { x: n(-u.y), y: n(u.x) },
-    };
+    return `matrix(${n(u.x)} ${n(u.y)} ${n(-u.y)} ${n(u.x)} ${n(o.x)} ${n(o.y)})`;
   }
   return null;
-};
-
-/** Placed is what a fitting draws at the end of its line. */
-export interface Placed extends Shapes {
-  /** transform is the SVG transform that draws the shapes, when the line leaves its end
-   * at a slant. The browser smooths the edges of a turned rectangle differently from
-   * the same rectangle drawn turned, so only a square frame draws in the line's units.
-   */
-  transform?: string;
-}
-
-/** place returns the shapes of fitting at the end of points that first names, for a
- * line of half width half, in the line's units. It returns null for a line with no
- * length. */
-export const place = (
-  { look, at, half: own }: Fitting,
-  points: xy.XY[],
-  first: boolean,
-  half: number,
-): Placed | null => {
-  const f = frame(points, first, at);
-  if (f == null) return null;
-  const local = shapes(look, own ?? half);
-  const { origin: o, along: u, across: v } = f;
-  if (u.x !== 0 && u.y !== 0)
-    return { ...local, transform: `matrix(${u.x} ${u.y} ${v.x} ${v.y} ${o.x} ${o.y})` };
-  return {
-    walls: Part.place(local.walls, f),
-    over: Part.place(local.over, f),
-    ground: Part.place(local.ground, f),
-  };
 };

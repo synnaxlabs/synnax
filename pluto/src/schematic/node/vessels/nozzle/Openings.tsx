@@ -86,19 +86,15 @@ export const Openings = ({
           strokeWidth={strokeWidth}
           vectorEffect="non-scaling-stroke"
         />
-        {openings.flatMap(({ flange }, i) =>
-          flange == null
-            ? []
-            : [
-                ...flange.rings.map((d, j) => (
-                  <path key={`${i}:${j}`} className={CSS.BE("nozzle", "ring")} d={d} />
-                )),
-                <path
-                  key={`${i}:seam`}
-                  className={CSS.BE("nozzle", "ground")}
-                  d={flange.seam}
-                />,
-              ],
+        {openings.map(({ flange }) =>
+          flange == null ? null : (
+            <g key={flange.transform} transform={flange.transform}>
+              {flange.rings.map((d) => (
+                <path key={d} className={CSS.BE("nozzle", "ring")} d={d} />
+              ))}
+              <path className={CSS.BE("nozzle", "ground")} d={flange.seam} />
+            </g>
+          ),
         )}
       </g>
     </>

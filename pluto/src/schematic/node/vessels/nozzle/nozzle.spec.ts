@@ -89,29 +89,17 @@ describe("Nozzle.opening", () => {
   it("should draw the flange every flange takes, clear of the curves", () => {
     const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, true);
     // The curves end FILLET out of the wall, and the flange starts 2.5 past them.
-    const { rings, seam } = Part.flange(FILLET + 2.5, TUBE.width / 2);
-    const up: Part.Frame = {
-      origin: AT,
-      along: { x: 0, y: -1 },
-      across: { x: 1, y: 0 },
-    };
     expect(flange).toEqual({
-      rings: [Part.place(rings[0], up), Part.place(rings[1], up)],
-      seam: Part.place(seam, up),
+      ...Part.flange(FILLET + 2.5, TUBE.width / 2),
+      transform: "matrix(0 -1 1 0 50 0)",
     });
   });
 
   it("should scale a flange into the units of the drawing", () => {
     const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2, true);
-    const { rings, seam } = Part.flange(FILLET + 2.5, TUBE.width / 2);
-    const up: Part.Frame = {
-      origin: AT,
-      along: { x: 0, y: -0.5 },
-      across: { x: 0.5, y: 0 },
-    };
     expect(flange).toEqual({
-      rings: [Part.place(rings[0], up), Part.place(rings[1], up)],
-      seam: Part.place(seam, up),
+      ...Part.flange(FILLET + 2.5, TUBE.width / 2),
+      transform: "matrix(0 -0.5 0.5 0 50 0)",
     });
   });
 
