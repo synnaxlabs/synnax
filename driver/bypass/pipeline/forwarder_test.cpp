@@ -2035,8 +2035,69 @@ TEST_F(ForwarderSpoolTest, SpoolsAnOutageBeforeTheNextLiveWriter) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should drop and count the frames that it cannot spool.
-TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
+/// @brief it should keep its queue for the Core while the spool is full.
+TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolIsFull) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir,
+            .min_free = 0,
+            .available = [](const std::filesystem::path &) {
+                return std::pair<std::uint64_t, x::errors::Error>{0, x::errors::NIL};
+            },
+        })
+    );
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 0);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should keep its queue for the Core while the disk of the spool fails.
+TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolDiskFails) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir,
+            .available = [](const std::filesystem::path &) {
+                return std::pair<std::uint64_t, x::errors::Error>{
+                    0,
+                    x::errors::Error(spool::BASE_ERROR, "no disk")
+                };
+            },
+        })
+    );
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 0);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should count a frame that the spool refuses once, when the frame leaves
+/// the queue.
+TEST_F(ForwarderSpoolTest, CountsARefusedFrameOnceWhenItLeavesTheQueue) {
     const auto server = factory({freighter::UNREACHABLE});
     Forwarder forwarder(
         server,
@@ -2052,7 +2113,7 @@ TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(forwarder.dropped().unspooled, 3);
+    ASSERT_EQ(forwarder.dropped().stopped, 3);
     ASSERT_EQ(forwarder.dropped().total(), 3);
 }
 
