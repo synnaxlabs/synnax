@@ -37,22 +37,27 @@ export interface Frame {
   /** wall returns how far out of at the middle of the wall sits, at a distance across
    * the pipe. */
   wall: (s: number) => number;
+  /** reach is how far across the pipe the wall runs before it turns onto the next side,
+   * against across and then along it. */
+  reach: [number, number];
 }
 
 /**
  * frame returns the frame of a pipe that leaves a vessel through side at the point at
  * on the middle of its wall. wall is where the wall sits across the pipe, straight
- * when absent.
+ * when absent, and reach is how far across the pipe it runs, with no end when absent.
  */
 export const frame = (
   at: xy.XY,
   side: location.Outer,
   wall: (s: number) => number = () => 0,
+  reach: [number, number] = [Infinity, Infinity],
 ): Frame => ({
   at,
   out: OUT[side],
   across: side === "top" || side === "bottom" ? { x: 1, y: 0 } : { x: 0, y: 1 },
   wall,
+  reach,
 });
 
 /** CLEAR is the length of pipe between the end of the fillets and a nozzle's flange. */
@@ -86,15 +91,41 @@ const poly = (points: xy.XY[]): string => `M${points.map(pt).join("L")}Z`;
 const range = (a: number, b: number, n: number): number[] =>
   Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
 
+/** STEPS is how many halvings find where a fillet meets a curved vessel wall. */
+const STEPS = 12;
+
+/**
+ * extent returns how far across the pipe, from s, a fillet of arms no longer than
+ * fillet can meet the wall along, at most most. slope is the wall's slope.
+ */
+const extent = (
+  slope: (s: number) => number,
+  s: number,
+  fillet: number,
+  most: number,
+): number => {
+  const arm = (f: number): number => f * Math.hypot(1, slope(s + f));
+  if (arm(most) <= fillet) return most;
+  let [lo, hi] = [0, most];
+  for (let i = 0; i < STEPS; i++) {
+    const mid = (lo + hi) / 2;
+    if (arm(mid) <= fillet) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+};
+
 /**
  * opening opens a vessel wall of stroke width strokeWidth where a pipe of tube enters
  * it. The wall opens between the pipe walls, and each pipe wall turns into the vessel
- * wall through a curve that meets the vessel wall along its tangent. A flanged nozzle
- * also draws a flange pair clear of the curves. The frame is in the units of the
+ * wall through a curve that meets the vessel wall along its tangent. The curve's two
+ * arms are as long as each other and no longer than a fillet, so a steep wall gets a
+ * short curve, and the curve never runs past the end of the wall's side. A flanged
+ * nozzle also draws a flange pair clear of the curves. The frame is in the units of the
  * vessel's drawing, and scale is the screen pixels in one unit.
  */
 export const opening = (
-  { at, out, across, wall }: Frame,
+  { at, out, across, wall, reach }: Frame,
   tube: Handle.Tube,
   strokeWidth: number,
   scale: number = 1,
@@ -114,13 +145,16 @@ export const opening = (
   // the whole stroke.
   const deep = (strokeWidth / 2 + 0.5) / scale;
   const edge = 1 / scale;
-  const sides = ([-1, 1] as const).map((side) => {
+  const sides = ([-1, 1] as const).map((side, i) => {
     const along = (s: number): number => wall(side * s);
-    const se = sp + fillet;
+    const slopeAt = (s: number): number => along(s + 0.5) - along(s - 0.5);
+    const most = Math.min(fillet, Math.max(0, reach[i] - sp));
+    const f = extent(slopeAt, sp, fillet, most);
+    const se = sp + f;
     const ve = along(se);
-    const slope = along(se + 0.5) - along(se - 0.5);
-    const vc = ve - slope * fillet;
-    return { side, along, se, ve, vc, slope, start: vc + fillet };
+    const slope = slopeAt(se);
+    const vc = ve - slope * f;
+    return { side, along, se, ve, vc, slope, start: vc + f * Math.hypot(1, slope) };
   });
   const neck = Math.max(...sides.map(({ start }) => start));
   const covers = [
