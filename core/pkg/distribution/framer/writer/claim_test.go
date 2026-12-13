@@ -92,7 +92,7 @@ var _ = Describe("Delete claim", func() {
 		opened := openAsync(ctx)
 		Consistently(opened).ShouldNot(Receive())
 		release()
-		Expect(receive(ctx, opened)).To(BeNil())
+		Expect(receive(ctx, opened)).To(Succeed())
 	})
 
 	It("Should keep a writer waiting while an earlier claim holds after a later one "+
@@ -103,7 +103,7 @@ var _ = Describe("Delete claim", func() {
 		later()
 		Consistently(opened).ShouldNot(Receive())
 		earlier()
-		Expect(receive(ctx, opened)).To(BeNil())
+		Expect(receive(ctx, opened)).To(Succeed())
 	})
 
 	It(

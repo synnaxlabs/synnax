@@ -1915,7 +1915,7 @@ var _ = Describe("Control order", func() {
 				afterRelease := transfers()
 				authorized := write(b)
 				fs.free()
-				Expect(receive(ctx, closed)).To(BeNil())
+				Expect(receive(ctx, closed)).To(Succeed())
 				Expect(b.Close()).To(Succeed())
 				Expect(afterRelease).To(Equal([]string{"c1: a->b"}))
 				Expect(authorized).To(BeTrue())
