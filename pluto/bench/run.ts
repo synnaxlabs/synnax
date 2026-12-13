@@ -98,8 +98,8 @@ const VIEWPORT = { width: 1100, height: 600 };
 const AREA = { left: 120, right: 950, top: 40, bottom: 420 };
 // The drawing area of the first plot of the contend case, which has the tooltip.
 const CONTEND_AREA = { left: 135, right: 190, top: 50, bottom: 150 };
-// How long the contend case waits after each move. Live frames draw all the while.
-const CONTEND_WAIT_MS = 100;
+// How long the contend case and the traced window wait after each move.
+const MOVE_WAIT_MS = 100;
 
 const sh = (cmd: string, args: string[], cwd: string): string =>
   execFileSync(cmd, args, {
@@ -394,6 +394,23 @@ const eventToDraw = async (
   });
 };
 
+/**
+ * Moves the pointer a count of times, and waits {@link MOVE_WAIT_MS} after each move.
+ * It reads nothing from the page, so the worker does only the page's own work.
+ */
+const moveAt = async (
+  page: Page,
+  random: Random,
+  area: typeof AREA,
+  moves: number,
+): Promise<void> => {
+  for (let i = 0; i < moves; i++) {
+    const { x, y } = pointIn(random, area);
+    await page.mouse.move(x, y);
+    await sleep(MOVE_WAIT_MS);
+  }
+};
+
 interface Contention {
   /** For each move, the count of frames from the move to the first that drew a tool. */
   frames: number[];
@@ -412,11 +429,7 @@ const contend = async (
   moves: number,
 ): Promise<Contention> => {
   const first = await page.evaluate<number>("window.bench.moves.length");
-  for (let i = 0; i < moves; i++) {
-    const { x, y } = pointIn(random, CONTEND_AREA);
-    await page.mouse.move(x, y);
-    await sleep(CONTEND_WAIT_MS);
-  }
+  await moveAt(page, random, CONTEND_AREA, moves);
   const times = (await page.evaluate<number[]>("window.bench.moves")).slice(first);
   const frames = (await statsOf(page, false)).frames.map((f) => ({
     start: info.origin + f.start,
@@ -612,6 +625,8 @@ const drive = async (
 
 /**
  * Drives the case for {@link TRACE_SHARE} of its measure window under a Chrome trace.
+ * The hover driver reads the page's stats after each move, and each read runs on the
+ * worker, so the window moves the pointer at a fixed pace instead.
  * @returns the CPU time of the worker thread per frame drawn in the window.
  */
 const tracedWorkerCPU = async (
@@ -623,7 +638,10 @@ const tracedWorkerCPU = async (
 ): Promise<number> => {
   await browser.startTracing(page, { categories: TRACE_CATEGORIES });
   await markedStatsOf(page);
-  await drive(page, c, info, random, TRACE_SHARE);
+  const moves = Math.round(MOVES * TRACE_SHARE);
+  if (c.name === "hover") await moveAt(page, random, AREA, moves);
+  else if (c.name === "contend") await moveAt(page, random, CONTEND_AREA, moves);
+  else await drive(page, c, info, random, TRACE_SHARE);
   const report = await markedStatsOf(page);
   const trace = await browser.stopTracing();
   const { traceEvents } = JSON.parse(trace.toString()) as { traceEvents: TraceEvent[] };
@@ -661,8 +679,8 @@ const measure = async (
     const seconds = (performance.now() - start) / 1000;
     if (lagMs != null && lagMs > PAN_LAG_MS)
       console.log(
-        `  the pan driver fell ${lagMs.toFixed(0)} ms behind its pace, so the arms may ` +
-          "not get the same input",
+        `  the pan driver fell ${lagMs.toFixed(0)} ms behind its pace, so the ` +
+          "arms may not get the same input",
       );
     const [m1, t1] = [await messagesOf(page), await metricsOf(cdp)];
     const report = await statsOf(page, true);
