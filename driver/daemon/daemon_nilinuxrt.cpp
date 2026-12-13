@@ -125,7 +125,6 @@ x::errors::Error install_service() {
     if (system("chown synnax:synnax /var/log/synnax-driver.log") != 0)
         return x::errors::Error("failed to set log file ownership");
 
-    // The template holds the marker "(pid_file)" in place of the PID file path.
     std::string init_script = INIT_SCRIPT_TEMPLATE;
     const std::string old_pid_reference = "(pid_file)";
     const std::string new_pid_reference = DRIVER_PID_FILE;

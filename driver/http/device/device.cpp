@@ -36,8 +36,7 @@ static bool is_content_type(const std::string_view name) {
 
 /// @brief builds a full URL from base_url + path + query params. A '?' in path starts
 /// a query that goes before query_params, and a '#' starts a fragment that is not
-/// sent, as stable releases read a path: the Core leaves in place a query that it
-/// cannot move to query_params.
+/// sent. The Core leaves in path a query that it cannot move to query_params.
 static std::string build_url(
     const std::string &base_url,
     const std::string &path,

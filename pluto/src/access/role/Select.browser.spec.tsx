@@ -9,10 +9,11 @@
 
 import type { access } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Role } from "@/access/role";
@@ -45,13 +46,13 @@ describe("Role.Select", () => {
     await render(<Role.Select value={value} onChange={vi.fn()} {...props} />, {
       wrapper,
     });
-    await page.getByRole("button", { name: /Owner/ }).click();
+    await clickInPage(page.getByRole("button", { name: /Owner/ }));
   };
 
   it("should show the icon of each built-in role in its dropdown", async () => {
     await open();
     for (const [name, icon] of Object.entries(BUILTIN_ICONS)) {
-      await userEvent.fill(page.getByPlaceholder("Search roles..."), name);
+      await fillInPage(page.getByPlaceholder("Search roles..."), name);
       const option = page.getByRole("option", { name: new RegExp(`^${name}`) });
       await expect.element(option).toBeInTheDocument();
       expect(option.element().querySelector(`.lyra-icon--${icon}`)).not.toBeNull();

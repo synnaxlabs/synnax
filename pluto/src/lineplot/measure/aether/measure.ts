@@ -571,7 +571,6 @@ export class Measure
     return basePos;
   }
 
-  // findHover returns the value nearest the pointer, or null.
   private findHover({
     pointer,
     region,

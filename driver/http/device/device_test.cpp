@@ -279,8 +279,8 @@ TEST(BuildRequestTest, EncodesPath) {
     );
 }
 
-/// @brief it should send a query in the path that the Core could not move, before the
-/// query parameters, and send no fragment, as stable releases did.
+/// @brief it should send a query in the path before the query parameters, and send no
+/// fragment.
 TEST(BuildRequestTest, ReadsQueryAndFragmentOfPath) {
     const ConnectionConfig conn{.base_url = "http://example.com"};
     RequestConfig req{

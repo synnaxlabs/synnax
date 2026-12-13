@@ -959,6 +959,34 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should start when an edit of the broker lands while its session starts",
+			func(ctx SpecContext) {
+				stall := &subscribeStall{}
+				factory = stall.factory()
+				moved := startBroker()
+				movedHost := startHost(moved)
+				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+					dev,
+					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				configured := configure(ctx, factory, t)
+				started := make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					started <- configured.Exec(
+						ctx, task.Command{Type: "start", Key: "start"},
+					)
+				}()
+				Eventually(stall.stalled.Load).Should(BeTrue())
+				movePort(ctx, dev, moved.port)
+				Eventually(started, 10*time.Second).Should(Receive(Succeed()))
+				stat := taskStatus(ctx, t)
+				Expect(stat.Variant).ToNot(Equal(status.VariantError), stat.Description)
+				Expect(stat.Details.Running).To(BeTrue())
+				Eventually(movedHost.births, 10*time.Second).Should(HaveLen(1))
+			},
+		)
+
 		It("Should reconnect with a death when its password secret changes",
 			func(ctx SpecContext) {
 				broker = startBrokerWith(brokerOptions{

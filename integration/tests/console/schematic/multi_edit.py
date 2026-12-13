@@ -33,10 +33,9 @@ def expect_stroke(symbol: Symbol, rgb: tuple[int, int, int]) -> None:
 
 
 def expect_color(symbol: Symbol, rgb: tuple[int, int, int]) -> None:
-    """Wait until the symbol node strokes its drawing in the given color."""
+    """Wait until the symbol node strokes its drawing in the given color on screen."""
     r, g, b = rgb
-    pattern = re.compile(rf"stroke:\s*rgb\({r},\s*{g},\s*{b}\)")
-    expect(symbol.stroked).to_have_attribute("style", pattern)
+    expect(symbol.stroked).to_have_css("stroke", f"rgb({r}, {g}, {b})")
 
 
 class MultiEdit(ConsoleCase):
@@ -49,13 +48,21 @@ class MultiEdit(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = create_time_index(self.client, INDEX_NAME)
-        create_indexed_channel(
+        self.index = create_time_index(self.client, INDEX_NAME)
+        self.channel = create_indexed_channel(
             self.client,
             CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,
-            index_key=index_ch.key,
+            index_key=self.index.key,
         )
+
+    def open_valves(self) -> None:
+        """Write an open state to the channel of the valves. A valve whose channel has
+        no data draws shut in the line gray, so only an open valve shows its color.
+        """
+        keys = [self.index.key, self.channel.key]
+        with self.client.open_writer(sy.Timestamp.now(), keys) as writer:
+            writer.write({self.index.key: sy.Timestamp.now(), self.channel.key: 1})
 
     def run(self) -> None:
         schematic = self.console.pages.create(Schematic, "multi_edit_schematic")
@@ -85,6 +92,7 @@ class MultiEdit(ConsoleCase):
             Value(label="multi_edit_value_b", channel_name=CHANNEL_NAME)
         )
         value_b.move(delta_x=200, delta_y=80)
+        self.open_valves()
 
         self.test_groups_follow_selection(
             schematic,
