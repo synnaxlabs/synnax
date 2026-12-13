@@ -132,3 +132,13 @@ class TestWorkflows:
         [release] = [s for s in steps if HOLD in s.get("run", "")]
         assert release["if"] == "always() && steps.requeue.outputs.rerun != 'true'"
         assert "/rerun" in release["run"]
+
+    def test_should_relay_only_a_job_that_failed_in_this_attempt(self) -> None:
+        text = (GITHUB / "workflows" / "relay.failure.yaml").read_text()
+        steps = yaml.safe_load(text)["jobs"]["relay"]["steps"]
+        [check] = [s for s in steps if s.get("id") == "new"]
+        assert ".run_attempt == $GITHUB_RUN_ATTEMPT" in check["run"]
+        starts = [s for s in steps if s["name"].startswith(("Start ", "Decide "))]
+        assert len(starts) == 3
+        for step in starts:
+            assert "steps.new.outputs.failed != 'false'" in step["if"]
