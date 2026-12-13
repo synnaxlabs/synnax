@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -160,7 +161,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Task:       taskSvc,
 		MatchTasks: arcTaskSvc.MatchArcs,
 		Status:     statusSvc,
-		ImEx:       imexSvc,
+		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+			DB:      db,
+			Channel: channelSvc,
+			Framer:  node.Framer,
+		})),
+		ImEx: imexSvc,
 	}))
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,

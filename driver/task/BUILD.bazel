@@ -29,6 +29,7 @@ cc_library(
         "//client/cpp/serial/port",
         "//client/cpp/task",
         "//client/cpp/tcp/server",
+        "//client/cpp/websocket/server",
         "//driver/bypass",
         "//driver/control",
         "//driver/outbox",

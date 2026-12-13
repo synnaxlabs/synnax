@@ -624,8 +624,8 @@ var _ = Describe("Control moved from Cesium", func() {
 					},
 				)
 				It(
-					"Should fail the close of a writer whose moved channel the clock "+
-						"does not stamp yet",
+					"Should store at close the samples of a moved channel that the "+
+						"clock stamps, and drop the rest",
 					func(ctx SpecContext) {
 						stamp(ctx, 10, 11)
 						low := open(ctx, "low", 1, d1)
@@ -634,16 +634,10 @@ var _ = Describe("Control moved from Cesium", func() {
 							telem.UnaryFrame(d1, telem.NewSeriesV[int64](1, 2, 3)),
 						))
 						high := open(ctx, "high", 2, d1)
-						Expect(low.Close()).To(SatisfyAll(
-							MatchError(validate.ErrValidation),
-							MatchError(ContainSubstring(
-								"the commit of every sample written from %s did not "+
-									"finish at Close",
-								10*telem.SecondTS,
-							)),
-						))
+						Expect(low.Close()).To(Succeed())
 						Expect(high.Close()).To(Succeed())
-						Expect(read(ctx, telem.TimeRangeMax, d1)).To(BeEmpty())
+						Expect(read(ctx, telem.TimeRangeMax, d1)).
+							To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 					},
 				)
 				It(
@@ -1216,6 +1210,94 @@ var _ = Describe("Control moved from Cesium", func() {
 									telem.NewSeriesSecondsTSV(10),
 									telem.NewSeriesV[uint8](1),
 								},
+							)))
+						},
+					)
+
+					It(
+						"Should leave an index alone when the call names no data channel of it",
+						func(ctx SpecContext) {
+							var (
+								idxA = GenerateChannelKey()
+								cmdA = GenerateChannelKey()
+								idxB = GenerateChannelKey()
+								cmdB = GenerateChannelKey()
+							)
+							Expect(db.CreateChannel(
+								ctx,
+								cesium.Channel{
+									Key:      idxA,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      cmdA,
+									Index:    idxA,
+									DataType: telem.Uint8T,
+								},
+								cesium.Channel{
+									Key:      idxB,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      cmdB,
+									Index:    idxB,
+									DataType: telem.Uint8T,
+								},
+							)).To(Succeed())
+
+							seq := MustOpen(db.OpenWriter(ctx, storageConfig{
+								Channels: []cesium.ChannelKey{idxA, cmdA, idxB, cmdB},
+								Authorities: []xcontrol.Authority{
+									xcontrol.Authority(0),
+								},
+								Start:             10 * telem.SecondTS,
+								ErrOnUnauthorized: new(false),
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_5",
+									Name: "seq_5",
+								},
+							}))
+							operator := MustOpen(db.OpenWriter(
+								ctx,
+								storageConfig{
+									Channels: []cesium.ChannelKey{idxB},
+									Authorities: []xcontrol.Authority{
+										xcontrol.Authority(1),
+									},
+									Start:             10 * telem.SecondTS,
+									ErrOnUnauthorized: new(false),
+									ControlSubject: xcontrol.Subject{
+										Key:  "operator_5",
+										Name: "operator_5",
+									},
+								},
+							))
+							MustSucceed(operator.Write(ctx, telem.UnaryFrame(
+								idxB, telem.NewSeriesSecondsTSV(10),
+							)))
+
+							Expect(seq.SetAuthority(storageConfig{
+								Channels: []cesium.ChannelKey{idxB},
+								Authorities: []xcontrol.Authority{
+									xcontrol.Authority(210),
+								},
+								ControlSubject: testSubject,
+							})).To(Succeed())
+							expectUnauthorized(operator.Write(ctx, telem.UnaryFrame(
+								idxB, telem.NewSeriesSecondsTSV(11),
+							)))
+
+							Expect(seq.SetAuthority(storageConfig{
+								Channels: []cesium.ChannelKey{cmdA},
+								Authorities: []xcontrol.Authority{
+									xcontrol.Authority(100),
+								},
+								ControlSubject: testSubject,
+							})).To(Succeed())
+							expectUnauthorized(operator.Write(ctx, telem.UnaryFrame(
+								idxB, telem.NewSeriesSecondsTSV(12),
 							)))
 						},
 					)

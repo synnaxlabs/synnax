@@ -20,6 +20,13 @@
     pointer-events: none;
 }
 
+/* A preview's drawing sizes to its box, which a host can bound. Block, so no line box
+   adds room below it. */
+.pluto-tank__drawing {
+    display: block;
+    overflow: visible;
+}
+
 .pluto-tank__ring {
     fill: var(--pluto-symbol-display);
     stroke: none;

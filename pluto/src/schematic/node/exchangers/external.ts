@@ -8,4 +8,9 @@
 // included in the file licenses/APL.txt.
 
 export { GROUP } from "@/schematic/node/exchangers/group";
-export { BUILTINS, NAMES, SIZED } from "@/schematic/node/exchangers/symbols";
+export {
+  BUILTINS,
+  FIXED_ENDS,
+  NAMES,
+  SIZED,
+} from "@/schematic/node/exchangers/symbols";

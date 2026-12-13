@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	analyzerContext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/testutil"
 	"github.com/synnaxlabs/arc/parser"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Context", func() {
@@ -75,6 +77,51 @@ var _ = Describe("Context", func() {
 			Expect((*ctx.Diagnostics)[0].Message).To(Equal(
 				"deprecated symbol: 'old' is deprecated, use 'current' instead",
 			))
+		})
+
+		Describe("Namesakes", func() {
+			// newContext returns a context whose scope holds the channel pt and the
+			// channel at the readable path plant.pt, each with namesakes.
+			newContext := func(
+				specCtx SpecContext,
+				namesakes ...string,
+			) analyzerContext.Context[*testutil.MockAST] {
+				ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+				for i, name := range []string{"pt", "plant.pt"} {
+					ctx.Scope.AddChild(&symbol.Symbol{
+						Name:      name,
+						Kind:      symbol.KindChannel,
+						Type:      types.Chan(types.F64()),
+						ID:        i + 1,
+						Namesakes: namesakes,
+					})
+				}
+				return ctx
+			}
+			It("Should warn at a bare name that reads a channel with a namesake whose "+
+				"path the scope cannot read", func(specCtx SpecContext) {
+				ctx := newContext(specCtx, "plant.pt", "Stand A.pt")
+				Expect(ctx.ResolveName(parser.Name{Head: "pt"})).To(HaveField("ID", 1))
+				Expect(*ctx.Diagnostics).To(ConsistOf(SatisfyAll(
+					HaveField("Code", codes.UnreadableNamesake.Code),
+					HaveField("Severity", protocol.DiagnosticSeverityWarning),
+					HaveField("Message", "a channel of the same name cannot be "+
+						`read: 'pt' reads the channel that is not in a folder, `+
+						`not "Stand A.pt"`),
+					HaveField("Notes", ConsistOf(HaveField(
+						"Message",
+						`folder "Stand A" cannot be read in Arc yet. rename the `+
+							"folder, then write the path to read it",
+					))),
+				)))
+			})
+
+			It("Should not warn at a dotted name", func(specCtx SpecContext) {
+				ctx := newContext(specCtx, "Stand A.pt")
+				Expect(ctx.ResolveName(parser.Name{Head: "plant", Tail: "pt"})).
+					To(HaveField("ID", 2))
+				Expect(*ctx.Diagnostics).To(BeEmpty())
+			})
 		})
 
 		It("Should return no symbol for a name that does not resolve", func(

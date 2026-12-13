@@ -226,11 +226,13 @@ const heldBy = (edges: schematic.Edge[]): Set<string> =>
 /** NOZZLES is the field of a tank's config that holds its nozzles. */
 const NOZZLES = "nozzles";
 
-/** touches returns true when an action can leave a nozzle with no pipe. */
+/** touches returns true when an action can leave a nozzle with no pipe. A node it sets
+ * can be a tank pasted without its pipes. */
 const touches = (a: schematic.Action): boolean => {
   switch (a.type) {
     case "remove_edge":
     case "remove_node":
+    case "set_node":
       return true;
     case "set":
       return a.set.path.includes(NOZZLES);
@@ -243,9 +245,10 @@ const touches = (a: schematic.Action): boolean => {
 
 /**
  * release appends to actions the removal of each nozzle that they leave with no pipe:
- * one whose pipe they take away, or one that they make no longer blind. A nozzle
- * stays while a pipe holds it or it is blind, and its removal undoes in one step with
- * the actions.
+ * one whose pipe they take away, or one that they make no longer blind. A tank that
+ * they add, as a paste or a duplicate does, keeps only the nozzles that a pipe holds
+ * or that are blind. A nozzle stays while a pipe holds it or it is blind, and its
+ * removal undoes in one step with the actions.
  */
 export const release = (
   current: schematic.Schematic,
@@ -261,13 +264,14 @@ export const release = (
     const { config } = node;
     if (config.variant !== "tank" || isEmpty(config.nozzles)) continue;
     const prior = was.get(node.key);
+    const added = prior == null;
     const blindBefore = (key: string): boolean =>
       prior?.variant === "tank" && prior.nozzles[key]?.blind === true;
     const kept = Object.fromEntries(
       Object.entries(config.nozzles).filter(([key, nozzle]) => {
         const handle = handleOf(node.key, key);
         if (nozzle.blind || after.has(handle)) return true;
-        return !before.has(handle) && !blindBefore(key);
+        return !added && !before.has(handle) && !blindBefore(key);
       }),
     );
     if (Object.keys(kept).length === Object.keys(config.nozzles).length) continue;
