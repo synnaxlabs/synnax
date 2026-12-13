@@ -123,11 +123,15 @@ The connection look is one optional field in three places:
 ```
 symbol  { ..., ends? Ends }      tees are symbols: t_junction, cross_junction
 tank    { ..., ends? Ends }      every nozzle; a nozzle may override it (§4.4)
-Schematic { ..., ends? Ends }    the default for a part with no setting
+Schematic { ..., ends? Ends }    the default for a symbol or tank with no setting
 Ends = plain | welded | flanged | socket_weld | tri_clamp | grooved | compression
 ```
 
-Olet and block are tee bodies, so they ship as built-in tees, not as `Ends` values.
+A line part (D19), such as the flange part, is a built-in `symbol` whose pipe runs on
+under it. It stores `ends` like any symbol, but ignores it and the schematic's, and no
+form offers it, since the part draws its own ends. Olet and block are tee bodies, so
+they ship as built-in tees, not as `Ends` values, and draw their body in place of an
+ends look.
 
 ### 4.3 Valves and pumps
 
