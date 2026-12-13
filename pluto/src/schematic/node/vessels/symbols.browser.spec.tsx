@@ -484,6 +484,7 @@ describe("Vessel symbols", () => {
       radius?: xy.XY;
       nozzles?: Record<string, schematic.Nozzle>;
       ends?: schematic.Ends;
+      supports?: schematic.VesselSupports;
     }
 
     /** OUTLINES holds a tank of each shape and head, by name. */
@@ -519,6 +520,7 @@ describe("Vessel symbols", () => {
             : { borderRadius: border.constructRadius(data.radius) }),
           ...(data.nozzles == null ? {} : { nozzles: data.nozzles }),
           ...(data.ends == null ? {} : { ends: data.ends }),
+          ...(data.supports == null ? {} : { supports: data.supports }),
         });
         return (
           <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
@@ -1206,6 +1208,53 @@ describe("Vessel symbols", () => {
           };
           expectColor(await pixels(flow, [corner]), color, `wall ${i}`);
         }
+      });
+
+      it("should hide a tank's supports behind the opening of a nozzle beside them in the dark theme", async () => {
+        const zoom = 3;
+        const { container } = await render(
+          <Theming.Provider theme={Theming.SYNNAX_DARK}>
+            {heldFlow(
+              "dished",
+              "n",
+              TUBE,
+              {
+                dimensions: { width: 140, height: 290 },
+                supports: "legs",
+                nozzles: { n: nozzle("right", 0.8) },
+              },
+              zoom,
+              { x: -500, y: -700 },
+            )}
+          </Theming.Provider>,
+        );
+        const node = await vi.waitFor(() => {
+          const found = container.querySelector(".react-flow__node");
+          if (found == null) throw new Error("no node");
+          expect(getComputedStyle(found).visibility).toBe("visible");
+          return found;
+        });
+        const flow = container.querySelector<HTMLElement>(".react-flow");
+        const tank = node.querySelector(`.${CSS.B("tank")}`);
+        const port = node.querySelector(`.${CSS.BE("handle", "n")}`);
+        if (flow == null || tank == null || port == null) throw new Error("no tank");
+        flow.style.background = `rgb(${LEVEL.join(",")})`;
+        const ground = rgbOf(resolve("var(--pluto-gray-l0)", "fill"));
+        const f = flow.getBoundingClientRect();
+        const t = tank.getBoundingClientRect();
+        const h = port.getBoundingClientRect();
+        // The front leg stands at the side, from just above the pipe's axis down. In
+        // the opening, between the middle of the wall and its inside, the level shows.
+        const x = t.right - 1.5 * zoom - f.x;
+        const y = h.y + h.height / 2 - f.y;
+        const down = Array.from({ length: 7 }, (_, i) => ({
+          x,
+          y: y + (i - 2) * zoom,
+        }));
+        const seen = await pixels(flow, down);
+        seen.forEach((c, i) =>
+          expect(offBlend(c, ground, LEVEL), `${c.join(",")} at ${i}`).toBeLessThan(24),
+        );
       });
     });
 
