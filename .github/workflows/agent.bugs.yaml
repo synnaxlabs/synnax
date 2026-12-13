@@ -179,7 +179,7 @@ jobs:
           fi
           python3 -I .github/scripts/agent_progress.py summary --dir "$RUNNER_TEMP/run" \
             --prs "$RUNNER_TEMP/prs.json" --jobs "$RUNNER_TEMP/jobs.json" \
-            --run-url "$RUN_URL" |
+            --run-url "$RUN_URL" --summary "$GITHUB_STEP_SUMMARY" |
             jq --raw-input --slurp '{text: .}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \

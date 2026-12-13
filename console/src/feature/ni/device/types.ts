@@ -16,7 +16,7 @@ export const MAKE = "NI";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
 export const INTEGRATION_KEY = "ni";
-export const makeZ = z.literal(MAKE);
+const makeZ = z.literal(MAKE);
 
 // A Driver before v0.63 writes an aiMinRate of 0 for a device with no minimum.
 const hardwareZ = z.preprocess(
