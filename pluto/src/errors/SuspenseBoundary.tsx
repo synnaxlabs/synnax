@@ -26,19 +26,21 @@ export interface SuspenseBoundaryProps {
   /// `<Errors.Fallback>` page. Flux retrieve errors throw an Error whose `cause` is the
   /// error that the fetch failed with.
   FallbackComponent?: ComponentType<FallbackProps>;
+  /// Called when the boundary resets after it caught an error.
+  onReset?: () => void;
   children: ReactNode;
 }
 
-/// `Errors.Boundary` + React `<Suspense>` in one consumer-facing component.
-/// Place per-panel to scope independently-loadable regions of the UI: while
-/// the panel is loading, `loading` shows; when a child throws, the fallback
-/// shows.
+/// `Errors.Boundary` + React `<Suspense>` in one consumer-facing component. Place
+/// per-panel to scope independently-loadable regions of the UI: while the panel is
+/// loading, `loading` shows; when a child throws, the fallback shows.
 export const SuspenseBoundary = ({
   loading = LOADING,
   FallbackComponent,
+  onReset,
   children,
 }: SuspenseBoundaryProps): ReactElement => (
-  <Boundary FallbackComponent={FallbackComponent}>
+  <Boundary FallbackComponent={FallbackComponent} onReset={onReset}>
     <Suspense fallback={loading}>{children}</Suspense>
   </Boundary>
 );

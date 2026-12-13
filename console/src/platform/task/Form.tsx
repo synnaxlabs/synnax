@@ -10,7 +10,6 @@
 import "@/platform/task/Form.css";
 
 import {
-  type device,
   DisconnectedError,
   type rack,
   status,
@@ -71,9 +70,9 @@ export const useFlushFirst = (flush: Flush): void => {
 
 export interface getInitialValuesParams {
   client: Synnax;
-  deviceKey?: device.Key;
+  deviceKey?: string;
   /** The devices the task starts on, deviceKey included. */
-  deviceKeys: device.Key[];
+  deviceKeys: string[];
   config?: unknown;
 }
 
@@ -87,7 +86,7 @@ export interface FormTabProps {
   taskKey: task.Key;
 }
 
-export interface Forms extends Record<string, FC<FormTabProps>> {}
+export interface Forms extends Record<string, Panel.LazyComponent<FormTabProps>> {}
 
 // Puts each class instance of original, such as a DataType, back in copy, where
 // structuredClone made it a plain object.
@@ -164,8 +163,6 @@ const Header = () => (
   </div>
 );
 
-const CLEARED: Status.Crude = { variant: "success", message: "" };
-
 /**
  * Shows each field error of the task status on its config field. Each new status
  * replaces the errors of the last one, and leaves a status that replaced one alone. The
@@ -182,8 +179,7 @@ const useFieldErrors = <Z extends z.ZodType>(
   const clear = () => {
     shown.current.forEach(({ target, message }) => {
       const state = form.get(target, { optional: true });
-      if (state == null || state.status.message === message)
-        form.setStatus(target, CLEARED);
+      if (state == null || state.status.message === message) form.clearStatus(target);
     });
     shown.current = [];
   };
@@ -197,10 +193,7 @@ const useFieldErrors = <Z extends z.ZodType>(
         schema: configZ,
       });
       const raw = [String(formPath.config), ...converted.path].join(deep.SEPARATOR);
-      const target = deep
-        .resolvePath(raw, values)
-        .split(deep.SEPARATOR)
-        .reduce<deep.Path<unknown>>((p, part) => p[part], deep.path<unknown>());
+      const target = deep.target(deep.resolvePath(raw, values));
       form.setStatus(target, { variant: "error", message });
       shown.current.push({ target, message });
     });

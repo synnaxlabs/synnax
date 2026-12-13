@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
+import type { sift } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -20,42 +20,45 @@ import { type deep, unique } from "@synnaxlabs/x";
 import { type RefObject, useRef, useState } from "react";
 
 import { list, type ListResult } from "@/feature/sift/asset/list";
-import { Device } from "@/feature/sift/device";
+import { Environment } from "@/feature/sift/environment";
 import { Modals } from "@/platform/modals";
 
 export interface DestinationProps extends Omit<
   Form.FieldProps<string>,
   "children" | "label" | "required"
 > {
-  /** The path of the Sift device whose assets the field lists. */
-  devicePath: deep.Target<device.Key>;
+  /** The path of the Sift environment whose assets the field lists. */
+  environmentPath: deep.Target<sift.environment.Key | undefined>;
 }
 
 /**
- * Picks the Sift connection, and an asset from the ones the connection can see. A new
- * asset needs the explicit "New asset" action. The asset starts at the asset of the
- * connection's newest upload, and starts there again when this user picks another
- * connection. A pick by another client of the same form does not move the asset.
+ * Picks the Sift environment, and an asset from the ones the environment can see. A
+ * new asset needs the explicit "New asset" action. The asset starts at the asset of the
+ * environment's newest upload, and starts there again when this user picks another
+ * environment. A pick by another client of the same form does not move the asset.
  */
-export const Destination = ({ devicePath, ...rest }: DestinationProps) => {
+export const Destination = ({ environmentPath, ...rest }: DestinationProps) => {
   const picked = useRef(false);
   return (
     <>
-      <Device.Select
+      <Environment.Select
         onChange={(_, { set }) => {
           picked.current = true;
           set(rest.path, "");
         }}
       />
-      <Field {...rest} devicePath={devicePath} picked={picked} />
+      <Field {...rest} environmentPath={environmentPath} picked={picked} />
     </>
   );
 };
 
 interface FieldProps extends DestinationProps {
-  /** True from this user's pick of a connection until the field lists its assets. */
+  /** True from this user's pick of an environment until the field lists its assets. */
   picked: RefObject<boolean>;
 }
+
+// The upload form holds an empty key until the user picks an environment.
+const present = (key: string | undefined): key is string => key != null && key !== "";
 
 type ListState = "listing" | "failed" | "listed";
 
@@ -65,10 +68,10 @@ const EMPTY_CONTENT: Record<ListState, string> = {
   listed: "No assets in Sift",
 };
 
-const Field = ({ devicePath, picked, ...rest }: FieldProps) => {
+const Field = ({ environmentPath, picked, ...rest }: FieldProps) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
-  const deviceKey = Form.useFieldValue(devicePath);
+  const environmentKey = Form.useFieldValue(environmentPath);
   const { get, set, mode } = Form.useContext();
   const [assets, setAssets] = useState<string[]>([]);
   const [listState, setListState] = useState<ListState>("listing");
@@ -78,13 +81,13 @@ const Field = ({ devicePath, picked, ...rest }: FieldProps) => {
     async (signal) => {
       setAssets([]);
       setListState("listing");
-      if (client == null || deviceKey === "" || mode === "preview") return;
+      if (client == null || !present(environmentKey) || mode === "preview") return;
       handleError(async () => {
         let res: ListResult;
         try {
-          res = await list(client, deviceKey);
+          res = await list(client, environmentKey);
         } catch (e) {
-          // A failure after the user moved to another connection or closed the form is
+          // A failure after the user moved to another environment or closed the form is
           // stale.
           if (signal.aborted) return;
           setListState("failed");
@@ -100,7 +103,7 @@ const Field = ({ devicePath, picked, ...rest }: FieldProps) => {
         if (fill && get<string>(rest.path).value === "") set(rest.path, res.last);
       }, "Failed to list Sift assets");
     },
-    [client, deviceKey, mode],
+    [client, environmentKey, mode],
   );
   return (
     <Form.Field<string> {...rest} label="Asset">
@@ -116,7 +119,7 @@ const Field = ({ devicePath, picked, ...rest }: FieldProps) => {
                 ? "No matching assets"
                 : EMPTY_CONTENT[listState]
             }
-            disabled={deviceKey === ""}
+            disabled={!present(environmentKey)}
             grow
           >
             {unique
@@ -131,7 +134,7 @@ const Field = ({ devicePath, picked, ...rest }: FieldProps) => {
           {preview !== true && (
             <Button.Button
               variant="outlined"
-              disabled={deviceKey === ""}
+              disabled={!present(environmentKey)}
               onClick={() =>
                 handleError(async () => {
                   const name = await rename({

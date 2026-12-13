@@ -35,7 +35,7 @@ client = sy.Synnax()
 
 # Retrieve the Modbus device from Synnax
 # Update this with the name you gave the device in the Synnax Console
-dev = client.devices.retrieve(name="Modbus Server")
+dev = client.modbus.servers.retrieve(name="Modbus Server")
 
 # Create an index channel that will be used to store the timestamps for the data.
 modbus_time = client.channels.create(

@@ -12,6 +12,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/icd/icd.h"
+#include "client/cpp/icd/proto.gen.h"
 
 namespace synnax::icd {
 std::pair<ICD, x::errors::Error> Client::retrieve(const Key &key) const {

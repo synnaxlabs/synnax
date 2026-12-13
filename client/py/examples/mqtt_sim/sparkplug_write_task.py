@@ -29,7 +29,7 @@ from synnax import mqtt
 
 client = sy.Synnax()
 
-dev = client.devices.retrieve(name="MQTT Broker")
+broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
 cmd_time = client.channels.create(
     name="sparkplug_setpoint_cmd_time",
@@ -46,7 +46,7 @@ cmd = client.channels.create(
 
 tsk = mqtt.WriteTask(
     name="MQTT Py - Sparkplug Write Task",
-    device=dev.key,
+    device=broker.key,
     targets=[
         mqtt.SparkplugWriteTarget(
             group="Plant",

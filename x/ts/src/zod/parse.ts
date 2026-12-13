@@ -222,10 +222,9 @@ const renderParentView = (
   // applied consistently to the rendered siblings.
   const sanitized = formatValue(parent, options);
 
-  // Fallback for non-container parents. Only reachable when the union flattener
-  // picks a branch whose parent path doesn't exist in the input at all: we still
-  // want to show the reader *something*, so we render the failing value and the
-  // first mark's reason on a single marker line.
+  // The parent is not a container only when the union flattener picks a branch whose
+  // parent path is not in the input. Show the bad value and the first reason on one
+  // marker line.
   if (sanitized == null || typeof sanitized !== "object") {
     const val = JSON.stringify(sanitized);
     const first = marks.values().next().value;
@@ -323,8 +322,8 @@ const renderIssues = (
     const parentArr = parentPath(group[0]!.path);
     const { present, value: parent } = atKeys(root, parentArr);
 
-    // If the union flattener picked a branch whose parent doesn't exist in the
-    // input, we can't render a parent view. Fall back to a flat at/× block.
+    // The union flattener can pick a branch whose parent is not in the input. Show a
+    // flat at/× block for it.
     if (!present) {
       blocks.push(
         group
@@ -340,8 +339,10 @@ const renderIssues = (
     for (const issue of group) {
       const lastKey = String(issue.path.at(-1));
       const found = atKeys(root, issue.path);
+      const reason = describeCore(issue);
+      const prev = marks.get(lastKey);
       marks.set(lastKey, {
-        reason: describeCore(issue),
+        reason: prev == null ? reason : `${prev.reason}; ${reason}`,
         missing: !found.present,
       });
     }

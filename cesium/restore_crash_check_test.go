@@ -182,6 +182,8 @@ var _ = Describe("Restore crashes", func() {
 		kept, deleted, orphaned cesium.ChannelKey
 		m                       *stepImager
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { disk, backup, m = nil, nil, nil }) })
 	createIndex := func(ctx SpecContext, db *cesium.DB, key cesium.ChannelKey) {
 		GinkgoHelper()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
@@ -198,8 +200,8 @@ var _ = Describe("Restore crashes", func() {
 		GinkgoHelper()
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Len()
 	}
-	// restoredDir reports whether fs holds the directory of key with its metadata
-	// file and no data file, as a restore leaves it.
+	// restoredDir reports whether fs holds the directory of key with its metadata file
+	// and no data file, as a restore leaves it.
 	restoredDir := func(fs xfs.FS, key cesium.ChannelKey) bool {
 		infos, err := fs.List(channelKeyToPath(key))
 		return err == nil && len(infos) == 1 && infos[0].Name() == meta.File

@@ -9,11 +9,11 @@
 
 import { uuid } from "@synnaxlabs/x";
 import type { APIRoute } from "astro";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as acceptRoute } from "@/pages/api/invitations/[key]/accept";
 import { schema } from "@/server/db";
-import { failingEvents, type Memory, openMemory } from "@/server/db/testutil";
+import { failingEvents, useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, MEMBER_ROLE, type Team } from "@/server/directory";
 import { badRequest } from "@/server/errors";
 import { NOW } from "@/server/license/testutil";
@@ -33,16 +33,11 @@ const MEMBER = "user_member";
 const OTHER = "user_other";
 
 describe("invitation routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
     addPerson(CY);

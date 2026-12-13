@@ -12,7 +12,9 @@ import { theme } from "@synnaxlabs/lyra/theme";
 import { bounds, box, color, location, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
 
 import { color as aetherColor } from "@/color/aether";
-import type { Draw2D } from "@/vis/draw2d";
+import { card } from "@/lineplot/card/aether";
+import type { text } from "@/text/aether";
+import type { draw2d } from "@/vis/draw2d";
 
 /** @returns the color with its OKLCH lightness set, keeping its chroma and hue. */
 const withLightness = (c: color.Color, l: number, alpha = 255): color.Color => {
@@ -261,25 +263,24 @@ const sameRange = (bar: Bar, hovered: Bar | null): boolean =>
  * no fill. A hovered range is the only one drawn, and it always fills.
  */
 export const drawFills = (
-  draw: Draw2D,
+  canvas: draw2d.Canvas,
+  t: theme.Theme,
   bars: Bar[],
   region: box.Box,
   hovered: Bar | null,
 ): void => {
-  const { fill } = shades(draw.theme);
+  const { fill } = shades(t);
   const top = box.top(region);
   const bottom = box.bottom(region);
   const shown = hovered == null ? bars : bars.filter((b) => sameRange(b, hovered));
   shown.forEach((bar) => {
     if (hovered == null && bar.enclosing) return;
-    draw.container({
+    canvas.box({
       region: box.construct({ x: bar.x0, y: top }, { x: bar.x1, y: bottom }),
-      backgroundColor: color.setOpacity(
+      fill: color.setOpacity(
         bar.display,
         hovered != null ? fill * HOVERED_FILL_SCALE : fill,
       ),
-      bordered: false,
-      rounded: false,
     });
   });
   shown.forEach((bar) => {
@@ -291,7 +292,7 @@ export const drawFills = (
     edges.forEach((x) => {
       if (x == null || x < box.left(region) || x > box.right(region)) return;
       const crisp = Math.round(x) + 0.5;
-      draw.line({
+      canvas.line({
         stroke,
         lineWidth: 1,
         lineDash: 0,
@@ -307,15 +308,14 @@ export const drawFills = (
  * the plot edge fades out. A running bar whose end is in view ends in a pulsing head.
  */
 export const drawBars = (
-  draw: Draw2D,
+  canvas: draw2d.Canvas,
+  t: theme.Theme,
   bars: Bar[],
   region: box.Box,
   lanes: number,
   hovered: Bar | null,
   now: TimeStamp,
 ): void => {
-  const t = draw.theme;
-  const ctx = draw.canvas;
   const s = shades(t);
   const radius = Math.round(t.sizes.border.radius.tiny * t.sizes.base);
   // Widest first, so a narrow bar that shares a thin lane with a wide one stays on top.
@@ -323,10 +323,10 @@ export const drawBars = (
   order.forEach((bar) => {
     const b = barBox(bar, region, lanes);
     const lit = sameRange(bar, hovered);
-    ctx.globalAlpha = hovered != null && !lit ? DIMMED_ALPHA : 1;
+    canvas.globalAlpha = hovered != null && !lit ? DIMMED_ALPHA : 1;
     if (isThin(bar.lane)) {
-      ctx.fillStyle = color.hex(bar.display);
-      ctx.fillRect(box.left(b), box.top(b), box.width(b), box.height(b));
+      canvas.fillStyle = color.hex(bar.display);
+      canvas.fillRect(box.left(b), box.top(b), box.width(b), box.height(b));
       return;
     }
     const cutLeft = bar.startCut || bar.start < box.left(region);
@@ -338,30 +338,31 @@ export const drawBars = (
     const fill = color.over(bar.color, t.colors.gray.l0, tint);
     const stroke = color.setOpacity(bar.display, s.stroke);
     const paint = (c: color.Color): string | CanvasGradient =>
-      cutLeft || cutRight ? fadeEdges(ctx, b, c, cutLeft, cutRight) : color.hex(c);
-    ctx.beginPath();
-    ctx.roundRect(box.left(b), box.top(b), box.width(b), box.height(b), radii);
-    ctx.fillStyle = paint(fill);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.roundRect(
+      cutLeft || cutRight ? fadeEdges(canvas, b, c, cutLeft, cutRight) : color.hex(c);
+    canvas.beginPath();
+    canvas.roundRect(box.left(b), box.top(b), box.width(b), box.height(b), radii);
+    canvas.fillStyle = paint(fill);
+    canvas.fill();
+    canvas.beginPath();
+    canvas.roundRect(
       box.left(b) + 0.5,
       box.top(b) + 0.5,
       box.width(b) - 1,
       box.height(b) - 1,
       radii,
     );
-    ctx.strokeStyle = paint(stroke);
-    ctx.lineWidth = 1;
-    ctx.setLineDash([]);
-    ctx.stroke();
+    canvas.strokeStyle = paint(stroke);
+    canvas.lineWidth = 1;
+    canvas.setLineDash([]);
+    canvas.stroke();
     let x1 = box.right(b) - LABEL_PADDING;
     if (bar.running && !cutRight) {
-      drawHead(ctx, b, radii, bar.display, now);
+      drawHead(canvas, b, radii, bar.display, now);
       x1 -= HEAD_SPACE;
     }
     drawLabel(
-      draw,
+      canvas,
+      t,
       bar.range.name,
       timeOf(bar, now),
       box.left(b) + LABEL_PADDING,
@@ -370,12 +371,13 @@ export const drawBars = (
       withLightness(bar.display, s.label),
     );
   });
-  ctx.globalAlpha = 1;
+  canvas.globalAlpha = 1;
 };
 
 // Draws the name from x0, and the time against x1 when both fit.
 const drawLabel = (
-  draw: Draw2D,
+  canvas: draw2d.Canvas,
+  t: theme.Theme,
   name: string,
   time: string,
   x0: number,
@@ -385,31 +387,30 @@ const drawLabel = (
 ): void => {
   const width = x1 - x0;
   if (width < MIN_LABEL_WIDTH) return;
-  const ctx = draw.canvas;
-  ctx.font = theme.fontString(draw.theme, { level: "small", variant: "numeric" });
-  const timeWidth = ctx.textDimensions(time).width;
-  ctx.font = theme.fontString(draw.theme, { level: "small" });
-  const nameWidth = ctx.textDimensions(name).width;
+  const timeFont = theme.fontString(t, { level: "small", variant: "numeric" });
+  canvas.font = timeFont;
+  const timeWidth = canvas.textDimensions(time).width;
+  const nameFont = theme.fontString(t, { level: "small" });
+  canvas.font = nameFont;
+  const nameWidth = canvas.textDimensions(name).width;
   const room = width - TIME_GAP - timeWidth;
   const timed = room >= Math.min(nameWidth, MIN_NAME_WIDTH);
   if (timed)
-    draw.text({
+    canvas.text({
       text: time,
       position: { x: x1, y },
-      justify: "right",
-      level: "small",
-      align: "center",
-      variant: "numeric",
+      font: timeFont,
       color: color.setOpacity(c, TIME_ALPHA),
+      justify: "right",
+      align: "center",
     });
-  draw.text({
+  canvas.text({
     text: name,
     position: { x: x0, y },
-    level: "small",
-    align: "center",
+    font: nameFont,
     color: c,
-    maxWidth: timed ? Math.min(nameWidth, room) : width,
-    fade: LABEL_FADE,
+    align: "center",
+    fade: { width: timed ? Math.min(nameWidth, room) : width, length: LABEL_FADE },
   });
 };
 
@@ -431,13 +432,13 @@ const clockOf = (span: TimeSpan): string => {
 
 // Returns a fill that fades out over each cut end of the box.
 const fadeEdges = (
-  ctx: Draw2D["canvas"],
+  canvas: draw2d.Canvas,
   b: box.Box,
   c: color.Color,
   cutLeft: boolean,
   cutRight: boolean,
 ): CanvasGradient => {
-  const gradient = ctx.createLinearGradient(box.left(b), 0, box.right(b), 0);
+  const gradient = canvas.createLinearGradient(box.left(b), 0, box.right(b), 0);
   const f = Math.min(0.5, FADE_WIDTH / box.width(b));
   const solid = color.hex(c);
   const clear = color.hex(color.setOpacity(c, 0));
@@ -451,7 +452,7 @@ const fadeEdges = (
 // Draws a bright cap that bends around the right corners of the box, with a glow inside
 // the bar that pulses.
 const drawHead = (
-  ctx: Draw2D["canvas"],
+  canvas: draw2d.Canvas,
   b: box.Box,
   radii: number[],
   c: color.Color,
@@ -460,40 +461,40 @@ const drawHead = (
   const x = box.right(b);
   const phase = (now.milliseconds % PULSE_PERIOD) / PULSE_PERIOD;
   const alpha = HEAD_GLOW_ALPHA * (0.5 + 0.5 * Math.cos(2 * Math.PI * phase));
-  const glow = ctx.createLinearGradient(x - HEAD_GLOW, 0, x, 0);
+  const glow = canvas.createLinearGradient(x - HEAD_GLOW, 0, x, 0);
   glow.addColorStop(0, color.hex(color.setOpacity(c, 0)));
   glow.addColorStop(1, color.hex(color.setOpacity(c, alpha)));
-  ctx.beginPath();
-  ctx.roundRect(box.left(b), box.top(b), box.width(b), box.height(b), radii);
-  ctx.fillStyle = glow;
-  ctx.fill();
+  canvas.beginPath();
+  canvas.roundRect(box.left(b), box.top(b), box.width(b), box.height(b), radii);
+  canvas.fillStyle = glow;
+  canvas.fill();
   const radius = radii[1];
   const corner = Math.max(0, radius - HEAD_WIDTH / 2);
   const r = x - HEAD_WIDTH / 2;
   const top = box.top(b) + HEAD_WIDTH / 2;
   const bottom = box.bottom(b) - HEAD_WIDTH / 2;
-  ctx.beginPath();
-  ctx.moveTo(r - radius, top);
-  ctx.arcTo(r, top, r, bottom, corner);
-  ctx.arcTo(r, bottom, r - radius, bottom, corner);
-  ctx.lineTo(r - radius, bottom);
-  ctx.strokeStyle = color.hex(c);
-  ctx.lineWidth = HEAD_WIDTH;
-  ctx.stroke();
+  canvas.beginPath();
+  canvas.moveTo(r - radius, top);
+  canvas.arcTo(r, top, r, bottom, corner);
+  canvas.arcTo(r, bottom, r - radius, bottom, corner);
+  canvas.lineTo(r - radius, bottom);
+  canvas.strokeStyle = color.hex(c);
+  canvas.lineWidth = HEAD_WIDTH;
+  canvas.stroke();
 };
 
 const DAY = 86_400_000_000_000n;
 
 /** Draws the hovered range's name, start, end, and duration next to the cursor. */
 export const drawTooltip = (
-  draw: Draw2D,
+  canvas: draw2d.Canvas,
+  texts: text.Service,
+  t: theme.Theme,
   bar: Bar,
   cursor: xy.XY,
   region: box.Box,
   now: TimeStamp,
 ): void => {
-  const t = draw.theme;
-  const ctx = draw.canvas;
   const { name, timeRange } = bar.range;
   let details: string[];
   if (bar.running) {
@@ -511,23 +512,26 @@ export const drawTooltip = (
     const end = timeRange.end.toString(format, "local");
     details = [`${start} to ${end}`, timeRange.span.toString()];
   }
-  ctx.font = theme.fontString(t, { level: "small", weight: 400, variant: "numeric" });
-  const detailWidth = Math.max(...details.map((d) => ctx.measureText(d).width));
-  ctx.font = theme.fontString(t, { level: "small", weight: 500 });
-  const nameWidth = ctx.measureText(name).width + SWATCH_INDENT;
+  const detailFont = theme.fontString(t, {
+    level: "small",
+    weight: 400,
+    variant: "numeric",
+  });
+  const nameFont = theme.fontString(t, {
+    level: "small",
+    weight: 500,
+    variant: "prose",
+  });
+  const detailWidth = Math.max(...details.map((d) => texts.width(d, detailFont)));
+  const nameWidth = texts.width(name, nameFont) + SWATCH_INDENT;
   const width = Math.ceil(
     Math.max(detailWidth, Math.min(nameWidth, TOOLTIP_NAME_WIDTH)),
   );
-  const names = draw.wrap({
-    text: name,
-    width: width - SWATCH_INDENT,
-    level: "small",
-    weight: 500,
-  });
+  const names = texts.wrap(name, nameFont, width - SWATCH_INDENT);
   const lines = [...names, ...details];
   const root = { ...location.BOTTOM_LEFT };
   if (cursor.x > box.left(region) + box.width(region) * 0.6) root.x = "right";
-  draw.list({
+  card.list(canvas, t, {
     root,
     offset: xy.construct(12),
     length: lines.length,
@@ -540,24 +544,21 @@ export const drawTooltip = (
       const isName = i < names.length;
       const middle = box.center(b).y;
       if (i === 0)
-        draw.container({
+        canvas.box({
           region: box.construct(
             { x: box.left(b), y: middle - SWATCH_SIZE / 2 },
             SWATCH_SIZE,
             SWATCH_SIZE,
           ),
-          backgroundColor: bar.color,
-          bordered: false,
-          borderRadius: 2,
+          fill: bar.color,
+          radius: 2,
         });
-      draw.text({
+      canvas.text({
         text: lines[i],
         position: { x: box.left(b) + (isName ? SWATCH_INDENT : 0), y: middle },
-        level: "small",
+        font: isName ? nameFont : detailFont,
+        color: isName ? t.colors.gray.l11 : t.colors.gray.l9,
         align: "center",
-        weight: isName ? 500 : 400,
-        shade: isName ? 11 : 9,
-        variant: isName ? "prose" : "numeric",
       });
     },
   });

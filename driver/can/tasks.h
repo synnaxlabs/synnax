@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "client/cpp/bus/types.gen.h"
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/task/types.gen.h"
@@ -37,13 +37,12 @@ namespace driver::can {
 class Source final : public common::Source {
     transport::Opener open;
     icd::Reader reader;
-    /// @brief bound holds the channel of each binding.
     std::vector<synnax::channel::Channel> bound;
     bool data_saving_disabled;
     /// @brief conn is the connection to the socket while the source runs.
     std::unique_ptr<transport::Connection> conn;
     /// @brief stamp is the time of the last frame.
-    x::telem::TimeStamp stamp;
+    x::telem::Timestamp stamp;
 
 public:
     /// @param open opens the socket.
@@ -93,7 +92,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::bus::ReadEntry> &entries,
-    const bus::Device<synnax::can::Properties> &dev,
+    const bus::Device<synnax::can::bus::Bus> &dev,
     const Open &open
 );
 }

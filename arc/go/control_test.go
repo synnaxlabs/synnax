@@ -48,9 +48,7 @@ var _ = Describe("Authority", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV[uint8](1))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV[uint8](1))
 
 			changes := h.FlushAuthority()
 			Expect(changes).To(HaveLen(1),

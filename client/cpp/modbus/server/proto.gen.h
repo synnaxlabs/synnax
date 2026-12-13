@@ -60,7 +60,13 @@ write_function_from_pb(::service::modbus_server::pb::WriteFunction pb) {
         case ::service::modbus_server::pb::WRITE_FUNCTION_SINGLE:
             return {WRITE_FUNCTION_SINGLE, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized WriteFunction protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized WriteFunction protobuf value"
+                )
+            };
     }
 }
 
@@ -82,7 +88,13 @@ order_field_from_pb(::api::modbus_server::pb::OrderField pb) {
         case ::api::modbus_server::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -110,7 +122,13 @@ parity_from_pb(::service::modbus_server::pb::Parity pb) {
         case ::service::modbus_server::pb::PARITY_ODD_VALUE:
             return {PARITY_ODD_, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Parity protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Parity protobuf value"
+                )
+            };
     }
 }
 
@@ -168,7 +186,13 @@ baud_rate_from_pb(::service::modbus_server::pb::BaudRate pb) {
         case ::service::modbus_server::pb::BAUD_RATE_B_230400:
             return {BaudRate::B230400_, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized BaudRate protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized BaudRate protobuf value"
+                )
+            };
     }
 }
 
@@ -198,7 +222,13 @@ stop_bits_from_pb(::service::modbus_server::pb::StopBits pb) {
         case ::service::modbus_server::pb::STOP_BITS_TWO:
             return {StopBits::Two, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized StopBits protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized StopBits protobuf value"
+                )
+            };
     }
 }
 
@@ -1087,7 +1117,7 @@ connection_from_proto(const ::service::modbus_server::pb::Connection &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Connection: no variant set")
+                x::errors::Error(x::errors::DECODE, "Connection: no variant set")
             };
     }
 }
@@ -1132,10 +1162,7 @@ value_from_proto(const ::service::modbus_server::pb::Value &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Value: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Value: no variant set")};
     }
 }
 
@@ -1213,7 +1240,7 @@ location_from_proto(const ::service::modbus_server::pb::Location &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Location: no variant set")
+                x::errors::Error(x::errors::DECODE, "Location: no variant set")
             };
     }
 }
@@ -1253,7 +1280,7 @@ write_value_from_proto(const ::service::modbus_server::pb::WriteValue &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "WriteValue: no variant set")
+                x::errors::Error(x::errors::DECODE, "WriteValue: no variant set")
             };
     }
 }
@@ -1310,7 +1337,7 @@ write_location_from_proto(const ::service::modbus_server::pb::WriteLocation &pb)
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "WriteLocation: no variant set")
+                x::errors::Error(x::errors::DECODE, "WriteLocation: no variant set")
             };
     }
 }

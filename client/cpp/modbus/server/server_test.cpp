@@ -191,20 +191,14 @@ TEST(Connection, RoundTripsRTUProto) {
 /// @brief it should reject a union message with no variant set.
 TEST(Union, RejectsProtoWithoutVariant) {
     namespace pb = ::service::modbus_server::pb;
-    ASSERT_OCCURRED_AS_P(
-        connection_from_proto(pb::Connection{}),
-        x::errors::VALIDATION
-    );
-    ASSERT_OCCURRED_AS_P(location_from_proto(pb::Location{}), x::errors::VALIDATION);
-    ASSERT_OCCURRED_AS_P(value_from_proto(pb::Value{}), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(connection_from_proto(pb::Connection{}), x::errors::DECODE);
+    ASSERT_OCCURRED_AS_P(location_from_proto(pb::Location{}), x::errors::DECODE);
+    ASSERT_OCCURRED_AS_P(value_from_proto(pb::Value{}), x::errors::DECODE);
     ASSERT_OCCURRED_AS_P(
         write_location_from_proto(pb::WriteLocation{}),
-        x::errors::VALIDATION
+        x::errors::DECODE
     );
-    ASSERT_OCCURRED_AS_P(
-        write_value_from_proto(pb::WriteValue{}),
-        x::errors::VALIDATION
-    );
+    ASSERT_OCCURRED_AS_P(write_value_from_proto(pb::WriteValue{}), x::errors::DECODE);
 }
 
 /// @brief it should reject a data type that is not a fixed-width number.

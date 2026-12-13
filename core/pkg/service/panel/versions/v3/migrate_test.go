@@ -132,3 +132,33 @@ var _ = Describe("StripArcExplorerTabs", func() {
 		Expect(n).To(Equal(want))
 	})
 })
+
+var _ = Describe("StripTabs", func() {
+	isDocs := func(t v3.Tab) bool {
+		view, ok := t.Variant.(v3.ViewTab)
+		return ok && view.Type == "docs"
+	}
+
+	It("Should remove each tab that drop matches at every depth", func() {
+		selector := viewTab("selector")
+		n := split(
+			leaf(viewTab("docs"), selector),
+			split(leaf(viewTab("docs")), leaf()),
+		)
+		Expect(v3.StripTabs(&n, isDocs)).To(BeTrue())
+		emptied := v3.Node{Variant: v3.LeafNode{Tabs: []v3.Tab{}}}
+		Expect(n).To(Equal(split(leaf(selector), split(emptied, leaf()))))
+	})
+
+	It("Should report no change for a node with no variant", func() {
+		var n v3.Node
+		Expect(v3.StripTabs(&n, isDocs)).To(BeFalse())
+	})
+
+	It("Should report no change when drop matches no tab", func() {
+		n := split(leaf(viewTab("selector")), leaf())
+		want := n
+		Expect(v3.StripTabs(&n, isDocs)).To(BeFalse())
+		Expect(n).To(Equal(want))
+	})
+})

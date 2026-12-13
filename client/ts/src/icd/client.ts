@@ -17,7 +17,7 @@ import {
   uuid,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { batch } from "@/batch";
@@ -123,10 +123,7 @@ export class Client extends query.Retriever<
     // Every write to an ICD reaches the client as actions.
     const dispatcher = new actions.Controller<Key, ICD, Action>({
       store,
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/icd/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,

@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -59,13 +58,10 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 			errs  hookErrs
 			goExe = func(f func()) { go f() }
 		)
-		st := MustSucceed(state.Open(state.Config{
-			Versions: set.New[uint16](1),
-			Version:  1,
-			Append:   func(e *log.Entry) { l.Append(e) },
-			Executor: goExe,
-			OnHead:   func(uint64, *state.Snapshot) {},
-		}, head(1, 1)))
+		cfg := config(&appended{})
+		cfg.Append = func(e *log.Entry) { l.Append(e) }
+		cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
+		st := MustSucceed(state.Open(cfg, head(1, 1)))
 		l = MustSucceed(log.Start(log.Config{
 			FS:       fs,
 			Executor: goExe,

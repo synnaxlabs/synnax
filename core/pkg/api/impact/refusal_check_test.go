@@ -10,21 +10,16 @@
 package impact_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -32,7 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -51,21 +46,9 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:    layer.RBAC,
-			Impact:  layer.Impact,
-			Tree:    layer.Tree,
-			Channel: layer.Channel,
-		}))
-		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    layer.RBAC,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
-		}))
-		plan = bind.Read(binder, svc.Plan)
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+		svc, binder := openRoutes(db, layer)
+		plan = svc.PlanHandler(binder)
 		apply = svc.ApplyHandler(binder)
 		proj = project.Project{Name: "refusal checks"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -126,26 +109,12 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 	// createUser creates a user that may retrieve, update, and delete objects.
 	createUser := func(ctx SpecContext, objects ...resource.ID) user.User {
 		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			user.User{Name: uuid.New().String()},
-		))
-		MustSucceed(rbactestutil.Grant(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			u.Key,
-			[]access.Action{
-				access.ActionRetrieve,
-				access.ActionUpdate,
-				access.ActionDelete,
-			},
-			objects...,
-		))
+		u := CreateUser(ctx, db, layer)
+		Grant(ctx, db, layer, u, []access.Action{
+			access.ActionRetrieve,
+			access.ActionUpdate,
+			access.ActionDelete,
+		}, objects...)
 		return u
 	}
 	// refused matches a denial that names no record and holds none of hidden.

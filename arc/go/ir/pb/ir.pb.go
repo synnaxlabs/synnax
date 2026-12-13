@@ -549,7 +549,10 @@ type Scope struct {
 	Steps []*Member `protobuf:"bytes,6,rep,name=steps,proto3" json:"steps,omitempty"`
 	// transitions contains state-transition rules in source order. A parallel scope holds
 	// only exits.
-	Transitions   []*Transition `protobuf:"bytes,7,rep,name=transitions,proto3" json:"transitions,omitempty"`
+	Transitions []*Transition `protobuf:"bytes,7,rep,name=transitions,proto3" json:"transitions,omitempty"`
+	// label is the text that a status shows for the scope. A scope with no label is not
+	// shown.
+	Label         string `protobuf:"bytes,8,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -631,6 +634,13 @@ func (x *Scope) GetTransitions() []*Transition {
 		return x.Transitions
 	}
 	return nil
+}
+
+func (x *Scope) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
 }
 
 // Body is raw function body source code with optional parsed AST.
@@ -1235,7 +1245,7 @@ const file_arc_go_ir_pb_ir_proto_rawDesc = "" +
 	"\t_node_keyB\b\n" +
 	"\x06_scope\";\n" +
 	"\x0eMembersWrapper\x12)\n" +
-	"\x06values\x18\x01 \x03(\v2\x11.arc.ir.pb.MemberR\x06values\"\xc2\x02\n" +
+	"\x06values\x18\x01 \x03(\v2\x11.arc.ir.pb.MemberR\x06values\"\xd8\x02\n" +
 	"\x05Scope\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12(\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x14.arc.ir.pb.ScopeModeR\x04mode\x12/\n" +
@@ -1243,7 +1253,8 @@ const file_arc_go_ir_pb_ir_proto_rawDesc = "" +
 	"\vactivations\x18\x04 \x03(\v2\x15.arc.ir.pb.ActivationR\vactivations\x121\n" +
 	"\x06strata\x18\x05 \x03(\v2\x19.arc.ir.pb.MembersWrapperR\x06strata\x12'\n" +
 	"\x05steps\x18\x06 \x03(\v2\x11.arc.ir.pb.MemberR\x05steps\x127\n" +
-	"\vtransitions\x18\a \x03(\v2\x15.arc.ir.pb.TransitionR\vtransitions\"\x18\n" +
+	"\vtransitions\x18\a \x03(\v2\x15.arc.ir.pb.TransitionR\vtransitions\x12\x14\n" +
+	"\x05label\x18\b \x01(\tR\x05label\"\x18\n" +
 	"\x04Body\x12\x10\n" +
 	"\x03raw\x18\x01 \x01(\tR\x03raw\"\xd1\x01\n" +
 	"\bFunction\x12\x10\n" +

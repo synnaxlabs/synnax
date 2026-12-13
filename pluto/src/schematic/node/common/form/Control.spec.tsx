@@ -12,7 +12,7 @@ import { deep } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Control } from "@/schematic/node/common/control";
 import { Form } from "@/schematic/node/common/form";

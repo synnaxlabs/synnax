@@ -41,6 +41,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	RecordOf func(holder gorp.Target) resource.ID
+	// DB is the store that the text pass reads text from outside the write lock.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// TextHolders holds the records that name channels in Arc text, by type. A change
+	// of channel paths edits their text.
+	//
+	// [REQUIRED]
+	TextHolders map[resource.Type]TextHolder
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -50,6 +59,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.RecordOf = override.Nil(c.RecordOf, other.RecordOf)
+	c.DB = override.Nil(c.DB, other.DB)
+	c.TextHolders = override.Nil(c.TextHolders, other.TextHolders)
 	return c
 }
 
@@ -59,11 +70,17 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("group", c.Group)
 	v.NotNil("record_of", c.RecordOf)
+	v.NotNil("db", c.DB)
+	v.NotNil("text_holders", c.TextHolders)
 	return v.Error()
 }
 
 // Service makes the edits of the channel tree.
-type Service struct{ cfg ServiceConfig }
+type Service struct {
+	cfg ServiceConfig
+	// index holds the reference texts of the text of each holder record.
+	index *textIndex
+}
 
 // These name the changes of the tree in their tokens, as their API arms do.
 const (
@@ -75,13 +92,19 @@ const (
 	moveGroupsChange  = "move_groups"
 )
 
-// OpenService opens a Service with the provided configurations.
-func OpenService(cfgs ...ServiceConfig) (*Service, error) {
+// OpenService opens a Service with the provided configurations. It indexes the text of
+// every holder record, so that a plan with no prepared pass lexes under the write lock
+// only the records written since.
+func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg}, nil
+	s := &Service{cfg: cfg, index: newTextIndex()}
+	if err = s.Refresh(ctx); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // PlanDelete returns the plan of the delete of the channel folders groups, as seen by
@@ -93,11 +116,13 @@ func (s *Service) PlanDelete(
 	snap gorp.Snapshot,
 	groups []group.Key,
 ) (impact.Plan, error) {
-	p, folders, err := s.planDelete(ctx, snap, groups)
+	p, err := s.planDelete(ctx, snap, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p.Token = impact.Token(deleteChange, folders, p)
+	if p.Token, err = s.token(ctx, snap, deleteChange, p); err != nil {
+		return impact.Plan{}, err
+	}
 	return p, nil
 }
 
@@ -112,30 +137,29 @@ func (s *Service) ApplyDelete(
 	groups []group.Key,
 	token string,
 ) (impact.Plan, error) {
-	p, folders, err := s.planDelete(ctx, tx, groups)
+	p, err := s.planDelete(ctx, tx, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	if token != "" {
-		if t := impact.Token(deleteChange, folders, p); t != token {
-			p.Token = t
-			return impact.Plan{}, impact.PlanChangedError{Plan: p}
-		}
-		p.Token = token
+	if p, err = s.check(ctx, tx, deleteChange, p, token); err != nil {
+		return impact.Plan{}, err
 	}
 	if err = s.cfg.Group.NewWriter(tx).Delete(ctx, groups...); err != nil {
 		return impact.Plan{}, err
 	}
 	if token == "" {
-		return impact.Plan{Records: folders}, nil
+		return impact.Plan{Records: p.Records}, nil
 	}
 	return p, nil
 }
 
-// ReplacedEntries returns an entry with the effect delete for each tombstone that the
-// delete of the channels removed replaces, with the effects that its plan returned. It
-// is the impact.Deleter.Entries of channels.
-func (s *Service) ReplacedEntries(
+// DeleteEntries returns an entry with the effect delete for each tombstone that the
+// delete of the channels removed replaces, with the effects that its plan returned.
+// Each text-mode Arc and calculation whose text binds a removed channel at a path that
+// Arc cannot read bare through a bare name gets an entry with the effect keep and the
+// note bare_rebind, since that name can bind another channel at the next compile. It
+// skips graph-mode Arcs. It is the impact.Deleter.Entries of channels.
+func (s *Service) DeleteEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	removed []resource.ID,
@@ -145,33 +169,57 @@ func (s *Service) ReplacedEntries(
 	if err != nil {
 		return nil, err
 	}
-	replaced, err := s.cfg.Channel.Replaced(ctx, snap, keys, effects.Weak)
+	var deleted []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&deleted).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	replaced, err := s.cfg.Channel.Replaced(ctx, snap, deleted, effects.Weak)
 	if err != nil {
 		return nil, err
 	}
-	return s.entries(ctx, snap, replaced, impact.EffectDelete)
+	entries, err := s.entries(ctx, snap, replaced, impact.EffectDelete)
+	if err != nil {
+		return nil, err
+	}
+	rebinds, err := s.rebinds(ctx, snap, deleted)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range rebinds {
+		entries = append(entries, impact.Entry{
+			Record: id,
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteBareRebind},
+		})
+	}
+	slices.SortFunc(entries, impact.CompareEntries)
+	return entries, nil
 }
 
-// planDelete returns the plan of the delete of groups with no token, and the IDs of the
-// folders.
+// planDelete returns the plan of the delete of groups with no token. Its records are
+// the folders.
 func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
-) (impact.Plan, []resource.ID, error) {
+) (impact.Plan, error) {
 	_, ids, err := s.channelFolders(ctx, snap, groups)
 	if err != nil {
-		return impact.Plan{}, nil, err
+		return impact.Plan{}, err
 	}
 	tombstones, err := s.cfg.Channel.Tombstones(ctx, snap, groups...)
 	if err != nil {
-		return impact.Plan{}, nil, err
+		return impact.Plan{}, err
 	}
 	entries, err := s.entries(ctx, snap, tombstones, impact.EffectDelete)
 	if err != nil {
-		return impact.Plan{}, nil, err
+		return impact.Plan{}, err
 	}
-	return impact.Plan{Records: ids, Entries: entries}, ids, nil
+	return impact.Plan{Records: ids, Entries: entries}, nil
 }
 
 // channelFolders returns the folders groups and their IDs, as snap sees them. A group
@@ -257,4 +305,120 @@ func (s *Service) paths(
 		held[i].Folders = folders[*t.Group]
 	}
 	return channel.PathTexts(held), nil
+}
+
+// token returns impact.Token of p, the plan of a change of kind, with values and the
+// current path of each record of p, as snap sees them.
+func (s *Service) token(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	kind string,
+	p impact.Plan,
+	values ...string,
+) (string, error) {
+	paths, err := s.recordPaths(ctx, snap, p.Records)
+	if err != nil {
+		return "", err
+	}
+	return impact.Token(kind, p.Records, p, slices.Concat(values, paths)...), nil
+}
+
+// check returns p when token is empty. Otherwise it sets the token of p to its token as
+// tx sees it, as token does, and fails with an impact.PlanChangedError that holds p
+// when token names another plan.
+func (s *Service) check(
+	ctx context.Context,
+	tx gorp.Tx,
+	kind string,
+	p impact.Plan,
+	token string,
+	values ...string,
+) (impact.Plan, error) {
+	if token == "" {
+		return p, nil
+	}
+	var err error
+	if p.Token, err = s.token(ctx, tx, kind, p, values...); err != nil {
+		return impact.Plan{}, err
+	}
+	if p.Token != token {
+		return impact.Plan{}, impact.PlanChangedError{Plan: p}
+	}
+	return p, nil
+}
+
+// recordPaths returns the current path of each of records, each a channel or a channel
+// folder, as snap sees them, in the order of impact.SortedRecords.
+func (s *Service) recordPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	records []resource.ID,
+) ([]string, error) {
+	var (
+		sorted              = impact.SortedRecords(records)
+		paths               = make([]channel.Path, len(sorted))
+		keys                []channel.Key
+		folders             []group.Key
+		channelAt, folderAt []int
+	)
+	for i, r := range sorted {
+		if r.Type == resource.TypeChannel {
+			k, err := channel.ParseKey(r.Key)
+			if err != nil {
+				return nil, err
+			}
+			keys, channelAt = append(keys, k), append(channelAt, i)
+			continue
+		}
+		k, err := group.KeyFromResourceID(r)
+		if err != nil {
+			return nil, err
+		}
+		folders, folderAt = append(folders, k), append(folderAt, i)
+	}
+	byKey, err := s.retrieve(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	channels := make([]channel.Channel, len(keys))
+	for i, k := range keys {
+		channels[i] = byKey[k]
+	}
+	held, err := channel.Paths(ctx, snap, channels)
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range held {
+		paths[channelAt[i]] = p
+	}
+	above, err := group.Paths(ctx, snap, folders...)
+	if err != nil {
+		return nil, err
+	}
+	for i, k := range folders {
+		p := above[k]
+		last := len(p) - 1
+		paths[folderAt[i]] = channel.Path{Folders: p[:last], Name: p[last].Name}
+	}
+	return channel.PathTexts(paths), nil
+}
+
+// retrieve returns the channels with keys by key, as snap sees them.
+func (s *Service) retrieve(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+) (map[channel.Key]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	byKey := make(map[channel.Key]channel.Channel, len(channels))
+	for _, c := range channels {
+		byKey[c.Key()] = c
+	}
+	return byKey, nil
 }

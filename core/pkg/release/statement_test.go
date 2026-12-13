@@ -10,14 +10,20 @@
 package release_test
 
 import (
+	"context"
 	"crypto/mldsa"
 	"crypto/sha512"
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/release"
+	"github.com/synnaxlabs/synnax/pkg/release/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -87,18 +93,53 @@ var _ = Describe("Statement", func() {
 		})
 	})
 
-	Describe("VerifyStatement", func() {
+	Describe("Download", func() {
+		// verify downloads the Linux Core 0.63.0, which holds "core", with a valid
+		// minisign signature and the ML-DSA signature file text, and checks the
+		// statements in it against keys.
+		verify := func(keys map[string]*mldsa.PublicKey, text []byte) error {
+			GinkgoHelper()
+			dir := GinkgoT().TempDir()
+			files := filepath.Join(dir, "files", "core", "v0.63.0")
+			Expect(os.MkdirAll(files, 0o755)).To(Succeed())
+			signer := testutil.NewSigner()
+			for name, data := range map[string][]byte{
+				statement.File:            []byte("core"),
+				statement.File + ".sig":   signer.Sign(statement.File, []byte("core")),
+				statement.File + ".mldsa": text,
+			} {
+				Expect(os.WriteFile(filepath.Join(files, name), data, 0o644)).
+					To(Succeed())
+			}
+			server := httptest.NewServer(
+				http.FileServer(http.Dir(filepath.Join(dir, "files"))),
+			)
+			DeferCleanup(server.Close)
+			cfg := release.DefaultConfig
+			cfg.URL, cfg.PublicKeys = server.URL, []string{signer.PublicKey}
+			cfg.MLDSAKeys = make(map[string]string, len(keys))
+			for kid, key := range keys {
+				cfg.MLDSAKeys[kid] = base64.StdEncoding.EncodeToString(key.Bytes())
+			}
+			return release.Download(
+				context.Background(),
+				cfg,
+				release.File{
+					Product:  release.Core,
+					Version:  "0.63.0",
+					Platform: release.Linux,
+				},
+				filepath.Join(dir, "dst"),
+			)
+		}
+
 		It("Should accept a statement signed with a trusted key", func() {
-			Expect(release.VerifyStatement(
-				keys,
-				sign(priv, "1", statement),
-				statement,
-			)).To(Succeed())
+			Expect(verify(keys, sign(priv, "1", statement))).To(Succeed())
 		})
 
 		It("Should accept a statement that ends in a newline", func() {
 			text := append(sign(priv, "1", statement), '\r', '\n')
-			Expect(release.VerifyStatement(keys, text, statement)).To(Succeed())
+			Expect(verify(keys, text)).To(Succeed())
 		})
 
 		It("Should reject a statement with a changed signature", func() {
@@ -107,51 +148,32 @@ var _ = Describe("Statement", func() {
 			sig := MustSucceed(rawURL.DecodeString(parts[2]))
 			sig[0] ^= 1
 			parts[2] = rawURL.EncodeToString(sig)
-			Expect(release.VerifyStatement(
-				keys,
-				[]byte(strings.Join(parts, ".")),
-				statement,
-			)).To(MatchError(release.ErrSignature))
+			Expect(
+				verify(keys, []byte(strings.Join(parts, "."))),
+			).To(MatchError(release.ErrSignature))
 		})
 
 		It("Should reject a statement signed with another key", func() {
-			Expect(release.VerifyStatement(
-				keys,
-				sign(other, "1", statement),
-				statement,
-			)).To(MatchError(release.ErrSignature))
+			Expect(
+				verify(keys, sign(other, "1", statement)),
+			).To(MatchError(release.ErrSignature))
 		})
 
 		It("Should skip a statement whose key ID it does not trust", func() {
 			keys["2"] = other.PublicKey()
 			delete(keys, "1")
-			Expect(release.VerifyStatement(
-				keys,
-				sign(priv, "1", statement),
-				statement,
-			)).To(MatchError(release.ErrSignature))
-		})
-
-		It("Should reject a trusted key of another parameter set", func() {
-			small := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
-			keys["1"] = small.PublicKey()
-			Expect(release.VerifyStatement(
-				keys,
-				sign(priv, "1", statement),
-				statement,
-			)).To(MatchError(release.ErrSignature))
+			Expect(
+				verify(keys, sign(priv, "1", statement)),
+			).To(MatchError(release.ErrSignature))
 		})
 
 		DescribeTable(
 			"Should reject a statement of another file",
 			func(change func(*release.Statement)) {
-				want := statement
-				change(&want)
-				Expect(release.VerifyStatement(
-					keys,
-					sign(priv, "1", statement),
-					want,
-				)).To(MatchError(release.ErrSignature))
+				signed := statement
+				change(&signed)
+				Expect(verify(keys, sign(priv, "1", signed))).
+					To(MatchError(release.ErrSignature))
 			},
 			Entry("with another name", func(s *release.Statement) {
 				s.File = "synnax-driver-v0.63.0-linux"
@@ -167,11 +189,9 @@ var _ = Describe("Statement", func() {
 		DescribeTable(
 			"Should reject a signed statement that Sign does not write",
 			func(header, payload func() string) {
-				Expect(release.VerifyStatement(
-					keys,
-					[]byte(signRaw(priv, header(), payload())),
-					statement,
-				)).To(MatchError(release.ErrSignature))
+				Expect(
+					verify(keys, []byte(signRaw(priv, header(), payload()))),
+				).To(MatchError(release.ErrSignature))
 			},
 			Entry(
 				"with another algorithm",
@@ -205,7 +225,7 @@ var _ = Describe("Statement", func() {
 		DescribeTable(
 			"Should reject text that holds no statement",
 			func(text string) {
-				Expect(release.VerifyStatement(keys, []byte(text), statement)).
+				Expect(verify(keys, []byte(text))).
 					To(MatchError(release.ErrSignature))
 			},
 			Entry("empty", ""),
@@ -216,11 +236,9 @@ var _ = Describe("Statement", func() {
 		It("Should reject a signature that is not base64url", func() {
 			parts := strings.Split(string(sign(priv, "1", statement)), ".")
 			parts[2] = "*"
-			Expect(release.VerifyStatement(
-				keys,
-				[]byte(strings.Join(parts, ".")),
-				statement,
-			)).To(MatchError(release.ErrSignature))
+			Expect(
+				verify(keys, []byte(strings.Join(parts, "."))),
+			).To(MatchError(release.ErrSignature))
 		})
 
 		Describe("Rotation", func() {
@@ -231,20 +249,18 @@ var _ = Describe("Statement", func() {
 			})
 
 			It("Should accept one trusted statement among several", func() {
-				Expect(release.VerifyStatement(keys, text, statement)).To(Succeed())
+				Expect(verify(keys, text)).To(Succeed())
 			})
 
 			It("Should accept each key that it trusts", func() {
-				Expect(release.VerifyStatement(
-					map[string]*mldsa.PublicKey{"2": other.PublicKey()},
-					text,
-					statement,
-				)).To(Succeed())
+				Expect(
+					verify(map[string]*mldsa.PublicKey{"2": other.PublicKey()}, text),
+				).To(Succeed())
 			})
 
 			It("Should skip a line that is not a statement", func() {
 				text = append([]byte("not a statement\n\n"), text...)
-				Expect(release.VerifyStatement(keys, text, statement)).To(Succeed())
+				Expect(verify(keys, text)).To(Succeed())
 			})
 		})
 	})

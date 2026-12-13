@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { errors, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export type RenewResult =
   { variant: "renewed"; key: string } | { variant: "unlinked"; message: string };

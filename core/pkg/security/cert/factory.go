@@ -138,11 +138,15 @@ func signCACert(key crypto.Signer) ([]byte, error) {
 // caKey generates the CA private key and writes it to CAKeyPath, or reads back the key
 // already there when AllowKeyReuse permits it.
 func (f *Factory) caKey() (crypto.Signer, error) {
-	exists, err := f.cfg.FS.Exists(f.cfg.CACertPath)
+	certExists, err := f.cfg.FS.Exists(f.cfg.CACertPath)
 	if err != nil {
 		return nil, err
 	}
-	if !exists {
+	keyExists, err := f.cfg.FS.Exists(f.cfg.CAKeyPath)
+	if err != nil {
+		return nil, err
+	}
+	if !certExists && !keyExists {
 		key, err := f.cfg.KeyAlgorithm.GenerateKey(f.cfg.KeySize)
 		if err != nil {
 			return nil, err
@@ -169,6 +173,9 @@ func (f *Factory) readCAKey() (crypto.Signer, error) {
 	p, err := f.readPEM(f.cfg.CAKeyPath)
 	if err != nil {
 		return nil, err
+	}
+	if p == nil {
+		return nil, errors.Newf("CA key %s contains no PEM data", f.cfg.CAKeyPath)
 	}
 	key, err := xpem.ToPrivateKey(p)
 	if err != nil {

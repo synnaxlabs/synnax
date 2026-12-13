@@ -86,17 +86,17 @@ TEST(Line, RejectsUnspecifiedProto) {
     namespace pb = ::service::serial_port::pb;
     pb::Line line;
     ASSERT_EQ(
-        Line::from_proto(line).second.type(),
+        Line::from_proto(line).second.data(),
         "unrecognized Parity protobuf value"
     );
     line.set_parity(pb::PARITY_NONE_VALUE);
     ASSERT_EQ(
-        Line::from_proto(line).second.type(),
+        Line::from_proto(line).second.data(),
         "unrecognized StopBits protobuf value"
     );
     line.set_stop_bits(pb::STOP_BITS_ONE);
     ASSERT_EQ(
-        Line::from_proto(line).second.type(),
+        Line::from_proto(line).second.data(),
         "unrecognized FlowControl protobuf value"
     );
 }

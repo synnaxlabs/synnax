@@ -21,7 +21,7 @@
     "directory": "client/ts"
   },
   "engines": {
-    "node": "^22.20 || >=24.5"
+    "node": "^22.20.0 || ^24.5.0 || >=26"
   },
   "scripts": {
     "prepack": "node ../../scripts/pack_licenses_ts.mjs",
@@ -70,6 +70,7 @@
     "ws": "catalog:"
   },
   "type": "module",
+  "sideEffects": false,
   "files": [
     "dist",
     "licenses",
@@ -80,12 +81,16 @@
   ],
   "exports": {
     ".": {
-      "types": "./dist/src/index.d.ts",
-      "default": "./dist/client.js"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./testutil": {
-      "types": "./dist/src/testutil/index.d.ts",
-      "default": "./dist/testutil.js"
+      "types": "./dist/testutil/index.d.ts",
+      "default": "./dist/testutil/index.js"
+    },
+    "./testutil/core": {
+      "types": "./dist/testutil/core.d.ts",
+      "default": "./dist/testutil/core.js"
     }
   },
   "publishConfig": {

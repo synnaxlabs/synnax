@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import {
@@ -24,14 +24,9 @@ import {
   renderTaskFormTab,
 } from "@/platform/task/testutil";
 
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedLabJackDevices: true } };
-});
-
 const client = createTestClient();
 
-preloadForms(LabJack.Task.FORMS);
+await preloadForms(LabJack.Task.FORMS);
 
 const createReadDraft = async (device: string, channels: LabJack.Task.ReadChannel[]) =>
   await client.tasks.create(

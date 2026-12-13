@@ -19,9 +19,10 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/http/auth/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
-#include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/tls/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -110,106 +111,6 @@ struct ReadRequest {
     static std::pair<ReadRequest, x::errors::Error>
     from_proto(const ::service::http_server::pb::ReadRequest &pb);
 };
-
-/// @brief NoneAuth sends no credentials.
-struct NoneAuth {
-    std::string type = "none";
-
-    static NoneAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthNonePayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthNonePayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<NoneAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthNonePayload &pb);
-};
-
-/// @brief BearerAuth sends a bearer token in the Authorization header.
-struct BearerAuth {
-    std::string type = "bearer";
-    /// @brief token is the secret that holds the bearer token.
-    ::synnax::secret::Key token;
-
-    static BearerAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthBearerPayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthBearerPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<BearerAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthBearerPayload &pb);
-};
-
-/// @brief BasicAuth sends a user name and password with HTTP basic authentication.
-struct BasicAuth {
-    std::string type = "basic";
-    /// @brief username is the user name to authenticate with.
-    std::string username;
-    /// @brief password is the secret that holds the password.
-    ::synnax::secret::Key password;
-
-    static BasicAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthBasicPayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthBasicPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<BasicAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthBasicPayload &pb);
-};
-
-/// @brief APIKeyHeaderAuth sends an API key in a request header.
-struct APIKeyHeaderAuth {
-    std::string type = "api_key_header";
-    /// @brief key is the secret that holds the API key.
-    ::synnax::secret::Key key;
-    /// @brief header is the name of the header that carries the key.
-    std::string header;
-
-    static APIKeyHeaderAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthApiKeyHeaderPayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthApiKeyHeaderPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<APIKeyHeaderAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthApiKeyHeaderPayload &pb);
-};
-
-/// @brief APIKeyQueryParamAuth sends an API key in a URL query parameter.
-struct APIKeyQueryParamAuth {
-    std::string type = "api_key_query_param";
-    /// @brief key is the secret that holds the API key.
-    ::synnax::secret::Key key;
-    /// @brief parameter is the name of the URL query parameter that carries the key.
-    std::string parameter;
-
-    static APIKeyQueryParamAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthApiKeyQueryParamPayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthApiKeyQueryParamPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<APIKeyQueryParamAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthApiKeyQueryParamPayload &pb);
-};
-
-/// @brief Auth holds the credentials that the Driver sends with each request.
-using Auth = std::
-    variant<NoneAuth, BearerAuth, BasicAuth, APIKeyHeaderAuth, APIKeyQueryParamAuth>;
-
-Auth parse_auth(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Auth &value);
-[[nodiscard]] std::pair<::service::http_server::pb::Auth, x::errors::Error>
-to_proto(const Auth &value);
-std::pair<Auth, x::errors::Error>
-auth_from_proto(const ::service::http_server::pb::Auth &pb);
 
 /// @brief StatusDetails identifies the server and rack that a status pertains to.
 struct StatusDetails {
@@ -389,6 +290,9 @@ struct Write {
     Request request;
     /// @brief channel is the channel whose commands send the request.
     ::synnax::channel::Key channel = 0;
+    /// @brief field is the ICD field whose values the commands of the channel set, if
+    /// any.
+    std::optional<::synnax::icd::FieldKey> field;
 
     static Write parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -546,7 +450,9 @@ struct Server {
     /// the server.
     std::uint32_t max_concurrent_requests = 6;
     /// @brief auth holds the credentials that the Driver sends with each request.
-    Auth auth = Auth{std::in_place_type<NoneAuth>};
+    ::synnax::http::auth::Auth auth = ::synnax::http::auth::Auth{
+        std::in_place_type<::synnax::http::auth::NoneAuth>
+    };
     /// @brief health_check is the request that the Driver checks the server with.
     HealthCheck health_check = {};
     /// @brief reads bind the values that read tasks poll to channels.

@@ -353,3 +353,67 @@ func benchTakeover(b *testing.B, channels int, contended bool) {
 		}
 	}
 }
+
+// BenchmarkHandoff times two handoffs of a clock of stored channels on the pointer log.
+// In each op, the high writer takes the clock, writes, commits, and gives the clock
+// back, and the low writer then writes and commits. Each writer commits before it gives
+// the clock up, so no handoff carries uncommitted samples.
+func BenchmarkHandoff(b *testing.B) {
+	for _, channels := range []int{1, 100} {
+		b.Run(fmt.Sprintf("channels=%d", channels), func(b *testing.B) {
+			benchHandoff(b, channels)
+		})
+	}
+}
+
+func benchHandoff(b *testing.B, channels int) {
+	b.Helper()
+	dist, keys := openStored(b, channels, true)
+	open := func(subject string, auth control.Authority) *writer.Writer {
+		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
+			b.Context(),
+			writer.Config{
+				ControlSubject:   control.Subject{Key: subject, Name: subject},
+				Keys:             keys,
+				Start:            10 * telem.SecondTS,
+				Authorities:      []control.Authority{auth},
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			},
+		))
+	}
+	low, high := open("low", 2), open("high", 1)
+	ts := 10 * telem.SecondTS
+	turn := func(w *writer.Writer) {
+		authorized, err := w.Write(storedFrame(keys, ts))
+		if err != nil || !authorized {
+			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
+		}
+		if _, authorized, err = w.Commit(); err != nil || !authorized {
+			b.Fatalf("commit failed: authorized=%v, err=%v", authorized, err)
+		}
+		ts += telem.SecondTS
+	}
+	setAuthority := func(auth control.Authority) {
+		if err := high.SetAuthority(writer.Config{
+			Authorities: []control.Authority{auth},
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	turn(low)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		setAuthority(3)
+		turn(high)
+		setAuthority(1)
+		turn(low)
+	}
+	b.StopTimer()
+	for _, w := range []*writer.Writer{high, low} {
+		if err := w.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

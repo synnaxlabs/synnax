@@ -209,8 +209,10 @@ func Converts(k payload.Kind, dt telem.DataType, scaled bool) bool {
 		return k == payload.KindBoolean
 	case payload.KindString, payload.KindBoolean, payload.KindTimestamp,
 		payload.KindJSON, payload.KindUUID, payload.KindBytes:
+		return false
+	default:
+		panic(errors.Newf("codec: unknown kind %s", dk))
 	}
-	return false
 }
 
 func newJSONField(

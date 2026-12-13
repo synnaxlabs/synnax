@@ -17,6 +17,46 @@ import (
 )
 
 // Patch applies the path action at c, which is not done, to the value.
+func (ec *EdgeConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&ec.StartConfig.KeyedConfig.Key, c.Next())
+	case "auto_start":
+		return patch.Value(&ec.StartConfig.AutoStart, c.Next())
+	case "device":
+		return patch.OptionalValue(&ec.Device, c.Next())
+	case "group":
+		return patch.Value(&ec.Group, c.Next())
+	case "edge_node":
+		return patch.Value(&ec.EdgeNode, c.Next())
+	case "authority":
+		return patch.Value(&ec.Authority, c.Next())
+	case "tags":
+		return patch.List(&ec.Tags, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (ec *EdgeConfig) HashContent(h *content.Hash) {
+	h.Bool(ec.StartConfig.AutoStart)
+	if ec.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*ec.Device)[:])
+	}
+	h.String(ec.Group)
+	h.String(ec.EdgeNode)
+	h.Uint(uint64(ec.Authority))
+	h.Len(len(ec.Tags))
+	for i0 := range ec.Tags {
+		ec.Tags[i0].HashContent(h)
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (it *InlineTarget) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
@@ -92,7 +132,7 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 	case "data_saving_disabled":
 		return patch.Value(&rc.PersistConfig.DataSavingDisabled, c.Next())
 	case "device":
-		return patch.Value(&rc.Device, c.Next())
+		return patch.OptionalValue(&rc.Device, c.Next())
 	case "entries":
 		return patch.List(&rc.Entries, c.Next())
 	case "inline":
@@ -114,7 +154,12 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 func (rc *ReadConfig) HashContent(h *content.Hash) {
 	h.Bool(rc.PersistConfig.StartConfig.AutoStart)
 	h.Bool(rc.PersistConfig.DataSavingDisabled)
-	h.String(rc.Device)
+	if rc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rc.Device)[:])
+	}
 	h.Len(len(rc.Entries))
 	for i0 := range rc.Entries {
 		rc.Entries[i0].HashContent(h)
@@ -135,7 +180,7 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	case "auto_start":
 		return patch.Value(&wc.StartConfig.AutoStart, c.Next())
 	case "device":
-		return patch.Value(&wc.Device, c.Next())
+		return patch.OptionalValue(&wc.Device, c.Next())
 	case "targets":
 		return patch.List(&wc.Targets, c.Next())
 	case "inline":
@@ -156,7 +201,12 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 // HashContent writes the content of the value to h, without its keys.
 func (wc *WriteConfig) HashContent(h *content.Hash) {
 	h.Bool(wc.StartConfig.AutoStart)
-	h.String(wc.Device)
+	if wc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*wc.Device)[:])
+	}
 	h.Len(len(wc.Targets))
 	for i0 := range wc.Targets {
 		wc.Targets[i0].HashContent(h)

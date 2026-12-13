@@ -206,12 +206,12 @@ export interface MoveParams {
 /**
  * Drops the moving symbols and groups at the zone of the target: over it, under it, or
  * inside it on top when it is a group. Each moved item joins the group that the drop
- * lands in, or leaves its group for the top level. A group left empty goes away. A
- * lock holds its items in place: a locked item, or one in a locked group, does not
- * move, and nothing drops into a locked group.
+ * lands in, or leaves its group for the top level. A group left empty goes away. A lock
+ * holds its items in place: a locked item, or one in a locked group, does not move, and
+ * nothing drops into a locked group.
  * @returns the actions that write the parent and z_index of the items that move, and
- * remove the groups left empty. No actions when the drop changes nothing, would put
- * a group inside itself, or lands in a locked group.
+ * remove the groups left empty. No actions when the drop changes nothing, would put a
+ * group inside itself, or lands in a locked group.
  */
 export const move = ({
   nodes,

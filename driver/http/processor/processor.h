@@ -70,7 +70,7 @@ private:
         struct curl_slist *headers = nullptr;
         Method method;
         std::string base_url;
-        x::telem::TimeStamp start;
+        x::telem::Timestamp start;
         CURL *handle = nullptr;
         /// @brief scheme, host, and port of the request URL.
         std::string origin;
@@ -90,9 +90,9 @@ private:
         std::size_t cap = 0;
         std::size_t in_flight = 0;
         std::deque<PendingRequest> waiting;
-        x::telem::TimeStamp last_reached{0};
+        x::telem::Timestamp last_reached{0};
         /// @brief latest dispatch time among this batch's unreachable results.
-        x::telem::TimeStamp unreachable_start{0};
+        x::telem::Timestamp unreachable_start{0};
         bool touched = false;
     };
 

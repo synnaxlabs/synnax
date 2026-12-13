@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
@@ -37,13 +38,21 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
+		secrets := secrettestutil.OpenService(
+			ctx,
+			env.Node.DB,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     env.Node.DB,
 			Status: env.Status,
-			Secret: secrettestutil.OpenService(
+			Secret: secrets,
+			Certificate: openCertificates(
 				ctx,
 				env.Node.DB,
-				secret.ServiceConfig{EncryptionKey: secretsKey},
+				secrets,
+				env.Status,
+				env.Rack.EmbeddedKey,
 			),
 			Signals: env.Provider,
 		}))
@@ -61,7 +70,7 @@ var _ = Describe("Signals", Ordered, func() {
 				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 			}}},
 			Address: net.Address{Host: "boiler.example.com"},
-			Auth:    server.Auth{Variant: server.NoneAuth{}},
+			Auth:    auth.Auth{Variant: auth.NoneAuth{}},
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[server.Key, server.Server]().Entry(&s).Exec(ctx, tx)

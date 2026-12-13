@@ -193,6 +193,9 @@ func (s *Service) retrieveTop(
 	return err == nil, err
 }
 
+// Idempotency returns the idempotency index of groups.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // Changes returns the changes that c made to groups.
 func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Group] {
 	return s.table.Changes(c)
@@ -437,8 +440,8 @@ func (w Writer) parentScope(
 	case resource.TypeArc, resource.TypeBuiltin, resource.TypeChannel,
 		resource.TypeDevice, resource.TypeFramer, resource.TypeLabel,
 		resource.TypeLineplot, resource.TypeLog, resource.TypeNode, resource.TypePanel,
-		resource.TypePolicy, resource.TypeRange, resource.TypeRangeAlias,
-		resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
+		resource.TypePolicy, resource.TypeRange, resource.TypeRole,
+		resource.TypeSchematic, resource.TypeSchematicSymbol,
 		resource.TypeStatus, resource.TypeTable, resource.TypeTask, resource.TypeUser,
 		resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
@@ -450,13 +453,18 @@ func (w Writer) parentScope(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
+		resource.TypeCalculation:
+		fallthrough
+	default:
+		return "", validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"must be a group, project, or rack, got %q",
+			parent.Type,
+		), "parent")
 	}
-	return "", validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"must be a group, project, or rack, got %q",
-		parent.Type,
-	), "parent")
 }
 
 func checkScope(g Group, parentScope resource.Type) error {

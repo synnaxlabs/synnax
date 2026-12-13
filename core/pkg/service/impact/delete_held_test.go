@@ -19,15 +19,16 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -44,7 +45,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Impact delete"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
@@ -66,12 +67,14 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 	}
 	createCalculated := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		return createChannel(ctx, channel.Channel{
+		return MustSucceed(calctestutil.Creator{
+			DB:          db,
+			Channel:     layer.Channel,
+			Calculation: layer.Calculation,
+		}.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
-			DataType:   telem.Float64T,
 			Expression: "return 1 + 1",
-			Virtual:    true,
-		})
+		}))
 	}
 	exists := func(ctx SpecContext, keys ...channel.Key) bool {
 		GinkgoHelper()
@@ -98,14 +101,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		chs ...channel.Key,
 	) task.Task {
 		GinkgoHelper()
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		entries := make([]any, len(chs))
 		for i, ch := range chs {
 			entries[i] = map[string]any{
@@ -125,7 +121,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
 			return layer.Task.NewWriter(tx).Create(ctx, &tsk)

@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, filter, zod } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { batch } from "@/batch";
@@ -118,10 +118,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Enumeration, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/enumeration/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -136,8 +133,6 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // A matching enumeration whose uses the client does not hold fetches the query
-        // again.
         matches: (enumeration, req) =>
           uses.match(enumeration, req, matches(enumeration, req.where)),
         serverComputed: (req) => serverComputed(req.where),

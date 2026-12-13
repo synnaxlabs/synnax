@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -24,6 +25,7 @@ import {
   findTreeRow,
   HOST_ID,
   renderLiveTree,
+  renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -93,5 +95,33 @@ describe("EtherCAT master tree item", async () => {
       ethercat.slave.set({ path: ["name"], value: renamed }),
     );
     await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
+  });
+
+  it("should offer to group a master", async () => {
+    const master = await createMaster(client, rack.key);
+    const { ContextMenu } = EtherCAT.Master.TREE_ITEMS.ethercat_master;
+    if (ContextMenu == null) throw new Error("no master menu");
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(ethercat.master.resourceID(master.key), master.name)],
+      rootID: Device.SCOPE_RESOURCE_ID,
+      parentID: { type: "rack", key: String(rack.key) },
+    });
+    expect(await screen.findByText("Group selection")).toBeTruthy();
+  });
+
+  it("should list a master in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const master = await createMaster(client, rack.key);
+    await client.ethercat.masters.dispatch(
+      master.key,
+      ethercat.master.set({ path: ["group"], value: g.key }),
+    );
+    const children = EtherCAT.Master.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([master.name]);
   });
 });

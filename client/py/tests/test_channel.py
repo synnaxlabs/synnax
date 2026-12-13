@@ -21,7 +21,7 @@ from synnax import schematic
 from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
 from tests.conftest import HOST, PORT
 from tests.user import create_user
-from x import control, filter, spatial
+from x import control, filter, net, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
 from x.testutil import assert_eventually, untyped
@@ -256,6 +256,35 @@ class TestChannel:
         )
         res = client.channels.retrieve(channel.key)
         assert res.expression == "return 1 + 1"
+
+    def test_retrieve_calculated(self, client: sy.Synnax) -> None:
+        """Should read a channel that a calculation writes as calculated, and a plain
+        virtual channel as not calculated."""
+        calculated = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            expression="return 1 + 1",
+        )
+        plain = client.channels.create(
+            name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        assert client.channels.retrieve(calculated.key).calculated is True
+        assert client.channels.retrieve(plain.key).calculated is False
+        assert calculated.to_payload().calculated is True
+
+    def test_retrieve_calculated_without_calculation_key(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should retrieve a calculated channel whose response holds the key of its
+        calculation, and keep the key off the channel."""
+        created = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            expression="return 1 + 1",
+        )
+        channel = client.channels.retrieve(created.key)
+        assert channel.calculated is True
+        assert not hasattr(channel, "calculation")
 
     def test_create_calculation_without_data_type(self, client: sy.Synnax) -> None:
         """Should derive the data type of a calculated channel created without one."""
@@ -495,14 +524,13 @@ class TestChannel:
     ) -> None:
         """Should refuse deleting a channel that a task config names"""
         rack = client.racks.create(name=channel_name())
-        device = client.devices.create(
-            sy.Device(
-                key=channel_name(),
-                name="plc",
+        device = client.modbus.servers.create(
+            sy.modbus.server.Server(
                 rack=rack.key,
-                location="127.0.0.1:502",
-                make="modbus",
-                model="modbus",
+                name="plc",
+                connection=sy.modbus.server.TCPConnection(
+                    address=net.Address(host="127.0.0.1")
+                ),
             )
         )
         task = client.tasks.create(
@@ -510,7 +538,7 @@ class TestChannel:
             type="modbus_read",
             rack=rack.key,
             config={
-                "device": device.key,
+                "device": str(device.key),
                 "channels": [
                     {"type": "coil", "key": "coil", "channel": virtual_channel.key}
                 ],
@@ -742,7 +770,7 @@ class TestChannel:
         )
         reset_channel = client.channels.create(
             name=channel_name(),
-            data_type=sy.DataType.UINT8,
+            data_type=sy.DataType.BOOLEAN,
             index=idx_ch.key,
         )
 
@@ -1159,7 +1187,7 @@ class TestChannelRetrieveAccess:
         username = str(uuid4())
         create_user(client, username, "retrieve", role.key)
         return sy.Synnax(
-            host=HOST, port=PORT, username=username, password="retrieve", secure=False
+            host=HOST, port=PORT, username=username, password="retrieve", insecure=True
         )
 
     @pytest.mark.parametrize("hidden_by", ["key", "path"])

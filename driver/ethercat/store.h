@@ -213,7 +213,7 @@ inline void keep_bound_pdos(
 template<typename D>
 D pick(std::vector<D> matches) {
     const auto reported = [](const D &d) {
-        return d.status.has_value() ? d.status->time : x::telem::TimeStamp(0);
+        return d.status.has_value() ? d.status->time : x::telem::Timestamp(0);
     };
     const auto it = std::ranges::max_element(matches, [&](const D &a, const D &b) {
         return reported(a) < reported(b);

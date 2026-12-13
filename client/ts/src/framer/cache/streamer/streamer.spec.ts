@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { alamos } from "@synnaxlabs/alamos";
+import { EOF } from "@synnaxlabs/freighter";
 import {
   DataType,
   disposable,
@@ -679,6 +680,57 @@ describe("Multiplexed", () => {
       await streamer.close();
       expect(() => streamer.demand([1], () => {})).toThrow(UnexpectedError);
     });
+
+    it("should not report an update that fails because close() ran", async () => {
+      const ms1 = pendingStreamer([1]);
+      let rejectUpdate: ((err: Error) => void) | null = null;
+      ms1.update = async () =>
+        await new Promise<void>((_, reject) => (rejectUpdate = reject));
+      const origClose = ms1.close.bind(ms1);
+      ms1.close = () => {
+        rejectUpdate?.(new EOF());
+        origClose();
+      };
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        // The feed closes its stream when the signal aborts.
+        openStreamer: async (_, { signal }) => {
+          signal.addEventListener("abort", () => ms1.close());
+          return ms1;
+        },
+        instrumentation,
+      });
+
+      streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      const sub = streamer.demand([2], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      expect(rejectUpdate).not.toBeNull();
+      await streamer.close();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(sub.status(2).variant).toEqual("loading");
+    });
+
+    it("should not report an open that fails because close() ran", async () => {
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: async (_, { signal }) =>
+          await new Promise<framer.Streamer>((_, reject) =>
+            signal.addEventListener("abort", () => reject(new EOF())),
+          ),
+        instrumentation,
+      });
+
+      const sub = streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      await streamer.close();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(sub.status(1).variant).toEqual("loading");
+    });
   });
 
   describe("update path", () => {
@@ -864,6 +916,79 @@ describe("Multiplexed", () => {
         { error: new Error("broken status handler") },
         true,
       );
+    });
+
+    it("should log a failed handler to the console with no instrumentation", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([pendingStreamer([1])]),
+      });
+
+      const broken = streamer.demand([1], () => {});
+      broken.onStatusChange(() => {
+        throw new Error("broken status handler");
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      broken.close();
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "status handler failed",
+        new Error("broken status handler"),
+      );
+      consoleSpy.mockRestore();
+    });
+
+    it("should run the remaining drop handlers when one throws", async () => {
+      const hooks: cacheStreamer.Hooks[] = [];
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([pendingStreamer([1])], hooks),
+        instrumentation,
+      });
+      const broken = streamer.demand([1], () => {});
+      broken.onDrop(() => {
+        throw new Error("broken drop handler");
+      });
+      const good = streamer.demand([1], () => {});
+      let drops = 0;
+      good.onDrop(() => drops++);
+      await vi.advanceTimersByTimeAsync(200);
+      hooks[0].onDrop(new Error("conn lost"));
+
+      expect(drops).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(
+        "drop handler failed",
+        { error: new Error("broken drop handler") },
+        true,
+      );
+      broken.close();
+      good.close();
+      await streamer.close();
+    });
+
+    it("should log a failed run loop to the console with no instrumentation", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failing = new MockStreamer([1], async () => {
+        throw new Error("read failed");
+      });
+      const replacement = pendingStreamer([1]);
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([failing, replacement]),
+      });
+      const sub = streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "streamer run loop failed",
+        new Error("read failed"),
+      );
+      expect(replacement.iteratorVi).toHaveBeenCalled();
+      sub.close();
+      await streamer.close();
+      consoleSpy.mockRestore();
     });
   });
 

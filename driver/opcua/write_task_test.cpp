@@ -111,8 +111,7 @@ protected:
         server = std::make_unique<testutil::Server>(
             testutil::ServerConfig::create_default()
         );
-        server->start();
-        ASSERT_TRUE(server->wait_until_ready());
+        ASSERT_TRUE(server->start_and_wait());
 
         conn_cfg.endpoint = server->endpoint();
         conn_cfg.security_mode = "None";
@@ -464,8 +463,7 @@ TEST_F(TestWriteTask, testReconnectAfterServerRestart) {
     ASSERT_OCCURRED_AS(sink->write(fr2), errors::UNREACHABLE);
 
     // Restart the server and wait for it to be ready
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
 
     // Write after server restart - should trigger reconnect and succeed
     auto fr3 = ::x::telem::Frame(1);
@@ -497,8 +495,7 @@ TEST_F(TestWriteTask, testReconnectUsesUpdatedServer) {
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto moved_server_cfg = testutil::ServerConfig::create_default();
     testutil::Server moved_server(moved_server_cfg);
-    moved_server.start();
-    ASSERT_TRUE(moved_server.wait_until_ready());
+    ASSERT_TRUE(moved_server.start_and_wait());
     auto moved_cfg = conn_cfg;
     moved_cfg.endpoint = moved_server.endpoint();
     ASSERT_NIL(
@@ -812,8 +809,7 @@ TEST_F(TestWriteTask, testNodeAddedAfterStart) {
 TEST_F(TestWriteTask, testSplitsWriteAtServerLimit) {
     server->stop();
     server->cfg.max_nodes_per_write = 2;
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto sink = std::make_unique<WriteTaskSink>(
         ctx->client,
         conn_pool,
@@ -869,8 +865,7 @@ TEST_F(TestWriteTask, testStartsWhileServerOff) {
         x::telem::Series(static_cast<uint32_t>(777), x::telem::UINT32_T)
     );
     ASSERT_OCCURRED_AS(sink->write(fr), errors::UNREACHABLE);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(sink->write(fr));
     auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.off] "));
     const auto result = ASSERT_NIL_P(
@@ -891,8 +886,7 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     server_cfg.identity = server_id;
     server_cfg.trusted_clients = {old.certificate};
     auto secured = std::make_unique<testutil::Server>(server_cfg);
-    secured->start();
-    ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_TRUE(secured->start_and_wait());
     this->create_secured_server(secured->endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
@@ -907,8 +901,7 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     server_cfg.port = secured->port();
     server_cfg.trusted_clients = {next.certificate};
     secured = std::make_unique<testutil::Server>(server_cfg);
-    secured->start();
-    ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_TRUE(secured->start_and_wait());
     ASSERT_NIL(sink->write(fr));
     ASSERT_NIL(sink->stop());
 }
@@ -920,8 +913,7 @@ TEST_F(TestWriteTask, testWriteLogsInWithPasswordSecret) {
     server_cfg.identity = server_id;
     server_cfg.users = {{"user", x::x509::testutil::KEY}};
     testutil::Server secured(server_cfg);
-    secured.start();
-    ASSERT_TRUE(secured.wait_until_ready());
+    ASSERT_TRUE(secured.start_and_wait());
     this->create_secured_server(
         secured.endpoint(),
         server_id.certificate,
@@ -954,8 +946,7 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
     auto server_cfg = testutil::ServerConfig::create_default();
     server_cfg.identity = server_id;
     testutil::Server secured(server_cfg);
-    secured.start();
-    ASSERT_TRUE(secured.wait_until_ready());
+    ASSERT_TRUE(secured.start_and_wait());
     this->create_secured_server(secured.endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=99;I=99999");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));

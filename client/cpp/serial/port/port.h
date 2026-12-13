@@ -13,11 +13,13 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/serial/port/proto.gen.h"
+#include "client/cpp/serial/port/json.gen.h"
 #include "client/cpp/serial/port/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/serial/port/pb/serial_port.pb.h"
 #include "core/pkg/transport/grpc/serial/port/port.pb.h"

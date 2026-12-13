@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/http/server/proto.gen.h"
 #include "client/cpp/http/server/server.h"
 
 namespace synnax::http::server {

@@ -12,8 +12,6 @@
 // eslint-disable-next-line no-control-regex
 const UNSAFE_FILENAME_CHARS = /[/\\<>:"|?*\x00-\x1f]/gu;
 
-const TRAILING_DOTS_AND_SPACES = /[. ]+$/;
-
 // Matches the device names Windows refuses to open a file under, bare or carrying an
 // extension.
 const RESERVED_FILENAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
@@ -30,6 +28,14 @@ const encoder = new TextEncoder();
 
 const utf8Length = (value: string): number => encoder.encode(value).length;
 
+// A scan, not a regular expression: CodeQL flags an end-anchored pattern as a
+// polynomial ReDoS, though fit bounds the input.
+const trimTrailingDotsAndSpaces = (name: string): string => {
+  let end = name.length;
+  while (end > 0 && (name[end - 1] === "." || name[end - 1] === " ")) end--;
+  return name.slice(0, end);
+};
+
 /**
  * Shortens name to maxBytes bytes, cutting on a code point boundary, and drops the
  * trailing dots and spaces Windows drops. It trims after cutting because the cut can
@@ -45,7 +51,7 @@ const fit = (name: string, maxBytes: number): string => {
     bytes += size;
     fitted += codePoint;
   }
-  return fitted.replace(TRAILING_DOTS_AND_SPACES, "");
+  return trimTrailingDotsAndSpaces(fitted);
 };
 
 /**

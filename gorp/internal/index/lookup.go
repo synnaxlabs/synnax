@@ -27,8 +27,8 @@ type Lookup[S Scope, K, V comparable] struct {
 	overlay    overlay[S, *delta[K, V]]
 }
 
-// NewLookup returns an empty Lookup that waits for its bulk load. retained is as
-// in NewMulti.
+// NewLookup returns an empty Lookup that waits for its bulk load. retained is as in
+// NewMulti.
 func NewLookup[S Scope, K, V comparable](retained int) *Lookup[S, K, V] {
 	l := &Lookup[S, K, V]{
 		population: newPopulation(),
@@ -63,7 +63,6 @@ func (l *Lookup[S, K, V]) setCommitted(key K, value V) {
 	l.put(key, value)
 }
 
-// deleteCommitted removes key from committed state.
 func (l *Lookup[S, K, V]) deleteCommitted(key K) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

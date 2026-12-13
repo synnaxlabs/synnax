@@ -59,13 +59,13 @@ export interface Communicator<S extends StoreState, A extends Action = UnknownAc
 export interface Properties {
   /** @returns the label of the window. */
   label: () => string;
-  /** Calls the provided function with the current window is closing. */
+  /** Calls the provided function when the current window is closing. */
   onCloseRequested: (cb: () => void) => void;
   listLabels: () => Promise<string[]>;
   getProps: () => Promise<Omit<WindowProps, "key">>;
 }
 
-/** Manager is used to manage the windows in the application. */
+/** Manager creates, closes, and changes the windows of the application. */
 export interface Manager {
   /**
    * Creates a new window with the given label and properties. props.visible sets

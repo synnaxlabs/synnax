@@ -31,8 +31,8 @@ import (
 // builds, or "" when none can. The paths of changed and pkg are slash-separated and
 // relative to the roots of the checkouts base and head. A path can change the build
 // when it is a go.mod, go.sum, or go.work file, a file that a package pkg imports
-// embeds, or a file in the directory of such a package. A test file cannot, and
-// neither can a Go file whose changes are only comments that are not directives.
+// embeds, or a file in the directory of such a package. A test file cannot, and neither
+// can a Go file whose changes are only comments that are not directives.
 func Affected(
 	ctx context.Context,
 	base, head, pkg string,

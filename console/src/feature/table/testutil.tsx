@@ -25,7 +25,6 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { beforeAll } from "vitest";
 import type { z } from "zod";
 
 import { Table } from "@/feature/table";
@@ -41,11 +40,13 @@ const TAB = Table.TABS[clientTable.TYPE_RESOURCE_ID.type];
 /** The lazily loaded toolbar of a table tab. */
 export const TabToolbar = TAB.Toolbar;
 
-/** Loads the lazy tab content and toolbar before the specs of a file run. */
-export const preloadTab = (): void =>
-  beforeAll(async () => {
-    await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
-  });
+/**
+ * Loads the lazy tab content and toolbar. Await it at the top level of a spec file, so
+ * the cold load runs while the file imports, which no timeout bounds.
+ */
+export const preloadTab = async (): Promise<void> => {
+  await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
+};
 
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>

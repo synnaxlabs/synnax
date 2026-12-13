@@ -123,7 +123,9 @@ var _ = Describe("Index Persist", Ordered, func() {
 										}),
 									)
 									MustSucceed(w.Write([]byte{1}))
-									Expect(w.Commit(ctx, start+1, nil)).To(Succeed())
+									Expect(
+										w.CommitPrefix(ctx, start+1, w.Len(), nil),
+									).To(Succeed())
 									Expect(w.Close()).To(Succeed())
 								}
 							})
@@ -175,7 +177,12 @@ var _ = Describe("Index Persist", Ordered, func() {
 							if _, err = w.Write([]byte{1}); err != nil {
 								return err
 							}
-							if err = w.Commit(ctx, start+1, nil); err != nil {
+							if err = w.CommitPrefix(
+								ctx,
+								start+1,
+								w.Len(),
+								nil,
+							); err != nil {
 								return err
 							}
 							return w.Close()
@@ -211,7 +218,9 @@ var _ = Describe("Index Persist", Ordered, func() {
 						AutoIndexPersistInterval: telem.Hour,
 					}))
 					MustSucceed(w.Write([]byte{10, 11}))
-					Expect(w.Commit(ctx, 11*telem.SecondTS+1, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, 11*telem.SecondTS+1, w.Len(), nil),
+					).To(Succeed())
 					// persisted reads what a DB opened on the same files sees.
 					persisted := func() []byte {
 						GinkgoHelper()
@@ -235,38 +244,30 @@ var _ = Describe("Index Persist", Ordered, func() {
 			Describe("Happy path", func() {
 				It("Should persist the index", func(ctx SpecContext) {
 					By("Writing some data")
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).Range(15*telem.SecondTS+1),
-							[]byte{10, 11, 12, 13, 14, 15},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
-							[]byte{20, 21, 22, 23},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(26 * telem.SecondTS).Range(30*telem.SecondTS+1),
-							[]byte{26, 27, 30},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(40 * telem.SecondTS).Range(42*telem.SecondTS+1),
-							[]byte{40, 41, 42},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(15*telem.SecondTS+1),
+						[]byte{10, 11, 12, 13, 14, 15},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
+						[]byte{20, 21, 22, 23},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(26 * telem.SecondTS).Range(30*telem.SecondTS+1),
+						[]byte{26, 27, 30},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(40 * telem.SecondTS).Range(42*telem.SecondTS+1),
+						[]byte{40, 41, 42},
+					)
 
 					By("Deleting some data")
 					MustSucceed(db.Delete(
@@ -406,9 +407,13 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should keep a blocked write intact while another write prepares",
 					func(ctx SpecContext) {
 						w1 := openWriter(ctx, 10*telem.SecondTS, []byte{1, 2})
-						Expect(w1.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w1.CommitPrefix(ctx, 12*telem.SecondTS, w1.Len(), nil),
+						).To(Succeed())
 						w2 := openWriter(ctx, 20*telem.SecondTS, []byte{3, 4})
-						Expect(w2.Commit(ctx, 22*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w2.CommitPrefix(ctx, 22*telem.SecondTS, w2.Len(), nil),
+						).To(Succeed())
 						MustSucceed(w1.Write([]byte{5}))
 						MustSucceed(w2.Write([]byte{6}))
 
@@ -425,9 +430,9 @@ var _ = Describe("Index Persist", Ordered, func() {
 							return nil
 						}
 						done := make(chan error, 2)
-						go func() { done <- w1.Commit(ctx, 13*telem.SecondTS, nil) }()
+						go func() { done <- w1.CommitPrefix(ctx, 13*telem.SecondTS, w1.Len(), nil) }()
 						Eventually(entered).Should(Receive())
-						go func() { done <- w2.Commit(ctx, 23*telem.SecondTS, nil) }()
+						go func() { done <- w2.CommitPrefix(ctx, 23*telem.SecondTS, w2.Len(), nil) }()
 						Consistently(done, 50*time.Millisecond).ShouldNot(Receive())
 						release()
 						Eventually(done).Should(Receive(BeNil()))
@@ -449,16 +454,20 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should persist every pointer after a failed write",
 					func(ctx SpecContext) {
 						w := openWriter(ctx, 10*telem.SecondTS, []byte{1, 2})
-						Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						MustSucceed(w.Write([]byte{3}))
 
 						hooked.write = func([]byte) error { return ErrFault }
 						Expect(
-							w.Commit(ctx, 13*telem.SecondTS, nil),
+							w.CommitPrefix(ctx, 13*telem.SecondTS, w.Len(), nil),
 						).To(MatchError(ErrFault))
 						hooked.write = nil
 
-						Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 13*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						expectDomains(
 							ctx,
@@ -474,11 +483,13 @@ var _ = Describe("Index Persist", Ordered, func() {
 						w := openWriter(ctx, 10*telem.SecondTS, []byte{1, 2})
 						hooked.write = func([]byte) error { return ErrFault }
 						Expect(
-							w.Commit(ctx, 12*telem.SecondTS, nil),
+							w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil),
 						).To(MatchError(ErrFault))
 						hooked.write = nil
 
-						Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						expectDomains(
 							ctx,
@@ -684,9 +695,13 @@ var _ = Describe("Index Persist", Ordered, func() {
 							AutoIndexPersistInterval: telem.Hour,
 						}))
 						MustSucceed(w.Write([]byte{10, 11}))
-						Expect(w.Commit(ctx, 11*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 11*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						MustSucceed(w.Write([]byte{12}))
-						Expect(w.Commit(ctx, 12*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 12*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						entered, release := failFirstWrite(ctx)
 						failed := make(chan error, 1)
 						go func() { failed <- writeSecond(ctx, 20) }()
@@ -711,29 +726,33 @@ var _ = Describe("Index Persist", Ordered, func() {
 				It(
 					"Should persist an earlier unpersisted commit on a delete",
 					func(ctx SpecContext) {
-						Expect(testutil.WriteDomain(
+						writeDomain(
 							ctx,
 							db,
 							(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
 							[]byte{10, 11, 12},
-						)).To(Succeed())
-						Expect(testutil.WriteDomain(
+						)
+						writeDomain(
 							ctx,
 							db,
 							(30 * telem.SecondTS).Range(35*telem.SecondTS+1),
 							[]byte{30, 31, 32, 33, 34, 35},
-						)).To(Succeed())
+						)
 						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 							Start:                    20 * telem.SecondTS,
 							EnableAutoCommit:         new(true),
 							AutoIndexPersistInterval: telem.Hour,
 						}))
 						MustSucceed(w.Write([]byte{20, 21}))
-						Expect(w.Commit(ctx, 21*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 21*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						// The writer persisted its first commit, so it keeps the
 						// second.
 						MustSucceed(w.Write([]byte{22, 23}))
-						Expect(w.Commit(ctx, 23*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 23*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
@@ -814,7 +833,7 @@ var _ = Describe("Writer Persist", func() {
 		}))
 		Expect(w.SetStart(10 * telem.SecondTS)).To(Succeed())
 		MustSucceed(w.Write([]byte{1, 2}))
-		Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+		Expect(w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil)).To(Succeed())
 		Expect(w.Persist()).To(Succeed())
 		Expect(stored()).To(Equal([]byte{1, 2}))
 		Expect(w.Close()).To(Succeed())
@@ -838,12 +857,7 @@ var _ = Describe("Index replace", func() {
 	}
 	write := func(ctx SpecContext, db *domain.DB, start telem.TimeStamp) {
 		GinkgoHelper()
-		Expect(testutil.WriteDomain(
-			ctx,
-			db,
-			start.SpanRange(telem.Second),
-			[]byte{1, 2, 3, 4},
-		)).To(Succeed())
+		writeDomain(ctx, db, start.SpanRange(telem.Second), []byte{1, 2, 3, 4})
 	}
 	starts := func(ctx SpecContext, db *domain.DB) []telem.TimeStamp {
 		GinkgoHelper()
@@ -882,7 +896,7 @@ var _ = Describe("Index replace", func() {
 		}))
 		for at := start + telem.SecondTS; at <= end; at += telem.SecondTS {
 			MustSucceed(w.Write([]byte{1}))
-			Expect(w.Commit(ctx, at, nil)).To(Succeed())
+			Expect(w.CommitPrefix(ctx, at, w.Len(), nil)).To(Succeed())
 		}
 		return w
 	}
@@ -900,7 +914,7 @@ var _ = Describe("Index replace", func() {
 			w := commit(ctx, db, 10*telem.SecondTS, 11*telem.SecondTS)
 			write(ctx, db, 20*telem.SecondTS)
 			MustSucceed(w.Write([]byte{1}))
-			Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+			Expect(w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil)).To(Succeed())
 			Expect(w.Close()).To(Succeed())
 			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
 		},

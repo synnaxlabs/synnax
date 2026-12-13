@@ -55,6 +55,8 @@ export interface Target {
   version: string;
   /** True when the Console connects to the Core over TLS. */
   secure: boolean;
+  /** True when the Console reaches the Core through its CNSA 2.0 proxy. */
+  cnsa2: boolean;
   /** True when the user may take the Console past the minor version of the Core. */
   latestGranted: boolean;
 }
@@ -65,11 +67,12 @@ export const useTarget = (): Target | null => {
   const { nodeVersion } = Synnax.useConnectionStatus().details;
   const latestGranted = Access.useUpdateGranted(RESOURCE_ID);
   if (core == null || nodeVersion == null) return null;
-  const scheme = core.secure ? "https" : "http";
+  const scheme = core.insecure ? "http" : "https";
   return {
     endpoint: `${scheme}://${core.host}:${core.port}${MANIFEST_PATH}`,
     version: nodeVersion,
-    secure: core.secure,
+    secure: !core.insecure,
+    cnsa2: core.cnsa2,
     latestGranted,
   };
 };
@@ -93,6 +96,7 @@ export const find = async (
     endpoint: target.endpoint,
     coreVersion: target.version,
     secure: target.secure,
+    cnsa2: target.cnsa2,
   });
   if (served != null) {
     const update = new Update(served);

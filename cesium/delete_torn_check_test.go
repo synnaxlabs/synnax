@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -74,7 +73,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 					"",
 					cesium.WithFS(mem),
 					cesium.WithPointerLog(),
-					cesium.WithLogFileSize(log.MinFileSize),
+					cesium.WithLogFileSize(minLogFileSize),
 				),
 			)
 		}
@@ -93,7 +92,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 				failed: new(atomic.Bool),
 			}),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		))
 		stop := StartRun(db.Run)
@@ -186,7 +185,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 				rootSyncRefuseFS{FS: mem, name: dir, removed: new(atomic.Bool)},
 			),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		stop := StartRun(db.Run)
@@ -246,7 +245,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 				"",
 				cesium.WithFS(mem),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(log.MinFileSize),
+				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)
 		Expect(db.RetrieveChannel(ctx, data)).To(Equal(created))

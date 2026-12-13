@@ -18,38 +18,33 @@ secrets_dir="$HOME/synnax-data/secrets"
 mkdir -p "$secrets_dir"
 
 # Start Synnax in background
+log="$HOME/synnax-data/synnax-core.log"
 cd $HOME/synnax-data
-$HOME/synnax-binaries/synnax start -mi --secrets-dir "$secrets_dir" \
-    > $HOME/synnax-data/synnax-core.log 2>&1 &
+$HOME/synnax-binaries/synnax start -mi --secrets-dir "$secrets_dir" > "$log" 2>&1 &
+pid=$!
 
-# Wait for startup
-echo "Waiting for server startup..."
-sleep 5
-
-# Verify Synnax is running
-if pgrep -f "synnax" > /dev/null; then
-    echo "Synnax is running"
-
-    # Verify port 9090 is listening
-    portReady=false
-    for i in {1..5}; do
-        if nc -z localhost 9090; then
-            echo "Port 9090 is ready"
-            portReady=true
-            break
-        fi
-        echo "Waiting for port 9090... (attempt $i/5)"
-        sleep 3
-    done
-
-    if [ "$portReady" = false ]; then
-        echo "ERROR: Port 9090 never became available"
-        exit 1
-    fi
-else
-    echo "ERROR: Synnax process not found after startup"
+fail() {
+    echo "ERROR: $1"
+    echo "Core log ($log):"
+    tail -n 200 "$log" || true
     exit 1
-fi
+}
+
+# The Core opens its port before the embedded Driver starts, and it exits when the
+# Driver misses its start timeout. Only the ready line shows a finished start. The
+# deadline stays under the step's timeout, so the log prints before the kill.
+echo "Waiting for server startup..."
+deadline=$((SECONDS + 45))
+until grep -q "Synnax is running and available at" "$log" 2> /dev/null; do
+    if ! kill -0 "$pid" 2> /dev/null; then
+        wait "$pid" && code=0 || code=$?
+        fail "Synnax exited during startup with code $code"
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+        fail "Synnax did not start within 45 seconds"
+    fi
+    sleep 1
+done
 
 echo "Synnax server started successfully and is ready!"
 

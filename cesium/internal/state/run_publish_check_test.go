@@ -21,8 +21,8 @@ var _ = Describe("Check: the publish of Run with no EndReplay", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
 		opened := s.Count()
 		run(s)
-		// Run publishes the visible state of every key. A Load waits while the count
-		// is odd, so the count must be even once that publish ends.
+		// Run publishes the visible state of every key. A Load waits while the count is
+		// odd, so the count must be even once that publish ends.
 		Eventually(s.Count).Should(BeNumerically(">", opened))
 		Eventually(func() uint64 { return s.Count() % 2 }).Should(BeZero())
 		chs := make([]*state.Channel, 1)

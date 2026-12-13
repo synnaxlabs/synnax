@@ -403,7 +403,7 @@ fields that a document reaches outside a list fails generation.
 ## Filters and sorted indexes
 
 A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
-line's value. A typed line of an operator type (`internal filter.Bool`) reads as a bare
+line's value. A typed line of an operator type (`builtin filter.Bool`) reads as a bare
 line in every client, and Go calls `Match<Line>` once per value of the operator.
 `@go match <Func>` on a typed line calls an existing matcher instead, such as
 `nested bool { @go match MatchHasParent }`. A bare line cannot carry it.

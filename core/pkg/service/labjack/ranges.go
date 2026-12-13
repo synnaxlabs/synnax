@@ -18,14 +18,14 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
 // maxRanges are the largest analog input ranges, in Volts, of the models whose ranges a
 // channel selects, keyed by device model. A T4 has fixed ranges, so it is absent.
-var maxRanges = map[string]float64{"LJM_dtT7": 10, "LJM_dtT8": 11}
+var maxRanges = map[device.Model]float64{device.ModelT7: 10, device.ModelT8: 11}
 
 // maxRangeOf returns the largest analog input range of the model of c's device, and the
 // model. ok is false when c has no device, the device does not exist, or its model has
@@ -36,19 +36,19 @@ func maxRangeOf(
 	devices *device.Service,
 	c ReadConfig,
 ) (limit float64, model string, ok bool, err error) {
-	if c.Device == "" {
+	if c.Device == nil {
 		return 0, "", false, nil
 	}
 	var found []device.Device
 	if err = devices.NewRetrieve().
-		Where(device.MatchKeys(c.Device)).
+		Where(device.MatchKeys(*c.Device)).
 		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap); err != nil || len(found) == 0 {
 		return 0, "", false, err
 	}
 	limit, ok = maxRanges[found[0].Model]
-	return limit, strings.TrimPrefix(found[0].Model, "LJM_dt"), ok, nil
+	return limit, strings.ToUpper(string(found[0].Model)), ok, nil
 }
 
 // validateRanges rejects an analog channel whose range is above the largest range of

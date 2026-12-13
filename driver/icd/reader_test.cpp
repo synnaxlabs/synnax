@@ -34,7 +34,7 @@
 
 namespace driver::icd {
 namespace {
-const x::telem::TimeStamp RECEIVED(1000);
+const x::telem::Timestamp RECEIVED(1000);
 
 using x::testutil::bytes;
 
@@ -786,7 +786,7 @@ TEST(Reader, RejectsIndexFieldWithDefault) {
     auto &fields = std::get<synnax::icd::JSONPayload>(e.ic.messages[0].payload).fields;
     std::get<synnax::icd::TimestampJSONField>(fields.back())
         .default_ = synnax::icd::ConstantTimestampDefault{
-        .value = x::telem::TimeStamp(5)
+        .value = x::telem::Timestamp(5)
     };
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);

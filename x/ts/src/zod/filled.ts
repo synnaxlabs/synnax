@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import { type ParsePayload, util } from "zod/v4/core";
 
 /**
  * @returns false for the empty string, and for a value that failed its type check. Pass
  * it as the `when` of a required string's other checks, so that an empty string reports
  * only that it is required.
  */
-export const filled = (payload: z.core.ParsePayload): boolean =>
-  payload.value !== "" && !z.core.util.aborted(payload);
+export const filled = (payload: ParsePayload): boolean =>
+  payload.value !== "" && !util.aborted(payload);

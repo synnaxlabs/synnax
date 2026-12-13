@@ -14,7 +14,6 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { Device } from "@/feature/tcp/device";
 import {
   formPath,
   type formSchema,
@@ -22,6 +21,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/tcp/server/queries";
+import { INTEGRATION_KEY, MAKE } from "@/feature/tcp/server/types";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -34,7 +34,7 @@ const beforeValidate = ({
 };
 
 /** The connect form of a typed TCP server. Closes with the key of the server. */
-export const Connect = ({
+const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
@@ -52,13 +52,13 @@ export const Connect = ({
     beforeValidate,
     afterSave: ({ get }) => {
       if (deviceKey == null)
-        capture("device_connected", { integration: Device.INTEGRATION_KEY });
+        capture("device_connected", { integration: INTEGRATION_KEY });
       close(get(formPath.key).value);
     },
   });
   const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
-    integration: Device.INTEGRATION_KEY,
+    integration: INTEGRATION_KEY,
     name: "TCP",
     rack: rackKey,
   });
@@ -88,7 +88,7 @@ export const Connect = ({
                   padHelpText={false}
                 />
               </Flex.Box>
-              <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
+              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
           </Form.Sections>
         </Form.Form>
@@ -107,7 +107,7 @@ export const Connect = ({
 
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
-  Device.INTEGRATION_KEY,
+  INTEGRATION_KEY,
 );
 
 const HEADER = ["Device", "Connect", "TCP device"];
@@ -121,3 +121,14 @@ const NAME_INPUT_PROPS = {
 } as const;
 
 const HOST_INPUT_PROPS = { placeholder: "192.168.1.20" } as const;
+
+export const NETWORK: PlatformDevice.Network = {
+  key: INTEGRATION_KEY,
+  name: "TCP",
+  title: "TCP device",
+  description: "Read and write ICD messages on a TCP connection.",
+  icon: <Icon.Network />,
+  make: MAKE,
+  location: { shape: "address" },
+  Connect,
+};

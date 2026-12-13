@@ -893,7 +893,7 @@ struct Slave {
     std::vector<OpMode> op_modes = {};
     /// @brief switched_at is when the Driver last switched the slave to Synnax only.
     /// Absent when it never has.
-    std::optional<::x::telem::TimeStamp> switched_at;
+    std::optional<::x::telem::Timestamp> switched_at;
     /// @brief settings are the settings that the catalog describes, read at the last
     /// scan.
     std::optional<Settings> settings;
@@ -953,7 +953,7 @@ struct Identity {
     std::optional<Settings> settings;
     /// @brief switched_at is when the Driver last switched the slave to Synnax only.
     /// Absent when it never has.
-    std::optional<::x::telem::TimeStamp> switched_at;
+    std::optional<::x::telem::Timestamp> switched_at;
 
     static Identity parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import type { icd, mqtt } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -28,7 +28,7 @@ import {
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { Device } from "@/feature/mqtt/device";
+import { Broker } from "@/feature/mqtt/broker";
 import type { Choices, Reading } from "@/feature/mqtt/task/discover/reuse";
 import { pointerLabel, type Shape, shapesOf } from "@/feature/mqtt/task/entries";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
@@ -54,7 +54,7 @@ const toFilter = (scope: string): string => {
 };
 
 /** A browsed topic with the shapes of its messages, parsed once per listen. */
-export interface ListedTopic extends Omit<Device.KeyedTopic, "shapes"> {
+export interface ListedTopic extends Omit<Broker.KeyedTopic, "shapes"> {
   shapes: Shape[];
 }
 
@@ -628,11 +628,13 @@ export interface TopicListen extends Pick<
 }
 
 /** Listens to the topics that the broker of device publishes. */
-export const useTopicListen = (device: Device.Device): TopicListen => {
+export const useTopicListen = (
+  device: Pick<mqtt.broker.Broker, "key" | "name" | "rack">,
+): TopicListen => {
   const [scope, setScope] = useState("");
   const { result, listen } = ICD.Picker.useListen<Listing>(
     async (client) => {
-      const r = await Device.browseTopics(client, device, toFilter(scope));
+      const r = await Broker.browseTopics(client, device, toFilter(scope));
       const topics = r.topics
         // Sparkplug B payloads are not JSON. They have a tab of their own.
         .filter((t) => !isSparkplugTopic(t.topic))
@@ -765,7 +767,7 @@ export const TopicPicker = ({
 
   const loading = result.variant === "loading";
   let statusText = pluralize("topic", topics.length, true);
-  if (loading) statusText = Device.LISTENING;
+  if (loading) statusText = Broker.LISTENING;
   else if (listing?.truncated === true) statusText += ", list is full";
 
   let pane: ReactNode;
@@ -820,7 +822,7 @@ export const TopicPicker = ({
   return (
     <>
       <ICD.Picker.Status
-        duration={Device.BROWSE_DURATION}
+        duration={Broker.BROWSE_DURATION}
         status={statusText}
         loading={loading}
         onListen={listen}

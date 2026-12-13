@@ -1203,7 +1203,6 @@ func goEnumCheck(field resolution.Field, data *templateData) (enumCheckData, boo
 	}, true
 }
 
-// stripPointer removes a leading pointer marker from a resolved Go type.
 func stripPointer(goType string) string { return strings.TrimPrefix(goType, "*") }
 
 // recurseKind describes how a generated Validate method reaches into a field whose type
@@ -1435,12 +1434,22 @@ func hasSliceRecurse(steps []recurseStepData) bool {
 	return false
 }
 
-// hasLoops reports whether a Validate method loops over a slice with an index i.
-func hasLoops(steps []recurseStepData, checks []constraintCheckData) bool {
-	return hasSliceRecurse(steps) ||
-		lo.SomeBy(checks, func(c constraintCheckData) bool {
-			return c.Each == "slice"
-		})
+// loopIndexes returns the index names a Validate method declares: i for a loop over a
+// slice or the index callback of a unique or increasing check, and j for the inner
+// loop over a slice of slices.
+func loopIndexes(steps []recurseStepData, checks []constraintCheckData) []string {
+	var indexes []string
+	if hasSliceRecurse(steps) || lo.SomeBy(checks, func(c constraintCheckData) bool {
+		return c.Each == "slice" || c.Kind == "unique" || c.Kind == "increasing"
+	}) {
+		indexes = append(indexes, "i")
+	}
+	if lo.SomeBy(steps, func(s recurseStepData) bool {
+		return s.Kind == recurseNestedSlice
+	}) {
+		indexes = append(indexes, "j")
+	}
+	return indexes
 }
 
 // addRecurseImports adds the imports that the path segments of steps need: strconv for

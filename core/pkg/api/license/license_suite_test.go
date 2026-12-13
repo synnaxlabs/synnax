@@ -82,10 +82,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		License: licenseSvc,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
-		DB:      db,
-		RBAC:    rbacSvc,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
@@ -104,7 +105,6 @@ func freshUser(ctx SpecContext) user.User {
 	)
 }
 
-// grantOn grants the actions on the objects to the subject.
 func grantOn(
 	ctx SpecContext,
 	subject resource.ID,

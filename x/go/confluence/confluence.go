@@ -29,8 +29,7 @@
 //
 // Collections of segments also be composed into a pipeline using the plumber package's
 // plumber.Pipeline. A plumber.Segment wraps a Pipeline as a Segment that can be
-// connected to other Segments. This allows for a flexible and powerful composition
-// capabilities.
+// connected to other Segments.
 //
 // The confluence package provides a number of built-in Segments that can be used by
 // themselves or embedded into custom Segment(sink) that provide functionality specific

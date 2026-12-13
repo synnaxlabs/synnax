@@ -53,18 +53,22 @@ type core struct {
 	// each key.
 	drops   atomic.Uint64
 	dropped map[uint32]uint64
+	// stretches holds the stretch that the clean close of the last writer session of
+	// each clock kept, in memory only. A Drop of the clock clears it.
+	stretches map[uint32]Stretch
 }
 
 func newCore(versions set.Set[uint16]) *core {
 	return &core{
-		versions: versions,
-		count:    &pubCount{},
-		channels: map[uint32]*keyEntry{},
-		segments: map[uint64]*segEntry{},
-		clocks:   map[uint32]set.Set[*segEntry]{},
-		intents:  set.Set[uint32]{},
-		keys:     set.Set[uint32]{},
-		dropped:  map[uint32]uint64{},
+		versions:  versions,
+		count:     &pubCount{},
+		channels:  map[uint32]*keyEntry{},
+		segments:  map[uint64]*segEntry{},
+		clocks:    map[uint32]set.Set[*segEntry]{},
+		intents:   set.Set[uint32]{},
+		keys:      set.Set[uint32]{},
+		dropped:   map[uint32]uint64{},
+		stretches: map[uint32]Stretch{},
 	}
 }
 
@@ -250,7 +254,7 @@ func (c *core) commit(r *log.Commit) error {
 		s := c.segments[slot.Segment]
 		var p Pointer
 		s.dur.pointers, s.dur.span, p = growView(s.dur.pointers, s.dur.span,
-			s.dur.length, r, slot, true)
+			s.dur.length, r, slot)
 		ch := c.channels[s.key]
 		ch.durSpan = ch.durSpan.cover(p)
 		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
@@ -290,7 +294,7 @@ func (c *core) seal(r *log.Seal) error {
 // pointer, and gives it to OnDead: its file holds no live byte. It reads only the
 // durable view, so replay and the owner bury the same segments.
 func (c *core) bury(s *segEntry) {
-	if !s.dur.sealed || len(s.dur.pointers) > 0 {
+	if !s.dur.sealed || s.dur.pointers.Len() > 0 {
 		return
 	}
 	ch := c.channels[s.key]
@@ -316,6 +320,7 @@ func (c *core) drop(key uint32) error {
 		}
 	}
 	c.dropped[key] = c.drops.Add(1)
+	delete(c.stretches, key)
 	if ch, ok := c.channels[key]; ok {
 		// The database unlinks the file of each segment once the log covers the Drop
 		// and no read may use it.

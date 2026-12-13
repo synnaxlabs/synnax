@@ -25,9 +25,10 @@ cat "$file"
 """
 
 # Logs the command, then stalls when it starts with $STALL, or exits with $FAIL when it
-# starts with $FAIL_CALL.
+# starts with $FAIL_CALL. It runs tee, which writes the apt config.
 SUDO = """#!/usr/bin/env bash
 echo "$*" >> "$SUDO_LOG"
+if [[ $1 == tee ]]; then exec "$@"; fi
 if [[ -n ${STALL:-} && $* == "$STALL"* ]]; then exec sleep 60; fi
 if [[ -n ${FAIL_CALL:-} && $* == "$FAIL_CALL"* ]]; then exit "$FAIL"; fi
 """
@@ -55,11 +56,13 @@ class Harness:
         self.status_dir = path / "status"
         self.status_dir.mkdir()
         self.sudo_log = path / "sudo.log"
+        self.apt_conf = path / "90-lock-timeout"
         self.env = {
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "STATUS_DIR": str(self.status_dir),
             "SUDO_LOG": str(self.sudo_log),
+            "APT_CONF_FILE": str(self.apt_conf),
             "REAL_TIMEOUT": real_timeout,
         }
 
@@ -83,9 +86,11 @@ class Harness:
         )
 
     def sudo_calls(self) -> list[str]:
+        """The apt-get calls."""
         if not self.sudo_log.exists():
             return []
-        return self.sudo_log.read_text().splitlines()
+        lines = self.sudo_log.read_text().splitlines()
+        return [line for line in lines if not line.startswith("tee ")]
 
 
 @pytest.fixture
@@ -100,6 +105,7 @@ class TestAptInstall:
         result = harness.run("libtool", "autoconf")
         assert result.returncode == 0, result.stderr
         assert harness.sudo_calls() == []
+        assert not harness.apt_conf.exists()
 
     def test_installs_only_the_missing_packages(self, harness: Harness) -> None:
         harness.status("libtool", "ii ")
@@ -108,10 +114,23 @@ class TestAptInstall:
         result = harness.run("libtool", "autoconf", "automake", "libsystemd-dev")
         assert result.returncode == 0, result.stderr
         assert harness.sudo_calls() == [
+            "apt-get check -qq",
             "apt-get update",
             "apt-get install -y --download-only autoconf automake libsystemd-dev",
             "apt-get install -y autoconf automake libsystemd-dev",
         ]
+
+    def test_sets_the_lock_timeout_before_apt_runs(self, harness: Harness) -> None:
+        result = harness.run("autoconf")
+        assert result.returncode == 0, result.stderr
+        assert harness.apt_conf.read_text() == 'DPkg::Lock::Timeout "600";\n'
+
+    def test_reports_a_held_lock_as_no_slow_mirror(self, harness: Harness) -> None:
+        harness.fail("apt-get check", 100)
+        result = harness.run("autoconf")
+        assert result.returncode == 100
+        assert "::error::" not in result.stdout
+        assert harness.sudo_calls() == ["apt-get check -qq"]
 
     @pytest.mark.parametrize(
         ("call", "download"),

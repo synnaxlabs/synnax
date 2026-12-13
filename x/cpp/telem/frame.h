@@ -38,10 +38,8 @@ public:
 
     Frame() = default;
 
-    /// @brief move constructor.
     Frame(Frame &&other) noexcept;
 
-    /// @brief move assignment operator.
     Frame &operator=(Frame &&other) noexcept;
 
     /// @brief allocates a frame that can hold the given number of series.

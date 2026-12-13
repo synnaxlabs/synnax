@@ -229,7 +229,7 @@ public:
     std::pair<uint32_t, x::errors::Error>
     read(uint16_t position, uint16_t index, uint8_t sub_index) override;
 
-    std::optional<x::telem::TimeStamp> dc_time() const override;
+    std::optional<x::telem::Timestamp> dc_time() const override;
 
     [[nodiscard]] std::optional<uint32_t> shortfall() const override;
 

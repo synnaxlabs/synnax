@@ -621,6 +621,18 @@ describe("Dialog", () => {
         expect(document.activeElement).toBe(button("Add"));
       });
 
+      it("should skip a control that visibility hides", async () => {
+        await openDropdown(
+          <>
+            {SEARCH}
+            <button style={{ visibility: "hidden" }}>Hidden</button>
+            <button>Add</button>
+          </>,
+        );
+        await userEvent.tab();
+        expect(document.activeElement).toBe(button("Add"));
+      });
+
       it("should close and pass the trigger on Tab from its last field", async () => {
         await openDropdown(SEARCH);
         await userEvent.tab();
@@ -839,6 +851,21 @@ describe("Dialog", () => {
         expect(document.activeElement).toBe(button("Save"));
       });
 
+      it("should skip a control that visibility hides", async () => {
+        await openModal(
+          <>
+            <input aria-label="First" />
+            <div style={{ visibility: "hidden" }}>
+              <button>Hidden</button>
+            </div>
+            <button>Save</button>
+          </>,
+        );
+        field("First").focus();
+        await userEvent.tab();
+        expect(document.activeElement).toBe(button("Save"));
+      });
+
       it("should leave a Tab that a field handles to that field", async () => {
         await openModal(
           <>
@@ -1003,6 +1030,64 @@ describe("Dialog", () => {
           .element(surface)
           .toHaveClass(CSS.BM("dialog", "modal", "position", "shifted"));
         expect(loops).toEqual([]);
+      });
+    });
+
+    describe("pending", () => {
+      /** Opens a pending modal, and returns a function that ends its pending state. */
+      const openPending = async (onVisibleChange = vi.fn()) => {
+        let settle = (): void => {};
+        const Pending = (): ReactElement => {
+          const [pending, setPending] = useState(true);
+          settle = () => setPending(false);
+          return (
+            <Dialog.Frame
+              variant="modal"
+              visible
+              pending={pending}
+              onVisibleChange={onVisibleChange}
+            >
+              <Dialog.Dialog aria-label="Pending">
+                <p>Content</p>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          );
+        };
+        await renderThemed(
+          <Shortcut.Provider>
+            <Pending />
+          </Shortcut.Provider>,
+        );
+        const dialog = document.querySelector("dialog");
+        assert(dialog instanceof HTMLDialogElement);
+        return { dialog, settle: () => act(settle), onVisibleChange };
+      };
+
+      it("should hold the page but draw nothing that the eye or a screen reader finds", async () => {
+        const { dialog } = await openPending();
+        expect(dialog.matches(":modal")).toBe(true);
+        expect(getComputedStyle(dialog).visibility).toBe("hidden");
+        expect(page.getByRole("dialog").query()).toBeNull();
+        expect(page.getByText("Content").query()).not.toBeNull();
+      });
+
+      it("should draw and take the focus once pending ends", async () => {
+        const { dialog, settle } = await openPending();
+        settle();
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        expect(document.activeElement).toBe(dialog);
+      });
+
+      it("should close on Escape while pending", async () => {
+        const { onVisibleChange } = await openPending();
+        await userEvent.keyboard("{Escape}");
+        expect(onVisibleChange).toHaveBeenCalledWith(false);
+      });
+
+      it("should close on a click on the page while pending", async () => {
+        const { onVisibleChange } = await openPending();
+        await userEvent.click(document.body, { force: true });
+        expect(onVisibleChange).toHaveBeenCalledWith(false);
       });
     });
 
@@ -1182,8 +1267,8 @@ describe("Dialog", () => {
       toJSON: () => ({}),
     }) as DOMRect;
 
-  it("should not display the dialog content by default", () => {
-    const c = render(
+  const renderToggle = () =>
+    render(
       <Shortcut.Provider>
         <Dialog.Frame>
           <Dialog.Trigger>Toggle</Dialog.Trigger>
@@ -1193,52 +1278,28 @@ describe("Dialog", () => {
         </Dialog.Frame>
       </Shortcut.Provider>,
     );
+
+  it("should not display the dialog content by default", () => {
+    const c = renderToggle();
     expect(c.getByText("Toggle")).toBeTruthy();
     expect(c.queryByText("Content")).toBeNull();
   });
 
   it("should display the dialog content when the trigger is clicked", () => {
-    const c = render(
-      <Shortcut.Provider>
-        <Dialog.Frame>
-          <Dialog.Trigger>Toggle</Dialog.Trigger>
-          <Dialog.Dialog>
-            <p>Content</p>
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Shortcut.Provider>,
-    );
+    const c = renderToggle();
     fireEvent.click(c.getByText("Toggle"));
     expect(c.getByText("Content")).toBeTruthy();
   });
 
   it("should toggle the dialog when the trigger is clicked again", () => {
-    const c = render(
-      <Shortcut.Provider>
-        <Dialog.Frame>
-          <Dialog.Trigger>Toggle</Dialog.Trigger>
-          <Dialog.Dialog>
-            <p>Content</p>
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Shortcut.Provider>,
-    );
+    const c = renderToggle();
     fireEvent.click(c.getByText("Toggle"));
     fireEvent.click(c.getByText("Toggle"));
     expect(c.queryByText("Content")).toBeNull();
   });
 
   it("should hide the dialog when the escape key is pressed", () => {
-    const c = render(
-      <Shortcut.Provider>
-        <Dialog.Frame>
-          <Dialog.Trigger>Toggle</Dialog.Trigger>
-          <Dialog.Dialog>
-            <p>Content</p>
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Shortcut.Provider>,
-    );
+    const c = renderToggle();
     fireEvent.click(c.getByText("Toggle"));
     fireEvent.keyDown(c.container, { key: "Escape", code: "Escape" });
     expect(c.queryByText("Content")).toBeNull();

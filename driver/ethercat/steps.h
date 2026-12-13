@@ -18,7 +18,8 @@
 #include <thread>
 #include <utility>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/status/status.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/ethercat/engine/engine.h"

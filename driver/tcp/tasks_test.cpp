@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,13 +30,11 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/device.h"
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/status.h"
-#include "client/cpp/tcp/types.gen.h"
+#include "client/cpp/tcp/server/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
@@ -92,8 +91,11 @@ struct Server {
     }
 };
 
-/// @brief a status set transport that echoes each write, and holds each write of a
-/// device status after the first until release.
+/// @brief the key of the TCP server in the TCP task specs.
+const synnax::tcp::server::Key SERVER_KEY = x::uuid::create();
+
+/// @brief a status set transport that echoes each write, and holds each write of the
+/// status of the TCP server after the first until release.
 class HeldDeviceStatuses final : public synnax::status::SetClient {
     std::mutex mu;
     std::condition_variable cv;
@@ -104,13 +106,16 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         const auto [owner, err] = synnax::resource::ID::from_proto(
             req.statuses(0).owner()
         );
         if (err) return {{}, err};
-        if (owner == synnax::device::resource_id("device") &&
+        if (owner == synnax::tcp::server::resource_id(SERVER_KEY) &&
             this->device_writes++ > 0) {
             std::unique_lock lock(this->mu);
             this->cv.wait(lock, [this] { return this->released; });
@@ -132,26 +137,18 @@ public:
 /// @brief the rack of the Driver in the TCP task specs.
 constexpr synnax::rack::Key RACK = 1;
 
-/// @brief a device read transport that answers each read with the device of the
-/// server, on RACK.
-class KnownDevice final : public synnax::device::RetrieveClient {
-public:
-    void use(std::shared_ptr<freighter::Middleware>) override {}
+/// @brief returns the lookup that finds the TCP server on RACK.
+task::StatusOwnerLookup known_server() {
+    return [](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, task::StatusOwner> found;
+        for (const auto &key: keys)
+            if (key == SERVER_KEY.to_string())
+                found[key] = task::StatusOwner{.name = "server", .rack = RACK};
+        return std::pair{found, x::errors::NIL};
+    };
+}
 
-    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::device::RetrieveRequest &) override {
-        return synnax::device::RetrieveResponse{
-            .devices = {synnax::device::Device{
-                .key = "device",
-                .rack = RACK,
-                .name = "device"
-            }},
-        }
-            .to_proto();
-    }
-};
-
-/// @brief TCPTasks runs TCP tasks against a server that plays the device.
+/// @brief TCPTasks runs TCP tasks against a server that plays the TCP server.
 class TCPTasks : public ::testing::Test {
 protected:
     x::breaker::Breaker cancel;
@@ -171,9 +168,9 @@ protected:
         if (this->writer != nullptr) this->writer->stop("", false);
     }
 
-    /// @returns the device on the server.
+    /// @returns the TCP server that the server plays.
     [[nodiscard]] Device device() const {
-        Device dev{.key = "device", .name = "device"};
+        Device dev{.key = SERVER_KEY.to_string(), .name = "server", .rack = RACK};
         dev.props.host = "127.0.0.1";
         dev.props.port = this->server.acceptor.local_endpoint().port();
         return dev;
@@ -216,20 +213,14 @@ protected:
             ctx,
             common::unlimited_retry_config(t.name),
             std::make_unique<bus::Source>(
-                this->acquire(bus::report_status(ctx, this->device())),
-                ASSERT_NIL_P(this->claims.claim("device", t)),
+                this->acquire(report_status(ctx, this->device())),
+                ASSERT_NIL_P(this->claims.claim(this->device().key, t)),
                 std::move(receiver),
                 std::vector{channels.at(2)},
                 true
             ),
             this->writes
         );
-    }
-
-    /// @returns the last status of the task.
-    [[nodiscard]] synnax::task::Status last_status() const {
-        const auto statuses = this->ctx->snapshot();
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
     }
 };
 }
@@ -253,8 +244,8 @@ TEST_F(TCPTasks, ReconnectsAfterServerCloses) {
     this->server.write("T,5\n");
     ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 1);
     this->server.peer.close();
-    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to read data");
-    ASSERT_EQ(this->last_status().variant, synnax::status::VARIANT_WARNING);
+    ASSERT_EVENTUALLY_EQ(this->ctx->last_status().message, "Failed to read data");
+    ASSERT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_WARNING);
     this->server.accept();
     this->server.write("T,7\n");
     ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 2);
@@ -271,12 +262,9 @@ TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
         std::make_shared<task::StatusCache>(statuses),
         std::make_shared<task::DeviceStatusCache>(
             statuses,
-            std::make_shared<const synnax::device::Client>(
-                nullptr,
-                std::make_unique<KnownDevice>(),
-                nullptr,
-                nullptr
-            ),
+            std::unordered_map<std::string, task::StatusOwnerLookup>{
+                {synnax::tcp::server::TYPE_RESOURCE_ID.type, known_server()},
+            },
             RACK
         ),
         std::pair{::driver::outbox::testutil::open(statuses), x::errors::NIL}
@@ -343,23 +331,13 @@ TEST_F(TCPTasks, SendsCommandedMessage) {
     );
     std::vector<x::telem::Frame> commands;
     commands.emplace_back(2, x::telem::Series(4.5));
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    t.name = "tcp write";
-    this->writer = std::make_unique<common::WriteTask>(
-        t,
+    this->writer = bus::testutil::write_task(
         this->ctx,
-        common::unlimited_retry_config(t.name),
-        std::make_unique<bus::Sink>(
-            this->acquire(),
-            std::move(sender),
-            std::vector<synnax::channel::Key>{2}
-        ),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory(
-            {2},
-            std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
-        )
+        "tcp write",
+        this->acquire(),
+        std::move(sender),
+        2,
+        std::move(commands)
     );
     ASSERT_TRUE(this->writer->start("start", this->cancel));
     this->server.accept();
@@ -387,32 +365,10 @@ TEST(Devices, FailsOnlyOnDeviceThatCannotConnect) {
 /// @brief it should fail to configure a task with no device and no entry or target, and
 /// name each.
 TEST(TCPFactory, NamesMissingFields) {
-    x::breaker::Breaker cancel;
-    const auto factory = create_factory();
-    for (const auto &[type, description]:
-         std::vector<std::pair<std::string, std::string>>{
-             {READ_TASK_TYPE,
-              "device: this field is required\nentries: at least one entry must be "
-              "enabled"},
-             {WRITE_TASK_TYPE,
-              "device: this field is required\ntargets: at least one target must be "
-              "enabled"},
-         }) {
-        const auto ctx = std::make_shared<task::MockContext>(nullptr);
-        cancel.start();
-        const auto [tsk, handled] = factory->configure_task(
-            ctx,
-            synnax::task::Task{.name = "t", .type = type},
-            "start-cmd",
-            cancel
-        );
-        cancel.stop();
-        ASSERT_TRUE(handled);
-        ASSERT_EQ(tsk, nullptr);
-        const auto statuses = ctx->snapshot();
-        ASSERT_EQ(statuses.size(), 1);
-        ASSERT_EQ(statuses[0].message, "Failed to configure task");
-        ASSERT_EQ(statuses[0].description, description);
-    }
+    bus::testutil::expect_missing_fields(
+        *create_factory(),
+        READ_TASK_TYPE,
+        WRITE_TASK_TYPE
+    );
 }
 }

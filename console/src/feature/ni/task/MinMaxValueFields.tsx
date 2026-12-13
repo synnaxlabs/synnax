@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Bounds } from "@synnaxlabs/lyra/bounds";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -31,6 +32,8 @@ export interface MinMaxValueFieldsProps {
   units?: string;
   /** The mathjs unit of the range, when it converts. */
   unit?: string;
+  /** The ranges that the device takes. When not empty, a select also picks one. */
+  ranges?: Range[];
 }
 
 /**
@@ -39,7 +42,12 @@ export interface MinMaxValueFieldsProps {
  * range is valid again. A held range stops a deploy. Leaving the channel, or a change
  * to the stored range, drops the held range.
  */
-export const MinMaxValueFields = ({ path, units, unit }: MinMaxValueFieldsProps) => {
+export const MinMaxValueFields = ({
+  path,
+  units,
+  unit,
+  ranges = [],
+}: MinMaxValueFieldsProps) => {
   const ctx = Form.useContext();
   const lowerPath = path.range.lower;
   const upperPath = path.range.upper;
@@ -78,9 +86,23 @@ export const MinMaxValueFields = ({ path, units, unit }: MinMaxValueFieldsProps)
     ctx.set(path.range, next);
   };
 
+  const handlePick = (next: Range) => {
+    setHeld(undefined);
+    ctx.set(path.range, next);
+  };
+
   return (
     <Input.Item label="Range">
       <Flex.Box x gap="small">
+        {ranges.length > 0 && (
+          <Bounds.Select
+            data={ranges}
+            value={shown}
+            onChange={handlePick}
+            units={units}
+            resourceName="range"
+          />
+        )}
         <Form.Field<number>
           path={lowerPath}
           label="Minimum value"

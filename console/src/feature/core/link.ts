@@ -42,16 +42,13 @@ const verifyReached = (client: Client, clusterKey: string): Client => {
   return client;
 };
 
-// connect resolves the cluster a link names to a connected client through
-// whichever Core reaches it. If that Core is already active, its managed client's
-// connect() is awaited and the client returned. Otherwise the active Core is switched,
-// the provider-constructed replacement client is awaited (client identity changes only
-// on a param change), and its connect() drives the outcome. No client is constructed
-// here, so there is nothing to close.
+// connect returns a connected client for the cluster that a link names. When the Core
+// that reaches the cluster is not active, connect makes it active and waits for the
+// provider to replace the client. It builds no client, so it has nothing to close.
 //
-// It throws if no Core names the cluster, if the Core reaches a different one, if the
-// provider never swaps clients before the poll exhausts its retries, or with the
-// client's typed rejection when the connection fails.
+// It throws when no Core names the cluster, when the Core reaches a different cluster,
+// when the poll stops before the client changes, or with the typed rejection of the
+// client when the connection fails.
 const connect = async (
   clusterKey: string,
   { getState, getClient, setActive, poll }: ConnectContext,

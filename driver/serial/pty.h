@@ -21,8 +21,9 @@
 #include <termios.h>
 #include <unistd.h>
 
-#include "client/cpp/serial/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
+
+#include "driver/serial/settings.h"
 
 namespace driver::serial {
 inline std::span<const std::uint8_t> bytes(const std::string &s) {
@@ -126,11 +127,7 @@ protected:
     /// @returns the path of the terminal that plays the device.
     [[nodiscard]] const std::string &path() const { return this->pty.path(); }
 
-    [[nodiscard]] synnax::serial::Properties props() const {
-        synnax::serial::Properties p;
-        p.port = this->path();
-        return p;
-    }
+    [[nodiscard]] Settings props() const { return Settings{.path = this->path()}; }
 
     void peer_write(const std::string &data) const { this->pty.write(data); }
 

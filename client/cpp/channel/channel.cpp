@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -102,12 +101,15 @@ std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
     auto [channels, err] = this->retrieve(Where{.key = keys}, {}, canceler);
     if (err) return {{}, err};
     // Callers bind the channels to keys by position, so a missing key is an error.
-    std::unordered_set<Key> found;
-    for (const auto &ch: channels)
-        found.insert(ch.key);
+    const auto by_key = map_channel_keys(channels);
+    std::vector<Channel> ordered;
+    ordered.reserve(keys.size());
     std::vector<std::string> missing;
     for (const auto key: keys)
-        if (!found.contains(key)) missing.push_back(std::to_string(key));
+        if (const auto it = by_key.find(key); it != by_key.end())
+            ordered.push_back(it->second);
+        else
+            missing.push_back(std::to_string(key));
     if (!missing.empty())
         return {
             {},
@@ -116,7 +118,7 @@ std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
                 "keys " + x::strings::join(missing, ", ")
             )
         };
-    return {channels, x::errors::NIL};
+    return {std::move(ordered), x::errors::NIL};
 }
 
 std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(

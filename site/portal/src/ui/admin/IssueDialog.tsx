@@ -14,7 +14,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Listed } from "@/server/directory";
 import { navigate, post } from "@/ui/api";

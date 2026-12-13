@@ -13,7 +13,7 @@ import reactRenderer from "@astrojs/react/server.js";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import Analytics from "./Analytics.astro";
 import { hash, JITLESS, jitless, policy } from "./csp";

@@ -3775,6 +3775,9 @@ type WriteConfig struct {
 	task.PersistConfig
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
 	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
+	// ExecutionRate is the rate of the hardware clock that applies commands to the
+	// outputs, in Hertz. 0 writes each command at once, with no clock.
+	ExecutionRate telem.Rate `json:"execution_rate" msgpack:"execution_rate"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3787,6 +3790,7 @@ func (w *WriteConfig) SetDefaults() {
 func (w WriteConfig) Validate() error {
 	v := validate.New("WriteConfig")
 	v.GreaterThan("state_rate", w.StateRate, 0)
+	v.GreaterThanEq("execution_rate", w.ExecutionRate, 0)
 	return v.Error()
 }
 

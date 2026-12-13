@@ -119,8 +119,9 @@ func (o ObjectType) validate() error {
 		ObjectTypeSignal,
 		ObjectTypeEnvironmentVariable:
 		return nil
+	default:
+		return errors.Newf("invalid object type: %v", o)
 	}
-	return errors.Newf("invalid object type: %v", o)
 }
 
 // AttributeValueType is the type of the values of an attribute.
@@ -142,8 +143,9 @@ func (a AttributeValueType) validate() error {
 		AttributeValueTypeString,
 		AttributeValueTypeEnum:
 		return nil
+	default:
+		return errors.Newf("invalid attribute value type: %v", a)
 	}
-	return errors.Newf("invalid attribute value type: %v", a)
 }
 
 // SignalValueType is the extended value type of a signal.
@@ -159,8 +161,9 @@ func (s SignalValueType) validate() error {
 	switch s {
 	case SignalValueTypeInt, SignalValueTypeFloat32, SignalValueTypeFloat64:
 		return nil
+	default:
+		return errors.Newf("invalid signal value type: %v", s)
 	}
-	return errors.Newf("invalid signal value type: %v", s)
 }
 
 // EnvironmentVariableType is the type of an environment variable.
@@ -178,8 +181,9 @@ func (e EnvironmentVariableType) validate() error {
 		EnvironmentVariableTypeFloat,
 		EnvironmentVariableTypeString:
 		return nil
+	default:
+		return errors.Newf("invalid environment variable type: %v", e)
 	}
-	return errors.Newf("invalid environment variable type: %v", e)
 }
 
 // AccessType is the access type of an environment variable.
@@ -209,6 +213,7 @@ func (a AccessType) validate() error {
 		AccessTypeWriteString,
 		AccessTypeReadWriteString:
 		return nil
+	default:
+		return errors.Newf("invalid access type: %v", a)
 	}
-	return errors.Newf("invalid access type: %v", a)
 }

@@ -19,8 +19,7 @@ import (
 
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	thermocouple "github.com/synnaxlabs/x/thermocouple/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -72,7 +71,7 @@ type AnalogReadChannel struct {
 	// devices. When absent, the channel reads against ground.
 	NegChan *uint16 `json:"neg_chan,omitzero" msgpack:"neg_chan,omitempty"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale" msgpack:"scale"`
 }
 
 func (AnalogReadChannel) isReadChannelVariant() {}
@@ -81,15 +80,13 @@ func (AnalogReadChannel) isReadChannelVariant() {}
 func (a *AnalogReadChannel) SetDefaults() {
 	a.Port = "AIN0"
 	a.Range = 10
-	a.Scale.Variant = taskv2.NoneScale{}
+	a.Scale.Variant = task.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogReadChannel) Validate() error {
 	v := validate.New("AnalogReadChannel")
-	v.GreaterThan("range", a.Range, 0)
-	v.Finite("range", a.Range)
 	if a.NegChan != nil {
 		v.LessThanEq("neg_chan", *a.NegChan, 127)
 	}
@@ -129,7 +126,7 @@ type ThermocoupleReadChannel struct {
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale" msgpack:"scale"`
 }
 
 func (ThermocoupleReadChannel) isReadChannelVariant() {}
@@ -141,7 +138,7 @@ func (t *ThermocoupleReadChannel) SetDefaults() {
 	t.CJCSource = "TEMPERATURE_DEVICE_K"
 	t.CJCSlope = 1
 	t.Units = TemperatureUnitsKelvin
-	t.Scale.Variant = taskv2.NoneScale{}
+	t.Scale.Variant = task.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

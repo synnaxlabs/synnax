@@ -272,7 +272,7 @@ to_sample_value(const x::json::json &value, const Type &type) {
                 v = std::stoll(value.get<std::string>());
             else
                 return std::nullopt;
-            if (type.is_timestamp()) return x::telem::TimeStamp(v);
+            if (type.is_timestamp()) return x::telem::Timestamp(v);
             return v;
         }
         case Kind::U8:

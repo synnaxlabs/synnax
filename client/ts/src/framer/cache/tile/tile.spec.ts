@@ -10,12 +10,14 @@
 import { Unreachable } from "@synnaxlabs/freighter";
 import {
   DataType,
+  Rate,
   type Reduction,
   Series,
   Size,
   sleep,
   type TimeRange,
   TimeSpan,
+  TimeStamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -26,7 +28,7 @@ import { grid } from "@/framer/cache/grid";
 import { store as cacheStore } from "@/framer/cache/store";
 import { tile as cacheTile } from "@/framer/cache/tile";
 import { UnexpectedError } from "@/index";
-import { ManualClock } from "@/testutil";
+import { ManualClock, SyntheticCore } from "@/testutil";
 
 interface Call {
   tr: TimeRange;
@@ -90,7 +92,7 @@ describe("tile", () => {
     it("should read the tile range with the spec's options", async () => {
       const { reader, calls } = createReader();
       const s = createSpec();
-      const series = await reader.read(s);
+      const { series } = await reader.read(s);
       expect(calls).toHaveLength(1);
       expect(calls[0].tr.equals(grid.tileRange(s))).toBe(true);
       expect(calls[0].keys).toEqual([1]);
@@ -129,8 +131,8 @@ describe("tile", () => {
       ]);
       expect(calls).toHaveLength(1);
       expect(calls[0].keys.sort()).toEqual([1, 2]);
-      expect(Array.from(a)).toEqual([1, 1, 1, 1]);
-      expect(Array.from(b)).toEqual([2, 2, 2, 2]);
+      expect(Array.from(a.series)).toEqual([1, 1, 1, 1]);
+      expect(Array.from(b.series)).toEqual([2, 2, 2, 2]);
       reader.close();
     });
 
@@ -176,8 +178,8 @@ describe("tile", () => {
           reader.read(createSpec({ key: 2 })),
         ]);
         expect(calls).toEqual([[1], [1, 2]]);
-        expect(x.series[0].alignmentMultiple).toBe(4n);
-        expect(y.series[0].alignmentMultiple).toBe(4n);
+        expect(x.series.series[0].alignmentMultiple).toBe(4n);
+        expect(y.series.series[0].alignmentMultiple).toBe(4n);
         expect(await reader.read(createSpec({ key: 1 }))).toBe(x);
         reader.close();
       });
@@ -256,11 +258,88 @@ describe("tile", () => {
       reader.close();
     });
 
+    it("should keep the time that the read reduced with each series", async () => {
+      const start = TimeStamp.seconds(1_000_000);
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start,
+        now: start.add(TimeSpan.minutes(10)),
+      });
+      const { reader } = createReader({
+        readRemote: async (tr, keys, reduction) =>
+          await core.readTimed(tr, keys, reduction),
+      });
+      const level = 18;
+      const tile = grid.tileAt(start, level) + 1;
+      const [data, index] = await Promise.all([
+        reader.read(createSpec({ key: core.data[0].key, level, tile })),
+        reader.read(createSpec({ key: core.index.key, level, tile })),
+      ]);
+      expect(data.series.length).toBeGreaterThan(0);
+      expect(data.time?.series.map((t) => t.length)).toEqual(
+        data.series.series.map((s) => s.length),
+      );
+      expect(Array.from(data.time!)).toEqual(Array.from(index.series));
+      reader.close();
+    });
+
+    it("should count each buffer that the tiles of a read share once", async () => {
+      const start = TimeStamp.seconds(1_000_000);
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start,
+        now: start.add(TimeSpan.minutes(10)),
+        channels: 2,
+      });
+      const level = 18;
+      const tile = grid.tileAt(start, level) + 1;
+      const keys = [core.index.key, ...core.data.map((c) => c.key)];
+      const readAll = async (reader: cacheTile.Reader) =>
+        await Promise.all(
+          keys.map(async (key) => await reader.read(createSpec({ key, level, tile }))),
+        );
+      let reads = 0;
+      const readRemote: cacheTile.ReaderProps["readRemote"] = async (
+        tr,
+        k,
+        reduction,
+      ) => {
+        reads++;
+        return await core.readTimed(tr, k, reduction);
+      };
+      const sizer = createReader({ readRemote });
+      const buffers = new Set(
+        (await readAll(sizer.reader)).flatMap(({ series, time }) =>
+          [...series.series, ...(time?.series ?? [])].map((s) => s.buffer),
+        ),
+      );
+      sizer.reader.close();
+      const bytes = [...buffers].reduce((sum, b) => sum + b.byteLength, 0);
+      // The budget fits each buffer once, not the index's samples once per tile.
+      const { reader } = createReader({
+        readRemote,
+        budget: Size.bytes(1.5 * bytes + keys.length * 256),
+      });
+      await readAll(reader);
+      const fetched = reads;
+      await readAll(reader);
+      expect(reads).toBe(fetched);
+      reader.close();
+    });
+
+    it("should leave out the time of a series that the read left untimed", async () => {
+      const { reader } = createReader();
+      const { series, time } = await reader.read(createSpec());
+      expect(series.length).toBe(SAMPLES);
+      expect(time).toBeUndefined();
+      reader.close();
+    });
+
     it("should return an empty series for a channel with no data", async () => {
       const { reader } = createReader({
         readRemote: async () => new framer.Frame([], []),
       });
-      const series = await reader.read(createSpec());
+      const { series } = await reader.read(createSpec());
       expect(series.length).toBe(0);
       reader.close();
     });
@@ -372,9 +451,9 @@ describe("tile", () => {
         await reader.read(createSpec({ tile: 1 }));
         dataType = DataType.UINT8;
         const changed = await reader.read(createSpec({ tile: 2 }));
-        expect(changed.dataType).toEqual(DataType.UINT8);
+        expect(changed.series.dataType).toEqual(DataType.UINT8);
         const kept = await reader.read(createSpec({ tile: 1 }));
-        expect(kept.dataType).toEqual(DataType.FLOAT64);
+        expect(kept.series.dataType).toEqual(DataType.FLOAT64);
         expect(calls).toHaveLength(2);
         reader.close();
       });
@@ -419,7 +498,9 @@ describe("tile", () => {
         expect(reader.read(createSpec({ key: 2 }))).rejects.toThrow("fetch failed"),
       ]);
       failing = false;
-      expect(Array.from(await reader.read(createSpec()))).toEqual([1, 1, 1, 1]);
+      expect(Array.from((await reader.read(createSpec())).series)).toEqual([
+        1, 1, 1, 1,
+      ]);
       reader.close();
     });
 

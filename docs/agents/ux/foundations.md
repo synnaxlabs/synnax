@@ -67,6 +67,10 @@ in a color picker has no "+".
   square ends, corner radii of 1 unit or less, and filled shapes cut by clean gaps.
 - An icon centers on its ink, not its box. A star moves up 3.6% of its box, so it lines
   up with the text and the icons next to it.
+- In the Console and the docs site, a third-party logo takes the text color. Only an
+  identity provider logo, on the Console login screen and in the linked accounts, takes
+  its brand colors (`Icon.Colored`). The website's integrations grid tints a logo in its
+  brand color on hover.
 
 ## Compound icons
 
@@ -106,11 +110,16 @@ in a color picker has no "+".
 | ----------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `prose` (default) | All other text, including static numbers            | Labels, names, IDs and UUIDs, URLs and topics, OPC UA node IDs, hex codes, "Tank 1", static counts |
 | `numeric`         | Numbers that change in place or line up in a column | Live values, relative times, timestamps, table value columns                                       |
-| `code`            | Code and raw machine text                           | Code editors, logs, pasted PEM or JSON, code inside a sentence                                     |
+| `code`            | Code and raw machine text                           | Code editors, logs, pasted PEM or JSON (code inside a sentence is `Text.Code`)                     |
 | `keyboard`        | Key caps                                            | Shortcut hints                                                                                     |
 | `link`            | Links                                               | Docs links                                                                                         |
 
 When unsure, use `prose`.
+
+- Code inside a sentence, such as a flag, a command, a path, or a variable, is a
+  `Text.Code` in a `Text` with `flow`. The sentence wraps as one paragraph, and the code
+  takes its size and moves to the next line whole. Only a token longer than the line
+  breaks.
 
 - Canvas data (axis ticks, values, tooltip and measure values) draws in Inter with
   tabular digits, through `variant: "numeric"` in `theme.fontString`.

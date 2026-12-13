@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
@@ -51,7 +51,7 @@ public:
     /// @brief Arrival is what one read gives.
     struct Arrival {
         std::vector<std::uint8_t> data;
-        x::telem::TimeStamp time;
+        x::telem::Timestamp time;
         std::size_t overruns = 0;
         /// @brief err is the error of the read, which then gives no bytes.
         x::errors::Error err;
@@ -101,8 +101,11 @@ public:
         };
     }
 
-    x::errors::Error
-    write(const std::span<const std::uint8_t> data, x::telem::TimeSpan) override {
+    x::errors::Error write(
+        const std::span<const std::uint8_t> data,
+        transport::FrameKind,
+        x::telem::TimeSpan
+    ) override {
         const std::lock_guard lock(this->mu);
         this->sent.emplace_back(data.begin(), data.end());
         return x::errors::NIL;
@@ -115,6 +118,7 @@ class Bus {
     struct State {
         std::mutex mu;
         std::vector<std::vector<Filter>> opens;
+        std::vector<synnax::can::bus::Bus> buses;
         x::errors::Error err;
     };
     /// @brief Handle is a transport onto the socket of the bus.
@@ -131,9 +135,10 @@ class Bus {
 
         x::errors::Error write(
             const std::span<const std::uint8_t> data,
+            const transport::FrameKind kind,
             const x::telem::TimeSpan timeout
         ) override {
-            return this->socket->write(data, timeout);
+            return this->socket->write(data, kind, timeout);
         }
     };
     std::shared_ptr<State> state = std::make_shared<State>();
@@ -142,15 +147,16 @@ public:
     /// @brief socket is the socket that each open reaches.
     std::shared_ptr<Socket> socket = std::make_shared<Socket>();
 
-    /// @returns an Open that records the filters of each open, and returns err when
-    /// one is set.
+    /// @returns an Open that records the bus and the filters of each open, and returns
+    /// err when one is set.
     [[nodiscard]] Open open() const {
         return [state = this->state, socket = this->socket](
-                   const synnax::can::Properties &,
+                   const synnax::can::bus::Bus &bus,
                    const std::vector<Filter> &filters
                ) -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
             const std::lock_guard lock(state->mu);
             state->opens.push_back(filters);
+            state->buses.push_back(bus);
             if (state->err) return {nullptr, state->err};
             return {std::make_unique<Handle>(socket), x::errors::NIL};
         };
@@ -166,6 +172,12 @@ public:
     [[nodiscard]] std::vector<std::vector<Filter>> opens() const {
         const std::lock_guard lock(this->state->mu);
         return this->state->opens;
+    }
+
+    /// @returns the bus of each open, in order.
+    [[nodiscard]] std::vector<synnax::can::bus::Bus> buses() const {
+        const std::lock_guard lock(this->state->mu);
+        return this->state->buses;
     }
 };
 }

@@ -180,7 +180,12 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
     thread on it, so the check run completes as neutral and nothing else is written.
     """
     t = target
-    if _dropped(t, gh):
+    # One read gives the head and the base. The base is the one GitHub checks threads
+    # against, and a later change of it starts a new review.
+    head, base = gh(
+        "api", f"repos/{t.repo}/pulls/{t.pr}", "--jq", ".head.sha, .base.ref"
+    ).split()
+    if _dropped(t, gh, head):
         print(f"::notice::A force push dropped {t.head}, so its review is not posted.")
         output = {"title": "A force push dropped this commit", "summary": DROPPED}
         done = {"status": "completed", "conclusion": "neutral", "output": output}
@@ -189,7 +194,10 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
     review = parse(rec["review"])
     found = threads(t, gh)
     can = authority(t, gh)
-    gone = {(d.path, d.title) for d in dismissals(t, gh, found, can)}
+    # Only the bot writes the comment of outside findings, and the writes below touch no
+    # other comment, so one read serves both.
+    said = comments(t, gh)
+    gone = {(d.path, d.title) for d in dismissals(t, gh, found, can, said=said)}
     reported = {(f.path, render.title(render.heading(f))) for f in review.findings}
     review = _drop(review, gone)
     run = f"repos/{t.repo}/check-runs/{t.check_run}"
@@ -197,7 +205,7 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
     # The summary links the check run, so its output lands first.
     write(gh, "PATCH", run, {"output": output})
     blob = f"https://github.com/{t.repo}/blob/{t.head}"
-    diff = _diff_lines(t, gh)
+    diff = _diff_lines(t, gh, base)
     # GitHub threads only the files of the diff. A finding on another file goes in the
     # outside comment, which takes no rebuttal.
     threaded = [f for f in review.findings if f.path in diff]
@@ -211,12 +219,12 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
             comment = f"repos/{t.repo}/pulls/comments/{th.comment}"
             write(gh, "PATCH", comment, {"body": body})
     if inline:
-        comments = [_anchor(f) | {"body": render.comment(f, blob=blob)} for f in inline]
+        anchored = [_anchor(f) | {"body": render.comment(f, blob=blob)} for f in inline]
         payload = {
             "commit_id": t.head,
             "event": "COMMENT",
             "body": "",
-            "comments": comments,
+            "comments": anchored,
         }
         write(gh, "POST", f"repos/{t.repo}/pulls/{t.pr}/reviews", payload)
     for f in (f for f in fresh if f not in inline):
@@ -228,7 +236,9 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
         }
         write(gh, "POST", f"repos/{t.repo}/pulls/{t.pr}/comments", payload)
     outside = [f for f in review.findings if f not in threaded]
-    _upsert_outside(t, gh, render.outside(outside, blob=blob), created=bool(outside))
+    _upsert_outside(
+        t, gh, render.outside(outside, blob=blob), created=bool(outside), said=said
+    )
     message = gh("api", f"repos/{t.repo}/commits/{t.head}", "--jq", ".commit.message")
     body = gh("api", f"repos/{t.repo}/pulls/{t.pr}", "--jq", '.body // ""')
     block = render.summary(
@@ -258,8 +268,7 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
         recheck(t, gh, can)
 
 
-def _dropped(t: Target, gh: GH) -> bool:
-    head = gh("api", f"repos/{t.repo}/pulls/{t.pr}", "--jq", ".head.sha").strip()
+def _dropped(t: Target, gh: GH, head: str) -> bool:
     if head == t.head:
         return False
     compare = f"repos/{t.repo}/compare/{t.head}...{head}"
@@ -292,10 +301,9 @@ def write(gh: GH, method: str, path: str, payload: dict[str, Any]) -> None:
     gh("api", "-X", method, path, "--input", "-", stdin=json.dumps(payload))
 
 
-def _diff_lines(t: Target, gh: GH) -> dict[str, set[int]]:
+def _diff_lines(t: Target, gh: GH, ref: str) -> dict[str, set[int]]:
     # GitHub checks a thread against the base branch as it is now. The base commit of
     # the review lags it after a push to the base branch.
-    ref = gh("api", f"repos/{t.repo}/pulls/{t.pr}", "--jq", ".base.ref").strip()
     out = gh(
         "api",
         f"repos/{t.repo}/compare/{ref}...{t.head}",
@@ -431,12 +439,21 @@ def withdrawn(t: Target, gh: GH, found: list[Thread]) -> list[Dismissal]:
 
 
 def dismissals(
-    t: Target, gh: GH, found: list[Thread], can: Authority
+    t: Target,
+    gh: GH,
+    found: list[Thread],
+    can: Authority,
+    *,
+    said: list[dict[str, Any]] | None = None,
 ) -> list[Dismissal]:
     """Returns each finding that someone with write access dismissed, on its thread in
     the threads or by its title in a record of the bot, and each finding that the bot
-    withdrew and that still holds."""
-    bound = [a for a in answers(t, comments(t, gh)) if "path" in a]
+    withdrew and that still holds.
+
+    :param said: The comments on the pull request, when the caller has read them.
+    """
+    said = comments(t, gh) if said is None else said
+    bound = [a for a in answers(t, said) if "path" in a]
     return (
         dismissed(found, can)
         + [
@@ -630,10 +647,15 @@ def _anchor(f: Finding) -> dict[str, Any]:
     return anchor
 
 
-def outside_findings(t: Target, gh: GH) -> set[tuple[str, str]]:
+def outside_findings(
+    t: Target, gh: GH, *, said: list[dict[str, Any]] | None = None
+) -> set[tuple[str, str]]:
     """Returns the path and title of each finding that the bot's comment of findings
-    outside the diff lists."""
-    c = _outside(t, gh)
+    outside the diff lists.
+
+    :param said: The comments on the pull request, when the caller has read them.
+    """
+    c = _outside(t, gh, said)
     return set() if c is None else render.outside_listed(c["body"])
 
 
@@ -649,25 +671,39 @@ def comments(t: Target, gh: GH) -> list[dict[str, Any]]:
     return json_lines(out)
 
 
-def replies(t: Target, gh: GH, can: Authority) -> list[dict[str, Any]]:
+def replies(
+    t: Target, gh: GH, can: Authority, *, said: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
     """Returns each comment on the pull request that mentions the bot outside a quote,
-    from someone with write access or an agent, oldest first."""
+    from someone with write access or an agent, oldest first.
+
+    :param said: The comments on the pull request, when the caller has read them.
+    """
     return [
         c
-        for c in comments(t, gh)
+        for c in (comments(t, gh) if said is None else said)
         if _MENTION.search(_unquoted(c["body"])) and trusted(c, can)
     ]
 
 
-def _outside(t: Target, gh: GH) -> dict[str, Any] | None:
-    for c in comments(t, gh):
+def _outside(
+    t: Target, gh: GH, said: list[dict[str, Any]] | None = None
+) -> dict[str, Any] | None:
+    for c in comments(t, gh) if said is None else said:
         if c["login"] == f"{t.bot}[bot]" and c["body"].startswith(render.OUTSIDE):
             return c
     return None
 
 
-def _upsert_outside(t: Target, gh: GH, body: str, *, created: bool) -> None:
-    c = _outside(t, gh)
+def _upsert_outside(
+    t: Target,
+    gh: GH,
+    body: str,
+    *,
+    created: bool,
+    said: list[dict[str, Any]] | None = None,
+) -> None:
+    c = _outside(t, gh, said)
     if c is not None:
         write(gh, "PATCH", f"repos/{t.repo}/issues/comments/{c['id']}", {"body": body})
     elif created:

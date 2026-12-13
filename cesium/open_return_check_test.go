@@ -34,19 +34,7 @@ var _ = Describe("Open after a crash", func() {
 			stop := GoRun(ctx, db.Run)
 			// Fixed keys keep each image the same from run to run.
 			keys := []cesium.ChannelKey{1, 2}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      keys[0],
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      keys[1],
-					Index:    keys[0],
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, keys[0], keys[1], telem.Int64T)
 			m.armed.Store(true)
 			m.take("return of CreateChannel")
 			for i := range 3 {

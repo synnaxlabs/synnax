@@ -10,7 +10,11 @@
 import "zod/compile";
 import "fake-indexeddb/auto";
 
-import { installDragEvent, preloadTimeLanguage } from "@synnaxlabs/lyra/testutil";
+import {
+  installDragEvent,
+  installInnerText,
+  preloadTimeLanguage,
+} from "@synnaxlabs/lyra/testutil";
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 import { configure } from "@testing-library/react";
 import { afterAll, beforeAll, vi } from "vitest";
@@ -192,18 +196,7 @@ beforeAll(() => {
   // the selected tab.
   if (typeof Element.prototype.scrollIntoView !== "function")
     Element.prototype.scrollIntoView = () => {};
-  // jsdom does not implement innerText; components that read/commit editable text
-  // (pluto's Text.Editable) rely on it. Delegate to textContent.
-  if (!Object.hasOwn(HTMLElement.prototype, "innerText"))
-    Object.defineProperty(HTMLElement.prototype, "innerText", {
-      configurable: true,
-      get(this: HTMLElement) {
-        return this.textContent ?? "";
-      },
-      set(this: HTMLElement, value: string) {
-        this.textContent = value;
-      },
-    });
+  installInnerText();
 });
 
 afterAll(() => {

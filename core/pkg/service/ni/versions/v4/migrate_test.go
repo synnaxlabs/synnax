@@ -302,6 +302,16 @@ var _ = Describe("MigrateCJC", func() {
 	})
 })
 
+var _ = Describe("MigrateWriteConfig", func() {
+	It("Should keep the state rate and write each command at once",
+		func(ctx SpecContext) {
+			got := MustSucceed(
+				v4.MigrateWriteConfig(ctx, v3.WriteConfig{StateRate: 25}),
+			)
+			Expect(got).To(Equal(v4.WriteConfig{StateRate: 25}))
+		})
+})
+
 var _ = Describe("MigrateTerminal", func() {
 	DescribeTable("Should keep the terminal configuration",
 		func(ctx SpecContext, config v3.TerminalConfig) {

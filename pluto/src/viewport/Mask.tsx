@@ -11,7 +11,7 @@ import "@/viewport/Mask.css";
 
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { box } from "@synnaxlabs/x";
-import type { CSSProperties, ReactElement } from "react";
+import type { CSSProperties, ReactElement, Ref } from "react";
 
 import { CSS } from "@/css";
 import type { Mode, UseReturn } from "@/viewport/use";
@@ -24,7 +24,9 @@ type DivProps = React.DetailedHTMLProps<
 export interface MaskProps
   extends
     Omit<UseReturn, "ref">,
-    Omit<DivProps, "onDragStart" | "onDragEnd" | "onDrag" | "ref" | "onDoubleClick"> {}
+    Omit<DivProps, "onDragStart" | "onDragEnd" | "onDrag" | "ref" | "onDoubleClick"> {
+  ref?: Ref<HTMLDivElement>;
+}
 
 const MODE_CURSORS: Record<Mode, CSSProperties["cursor"]> = {
   select: "pointer",

@@ -15,12 +15,14 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
-import { box, TimeSpan, unique, xy } from "@synnaxlabs/x";
-import type { IsValidConnection } from "@xyflow/react";
+import { box, unique, xy } from "@synnaxlabs/x";
+import { type IsValidConnection, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type MouseEvent,
   type ReactElement,
   type ReactNode,
+  type Ref,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react";
@@ -128,7 +130,24 @@ const Convert = (): null => {
   return null;
 };
 
-const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
+/** PortsOf returns the handles of a node and where they meet pipes. */
+type PortsOf = (node: string) => BaseDiagram.Port[];
+
+/** Ports gives the schematic the handles of each node, which only the diagram measures.
+ * Render it inside the diagram. */
+const Ports = ({ ref }: { ref: Ref<PortsOf> }): null => {
+  const { nodesStore } = useReactFlowStoreApi();
+  useImperativeHandle(
+    ref,
+    () => (node) => {
+      const internals = nodesStore.getState().nodeLookup.get(node)?.internals;
+      return internals == null ? [] : BaseDiagram.portsOf(internals);
+    },
+    [nodesStore],
+  );
+  return null;
+};
+
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
 const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
@@ -198,15 +217,16 @@ export const Schematic = ({
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
     dispatch(Gesture.edgeChangesToActions(changes));
 
-  const isValidConnection: IsValidConnection = (c) =>
-    port.free(edgesRef.current, c.source, {
-      node: c.target,
-      param: c.targetHandle ?? "",
-    }) &&
-    port.free(edgesRef.current, c.target, {
-      node: c.source,
-      param: c.sourceHandle ?? "",
-    });
+  const portsRef = useRef<PortsOf>(null);
+  const isValidConnection: IsValidConnection = (c) => {
+    const portsOf = (node: string) => portsRef.current?.(node) ?? [];
+    const target = { node: c.target, param: c.targetHandle ?? "" };
+    const source = { node: c.source, param: c.sourceHandle ?? "" };
+    return (
+      port.free(edgesRef.current, c.source, target, portsOf(c.target)) &&
+      port.free(edgesRef.current, c.target, source, portsOf(c.source))
+    );
+  };
 
   // A lock keeps its items through a delete.
   const handleDelete = ({ nodes, edges }: BaseDiagram.SelectionKeys) => {
@@ -391,8 +411,8 @@ export const Schematic = ({
     return true;
   };
 
-  // A double-click on a grouped member puts the person inside its group, with only
-  // that member selected.
+  // A double-click on a grouped member puts the person inside its group, with only that
+  // member selected.
   const handleNodeDoubleClick: NonNullable<
     BaseDiagram.DiagramProps["onNodeDoubleClick"]
   > = (e, node) => {
@@ -630,7 +650,6 @@ export const Schematic = ({
             className,
           )}
           dragHandleSelector={DRAG_HANDLE_SELECTOR}
-          autoRenderInterval={AUTO_RENDER_INTERVAL}
           onNodesChange={handleNodesChange}
           onEdgesChange={handleEdgesChange}
           viewport={viewport}
@@ -660,6 +679,7 @@ export const Schematic = ({
           {...props}
         >
           <Placement.Placer ref={placerRef} onLand={handlePlace} />
+          <Ports ref={portsRef} />
           <Commands
             onSelectAll={handleSelectAll}
             onDuplicate={duplicating.duplicate}

@@ -34,9 +34,15 @@ const (
 	FrameHeaderSize = 32
 	// MaxFrame is the largest frame, its header included.
 	MaxFrame = 16 << 20
-	// DeleteReserve is the space at the end of a log file that only deletes and
-	// Restarts may use.
+	// DeleteReserve is the default of Config.DeleteReserve.
 	DeleteReserve = 1 << 20
+	// MinDeleteReserve is the smallest Config.DeleteReserve. At it, the file start and
+	// an entry at EntryLimitAt, with a margin of one commit, end before the switch at
+	// three quarters of the smallest log file. Reserves this small are for tests.
+	MinDeleteReserve = 64 << 10
+	// MaxDeleteReserve is the largest Config.DeleteReserve, so that MinFileSizeAt of it
+	// does not overflow.
+	MaxDeleteReserve = 1 << 30
 
 	headerVersion uint16 = 1
 	frameMagic    uint32 = 0x464C5043

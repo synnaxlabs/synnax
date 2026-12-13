@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import type { DataType } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { New } from "@/channel/payload";
 import { type Key, keyZ, nameZ, type Payload, payloadZ } from "@/channel/types.gen";

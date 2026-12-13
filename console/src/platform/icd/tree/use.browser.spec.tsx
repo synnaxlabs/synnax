@@ -16,7 +16,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -136,8 +136,8 @@ const renderSource = async (client: Synnax, payload: icd.Payload): Promise<icd.I
     config: mqtt.readConfigZ.parse({ entries: [entry] }),
   });
   await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-  // The Core reads only JSON messages over MQTT, so it would undo the read of each
-  // new message. Held saves keep the reads in the form.
+  // The Core reads only JSON messages over MQTT, so it would undo the read of each new
+  // message. Held saves keep the reads in the form.
   holdRequests(client, "/task/create");
   return ic;
 };

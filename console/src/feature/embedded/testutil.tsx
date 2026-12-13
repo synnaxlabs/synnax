@@ -21,7 +21,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { expect, type Mock, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Embedded } from "@/feature/embedded";
 import { Modals } from "@/platform/modals";
@@ -91,7 +91,7 @@ export const retrieveKeyIDs = async (client: Client): Promise<string[]> =>
 /** Creates a client of the test Core that logs in with an API key, as a script does. */
 export const createScriptClient = (apiKey: string): Client => {
   const { host, port } = testClientParams();
-  const script = new Client({ host, port: Number(port), apiKey, secure: false });
+  const script = new Client({ host, port: Number(port), apiKey, insecure: true });
   onTestFinished(() => script.close());
   return script;
 };

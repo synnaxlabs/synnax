@@ -230,14 +230,6 @@ var _ = Describe("Resource", Ordered, func() {
 		)
 	})
 	Describe("ToPayload", func() {
-		It("Should include operations when the channel has them", func() {
-			ch := channel.Channel{
-				Name:       "with_ops",
-				DataType:   telem.Float64T,
-				Operations: []channel.Operation{{Type: channel.OperationTypeAvg}},
-			}
-			Expect(ch.ToPayload()).To(HaveKeyWithValue("operations", ch.Operations))
-		})
 		It("Should include the concurrency of the channel", func() {
 			ch := channel.Channel{
 				Name:        "shared",
@@ -248,8 +240,9 @@ var _ = Describe("Resource", Ordered, func() {
 			Expect(ch.ToPayload()).
 				To(HaveKeyWithValue("concurrency", control.ConcurrencyShared))
 		})
-		It("Should omit the operations key when the channel has no operations", func() {
-			ch := channel.Channel{Name: "no_ops", DataType: telem.Float64T}
+		It("Should hold neither an expression nor operations", func() {
+			ch := channel.Channel{Name: "payload", DataType: telem.Float64T}
+			Expect(ch.ToPayload()).ToNot(HaveKey("expression"))
 			Expect(ch.ToPayload()).ToNot(HaveKey("operations"))
 		})
 	})

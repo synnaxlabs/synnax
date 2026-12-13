@@ -96,8 +96,9 @@ func yAxisChannels(c Channels, k YAxisKey) []channel.Key {
 		return c.Y3
 	case YAxisKeyY4:
 		return c.Y4
+	default:
+		panic(errors.Newf("lineplot: unknown y-axis %q", k))
 	}
-	panic(errors.Newf("lineplot: unknown y-axis %q", k))
 }
 
 // builtinSpans are the rolling windows the Console offered as range keys before v8.

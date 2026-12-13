@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, direction, location, math, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export const regionZ = z.object({
   key: z.string(),

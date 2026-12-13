@@ -34,8 +34,7 @@ export const theme = createCssVariablesTheme({ variablePrefix: "--astro-code-" }
 theme.tokenColors = [...(theme.tokenColors ?? []), ...arcRules];
 
 const VARIABLE_COLOR = color(tokens.variable);
-// The analyzer reports stage and sequence names as functions.
-const ROLES = { channels: color(tokens.channel), bodies: color(tokens.function) };
+const ROLES = { channels: color(tokens.channel), bodies: color(tokens.sequence) };
 const ROLES_META = new RegExp(`(${Object.keys(ROLES).join("|")})="([^"]*)"`, "g");
 
 /**

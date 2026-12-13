@@ -27,7 +27,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Range } from "@/feature/range";
-import { createSiftDevice } from "@/feature/sift/testutil";
+import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
@@ -643,7 +643,7 @@ describe("range/explorer/Explorer", () => {
     });
 
     it("should open the Sift upload modal on Upload to Sift", async () => {
-      await createSiftDevice(client);
+      await createSiftEnvironment(client);
       const rng = await createRange(uniqueName("sift"));
       await renderExplorer();
       await openMenuOf(rng);
@@ -918,6 +918,23 @@ describe("range/explorer/Explorer", () => {
       ).toEqual([planned.name, running.name].toSorted());
       // A window that reached the unset start would mark years on its axis.
       expect(screen.queryAllByText(/^\d{4}$/)).toEqual([]);
+    });
+
+    it("should not call a planned range with no end running", async () => {
+      const token = uniqueToken();
+      const rng = await createTestRange(client, {
+        name: `${token} planned`,
+        timeRange: new TimeRange(TimeStamp.now().add(TimeSpan.HOUR), TimeStamp.MAX),
+      });
+      await renderExplorer();
+      await search(token);
+      fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+      fireEvent.pointerOver(await screen.findByLabelText(`Zoom to ${rng.name}`), {
+        pointerType: "mouse",
+      });
+      const tip = await screen.findByRole("tooltip", undefined, { timeout: 3000 });
+      expect(tip.textContent).toContain(rng.name);
+      expect(tip.textContent).not.toContain("Running for");
     });
 
     it("should zoom to a range on a click of its bar", async () => {

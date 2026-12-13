@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax } from "@synnaxlabs/client";
+import type { channel, Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -61,6 +61,16 @@ const goToConfirmStep = async (): Promise<void> => {
   await screen.findByText("Are you sure you want to delete this data?");
 };
 
+const expectDeleted = async (key: channel.Key): Promise<void> => {
+  await waitFor(() =>
+    expect(screen.queryByText("Are you sure you want to delete this data?")).toBeNull(),
+  );
+  await waitFor(async () => {
+    const after = await client.read(TimeRange.MAX, key);
+    expect(after.length).toEqual(0);
+  });
+};
+
 describe("DeleteModal", () => {
   describe("form step", () => {
     it("should disable the Next button while no channels are selected", async () => {
@@ -100,15 +110,7 @@ describe("DeleteModal", () => {
       await act(async () => {
         fireEvent.click(findButton("Delete"));
       });
-      await waitFor(() =>
-        expect(
-          screen.queryByText("Are you sure you want to delete this data?"),
-        ).toBeNull(),
-      );
-      await waitFor(async () => {
-        const after = await client.read(TimeRange.MAX, data.key);
-        expect(after.length).toEqual(0);
-      });
+      await expectDeleted(data.key);
     });
 
     it("should delete on the shortcut the confirm step advertises", async () => {
@@ -119,15 +121,7 @@ describe("DeleteModal", () => {
       await act(async () => {
         pressSubmit();
       });
-      await waitFor(() =>
-        expect(
-          screen.queryByText("Are you sure you want to delete this data?"),
-        ).toBeNull(),
-      );
-      await waitFor(async () => {
-        const after = await client.read(TimeRange.MAX, data.key);
-        expect(after.length).toEqual(0);
-      });
+      await expectDeleted(data.key);
     });
 
     it("should preserve the selection and delete nothing when backing out of the confirmation", async () => {

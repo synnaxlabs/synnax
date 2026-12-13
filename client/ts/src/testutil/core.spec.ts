@@ -57,6 +57,24 @@ describe("SyntheticCore", () => {
     });
   });
 
+  describe("readTimed", () => {
+    it.each([
+      ["raw", undefined],
+      [
+        "reduced",
+        { variant: "limit", aggregation: "min_max", pointLimit: 100 } as const,
+      ],
+    ])("should time each %s series with its index read the same way", async (_, r) => {
+      const core = createCore();
+      const tr = new TimeRange(ms(0), ms(1000));
+      const { key } = core.data[0];
+      const frame = await core.readTimed(tr, [key], r);
+      expect(frame.keys).toEqual([key]);
+      const index = core.read(tr, [core.index.key], r).get(core.index.key);
+      expect(Array.from(frame.time(key))).toEqual(Array.from(index));
+    });
+  });
+
   describe("read", () => {
     it("should read raw samples in iterator-sized series", () => {
       const core = createCore(TimeSpan.seconds(250));
@@ -333,8 +351,22 @@ describe("SyntheticCore", () => {
       const [{ key }] = core.data;
       core.pause([key], TimeSpan.milliseconds(10));
       core.advance(TimeSpan.milliseconds(10));
-      const series = core.readFirst([key]).get(key).series;
+      const series = core.readEarliest([key], 1).get(key).series;
       expect(series.map((s) => [s.alignment, s.length])).toEqual([[DOMAIN + 10n, 1]]);
+    });
+
+    it("should read the oldest samples of a range across a pause", () => {
+      const core = createCore(TimeSpan.ZERO);
+      const [{ key }] = core.data;
+      core.advance(TimeSpan.milliseconds(10));
+      core.pause([key], TimeSpan.milliseconds(5));
+      core.advance(TimeSpan.milliseconds(20));
+      const tr = new TimeRange(ms(5), ms(30));
+      const series = core.readEarliest([key], 10, tr).get(key).series;
+      expect(series.map((s) => [s.alignment, s.length])).toEqual([
+        [DOMAIN + 5n, 5],
+        [DOMAIN + 15n, 5],
+      ]);
     });
   });
 });

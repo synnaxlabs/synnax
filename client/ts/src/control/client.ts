@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { type KeyedState, keyedStateZ, updateZ } from "@/control/state";

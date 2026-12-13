@@ -58,18 +58,10 @@ class TestIterator:
         idx_ch.write(sy.TimeSpan.SECOND * 1, d)
         with client.open_iterator(sy.TimeRange.MAX, idx_ch.key, chunk_size=4) as i:
             assert i.seek_first()
-            i.next(sy.framer.AUTO_SPAN)
-            values = i.value[idx_ch.key].to_numpy().tolist()
-            assert np.array_equal(values, seconds_linspace(1, count=4))
-
-            i.next(sy.framer.AUTO_SPAN)
-            values = i.value[idx_ch.key].to_numpy().tolist()
-            assert np.array_equal(values, seconds_linspace(5, count=4))
-
-            i.next(sy.framer.AUTO_SPAN)
-            values = i.value[idx_ch.key].to_numpy().tolist()
-            assert np.array_equal(values, seconds_linspace(9, count=2))
-
+            for start, count in ((1, 4), (5, 4), (9, 2)):
+                i.next(sy.framer.AUTO_SPAN)
+                values = i.value[idx_ch.key].to_numpy().tolist()
+                assert np.array_equal(values, seconds_linspace(start, count=count))
             assert not i.next(sy.framer.AUTO_SPAN)
 
     def test_auto_chunk_reverse(
@@ -80,18 +72,10 @@ class TestIterator:
         idx_ch.write(sy.TimeSpan.SECOND * 1, d)
         with client.open_iterator(sy.TimeRange.MAX, idx_ch.key, chunk_size=4) as i:
             assert i.seek_last()
-            assert i.prev(sy.framer.AUTO_SPAN)
-            values = i.value[idx_ch.key].to_numpy().tolist()
-            assert np.array_equal(values, seconds_linspace(7, count=4))
-
-            assert i.prev(sy.framer.AUTO_SPAN)
-            values = i.value[idx_ch.key].to_numpy().tolist()
-            assert np.array_equal(values, seconds_linspace(3, count=4))
-
-            assert i.prev(sy.framer.AUTO_SPAN)
-            values = i.value[idx_ch.key].to_numpy().tolist()
-            assert np.array_equal(values, seconds_linspace(1, count=2))
-
+            for start, count in ((7, 4), (3, 4), (1, 2)):
+                assert i.prev(sy.framer.AUTO_SPAN)
+                values = i.value[idx_ch.key].to_numpy().tolist()
+                assert np.array_equal(values, seconds_linspace(start, count=count))
             assert not i.prev(sy.framer.AUTO_SPAN)
 
     def test_time_of_a_read(

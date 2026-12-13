@@ -34,11 +34,12 @@ var _ = Describe("Check: switch", func() {
 			Prepare: func(next uint64) {
 				l.Prepared(next, errors.New("no space left on device"))
 			},
-			OnRefused:  func([]log.Record, error) {},
-			OnSwitched: func(uint64) {},
-			DB:         db,
-			Generation: generation,
-			Sequence:   5,
+			OnRefused:     func([]log.Record, error) {},
+			OnSwitched:    func(uint64) {},
+			DB:            db,
+			Generation:    generation,
+			Sequence:      5,
+			DeleteReserve: reserve,
 		}))
 		ran := make(chan error, 1)
 		ctx, cancel := context.WithCancel(context.Background())
@@ -51,7 +52,7 @@ var _ = Describe("Check: switch", func() {
 		})
 		const (
 			limit = logSize - 2*log.BlockSize
-			x     = 200_000
+			x     = 12_504
 		)
 		// A ends past three quarters, so that X ends 1,000 bytes before the limit of a
 		// delete entry. Both are delete entries, which may use the delete reserve.

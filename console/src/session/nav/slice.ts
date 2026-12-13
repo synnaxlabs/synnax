@@ -9,7 +9,7 @@
 
 import { createSlice } from "@reduxjs/toolkit";
 import type { Drift } from "@synnaxlabs/drift";
-import z from "zod";
+import * as z from "zod";
 
 import { Window } from "@/session/window";
 

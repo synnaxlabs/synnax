@@ -360,7 +360,7 @@ export const Configure = ({
   const checked = useRef(false);
   // The checks show the platform's messages in place of the stored schema's.
   useEffect(() => form.addCheck(path.name, Device.nameZ), [form]);
-  const modes = Form.useFieldValue(path.opModes, { ctx: form }) ?? [];
+  const modes = Form.useFieldValue(path.opModes, { ctx: form });
   const choice =
     Form.useFieldValue(OP_MODE_PATH, { ctx: form, optional: true }) ?? null;
   const setChoice = (next: OpModeChoice | null) =>

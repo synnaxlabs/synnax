@@ -11,6 +11,10 @@ package cesium_test
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"runtime"
+	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
@@ -19,7 +23,8 @@ import (
 
 // BenchmarkReadDomains reads an index and a data channel stored as one-sample domains,
 // the shape that many short writer sessions leave behind. With an open writer, a writer
-// that has committed one more domain stays open during the reads.
+// that has committed one more domain stays open during the reads. With fs=os, the DB is
+// on disk.
 func BenchmarkReadDomains(b *testing.B) {
 	for _, count := range []int{1, 100, 1_000} {
 		for _, open := range []bool{false, true} {
@@ -27,15 +32,20 @@ func BenchmarkReadDomains(b *testing.B) {
 			if open {
 				name += "/writer=open"
 			}
-			b.Run(name, func(b *testing.B) { benchmarkReadDomains(b, count, open) })
+			b.Run(name, func(b *testing.B) {
+				benchmarkReadDomains(b, count, open, true)
+			})
 		}
 	}
+	b.Run("domains=1000/fs=os", func(b *testing.B) {
+		benchmarkReadDomains(b, 1_000, false, false)
+	})
 }
 
-func benchmarkReadDomains(b *testing.B, count int, open bool) {
+func benchmarkReadDomains(b *testing.B, count int, open, mem bool) {
 	b.Helper()
 	ctx := b.Context()
-	db := openBenchDB(b, true)
+	db := openBenchDB(b, mem)
 	keys := []cesium.ChannelKey{1, 2}
 	createBenchChannels(b, db, keys)
 	frame := func(i int) (telem.TimeStamp, cesium.Frame) {
@@ -80,6 +90,98 @@ func benchmarkReadDomains(b *testing.B, count int, open bool) {
 			b.Fatalf("read %d samples, want %d", read, 2*count)
 		}
 	}
+}
+
+// BenchmarkReadAcrossDelete reads an index and a data channel stored as domains of ten
+// samples, in chunks of five, while a delete and a write of the domain in the middle
+// land: before the read, or after its first chunk. After the first chunk, the read of
+// the rest of the first domain finds its stamps in the version of the index that the
+// delete kept.
+func BenchmarkReadAcrossDelete(b *testing.B) {
+	for _, mid := range []bool{false, true} {
+		name := "domains=100/delete=before"
+		if mid {
+			name = "domains=100/delete=mid"
+		}
+		b.Run(name, func(b *testing.B) { benchmarkReadAcrossDelete(b, 100, mid) })
+	}
+}
+
+func benchmarkReadAcrossDelete(b *testing.B, count int, mid bool) {
+	b.Helper()
+	ctx := b.Context()
+	db := openBenchDB(b, true)
+	keys := []cesium.ChannelKey{1, 2}
+	createBenchChannels(b, db, keys)
+	for d := range count {
+		start, fr := acrossDeleteFrame(keys, d)
+		if err := write(ctx, db, start, fr); err != nil {
+			b.Fatal(err)
+		}
+	}
+	start, fr := acrossDeleteFrame(keys, count/2)
+	rewrite := func() {
+		if err := db.DeleteTimeRange(
+			ctx,
+			keys,
+			start.SpanRange(telem.Second),
+		); err != nil {
+			b.Fatal(err)
+		}
+		if err := write(ctx, db, start, fr); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if !mid {
+			rewrite()
+		}
+		iter, err := db.OpenIterator(cesium.IteratorConfig{
+			Bounds:        telem.TimeRangeMax,
+			Channels:      keys,
+			AutoChunkSize: acrossDeleteSamples / 2,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		read := 0
+		for first := iter.SeekFirst(); iter.Next(cesium.AutoSpan); first = false {
+			for _, series := range iter.Value().SeriesSlice() {
+				read += int(series.Len())
+			}
+			if mid && first {
+				rewrite()
+			}
+		}
+		if err := iter.Close(); err != nil {
+			b.Fatal(err)
+		}
+		if want := 2 * count * acrossDeleteSamples; read != want {
+			b.Fatalf("read %d samples, want %d", read, want)
+		}
+	}
+}
+
+// acrossDeleteSamples is the count of samples of each domain of
+// BenchmarkReadAcrossDelete.
+const acrossDeleteSamples = 10
+
+// acrossDeleteFrame returns the start and the frame of domain d of
+// BenchmarkReadAcrossDelete: an index and a data series 1 ms apart from (d+1) s.
+func acrossDeleteFrame(
+	keys []cesium.ChannelKey,
+	d int,
+) (telem.TimeStamp, cesium.Frame) {
+	start := telem.TimeStamp(d+1) * telem.SecondTS
+	stamps := make([]telem.TimeStamp, acrossDeleteSamples)
+	for i := range stamps {
+		stamps[i] = start + telem.TimeStamp(i)*telem.MillisecondTS
+	}
+	return start, telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeries(stamps),
+		telem.NewSeries(make([]float32, acrossDeleteSamples)),
+	})
 }
 
 // readAll reads every sample of keys with AutoSpan and returns the number read.
@@ -317,4 +419,176 @@ func createIndexedChannels(
 		keys[i] = ch.Key
 	}
 	return keys
+}
+
+// BenchmarkPointReadsPointerLog reads one sample of a data channel at a random stamp,
+// which looks the stamp up in its clock, on the pointer log with read checks off. With
+// goroutines=16, the reads run in parallel.
+func BenchmarkPointReadsPointerLog(b *testing.B) { pointReadCases(b) }
+
+// BenchmarkPointReadsPointerLogChecked is BenchmarkPointReadsPointerLog with read
+// checks on. The block cache holds a clock of 1M stamps. A clock of 10M stamps passes
+// its budget, since it holds 80 MB.
+func BenchmarkPointReadsPointerLogChecked(b *testing.B) {
+	pointReadCases(b, cesium.WithReadsChecked())
+}
+
+// pointReadCases runs pointReads for each clock size and reader count.
+func pointReadCases(b *testing.B, opts ...cesium.Option) {
+	b.Helper()
+	for _, n := range []int{1_000_000, 10_000_000} {
+		for _, goroutines := range []int{1, 16} {
+			name := fmt.Sprintf("stamps=%d/goroutines=%d", n, goroutines)
+			b.Run(name, func(b *testing.B) { pointReads(b, n, goroutines, opts...) })
+		}
+	}
+}
+
+func pointReads(b *testing.B, n, goroutines int, opts ...cesium.Option) {
+	b.Helper()
+	db := openBenchDB(b, true, layout(true, opts...)...)
+	keys := []cesium.ChannelKey{1, 2}
+	createBenchChannels(b, db, keys)
+	stamps := writeBenchData(b, db, keys, n, 0, true)
+	read := func(r *rand.Rand) {
+		s := stamps[r.IntN(n)]
+		fr, err := db.Read(b.Context(), telem.TimeRange{Start: s, End: s + 1}, keys[1])
+		if err != nil {
+			b.Error(err)
+			return
+		}
+		if read := fr.Get(keys[1]).Len(); read != 1 {
+			b.Errorf("read %d samples at %d, want 1", read, s)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	if goroutines == 1 {
+		r := rand.New(rand.NewPCG(1, 2))
+		for b.Loop() {
+			read(r)
+		}
+		return
+	}
+	procs := runtime.GOMAXPROCS(0)
+	b.SetParallelism((goroutines + procs - 1) / procs)
+	var seed atomic.Uint64
+	b.RunParallel(func(pb *testing.PB) {
+		r := rand.New(rand.NewPCG(seed.Add(1), 2))
+		for pb.Next() {
+			read(r)
+		}
+	})
+}
+
+// BenchmarkReadStrings reads an index and a string channel stored as domains of
+// benchFrameSamples samples, so each read of a domain takes its offsets from the cache.
+func BenchmarkReadStrings(b *testing.B) {
+	for _, count := range []int{1, 100} {
+		b.Run(fmt.Sprintf("domains=%d", count), func(b *testing.B) {
+			benchmarkReadStrings(b, count)
+		})
+	}
+}
+
+func benchmarkReadStrings(b *testing.B, count int) {
+	b.Helper()
+	ctx := b.Context()
+	db := openBenchDB(b, true)
+	keys := []cesium.ChannelKey{1, 2}
+	if err := db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.StringT},
+	); err != nil {
+		b.Fatal(err)
+	}
+	stamps := make([]telem.TimeStamp, benchFrameSamples)
+	values := make([]string, benchFrameSamples)
+	for d := range count {
+		start := telem.TimeStamp(d+1) * telem.SecondTS
+		for i := range stamps {
+			stamps[i] = start + telem.TimeStamp(i)
+			values[i] = strconv.Itoa(d*benchFrameSamples + i)
+		}
+		if err := write(ctx, db, start, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+		})); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if read := readAll(b, db, keys); read != 2*count*benchFrameSamples {
+			b.Fatalf("read %d samples, want %d", read, 2*count*benchFrameSamples)
+		}
+	}
+}
+
+// BenchmarkSeekAndRead reads n samples of a data channel from a random stamp on each
+// layout: with db.Read, with a seek of an open iterator to the start of bounds that
+// hold the n samples, and with that seek and one Next.
+func BenchmarkSeekAndRead(b *testing.B) {
+	const total = 100_000
+	for _, pointerLog := range []bool{false, true} {
+		for _, op := range []string{"read", "seek", "seek-next"} {
+			for _, n := range []int{1, 100, 10_000} {
+				name := fmt.Sprintf("layout=old/op=%s/samples=%d", op, n)
+				if pointerLog {
+					name = fmt.Sprintf("layout=log/op=%s/samples=%d", op, n)
+				}
+				b.Run(name, func(b *testing.B) {
+					seekAndRead(b, pointerLog, op, n, total)
+				})
+			}
+		}
+	}
+}
+
+func seekAndRead(b *testing.B, pointerLog bool, op string, n, total int) {
+	b.Helper()
+	db := openBenchDB(b, true, layout(pointerLog)...)
+	keys := []cesium.ChannelKey{1, 2}
+	createBenchChannels(b, db, keys)
+	stamps := writeBenchData(b, db, keys, total, 0, pointerLog)
+	iter, err := db.OpenIterator(cesium.IteratorConfig{
+		Bounds:   telem.TimeRangeMax,
+		Channels: keys[1:],
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	span := telem.TimeSpan(n) * telem.Millisecond
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		tr := stamps[(i*7919)%(total-n)].SpanRange(span)
+		i++
+		var fr cesium.Frame
+		switch op {
+		case "read":
+			if fr, err = db.Read(b.Context(), tr, keys[1]); err != nil {
+				b.Fatal(err)
+			}
+		case "seek":
+			iter.SetBounds(tr)
+			if !iter.SeekFirst() {
+				b.Fatal("seek found no sample")
+			}
+			continue
+		default:
+			iter.SetBounds(tr)
+			if !iter.SeekFirst() || !iter.Next(span) {
+				b.Fatal("seek or read found no sample")
+			}
+			fr = iter.Value()
+		}
+		if got := fr.Get(keys[1]).Len(); got != int64(n) {
+			b.Fatalf("read %d samples, want %d", got, n)
+		}
+	}
+	if err := iter.Close(); err != nil {
+		b.Fatal(err)
+	}
 }

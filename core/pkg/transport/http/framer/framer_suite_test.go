@@ -22,7 +22,7 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -53,18 +53,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 func openServices(ctx context.Context, node testutil.Node) {
 	GinkgoHelper()
 	db = node.DB
-	svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	svc := MustOpenContext(layer.Open(ctx, node))
 	StartRun(svc.Framer.Run)
 	channelSvc, framerSvc = svc.Channel, svc.Framer
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	creator = calctestutil.Creator{
+		DB:          db,
+		Channel:     channelSvc,
+		Calculation: svc.Calculation,
+	}
 	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    svc.RBAC,
-		Channel: svc.Channel,
-		Status:  svc.Status,
-		Impact:  svc.Impact,
-		Tree:    svc.Tree,
+		DB:          db,
+		RBAC:        svc.RBAC,
+		Channel:     svc.Channel,
+		Status:      svc.Status,
+		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
+		Impact:      svc.Impact,
+		Tree:        svc.Tree,
 	}))
 }
 

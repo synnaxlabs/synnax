@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // AnalyzeBlock validates a block of statements in a new scope.
@@ -154,7 +153,7 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 			sym.Type = types.ReadChan(sym.Type)
 			return
 		}
-		if !ref.IsValueVariable() {
+		if !ref.IsValueVariable() && !ref.IsSequenceInput() {
 			return
 		}
 	}
@@ -447,7 +446,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 	}
 	if types.WriteConverts(castType.Unit, t.Unit) {
 		parsed, err = literal.Convert(
-			telem.CastNumeric[float64](parsed.Value), castType.Unit, t,
+			parsed.Value, castType.Unit, t,
 		)
 		if err != nil {
 			return nil
@@ -459,6 +458,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	name := ctx.AST.IDENTIFIER().GetText()
 	expr := ctx.AST.Expression()
+	rejectParameterAlias(ctx, expr)
 
 	if expr != nil && ctx.AST.Type_() == nil {
 		childCtx := ctx.Child(expr)
@@ -525,6 +525,26 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	}
 }
 
+// rejectParameterAlias reports a declaration that aliases a channel parameter.
+func rejectParameterAlias(
+	ctx context.Context[parser.ILocalVariableContext],
+	expr parser.IExpressionContext,
+) {
+	if expr == nil {
+		return
+	}
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
+		return
+	}
+	ref, err := ctx.Scope.ResolveName(ctx, n)
+	if err != nil || !ref.IsSequenceInput() || ref.Type.Kind != types.KindChan {
+		return
+	}
+	ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(ctx.AST,
+		"a channel parameter cannot have an alias, use '%s' directly", ref.Name))
+}
+
 // getChannelSymbol checks if an expression is a simple identifier referencing
 // a global channel symbol (KindChannel). Returns the symbol if so, nil otherwise.
 func getChannelSymbol(ctx context.Context[parser.IExpressionContext]) *symbol.Symbol {
@@ -532,7 +552,7 @@ func getChannelSymbol(ctx context.Context[parser.IExpressionContext]) *symbol.Sy
 	if n.Head == "" {
 		return nil
 	}
-	sym, err := ctx.Scope.ResolveName(ctx, n)
+	sym, err := ctx.ResolveName(n)
 	if err != nil {
 		return nil
 	}
@@ -1132,6 +1152,9 @@ func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
 ) {
+	if !atypes.CheckChannel(ctx, channelSym) {
+		return
+	}
 	// Validate we're in a function context (channel writes only allowed in imperative
 	// context)
 	fn, fnErr := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)

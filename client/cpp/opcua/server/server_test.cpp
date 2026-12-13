@@ -146,7 +146,7 @@ TEST(Server, RoundTripsProto) {
 TEST(Auth, RejectsProtoWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         auth_from_proto(::service::opcua_server::pb::Auth{}),
-        x::errors::VALIDATION
+        x::errors::DECODE
     );
 }
 
@@ -162,7 +162,7 @@ TEST(SecuredChannel, RejectsUnknownPolicy) {
 TEST(SecuredChannel, RejectsProtoWithoutPolicy) {
     const ::service::opcua_server::pb::SecuredChannel pb;
     const auto err = SecuredChannel::from_proto(pb).second;
-    ASSERT_EQ(err.type(), "unrecognized SecurityPolicy protobuf value");
+    ASSERT_EQ(err.data(), "unrecognized SecurityPolicy protobuf value");
 }
 
 /// @brief it should round trip a filter tree through protobuf.
@@ -184,11 +184,11 @@ TEST(Where, RoundTripsProto) {
 TEST(Union, RejectsProtoWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         security_from_proto(::service::opcua_server::pb::Security{}),
-        x::errors::VALIDATION
+        x::errors::DECODE
     );
     ASSERT_OCCURRED_AS_P(
         trust_from_proto(::service::opcua_server::pb::Trust{}),
-        x::errors::VALIDATION
+        x::errors::DECODE
     );
 }
 
@@ -216,7 +216,7 @@ TEST(Order, RejectsUnknownField) {
     const auto err = Order{.field = "rack"}.to_proto().second;
     ASSERT_EQ(err.type(), "unrecognized OrderField value: rack");
     ASSERT_EQ(
-        Order::from_proto(::api::opcua_server::pb::Order{}).second.type(),
+        Order::from_proto(::api::opcua_server::pb::Order{}).second.data(),
         "unrecognized OrderField protobuf value"
     );
 }

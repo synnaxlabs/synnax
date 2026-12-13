@@ -67,8 +67,8 @@ func (c channels) lookup(
 	return lo.PickByKeys(c, keys), nil
 }
 
-// binaryField returns an unsigned binary field of one byte at byte start, with
-// fallback as its default.
+// binaryField returns an unsigned binary field of one byte at byte start, with fallback
+// as its default.
 func binaryField(
 	name string,
 	start uint16,
@@ -1197,7 +1197,6 @@ var _ = Describe("Hooks", func() {
 	})
 
 	Describe("Unframed", func() {
-		// setFraming sets the framing of the ICD to SLIP.
 		setFraming := func(ctx context.Context) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

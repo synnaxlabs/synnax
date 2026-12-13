@@ -8,11 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 """
-This script names the LabJack device that the Synnax Driver found, so that the other
-examples can retrieve it by name.
+This script names and configures the LabJack device that the Synnax Driver found, so
+that the other examples can retrieve it by name.
 
 The Driver scans USB and the network for LabJacks every few seconds. It creates a
-Synnax device for each one it finds, keyed by the device's serial number.
+Synnax device for each one it finds, with the device's serial number.
 
 Before running this example:
 1. Start the Synnax Driver (if not already running).
@@ -36,23 +36,27 @@ import time
 import synnax as sy
 
 DEVICE_NAME = "My LabJack T7"
-MODEL: sy.labjack.SUPPORTED_MODELS = sy.labjack.T7  # Options: T4, T7, T8
+# The prefix of the device's channel names. The device is unconfigured without one.
+IDENTIFIER = "my_t7"
+MODEL: sy.labjack.device.Model = sy.labjack.device.MODEL_T7  # Or MODEL_T4, MODEL_T8
 # The serial number on the device label, or None for the first device of MODEL.
 SERIAL_NUMBER: int | None = None
 TIMEOUT = 30 * sy.TimeSpan.SECOND
 
 client = sy.Synnax()
 
-existing_device = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
-if existing_device is not None:
-    print(f"✓ {DEVICE_NAME} is already connected (serial {existing_device.key}).")
+existing = client.labjack.devices.retrieve(name=[DEVICE_NAME])
+if existing:
+    print(f"✓ {DEVICE_NAME} is already connected (serial {existing[0].serial}).")
     sys.exit(0)
 
 
-def find() -> sy.Device | None:
+def find() -> sy.labjack.device.Device | None:
     if SERIAL_NUMBER is not None:
-        return client.devices.retrieve(key=str(SERIAL_NUMBER), ignore_not_found=True)
-    return client.devices.retrieve(model=MODEL, one=True, ignore_not_found=True)
+        found = client.labjack.devices.retrieve(serial=SERIAL_NUMBER)
+    else:
+        found = client.labjack.devices.retrieve(model=MODEL)
+    return found[0] if found else None
 
 
 print(f"Waiting up to {TIMEOUT} for the Driver to find the device...")
@@ -69,11 +73,15 @@ if device is None:
     print("  - No other software (such as Kipling) has the device open.")
     sys.exit(1)
 
-client.devices.dispatch(
+client.labjack.devices.dispatch(
     device.key,
     [
-        sy.device.set(sy.device.SetPayload(path=["name"], value=DEVICE_NAME)),
-        sy.device.set(sy.device.SetPayload(path=["configured"], value=True)),
+        sy.labjack.device.set(
+            sy.labjack.device.SetPayload(path=["name"], value=DEVICE_NAME)
+        ),
+        sy.labjack.device.set(
+            sy.labjack.device.SetPayload(path=["identifier"], value=IDENTIFIER)
+        ),
     ],
 )
-print(f"✓ Connected {DEVICE_NAME} (model {device.model}, serial {device.key}).")
+print(f"✓ Connected {DEVICE_NAME} (model {device.model}, serial {device.serial}).")

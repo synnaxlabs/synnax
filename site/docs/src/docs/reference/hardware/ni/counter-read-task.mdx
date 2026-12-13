@@ -104,9 +104,9 @@ client.tasks.configure(task)
 task.start()
 ```
 
-Python creates the task on the embedded Driver of the Core. For a device on another
-Driver, use the Console or TypeScript. If you open the task in the Console and click
-**Start**, the Console replaces your channels with its own.
+Python puts the task on the Driver of the devices that its channels use. All the devices
+must be on the same Driver. If you open the task in the Console and click **Start**, the
+Console replaces your channels with its own.
 
   </Fragment>
   <Fragment slot="typescript">
@@ -464,6 +464,20 @@ The channel uses a counter that the device does not have.
 <Problem.Fix>
 
 Click a counter in the **Port** grid of the channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Must be between ... and ..."}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
 
 </Problem.Fix>
 </Problem.Item>

@@ -64,6 +64,8 @@ type Handle struct {
 	prev, next *Handle
 }
 
+var _ io.WriterAt = (*Handle)(nil)
+
 // acquire returns the open file of h and counts the caller as a user of it. When every
 // open file of the budget is in use, acquire waits for one to become idle, or opens the
 // file past the limit when past is true.

@@ -333,13 +333,14 @@ func parseSegment(
 }
 
 func parsePointers(b []byte, ps section, seg *state.Segment, first, end uint64) {
-	if end > first {
-		seg.Pointers = make([]state.Pointer, end-first)
+	if end <= first {
+		return
 	}
+	ptrs := make([]state.Pointer, end-first)
 	size := uint64(recordSizes[sectionPtrs])
-	for i := range seg.Pointers {
+	for i := range ptrs {
 		r := b[ps.off+(first+uint64(i))*size:]
-		seg.Pointers[i] = state.Pointer{
+		ptrs[i] = state.Pointer{
 			First:     telem.TimeStamp(binary.LittleEndian.Uint64(r)),
 			Last:      telem.TimeStamp(binary.LittleEndian.Uint64(r[8:])),
 			Alignment: telem.Alignment(binary.LittleEndian.Uint64(r[16:])),
@@ -348,6 +349,7 @@ func parsePointers(b []byte, ps section, seg *state.Segment, first, end uint64) 
 			Samples:   binary.LittleEndian.Uint32(r[32:]),
 		}
 	}
+	seg.Pointers = state.NewPointers(ptrs...)
 }
 
 func allZero(b []byte) bool {

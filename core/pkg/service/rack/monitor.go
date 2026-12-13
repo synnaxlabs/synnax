@@ -334,8 +334,8 @@ func (m *monitor) handleChange(
 			resource.TypeDevice, resource.TypeFramer, resource.TypeGroup,
 			resource.TypeLabel, resource.TypeLineplot, resource.TypeLog,
 			resource.TypeNode, resource.TypePanel, resource.TypePolicy,
-			resource.TypeProject, resource.TypeRange, resource.TypeRangeAlias,
-			resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
+			resource.TypeProject, resource.TypeRange, resource.TypeRole,
+			resource.TypeSchematic, resource.TypeSchematicSymbol,
 			resource.TypeStatus, resource.TypeTable, resource.TypeUser,
 			resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 			resource.TypeHTTPServer, resource.TypeLabjackDevice,
@@ -348,8 +348,16 @@ func (m *monitor) handleChange(
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,
 			resource.TypeUDPSocket,
-			resource.TypeSerialPort:
+			resource.TypeSerialPort,
+			resource.TypeCANBus,
+			resource.TypeWebsocketServer,
+			resource.TypeCalculation:
 			m.mu.statusTimes[ch.Key] = ch.Value.Time
+		default:
+			m.L.Warn(
+				"status has an owner of unknown type",
+				zap.String("type", string(owner.Type)),
+			)
 		}
 	}
 }

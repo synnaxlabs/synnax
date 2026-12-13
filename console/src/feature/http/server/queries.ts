@@ -10,7 +10,7 @@
 import { actions, http, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 const RESOURCE_NAME = "HTTP server";
 
@@ -19,7 +19,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = http.server.RetrieveSingleParams;
 
 /** The HTTP server with the key, with its status, from the typed server table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   http.server.Server
 >({
@@ -44,6 +44,20 @@ export const { useUpdate: useRename } = Flux.createUpdate<
     );
     return data;
   },
+});
+
+/** The HTTP servers that match the query, from the typed server table. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  http.server.RetrieveRequest,
+  http.server.Server[]
+>({
+  name: "HTTP servers",
+  retrieve: async ({ client, query }) =>
+    (await client.http.servers.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.http.servers.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.http.servers.watch(query).getCached()?.records,
 });
 
 export type DeleteParams = http.server.Key | http.server.Key[];

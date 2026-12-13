@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,7 +50,7 @@ var _ = Describe("StreamDispatchKeys", func() {
 		"Should return the dispatch key of the batch for the given entry",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			svc := svctestutil.StartLayer(ctx, node)
+			svc := layer.Start(ctx, node)
 			next := StreamDispatchKeys(ctx, node.DB, svc, "sy_label_action_set")
 			other := label.Label{
 				Name:  "Other",
@@ -76,7 +76,7 @@ var _ = Describe("StreamDispatchKeys", func() {
 var _ = Describe("CreateUser and Grant", func() {
 	It("Should create a stored user that has no access", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		svc := svctestutil.StartLayer(ctx, node)
+		svc := layer.Start(ctx, node)
 		u := CreateUser(ctx, node.DB, svc)
 		Expect(u.Name).To(HavePrefix("user-"))
 		Expect(
@@ -92,7 +92,7 @@ var _ = Describe("CreateUser and Grant", func() {
 
 	It("Should let the user take the granted actions", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		svc := svctestutil.StartLayer(ctx, node)
+		svc := layer.Start(ctx, node)
 		u := CreateUser(ctx, node.DB, svc)
 		obj := rack.NewKey(1, 2).ResourceID()
 		Grant(ctx, node.DB, svc, u, []access.Action{access.ActionRetrieve}, obj)
@@ -113,7 +113,7 @@ var _ = Describe("NewGrant", func() {
 		ctx SpecContext,
 	) {
 		node := testutil.NewNode(ctx)
-		svc := svctestutil.StartLayer(ctx, node)
+		svc := layer.Start(ctx, node)
 		u := CreateUser(ctx, node.DB, svc)
 		obj := rack.NewKey(1, 2).ResourceID()
 		NewGrant(node.DB, svc)(ctx, access.ActionRetrieve, u.ResourceID(), obj)
@@ -132,7 +132,7 @@ var _ = Describe("NewGrant", func() {
 var _ = Describe("NewBinder", func() {
 	It("Should let only a granted user run a bound route", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		svc := svctestutil.StartLayer(ctx, node)
+		svc := layer.Start(ctx, node)
 		apiSvc := MustSucceed(apilabel.NewService(apilabel.ServiceConfig{
 			Label: svc.Label,
 		}))

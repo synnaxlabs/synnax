@@ -21,6 +21,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
@@ -82,7 +83,7 @@ var _ = Describe("MigrateReadConfig", func() {
 		func(ctx SpecContext) {
 			old := storedConfig()
 			cfg := MustSucceed(v5.MigrateReadConfig(ctx, old))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(HaveValue(Equal(device.TypedKey(old.Device))))
 			Expect(cfg.Rate).To(Equal(old.Rate))
 			Expect(cfg.Endpoints).To(HaveLen(2))
 			ep := cfg.Endpoints[0]
@@ -104,6 +105,17 @@ var _ = Describe("MigrateReadConfig", func() {
 	It("Should stage nothing for a config with no endpoints", func(ctx SpecContext) {
 		cfg := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{Key: uuid.New()}))
 		Expect(cfg.Inline).To(BeNil())
+	})
+
+	It("Should leave the server of a config with no device absent", func(
+		ctx SpecContext,
+	) {
+		read := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{Key: uuid.New()}))
+		Expect(read.Device).To(BeNil())
+		write := MustSucceed(
+			v5.MigrateWriteConfig(ctx, v4.WriteConfig{Key: uuid.New()}),
+		)
+		Expect(write.Device).To(BeNil())
 	})
 
 	DescribeTable("Should keep the NaN fill of v4",
@@ -233,7 +245,8 @@ var _ = Describe("ReadMigration", func() {
 	It("Should stage nothing for a config without endpoints", func(ctx SpecContext) {
 		old := v4.ReadConfig{Key: uuid.New(), Device: "dev"}
 		migrate(ctx, old)
-		Expect(read(ctx, old.Key).Device).To(Equal("dev"))
+		Expect(read(ctx, old.Key).Device).
+			To(HaveValue(Equal(device.TypedKey("dev"))))
 		Expect(db.Get(v5.StagedFieldsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})
@@ -312,7 +325,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 		func(ctx SpecContext) {
 			old := storedWriteConfig()
 			cfg := MustSucceed(v5.MigrateWriteConfig(ctx, old))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(HaveValue(Equal(device.TypedKey(old.Device))))
 			Expect(cfg.Endpoints).To(HaveLen(2))
 			ep := cfg.Endpoints[0]
 			Expect(ep.Method).To(Equal(http.MethodPut))
@@ -502,7 +515,8 @@ var _ = Describe("WriteMigration", func() {
 	It("Should stage nothing for a config without endpoints", func(ctx SpecContext) {
 		old := v4.WriteConfig{Key: uuid.New(), Device: "dev"}
 		migrate(ctx, old)
-		Expect(read(ctx, old.Key).Device).To(Equal("dev"))
+		Expect(read(ctx, old.Key).Device).
+			To(HaveValue(Equal(device.TypedKey("dev"))))
 		Expect(db.Get(v5.StagedWriteFieldsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})

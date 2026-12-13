@@ -9,6 +9,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ethercat/master/master.h"
+#include "client/cpp/ethercat/master/proto.gen.h"
 
 namespace synnax::ethercat::master {
 Client::Client(

@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -115,7 +115,7 @@ var _ = Describe("Stopper", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			node = testutil.NewNode(ctx)
-			svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			svc = MustOpenContext(layer.Open(ctx, node))
 		})
 		withTimeout := func(timeout time.Duration) *task.Stopper {
 			GinkgoHelper()

@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { array, narrow, numericTimeRangeZ, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * A range the Core holds. Only the key is kept: the name and time range live on the

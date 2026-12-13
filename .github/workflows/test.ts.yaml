@@ -12,6 +12,13 @@ name: Test - TypeScript
 on:
   workflow_call:
     inputs: &inputs
+      bench:
+        description:
+          Bench files, split by spaces, that run once after the tests to check that the
+          benches load, or empty for none
+        required: false
+        type: string
+        default: ""
       browsers:
         description: Whether the tests run in Playwright's Chromium
         required: false
@@ -109,7 +116,8 @@ on:
         default: 20
       runtimes:
         description:
-          Whether to smoke-test the packed package in Deno, Bun, and three browsers
+          Whether to smoke-test the packed package in Deno, Bun, and three browsers, and
+          with no Core on macOS and Windows
         required: false
         type: boolean
         default: false
@@ -130,11 +138,6 @@ on:
         required: false
         type: boolean
         default: false
-      webkit_files_per_page:
-        description: The most WebKit spec files one page runs, or 0 for no limit
-        required: false
-        type: number
-        default: 0
       windows:
         description: Whether to test on Windows
         required: false
@@ -175,6 +178,11 @@ jobs:
       }})
     env:
       NODE_OPTIONS: "--max_old_space_size=4096"
+      # macOS and Windows run only in full runs, so a pull request pays nothing for the
+      # smoke test that needs no Core.
+      OFFLINE_SMOKE:
+        ${{ inputs.runtimes && (matrix.os == 'macos-latest' || matrix.os ==
+        'windows-latest') && matrix.shard == 1 }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -330,8 +338,7 @@ jobs:
           package: ${{ inputs.package }}
 
       # Only the x86 Linux runners start a Core, and not for a fork, so the others run
-      # only the spec files that create no test client. A spec also needs a Core when it
-      # imports a helper module that creates one.
+      # only the spec files that need no Core.
       - name: Skip the specs that need a Core
         if:
           inputs.test && inputs.core_image != '' && (runner.os != 'Linux' || runner.arch
@@ -339,14 +346,8 @@ jobs:
         shell: bash
         working-directory: ${{ inputs.directory }}
         run: |
-          pattern='create(Proxied)?TestClient|test(ClientParams|CoreAddress)'
-          pattern+='|CONNECTION_PARAMS'
-          while read -r helper; do
-            module=${helper#src/}
-            pattern+="|\"@/${module%.*}\""
-          done < <(git grep -l -E 'create(Proxied)?TestClient' -- 'src/*.ts' \
-            'src/*.tsx' ':!*.spec.ts' ':!*.spec.tsx')
-          specs=$(git grep -L -E "$pattern" -- '*.spec.ts' '*.spec.tsx' | tr '\n' ' ')
+          root=$(git rev-parse --show-toplevel)
+          specs=$(bash "$root/.github/scripts/specs_without_core.sh" | tr '\n' ' ')
           echo "SPECS=$specs" >> "$GITHUB_ENV"
 
       # Without a limit, a hung test run holds the job for up to 6 hours. Turbo holds a
@@ -382,6 +383,19 @@ jobs:
           fi
           pnpm "$script:$PACKAGE" --log-order=stream --log-prefix=none -- "${args[@]}"
 
+      # The test step builds the packages that the benches import. No timing gates a
+      # merge: the step only fails when a bench cannot run.
+      - name: Run the benches once
+        if: inputs.test && inputs.bench != '' && matrix.lint
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+        timeout-minutes: 5
+        env:
+          BENCH: ${{ inputs.bench }}
+        run: |
+          read -ra files <<< "$BENCH"
+          pnpm run bench --run "${files[@]}"
+
       - name: Run the examples
         if:
           inputs.test && inputs.examples_package != '' && runner.os == 'Linux' &&
@@ -394,16 +408,40 @@ jobs:
         run:
           pnpm turbo examples --filter "$PACKAGE" --log-order=stream --log-prefix=none
 
+      # On Linux, WebKit draws through Mesa's llvmpipe, which compiles each new shader
+      # on the compositor thread. With no compiled shaders, a page draws no frame for up
+      # to seconds, and Playwright's checks for a stable element time out. Mesa keeps
+      # the shaders on disk, so a run restores those of the newest run on main.
+      - name: Key the shader cache
+        id: shaders
+        if: inputs.test && inputs.webkit && !matrix.node && runner.os == 'Linux'
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+          SHARD: ${{ matrix.shard }}
+        # Each shard runs other spec files, so it keeps its own shaders.
+        run: |
+          prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-$SHARD-
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the shader cache
+        id: shader-cache
+        if: steps.shaders.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cache/mesa_shader_cache
+            ~/.cache/mesa_shader_cache_db
+          key: ${{ steps.shaders.outputs.key }}
+          restore-keys: ${{ steps.shaders.outputs.prefix }}
+
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
-      # files. Playwright's WebKit never frees the heap of a finished spec file
-      # (https://github.com/microsoft/playwright/issues/44290), so a page that runs too
-      # many files crashes. Each run starts new pages, and the step makes enough runs
-      # that a page runs at most about webkit_files_per_page files. Set it back to 0
-      # when the issue is fixed. Three pages starve the 4 CPUs they share with the Core
-      # and the dev server, so their waits time out, and the step opens two. A Vitest
-      # run closes its pages only when it ends, so Firefox gets a run of its own after
-      # the WebKit runs, with no WebKit heap left.
+      # files. Three pages starve the 4 CPUs they share with the Core and the dev
+      # server, so their waits time out, and the step opens two. A Vitest run closes its
+      # pages only when it ends, so Firefox gets a run of its own after the WebKit run,
+      # with no WebKit heap left.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
@@ -411,7 +449,6 @@ jobs:
         env:
           DIRECTORY: ${{ inputs.directory }}
           PACKAGE: ${{ inputs.package }}
-          PAGE_FILES: ${{ inputs.webkit_files_per_page }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           SYNNAX_TEST_CACHE_KEY:
@@ -475,29 +512,17 @@ jobs:
               "spec file."
             exit 1
           fi
-          runs=1
-          if ((PAGE_FILES > 0)); then
-            per_run=$((SHARDS * pages * PAGE_FILES))
-            runs=$(((webkit_files + per_run - 1) / per_run))
-          fi
-          total=$((SHARDS * runs < webkit_files ? SHARDS * runs : webkit_files))
-          if ((PAGE_FILES > 0)); then
-            echo "$webkit_files WebKit spec files in $total runs"
-          fi
           status=0
-          for ((run = 1; run <= runs; run++)); do
-            index=$(((SHARD - 1) * runs + run))
-            if ((index > total)); then
-              break
-            fi
+          webkit_shards=$((SHARDS < webkit_files ? SHARDS : webkit_files))
+          if ((SHARD <= webkit_shards)); then
             args=()
-            if ((total > 1)); then
-              args=(--shard="$index/$total")
+            if ((webkit_shards > 1)); then
+              args=(--shard="$SHARD/$webkit_shards")
             fi
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
               --project '*webkit' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
               || status=1
-          done
+          fi
           firefox_shards=$((SHARDS < firefox_files ? SHARDS : firefox_files))
           if ((SHARD <= firefox_shards)); then
             args=()
@@ -511,14 +536,26 @@ jobs:
           fi
           exit "$status"
 
+      # Only main saves, as other branches cannot restore a cache of a branch.
+      - name: Save the shader cache
+        if:
+          steps.shaders.outcome == 'success' && !cancelled() && github.ref ==
+          'refs/heads/main' && steps.shader-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cache/mesa_shader_cache
+            ~/.cache/mesa_shader_cache_db
+          key: ${{ steps.shaders.outputs.key }}
+
       - name: Set up Deno
-        if: inputs.runtimes && matrix.lint
+        if: (inputs.runtimes && matrix.lint) || env.OFFLINE_SMOKE == 'true'
         uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: ${{ inputs.latest_runtimes && 'latest' || '2.9.8' }}
 
       - name: Set up Bun
-        if: inputs.runtimes && matrix.lint
+        if: (inputs.runtimes && matrix.lint) || env.OFFLINE_SMOKE == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ inputs.latest_runtimes && 'latest' || '1.4.4' }}
@@ -562,9 +599,20 @@ jobs:
           SYNNAX_TEST_TLS_PORT: 9091
         run: pnpm --filter "@synnaxlabs/$PACKAGE" smoke
 
+      # Synnax Desktop discovery and the spawn of its key helper differ by OS.
+      - name: Smoke-test the packed package with no Core
+        if: env.OFFLINE_SMOKE == 'true'
+        shell: bash
+        timeout-minutes: 10
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: bash "$DIRECTORY/smoke/offline.sh"
+
       # Vitest saves a screenshot of each failed browser test in .vitest/attachments.
+      # A dying runner can hang sudo or Docker, and a hung step holds the merge queue.
       - name: Collect the failure diagnostics
         if: failure()
+        timeout-minutes: 5
         shell: bash
         env:
           ATTACHMENTS: ${{ inputs.directory }}/.vitest/attachments
@@ -572,7 +620,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/diagnostics"
           if [ "$RUNNER_OS" = Linux ]; then
             echo "Kernel OOM, kill, segfault, and trap lines:"
-            { sudo dmesg 2> /dev/null || sudo journalctl -k --no-pager; } \
+            { timeout 30 sudo -n dmesg 2> /dev/null ||
+              timeout 30 sudo -n journalctl -k --no-pager; } \
               | grep -iE 'oom|killed process|segfault|traps' | tail -50 || true
           fi
           if [ -f "$RUNNER_TEMP/diagnostics/webkit-memory.log" ]; then
@@ -582,14 +631,17 @@ jobs:
             echo "Failed dev server requests in WebKit and Firefox:"
             tail -n 200 "$RUNNER_TEMP/diagnostics/webkit-requests.log"
           fi
-          if [ "$RUNNER_OS" = Linux ] && docker inspect synnax &> /dev/null; then
-            docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log"
+          if [ "$RUNNER_OS" = Linux ] && timeout 30 docker inspect synnax &> /dev/null
+          then
+            timeout 60 docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log" || true
             # The tail in the job output shows the Core side of a failure without the
             # artifact.
             tail -n 2000 "$RUNNER_TEMP/diagnostics/core.log"
           fi
-          if [ "$RUNNER_OS" = Linux ] && docker inspect synnax-tls &> /dev/null; then
-            docker logs synnax-tls &> "$RUNNER_TEMP/diagnostics/core-tls.log"
+          if [ "$RUNNER_OS" = Linux ] &&
+            timeout 30 docker inspect synnax-tls &> /dev/null; then
+            timeout 60 docker logs synnax-tls &> \
+              "$RUNNER_TEMP/diagnostics/core-tls.log" || true
           fi
           if [ -d "$ATTACHMENTS" ]; then
             cp -R "$ATTACHMENTS" "$RUNNER_TEMP/diagnostics/attachments"

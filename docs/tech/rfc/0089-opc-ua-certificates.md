@@ -59,7 +59,10 @@ The first time a command or task needs it, the OPC UA factory loads the Driver's
 certificate. If there is none, it makes one with `UA_CreateCertificate`
 (`plugins/include/open62541/plugin/create_certificate.h:38`):
 
-- **Key**: RSA 2048 with SHA-256, which every policy accepts.
+- **Key**: RSA 3072 with SHA-256, the CNSA 1.0 minimum. Basic256 and Basic128Rsa15 allow
+  keys of at most 2048 bits, so a server that enforces this refuses the Driver
+  certificate with those two policies. The connection error names the limit and the fix:
+  Basic256Sha256 or a newer policy, or a client certificate with a 2048-bit key.
 - **Validity**: 3 years, the default in Ignition and Kepware.
 - **Identity**: SAN `urn:synnax:driver:<uuid>` and the host name. The URI stays the same
   across renewals and regeneration. open62541 gives every certificate serial number 1,

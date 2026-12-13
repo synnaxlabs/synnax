@@ -147,7 +147,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(log.MinFileSize),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(9, 9)),
 				cesium.WithExecutor(serial.run),
 			))
@@ -190,7 +190,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				if i%3 == 0 {
-					Expect(w.Sync()).To(Succeed())
+					Expect(w.Sync(ctx)).To(Succeed())
 				}
 				if i%17 == 0 {
 					Expect(w.EndDomain(ctx, nil)).To(BeFalse())

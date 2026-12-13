@@ -37,6 +37,8 @@ var expectedServiceNames = []string{
 	"grpc.auth.AuthAPIKeyRetrieveService",
 	"grpc.auth.AuthSessionCreateService",
 	"grpc.auth.AuthSessionDeleteService",
+	"grpc.can_bus.CANBusCreateService",
+	"grpc.can_bus.CANBusRetrieveService",
 	"grpc.certificate.CertificateCreateService",
 	"grpc.certificate.CertificateDeleteService",
 	"grpc.certificate.CertificateDispatchService",
@@ -107,6 +109,8 @@ var expectedServiceNames = []string{
 	"grpc.tcp_server.TCPServerRetrieveService",
 	"grpc.udp_socket.UDPSocketCreateService",
 	"grpc.udp_socket.UDPSocketRetrieveService",
+	"grpc.websocket_server.WebSocketServerCreateService",
+	"grpc.websocket_server.WebSocketServerRetrieveService",
 }
 
 var _ = Describe("GRPC", func() {

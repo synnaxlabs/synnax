@@ -10,11 +10,12 @@
 import { box, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { describe, expect, it, type Mock, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { useResize, type UseResizeHandler } from "@/hooks";
 import { renderThemed } from "@/styletest";
+import { clickInPage } from "@/testutil";
 
 const BOX = { width: 100, height: 50 };
 
@@ -111,19 +112,26 @@ const nextFrames = async (): Promise<void> => {
   await new Promise((resolve) => requestAnimationFrame(resolve));
 };
 
+// An observer reports only in a frame, and WebKit can draw no frame for seconds, so a
+// count after a fixed time can come before the report.
+const expectReports = async (onResize: Mock, count: number): Promise<void> => {
+  await nextFrames();
+  expect(onResize).toHaveBeenCalledTimes(count);
+};
+
 describe("useResize", () => {
   it("should report the first box of an element that replaces another", async () => {
     const onResize = vi.fn();
     await renderThemed(<Swap onResize={onResize} />);
-    await expect.poll(() => onResize.mock.calls.length).toBe(1);
-    await userEvent.click(page.getByRole("button", { name: "Swap" }));
-    await expect.poll(() => onResize.mock.calls.length).toBe(2);
+    await expectReports(onResize, 1);
+    await clickInPage(page.getByRole("button", { name: "Swap" }));
+    await expectReports(onResize, 2);
   });
 
   it("should drop a pending report when the element changes", async () => {
     const onResize = vi.fn();
     await renderThemed(<Move onResize={onResize} />);
-    await userEvent.click(page.getByRole("button", { name: "Move" }));
+    await clickInPage(page.getByRole("button", { name: "Move" }));
     expect(onResize).not.toHaveBeenCalled();
     await expect.poll(() => onResize.mock.calls.length, { timeout: 3000 }).toBe(1);
     await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -140,8 +148,8 @@ describe("useResize", () => {
     try {
       const onResize = vi.fn();
       await renderThemed(<Nested onResize={onResize} />);
-      await expect.poll(() => onResize.mock.calls.length).toBe(1);
-      await userEvent.click(page.getByRole("button", { name: "Grow" }));
+      await expectReports(onResize, 1);
+      await clickInPage(page.getByRole("button", { name: "Grow" }));
       await new Promise((resolve) => requestAnimationFrame(resolve));
       await new Promise((resolve) => requestAnimationFrame(resolve));
       expect(errors).toEqual([]);
@@ -153,7 +161,7 @@ describe("useResize", () => {
   it("should not call the handler when it is disabled", async () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled={false} />);
-    await userEvent.click(page.getByRole("button", { name: "Grow" }));
+    await clickInPage(page.getByRole("button", { name: "Grow" }));
     await nextFrames();
     expect(onResize).not.toHaveBeenCalled();
   });
@@ -161,9 +169,9 @@ describe("useResize", () => {
   it("should stop calling the handler after it is disabled", async () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled />);
-    await expect.poll(() => onResize.mock.calls.length).toBe(1);
-    await userEvent.click(page.getByRole("button", { name: "Toggle" }));
-    await userEvent.click(page.getByRole("button", { name: "Grow" }));
+    await expectReports(onResize, 1);
+    await clickInPage(page.getByRole("button", { name: "Toggle" }));
+    await clickInPage(page.getByRole("button", { name: "Grow" }));
     await nextFrames();
     expect(onResize).toHaveBeenCalledTimes(1);
   });
@@ -171,20 +179,20 @@ describe("useResize", () => {
   it("should call the handler after it is enabled", async () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled={false} />);
-    await userEvent.click(page.getByRole("button", { name: "Toggle" }));
-    await expect.poll(() => onResize.mock.calls.length).toBe(1);
-    await userEvent.click(page.getByRole("button", { name: "Grow" }));
-    await expect.poll(() => onResize.mock.calls.length).toBe(2);
+    await clickInPage(page.getByRole("button", { name: "Toggle" }));
+    await expectReports(onResize, 1);
+    await clickInPage(page.getByRole("button", { name: "Grow" }));
+    await expectReports(onResize, 2);
   });
 
   it("should report a box that grew while it was disabled", async () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled />);
-    await expect.poll(() => onResize.mock.calls.length).toBe(1);
-    await userEvent.click(page.getByRole("button", { name: "Toggle" }));
-    await userEvent.click(page.getByRole("button", { name: "Grow" }));
-    await userEvent.click(page.getByRole("button", { name: "Toggle" }));
-    await expect.poll(() => onResize.mock.calls.length).toBe(2);
+    await expectReports(onResize, 1);
+    await clickInPage(page.getByRole("button", { name: "Toggle" }));
+    await clickInPage(page.getByRole("button", { name: "Grow" }));
+    await clickInPage(page.getByRole("button", { name: "Toggle" }));
+    await expectReports(onResize, 2);
     expect(box.width(onResize.mock.calls[1][0])).toBe(BOX.width + 10);
   });
 });

@@ -33,7 +33,7 @@ func emptySealed(chs ...*state.Channel) []uint64 {
 			continue
 		}
 		for seg := range ch.All() {
-			if seg.Sealed && len(seg.Pointers) == 0 {
+			if seg.Sealed && seg.Pointers.Len() == 0 {
 				ids = append(ids, seg.ID)
 			}
 		}
@@ -44,7 +44,7 @@ func emptySealed(chs ...*state.Channel) []uint64 {
 var _ = Describe("Check: a sealed segment with no pointer", func() {
 	It("Should leave none in the state after each event and after the replay of a "+
 		"crash at each point", func() {
-		const size = log.MinFileSize
+		const size = 8 * log.DeleteReserve
 		keys := []state.WriterKey{{Key: 5, DataType: 4}}
 		for runKey := range uint64(8) {
 			rnd := rand.New(rand.NewPCG(runKey, 1))
@@ -72,13 +72,10 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 					DataSurvivalRate:  0.5,
 				})))
 			}
-			st := MustSucceed(state.Open(state.Config{
-				Versions: config(&appended{}).Versions,
-				Version:  1,
-				Append:   func(e *log.Entry) { l.Append(e) },
-				Executor: goExe,
-				OnHead:   func(uint64, *state.Snapshot) {},
-			}, head(1, 1)))
+			cfg := config(&appended{})
+			cfg.Append = func(e *log.Entry) { l.Append(e) }
+			cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
+			st := MustSucceed(state.Open(cfg, head(1, 1)))
 			l = MustSucceed(log.Start(log.Config{
 				FS:       imageFS{FS: disk, take: take},
 				Executor: goExe,

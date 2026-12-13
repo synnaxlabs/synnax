@@ -59,7 +59,13 @@ samples_from_pb(::service::ethercat_slave::pb::Samples pb) {
         case ::service::ethercat_slave::pb::SAMPLES_CALIBRATED_SCALED:
             return {SAMPLES_CALIBRATED_SCALED, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Samples protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Samples protobuf value"
+                )
+            };
     }
 }
 
@@ -81,7 +87,13 @@ order_field_from_pb(::api::ethercat_slave::pb::OrderField pb) {
         case ::api::ethercat_slave::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -883,7 +895,7 @@ Slave::from_proto(const ::service::ethercat_slave::pb::Slave &pb) {
     if (auto err = x::pb::from_proto_repeated<OpMode>(cpp.op_modes, pb.op_modes()))
         return {{}, err};
     if (pb.has_switched_at())
-        cpp.switched_at = ::x::telem::TimeStamp::from_proto(pb.switched_at());
+        cpp.switched_at = ::x::telem::Timestamp::from_proto(pb.switched_at());
     if (pb.has_settings()) {
         auto [v, err] = Settings::from_proto(pb.settings());
         if (err) return {{}, err};
@@ -1094,7 +1106,7 @@ Identity::from_proto(const ::service::ethercat_slave::pb::Identity &pb) {
         cpp.settings = v;
     }
     if (pb.has_switched_at())
-        cpp.switched_at = ::x::telem::TimeStamp::from_proto(pb.switched_at());
+        cpp.switched_at = ::x::telem::Timestamp::from_proto(pb.switched_at());
     return {cpp, x::errors::NIL};
 }
 
@@ -1551,10 +1563,7 @@ inline std::pair<StartupParameter, x::errors::Error> startup_parameter_from_prot
         default:
             return {
                 {},
-                x::errors::Error(
-                    x::errors::VALIDATION,
-                    "StartupParameter: no variant set"
-                )
+                x::errors::Error(x::errors::DECODE, "StartupParameter: no variant set")
             };
     }
 }

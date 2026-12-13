@@ -452,6 +452,8 @@ Master::start(const std::function<void(const master::Image &)> &start_cycle) {
         } else {
             result.properties.serial = scanned.properties.serial;
             result.status.serial_error = std::move(scanned.status.serial_error);
+            result.properties.settings = std::move(scanned.properties.settings);
+            result.status.settings_error = std::move(scanned.status.settings_error);
         }
         scanned = std::move(result);
     }
@@ -632,7 +634,7 @@ std::span<const uint16_t> Master::inputless() const {
     return this->session->inputless;
 }
 
-std::optional<x::telem::TimeStamp> Master::dc_time() const {
+std::optional<x::telem::Timestamp> Master::dc_time() const {
     if (!this->session || !this->session.value().has_dc) return std::nullopt;
     return master::DC_EPOCH + x::telem::TimeSpan(this->api->context.DCtime);
 }

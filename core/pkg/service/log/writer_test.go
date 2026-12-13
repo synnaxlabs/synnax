@@ -368,7 +368,7 @@ var _ = Describe("Writer", func() {
 						Path:  []string{"time_zone"},
 						Value: "UTC",
 					}),
-					`unknown object member name "time_zone"`,
+					`[time_zone]: the path names no editable field`,
 				),
 				Entry(
 					"a remove of the name",

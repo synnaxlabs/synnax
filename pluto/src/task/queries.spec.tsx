@@ -14,7 +14,7 @@ import { deep, id, map } from "@synnaxlabs/x";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { Task } from "@/task";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";

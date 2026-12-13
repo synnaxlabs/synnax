@@ -58,6 +58,13 @@ export const connected = ({ nodes, edges, selected, pinned }: Params): string[] 
   return [...selected, ...[...grow(() => true)].filter((k) => !sel.has(k))];
 };
 
+// kindOf returns the symbol a node draws, with an old name taken as the built-in that
+// it draws the same as.
+const kindOf = (config: Node.Config): string => {
+  const key = Node.symbolKey(config);
+  return Node.ALIASES.get(key) ?? key;
+};
+
 /**
  * Adds each pipe and symbol of a kind in the selection. The kind of a symbol is the
  * symbol it draws, such as a ball valve. The kind of a pipe is its variant, such as
@@ -69,7 +76,7 @@ export const sameKind = ({ nodes, edges, selected, pinned }: Params): string[] =
   const items: [string, string][] = [
     ...nodes
       .filter((n) => n.config.variant !== Node.GroupBox.VARIANT)
-      .map((n): [string, string] => [n.key, `symbol:${Node.symbolKey(n.config)}`]),
+      .map((n): [string, string] => [n.key, `symbol:${kindOf(n.config)}`]),
     ...edges.map((e): [string, string] => [e.key, `pipe:${e.config.variant}`]),
   ];
   const kinds = new Set(items.filter(([k]) => sel.has(k)).map(([, kind]) => kind));

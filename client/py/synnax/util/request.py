@@ -7,7 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Literal
+
 from pydantic import BaseModel
+
+from x import patch
 
 
 class DeleteRequest[K](BaseModel):
@@ -22,3 +26,10 @@ class DispatchRequest[K, A](BaseModel):
     key: K
     dispatch_key: str = ""
     actions: list[A]
+
+
+class SetAction(BaseModel):
+    """Replaces the value at a path of a record."""
+
+    type: Literal["set"] = "set"
+    set: patch.Set

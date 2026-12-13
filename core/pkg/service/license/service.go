@@ -607,6 +607,8 @@ func (s *Service) logState() {
 	case StateExpired:
 		s.cfg.L.Error(info.err().Error())
 	case StateMissing:
+	default:
+		panic(errors.Newf("license: unknown state %q", info.State))
 	}
 }
 

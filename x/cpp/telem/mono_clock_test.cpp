@@ -17,7 +17,7 @@ namespace x::telem {
 /// increasing source.
 TEST(MonoClockTests, testStrictlyIncreasingSource) {
     std::int64_t counter = 100;
-    MonoClock clock([&counter] { return TimeStamp(counter += 10); });
+    MonoClock clock([&counter] { return Timestamp(counter += 10); });
     const auto t1 = clock.now();
     const auto t2 = clock.now();
     const auto t3 = clock.now();
@@ -31,7 +31,7 @@ TEST(MonoClockTests, testStrictlyIncreasingSource) {
 /// @brief it should bump by one nanosecond when the source returns a duplicate
 /// timestamp.
 TEST(MonoClockTests, testBumpsOnDuplicate) {
-    const auto fixed = TimeStamp(500);
+    const auto fixed = Timestamp(500);
     MonoClock clock([fixed] { return fixed; });
     const auto t1 = clock.now();
     const auto t2 = clock.now();
@@ -43,7 +43,7 @@ TEST(MonoClockTests, testBumpsOnDuplicate) {
 
 /// @brief it should bump when the source goes backwards.
 TEST(MonoClockTests, testBumpsOnRegression) {
-    std::vector<TimeStamp> stamps{TimeStamp(1000), TimeStamp(500), TimeStamp(750)};
+    std::vector<Timestamp> stamps{Timestamp(1000), Timestamp(500), Timestamp(750)};
     std::size_t i = 0;
     MonoClock clock([&] { return stamps[i++]; });
     const auto t1 = clock.now();
@@ -56,33 +56,33 @@ TEST(MonoClockTests, testBumpsOnRegression) {
 
 /// @brief it should push the next timestamp past an advanced stamp.
 TEST(MonoClockTests, testAdvanceRaisesFloor) {
-    const auto fixed = TimeStamp(100);
+    const auto fixed = Timestamp(100);
     MonoClock clock([fixed] { return fixed; });
     ASSERT_EQ(clock.now().nanoseconds(), 100);
-    clock.advance(TimeStamp(500));
+    clock.advance(Timestamp(500));
     ASSERT_EQ(clock.now().nanoseconds(), 501);
 }
 
 /// @brief it should ignore a stamp at or below the last.
 TEST(MonoClockTests, testAdvanceIgnoresStaleStamp) {
-    const auto fixed = TimeStamp(1000);
+    const auto fixed = Timestamp(1000);
     MonoClock clock([fixed] { return fixed; });
     ASSERT_EQ(clock.now().nanoseconds(), 1000);
-    clock.advance(TimeStamp(1000));
-    clock.advance(TimeStamp(10));
+    clock.advance(Timestamp(1000));
+    clock.advance(Timestamp(10));
     ASSERT_EQ(clock.now().nanoseconds(), 1001);
 }
 
 /// @brief it should not block a source that has already moved past the advance.
 TEST(MonoClockTests, testAdvanceDoesNotBlockLaterSource) {
-    auto cursor = TimeStamp(100);
+    auto cursor = Timestamp(100);
     MonoClock clock([&cursor] { return cursor; });
-    clock.advance(TimeStamp(500));
-    cursor = TimeStamp(900);
+    clock.advance(Timestamp(500));
+    cursor = Timestamp(900);
     ASSERT_EQ(clock.now().nanoseconds(), 900);
 }
 
-/// @brief it should default to TimeStamp::now when no source is provided.
+/// @brief it should default to Timestamp::now when no source is provided.
 TEST(MonoClockTests, testDefaultSourceMonotonic) {
     MonoClock clock;
     const auto t1 = clock.now();

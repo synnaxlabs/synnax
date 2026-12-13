@@ -135,11 +135,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		disk := MustSucceed(fault.New(fault.Config{}))
 		db, _ := open(ctx, disk)
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,

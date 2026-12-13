@@ -126,6 +126,8 @@ SYNNAX_DRIVER_PORT=9090
 SYNNAX_DRIVER_API_KEY=syk_...
 SYNNAX_DRIVER_SECURE=false
 SYNNAX_DRIVER_CORRECT_SKEW=true
+SYNNAX_DRIVER_KEEPALIVE_TIME=10
+SYNNAX_DRIVER_KEEPALIVE_TIMEOUT=20
 SYNNAX_DRIVER_OUTBOX_SIZE=67108864
 SYNNAX_DRIVER_OUTBOX_MAX_CALLS=200000
 SYNNAX_DRIVER_OUTBOX_MAX_OPEN_RANGES=10000
@@ -145,6 +147,11 @@ SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
 SYNNAX_DRIVER_CORE_WARNING_DELAY=30
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
+SYNNAX_DRIVER_QUEUE_SIZE=268435456
+SYNNAX_DRIVER_DRAIN_TIMEOUT=5
+SYNNAX_DRIVER_DROP_REPORT_INTERVAL=5
+SYNNAX_DRIVER_REOPEN_INTERVAL=1
+SYNNAX_DRIVER_MAX_REOPEN_INTERVAL=60
 ```
 
 To learn what each parameter does, see [Parameters](#parameters).
@@ -191,6 +198,8 @@ The file cannot hold comments.
     "startup_timeout": 10800
   },
   "outage": {
+    "keepalive_time": 10,
+    "keepalive_timeout": 20,
     "outbox_size": "64MiB",
     "outbox_max_calls": 200000,
     "outbox_max_open_ranges": 10000,
@@ -203,7 +212,12 @@ The file cannot hold comments.
     "outbox_max_retry_interval": 5,
     "outbox_sync_interval": 1,
     "outbox_stuck_after": 300,
-    "outbox_status_keys": 1024
+    "outbox_status_keys": 1024,
+    "queue_size": 268435456,
+    "drain_timeout": 5,
+    "drop_report_interval": 5,
+    "reopen_interval": 1,
+    "max_reopen_interval": 60
   },
   "manager": {
     "op_timeout": 60,
@@ -214,6 +228,7 @@ The file cannot hold comments.
   },
   "integrations": [
     "arc",
+    "can",
     "ethercat",
     "file",
     "http",
@@ -296,6 +311,20 @@ names.
   the Driver status shows the warning [Clock out of sync with the
   Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
   number is in nanoseconds. In the configuration file, it goes in `connection`.
+</Field.Item>
+
+<Field.Item name="keepalive_time" default="10">
+  The time, or number of seconds, that the Driver gets nothing from the Core before it
+  pings the Core. Use a value from 5 seconds to 24 days, as the Core closes a connection
+  that pings more often. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="keepalive_timeout" default="20">
+  The time, or number of seconds, that the Driver waits for the Core to answer a ping
+  before it treats the Core as unreachable. With `keepalive_time`, it sets how fast the
+  Driver finds a silent network loss: about 30 seconds by default. A ping waits behind
+  data that the Driver sends, so a slow link needs a longer time. Use a value from 1ms
+  to 24 days. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_size" default="64MiB">
@@ -413,11 +442,41 @@ names.
   limit. In the configuration file, it goes in `retry`.
 </Field.Item>
 
+<Field.Item name="queue_size" default="268435456">
+  The number of bytes of frames that wait for the Core while it is slow or unreachable,
+  for all tasks together. When it is full, tasks wait for the Core while it is
+  reachable. A task also waits, for a few milliseconds at most, while the Core still
+  sends the frames queued since the Core was last reached. While it is unreachable,
+  tasks drop new frames and show the count on their status. In the configuration file,
+  it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="drain_timeout" default="5">
+  The number of seconds that a stopping task sends the frames that wait for the Core.
+  The task drops the rest. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="drop_report_interval" default="5">
+  The smallest number of seconds between two task status reports of a new count of
+  dropped frames. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="reopen_interval" default="1">
+  The number of seconds that a task waits before it first tries again to reach an
+  unreachable Core. Each next wait is 1.1 times longer. In the configuration file, it
+  goes in `outage`.
+</Field.Item>
+
+<Field.Item name="max_reopen_interval" default="60">
+  The largest number of seconds that a task waits between two tries to reach an
+  unreachable Core. In the configuration file, it goes in `outage`.
+</Field.Item>
+
 <Field.Item name="integrations" default="all">
-  The device integrations to run: `arc`, `ethercat`, `file`, `http`, `labjack`,
+  The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
   `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
-  that the Driver for your platform has. macOS has no `ni`, and NI Linux Real-Time has
-  no `labjack` or `modbus`.
+  that the Driver for your platform has. Only Linux and NI Linux Real-Time have `can`.
+  macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

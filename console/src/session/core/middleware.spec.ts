@@ -23,7 +23,8 @@ const BASE: Omit<Core.Core, "key"> = {
   port: 9090,
   username: "",
   password: "",
-  secure: false,
+  insecure: true,
+  cnsa2: false,
 };
 
 const ALPHA: Core.Core = { ...BASE, key: "alpha", name: "Alpha" };

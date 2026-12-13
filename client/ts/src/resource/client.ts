@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { compare, record, unique } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { query } from "@/query";
 import {

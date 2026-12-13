@@ -20,7 +20,7 @@ import {
   TimeStamp,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";

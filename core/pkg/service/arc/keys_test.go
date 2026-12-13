@@ -11,8 +11,10 @@ package arc_test
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -30,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -136,6 +140,61 @@ var _ = Describe("Compile keys", Ordered, func() {
 		},
 	)
 
+	It(
+		"Should attach a create that carries the lists to each commit that stores them",
+		func(ctx SpecContext) {
+			key := uuid.New()
+			var (
+				mu      sync.Mutex
+				sets    = make(set.Set[uint64])
+				creates = make(map[uint64]arc.Arc)
+			)
+			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+				for _, ch := range c.Changes {
+					if ch.Record.Table == "arc" &&
+						ch.Record.Key == gorp.FormatKey(key) &&
+						ch.Kind != gorp.ChangeDelete {
+						mu.Lock()
+						sets.Add(c.Seq)
+						mu.Unlock()
+					}
+				}
+			}))
+			DeferCleanup(svc.OnAction(
+				func(_ context.Context, b actions.Scoped[arc.Key, arc.Action]) {
+					if b.Key != key {
+						return
+					}
+					for _, a := range b.Actions {
+						if a.Type == arc.ActionTypeCreate {
+							mu.Lock()
+							creates[b.Seq] = a.Create.Arc
+							mu.Unlock()
+						}
+					}
+				},
+			))
+			b := textBase("ck_batch", "ck_in * 2.0 -> ck_out")
+			b.Key = key
+			createArc(ctx, arc.TypeAutomation, b)
+			want := [2][]channel.Key{keys(in), keys(out)}
+			Eventually(lists(ctx, key)).Should(Equal(want))
+			deploy(ctx, key)
+			mu.Lock()
+			defer mu.Unlock()
+			Expect(sets).ToNot(BeEmpty())
+			for seq := range sets {
+				Expect(creates).To(HaveKey(seq))
+			}
+			var last uint64
+			for seq := range creates {
+				last = max(last, seq)
+			}
+			stored := creates[last].Base()
+			Expect([2][]channel.Key{stored.Reads, stored.Writes}).To(Equal(want))
+		},
+	)
+
 	DescribeTable(
 		"Should keep the slots of channel parameters out of the stored and deployed "+
 			"lists of an edited Arc",
@@ -230,6 +289,7 @@ sequence main {
 			Task:             taskSvc,
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
+			Calculation:      calculationSvc,
 			ImEx:             imex.NewService(),
 			TaskSyncDebounce: 5 * telem.Millisecond,
 		}))
@@ -385,7 +445,7 @@ sequence main {
 			}),
 		})).To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(`unknown object member name "reads"`)),
+			MatchError(ContainSubstring(`[reads]: the path names no editable field`)),
 		))
 	})
 
@@ -490,4 +550,89 @@ sequence main {
 		Expect(uses(ctx, in)).ToNot(ContainElement(drifted))
 		Expect(uses(ctx, other)).To(ContainElement(drifted))
 	})
+
+	DescribeTable("Should build an automation that stops reading a kept channel in a "+
+		"folder and imports a module that reads the channel of its name that is not in a "+
+		"folder",
+		func(ctx SpecContext, p string, calls bool) {
+			top := newChannel(ctx, p+"_pt")
+			plant := MustSucceed(
+				groupSvc.CreateOrRetrieve(ctx, p+"_plant", resource.TypeChannel),
+			)
+			held := channel.Channel{
+				Name:     p + "_pt",
+				Virtual:  true,
+				DataType: telem.Float64T,
+				Group:    &plant.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &held)
+			})).To(Succeed())
+			m := createArc(ctx, arc.TypeModule, textBase(
+				p+"_pumps",
+				"export func f() f64 { return "+p+"_pt }",
+			))
+			Eventually(lists(ctx, m.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(top), nil}))
+			a := createArc(ctx, arc.TypeAutomation, textBase(
+				p+"_reader",
+				"func g() {t u8} f64 { return "+p+"_plant."+p+"_pt }",
+			))
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(held), nil}))
+			read := "1.0"
+			if calls {
+				read = p + "_pumps.f()"
+			}
+			overwrite(
+				ctx,
+				a.Base().Key,
+				"import "+p+"_pumps\n\nfunc g() {t u8} f64 { return "+read+" }",
+			)
+			MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(top), nil}))
+		},
+		Entry("that it calls", "kc", true),
+		Entry("that it does not call", "kn", false),
+	)
+
+	It("Should refuse an automation whose bare name moves to the channel that is not "+
+		"in a folder while a module that it imports reads the kept channel by its path",
+		func(ctx SpecContext) {
+			newChannel(ctx, "cm_pt")
+			plant := MustSucceed(
+				groupSvc.CreateOrRetrieve(ctx, "cm_plant", resource.TypeChannel),
+			)
+			held := channel.Channel{
+				Name:     "cm_pt",
+				Virtual:  true,
+				DataType: telem.Float64T,
+				Group:    &plant.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &held)
+			})).To(Succeed())
+			m := createArc(ctx, arc.TypeModule, textBase(
+				"cm_pumps",
+				"export func f() f64 { return cm_plant.cm_pt }",
+			))
+			want := [2][]channel.Key{keys(held), nil}
+			Eventually(lists(ctx, m.Base().Key)).Should(Equal(want))
+			a := createArc(ctx, arc.TypeAutomation, textBase(
+				"cm_reader",
+				"func g() {t u8} f64 { return cm_plant.cm_pt }",
+			))
+			Eventually(lists(ctx, a.Base().Key)).Should(Equal(want))
+			overwrite(
+				ctx,
+				a.Base().Key,
+				"import cm_pumps\n\nfunc g() {t u8} f64 { return cm_pt + cm_pumps.f() }",
+			)
+			Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(
+				ContainSubstring(`"cm_pt" now reads a channel that is not in a folder`),
+			))
+			Expect(lists(ctx, a.Base().Key)()).To(Equal(want))
+		},
+	)
 })

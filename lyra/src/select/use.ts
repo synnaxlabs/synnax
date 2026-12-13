@@ -55,8 +55,8 @@ export interface UseSingleAllowNoneProps<K extends record.Key> {
  */
 export interface UseSingleRequiredProps<K extends record.Key> {
   /**
-   * The selected option. Absent shows no option as selected, such as for a field
-   * whose items hold different values, until the user picks one.
+   * The selected option. Absent shows no option as selected, such as for a field whose
+   * items hold different values, until the user picks one.
    */
   value?: K;
   onChange: (next: K, extra: UseOnChangeExtra<K>) => void;

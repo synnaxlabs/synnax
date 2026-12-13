@@ -13,12 +13,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"time"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -30,12 +28,12 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -56,20 +54,8 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-		svc = MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:    layer.RBAC,
-			Impact:  layer.Impact,
-			Tree:    layer.Tree,
-			Channel: layer.Channel,
-		}))
-		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    layer.RBAC,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
-		}))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+		svc, binder = openRoutes(db, layer)
 	})
 
 	createChannel := func(ctx SpecContext) channel.Key {
@@ -89,19 +75,12 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	createRunningTask := func(ctx SpecContext, ch channel.Key) task.Task {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Driver"}
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}
-			return layer.Device.NewWriter(tx).Create(ctx, &dev)
+			return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
 		t := task.Task{
 			Name: "modbus_read",
@@ -187,16 +166,6 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Where(channel.MatchKeys(k)).
 			Exists(ctx, db))
 	}
-	createUser := func(ctx SpecContext) user.User {
-		GinkgoHelper()
-		return MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			user.User{Name: uuid.New().String()},
-		))
-	}
 	grant := func(ctx SpecContext, u user.User, a access.Action, objects ...resource.ID) {
 		GinkgoHelper()
 		MustSucceed(rbactestutil.Grant(
@@ -248,7 +217,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		func(ctx SpecContext) {
 			ch := createChannel(ctx)
 			t := createRunningTask(ctx, ch)
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, layer)
 			grantDelete(ctx, u, ch, t)
 			driver := expectStop(ctx, streamCommands(ctx), t, func() {
 				reportStopped(ctx, t)
@@ -272,7 +241,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	) {
 		ch := createChannel(ctx)
 		t := createRunningTask(ctx, ch)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		grant(ctx, u, access.ActionRetrieve, channel.ResourceID(ch))
 		grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
 		commands := streamCommands(ctx)
@@ -295,7 +264,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		func(ctx SpecContext) {
 			ch := createChannel(ctx)
 			t := createRunningTask(ctx, ch)
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, layer)
 			grant(ctx, u, access.ActionRetrieve, channel.ResourceID(ch), t.ResourceID())
 			grant(ctx, u, access.ActionDelete, t.ResourceID())
 			grant(ctx, u, access.ActionDelete, resource.ID{Type: resource.TypeStatus})
@@ -325,7 +294,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	It("Should delete nothing when the stop fails", func(ctx SpecContext) {
 		ch := createChannel(ctx)
 		t := createRunningTask(ctx, ch)
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, layer)
 		grantDelete(ctx, u, ch, t)
 		canceled, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -370,7 +339,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				ch := createChannel(ctx)
 				t := createRunningTask(ctx, ch)
 				before := retrieveTask(ctx, t.Key)
-				u := createUser(ctx)
+				u := CreateUser(ctx, db, layer)
 				grantDrop(ctx, u, ch, t)
 				driver := expectStop(ctx, streamCommands(ctx), t, func() {
 					reportStopped(ctx, t)
@@ -394,7 +363,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				ch := createChannel(ctx)
 				t := createRunningTask(ctx, ch)
 				before := retrieveTask(ctx, t.Key)
-				u := createUser(ctx)
+				u := CreateUser(ctx, db, layer)
 				grantDrop(ctx, u, ch, t)
 				canceled, cancel := context.WithCancel(ctx)
 				defer cancel()
@@ -414,7 +383,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				ch := createChannel(ctx)
 				t := createRunningTask(ctx, ch)
 				before := retrieveTask(ctx, t.Key)
-				u := createUser(ctx)
+				u := CreateUser(ctx, db, layer)
 				grant(
 					ctx,
 					u,

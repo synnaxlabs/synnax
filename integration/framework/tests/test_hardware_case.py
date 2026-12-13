@@ -7,10 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,7 +24,6 @@ from framework.models import STATUS
 from framework.test_case import TestCase
 
 _RECORDS = [
-    "devices",
     "ethercat.masters",
     "ethercat.slaves",
     "http.servers",
@@ -96,7 +97,15 @@ class _Case(HardwareCase):
     Synnax client."""
 
     def __init__(self, client: Any) -> None:
+        with patch.object(TestCase, "__init__", lambda self, **_: None):
+            super().__init__(name="case", results_dir=Path("."))
         self.client = client
+        self.name = "case"
+        self._status = STATUS.INITIALIZING
+        self._error_message = None
+        self._error_traceback = None
+        self.metrics = {}
+        self.log_client = LogClient(name=self.name)
 
     def run(self) -> None:
         pass
@@ -134,110 +143,144 @@ class Servers:
             raise self._error
 
 
-class Integration:
-    def __init__(self, servers: Servers) -> None:
-        self.servers = servers
+def create_case(
+    opcua: Servers | None = None,
+    modbus: Servers | None = None,
+    can: Servers | None = None,
+) -> _Case:
+    """Creates a case whose client holds no tasks and records OPC UA server, Modbus
+    server, and CAN bus deletes."""
+    return _Case(
+        SimpleNamespace(
+            opcua=SimpleNamespace(servers=opcua or Servers()),
+            modbus=SimpleNamespace(servers=modbus or Servers()),
+            can=SimpleNamespace(buses=can or Servers()),
+        )
+    )
 
 
-class Client:
-    """A client that holds no tasks and records OPC UA server deletes."""
-
-    def __init__(self, opcua: Servers) -> None:
-        self.opcua = Integration(opcua)
-
-
-class Case(HardwareCase):
-    """A HardwareCase that needs no Core."""
-
-    def __init__(self) -> None:
-        self.name = "case"
-        self._status = STATUS.INITIALIZING
-        self._error_message = None
-        self._error_traceback = None
-        self.metrics = {}
-        self.log_client = LogClient(name=self.name)
-        self._test_rack_keys = []
-        self._test_device_keys = []
-        self._test_ni_device_keys = []
-        self._test_server_keys = []
-        self._test_task_keys = []
-        self._test_icd_keys = []
-
-    def run(self) -> None:
-        pass
+_TRACKED = [
+    pytest.param("opcua", "track_test_opcua_servers", "OPC UA servers", id="opcua"),
+    pytest.param("modbus", "track_test_modbus_servers", "Modbus servers", id="modbus"),
+    pytest.param("can", "track_test_can_buses", "CAN buses", id="can"),
+]
+"""The records that teardown deletes: the create_case argument, the track method, and
+the name in the failure message."""
 
 
-def create_case(monkeypatch: pytest.MonkeyPatch, servers: Servers) -> Case:
-    case = Case()
-    monkeypatch.setattr(case, "client", Client(servers), raising=False)
-    return case
+@pytest.mark.parametrize(("kind", "track", "label"), _TRACKED)
+class TestTrackTestRecords:
+    """Deletes the tracked records in teardown."""
 
-
-class TestTrackTestServers:
-    """Deletes the tracked OPC UA servers in teardown."""
-
-    def test_should_delete_the_tracked_servers(
-        self, monkeypatch: pytest.MonkeyPatch
+    def test_should_delete_the_tracked_records(
+        self, kind: str, track: str, label: str
     ) -> None:
-        servers = Servers()
-        case = create_case(monkeypatch, servers)
-        keys: list[sy.opcua.server.Key] = [uuid4(), uuid4()]
-        case.track_test_servers(keys)
+        records = Servers()
+        case = create_case(**{kind: records})
+        keys = [uuid4(), uuid4()]
+        getattr(case, track)(keys)
         case.teardown()
-        assert servers.deleted == [keys]
+        assert records.deleted == [keys]
         assert case._error_message is None
 
+    def test_should_delete_nothing_with_no_tracked_records(
+        self, kind: str, track: str, label: str
+    ) -> None:
+        records = Servers()
+        case = create_case(**{kind: records})
+        case.teardown()
+        assert records.deleted == []
+
+    def test_should_fail_the_case_when_a_delete_fails(
+        self, kind: str, track: str, label: str
+    ) -> None:
+        records = Servers(RuntimeError("refused"))
+        case = create_case(**{kind: records})
+        getattr(case, track)([uuid4()])
+        case.teardown()
+        assert case._error_message == f"Failed to delete test {label}: refused"
+
+
+@pytest.mark.parametrize(("kind", "track", "label"), _TRACKED[:2])
+class TestDeleteTestServers:
+    """Deletes the tracked OPC UA and Modbus servers before teardown."""
+
     def test_should_not_delete_a_server_twice(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, kind: str, track: str, label: str
     ) -> None:
         servers = Servers()
-        case = create_case(monkeypatch, servers)
-        keys: list[sy.opcua.server.Key] = [uuid4()]
-        case.track_test_servers(keys)
+        case = create_case(**{kind: servers})
+        keys = [uuid4()]
+        getattr(case, track)(keys)
         case.delete_test_servers()
         case.teardown()
         assert servers.deleted == [keys]
         assert case._error_message is None
 
     def test_should_keep_the_servers_when_an_early_delete_fails(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, kind: str, track: str, label: str
     ) -> None:
         servers = Servers(RuntimeError("refused"))
-        case = create_case(monkeypatch, servers)
-        keys: list[sy.opcua.server.Key] = [uuid4()]
-        case.track_test_servers(keys)
+        case = create_case(**{kind: servers})
+        keys = [uuid4()]
+        getattr(case, track)(keys)
         with pytest.raises(RuntimeError):
             case.delete_test_servers()
         case.teardown()
         assert servers.deleted == [keys, keys]
 
-    def test_should_delete_nothing_with_no_tracked_servers(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        servers = Servers()
-        case = create_case(monkeypatch, servers)
-        case.teardown()
-        assert servers.deleted == []
-
-    def test_should_fail_the_case_when_a_delete_fails(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        servers = Servers(RuntimeError("refused"))
-        case = create_case(monkeypatch, servers)
-        case.track_test_servers([uuid4()])
-        case.teardown()
-        assert case._error_message == "Failed to delete test OPC UA servers: refused"
-
     def test_should_track_no_servers_when_built(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, kind: str, track: str, label: str
     ) -> None:
-        monkeypatch.setattr(TestCase, "__init__", lambda self, **_: None)
-        case = _Case.__new__(_Case)
-        HardwareCase.__init__(case, name="case", results_dir=Path("."))
         servers = Servers()
-        monkeypatch.setattr(case, "client", Client(servers), raising=False)
+        case = create_case(**{kind: servers})
         case.delete_test_servers()
-        keys: list[sy.opcua.server.Key] = [uuid4()]
-        case.track_test_servers(keys)
+        keys = [uuid4()]
+        getattr(case, track)(keys)
         case.delete_test_servers()
         assert servers.deleted == [keys]
+
+
+class TestDeleteTestHTTPServers:
+    """Deletes the given tasks, then the tracked HTTP servers."""
+
+    def test_should_delete_the_tasks_before_the_tracked_servers(self) -> None:
+        calls: list[tuple[str, list[Any]]] = []
+        client = SimpleNamespace(
+            tasks=SimpleNamespace(delete=lambda keys: calls.append(("task", keys))),
+            http=SimpleNamespace(
+                servers=SimpleNamespace(
+                    delete=lambda keys: calls.append(("server", list(keys)))
+                )
+            ),
+        )
+        servers = [uuid.uuid4(), uuid.uuid4()]
+        task = uuid.uuid4()
+        case = _Case(client)
+        case.track_test_http_servers(servers)
+        case.delete_test_http_servers([task])
+        assert calls == [("task", [task]), ("server", servers)]
+        case.delete_test_http_servers([])
+        assert calls == [("task", [task]), ("server", servers)]
+
+
+class TestTeardown:
+    """Deletes the records that a case tracks."""
+
+    @pytest.mark.parametrize(
+        ("path", "track"),
+        [
+            ("serial.ports", "track_test_serial_ports"),
+            ("tcp.servers", "track_test_tcp_servers"),
+            ("udp.sockets", "track_test_udp_sockets"),
+        ],
+    )
+    def test_should_delete_the_tracked_records(self, path: str, track: str) -> None:
+        tracked, kept = uuid4(), uuid4()
+        client = _Client(racks=[1])
+        client.add(path, tracked, rack=1)
+        client.add(path, kept, rack=1)
+        case = _Case(client)
+        getattr(case, track)([tracked])
+        case.teardown()
+        assert client.keys(path, rack=1) == [kept]

@@ -10,7 +10,11 @@
 import "zod/compile";
 
 import { ResizeObserver } from "@juggle/resize-observer";
-import { installDragEvent, preloadTimeLanguage } from "@synnaxlabs/lyra/testutil";
+import {
+  installDragEvent,
+  installInnerText,
+  preloadTimeLanguage,
+} from "@synnaxlabs/lyra/testutil";
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 import { configure } from "@testing-library/react";
 import { afterAll, beforeAll, vi } from "vitest";
@@ -45,6 +49,7 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = () => {};
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  installInnerText();
   // jsdom does not implement matchMedia. Every query reports no match and never
   // changes.
   vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>

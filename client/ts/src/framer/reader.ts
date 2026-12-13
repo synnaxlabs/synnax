@@ -17,7 +17,7 @@ import {
   type StrideReduction,
   TimeRange,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";

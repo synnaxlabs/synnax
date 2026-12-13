@@ -14,7 +14,7 @@ import {
   synnaxParamsZ,
 } from "@synnaxlabs/client";
 import { deep } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";

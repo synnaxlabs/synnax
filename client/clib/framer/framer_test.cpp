@@ -89,14 +89,14 @@ void expect_string_write_rejected(
     ASSERT_NE(client, nullptr) << err.message;
     SynnaxWriter *writer = open_test_writer(
         client,
-        x::telem::TimeStamp::now().nanoseconds(),
+        x::telem::Timestamp::now().nanoseconds(),
         {index.key, data.key},
         &err
     );
     ASSERT_NE(writer, nullptr) << err.message;
 
     const uint32_t channels[] = {data.key};
-    const int64_t timestamps[] = {x::telem::TimeStamp::now().nanoseconds()};
+    const int64_t timestamps[] = {x::telem::Timestamp::now().nanoseconds()};
     const int32_t code = synnax_writer_write_strings(
         writer,
         index.key,
@@ -168,14 +168,14 @@ void expect_fixed_write_rejected(
     ASSERT_NE(client, nullptr) << err.message;
     SynnaxWriter *writer = open_test_writer(
         client,
-        x::telem::TimeStamp::now().nanoseconds(),
+        x::telem::Timestamp::now().nanoseconds(),
         {time.key, data.key},
         &err
     );
     ASSERT_NE(writer, nullptr) << err.message;
 
     const uint32_t channels[] = {data.key};
-    const int64_t timestamps[] = {x::telem::TimeStamp::now().nanoseconds()};
+    const int64_t timestamps[] = {x::telem::Timestamp::now().nanoseconds()};
     const int32_t code = synnax_writer_write(
         writer,
         time.key,
@@ -220,7 +220,7 @@ void expect_fixed_round_trip(
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const auto base = x::telem::TimeStamp::now();
+    const auto base = x::telem::Timestamp::now();
     std::vector<int64_t> timestamps;
     for (size_t i = 1; i <= values.size(); i++)
         timestamps.push_back(
@@ -386,7 +386,7 @@ TEST(ClibWriter, testWritesFixedWidthRoundTrip) {
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const auto base = x::telem::TimeStamp::now();
+    const auto base = x::telem::Timestamp::now();
     std::vector<int64_t> timestamps;
     for (int i = 1; i <= 4; i++)
         timestamps.push_back((base + x::telem::SECOND * i).nanoseconds());
@@ -490,7 +490,7 @@ TEST(ClibWriter, testWritesStringsRoundTrip) {
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const auto base = x::telem::TimeStamp::now();
+    const auto base = x::telem::Timestamp::now();
     std::vector<int64_t> timestamps;
     for (int i = 1; i <= 3; i++)
         timestamps.push_back((base + x::telem::SECOND * i).nanoseconds());
@@ -580,7 +580,7 @@ TEST(ClibWriter, testWritesMultiChannelFixedWidthRoundTrip) {
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const auto base = x::telem::TimeStamp::now();
+    const auto base = x::telem::Timestamp::now();
     std::vector<int64_t> timestamps;
     for (int i = 1; i <= 3; i++)
         timestamps.push_back((base + x::telem::SECOND * i).nanoseconds());
@@ -668,7 +668,7 @@ TEST(ClibWriter, testWritesMultiChannelStringsRoundTrip) {
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const auto base = x::telem::TimeStamp::now();
+    const auto base = x::telem::Timestamp::now();
     std::vector<int64_t> timestamps;
     for (int i = 1; i <= 2; i++)
         timestamps.push_back((base + x::telem::SECOND * i).nanoseconds());
@@ -727,7 +727,7 @@ TEST(ClibWriter, testRejectsOpenWriterOnNonexistentChannel) {
     SynnaxWriter *writer = nullptr;
     const int32_t code = synnax_writer_open(
         client,
-        x::telem::TimeStamp::now().nanoseconds(),
+        x::telem::Timestamp::now().nanoseconds(),
         channels,
         2,
         nullptr,

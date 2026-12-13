@@ -32,6 +32,7 @@
 #include "x/cpp/log/log.h"
 
 #include "driver/bypass/bypass.h"
+#include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/outbox/outbox.h"
 #include "driver/task/operation.h"
@@ -45,13 +46,13 @@ struct RackWarning {
     /// @brief why it happened and what to do now.
     std::string description;
     /// @brief when the warning stops showing, or zero to show it until it is replaced.
-    x::telem::TimeStamp clears_at = x::telem::TimeStamp(0);
+    x::telem::Timestamp clears_at = x::telem::Timestamp(0);
 
     [[nodiscard]] bool empty() const { return this->message.empty(); }
 
     /// @returns the warning as it shows at now: empty once it clears.
-    [[nodiscard]] RackWarning at(const x::telem::TimeStamp now) const {
-        if (this->clears_at != x::telem::TimeStamp(0) && now >= this->clears_at)
+    [[nodiscard]] RackWarning at(const x::telem::Timestamp now) const {
+        if (this->clears_at != x::telem::Timestamp(0) && now >= this->clears_at)
             return {};
         return *this;
     }
@@ -128,6 +129,14 @@ public:
     virtual std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>
     outbox() = 0;
 
+    /// @brief returns the budget that all tasks share for frames that wait for the
+    /// Core, or nullptr if not available.
+    virtual std::shared_ptr<bypass::Budget> queue_budget() { return nullptr; }
+
+    /// @brief returns how tasks hold frames for the Core while it is slow or
+    /// unreachable.
+    virtual bypass::OutageConfig outage() { return {}; }
+
     /// @brief returns the rack key for this driver, used as the group identity for
     /// Core-side deduplication filtering.
     virtual synnax::rack::Key rack_key() { return 0; }
@@ -159,10 +168,6 @@ public:
     /// @returns the first error of the writes. Call it again on error.
     [[nodiscard]] virtual x::errors::Error resend_statuses() = 0;
 
-    /// @brief keeps the status as the latest status of its device, for the next flush
-    /// to write. Never waits for the Core.
-    virtual void set_device_status(synnax::device::Status status) = 0;
-
     /// @brief keeps the status as the latest status of its device, a typed resource
     /// such as a TCP server, for the next flush to write. Never waits for the Core.
     virtual void set_device_status(synnax::status::Status<x::json::json> status) = 0;
@@ -186,8 +191,7 @@ public:
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
     std::mutex mu;
-    std::vector<synnax::device::Status> device_statuses;
-    std::vector<synnax::status::Status<x::json::json>> resource_statuses;
+    std::vector<synnax::status::Status<x::json::json>> device_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
     std::shared_ptr<control::States> states;
@@ -236,14 +240,9 @@ public:
 
     x::errors::Error resend_statuses() override { return x::errors::NIL; }
 
-    void set_device_status(synnax::device::Status status) override {
-        std::lock_guard lock(this->mu);
-        this->device_statuses.push_back(std::move(status));
-    }
-
     void set_device_status(synnax::status::Status<x::json::json> status) override {
         std::lock_guard lock(this->mu);
-        this->resource_statuses.push_back(std::move(status));
+        this->device_statuses.push_back(std::move(status));
     }
 
     x::errors::Error flush_device_statuses() override { return x::errors::NIL; }
@@ -265,18 +264,18 @@ public:
         return this->statuses;
     }
 
-    /// @brief returns a copy of the device statuses, safe to read while tasks send
-    /// more.
-    std::vector<synnax::device::Status> device_snapshot() {
+    /// @brief returns the last status, or an empty status before the first. Safe to
+    /// read while tasks send more.
+    synnax::task::Status last_status() {
         std::lock_guard lock(this->mu);
-        return this->device_statuses;
+        return this->statuses.empty() ? synnax::task::Status{} : this->statuses.back();
     }
 
-    /// @brief returns a copy of the statuses of typed devices, safe to read while tasks
-    /// send more.
-    std::vector<synnax::status::Status<x::json::json>> resource_snapshot() {
+    /// @brief returns a copy of the device statuses, safe to read while tasks send
+    /// more.
+    std::vector<synnax::status::Status<x::json::json>> device_snapshot() {
         std::lock_guard lock(this->mu);
-        return this->resource_statuses;
+        return this->device_statuses;
     }
 
     /// @brief drops every status, safe to call while tasks send more.
@@ -284,7 +283,6 @@ public:
         std::lock_guard lock(this->mu);
         this->statuses.clear();
         this->device_statuses.clear();
-        this->resource_statuses.clear();
     }
 };
 
@@ -293,6 +291,8 @@ public:
 class SynnaxContext final : public Context {
     std::shared_ptr<bypass::Bus> bypass_bus;
     std::shared_ptr<control::States> states;
+    std::shared_ptr<bypass::Budget> budget;
+    bypass::OutageConfig outage_cfg;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
     std::shared_ptr<DeviceStatusCache> device_statuses;
@@ -318,7 +318,7 @@ class SynnaxContext final : public Context {
     }
 
     void write(synnax::task::Status &status) {
-        if (status.time == 0) status.time = x::telem::TimeStamp::now();
+        if (status.time == 0) status.time = x::telem::Timestamp::now();
         status.details.rack = this->rack;
         if (const auto err = this->statuses->set(status); err)
             LOG(ERROR) << "[task.context] failed to write task status update: " << err;
@@ -333,11 +333,14 @@ public:
         const std::shared_ptr<bypass::Bus> &bus = nullptr,
         const std::shared_ptr<control::States> &control_states = nullptr,
         const synnax::rack::Key rack_key = 0,
+        const bypass::OutageConfig &outage = {},
         const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY
     ):
         Context(client),
         bypass_bus(bus),
         states(control_states),
+        budget(std::make_shared<bypass::Budget>(outage.queue_size)),
+        outage_cfg(outage),
         rack(rack_key),
         statuses(std::move(statuses)),
         device_statuses(std::move(device_statuses)),
@@ -350,7 +353,7 @@ public:
 
     RackWarning rack_warning() override {
         std::lock_guard lock{this->warning_mu};
-        return this->warning.at(x::telem::TimeStamp::now());
+        return this->warning.at(x::telem::Timestamp::now());
     }
 
     /// @brief sets the warning that the rack status shows. An empty one clears it.
@@ -360,6 +363,10 @@ public:
     }
 
     std::shared_ptr<control::States> control_states() override { return this->states; }
+
+    std::shared_ptr<bypass::Budget> queue_budget() override { return this->budget; }
+
+    bypass::OutageConfig outage() override { return this->outage_cfg; }
 
     synnax::rack::Key rack_key() override { return this->rack; }
 
@@ -386,10 +393,6 @@ public:
         const auto err = this->statuses->resend();
         const auto device_err = this->device_statuses->resend();
         return err ? err : device_err;
-    }
-
-    void set_device_status(synnax::device::Status status) override {
-        this->device_statuses->set(status);
     }
 
     void set_device_status(synnax::status::Status<x::json::json> status) override {
@@ -644,7 +647,8 @@ public:
         const std::shared_ptr<synnax::Synnax> &client,
         std::unique_ptr<Factory> factory,
         std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
-        const ManagerConfig &cfg = {}
+        const ManagerConfig &cfg = {},
+        const bypass::OutageConfig &outage = {}
     ):
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
@@ -658,6 +662,7 @@ public:
             std::make_shared<bypass::Bus>(),
             this->control_states,
             this->rack.key,
+            outage,
             cfg.core_warning_delay
         )),
         factory(std::move(factory)),

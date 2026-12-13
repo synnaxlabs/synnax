@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_, user as user_
+from synnax.panel import actions_gen
 from synnax.panel.types_gen import (
     Cursor,
     Key,
@@ -34,16 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     panels: list[Panel]
-
-
-class _SetPayload(BaseModel):
-    path: list[str]
-    value: Any
-
-
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: _SetPayload
 
 
 class Client:
@@ -105,9 +96,8 @@ class Client:
         :param key: The key of the panel to rename.
         :param name: The new name for the panel.
         """
-        req = DispatchRequest[Key, _SetAction](
-            key=key, actions=[_SetAction(set=_SetPayload(path=["name"], value=name))]
-        )
+        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
         self._client.send("/panel/dispatch", req, Empty)
 
     @overload

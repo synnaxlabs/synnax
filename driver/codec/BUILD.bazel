@@ -72,6 +72,7 @@ cc_test(
         "decode_fixture_test.cpp",
         "encode_fixture_test.cpp",
         "json_test.cpp",
+        "round_check_test.cpp",
         "text_test.cpp",
     ],
     data = [

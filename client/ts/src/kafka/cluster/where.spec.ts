@@ -10,6 +10,7 @@
 import { compare, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { group } from "@/group";
 import { kafka } from "@/kafka";
 import { vectors } from "@/testutil/vectors";
 
@@ -29,7 +30,9 @@ describe("whereZ", () => {
     ({ where, expected }) => {
       const parsed = kafka.cluster.whereZ.parse(where);
       const matched = records
-        .filter(([, record]) => kafka.cluster.matches(record, parsed))
+        .filter(([, record]) =>
+          kafka.cluster.matches(group.MEMBER_LINES, record, parsed),
+        )
         .map(([alias]) => alias);
       expect(matched.sort()).toEqual([...expected].sort());
     },

@@ -28,7 +28,6 @@
 #include "x/cpp/json/json.h"
 
 namespace x::telem {
-// private namespace for internal constants
 namespace details {
 constexpr int64_t NANOSECOND = 1;
 constexpr int64_t MICROSECOND = NANOSECOND * 1e3;
@@ -291,8 +290,8 @@ public:
     }
 
     /// @brief parses a run of amounts and units, such as "30s", "2h 30min", "1.5
-    /// hours", or ".5d", with the units of the TypeScript TimeSpan.parse. It also
-    /// reads clock form: "1:30" is hours and minutes, "1:30:29.5" adds seconds.
+    /// hours", or ".5d", with the units of the TypeScript TimeSpan.parse. It also reads
+    /// clock form: "1:30" is hours and minutes, "1:30:29.5" adds seconds.
     /// @returns the span, or a validation error when the text is neither form or
     /// overflows.
     static std::pair<TimeSpan, x::errors::Error> parse(std::string_view text);

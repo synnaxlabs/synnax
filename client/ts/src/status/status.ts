@@ -16,7 +16,7 @@ import {
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { label } from "@/label";
 import type { resource } from "@/resource";

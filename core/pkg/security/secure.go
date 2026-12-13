@@ -12,6 +12,7 @@ package security
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"net"
 	"os"
 	"slices"
@@ -57,6 +58,11 @@ func (r *refusedHosts) add(host string) bool {
 }
 
 func newSecureProvider(cfg ProviderConfig) (Provider, error) {
+	if cfg.KeyExchange == KeyExchangeCNSA2 {
+		if err := restrictCipherSuites(); err != nil {
+			return nil, err
+		}
+	}
 	l, err := cert.NewLoader(cfg.LoaderConfig)
 	if err != nil {
 		return nil, err
@@ -136,24 +142,48 @@ func (p *secureProvider) baseTLSConfig(
 		ClientCAs:            p.certPool,
 		GetClientCertificate: p.getClientCert,
 		MinVersion:           tls.VersionTLS13,
-		NextProtos:           []string{"http/1.1", "h2"},
+		NextProtos:           []string{"h2", "http/1.1"},
 	}
-	if *p.HybridKeyExchangeRequired {
-		cfg.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
-		cfg.GetConfigForClient = p.warnWithoutHybrid
+	if groups := p.KeyExchange.groups(); groups != nil {
+		cfg.CurvePreferences = groups
+		cfg.GetConfigForClient = p.warnRefused
 	}
 	return cfg
 }
 
-// warnWithoutHybrid logs a warning, once for each remote host, when a client does not
-// offer X25519MLKEM768. The handshake then fails because the config allows no other
-// key exchange. It returns a nil config, so the handshake uses the listener's config.
-func (p *secureProvider) warnWithoutHybrid(
-	hello *tls.ClientHelloInfo,
-) (*tls.Config, error) {
-	if slices.Contains(hello.SupportedCurves, tls.X25519MLKEM768) {
-		return nil, nil
+// warnRefused logs a warning, once for each remote host, when a client offers none of
+// the key exchange groups that the mode accepts, or in cnsa2 does not offer the
+// TLS_AES_256_GCM_SHA384 cipher suite. crypto/tls then fails the handshake. It returns
+// a nil config, so the handshake uses the listener's config.
+func (p *secureProvider) warnRefused(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+	groups := p.KeyExchange.groups()
+	if !slices.ContainsFunc(hello.SupportedCurves, func(c tls.CurveID) bool {
+		return slices.Contains(groups, c)
+	}) {
+		p.warn(hello, fmt.Sprintf(
+			"refused a TLS client that offers none of the key exchange groups "+
+				"that --key-exchange=%s needs (%s). Update the client runtime, "+
+				"or start the Core with a different --key-exchange (%s)",
+			p.KeyExchange,
+			groupNames(groups),
+			KeyExchangeModes,
+		))
+	} else if p.KeyExchange == KeyExchangeCNSA2 &&
+		!slices.Contains(hello.CipherSuites, cnsa2Suite) {
+		p.warn(hello, fmt.Sprintf(
+			"refused a TLS client that does not offer the %s cipher suite that "+
+				"--key-exchange=%s needs. Update the cipher suites of the client, "+
+				"or start the Core with a different --key-exchange (%s)",
+			tls.CipherSuiteName(cnsa2Suite),
+			p.KeyExchange,
+			KeyExchangeModes,
+		))
 	}
+	return nil, nil
+}
+
+// warn logs msg once for each remote host of hello.
+func (p *secureProvider) warn(hello *tls.ClientHelloInfo, msg string) {
 	host := "unknown"
 	if hello.Conn != nil {
 		host = hello.Conn.RemoteAddr().String()
@@ -162,14 +192,8 @@ func (p *secureProvider) warnWithoutHybrid(
 		}
 	}
 	if p.refused.add(host) {
-		p.L.Warn(
-			"refused a TLS client that does not offer hybrid key exchange "+
-				"X25519MLKEM768. Update the client runtime, or start the Core "+
-				"without --hybrid-key-exchange-required",
-			zap.String("remote_host", host),
-		)
+		p.L.Warn(msg, zap.String("remote_host", host))
 	}
-	return nil, nil
 }
 
 func (p *secureProvider) getClientCert(

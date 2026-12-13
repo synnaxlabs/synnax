@@ -49,30 +49,33 @@ public:
         return this->requests;
     }
 
-    std::pair<RS, x::errors::Error>
-    send(const std::string &target, RQ &request) override {
-        return this->exec(target, request, std::nullopt, nullptr);
-    }
-
-    std::pair<RS, x::errors::Error> send_until(
-        const std::string &target,
-        RQ &request,
-        const std::chrono::system_clock::time_point deadline
-    ) override {
-        return this->exec(target, request, deadline, nullptr);
-    }
+    /// @brief the context params of each request, as middleware received them.
+    std::vector<std::unordered_map<std::string, std::string>> params;
 
     /// @brief runs the middleware, then fails the request with x::errors::CANCELLED
-    /// if canceler cancelled, as a transport does.
-    std::pair<RS, x::errors::Error> send_cancellable(
+    /// if the canceler cancelled, as a transport does.
+    std::pair<RS, x::errors::Error> send_with(
         const std::string &target,
         RQ &request,
-        const std::shared_ptr<Canceler> &canceler
+        const SendOptions &opts
     ) override {
-        return this->exec(target, request, std::nullopt, canceler);
+        {
+            std::lock_guard lock(this->requests_mu);
+            requests.push_back(request);
+        }
+        deadlines.push_back(opts.deadline);
+        if (responses.empty())
+            throw std::runtime_error("mock unary client has no responses left!");
+        auto ctx = Context("mock", x::url::URL(target), TransportVariant::STREAM);
+        ctx.deadline = opts.deadline;
+        ctx.canceler = opts.canceler;
+        for (const auto &[k, v]: opts.params)
+            ctx.set(k, v);
+        return mw.exec(ctx, this, request);
     }
 
     FinalizerReturn<RS> operator()(Context outboundContext, RQ &req) override {
+        params.push_back(outboundContext.params);
         if (outboundContext.canceler != nullptr &&
             outboundContext.canceler->is_cancelled())
             return {outboundContext, x::errors::CANCELLED, RS()};
@@ -86,24 +89,5 @@ public:
 private:
     MiddlewareCollector<RQ, RS> mw;
     mutable std::mutex requests_mu;
-
-    std::pair<RS, x::errors::Error> exec(
-        const std::string &target,
-        RQ &request,
-        const std::optional<std::chrono::system_clock::time_point> deadline,
-        const std::shared_ptr<Canceler> &canceler
-    ) {
-        {
-            std::lock_guard lock(this->requests_mu);
-            requests.push_back(request);
-        }
-        deadlines.push_back(deadline);
-        if (responses.empty())
-            throw std::runtime_error("mock unary client has no responses left!");
-        auto ctx = Context("mock", x::url::URL(target), TransportVariant::STREAM);
-        ctx.deadline = deadline;
-        ctx.canceler = canceler;
-        return mw.exec(ctx, this, request);
-    }
 };
 }

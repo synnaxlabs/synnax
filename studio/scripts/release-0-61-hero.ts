@@ -34,7 +34,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const rack = rackItem(page, "Node 1");
     await session.waitFor(rack);
     await session.click(rack, { text: true });
-    const broker = capture.treeItem(page, "device:", MQTT.name);
+    const broker = capture.treeItem(page, "mqtt_broker:", MQTT.name);
     await session.waitFor(broker);
     await capture.contextMenu(session, broker, "Create read task");
     session.endZoom();
@@ -55,7 +55,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       await session.waitFor(check);
       await session.click(check, { zoom: false });
     }
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settleWall(1000);
     await session.settle(1000);
     await session.still("window");

@@ -397,8 +397,10 @@ func numeric(k payload.Kind) bool {
 		return true
 	case payload.KindString, payload.KindTimestamp, payload.KindJSON,
 		payload.KindUUID, payload.KindBytes:
+		return false
+	default:
+		panic(errors.Newf("codec: unknown kind %s", k))
 	}
-	return false
 }
 
 func newEncodeField(
@@ -478,8 +480,10 @@ func converted(k payload.Kind, dt telem.DataType, scaled, bounded bool) bool {
 		return dk != payload.KindBoolean
 	case payload.KindString, payload.KindTimestamp, payload.KindJSON,
 		payload.KindUUID, payload.KindBytes:
+		return false
+	default:
+		panic(errors.Newf("codec: unknown kind %s", k))
 	}
-	return false
 }
 
 // checkPresent returns an error when no field in fields is at or inside pointer, the
@@ -791,8 +795,10 @@ func (f *encodeField) encode(dst, sample []byte) ([]byte, error) {
 		return appendBoolean(dst, v)
 	case payload.KindInteger, payload.KindUnsigned, payload.KindString,
 		payload.KindTimestamp, payload.KindJSON, payload.KindUUID, payload.KindBytes:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("codec: %s fields are never converted", f.kind))
 	}
-	panic(fmt.Sprintf("codec: %s fields are never converted", f.kind))
 }
 
 // appendWord appends the word of sample to dst. It returns a validation error when no

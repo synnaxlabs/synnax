@@ -42,7 +42,8 @@ every frame.
 
 1. In the devices toolbar, right-click the device and select **Create digital write
    task**.
-2. Set **State update rate**.
+2. Set **State update rate**, and **Execution rate** for a clocked task. See
+   [execution rate](#execution-rate).
 3. The task starts with one channel. To add more, click **Add channel**, or click a free
    line in the map above the channel list. See [ports](/reference/hardware/tasks#ports).
 4. In the channel list, select the **Device** and enter the **Port** and the **Line** of
@@ -132,11 +133,28 @@ await task.start();
 
 ## Task options
 
-| Console label     | Python field           | Default | Notes                                                     |
-| ----------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| State update rate | `state_rate`           | 10 Hz   | How often the task writes the state channels.             |
-| Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Console label     | Python field           | Default | Notes                                                                 |
+| ----------------- | ---------------------- | ------- | --------------------------------------------------------------------- |
+| State update rate | `state_rate`           | 10 Hz   | How often the task writes the state channels.                         |
+| Execution rate    | `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
+| Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).             |
+| Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.                          |
+
+### Execution rate
+
+With an execution rate of 0, the task writes each command to the outputs at once. With a
+rate above 0, a clock on the device applies the commands at that rate. Each tick, the
+task writes the latest value of each output once, and the outputs change at the next
+tick. A command that a newer one replaces within one tick never reaches the outputs.
+
+Set the execution rate to about 2 times the rate of the commands. Then each command gets
+its own tick, also when commands come a little early or late. At the rate of the
+commands, two commands can come in one tick, and the first one never reaches the
+outputs.
+
+Use a rate for fast control loops on a CompactRIO. A CompactDAQ chassis does not support
+this mode, so the task fails to start with a rate above 0. With a rate, the task writes
+all its outputs as one DAQmx task.
 
 <Divider.Divider x />
 
@@ -207,6 +225,20 @@ Another running task writes to the same index channel. The error names that task
 <Problem.Fix>
 
 Stop the other task, or move its channels into this task.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Missed clock ticks"}>
+<Problem.Cause>
+
+The task wrote commands later than the clock of its execution rate. The outputs changed
+one or more ticks late. The warning shows until the task restarts.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Execution rate**.
 
 </Problem.Fix>
 </Problem.Item>

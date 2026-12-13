@@ -98,7 +98,7 @@ ref_from_proto(const ::service::color::pb::Ref &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {{}, x::errors::Error(x::errors::VALIDATION, "Ref: no variant set")};
+            return {{}, x::errors::Error(x::errors::DECODE, "Ref: no variant set")};
     }
 }
 

@@ -100,7 +100,7 @@ first.
 import synnax as sy
 from synnax import mqtt
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 cmd_time = client.channels.create(
     name="valve1_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -182,7 +182,7 @@ A binding fills one field of the message from a command channel or a fixed value
 
 | Setting                          | Default | Notes                                                               |
 | -------------------------------- | ------- | ------------------------------------------------------------------- |
-| Kind <small>`type`</small>       |         | `channel` or `value`.                                               |
+| Source <small>`type`</small>     |         | `channel` or `value`.                                               |
 | Field <small>`field`</small>     |         | The field to fill.                                                  |
 | Channel <small>`channel`</small> |         | Channel bindings only. The command channel whose commands it sends. |
 | Value <small>`value`</small>     |         | Value bindings only. The fixed value that it sends.                 |

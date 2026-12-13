@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { ni } from "@synnaxlabs/client";
+import type { closedBounds } from "@synnaxlabs/x";
+
 import type {
   AIChannel,
   AIChannelType,
@@ -98,3 +101,49 @@ export const aiRangeUnits = (channel: AIChannel): RangeUnits => {
 /** @returns the units of an analog output channel's range. */
 export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
   scaledUnits(channel) ?? fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
+
+type RangesField =
+  "aiCurrentRanges" | "aiVoltageRanges" | "aoCurrentRanges" | "aoVoltageRanges";
+
+// The hardware field that lists the device ranges for each type.
+const AI_DEVICE_RANGES: Partial<Record<AIChannelType, RangesField>> = {
+  ai_current: "aiCurrentRanges",
+  ai_voltage: "aiVoltageRanges",
+};
+
+const AO_DEVICE_RANGES: Partial<Record<AOChannelType, RangesField>> = {
+  ao_current: "aoCurrentRanges",
+  ao_voltage: "aoVoltageRanges",
+};
+
+const deviceRanges = (
+  channel: AIChannel | AOChannel,
+  field: RangesField | undefined,
+  hardware: ni.device.Hardware | undefined,
+): closedBounds.ClosedBounds[] =>
+  field == null || hardware == null || scaledUnits(channel) != null
+    ? []
+    : hardware[field];
+
+/**
+ * @returns the ranges of the device that an analog input channel's range can take, or
+ * none when a custom scale puts the range in its scaled units, or when an external
+ * shunt sets the current range.
+ */
+export const aiDeviceRanges = (
+  channel: AIChannel,
+  hardware?: ni.device.Hardware,
+): closedBounds.ClosedBounds[] =>
+  channel.type === "ai_current" && channel.shuntResistorLoc === "External"
+    ? []
+    : deviceRanges(channel, AI_DEVICE_RANGES[channel.type], hardware);
+
+/**
+ * @returns the ranges of the device that an analog output channel's range can take, or
+ * none when a custom scale puts the range in its scaled units.
+ */
+export const aoDeviceRanges = (
+  channel: AOChannel,
+  hardware?: ni.device.Hardware,
+): closedBounds.ClosedBounds[] =>
+  deviceRanges(channel, AO_DEVICE_RANGES[channel.type], hardware);

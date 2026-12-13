@@ -11,7 +11,7 @@ import { type ethercat, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Status } from "@synnaxlabs/lyra/status";
 import { useEffect, useRef } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { useReplace } from "@/feature/ethercat/device/queries";
 import {

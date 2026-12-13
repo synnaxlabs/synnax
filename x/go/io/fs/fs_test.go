@@ -152,6 +152,24 @@ var _ = Describe("FS", func() {
 					Expect(file.Close()).To(Succeed())
 					Expect(fs.Remove("test_file.txt")).To(Succeed())
 				})
+				It("Should keep the size of the file info after a later write", func() {
+					file := MustSucceed(fs.Open("test_file.txt", os.O_CREATE|os.O_RDWR))
+					fromFS := MustSucceed(fs.Stat("test_file.txt"))
+					fromFile := MustSucceed(file.Stat())
+					Expect(file.Write([]byte("tacocat"))).To(Equal(7))
+					Expect(fromFS.Size()).To(BeZero())
+					Expect(fromFile.Size()).To(BeZero())
+					Expect(file.Close()).To(Succeed())
+				})
+				It("Should keep the name of the file info after a rename", func() {
+					writeFile(os.O_CREATE|os.O_WRONLY, "tacocat")
+					stats := MustSucceed(fs.Stat("test_file.txt"))
+					listed := MustSucceed(fs.List(""))
+					Expect(fs.Rename("test_file.txt", "renamed.txt")).To(Succeed())
+					Expect(stats.Name()).To(Equal("test_file.txt"))
+					Expect(listed).To(HaveLen(1))
+					Expect(listed[0].Name()).To(Equal("test_file.txt"))
+				})
 			})
 			Describe("Open", func() {
 				Describe("Create test CREATE flag", func() {

@@ -17,7 +17,7 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
@@ -39,7 +39,7 @@
 
 namespace driver::can {
 namespace {
-const x::telem::TimeStamp RECEIVED(5000);
+const x::telem::Timestamp RECEIVED(5000);
 
 /// @returns a channel of dt with key that index 1 indexes.
 synnax::channel::Channel
@@ -53,9 +53,9 @@ channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
 }
 
 /// @returns a classic CAN device on can0.
-synnax::can::Properties props() {
-    synnax::can::Properties p;
-    p.port = "can0";
+synnax::can::bus::Bus props() {
+    synnax::can::bus::Bus p;
+    p.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};
     return p;
 }
 
@@ -119,7 +119,7 @@ protected:
     void push(
         const std::uint32_t id,
         const std::vector<std::uint8_t> &data,
-        const x::telem::TimeStamp time = RECEIVED
+        const x::telem::Timestamp time = RECEIVED
     ) const {
         this->bus.socket->push({.data = testutil::frame(id, data), .time = time});
     }

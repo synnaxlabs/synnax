@@ -140,7 +140,10 @@ inline std::pair<Kind, x::errors::Error> kind_from_pb(::arc::types::pb::Kind pb)
         case ::arc::types::pb::KIND_BOOL:
             return {Kind::Bool, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Kind protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Kind protobuf value")
+            };
     }
 }
 
@@ -178,7 +181,13 @@ chan_direction_from_pb(::arc::types::pb::ChanDirection pb) {
         case ::arc::types::pb::CHAN_DIRECTION_READ_WRITE:
             return {ChanDirection::ReadWrite, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized ChanDirection protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized ChanDirection protobuf value"
+                )
+            };
     }
 }
 

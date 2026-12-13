@@ -10,6 +10,7 @@
 import json
 import sys
 import threading
+import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,7 @@ class Hold(TestCase):
         self.skip_reason = None
         self.metrics = {}
         self.log_client = LogClient(name=name)
+        self.results_dir = results_dir
 
     def run(self) -> None:
         pass
@@ -73,6 +75,7 @@ class Hold(TestCase):
             f.write(json.dumps(span) + "\\n")
             f.seek(0)
             attempts = sum(json.loads(line)["name"] == self.name for line in f)
+        (self.results_dir / "attempt").write_text(str(attempts))
         failed = attempts == 1 and self.name == self.params["fails_once"]
         self._status = STATUS.FAILED if failed else STATUS.PASSED
 """
@@ -152,6 +155,7 @@ def client(
     timeout_grace: float = 60.0,
     log: Callable[[str], None] = lambda message: None,
     conductor_range: sy.Range | None = None,
+    synnax: sy.Synnax | None = None,
 ) -> tuple[ExecutionClient, list[Sequence], list[models.Test]]:
     """Returns a client for the sequences, with the sequences to run and the list it
     records results in."""
@@ -171,7 +175,7 @@ def client(
         resources=Resources({resources.BROWSER: browsers}),
         options=DEFAULT_OPTIONS,
         run_dir=cases_dir.parent / "run",
-        client=None,
+        client=synnax,
         conductor_range=conductor_range,
         tests=results,
         tests_lock=threading.Lock(),
@@ -268,6 +272,33 @@ class TestExecutionClient:
         )
         with pytest.raises(ValueError, match="needs a client"):
             client(cases_dir, sequence("a", "plain"), conductor_range=conductor_range)
+
+    def test_test_range_error(self, cases_dir: Path) -> None:
+        """Should fail a test with the error that stopped the creation of its range."""
+
+        class Unreachable(sy.Range):
+            def create_child_range(self, **_: object) -> sy.Range:
+                raise ConnectionError("Core is unreachable")
+
+        class Offline(sy.Synnax):
+            def __init__(self) -> None:
+                pass
+
+        conductor_range = Unreachable(
+            key=uuid.uuid4(),
+            name="conductor",
+            time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
+        )
+        execution, loaded, results = client(
+            cases_dir,
+            sequence("a", "plain", hold=0.1),
+            conductor_range=conductor_range,
+            synnax=Offline(),
+        )
+        execution.run(loaded)
+        assert [(t.status, t.error_message) for t in results] == [
+            (STATUS.FAILED, "Core is unreachable")
+        ]
 
     def test_one_core(self, cases_dir: Path) -> None:
         """Should run sequences in order with one Core."""
@@ -428,6 +459,20 @@ class TestExecutionClient:
             ("a_0", STATUS.PASSED),
             ("a_1", STATUS.FLAKY),
         ]
+
+    def test_retry_bundle(self, cases_dir: Path) -> None:
+        """Should give a retry its own bundle and keep the bundle of the failed
+        attempt."""
+        execution, loaded, results = client(
+            cases_dir, sequence("a", "plain", "plain", fails_once="a_1")
+        )
+        execution.run(loaded)
+        tests = cases_dir.parent / "run" / "tests" / "lanes_spec"
+        assert (tests / "plain (a_1)" / "attempt").read_text() == "1"
+        retry = tests / "plain (a_1) (attempt 2)"
+        assert (retry / "attempt").read_text() == "2"
+        flaky = next(t for t in results if t.name == "a_1")
+        assert flaky.bundle_dir == str(retry)
 
     def test_retry_stopped_before_peers(self, cases_dir: Path) -> None:
         """Should keep the first result of a peer that a stopped retry does not run

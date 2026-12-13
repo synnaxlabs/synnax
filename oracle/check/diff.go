@@ -14,10 +14,8 @@ import (
 	"strings"
 )
 
-// unifiedDiff produces a tiny unified-style diff between want and got.
-// It is intentionally simple - line-by-line, no LCS - because the inputs
-// are generated files where every byte difference is a real change. We
-// don't need git's heuristics to surface a useful preview to the user.
+// unifiedDiff returns a short line-by-line diff between want and got. It does no LCS
+// matching, because every byte difference in a generated file is a real change.
 //
 // The output is bounded to roughly maxLines diff operations to keep
 // terminal output sane; substitutions count as one operation but emit

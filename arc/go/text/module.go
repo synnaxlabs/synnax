@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/set"
 )
 
 // LoaderConfig configures a Loader.
@@ -35,6 +34,9 @@ type LoaderConfig struct {
 	Ambient func() []*symbol.Symbol
 	// Config is the parser configuration for each module.
 	Config parser.Config
+	// ChannelNamesHidden hides channel names from the hints of each module's root, as
+	// symbol.WithChannelNamesHidden does.
+	ChannelNamesHidden bool
 }
 
 // unit is a loaded module, holding its lowered program and the variable nodes an
@@ -110,6 +112,7 @@ func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
 		ambient,
 		symbol.WithModules(l),
 		symbol.WithParserConfig(l.cfg.Config),
+		symbol.WithChannelNamesHidden(l.cfg.ChannelNamesHidden),
 	)
 	root.Name, root.UserDefined = path, true
 	u, diag := analyzeUnit(ctx, parsed, root, true, []parser.Config{l.cfg.Config})
@@ -150,23 +153,26 @@ func LoadedPaths(root *symbol.Symbol) []string {
 	return slices.Sorted(maps.Keys(l.units))
 }
 
+// FailedPaths returns the import path of every module that root failed to load, at any
+// depth, sorted. A path that holds no module counts. It is nil when root resolves no
+// modules.
+func FailedPaths(root *symbol.Symbol) []string {
+	l := loaderOf(root)
+	if l == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(l.failed))
+}
+
 // link appends each unit's program to i. A module's top-level members join the
-// root stratum, and a pending activation binds to the module scope it names.
-func link(i *ir.IR, units []*unit, shell *shellBuilder, bound set.Set[string]) {
+// root stratum.
+func link(i *ir.IR, units []*unit) {
 	for _, u := range units {
 		i.Functions = append(i.Functions, u.ir.Functions...)
 		i.Nodes = append(i.Nodes, u.ir.Nodes...)
 		i.Edges = append(i.Edges, u.ir.Edges...)
-		maps.Copy(i.TypeMap, u.ir.TypeMap)
-		maps.Copy(i.FmtStrings, u.ir.FmtStrings)
 		for _, stratum := range u.ir.Root.Strata {
 			for _, m := range stratum {
-				if m.Scope != nil {
-					if a, ok := shell.activations[m.Scope.Key]; ok {
-						m.Scope.Activations = a
-						bound.Add(m.Scope.Key)
-					}
-				}
 				if len(i.Root.Strata) == 0 {
 					i.Root.Strata = []ir.Members{nil}
 				}

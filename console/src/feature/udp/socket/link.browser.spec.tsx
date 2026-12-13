@@ -13,19 +13,19 @@ import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { createRack, createTypedSocket } from "@/feature/udp/testutil";
+import { createRack, createSocket } from "@/feature/udp/testutil";
 import { createConsoleWrapper, renderLinkHook } from "@/testutil";
 
 const client = createTestClient();
 
 describe("UDP.Socket.useLink", () => {
   it("should let the tree copy a link to a socket", () => {
-    expect(UDP.Socket.TREE_ITEMS.udp_socket.linkable).toBe(true);
+    expect(UDP.TREE_ITEMS.udp_socket.linkable).toBe(true);
   });
 
   it("should open the connect form of the linked socket", async () => {
     const rack = await createRack(client);
-    const socket = await createTypedSocket(client, rack.key);
+    const socket = await createSocket(client, rack.key);
     const { handler, modals } = await renderLinkHook(UDP.Socket.useLink);
     await handler({ client, key: socket.key });
     const [entry] = modals.getState();

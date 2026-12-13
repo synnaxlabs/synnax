@@ -73,7 +73,7 @@ interface UsesProps extends ConfirmSaveParams {}
 
 /** Orders schematics by name, then by key, so equal names keep one order. */
 const ORDER = compare.chain<schematic.Schematic>(
-  compare.by((s) => s.name),
+  compare.by((s) => s.name, compare.natural),
   compare.by((s) => s.key),
 );
 

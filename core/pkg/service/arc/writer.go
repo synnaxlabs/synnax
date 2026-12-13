@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -51,6 +53,7 @@ type Writer struct {
 	drifts      *gorp.Table[drift.Key, drift.Record]
 	dispatcher  actions.Dispatcher[Key, Action]
 	sweeper     textSweeper
+	written     *stamp.Set[Key]
 	resyncs     *gorp.Attachment[Key]
 	deletes     *gorp.Attachment[Key]
 	// directoryDispatcher attaches the actions that change directories.
@@ -58,7 +61,7 @@ type Writer struct {
 	editedModules       *gorp.Attachment[Key]
 	pathChanges         *gorp.Attachment[struct{}]
 	rebuild             func(
-		context.Context, gorp.Snapshot, *channel.Lookups, Key,
+		context.Context, gorp.Snapshot, *resolver.Lookups, Key,
 	) (Build, error)
 	hashModules func(
 		context.Context, gorp.Snapshot, []string,
@@ -97,10 +100,8 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 			"reads and writes: set by the Core at each compile",
 		)
 	}
-	if src, ok := b.Source.Variant.(TextSource); ok &&
-		len(src.Text.Doc.Inserts) == 0 && src.Text.Raw != "" {
-		src.Text.Doc = text.Create(src.Text.Raw)
-		b.Source.Variant = src
+	if src, ok := b.Source.Variant.(TextSource); ok {
+		b.Source.Variant = withDocument(src)
 	}
 	a.SetBase(b)
 	if err := a.Validate(); err != nil {
@@ -115,6 +116,9 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 	if err := w.table.NewCreate().Exclusive().Entry(a).Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if _, ok := b.Source.Variant.(TextSource); ok {
+		w.moveStamps(b.Key)
+	}
 	if module {
 		w.pathChanges.Add(w.tx, struct{}{})
 	}
@@ -125,6 +129,15 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 		NewCreateAction(CreatePayload{Arc: *a}),
 	)
 	return nil
+}
+
+// withDocument returns src with a document of its raw text when it has no document, as
+// a client or a file gives a text.
+func withDocument(src TextSource) TextSource {
+	if len(src.Text.Doc.Inserts) == 0 && src.Text.Raw != "" {
+		src.Text.Doc = text.Create(src.Text.Raw)
+	}
+	return src
 }
 
 // CreateMany creates the given Arcs. It returns an error wrapping
@@ -146,22 +159,34 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 			return err
 		}
 	}
-	module, err := w.table.NewRetrieve().
+	var deleted []Arc
+	if err := w.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Arc](keys...)).
-		Where(gorp.Match(func(_ gorp.Context, a *Arc) (bool, error) {
-			return a.Type() == TypeModule, nil
-		})).
 		SkipMissingKeys().
-		Exists(ctx, w.tx)
-	if err != nil {
+		Entries(&deleted).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err = w.table.NewDelete().
+	if err := w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Arc](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.deletes.Add(w.tx, keys...)
+	var (
+		texts  []Key
+		module bool
+	)
+	for _, a := range deleted {
+		b := a.Base()
+		if _, ok := b.Source.Variant.(TextSource); ok {
+			texts = append(texts, b.Key)
+		}
+		module = module || a.Type() == TypeModule
+	}
+	if len(texts) > 0 {
+		w.moveStamps(texts...)
+	}
 	if module {
 		w.pathChanges.Add(w.tx, struct{}{})
 	}
@@ -326,7 +351,7 @@ func (w Writer) updatedTask(
 // that b made gives another answer in w.tx, current schedules a resync of the Arc.
 func (w Writer) current(ctx context.Context, b Build, key Key) (Build, error) {
 	if b.lookups == nil {
-		return w.rebuild(ctx, w.tx, &channel.Lookups{}, key)
+		return w.rebuild(ctx, w.tx, &resolver.Lookups{}, key)
 	}
 	same, err := b.lookups.Unchanged(ctx, w.tx)
 	if err != nil {
@@ -395,16 +420,34 @@ func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
 	changed := !slices.Equal(base.Reads, b.reads) ||
 		!slices.Equal(base.Writes, b.writes)
 	if b.err == nil && changed {
-		return w.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, Arc](base.Key)).
-			Change(func(_ gorp.Context, a Arc) Arc {
-				next := a.Base()
-				next.Reads, next.Writes = b.reads, b.writes
-				a.SetBase(next)
-				return a
-			}).
-			Exec(ctx, w.tx)
+		return w.storeKeys(ctx, base.Key, b.reads, b.writes)
 	}
+	return nil
+}
+
+// storeKeys writes reads and writes as the channel lists of the Arc with key, and
+// attaches the change as an action so that every cache sees it.
+func (w Writer) storeKeys(
+	ctx context.Context,
+	key Key,
+	reads, writes []channel.Key,
+) error {
+	var synced Arc
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Arc](key)).
+		Change(func(_ gorp.Context, a Arc) Arc {
+			next := a.Base()
+			next.Reads, next.Writes = reads, writes
+			a.SetBase(next)
+			synced = a
+			return a
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	// No client action sets the lists, so every cache takes the Arc as a create.
+	w.dispatcher.WithDispatchKey("").
+		Attach(w.tx, key, NewCreateAction(CreatePayload{Arc: synced}))
 	return nil
 }
 

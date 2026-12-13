@@ -21,7 +21,10 @@ exports_files(
 cc_library(
     name = "testutil",
     srcs = ["server.cpp"],
-    hdrs = ["server.h"],
+    hdrs = [
+        "server.h",
+        "testutil.h",
+    ],
     defines = [
         "CPPHTTPLIB_OPENSSL_SUPPORT",
         # The default backlog of 5 drops connects when tests open more at once and the
@@ -38,9 +41,11 @@ cc_library(
     }),
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp:synnax",
         "//driver/http/types",
         "//x/cpp/errors",
         "//x/cpp/telem",
+        "//x/cpp/uuid",
         "@cpp-httplib//:cpp-httplib",
     ],
 )

@@ -31,7 +31,6 @@ cc_library(
         "state.cpp",
         "state.h",
         "unavailable.h",
-        "//driver/version",
     ] + select({
         "@platforms//os:macos": [
             "factories_darwin.cpp",
@@ -61,6 +60,7 @@ cc_library(
         "//client/cpp/connection",
         "//client/cpp/errors",
         "//driver/arc",
+        "//driver/bypass",
         "//driver/common",
         "//driver/errors",
         "//driver/ethercat",
@@ -78,6 +78,8 @@ cc_library(
         "//driver/task",
         "//driver/tcp:tasks",
         "//driver/udp:tasks",
+        "//driver/version",
+        "//driver/websocket:tasks",
         "//x/cpp/args",
         "//x/cpp/defer",
         "//x/cpp/env",
@@ -123,10 +125,7 @@ cc_test(
 
 cc_test(
     name = "factories_test",
-    srcs = [
-        "factories_test.cpp",
-        "//driver/version",
-    ],
+    srcs = ["factories_test.cpp"],
     deps = [
         "//driver/http",
         "//driver/labjack:names",
@@ -137,6 +136,8 @@ cc_test(
         "//driver/task",
         "//driver/tcp:tasks",
         "//driver/udp:tasks",
+        "//driver/version",
+        "//driver/websocket:tasks",
         "@googletest//:gtest_main",
     ],
 )
@@ -172,13 +173,11 @@ cc_test(
 
 cc_test(
     name = "state_test",
-    srcs = [
-        "state_test.cpp",
-        "//driver/version",
-    ],
+    srcs = ["state_test.cpp"],
     deps = [
         "//driver/outbox",
         "//driver/rack",
+        "//driver/version",
         "//x/cpp/defer",
         "//x/cpp/env",
         "//x/cpp/testutil",
@@ -208,7 +207,6 @@ cc_test(
     srcs = [
         "config_test.cpp",
         "rack_test.cpp",
-        "//driver/version",
     ],
     tags = ["requires-core"],
     deps = [
@@ -219,6 +217,7 @@ cc_test(
         "//driver/outbox/testutil",
         "//driver/rack",
         "//driver/rack/status",
+        "//driver/version",
         "//x/cpp/defer",
         "//x/cpp/fs:file",
         "//x/cpp/kv",

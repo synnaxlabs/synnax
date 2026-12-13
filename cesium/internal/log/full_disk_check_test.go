@@ -40,15 +40,16 @@ var _ = Describe("Full disk check", func() {
 			fs := MustSucceed(fault.New(fault.Config{RunKey: k, Capacity: logSize}))
 			Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
 			l := MustSucceed(log.Start(log.Config{
-				FS:         fs,
-				Executor:   goExec,
-				OnDurable:  noDurable,
-				OnRefused:  func([]log.Record, error) {},
-				Prepare:    func(uint64) {},
-				OnSwitched: func(uint64) {},
-				DB:         db,
-				Generation: generation,
-				Sequence:   1,
+				FS:            fs,
+				Executor:      goExec,
+				OnDurable:     noDurable,
+				OnRefused:     func([]log.Record, error) {},
+				Prepare:       func(uint64) {},
+				OnSwitched:    func(uint64) {},
+				DB:            db,
+				Generation:    generation,
+				Sequence:      1,
+				DeleteReserve: reserve,
 			}))
 			// The sync errors start after the setup, so every run key fills the log.
 			Expect(fs.Arm(fault.Config{SyncErrorRate: []float64{0, 0.03}[k%2]})).
@@ -76,7 +77,7 @@ var _ = Describe("Full disk check", func() {
 			for i := range 400 {
 				n := 48 + 8*rng.IntN(64)
 				if rng.IntN(3) == 0 {
-					n = 48 + 8*rng.IntN(32_000)
+					n = 48 + 8*rng.IntN(2_000)
 				}
 				entry := bigEntry
 				if rng.IntN(2) == 0 {

@@ -188,6 +188,8 @@ inline const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
 inline const Error NOT_FOUND = QUERY.sub("not_found");
 inline const Error NOT_SUPPORTED = SY.sub("not_supported");
 
+/// @brief a reply that does not decode, often because the Core is at another version.
+inline const Error DECODE = SY.sub("decode");
 inline const Error INTERNAL = SY.sub("internal");
 inline const Error UNEXPECTED = SY.sub("unexpected");
 /// @brief work that stopped because its caller cancelled it.

@@ -65,7 +65,7 @@ var (
 )
 
 func (t frameWriterRequestTranslator) Backward(
-	ctx context.Context,
+	_ context.Context,
 	msg *WriterRequest,
 ) (framer.WriterRequest, error) {
 	r := framer.WriterRequest{Command: framer.WriterCommand(msg.Command)}
@@ -91,9 +91,7 @@ func (t frameWriterRequestTranslator) Backward(
 		// The keys of a set authority command name a subset of the writer's channels,
 		// and clients keep the codec state of the open command.
 		if r.Command == framer.WriterCommandOpen {
-			if err = t.codec.Update(ctx, keys); err != nil {
-				return framer.WriterRequest{}, err
-			}
+			t.codec.UpdateDecodeOnly(keys)
 		}
 	}
 	if len(msg.Buffer) > 0 {

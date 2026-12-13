@@ -107,10 +107,7 @@ TEST(Order, RejectsUnknownFieldProto) {
     );
     ::api::enumeration::pb::Order pb;
     pb.set_field(static_cast<::api::enumeration::pb::OrderField>(7));
-    ASSERT_OCCURRED_AS_P(
-        Order::from_proto(pb),
-        x::errors::Error("unrecognized OrderField protobuf value")
-    );
+    ASSERT_OCCURRED_AS_P(Order::from_proto(pb), x::errors::DECODE);
 }
 
 /// @brief it should round trip a retrieve response through protobuf.

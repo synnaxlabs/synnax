@@ -10,4 +10,5 @@
 export * from "@/feature/kafka/cluster/commands";
 export * from "@/feature/kafka/cluster/Connect";
 export * from "@/feature/kafka/cluster/queries";
-export * from "@/feature/kafka/cluster/tree";
+export * from "@/feature/kafka/cluster/scan";
+export * from "@/feature/kafka/cluster/Select";

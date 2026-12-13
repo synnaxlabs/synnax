@@ -58,11 +58,13 @@ def run_scripts(
         "SYNNAX_TEST_PORT": str(conn.port),
         "SYNNAX_USERNAME": conn.username,
         "SYNNAX_PASSWORD": conn.password,
-        "SYNNAX_SECURE": "1" if conn.secure else "0",
+        "SYNNAX_CLIENT_INSECURE": "0" if conn.secure else "1",
     }
+    # The parent can hold the CA of another Core under either name.
+    env.pop("SYNNAX_CLIENT_CA_CERT", None)
     env.pop("SYNNAX_CA_CERT", None)
     if conn.ca_cert is not None:
-        env["SYNNAX_CA_CERT"] = conn.ca_cert
+        env["SYNNAX_CLIENT_CA_CERT"] = conn.ca_cert
     procs = []
     for module in modules:
         proc = subprocess.Popen(
@@ -90,8 +92,8 @@ def options_from_env() -> Options:
         port=int(os.environ["SYNNAX_TEST_PORT"]),
         username=os.environ["SYNNAX_USERNAME"],
         password=os.environ["SYNNAX_PASSWORD"],
-        secure=os.environ["SYNNAX_SECURE"] == "1",
-        ca_cert=os.environ.get("SYNNAX_CA_CERT"),
+        insecure=os.environ["SYNNAX_CLIENT_INSECURE"] == "1",
+        ca_cert=os.environ.get("SYNNAX_CLIENT_CA_CERT"),
     )
 
 

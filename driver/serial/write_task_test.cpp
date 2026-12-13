@@ -20,7 +20,6 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
-#include "client/cpp/serial/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/telem/frame.h"
@@ -40,6 +39,7 @@
 #include "driver/serial/ports.h"
 #include "driver/serial/pty.h"
 #include "driver/serial/serial.h"
+#include "driver/serial/settings.h"
 #include "driver/task/task.h"
 
 namespace driver::serial {
@@ -79,30 +79,20 @@ protected:
     /// @brief creates the task of a target that sends Command on the port of props, and
     /// gets commands from commands.
     void create(
-        const synnax::serial::Properties &props,
+        const Settings &props,
         const Command &cmd,
         std::vector<x::telem::Frame> commands = {}
     ) {
         auto sender = ASSERT_NIL_P(
             bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         );
-        synnax::task::Task t;
-        t.key = x::uuid::create();
-        t.name = "serial write";
-        this->task = std::make_unique<common::WriteTask>(
-            t,
+        this->task = bus::testutil::write_task(
             this->ctx,
-            common::unlimited_retry_config(t.name),
-            std::make_unique<bus::Sink>(
-                this->acquire(props),
-                std::move(sender),
-                std::vector<synnax::channel::Key>{2}
-            ),
-            std::make_shared<pipeline::testutil::WriterFactory>(),
-            pipeline::testutil::simple_streamer_factory(
-                {2},
-                std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
-            )
+            "serial write",
+            this->acquire(props),
+            std::move(sender),
+            2,
+            std::move(commands)
         );
     }
 
@@ -112,18 +102,12 @@ protected:
     }
 
     /// @returns the bus::Acquire of the device on the port of props.
-    [[nodiscard]] bus::Acquire acquire(const synnax::serial::Properties &props) const {
+    [[nodiscard]] bus::Acquire acquire(const Settings &props) const {
         return [ports = this->ports, props] {
             return ports->acquire(
                 Device{.key = "device", .name = "device", .props = props}
             );
         };
-    }
-
-    /// @returns the last status of the task, or an empty status before the first.
-    [[nodiscard]] synnax::task::Status last_status() const {
-        const auto statuses = this->ctx->snapshot();
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
     }
 
     /// @brief reads from the port until what it read ends with suffix, or two seconds
@@ -252,8 +236,11 @@ TEST_F(SerialWriteTask, KeepsPortOpenAfterFramingError) {
     ));
     this->create(this->props(), cmd, std::move(commands));
     ASSERT_TRUE(this->task->start("start", this->cancel));
-    ASSERT_EVENTUALLY_EQ(this->last_status().variant, synnax::status::VARIANT_ERROR);
-    const auto status = this->last_status();
+    ASSERT_EVENTUALLY_EQ(
+        this->ctx->last_status().variant,
+        synnax::status::VARIANT_ERROR
+    );
+    const auto status = this->ctx->last_status();
     ASSERT_EQ(status.message, "Failed to write commands");
     ASSERT_EQ(status.description, "the frame holds the delimiter");
     auto guard = conn->lock();
@@ -266,7 +253,7 @@ TEST_F(SerialWriteTask, KeepsPortOpenAfterFramingError) {
 TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
     const Link link("/dev/synnax-missing-port");
     auto props = this->props();
-    props.port = link.path.string();
+    props.path = link.path.string();
     const Command cmd(100 * x::telem::MILLISECOND);
     bus::Sink sink(
         this->acquire(props),
@@ -310,20 +297,23 @@ TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
 TEST_F(SerialWriteTask, WarnsWhenPortFailsAndSendsWhenItReturns) {
     const Link link(this->path());
     auto props = this->props();
-    props.port = link.path.string();
+    props.path = link.path.string();
     this->create(props, Command(50 * x::telem::MILLISECOND));
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->read_until("7\n"), "7\n");
     this->close_peer();
-    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to send message");
-    const auto status = this->last_status();
+    ASSERT_EVENTUALLY_EQ(this->ctx->last_status().message, "Failed to send message");
+    const auto status = this->ctx->last_status();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(status.details.running);
     this->open_peer();
     link.point(this->path());
     ASSERT_TRUE(this->read_until("7\n").ends_with("7\n"));
-    ASSERT_EVENTUALLY_EQ(this->last_status().variant, synnax::status::VARIANT_SUCCESS);
-    ASSERT_EQ(this->last_status().message, "Task running");
+    ASSERT_EVENTUALLY_EQ(
+        this->ctx->last_status().variant,
+        synnax::status::VARIANT_SUCCESS
+    );
+    ASSERT_EQ(this->ctx->last_status().message, "Task running");
 }
 
 /// @brief it should warn when a periodic send fails on an error of its own, and keep
@@ -336,8 +326,8 @@ TEST_F(SerialWriteTask, WarnsWhenPeriodicSendFailsAndKeepsPortOpen) {
     ));
     this->create(this->props(), cmd);
     ASSERT_TRUE(this->task->start("start", this->cancel));
-    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to send message");
-    const auto status = this->last_status();
+    ASSERT_EVENTUALLY_EQ(this->ctx->last_status().message, "Failed to send message");
+    const auto status = this->ctx->last_status();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_EQ(status.description, "the frame holds the delimiter");
     ASSERT_TRUE(status.details.running);
@@ -350,15 +340,15 @@ TEST_F(SerialWriteTask, WarnsWhenPeriodicSendFailsAndKeepsPortOpen) {
 /// tries to open the port.
 TEST_F(SerialWriteTask, WarnsWhilePortIsMissing) {
     auto props = this->props();
-    props.port = "/dev/synnax-missing-port";
+    props.path = "/dev/synnax-missing-port";
     this->create(props, Command(100 * x::telem::MILLISECOND));
     ASSERT_TRUE(this->task->start("start", this->cancel));
-    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to send message");
-    const auto status = this->last_status();
+    ASSERT_EVENTUALLY_EQ(this->ctx->last_status().message, "Failed to send message");
+    const auto status = this->ctx->last_status();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(status.details.running);
     ASSERT_TRUE(
-        status.description.starts_with("failed to open serial port " + props.port)
+        status.description.starts_with("failed to open serial port " + props.path)
     ) << status.description;
 }
 

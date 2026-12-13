@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -36,7 +36,7 @@ var _ = Describe("Arc list check", func() {
 		keys := storeArcs(ctx, n, []string{
 			"func pass() {v f32} f32 { return v }\nlc_in -> pass() -> lc_out",
 		}, nil)
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Eventually(func(g Gomega) {
 			var a arc.Arc
 			g.Expect(gorp.NewRetrieve[arc.Key, arc.Arc]().

@@ -50,7 +50,6 @@ class Button(Symbol):
         self.mode = mode
 
     def _apply_properties(self) -> None:
-        """Apply button configuration after being added to schematic."""
         self.set_properties(
             channel_name=self.channel_name,
             activation_delay=self.activation_delay,
@@ -106,8 +105,7 @@ class Button(Symbol):
         if channel_display.count() > 0:
             props["channel"] = channel_display.inner_text().strip()
 
-        # The form hides the delay in momentary mode, where the hold is the
-        # actuation.
+        # The form hides the delay in momentary mode, where the hold is the actuation.
         delay_field = self.page.locator("text=Delay")
         if delay_field.count() > 0:
             props["activation_delay"] = (
@@ -136,6 +134,5 @@ class Button(Symbol):
         return props
 
     def press(self) -> None:
-        """Press button."""
         self._disable_edit_mode()
         self.click()

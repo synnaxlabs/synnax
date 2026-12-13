@@ -11,7 +11,7 @@ import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { sift } from "@/sift";
-import { createTestClient, waitForStreamLive } from "@/testutil";
+import { createTestClient, namesInOrder } from "@/testutil";
 import { vectors } from "@/testutil/vectors";
 
 describe("whereZ", () => {
@@ -32,49 +32,37 @@ describe("whereZ", () => {
 });
 
 describe("live list order", () => {
-  const namesInOrder = async (
+  const listOrder = async (
     order: sift.environment.Order | undefined,
-  ): Promise<string[]> => {
-    const client = createTestClient();
-    await client.connect();
-    await waitForStreamLive(client.connection);
-    const rack = await client.racks.create({
-      name: `where-order-${id.create()}`,
-      integrations: ["sift"],
-    });
-    const apiKey = await client.secrets.create({
-      name: "Sift API key",
-      source: "stored",
-      value: "sift-key",
-    });
-    const prefix = id.create();
-    const names = ["beta", "Alpha", "gamma"].map((n) => `${prefix}${n}`);
-    const list = client.sift.environments.watch({
-      where: { name: { in: names } },
+  ): Promise<string[]> =>
+    await namesInOrder(
+      createTestClient(),
+      (client) => client.sift.environments,
+      async (client, names) => {
+        const rack = await client.racks.create({
+          name: `where-order-${id.create()}`,
+          integrations: ["sift"],
+        });
+        const apiKey = await client.secrets.create({
+          name: "Sift API key",
+          source: "stored",
+          value: "sift-key",
+        });
+        await client.sift.environments.create(
+          names.map((name) => ({
+            name,
+            rack: rack.key,
+            address: { host: "api.siftstack.com" },
+            apiKey: apiKey.key,
+          })),
+        );
+      },
+      ["beta", "Alpha", "gamma"],
       order,
-    });
-    const close = list.onChange(() => {});
-    try {
-      await list.retrieve();
-      await client.sift.environments.create(
-        names.map((name) => ({
-          name,
-          rack: rack.key,
-          address: { host: "api.siftstack.com" },
-          apiKey: apiKey.key,
-        })),
-      );
-      const held = () =>
-        list.getCached()?.records.map(({ name }) => name.slice(prefix.length)) ?? [];
-      await expect.poll(() => held().length).toBe(names.length);
-      return held();
-    } finally {
-      close();
-    }
-  };
+    );
 
   it("should order names by lower case", async () => {
-    expect(await namesInOrder({ field: "name", descending: false })).toEqual([
+    expect(await listOrder({ field: "name", descending: false })).toEqual([
       "Alpha",
       "beta",
       "gamma",
@@ -82,7 +70,7 @@ describe("live list order", () => {
   });
 
   it("should reverse the order when descending", async () => {
-    expect(await namesInOrder({ field: "name", descending: true })).toEqual([
+    expect(await listOrder({ field: "name", descending: true })).toEqual([
       "gamma",
       "beta",
       "Alpha",

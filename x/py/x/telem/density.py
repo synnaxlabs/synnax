@@ -39,7 +39,7 @@ class Density(int):
         return cls(v)
 
     def sample_count(self, size: CrudeSize) -> int:
-        """:returns: The number of contained in the given byte Size."""
+        """:returns: The number of samples contained in the given byte Size."""
         return int(size / self)
 
     def size_span(self, sample_count: int) -> Size:
@@ -59,7 +59,7 @@ class Density(int):
     BIT32: Density
     """A density of 32 bits or 4 bytes per sample."""
     BIT16: Density
-    """A density of 16 bits of 2 bytes per sample."""
+    """A density of 16 bits or 2 bytes per sample."""
     BIT8: Density
     """A density of 8 bits or 1 bytes per sample."""
 

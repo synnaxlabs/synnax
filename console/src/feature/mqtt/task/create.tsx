@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { mqtt, Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { Device } from "@/feature/mqtt/device";
 import {
   EDGE_SCHEMAS,
   EDGE_TYPE,
@@ -27,18 +27,33 @@ import { Task } from "@/platform/task";
 const DEFAULT_READ_NAME = "MQTT read task";
 const DEFAULT_WRITE_NAME = "MQTT write task";
 
-const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
+/**
+ * @returns the given broker or, with no broker and no config, the only broker if
+ * exactly one exists.
+ */
+const brokerOf = async (
+  client: Synnax,
+  deviceKey: mqtt.broker.Key | undefined,
+  config: unknown,
+): Promise<mqtt.broker.Key | undefined> => {
+  if (deviceKey != null || config != null) return deviceKey;
+  const brokers = await client.mqtt.brokers.retrieve({ limit: 2 });
+  return brokers.length === 1 ? brokers[0].key : undefined;
+};
+
+const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = async ({
+  client,
   deviceKey,
   config,
 }) => {
   const cfg = READ_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
+  const broker = await brokerOf(client, deviceKey, config);
+  if (broker != null) cfg.device = broker;
   return { name: DEFAULT_READ_NAME, type: READ_TYPE, config: cfg };
 };
 
 export const useCreateRead = Task.createUseCreate({
   getInitialValues: getReadInitialValues,
-  deviceMake: Device.MAKE,
 });
 
 export const ReadSelectable: Selector.Selectable = {
@@ -49,18 +64,19 @@ export const ReadSelectable: Selector.Selectable = {
   useOnSelect: useCreateRead,
 };
 
-const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
+const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = async ({
+  client,
   deviceKey,
   config,
 }) => {
   const cfg = WRITE_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
+  const broker = await brokerOf(client, deviceKey, config);
+  if (broker != null) cfg.device = broker;
   return { name: DEFAULT_WRITE_NAME, type: WRITE_TYPE, config: cfg };
 };
 
 export const useCreateWrite = Task.createUseCreate({
   getInitialValues: getWriteInitialValues,
-  deviceMake: Device.MAKE,
 });
 
 export const WriteSelectable: Selector.Selectable = {
@@ -71,18 +87,19 @@ export const WriteSelectable: Selector.Selectable = {
   useOnSelect: useCreateWrite,
 };
 
-const getEdgeInitialValues: Task.GetInitialValues<EdgeSchemas> = ({
+const getEdgeInitialValues: Task.GetInitialValues<EdgeSchemas> = async ({
+  client,
   deviceKey,
   config,
 }) => {
   const cfg = EDGE_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
+  const broker = await brokerOf(client, deviceKey, config);
+  if (broker != null) cfg.device = broker;
   return { name: "Sparkplug edge node", type: EDGE_TYPE, config: cfg };
 };
 
 export const useCreateEdge = Task.createUseCreate({
   getInitialValues: getEdgeInitialValues,
-  deviceMake: Device.MAKE,
 });
 
 export const EdgeSelectable: Selector.Selectable = {

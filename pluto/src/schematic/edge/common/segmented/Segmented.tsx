@@ -45,9 +45,9 @@ import { Form } from "@/schematic/edge/common/segmented/Form";
 import type { Draw, Edge, Spec } from "@/schematic/edge/spec";
 import { Diagram } from "@/vis/diagram";
 
-/** ZONE holds the narrowest the press zone of a line gets. Segmented.css sets the zone
- * to 18 screen pixels, the size of the tee grip, so near a junction the grip takes the
- * press, not the zone of a line that crosses there. */
+/** ZONE is the press zone of a line, from its width. Segmented.css keeps the zone at
+ * least the size of the tee grip, so near a junction the grip takes the press, not the
+ * zone of a line that crosses there. */
 const ZONE = CSS.variable("diagram-edge-zone");
 
 /** SET_BACK is how far, in screen pixels, the end grip of a line at a tee sits back
@@ -331,8 +331,8 @@ const Edge: Edge = ({
 
   if (line == null || line.points.length < 2) return null;
   const { points } = line;
-  // A drag on the body slides the part under the pointer. A press that stays still is
-  // a click, and an ⌥-press draws a branch through the pen.
+  // A drag on the body slides the part under the pointer. A press that stays still is a
+  // click, and an ⌥-press draws a branch through the pen.
   const handleBodyPointerDown = (e: PointerEvent<SVGGElement>): void => {
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     dragStart(e);
@@ -422,8 +422,8 @@ interface EndsProps {
   targetNode: string;
 }
 
-/** Ends draws the end grips of a selected line. A grip at a tee sits SET_BACK back
- * along the line, at most half its first part. */
+/** Ends draws the end grips of a selected line. A grip at a tee or a line part sits
+ * SET_BACK back along the line, at most half its first part. */
 const Ends = ({ edgeKey, points, sourceNode, targetNode }: EndsProps): ReactElement => {
   const k = 1 / useViewportStore(Diagram.selectZoom);
   const atTee = {

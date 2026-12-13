@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Resolves a review thread. Resolve only a thread that a pushed commit fixed.
+#
+# Usage: gh-thread-resolve <thread id>
+
+set -euo pipefail
+
+if [[ $# -ne 1 || ! $1 =~ ^PRRT_[A-Za-z0-9_-]+$ ]]; then
+    echo "usage: gh-thread-resolve <thread id (PRRT_...)>" >&2
+    exit 2
+fi
+
+# shellcheck disable=SC2016
+resolved=$(gh api graphql -f id="$1" -f query='mutation($id: ID!) {
+  resolveReviewThread(input: {threadId: $id}) { thread { isResolved } }
+}' --jq .data.resolveReviewThread.thread.isResolved)
+if [[ $resolved != true ]]; then
+    echo "GitHub did not resolve thread $1." >&2
+    exit 1
+fi
+echo "Resolved $1"

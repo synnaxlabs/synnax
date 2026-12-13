@@ -7,9 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import datetime as dt
 import json
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from typing import Any
 
 import pytest
 import synnax as sy
@@ -18,6 +20,13 @@ from mypy_boto3_ce.type_defs import (
     DateIntervalTypeDef,
     ExpressionTypeDef,
     GroupDefinitionTypeDef,
+    GroupTypeDef,
+    MetricValueTypeDef,
+)
+from mypy_boto3_ec2.literals import InstanceTypeType
+from mypy_boto3_ec2.type_defs import (
+    DescribeSpotPriceHistoryResultTypeDef,
+    ResponseMetadataTypeDef,
 )
 from mypy_boto3_pricing.type_defs import FilterTypeDef
 
@@ -26,6 +35,8 @@ from conftest import Client
 from cost import (
     FETCHED,
     LIVE_INTERVAL,
+    NAT_ONLY,
+    OUR_REGIONS,
     Cost,
     Forecast,
     Metrics,
@@ -78,6 +89,36 @@ class Unreachable:
         raise ConnectionError("AWS unreachable")
 
 
+class NatBill(Unreachable):
+    """Stands in for Cost Explorer: one day of NAT gateway spend in us-east-2 with a
+    credit, and each request."""
+
+    def __init__(self, day: dt.date) -> None:
+        self.day = day
+        self.requests: list[dict[str, Any]] = []
+
+    def get_cost_and_usage(self, **request: Any) -> Usage:
+        self.requests.append(request)
+
+        def group(record: str, usd: str) -> GroupTypeDef:
+            amount: MetricValueTypeDef = {"Amount": usd, "Unit": "USD"}
+            return {"Keys": ["us-east-2", record], "Metrics": {"UnblendedCost": amount}}
+
+        day = self.day.isoformat()
+        period: DateIntervalTypeDef = {"Start": day, "End": day}
+        return {
+            "ResultsByTime": [
+                {
+                    "TimePeriod": period,
+                    "Total": {},
+                    "Groups": [group("Usage", "1.08"), group("Credit", "-0.08")],
+                    "Estimated": False,
+                }
+            ],
+            "NextPageToken": "",
+        }
+
+
 class ListPrices:
     """Stands in for the Pricing client: free storage and a price for one instance
     type only."""
@@ -93,15 +134,46 @@ class ListPrices:
         return {"PriceList": []}
 
 
+class SpotPrices:
+    """Stands in for the EC2 client: two spot prices for c7a.2xlarge in us-east-2a,
+    and none for anything else."""
+
+    def describe_spot_price_history(
+        self,
+        *,
+        InstanceTypes: Sequence[InstanceTypeType],
+        ProductDescriptions: Sequence[str],
+        AvailabilityZone: str,
+        StartTime: dt.datetime,
+        EndTime: dt.datetime,
+    ) -> DescribeSpotPriceHistoryResultTypeDef:
+        meta: ResponseMetadataTypeDef = {
+            "RequestId": "",
+            "HTTPStatusCode": 200,
+            "HTTPHeaders": {},
+            "RetryAttempts": 0,
+        }
+        if InstanceTypes != ["c7a.2xlarge"] or AvailabilityZone != "a":
+            return {"SpotPriceHistory": [], "ResponseMetadata": meta}
+        return {
+            "SpotPriceHistory": [
+                {"Timestamp": StartTime - dt.timedelta(hours=1), "SpotPrice": "0.2"},
+                {"Timestamp": StartTime, "SpotPrice": "0.16"},
+            ],
+            "ResponseMetadata": meta,
+        }
+
+
 class Account:
     """Stands in for AWS: the given Pricing client, a Cost Explorer whose every call
-    fails, no CloudWatch region, and the given volumes. Without volumes, the volume
-    lookup fails."""
+    fails, no CloudWatch region, spot prices in us-east-2 only, and the given volumes.
+    Without volumes, the volume lookup fails."""
 
     def __init__(
         self, *, pricing: Pricing | None = None, volumes: dict[str, int] | None = None
     ) -> None:
         self.pricing: Pricing = pricing or Unreachable()
+        self.ec2 = {"us-east-2": SpotPrices()}
         self.ce = Unreachable()
         self.cloudwatch: dict[str, Metrics] = {}
         self.attached = volumes
@@ -196,4 +268,45 @@ class TestPriceTable:
             "i-0bbb": {"type": "c7i.4xlarge", "region": "us-east-1", "windows": True},
         }
         assert c.price_table(instances) == {RUNNER: ("i-0aaa", 0.5, 0.0)}
+        c.close()
+
+    def test_should_price_a_spot_instance_at_its_latest_spot_price(
+        self, client: Client
+    ) -> None:
+        log = Log(
+            client=client,
+            channels=Channels(client=client, enabled=False),
+            channel="log",
+        )
+        c = Cost(log=log, aws=Account(pricing=ListPrices(), volumes={}))
+        c.known = [RUNNER, OTHER]
+        spot = {"region": "us-east-2", "windows": False, "spot": True, "zone": "a"}
+        instances = {
+            "i-0aaa": spot | {"type": "c7a.2xlarge"},
+            "i-0bbb": spot | {"type": "r7a.xlarge"},
+        }
+        assert c.price_table(instances) == {RUNNER: ("i-0aaa", 0.16, 0.0)}
+        c.close()
+
+
+class TestNat:
+    """Tests for the NAT gateway spend."""
+
+    def test_should_read_gross_and_net_spend_in_one_query(self, client: Client) -> None:
+        log = Log(
+            client=client,
+            channels=Channels(client=client, enabled=False),
+            channel="log",
+        )
+        today = dt.date(2026, 12, 3)
+        account = Account()
+        account.ce = bill = NatBill(today - dt.timedelta(days=1))
+        c = Cost(log=log, aws=account)
+        values = c.nat(today)
+        assert values["cost_use2_nat_1d"] == pytest.approx(1.08)
+        assert values["cost_use2_nat_1d_net"] == pytest.approx(1.0)
+        assert values["cost_use1_nat_1d"] == 0
+        (request,) = bill.requests
+        assert request["Filter"] == {"And": [OUR_REGIONS, NAT_ONLY]}
+        assert values.keys() <= c.channels().keys()
         c.close()

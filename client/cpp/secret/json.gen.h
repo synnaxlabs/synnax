@@ -29,7 +29,7 @@ inline Base Base::parse(x::json::Parser parser) {
     return Base{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.required_field<std::string>("name"),
-        .updated = parser.field<::x::telem::TimeStamp>("updated"),
+        .updated = parser.field<::x::telem::Timestamp>("updated"),
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
             "uses"
         ),

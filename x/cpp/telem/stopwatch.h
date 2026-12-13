@@ -15,8 +15,6 @@
 
 namespace x::telem {
 /// @brief A stopwatch for measuring elapsed time using a monotonic clock.
-/// This class provides a simple interface for timing code execution and returns
-/// results as telem::TimeSpan for consistency with other time-related utilities.
 class Stopwatch {
     std::chrono::steady_clock::time_point start;
 

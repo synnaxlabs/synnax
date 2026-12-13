@@ -74,6 +74,7 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 constexpr const char *IMPORT_FORMAT_DBC = "dbc";
 constexpr const char *IMPORT_FORMAT_CSV = "csv";
 constexpr const char *IMPORT_FORMAT_XLSX = "xlsx";
+constexpr const char *IMPORT_FORMAT_XTCE = "xtce";
 
 constexpr const char *LENGTH_SIZE_ONE = "one";
 constexpr const char *LENGTH_SIZE_TWO = "two";
@@ -157,7 +158,7 @@ struct ShapesRequest {
 struct ConstantTimestampDefault {
     std::string type = "constant";
     /// @brief value is the timestamp that the default gives.
-    ::x::telem::TimeStamp value = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp value = x::telem::Timestamp(0);
 
     static ConstantTimestampDefault parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -291,7 +292,7 @@ struct BooleanWriteValue {
 struct TimestampWriteValue {
     std::string type = ::x::payload::KIND_TIMESTAMP;
     /// @brief value is the timestamp.
-    ::x::telem::TimeStamp value = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp value = x::telem::Timestamp(0);
 
     static TimestampWriteValue parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

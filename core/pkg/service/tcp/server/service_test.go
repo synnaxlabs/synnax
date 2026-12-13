@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -83,6 +84,17 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) server.Action {
 		return server.NewSetAction(server.SetPayload{Path: path, Value: value})
 	}
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[server.Key]{
+				Keys: []server.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key, store the server, and write a pending status", func(
@@ -250,38 +262,104 @@ var _ = Describe("Service", func() {
 				return nil
 			})).To(Succeed())
 		})
-		names := func(ctx context.Context, o server.Order) []string {
+		names := func(ctx SpecContext, o server.Order) []string {
 			GinkgoHelper()
 			var res []server.Server
 			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, env.DB)).
 				To(Succeed())
 			return lo.Map(res, func(s server.Server, _ int) string { return s.Name })
 		}
-		DescribeTable(
-			"Should walk the servers by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"servers",
+			server.OrderByName,
+			func(dir gorp.Direction) server.Order {
+				return server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
+			names,
 		)
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
+	})
+
+	Describe("Group", func() {
+		It(
+			"Should keep a server only in a group under its rack",
+			func(ctx SpecContext) {
+				r := create(ctx)
+				under := group.Group{
+					Key:    uuid.New(),
+					Name:   "Pumps",
+					Parent: new(r.Rack.ResourceID()),
+					Scope:  resource.TypeDevice,
+				}
+				top := group.Group{
+					Key:   uuid.New(),
+					Name:  "Top",
+					Scope: resource.TypeDevice,
+				}
+				Expect(gorp.NewCreate[group.Key, group.Group]().
+					Entries(&[]group.Group{under, top}).
+					Exec(ctx, tx)).To(Succeed())
+				move := func(g group.Key) error {
+					act := server.NewSetAction(server.SetPayload{
+						Path:  []string{"group"},
+						Value: g,
+					})
+					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
+				}
+				Expect(move(under.Key)).To(Succeed())
+				var got server.Server
+				Expect(svc.NewRetrieve().
+					Where(server.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(Equal(&under.Key))
+				Expect(
+					move(top.Key),
+				).To(MatchError(ContainSubstring("does not sit under rack")))
+				r.Key, r.Group = uuid.Nil(), &top.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &r)).
+					To(MatchError(ContainSubstring("does not sit under rack")))
 			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
+
+		It("Should take a server out of its group when it moves to another rack", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			other := rack.Rack{Name: "Other"}
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			pumps := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			valves := group.Group{
+				Key:    uuid.New(),
+				Name:   "Valves",
+				Parent: new(other.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, group.Group]().
+				Entries(&[]group.Group{pumps, valves}).
+				Exec(ctx, tx)).To(Succeed())
+			set := func(path string, value any) server.Action {
+				return server.NewSetAction(
+					server.SetPayload{Path: []string{path}, Value: value},
+				)
+			}
+			w := svc.NewWriter(tx)
+			Expect(w.Apply(ctx, s.Key, set("group", pumps.Key))).To(Succeed())
+			Expect(w.Apply(ctx, s.Key, set("rack", other.Key))).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Group).To(BeNil())
+			Expect(w.Apply(ctx, s.Key, set("rack", s.Rack))).To(Succeed())
+			Expect(w.Apply(
+				ctx,
+				s.Key,
+				set("rack", other.Key),
+				set("group", valves.Key),
+			)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Group).To(Equal(&valves.Key))
+		})
 	})
 })
 
@@ -429,6 +507,45 @@ var _ = Describe("Channels", func() {
 		writes := map[string]server.WriteChannel{"target#other": {Channel: ch[2]}}
 		apply(ctx, s.Key, "writes", writes)
 		Expect(retrieve(ctx, s.Key).Writes).To(Equal(writes))
+	})
+
+	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		read := server.ReadChannels{
+			Index:    ch[0],
+			Channels: map[string]channel.Key{"/alt": ch[2]},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, s.Key, server.NewSetAction(
+				server.SetPayload{Path: []string{"reads", "entry#other"}, Value: read},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, s.Key).Reads).To(Equal(map[string]server.ReadChannels{
+			"entry#message": s.Reads["entry#message"],
+			"entry#other":   read,
+		}))
+	})
+
+	It("Should remove one entry of the writes and keep the others", func(
+		ctx SpecContext,
+	) {
+		s := createWithChannels(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.NewWriter(tx).Apply(ctx, s.Key, server.NewSetAction(
+				server.SetPayload{
+					Path:  []string{"writes", "target#valve"},
+					Value: server.WriteChannel{Channel: ch[2]},
+				},
+			)); err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Apply(ctx, s.Key, server.NewRemoveAction(
+				server.RemovePayload{Path: []string{"writes"}, Key: "target#cmd"},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, s.Key).Writes).To(Equal(map[string]server.WriteChannel{
+			"target#valve": {Channel: ch[2]},
+		}))
 	})
 
 	It("Should detach a channel that a whole-map patch adds", func(ctx SpecContext) {

@@ -80,6 +80,33 @@ TEST(testGRPC, testMiddlewareInjection) {
     ASSERT_TRUE(mw->ack);
 }
 
+/// @brief a middleware that records the params of the response.
+class responseRecorder final : public PassthroughMiddleware {
+public:
+    std::string test;
+
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        auto [out, err] = next(context);
+        this->test = out.get("test");
+        return {out, err};
+    }
+};
+
+/// @brief it should send the params of a request as lowercase metadata.
+TEST(testGRPC, testSendWithParams) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, server.target);
+    const auto mw = std::make_shared<responseRecorder>();
+    client.use(mw);
+    auto mes = test::Message();
+    mes.set_payload("Sending to Server");
+    auto res = ASSERT_NIL_P(client.send_with("", mes, {.params = {{"Test", "5"}}}));
+    ASSERT_EQ(res.payload(), "Read request: Sending to Server");
+    ASSERT_EQ(mw->test, "dog");
+}
+
 /// @brief it should pass the initial metadata of a stream to middleware.
 TEST(testGRPC, testStreamMiddlewareInjection) {
     const testutil::Server server;
@@ -157,6 +184,20 @@ TEST(testGRPC, testBasicStream) {
     auto res = ASSERT_NIL_P(streamer->receive());
     ASSERT_EQ(res.payload(), "Read request: Sending to Streaming Server");
     ASSERT_OCCURRED_AS_P(streamer->receive(), ERR_EOF);
+}
+
+/// @brief it should end a receive that waits on the server when the stream is
+/// cancelled from another thread.
+TEST(testGRPC, testStreamCancel) {
+    const testutil::Server server;
+    auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    auto streamer = ASSERT_NIL_P(client.stream(""));
+    x::errors::Error receive_err;
+    std::thread receiver([&] { receive_err = streamer->receive().second; });
+    streamer->cancel();
+    receiver.join();
+    ASSERT_OCCURRED_AS(receive_err, CANCELLED);
 }
 
 /// @brief it should send messages using multiple stream objects to different targets.

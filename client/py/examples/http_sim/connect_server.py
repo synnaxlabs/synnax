@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 """
-This script connects to an HTTP server by registering it as a device in Synnax.
+This script connects to an HTTP server by registering it in Synnax.
 
 If the server is already connected, the script exits successfully.
 Otherwise, it prompts to create a new HTTP server connection automatically.
@@ -32,10 +32,12 @@ Configuration:
 import sys
 
 import synnax as sy
+from x import net
 
 # Configuration
 DEVICE_NAME = "HTTP Server"
-HOST = "127.0.0.1:8081"
+HOST = "127.0.0.1"
+PORT = 8081
 
 # Connect to Synnax
 client = sy.Synnax()
@@ -44,17 +46,17 @@ print("=" * 70)
 print("HTTP Server Connection Script")
 print("=" * 70)
 print(f"Target Server Name: {DEVICE_NAME}")
-print(f"Host: {HOST}")
+print(f"Address: {HOST}:{PORT}")
 print()
 
 # Check if server already exists
-existing_device = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
+existing = client.http.servers.retrieve(name=[DEVICE_NAME])
 
-if existing_device is not None:
+if existing:
     print("✓ Server already connected!")
-    print(f"- Name: {existing_device.name}")
-    print(f"- Key: {existing_device.key}")
-    print(f"- Location: {existing_device.location}")
+    print(f"- Name: {existing[0].name}")
+    print(f"- Key: {existing[0].key}")
+    print(f"- Address: {existing[0].address.host}:{existing[0].address.port}")
     print()
     print("No action needed - server is ready to use.")
     print("=" * 70)
@@ -80,20 +82,20 @@ if response in ("", "y", "yes"):
         rack = client.racks.retrieve_embedded_rack("http")
         print(f"Using rack: {rack.name} (key={rack.key})")
 
-        device = sy.http.Device(
-            host=HOST,
-            secure=False,
-            name=DEVICE_NAME,
-            rack=rack.key,
-            health_check=sy.http.HealthCheck(path="/health"),
+        created = client.http.servers.create(
+            sy.http.server.Server(
+                name=DEVICE_NAME,
+                rack=rack.key,
+                address=net.Address(host=HOST, port=PORT),
+                transport=sy.tls.PlaintextTransport(),
+                health_check=sy.http.server.HealthCheck(path="/health"),
+            )
         )
 
-        created_device = client.devices.create(device)
-
         print("✓ Server connected successfully!")
-        print(f"  - Name: {created_device.name}")
-        print(f"  - Key: {created_device.key}")
-        print(f"  - Location: {created_device.location}")
+        print(f"  - Name: {created.name}")
+        print(f"  - Key: {created.key}")
+        print(f"  - Address: {HOST}:{PORT}")
         print(f"  - Rack: {rack.name}")
         print()
         print("Server is ready to use.")
@@ -113,6 +115,6 @@ if response in ("n", "no") or response not in ("", "y", "yes"):
     print("1. Open the Synnax Console")
     print("2. Add a new HTTP server:")
     print(f"   - Name: {DEVICE_NAME}")
-    print(f"   - Host: {HOST}")
+    print(f"   - Address: {HOST}:{PORT}")
     print("=" * 70)
     sys.exit(1)

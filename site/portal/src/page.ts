@@ -9,7 +9,7 @@
 
 import { errors, unique } from "@synnaxlabs/x";
 import type { APIContext } from "astro";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Portal } from "@/portal";
 import type { schema } from "@/server/db";

@@ -21,6 +21,7 @@ import {
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
 import {
+  clickFailedDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
@@ -32,7 +33,7 @@ import { findDialogTriggerByText, isSelectButtonSelected } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(NI.Task.FORMS);
+await preloadForms(NI.Task.FORMS);
 
 type CreateChannelOverrides = Partial<NI.Task.AOChannel>;
 
@@ -108,6 +109,26 @@ describe("AnalogWrite", () => {
     fireEvent.click(await findChannelListItem("cmd_ao_current_0"));
     expect(await screen.findByRole("textbox", { name: "Minimum value" })).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Maximum value" })).toBeTruthy();
+  });
+
+  it("should set the range from a range of the device", async () => {
+    const hardware = createHardware();
+    hardware.aoVoltageRanges = [
+      { lower: -10, upper: 10 },
+      { lower: 0, upper: 5 },
+    ];
+    const dev = await createNIDevice(client, { properties: { hardware } });
+    await renderAnalogWrite(
+      createConfig(
+        [createChannel("ao_voltage", 0, { range: { lower: -10, upper: 10 } })],
+        dev.key,
+      ),
+    );
+    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
+    await selectFromDropdown("±10 V", "0 to 5 V");
+    const min = screen.getByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(min.value).toBe("0"));
+    expect(screen.getByLabelText<HTMLInputElement>("Maximum value").value).toBe("5");
   });
 
   it("should switch the function generator wave type when a wave button is clicked", async () => {
@@ -193,6 +214,29 @@ describe("AnalogWrite", () => {
     });
     const stateIndex = await client.channels.retrieve(updated.channels.stateIndex);
     expect(stateIndex.name).toBe(`${identifier}_ao_state_time`);
+  });
+
+  it("should deploy after a failed deploy that created command indexes", async () => {
+    const dev = await createNIDevice(client);
+    const cmdChannelName = uniqueName("ao_cmd");
+    const taken = await client.channels.create({
+      name: cmdChannelName,
+      dataType: "float32",
+      virtual: true,
+    });
+    const rendered = await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 0, { cmdChannelName })], dev.key),
+    );
+    await clickFailedDeploy(rendered.container);
+    await client.channels.delete(taken.key);
+    const { config } = await deployAndAwaitTask(
+      client,
+      rendered.container,
+      rendered.draft.key,
+      NI.Task.ANALOG_WRITE_SCHEMAS,
+    );
+    const [c0] = commanded(config.channels);
+    expect(c0.cmdChannel).not.toBe(0);
   });
 
   it("should create no channels for a task of function generators", async () => {

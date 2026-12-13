@@ -4,7 +4,8 @@
 
 - The right end of the top bar holds what applies to the whole Console. It ends with
   docs ("?"), the Library, the Settings gear, then the Core badge, the order Jira and
-  Confluence use.
+  Confluence use. Synnax Desktop shows "Reconnecting" there in place of the badge, and
+  only while the Core is down.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
 - The Library holds what users make to use again: labels, colors, enumerations, and
@@ -38,8 +39,9 @@
 - While the field is open, the header holds a toggle that shows the results in their
   groups, and a close button. Esc or the close button ends the search, and the tree
   comes back as it was.
-- In the flat layout, each match shows the name of its group at gray step 8. The start
-  of each word that the term matches takes the primary color.
+- In the flat layout, each match shows the name of its group at gray step 8. The part of
+  each word that the term matches takes the primary color: its start for a prefix, and
+  the whole word for a match within one edit.
 - At most 100 matches show. A closing line says when more exist.
 
 ## Ranges toolbar
@@ -87,6 +89,12 @@
 - A result is one short line: its icon, its name, and only the facts that tell results
   of its type apart, such as the start and the duration of a range. Each type sets its
   own line.
+- When the search matches a result's description and not its name, the line shows the
+  description right after the name, from a few words before the first match, with the
+  matched words marked. It is small, muted text on one line, as an option preview in
+  `menus.md`, and fades before the facts, which keep their place at the trailing edge.
+  The pane shows the description first among the facts, with the line breaks its author
+  typed, up to three lines.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot. The pane shows no live data, such as
   values or sparklines.

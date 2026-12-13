@@ -223,8 +223,7 @@ export interface Renewed {
  * renew slides the expiry of a machine's license, gives it the channel cap of its
  * organization, and returns a fresh license key. Throws a 403 with the code `unlinked`
  * when the machine was unlinked after `resolve` found it, or when its owner is banned,
- * so it logs out as an unlinked machine does.
- * Nothing is stored when signing fails.
+ * so it logs out as an unlinked machine does. Nothing is stored when signing fails.
  */
 export const renew = async (
   store: Store,

@@ -65,6 +65,8 @@ func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&awc.WriteConfig.StateRate, c.Next(), func(def *AnalogWriteConfig) {
 			awc.WriteConfig.StateRate = def.WriteConfig.StateRate
 		})
+	case "execution_rate":
+		return patch.Value(&awc.WriteConfig.ExecutionRate, c.Next())
 	case "channels":
 		return patch.List(&awc.Channels, c.Next())
 	default:
@@ -77,6 +79,7 @@ func (awc *AnalogWriteConfig) HashContent(h *content.Hash) {
 	h.Bool(awc.WriteConfig.PersistConfig.StartConfig.AutoStart)
 	h.Bool(awc.WriteConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(awc.WriteConfig.StateRate))
+	h.Float(float64(awc.WriteConfig.ExecutionRate))
 	h.Len(len(awc.Channels))
 	for i0 := range awc.Channels {
 		awc.Channels[i0].HashContent(h)
@@ -254,6 +257,8 @@ func (dwc *DigitalWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&dwc.WriteConfig.StateRate, c.Next(), func(def *DigitalWriteConfig) {
 			dwc.WriteConfig.StateRate = def.WriteConfig.StateRate
 		})
+	case "execution_rate":
+		return patch.Value(&dwc.WriteConfig.ExecutionRate, c.Next())
 	case "channels":
 		return patch.List(&dwc.Channels, c.Next())
 	default:
@@ -266,6 +271,7 @@ func (dwc *DigitalWriteConfig) HashContent(h *content.Hash) {
 	h.Bool(dwc.WriteConfig.PersistConfig.StartConfig.AutoStart)
 	h.Bool(dwc.WriteConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(dwc.WriteConfig.StateRate))
+	h.Float(float64(dwc.WriteConfig.ExecutionRate))
 	h.Len(len(dwc.Channels))
 	for i0 := range dwc.Channels {
 		dwc.Channels[i0].HashContent(h)

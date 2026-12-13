@@ -45,7 +45,7 @@ var _ = Describe("Picks", func() {
 	Describe("Of", func() {
 		of := func(opts impact.PlanOptions, e impact.Entry) impact.Effect {
 			GinkgoHelper()
-			return MustSucceed(MustSucceed(impact.NewPicks(opts)).Of(e))
+			return MustSucceed(impact.NewPicks(opts)).Of(e)
 		}
 
 		It("Should return the default of an entry with no pick", func() {
@@ -66,15 +66,67 @@ var _ = Describe("Picks", func() {
 			)).To(BeEmpty())
 		})
 
-		It("Should refuse a pick that the entry does not offer", func() {
-			chosen := MustSucceed(impact.NewPicks(impact.PlanOptions{
+		It(
+			"Should return the default of an entry that does not offer the pick",
+			func() {
+				opts := impact.PlanOptions{
+					Picks: map[resource.ID]impact.Effect{seen: impact.EffectDelete},
+				}
+				Expect(of(opts, healEntry(seen))).To(Equal(impact.EffectRetarget))
+				Expect(of(
+					opts,
+					impact.Entry{Record: seen, Effect: impact.EffectUpdateText},
+				)).To(BeEmpty())
+			},
+		)
+	})
+
+	Describe("Check", func() {
+		var (
+			other = resource.ID{Type: "panel", Key: "other"}
+			text  = impact.Entry{Record: seen, Effect: impact.EffectUpdateText}
+		)
+		check := func(opts impact.PlanOptions, entries ...impact.Entry) error {
+			GinkgoHelper()
+			return MustSucceed(impact.NewPicks(opts)).Check(entries)
+		}
+
+		DescribeTable("Should accept a pick that has no entry to refuse it",
+			func(opts impact.PlanOptions, entries ...impact.Entry) {
+				Expect(check(opts, entries...)).To(Succeed())
+			},
+			Entry("no picks", impact.PlanOptions{}, text),
+			Entry("an entry that offers the pick", impact.PlanOptions{
+				Picks: map[resource.ID]impact.Effect{seen: impact.EffectKeep},
+			}, healEntry(seen)),
+			Entry("one entry of the record that offers the pick", impact.PlanOptions{
+				Picks: map[resource.ID]impact.Effect{seen: impact.EffectKeep},
+			}, text, healEntry(seen)),
+			Entry("a record with no entry", impact.PlanOptions{
+				Picks: map[resource.ID]impact.Effect{other: impact.EffectDelete},
+			}, healEntry(seen)),
+		)
+
+		DescribeTable("Should refuse a pick that no entry of its record offers",
+			func(opts impact.PlanOptions, message string, entries ...impact.Entry) {
+				Expect(check(opts, entries...)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("an entry with other choices", impact.PlanOptions{
 				Picks: map[resource.ID]impact.Effect{seen: impact.EffectDelete},
-			}))
-			Expect(chosen.Of(healEntry(seen))).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("cannot take delete")),
-			))
-		})
+			}, "entry panel:seen cannot take delete", healEntry(seen)),
+			Entry("an entry with no choice", impact.PlanOptions{
+				Picks: map[resource.ID]impact.Effect{seen: impact.EffectKeep},
+			}, "entry panel:seen cannot take keep", text),
+			Entry("the smallest of two records", impact.PlanOptions{
+				Picks: map[resource.ID]impact.Effect{
+					seen:  impact.EffectDelete,
+					other: impact.EffectDelete,
+				},
+			}, "entry panel:other cannot take delete", healEntry(seen), healEntry(other)),
+		)
 	})
 })
 

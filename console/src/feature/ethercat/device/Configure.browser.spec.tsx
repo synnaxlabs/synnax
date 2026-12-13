@@ -278,22 +278,18 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     expect(unchanged.identifier).toEqual(slave.identifier);
   });
 
-  it("should not save an identifier that gives the channel names of another slave", async () => {
-    // An identifier holds at most 12 characters.
-    const base = createIdentifier().slice(0, 10);
+  it("should not save an identifier that gives the channel names of an NI device", async () => {
+    const identifier = createIdentifier();
     const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    // Two valid slave identifiers clash only when equal, so a device holds the other.
-    const other = await client.devices.create({
-      key: id.create(),
-      name: uniqueName("ni_device"),
+    const other = await client.ni.devices.create({
       rack: rack.key,
-      location: "Dev1",
-      make: "NI",
+      name: uniqueName("ni_device"),
+      resourceName: id.create(),
       model: "USB-6000",
-      properties: { identifier: `${base}-a` },
+      identifier,
     });
     const slave = await setup();
-    fireEvent.change(identifierInput(), { target: { value: `${base}_a` } });
+    fireEvent.change(identifierInput(), { target: { value: identifier } });
     await save();
     await screen.findByText(
       `Device ${other.name} has an identifier that gives the same channel names. ` +

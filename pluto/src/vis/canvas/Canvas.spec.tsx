@@ -14,9 +14,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { StrictMode } from "react";
+import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
+import { Aether } from "@/aether";
+import { aether } from "@/aether/aether";
 import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { Status } from "@/status";
@@ -26,6 +29,7 @@ import { Theming } from "@/theming";
 import { theming } from "@/theming/aether";
 import { Canvas } from "@/vis/canvas";
 import { canvas } from "@/vis/canvas/aether";
+import { render as visRender } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const Probe = () => <span>{Canvas.useGPUMissing() ? "missing" : "present"}</span>;
@@ -39,6 +43,37 @@ const installOffscreen = (contexts: unknown[]) =>
     configurable: true,
     value: () => offscreen(contexts.shift()),
   });
+
+const findCanvas = (node: aether.Component): canvas.Canvas | null => {
+  if (node instanceof canvas.Canvas) return node;
+  if (!(node instanceof aether.Composite)) return null;
+  for (const child of node.children) {
+    const found = findCanvas(child);
+    if (found != null) return found;
+  }
+  return null;
+};
+
+const probeStateZ = z.object({});
+const probeUpdated = vi.fn();
+
+// Stands in for a component that draws with the render context.
+class RenderProbe extends aether.Leaf<typeof probeStateZ> {
+  static readonly TYPE = "RenderProbe";
+  override schema = probeStateZ;
+
+  override afterUpdate(ctx: aether.Context): void {
+    visRender.Context.use(ctx);
+    probeUpdated();
+  }
+}
+
+const Drawn = (): null => {
+  Aether.use({ type: RenderProbe.TYPE, schema: probeStateZ, initialState: {} });
+  return null;
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 const renderCanvas = (handoff?: Canvas.Handoff) =>
   render(
@@ -96,8 +131,8 @@ describe("Canvas", () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
         canvasTest.createGL().gl,
-        recorder.lower2d,
-        recorder.upper2d,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
       ]);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, 0, 200, 100),
@@ -117,8 +152,8 @@ describe("Canvas", () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
         canvasTest.createGL().gl,
-        recorder.lower2d,
-        recorder.upper2d,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
       ]);
       const rect = vi
         .spyOn(HTMLElement.prototype, "getBoundingClientRect")
@@ -134,6 +169,41 @@ describe("Canvas", () => {
       );
     });
 
+    it("should turn on render stats and read them through its ref", async () => {
+      const recorder = canvasTest.record();
+      canvasTest.stubHandoff([
+        canvasTest.createGL().gl,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
+      ]);
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 200, 100),
+      );
+      const ref = createRef<Canvas.CanvasRef>();
+      render(<Canvas.Canvas ref={ref} resizeDebounce={0} handoff="bitmap" />, {
+        registry: canvas.REGISTRY,
+      });
+      await waitFor(() =>
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
+      );
+      const report = await ref.current?.renderStats({ enabled: true });
+      expect(report?.enabled).toBe(true);
+      expect((await ref.current?.renderStats({ enabled: false }))?.enabled).toBe(false);
+    });
+
+    it("should read no render stats when the worker has no WebGL", async () => {
+      canvasTest.stubHandoff([null]);
+      const ref = createRef<Canvas.CanvasRef>();
+      render(
+        <Canvas.Canvas ref={ref} resizeDebounce={0} handoff="bitmap">
+          <Probe />
+        </Canvas.Canvas>,
+        { registry: canvas.REGISTRY },
+      );
+      expect(await screen.findByText("missing")).toBeDefined();
+      expect(await ref.current?.renderStats({ enabled: true })).toBeNull();
+    });
+
     it("should report a missing GPU when the worker has no WebGL", async () => {
       canvasTest.stubHandoff([null]);
       renderCanvas("bitmap");
@@ -145,8 +215,8 @@ describe("Canvas", () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
         canvasTest.createGL().gl,
-        recorder.lower2d,
-        recorder.upper2d,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
       ]);
       const rect = vi
         .spyOn(HTMLElement.prototype, "getBoundingClientRect")
@@ -182,11 +252,59 @@ describe("Canvas", () => {
       );
     });
 
+    it("should drop the frame port from the state once the worker takes it", async () => {
+      const recorder = canvasTest.record();
+      canvasTest.stubHandoff([
+        canvasTest.createGL().gl,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
+      ]);
+      const { root } = renderCanvas("bitmap");
+      await waitFor(() =>
+        expect(findCanvas(root)?.state).toMatchObject({
+          bootstrap: false,
+          bootstrapped: true,
+          framePort: undefined,
+        }),
+      );
+    });
+
     it("should close the frame port when the worker has no WebGL", async () => {
       const ports = canvasTest.stubHandoff([null]);
       renderCanvas("bitmap");
       await screen.findByText("missing");
       expect(ports.map((p) => p.closed)).toEqual([true]);
+    });
+  });
+
+  describe("wake", () => {
+    it("should draw each component again when the window gains or loses focus", async () => {
+      probeUpdated.mockClear();
+      const recorder = canvasTest.record();
+      installOffscreen([
+        canvasTest.createGL().gl,
+        recorder.upper2d.raw,
+        recorder.lower2d.raw,
+      ]);
+      render(
+        <Canvas.Canvas resizeDebounce={0}>
+          <Drawn />
+        </Canvas.Canvas>,
+        { registry: { ...canvas.REGISTRY, [RenderProbe.TYPE]: RenderProbe } },
+      );
+      await waitFor(() => expect(probeUpdated).toHaveBeenCalled());
+      await act(settle);
+      const settled = probeUpdated.mock.calls.length;
+      await act(settle);
+      expect(probeUpdated).toHaveBeenCalledTimes(settled);
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await waitFor(() => expect(probeUpdated).toHaveBeenCalledTimes(settled + 1));
+      act(() => {
+        window.dispatchEvent(new Event("blur"));
+      });
+      await waitFor(() => expect(probeUpdated).toHaveBeenCalledTimes(settled + 2));
     });
   });
 
@@ -198,7 +316,11 @@ describe("Canvas", () => {
 
     it("should return false when the canvas gets a WebGL context", async () => {
       const recorder = canvasTest.record();
-      installOffscreen([canvasTest.createGL().gl, recorder.upper2d, recorder.lower2d]);
+      installOffscreen([
+        canvasTest.createGL().gl,
+        recorder.upper2d.raw,
+        recorder.lower2d.raw,
+      ]);
       renderCanvas();
       expect(await screen.findByText("present")).toBeDefined();
     });
@@ -207,6 +329,25 @@ describe("Canvas", () => {
       installOffscreen([null, null, null]);
       renderCanvas();
       expect(await screen.findByText("missing")).toBeDefined();
+    });
+
+    it("should drop the canvases from the state once the worker takes them", async () => {
+      const recorder = canvasTest.record();
+      installOffscreen([
+        canvasTest.createGL().gl,
+        recorder.upper2d.raw,
+        recorder.lower2d.raw,
+      ]);
+      const { root } = renderCanvas();
+      await waitFor(() =>
+        expect(findCanvas(root)?.state).toMatchObject({
+          bootstrap: false,
+          bootstrapped: true,
+          glCanvas: undefined,
+          lower2dCanvas: undefined,
+          upper2dCanvas: undefined,
+        }),
+      );
     });
 
     it("should stay true after a resize", async () => {

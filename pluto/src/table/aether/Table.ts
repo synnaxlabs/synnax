@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { box, scale, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
+import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
 export const tableStateZ = z.object({
@@ -19,96 +20,104 @@ export const tableStateZ = z.object({
   scroll: xy.xyZ.default(xy.ZERO),
   clearOverScan: xy.crudeZ.default(0),
   visible: z.boolean().default(true),
-  autoRenderInterval: z.number().default(1000),
   /** Keys of cells that draw nothing, such as the ones a row or column move slides. */
   hidden: z.array(z.string()).default([]),
 });
 
-interface CellProps {
+/** What the table gives each cell to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the table's unscrolled coordinates to canvas pixels. */
   viewportScale: scale.XY;
 }
 
-export interface Cell extends aether.Component {
-  /** The cell's position in the table's unscrolled layout coordinates. */
+// A cell lays out only while its box, in the table's unscrolled coordinates, meets the
+// visible part of the table, so a cell off screen measures no text.
+type Cell = render.KeyedElement<LayoutContext, render.BoxedLayout | null> & {
   readonly box: box.Box;
-  render: ({ viewportScale }: CellProps) => void;
-}
+  /** The text style the cell's draw sets, if it sets one. */
+  textStyle?: () => draw2d.TextStyle;
+};
+
+const isCell = (c: aether.Component): c is aether.Component & Cell =>
+  render.isElement<LayoutContext, aether.Component, render.BoxedLayout | null>(c) &&
+  "box" in c;
 
 interface InternalState {
   renderCtx: render.Context;
   handleError: status.ErrorHandler;
-  autoRenderInterval: ReturnType<typeof setInterval>;
+  view: render.DamageView<LayoutContext, render.BoxedLayout | null>;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
 
-export class Table extends aether.Composite<typeof tableStateZ, InternalState, Cell> {
+const PASSES = [render.LOWER_2D, render.UPPER_2D];
+
+export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
   static readonly TYPE = "Table";
   static readonly stateZ = tableStateZ;
   override schema = Table.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    const { internal: i } = this;
+    const { internal: i, state } = this;
     i.renderCtx = render.Context.use(ctx);
     i.handleError = status.useErrorHandler(ctx);
-    i.autoRenderInterval ??= setInterval(
-      () => this.state.visible && this.requestRender("low"),
-      this.state.autoRenderInterval,
-    );
-    render.control(ctx, () => {
-      if (!this.state.visible) return;
-      this.requestRender("low");
+    i.view ??= new render.DamageView(ctx, {
+      key: `${Table.TYPE}-${this.key}`,
+      passes: PASSES,
+      canvases: CANVASES,
+      elements: () => this.cells,
+      layoutContext: () => this.layoutContext,
+      render: (d) => this.render(d),
     });
-    if (!this.state.visible && !this.prevState.visible) return;
-    this.requestRender("high");
+    i.view.update(ctx, state);
   }
 
   override afterDelete(): void {
-    if (this.internal.autoRenderInterval != null)
-      clearInterval(this.internal.autoRenderInterval);
-    this.requestRender("high");
+    this.internal.view.delete();
   }
 
-  render(): render.Cleanup | undefined {
-    if (this.deleted) return;
-    const eraseRegion = box.copy(this.state.region);
-    if (!this.state.visible)
-      return () => this.internal.renderCtx.erase(eraseRegion, this.state.clearOverScan);
-    const { renderCtx, handleError } = this.internal;
-    const viewportScale = scale.XY.translate(
-      xy.sub(box.topLeft(this.state.region), this.state.scroll),
-    );
-    const clearScissor = renderCtx.scissor(
-      this.state.region,
-      xy.construct(this.state.clearOverScan),
-      CANVASES,
-    );
+  private get layoutContext(): LayoutContext {
+    return {
+      region: this.state.region,
+      canvases: CANVASES,
+      pointer: null,
+      viewportScale: scale.XY.translate(
+        xy.sub(box.topLeft(this.state.region), this.state.scroll),
+      ),
+    };
+  }
 
+  private get cells(): Cell[] {
     const visible = box.construct(this.state.scroll, box.dims(this.state.region));
     const hidden = new Set(this.state.hidden);
-    try {
-      for (const child of this.children)
-        if (
-          !hidden.has(child.key) &&
-          !box.areaIsZero(box.intersection(child.box, visible))
-        )
-          child.render({ viewportScale });
-    } catch (e) {
-      handleError(e, "Failed to render table");
-    } finally {
-      clearScissor();
-    }
-    return () => this.internal.renderCtx.erase(eraseRegion, this.state.clearOverScan);
+    const shown = (c: aether.Component): c is aether.Component & Cell =>
+      isCell(c) &&
+      !hidden.has(c.key) &&
+      !box.areaIsZero(box.intersection(c.box, visible));
+    return this.children.filter(shown);
   }
 
-  private requestRender(priority: render.Priority): void {
-    const { renderCtx } = this.internal;
-    renderCtx.loop.set({
-      key: `${Table.TYPE}-${this.key}`,
-      render: this.render.bind(this),
-      priority,
-      canvases: CANVASES,
-    });
+  /** Draws each shown cell that meets damage, by default the region of the table. */
+  render(damage: readonly box.Box[] = [box.construct(this.state.region)]): void {
+    if (this.deleted || !this.state.visible) return;
+    const { renderCtx, view, handleError } = this.internal;
+    // Each cell draws inside a save of its own, and the canvas keeps its style cache
+    // across a save. So when the cells share a text style, a cell writes none of it.
+    const canvas = renderCtx.upper2d;
+    canvas.save();
+    try {
+      const style = this.children.find(isCell)?.textStyle?.();
+      if (style != null) {
+        canvas.font = style.font;
+        canvas.textAlign = style.textAlign;
+        canvas.textBaseline = style.textBaseline;
+        canvas.fillStyle = style.fillStyle;
+      }
+      const errors = view.draw(damage);
+      if (errors.length > 0) handleError(errors[0], "Failed to render table");
+    } finally {
+      canvas.restore();
+    }
   }
 }
 

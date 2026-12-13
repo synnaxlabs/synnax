@@ -12,8 +12,10 @@ package wasm_test
 import (
 	"context"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -371,6 +373,40 @@ func binaryOpGraph(
 			},
 		},
 	}
+}
+
+// stringInputGraph returns a graph of the function opKey over string inputs. A source
+// node named src_<input> feeds each input.
+func stringInputGraph(
+	opKey string,
+	outType types.Type,
+	body string,
+	inputs ...string,
+) arc.Graph {
+	fn := ir.Function{
+		Key:     opKey,
+		Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: outType}},
+		Body:    ir.Body{Raw: body},
+	}
+	g := arc.Graph{Inputs: map[string]msgpack.EncodedJSON{opKey: {"type": opKey}}}
+	for _, in := range inputs {
+		src := "src_" + in
+		fn.Inputs = append(fn.Inputs, types.Param{Name: in, Type: types.String()})
+		g.Functions = append(g.Functions, ir.Function{
+			Key:     src,
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
+			Body:    ir.Body{Raw: `{ return "" }`},
+		})
+		g.Nodes = append(g.Nodes, graph.Node{Key: src})
+		g.Inputs[src] = msgpack.EncodedJSON{"type": src}
+		g.Edges = append(g.Edges, graph.Edge{
+			Source: ir.Handle{Node: src, Param: ir.DefaultOutputParam},
+			Target: ir.Handle{Node: opKey, Param: in},
+		})
+	}
+	g.Functions = append(g.Functions, fn)
+	g.Nodes = append(g.Nodes, graph.Node{Key: opKey})
+	return g
 }
 
 // expectOutput is a helper that executes a single-function graph and checks the first
@@ -1251,6 +1287,9 @@ trigger_ch -> emit_period(period=1s)
 sequence main {
 	r := count_ch + 1
 	r = count_ch + 2
+}
+inline stage {
+    inline main
 }`
 			h := newTextHarness(ctx, source, chans,
 				channels.Digest{Key: 100, DataType: telem.Int64T},
@@ -1325,6 +1364,54 @@ sequence main {
 				Expect(result.Alignment).To(Equal(telem.Alignment(150)))
 				Expect(result.TimeRange.Start).To(Equal(5 * telem.SecondTS))
 				Expect(result.TimeRange.End).To(Equal(30 * telem.SecondTS))
+			},
+		)
+
+		It(
+			"Should give the outputs the bounds of the input at stamps when the "+
+				"inputs are joined",
+			func(ctx SpecContext) {
+				g := binaryOpGraph(
+					"add",
+					"lhs",
+					"rhs",
+					types.I64(),
+					types.I64(),
+					`{ return lhs + rhs }`,
+				)
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				h.module.InputsJoined = true
+				lhsSeries := telem.NewSeriesV[int64](1, 2, 3)
+				lhsSeries.Alignment = 100
+				lhsSeries.TimeRange = telem.TimeRange{
+					Start: 10 * telem.SecondTS,
+					End:   30 * telem.SecondTS,
+				}
+				h.SetInput("lhs", 0, lhsSeries, telem.NewSeriesSecondsTSV(10, 20, 30))
+				rhsSeries := telem.NewSeriesV[int64](10, 20, 30, 40)
+				rhsSeries.Alignment = 40
+				rhsSeries.TimeRange = telem.TimeRange{
+					Start: 12 * telem.SecondTS,
+					End:   25 * telem.SecondTS,
+				}
+				h.SetInput(
+					"rhs",
+					0,
+					rhsSeries,
+					telem.NewSeriesSecondsTSV(12, 15, 20, 25),
+				)
+				h.Execute(ctx, "add")
+				want := telem.TimeRange{
+					Start: 12 * telem.SecondTS,
+					End:   25 * telem.SecondTS,
+				}
+				result := h.Output("add", 0)
+				Expect(result.Alignment).To(Equal(telem.Alignment(40)))
+				Expect(result.TimeRange).To(Equal(want))
+				resultTime := h.OutputTime("add", 0)
+				Expect(resultTime.Alignment).To(Equal(telem.Alignment(40)))
+				Expect(resultTime.TimeRange).To(Equal(want))
 			},
 		)
 
@@ -2244,6 +2331,162 @@ sequence main {
 
 				result := h.Output("qstr_concat", 0)
 				Expect(result.Unmarshal[int64]()).To(Equal([]int64{11}))
+			},
+		)
+
+		It("Should keep a stateful string across samples whose strings are freed",
+			func(ctx SpecContext) {
+				g := stringInputGraph("delay", types.String(), `{
+					prev str $= "none"
+					out := prev
+					prev = s
+					return out
+				}`, "s")
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				h.SetInput("src_s", 0,
+					telem.NewSeriesV("a", "bb", "ccc"),
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+				)
+				h.Execute(ctx, "delay")
+				Expect(h.Errors()).To(BeEmpty())
+				Expect(h.Output("delay", 0)).To(MatchSeriesDataV("none", "a", "bb"))
+			},
+		)
+
+		It("Should pass through a string input of more bytes than the strings limit",
+			func(ctx SpecContext) {
+				g := stringInputGraph("echo", types.String(), `{ return s }`, "s")
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				const n = 32768
+				values := make([]string, n)
+				for i := range n {
+					values[i] = strings.Repeat(strconv.Itoa(i%10), 600+i%13)
+				}
+				h.SetInput("src_s", 0, telem.NewSeriesV(values...), stamps(n))
+				h.Execute(ctx, "echo")
+				Expect(h.Errors()).To(BeEmpty())
+				Expect(h.Output("echo", 0)).To(MatchSeriesDataV(values...))
+			},
+		)
+
+		It("Should credit a repeated string input at each sample that loads it",
+			func(ctx SpecContext) {
+				g := stringInputGraph(
+					"pick", types.String(), `{ return big + small }`, "big", "small",
+				)
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				big := strings.Repeat("a", 1<<20)
+				h.SetInput(
+					"src_big",
+					0,
+					telem.NewSeriesV(big),
+					telem.NewSeriesSecondsTSV(1),
+				)
+				small := make([]string, 32)
+				expected := make([]string, 32)
+				for i := range small {
+					small[i] = strconv.Itoa(i)
+					expected[i] = big + small[i]
+				}
+				h.SetInput("src_small", 0, telem.NewSeriesV(small...), stamps(32))
+				h.Execute(ctx, "pick")
+				Expect(h.Errors()).To(BeEmpty())
+				Expect(h.Output("pick", 0)).To(MatchSeriesDataV(expected...))
+			},
+		)
+
+		It("Should fail a cycle whose string outputs pass its string inputs by more "+
+			"than MaxBytes", func(ctx SpecContext) {
+			g := stringInputGraph("double", types.String(), `{
+				out := s
+				for i := range(20) {
+					out = out + out
+				}
+				return out
+			}`, "s")
+			h := newHarness(ctx, g, nil)
+			DeferCleanup(h.Close)
+			values := make([]string, 32)
+			for i := range values {
+				values[i] = "a"
+			}
+			h.SetInput("src_s", 0, telem.NewSeriesV(values...), stamps(32))
+			h.Execute(ctx, "double")
+			Expect(h.Errors()).To(HaveExactElements(MatchError(stlstrings.ErrLimit)))
+			Expect(h.Output("double", 0).Len()).To(BeZero())
+			Expect(h.Done()).To(BeFalse())
+		})
+
+		It("Should repeat a shorter string input over two cycles",
+			func(ctx SpecContext) {
+				g := stringInputGraph(
+					"join", types.String(), `{ return a + b }`, "a", "b",
+				)
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				n := h.CreateNode(ctx, "join")
+				h.SetInput("src_a", 0,
+					telem.NewSeriesV("a1", "a2", "a3"),
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+				)
+				h.SetInput("src_b", 0,
+					telem.NewSeriesV("b1", "b2"),
+					telem.NewSeriesSecondsTSV(1, 2),
+				)
+				h.NextChanged(ctx, n, "join")
+				Expect(h.Output("join", 0)).To(MatchSeriesDataV("a1b1", "a2b2", "a3b1"))
+				h.SetInput("src_a", 0,
+					telem.NewSeriesV("x", "y"),
+					telem.NewSeriesSecondsTSV(4, 5),
+				)
+				h.SetInput("src_b", 0,
+					telem.NewSeriesV("p", "q", "r", "s"),
+					telem.NewSeriesSecondsTSV(4, 5, 6, 7),
+				)
+				h.NextChanged(ctx, n, "join")
+				Expect(h.Errors()).To(BeEmpty())
+				Expect(h.Output("join", 0)).To(MatchSeriesDataV("xp", "yq", "xr", "ys"))
+			},
+		)
+
+		It("Should hold no view of an earlier, longer string input",
+			func(ctx SpecContext) {
+				g := stringInputGraph("echo", types.String(), `{ return s }`, "s")
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				n := h.CreateNode(ctx, "echo")
+				freed := make(chan struct{})
+				func() {
+					values := make([]string, 1024)
+					for i := range values {
+						values[i] = strings.Repeat("a", 64)
+					}
+					long := telem.NewSeriesV(values...)
+					runtime.AddCleanup(
+						&long.Data[0],
+						func(c chan struct{}) { close(c) },
+						freed,
+					)
+					h.SetInput("src_s", 0, long, stamps(1024))
+					h.NextChanged(ctx, n, "echo")
+				}()
+				h.SetInput(
+					"src_s",
+					0,
+					telem.NewSeriesV("b"),
+					telem.NewSeriesSecondsTSV(2000),
+				)
+				h.NextChanged(ctx, n, "echo")
+				Expect(h.Errors()).To(BeEmpty())
+				Expect(h.Output("echo", 0)).To(MatchSeriesDataV("b"))
+				Eventually(func(g Gomega) {
+					runtime.GC()
+					g.Expect(freed).To(BeClosed())
+				}).Should(Succeed())
+				runtime.KeepAlive(n)
 			},
 		)
 	})

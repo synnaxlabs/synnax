@@ -45,9 +45,7 @@ func (mc *MiddlewareCollector) Exec(
 	fCtx Context,
 	finalizer middleware.Finalizer[Context, Context],
 ) (Context, error) {
-	return mc.Chain.Exec(fCtx, FinalizerFunc(func(md Context) (Context, error) {
-		return finalizer.Finalize(md)
-	}))
+	return mc.Chain.Exec(fCtx, finalizer)
 }
 
 // Use adds the given middleware to the end of the chain.

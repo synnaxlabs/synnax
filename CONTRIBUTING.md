@@ -27,7 +27,9 @@ dispatches every release ([RFC 0058](docs/tech/rfc/0058-release-workflow.md)).
   architecture. Never a file-by-file walk.
 - One review tier label. Answer every Sedosaur comment with a fix or a reason. A
   `review/bot` PR that is not a draft merges by itself once CI and the gate pass. The
-  author merges a `review/human` PR once the gate passes.
+  author merges a `review/human` PR once the gate passes. A `review/human` PR that the
+  bot opened merges by itself once a maintainer approves its head and CI and the gate
+  pass.
 - The `preview` label deploys a live Core with the Console for the PR, and each push
   while the label stays deploys it again. Add it when the PR changes the Console UI or
   needs a live Core to review. `preview/docs`, `preview/foundation`, `preview/landing`,
@@ -57,6 +59,17 @@ code runs. Then they approve the pull request, approve its CI runs, and run
 review, and Sedosaur reviews only a head that a maintainer approved, so each push needs
 a new approval and a new dispatch. The gate passes a fork once the author signs the CLA,
 a maintainer approves the head, and Sedosaur scores the head 5/5.
+
+A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
+on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue
+runs the Ubuntu C++ tests and, for a Driver change, the Windows Driver tests, so a
+fork's C++ change gets no clang-tidy, no benchmark, no macOS run, and no other Windows
+run before it merges. Nightly runs them. A release branch has no merge queue, so CI
+fails a fork's C++ or Core change into one: push the branch to this repository and open
+the pull request from there. The `fork_runners.py` spec in `.github/scripts` fails when
+a fork can start a job on a self-hosted runner. A fork's pull request runs its own
+workflow files, so a fork that edits `.github` can undo this: read those edits before
+you approve a run.
 
 ## Review tiers
 
@@ -102,7 +115,8 @@ withdrawn finding out until its file changes. For a finding with no thread, they
 evidence in a PR comment that mentions `@sedosaur`. A comment starts no review: the
 review of the next push, or of a `repeat=true` dispatch, weighs it. Sedosaur answers any
 other reply of a writer or an agent, such as "Fixed in <commit>", with how to dismiss.
-The gate does not wait for a human approval on either tier, except on a fork. A change
+The gate does not wait for a human approval on either tier, except on a fork. Auto-merge
+of a bot `review/human` PR waits for a maintainer's approval of its head. A change
 request blocks the merge until its reviewer approves. When a person who wrote the PR
 asks that reviewer for a new review, `Dismiss - Review` dismisses the change request at
 once. The PR can then merge before the reviewer looks again, so ask only when the fix is
@@ -118,11 +132,18 @@ every entry ahead of it pass. GitHub refuses a queue on a wildcard branch patter
 request into a `release/**` branch must be up to date with that branch before it merges.
 Auto-merge does not update a branch, so a bot updates each behind release pull request
 that has auto-merge on. A person updates the others. The queue also runs the gate again
-on each entry. A release runs the integration suite itself. Nobody bypasses the rules on
+on each entry. The `hold` label keeps a pull request out: the gate stays pending, and a
+bot removes it from the queue and turns its auto-merge off. A merge group that passes
+before the bot acts can still merge. When a person removes an entry from the queue by
+hand, a bot adds the label, except for a pull request from a fork. Remove the label to
+let it merge. A release runs the integration suite itself. Nobody bypasses the rules on
 `main`: when Sedosaur is down, pull requests wait for it. The gate script is
 `.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and
 `.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the
 `Check - Rulesets` workflow fails each day until GitHub matches the files.
+
+After a green CI run of a pull request, a push that changes only `integration/` files
+runs only the checks that those files select.
 
 A pull request into `main` also cannot merge while CodeQL finds a new alert in its
 changes with a security severity of medium or higher, or a severity of error. Alerts

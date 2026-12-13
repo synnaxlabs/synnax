@@ -9,7 +9,7 @@
 
 import { EOF } from "@synnaxlabs/freighter";
 import { type breaker, caseconv, DataType, errors, zod } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 import { InternalError, NotFoundError } from "@/errors";
 import type { framer } from "@/framer";

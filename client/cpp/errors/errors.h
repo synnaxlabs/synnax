@@ -31,6 +31,12 @@ inline const x::errors::Error LICENSE_MISSING = LICENSE.sub("missing");
 /// @brief the Core refuses requests because its license has expired.
 inline const x::errors::Error LICENSE_EXPIRED = LICENSE.sub("expired");
 
+/// @brief a keyed create whose key an earlier create that still runs holds. Wait,
+/// then send it again.
+inline const x::errors::Error IN_PROGRESS = x::errors::SY.sub(
+    "idempotency.in_progress"
+);
+
 /// @brief how a caller handles an error from the Core.
 enum class Kind {
     /// @brief the Core or the path to it fails for now. Wait, then retry. A timeout or
@@ -62,6 +68,7 @@ const std::vector<std::pair<x::errors::Error, Kind>> KINDS = {
     {freighter::ERR_EOF, Kind::TRANSIENT},
     {LICENSE_MISSING, Kind::TRANSIENT},
     {LICENSE_EXPIRED, Kind::TRANSIENT},
+    {IN_PROGRESS, Kind::TRANSIENT},
     {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
     {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},
     {auth::ERR_SESSION_ENDED, Kind::TRANSIENT},
@@ -70,6 +77,7 @@ const std::vector<std::pair<x::errors::Error, Kind>> KINDS = {
     {LICENSE, Kind::REJECTED},
     {auth::ERR, Kind::REJECTED},
     {x::errors::VALIDATION, Kind::REJECTED},
+    {x::errors::DECODE, Kind::REJECTED},
     {x::errors::QUERY, Kind::REJECTED},
     {x::errors::CONTROL, Kind::REJECTED},
     {x::errors::NOT_SUPPORTED, Kind::REJECTED},

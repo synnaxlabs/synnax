@@ -21,6 +21,7 @@ cc_library(
     deps = [
         "//driver/common",
         "//driver/ni/daqmx",
+        "//x/cpp/telem",
         "@abseil-cpp//absl/log",
     ],
 )
@@ -30,6 +31,7 @@ cc_test(
     srcs = ["hardware_test.cpp"],
     deps = [
         ":hardware",
+        "//driver/ni/daqmx:mock",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

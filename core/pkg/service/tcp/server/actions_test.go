@@ -90,9 +90,22 @@ var _ = Describe("Actions", func() {
 		).To(Equal(map[string]server.WriteChannel{"t#f": {Channel: 9}}))
 	})
 
-	It("Should refuse a set of one read, since only a whole set changes them", func() {
-		Expect(server.Reduce(base, set([]string{"reads", "a#m"}, map[string]any{}))).
-			Error().To(MatchError(validate.ErrValidation))
+	It("Should set one read and keep the others", func() {
+		base.Reads = map[string]server.ReadChannels{"a#m": {Index: 3}}
+		res := MustSucceed(server.Reduce(base, set(
+			[]string{"reads", "b#m"},
+			map[string]any{"index": 5, "channels": map[string]any{"/y": 6}},
+		)))
+		Expect(res.Reads).To(Equal(map[string]server.ReadChannels{
+			"a#m": {Index: 3},
+			"b#m": {Index: 5, Channels: map[string]channel.Key{"/y": 6}},
+		}))
+	})
+
+	It("Should refuse a set into one read", func() {
+		base.Reads = map[string]server.ReadChannels{"a#m": {Index: 3}}
+		Expect(server.Reduce(base, set([]string{"reads", "a#m", "index"}, 4))).
+			Error().To(MatchError(ContainSubstring("takes only a whole set")))
 	})
 
 	DescribeTable("Should reject an edit the server cannot take",

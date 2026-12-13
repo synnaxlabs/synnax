@@ -101,7 +101,7 @@ export const Frame = ({ itemKey, hint, children }: FrameProps): ReactElement | n
 export interface StatusProps {
   status: string;
   loading: boolean;
-  /** How long a listen takes. The progress bar fills over it. */
+  /** The longest time that a listen takes. The progress bar fills over it. */
   duration?: CrudeTimeSpan;
   /** Names the button that calls onListen. */
   listenLabel?: string;

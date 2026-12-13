@@ -906,7 +906,7 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 				fmt.Fprintf(
 					b,
 					"if %s == t {\n%s = %s\n}\n",
-					rd.target(expr),
+					rd.operand(expr),
 					expr,
 					rd.info.Zero,
 				)
@@ -915,7 +915,7 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 					b,
 					"if %s != nil && %s == t {\n%s = nil\n}\n",
 					expr,
-					rd.target("*"+expr),
+					rd.operand("*"+expr),
 					expr,
 				)
 			case leafSlice:
