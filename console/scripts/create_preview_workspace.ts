@@ -15,7 +15,7 @@
 // (localhost) or https://core.example.com. The default is 9090.
 
 import {
-  type channel,
+  channel,
   DataType,
   type group,
   type label,
@@ -58,7 +58,10 @@ const KEYS = {
     log: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e33",
   },
   groups: {
-    channels: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e40",
+    // An older run moved the sample channels into this folder. A run moves them back
+    // and deletes it.
+    sampleTank: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e40",
+    arcChannels: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e43",
     liveViews: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e41",
     reports: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e42",
   },
@@ -437,7 +440,7 @@ time.interval(period=100ms) -> check()
 // bare name. Arc reads only a folder whose name is an identifier.
 const createArcs = async (client: Synnax): Promise<void> => {
   const k = KEYS.arcs;
-  const folder = KEYS.groups.channels;
+  const folder = KEYS.groups.arcChannels;
   await createGroup(client, folder, "preview");
   await client.channels.create(
     [
@@ -504,8 +507,20 @@ const createUsers = async (client: Synnax): Promise<void> => {
   );
 };
 
-const deleteOld = async (client: Synnax): Promise<void> => {
+const deleteSampleTank = async (client: Synnax, ch: Channels): Promise<void> => {
+  const key = KEYS.groups.sampleTank;
+  const found = await client.groups.retrieve({ key: { eq: key } });
+  if (found.length === 0) return;
+  const ids = [ch.time, ch.tankPT, ch.pressVlv, ch.ventVlv].map((k) =>
+    channel.resourceID(k),
+  );
+  await client.batch.send(client.groups.moveRequests(ids));
+  await client.groups.delete(key);
+};
+
+const deleteOld = async (client: Synnax, ch: Channels): Promise<void> => {
   const { operations: o, review: r, valves: v } = KEYS;
+  await deleteSampleTank(client, ch);
   await Promise.all([
     client.panels.delete([o.panel, r.panel, v.panel]),
     client.lineplots.delete([o.linePlot, r.linePlot, v.linePlot]),
@@ -520,7 +535,7 @@ const client = new Synnax({
   password: "seldon",
 });
 const ch = await retrieveChannels(client);
-await deleteOld(client);
+await deleteOld(client, ch);
 await createSampleAdditions(client, ch);
 await createOperations(client, ch);
 await createReview(client, ch);
