@@ -47,12 +47,17 @@ groups of more than one pull request within QUEUE_LOOKBACK; a known flake with n
 issue and no open fix; or a known flake whose issue reaches RATE failures in
 RATE_WINDOW during this sweep. It does not post a known flake with an open issue below
 that rate, a failure that one pull request caused, an infra fault, a job that an
-earlier successful sweep handled, or a run it could not read. When nothing qualifies,
-it does not post.
+earlier successful sweep handled, or a run it could not read. A failure that a digest
+posted in the last REPOST is not new again: it shows under Known with its count since
+that post, and only in a digest that has something new. When nothing new qualifies, it
+does not post. Each sweep keeps the posted failures in an annotation for the next.
 
 It writes to <out>:
 
 - slack.json, a Slack payload, only when a failure qualifies for Slack.
+- posts.txt, the notice of the posted failures to print when no digest reaches Slack,
+  and posts.sent.txt, the notice to print when the digest of slack.json does. A
+  failure that a digest cut at MAX_SLACK is not posted.
 - issues.json, the issues it filed or commented on. This is the hook for agents: the
   shepherd or the dispatcher can take the open `flake` issues from here.
 - summary.md, every failure for the step summary.
@@ -64,6 +69,7 @@ no change on GitHub. Environment: GH_TOKEN and GITHUB_REPOSITORY.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -87,7 +93,11 @@ UNREAD = "Unread runs"
 # The annotation of the tests that a sweep held, which the next sweep reads.
 HELD = "Held tests"
 HOLD_TTL = timedelta(days=7)
+POSTED = "Posted failures"
 MAX_TRIES = 3
+REPOST = timedelta(hours=24)
+# The posted failures an annotation keeps, so it stays small.
+MAX_POSTED = 100
 SOURCES = (
     "actions/workflows/ci.yaml/runs?event=merge_group",
     "actions/workflows/nightly.yaml/runs?event=schedule",
@@ -157,6 +167,8 @@ class Failure:
     alert: bool = False
     # The failures in RATE_WINDOW, when they reached RATE in this sweep.
     recent: int = 0
+    # The failures since a digest posted the group in the last REPOST, or 0.
+    repeat: int = 0
 
     @property
     def held(self) -> bool:
@@ -213,23 +225,9 @@ def window(api: Api, repo: str, run_id: int) -> tuple[datetime, datetime]:
     return max(since, until - MAX_WINDOW), until
 
 
-def unread(api: Api, repo: str) -> dict[int, int]:
-    """Returns the runs that the last successful sweep could not read, with the number
-    of sweeps that tried each, from the annotation of its job."""
-    tries = _note(api, repo, UNREAD) or {}
-    return {int(k): int(v) for k, v in tries.items()}
-
-
-def holds(api: Api, repo: str) -> dict[str, Hold]:
-    """Returns the tests that the last successful sweep held, from the annotation of
-    its job."""
-    held: dict[str, Hold] = _note(api, repo, HELD) or {}
-    return held
-
-
 def _note(api: Api, repo: str, title: str) -> Any:
-    """Returns the JSON in the annotation with title of the last successful sweep, or
-    None."""
+    """Returns the JSON of the annotation with title on the job of the last successful
+    sweep, or None."""
     last = api(
         f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=20",
         "--jq",
@@ -249,6 +247,65 @@ def _note(api: Api, repo: str, title: str) -> Any:
         if out:
             return json.loads(out.splitlines()[0])
     return None
+
+
+def unread(api: Api, repo: str) -> dict[int, int]:
+    """Returns the runs that the last successful sweep could not read, with the number
+    of sweeps that tried each, from the annotation of its job."""
+    tries = _note(api, repo, UNREAD) or {}
+    return {int(k): int(v) for k, v in tries.items()}
+
+
+def holds(api: Api, repo: str) -> dict[str, Hold]:
+    """Returns the tests that the last successful sweep held, from the annotation of
+    its job."""
+    held: dict[str, Hold] = _note(api, repo, HELD) or {}
+    return held
+
+
+def posted(api: Api, repo: str) -> dict[str, dict[str, Any]]:
+    """Returns the failures that digests posted, as the last successful sweep kept
+    them: by the hash of the group, the time of the post and the failures since."""
+    return _note(api, repo, POSTED) or {}
+
+
+def _hash(group: str) -> str:
+    return hashlib.sha256(group.encode()).hexdigest()[:16]
+
+
+def repeats(
+    result: Result, before: dict[str, dict[str, Any]], until: datetime
+) -> dict[str, dict[str, Any]]:
+    """Marks each failure to post whose group a digest posted in the REPOST before
+    until, with its failures since that post. Returns the posts for the next sweep
+    when this sweep posts nothing."""
+    after = {k: v for k, v in before.items() if _time(v["at"]) > until - REPOST}
+    groups: dict[str, list[Failure]] = {}
+    for f in result.failures:
+        if f.alert:
+            groups.setdefault(_hash(f.group()), []).append(f)
+    for key, group in groups.items():
+        if key not in after:
+            continue
+        after[key] = {**after[key], "n": after[key]["n"] + len(group)}
+        for f in group:
+            f.repeat = after[key]["n"]
+    return after
+
+
+def record(
+    posts: dict[str, dict[str, Any]], sent: dict[str, int], until: datetime
+) -> dict[str, dict[str, Any]]:
+    """Returns posts with the groups of sent, which a digest posted at until. It keeps
+    each group of sent, and the newest earlier posts up to MAX_POSTED in all."""
+    room = max(0, MAX_POSTED - len(sent))
+    older = sorted(
+        ((k, v) for k, v in posts.items() if k not in sent), key=lambda kv: kv[1]["at"]
+    )
+    kept = dict(older[max(0, len(older) - room) :])
+    for key, n in sent.items():
+        kept[key] = {"at": until.isoformat(), "n": n}
+    return kept
 
 
 def _unread(run: Run, job: Job, since: datetime | None) -> bool:
@@ -554,14 +611,17 @@ class Sweep:
         assert failure.test
         key = failure.test.key()
         url = failure.job["html_url"]
-        tail = failure.verdict.tail[-MAX_TAIL:]
+        error = failure.verdict.errors.get(key)
+        # The error is at the start of its block and the tail's is at the end.
+        tail = error[:MAX_TAIL] if error else failure.verdict.tail[-MAX_TAIL:]
         where = (
             f"- Job: [{failure.job['name']}]({url})\n"
             f"- Run: [{failure.run['name']}: {failure.run['display_title']}]"
             f"({failure.run['html_url']}), `{failure.run['event']}` on "
             f"`{failure.run['head_branch']}`\n"
         )
-        log = f"<details><summary>Log tail</summary>\n\n````text\n{tail}\n````\n\n"
+        title = "Error" if error else "Log tail"
+        log = f"<details><summary>{title}</summary>\n\n````text\n{tail}\n````\n\n"
         log += "</details>\n"
         if key in self.issues():
             number = self.issues()[key]
@@ -851,9 +911,11 @@ def _line(group: list[Failure], repo_url: str) -> str:
     """Returns one line for the failures of one test, or of one cause in one job."""
     first = group[0]
     name = first.test.key() if first.test else f"{first.job['name']}: {first.what()}"
-    n = first.recent or len(group)
+    n = first.repeat or first.recent or len(group)
     count = f"{n} failure{'' if n == 1 else 's'}"
-    if first.recent:
+    if first.repeat:
+        count += " since its first post"
+    elif first.recent:
         count += f" in {int(RATE_WINDOW.total_seconds() // 3600)} hours"
     if first.issue:
         link = f"<{repo_url}/issues/{first.issue}|#{first.issue}>"
@@ -862,30 +924,55 @@ def _line(group: list[Failure], repo_url: str) -> str:
     return f"• `{_slack(name)}`: {count}, {link}"
 
 
-SECTIONS: tuple[tuple[Category, str], ...] = (
-    ("new", "*New*"),
-    ("known", "*Known flakes*"),
+def _new(f: Failure) -> bool:
+    return f.category == "new" and not f.repeat
+
+
+SECTIONS: tuple[tuple[str, Callable[[Failure], bool]], ...] = (
+    ("*New*", _new),
+    ("*Known*", lambda f: not _new(f)),
 )
 
 
-def digest(result: Result, since: datetime, repo_url: str) -> str | None:
+@dataclass(kw_only=True)
+class Digest:
+    text: str
+    # The failures of each group that text posts for the first time, by the hash of
+    # the group.
+    sent: dict[str, int]
+
+
+def digest(result: Result, since: datetime, repo_url: str) -> Digest | None:
     """Returns the Slack text of the failures that a person should act on, or None
-    when there are none."""
+    when each of them is a repeat of a post."""
     shown = [f for f in result.failures if f.alert]
-    if not shown:
+    if all(f.repeat for f in shown):
         return None
-    lines = [f"*CI failures since {since:%H:%M} UTC*"]
-    for category, title in SECTIONS:
+    lines: list[tuple[str, list[Failure]]] = [
+        (f"*CI failures since {since:%H:%M} UTC*", [])
+    ]
+    for title, member in SECTIONS:
         groups: dict[str, list[Failure]] = {}
         for f in shown:
-            if f.category == category:
+            if member(f):
                 groups.setdefault(f.group(), []).append(f)
         if groups:
-            lines += [title, *(_line(g, repo_url) for g in groups.values())]
-    text = "\n".join(lines)
-    if len(text) > MAX_SLACK:
-        text = text[:MAX_SLACK].rsplit("\n", 1)[0] + "\n… more in the run summary."
-    return text
+            lines.append((title, []))
+            lines += [(_line(g, repo_url), g) for g in groups.values()]
+    size = len(lines[0][0])
+    end = 1
+    while end < len(lines) and size + 1 + len(lines[end][0]) <= MAX_SLACK:
+        size += 1 + len(lines[end][0])
+        end += 1
+    text = "\n".join(line for line, _ in lines[:end])
+    if end < len(lines):
+        text += "\n… more in the run summary."
+    sent = {
+        _hash(g[0].group()): g[0].recent or len(g)
+        for _, g in lines[:end]
+        if g and not g[0].repeat
+    }
+    return Digest(text=text, sent=sent)
 
 
 def summary(result: Result) -> str:
@@ -910,6 +997,29 @@ def summary(result: Result) -> str:
             note += " tries again"
         rows.append(f"| error | [{r['name']}]({r['html_url']}) | not read | {note} |")
     return "\n".join(rows) + "\n"
+
+
+def _notice(path: Path, posts: dict[str, dict[str, Any]]) -> None:
+    if posts:
+        path.write_text(f"::notice title={POSTED}::{json.dumps(posts)}\n")
+
+
+def report(
+    out: Path,
+    result: Result,
+    before: dict[str, dict[str, Any]],
+    since: datetime,
+    until: datetime,
+    repo_url: str,
+) -> None:
+    """Writes slack.json, posts.txt, posts.sent.txt, and summary.md to out."""
+    kept = repeats(result, before, until)
+    _notice(out / "posts.txt", kept)
+    post = digest(result, since, repo_url)
+    if post:
+        (out / "slack.json").write_text(json.dumps({"text": post.text}))
+        _notice(out / "posts.sent.txt", record(kept, post.sent, until))
+    (out / "summary.md").write_text(summary(result))
 
 
 def main(argv: list[str]) -> None:
@@ -937,11 +1047,15 @@ def main(argv: list[str]) -> None:
         held = json.dumps(result.holds).replace("%", "%25")
         print(f"::notice title={HELD}::{held}")
     args.out.mkdir(parents=True, exist_ok=True)
-    text = digest(result, since, f"https://github.com/{repo}")
-    if text:
-        (args.out / "slack.json").write_text(json.dumps({"text": text}))
+    report(
+        args.out,
+        result,
+        posted(gh.api, repo),
+        since,
+        until,
+        f"https://github.com/{repo}",
+    )
     (args.out / "issues.json").write_text(json.dumps(sweeper.touched, indent=2))
-    (args.out / "summary.md").write_text(summary(result))
 
 
 if __name__ == "__main__":

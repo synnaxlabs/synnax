@@ -97,6 +97,7 @@ jobs:
           retention-days: 7
 
       - name: Post the digest to Slack
+        id: post
         if: steps.sort.outcome == 'success' && !inputs.dry-run
         continue-on-error: true
         env:
@@ -109,6 +110,20 @@ jobs:
           curl --fail --silent --show-error --max-time 30 \
             --header "Content-Type: application/json" \
             --data @"$RUNNER_TEMP/triage/slack.json" "$SLACK_WEBHOOK_URL"
+
+      # The next sweep reads the posted failures from this notice, so a digest that
+      # did not reach Slack posts its failures again.
+      - name: Keep the posted failures
+        if: steps.sort.outcome == 'success'
+        continue-on-error: true
+        env:
+          SENT: ${{ steps.post.outcome == 'success' }}
+        run: |
+          notice="$RUNNER_TEMP/triage/posts.txt"
+          if [ "$SENT" = true ] && [ -f "$RUNNER_TEMP/triage/posts.sent.txt" ]; then
+            notice="$RUNNER_TEMP/triage/posts.sent.txt"
+          fi
+          if [ -f "$notice" ]; then cat "$notice"; fi
 
   relay-failure:
     name: Relay the failure

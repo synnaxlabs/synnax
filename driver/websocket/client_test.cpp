@@ -44,7 +44,9 @@ Config config(const std::string &url) {
         .url = url,
         .address = url,
         .max_message_size = std::size_t{1} << 20,
-        .connect_timeout = 2 * x::telem::SECOND,
+        // The server answers the upgrade on a thread of the test, so only a hang
+        // reaches this.
+        .connect_timeout = testutil::RawServer::TIMEOUT.count() * x::telem::SECOND,
         .ping_interval = 10 * x::telem::SECOND,
         .pong_timeout = 10 * x::telem::SECOND,
     };
@@ -253,9 +255,10 @@ TEST(Client, ReturnsEmptyChunkAtTimeout) {
 /// @brief it should join the fragments of a message into one message.
 TEST(Client, JoinsFragmentsOfMessage) {
     testutil::RawServer server;
-    std::thread accept([&server] { server.accept(); });
-    auto client = ASSERT_NIL_P(Client::connect(config(server.url())));
-    accept.join();
+    auto accepted = server.accept();
+    auto connected = Client::connect(config(server.url()));
+    ASSERT_NO_THROW(accepted.get());
+    auto client = ASSERT_NIL_P(std::move(connected));
     server.send(0x1, false, "part1-");
     server.send(0x0, false, "part2-");
     server.send(0x0, true, "part3");
@@ -266,9 +269,10 @@ TEST(Client, JoinsFragmentsOfMessage) {
 /// with no other traffic.
 TEST(Client, AnswersPingWithItsPayload) {
     testutil::RawServer server;
-    std::thread accept([&server] { server.accept(); });
-    auto client = ASSERT_NIL_P(Client::connect(config(server.url())));
-    accept.join();
+    auto accepted = server.accept();
+    auto connected = Client::connect(config(server.url()));
+    ASSERT_NO_THROW(accepted.get());
+    auto client = ASSERT_NIL_P(std::move(connected));
     server.send(0x9, true, "beat");
     const auto pong = server.read();
     EXPECT_EQ(pong.opcode, 0xA);
@@ -299,11 +303,12 @@ TEST(Client, DropsMessageOverMaximum) {
 /// exceed its maximum.
 TEST(Client, DropsOldestMessagesOfBacklog) {
     testutil::RawServer server;
-    std::thread accept([&server] { server.accept(); });
+    auto accepted = server.accept();
     auto cfg = config(server.url());
     cfg.max_message_size = 100;
-    auto client = ASSERT_NIL_P(Client::connect(cfg));
-    accept.join();
+    auto connected = Client::connect(cfg);
+    ASSERT_NO_THROW(accepted.get());
+    auto client = ASSERT_NIL_P(std::move(connected));
     std::vector<std::string> msgs;
     for (char c = '0'; c < '5'; c++) {
         msgs.emplace_back(40, c);
