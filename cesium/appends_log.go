@@ -14,9 +14,10 @@ import (
 	"sync"
 )
 
-// syncGate lets the close of the engine wait for the writer syncs in progress, so the
-// entry of each one reaches the log before the log closes. Use newSyncGate.
-type syncGate struct {
+// appendGate lets the close of the engine wait for the calls in progress whose entries
+// must reach the log while the state and the log run: writer syncs, writer closes, and
+// range deletes. Use newAppendGate.
+type appendGate struct {
 	// mu guards closed, so no enter adds to active after close starts to wait.
 	mu     sync.Mutex
 	closed bool
@@ -26,15 +27,15 @@ type syncGate struct {
 	end     context.CancelFunc
 }
 
-func newSyncGate() *syncGate {
-	g := &syncGate{}
+func newAppendGate() *appendGate {
+	g := &appendGate{}
 	g.closing, g.end = context.WithCancel(context.Background())
 	return g
 }
 
-// enter starts a sync, and returns false once close starts. A sync that enters calls
+// enter starts a call, and returns false once close starts. A call that enters calls
 // exit when it ends.
-func (g *syncGate) enter() bool {
+func (g *appendGate) enter() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed {
@@ -44,11 +45,11 @@ func (g *syncGate) enter() bool {
 	return true
 }
 
-func (g *syncGate) exit() { g.active.Done() }
+func (g *appendGate) exit() { g.active.Done() }
 
-// close refuses later syncs, ends the waits for stamps of the syncs in progress, and
-// waits for those syncs to end.
-func (g *syncGate) close() {
+// close refuses later calls, ends the waits of syncs for stamps, and waits for the
+// calls in progress to end.
+func (g *appendGate) close() {
 	g.mu.Lock()
 	g.closed = true
 	g.mu.Unlock()
@@ -58,7 +59,7 @@ func (g *syncGate) close() {
 
 // bind returns ctx, which also ends when close starts, and the function that releases
 // it.
-func (g *syncGate) bind(ctx context.Context) (context.Context, context.CancelFunc) {
+func (g *appendGate) bind(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(g.closing, cancel)
 	return ctx, func() {
@@ -68,4 +69,4 @@ func (g *syncGate) bind(ctx context.Context) (context.Context, context.CancelFun
 }
 
 // closingStarted reports whether close started.
-func (g *syncGate) closingStarted() bool { return g.closing.Err() != nil }
+func (g *appendGate) closingStarted() bool { return g.closing.Err() != nil }

@@ -168,8 +168,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 			release := sync.OnceFunc(func() { close(hold.release) })
 			// Cleanups run last first, so a failed spec releases the sync before it
-			// shuts
-			// the database.
+			// shuts the database.
 			DeferCleanup(release)
 			hold.armed.Store(true)
 			faults.segmentHold.Store(hold)
@@ -404,9 +403,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 // when lose is set, a failed Sync of a segment or head file, a full disk for writes of
 // segment files or log files, and a failed Remove of a segment file or a log file.
 // synced counts each SyncDir that passes. segmentHold holds each Sync of a segment
-// file, before its fault, while it holds an armed syncHold, and logHold each Sync of
-// log
-// 1.
+// file, before its fault, while it holds an armed syncHold. logHold does the same for
+// the first log file.
 type syncFaults struct {
 	dirs, logSyncs, segmentSyncs, headSyncs, lose     atomic.Bool
 	segmentsFull, logFull, segmentRemoves, logRemoves atomic.Bool

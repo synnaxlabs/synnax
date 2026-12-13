@@ -325,12 +325,16 @@ func (db *DB) readRangeDelete(
 // entry in the order of chs, and returns their keys. drops is the count of Drops when
 // the caller read chs. A claim of the state keeps commits out of tr from the cuts to
 // the end of the delete. It returns an error that wraps channel.ErrNotFound when a Drop
-// after drops took one of chs.
+// after drops took one of chs, and ErrDBClosed once the engine starts to close.
 func (e *engine) deleteRange(
 	chs []Channel,
 	drops uint64,
 	tr telem.TimeRange,
 ) ([]ChannelKey, error) {
+	if !e.appends.enter() {
+		return nil, ErrDBClosed
+	}
+	defer e.appends.exit()
 	keys := make([]uint32, len(chs))
 	byKey := make(map[ChannelKey]Channel, len(chs))
 	var buf []byte

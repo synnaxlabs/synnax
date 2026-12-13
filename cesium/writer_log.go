@@ -1084,10 +1084,10 @@ func (w *logWriter) waitStamps(
 	}
 	var err error
 	if wait {
-		waitCtx, release := w.e.syncs.bind(ctx)
+		waitCtx, release := w.e.appends.bind(ctx)
 		err = w.st.WaitStamps(waitCtx, commits...)
 		release()
-		if err != nil && w.e.syncs.closingStarted() {
+		if err != nil && w.e.appends.closingStarted() {
 			err = errors.Join(err, ErrDBClosed)
 		}
 	} else {
@@ -1117,10 +1117,10 @@ func waitEnded(ctx context.Context, err error) bool {
 // sync in progress then ends its wait for stamps with ErrDBClosed, and takes back the
 // commits that the stamps were for.
 func (w *logWriter) sync(ctx context.Context) error {
-	if !w.e.syncs.enter() {
+	if !w.e.appends.enter() {
 		return ErrDBClosed
 	}
-	defer w.e.syncs.exit()
+	defer w.e.appends.exit()
 	return w.syncWith(ctx, true)
 }
 
@@ -1216,10 +1216,10 @@ func (w *logWriter) flush() error {
 // starts to close, close only closes the files, and returns ErrDBClosed. After a sync
 // with every sample committed, the clock keeps the stretch of w for the next session.
 func (w *logWriter) close() error {
-	if !w.e.syncs.enter() {
+	if !w.e.appends.enter() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
 	}
-	defer w.e.syncs.exit()
+	defer w.e.appends.exit()
 	if w.unstored {
 		return nil
 	}
