@@ -282,10 +282,10 @@ does. These are the fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy s
 
 ### 4.4 Faults and recovery
 
-- **Bus-off**: the session restarts the controller after 100 ms, doubling to 5 s while
-  it stays bus-off. SocketCAN `restart-ms` and PCAN auto-reset are off by default, and
-  NI-XNET waits for a restart. On SocketCAN the restart needs `CAP_NET_ADMIN`; without
-  it, the status gives the `ip link` command.
+- **Bus-off**: the session restarts the controller after 100 ms, doubling to 5 s until
+  it stays on the bus for 5 s. SocketCAN `restart-ms` and PCAN auto-reset are off by
+  default, and NI-XNET waits for a restart. On SocketCAN the restart needs
+  `CAP_NET_ADMIN`; without it, the status gives the `ip link` command.
 - **Unplug**: the port reports the adapter missing, and the session reopens with
   backoff. Tasks keep their configuration and resume without a redeploy, as the
   SocketCAN reopen on `ENODEV` already does (`driver/can/socketcan_linux.cpp:158-160` at
@@ -299,9 +299,11 @@ does. These are the fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy s
 
 A frame takes its adapter's hardware time when the adapter has a clock, and host receive
 time otherwise. The session maps hardware time to host time with an offset and a drift
-rate, estimated from pairs of hardware and host times and slewed, never stepped. Linux
-drivers anchor hardware time differently (`gs_usb` to wall time at open, `kvaser_usb` to
-raw ticks), and none corrects drift continuously. The status description names the clock
+rate, estimated from pairs of hardware and host times and slewed, never stepped. The
+estimate starts again when a clock jumps, or when frames stay more than 100 ms late for
+1 s, so a clock that stops or runs at a wrong rate stays near the host. Linux drivers
+anchor hardware time differently (`gs_usb` to wall time at open, `kvaser_usb` to raw
+ticks), and none corrects drift continuously. The status description names the clock
 source.
 
 ### 4.6 Finding adapters
