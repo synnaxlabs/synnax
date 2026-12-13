@@ -3953,6 +3953,69 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(ws.Close()).To(Succeed())
 						},
 					)
+					DescribeTable(
+						"Should move the samples past the stamps of the index to the next "+
+							"file at a file switch, and read every sample back",
+						func(ctx SpecContext, sample func(i int) telem.Series) {
+							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
+								cesium.WithFS(fs),
+								cesium.WithFileSizeCap(40*telem.Byte),
+								cesium.WithInstrumentation(PanicLogger()),
+							))
+							StartRun(db2.Run)
+							Expect(db2.CreateChannel(
+								ctx,
+								cesium.Channel{
+									Key:      index,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      basic,
+									Index:    index,
+									DataType: sample(0).DataType,
+								},
+							)).To(Succeed())
+							open := func(key cesium.ChannelKey) *cesium.Writer {
+								GinkgoHelper()
+								return MustSucceed(
+									db2.OpenWriter(ctx, cesium.WriterConfig{
+										Start:    10 * telem.SecondTS,
+										Clock:    index,
+										Channels: []cesium.ChannelKey{key},
+									}),
+								)
+							}
+							idx, data := open(index), open(basic)
+							const rounds = 16
+							expected := sample(0).Data
+							mustWrite(ctx, data, telem.UnaryFrame(basic, sample(0)))
+							for i := range rounds {
+								mustWrite(ctx, idx, telem.UnaryFrame(
+									index,
+									telem.NewSeriesSecondsTSV(telem.TimeStamp(10+i)),
+								))
+								mustCommit(ctx, idx)
+								if i < rounds-1 {
+									next := sample(i + 1)
+									expected = append(expected, next.Data...)
+									mustWrite(ctx, data, telem.UnaryFrame(basic, next))
+								}
+								mustCommit(ctx, data)
+							}
+							Expect(data.Close()).To(Succeed())
+							Expect(idx.Close()).To(Succeed())
+							fr := MustSucceed(db2.Read(ctx, telem.TimeRangeMax, basic))
+							Expect(fr.Count()).To(BeNumerically(">", 1))
+							Expect(fr.Get(basic).Data()).To(Equal(expected))
+						},
+						Entry("fixed density", func(i int) telem.Series {
+							return telem.NewSeriesV(int64(i))
+						}),
+						Entry("variable density", func(i int) telem.Series {
+							return telem.NewSeriesV(strings.Repeat("v", i%3+1))
+						}),
+					)
 				})
 			})
 

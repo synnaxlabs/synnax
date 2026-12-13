@@ -11,6 +11,7 @@ package domain
 
 import (
 	"context"
+	"io"
 	"math"
 	"time"
 
@@ -57,12 +58,14 @@ type WriterConfig struct {
 	// OnRollover is invoked from inside Commit when the writer transitions from one
 	// underlying file to the next, immediately after the new file is acquired and
 	// before Commit returns. commitEnd is the timestamp of the just-finished domain's
-	// end, which is also the start timestamp of the new domain. Callers use this hook
-	// to flush per-domain state that accumulates across writes (e.g., per-domain
-	// offset tables, per-domain sample counters) and reset it for the new domain.
+	// end, which is also the start timestamp of the new domain. size is the byte count
+	// of the finished domain, and the written bytes past it start the new domain.
+	// Callers use this hook to flush per-domain state that accumulates across writes
+	// (e.g., per-domain offset tables, per-domain sample counters) and carry the state
+	// of the bytes past size to the new domain.
 	//
 	// [OPTIONAL]
-	OnRollover func(commitEnd telem.TimeStamp)
+	OnRollover func(commitEnd telem.TimeStamp, size int64)
 }
 
 var (
@@ -293,9 +296,8 @@ func (w *Writer) Write(p []byte) (int, error) {
 
 // CommitPrefix commits the first size bytes that the writer wrote to its domain to the
 // DB, so readers see them. size counts as Len does, so Len commits every written byte.
-// The bytes past size stay written for a later commit. The writer moves to a new file
-// only at a commit of every byte, so a file grows past its size limit while bytes past
-// size wait.
+// The bytes past size stay written for a later commit. A commit that fills the file
+// moves the writer to a new file, and the bytes past size move with it.
 //
 // When WriterConfig.End is set, end must not be after it, and the commit ends at
 // WriterConfig.End in place of end, unless it moves the writer to a new file.
@@ -371,13 +373,20 @@ func (w *Writer) commit(
 		return nil
 	}
 
-	commitEnd, switchingFile := w.resolveCommitEnd(end, length == w.internal.Len())
+	commitEnd, switchingFile := w.resolveCommitEnd(end)
 	if err := w.validateCommitRange(commitEnd); err != nil {
 		return span.Error(err)
 	}
 
 	if w.internal.Offset()+length > math.MaxUint32 {
 		return span.Error(ErrOffsetOverflow)
+	}
+	var carried []byte
+	if switchingFile {
+		var err error
+		if carried, err = w.uncommitted(length); err != nil {
+			return span.Error(err)
+		}
 	}
 	ptr := pointer{
 		Start:   w.Start,
@@ -392,7 +401,7 @@ func (w *Writer) commit(
 	w.committed = length
 
 	if switchingFile {
-		if err := w.rollover(ctx, commitEnd); err != nil {
+		if err := w.rollover(ctx, commitEnd, length, carried); err != nil {
 			return span.Error(err)
 		}
 	}
@@ -425,29 +434,55 @@ func (w *Writer) index(
 	return nil
 }
 
-// rollover moves the writer to a new file whose first domain starts at end.
-func (w *Writer) rollover(ctx context.Context, end telem.TimeStamp) error {
+// uncommitted reads back the written bytes of the file past the first size bytes of
+// the domain.
+func (w *Writer) uncommitted(size int64) ([]byte, error) {
+	n := w.internal.Len() - size
+	if n == 0 {
+		return nil, nil
+	}
+	buf := make([]byte, n)
+	from := io.NewSectionReader(w.internal, w.internal.Offset()+size, n)
+	if _, err := io.ReadFull(from, buf); err != nil {
+		return nil, err
+	}
+	return buf, nil
+}
+
+// rollover moves the writer to a new file whose first domain starts at end, and writes
+// carried there. The finished domain holds size bytes of the old file. The writer
+// closes when it cannot write carried, since its new file lacks the bytes.
+func (w *Writer) rollover(
+	ctx context.Context,
+	end telem.TimeStamp,
+	size int64,
+	carried []byte,
+) error {
 	if err := w.switchFile(ctx); err != nil {
 		return err
+	}
+	if len(carried) > 0 {
+		n, err := w.internal.Write(carried)
+		w.fileSize += telem.Size(n)
+		if err != nil {
+			return errors.Combine(err, w.Close())
+		}
 	}
 	w.Start = end
 	w.prevCommit = 0
 	if w.OnRollover != nil {
-		w.OnRollover(end)
+		w.OnRollover(end, size)
 	}
 	return nil
 }
 
 // resolveCommitEnd returns the resolved commit end, and whether a file change is
-// needed. A commit that leaves bytes of the file uncommitted never changes the file.
-func (w *Writer) resolveCommitEnd(
-	end telem.TimeStamp,
-	full bool,
-) (telem.TimeStamp, bool) {
+// needed.
+func (w *Writer) resolveCommitEnd(end telem.TimeStamp) (telem.TimeStamp, bool) {
 	// fc.Config.FileSize is the nominal file size to not exceed, in reality, this value
 	// is set to 0.8 * the actual file size cap. Therefore, we only need to switch files
 	// once we write to over 1.25 * that nominal value.
-	if full && w.fileSize >= w.fc.realFileSizeCap() {
+	if w.fileSize >= w.fc.realFileSizeCap() {
 		return end, true
 	}
 
