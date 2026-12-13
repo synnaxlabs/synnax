@@ -28,6 +28,42 @@ func BindValues[K Key, T any, E interface {
 	return r
 }
 
+// BindValue binds value, the entry that E points to, as the result of r. Exec fills
+// value as Retrieve.Entry fills its entry: a read of one key with no filter that tests
+// the decoded entry decodes straight into value, and a read with no result leaves value
+// as it was and returns query.ErrNotFound. BindValue replaces any earlier call to
+// Entries, Entry, BindValues, or BindValue.
+func BindValue[K Key, T any, E interface {
+	*T
+	Entry[K]
+}](r Retrieve[K, E], value *T) Retrieve[K, E] {
+	r.entries.bindValue(valuePointer[T, E]{value: value})
+	return r
+}
+
+// valueRef is the value that the pointer entry E points to.
+type valueRef[E any] interface {
+	// get returns a pointer to the value.
+	get() E
+	// zero zeroes the value and returns a pointer to it.
+	zero() E
+	// set copies the value that e points to into the value.
+	set(e E)
+}
+
+// valuePointer is the valueRef of a *T.
+type valuePointer[T any, E interface{ *T }] struct{ value *T }
+
+func (v valuePointer[T, E]) get() E { return E(v.value) }
+
+func (v valuePointer[T, E]) zero() E {
+	var zero T
+	*v.value = zero
+	return E(v.value)
+}
+
+func (v valuePointer[T, E]) set(e E) { *v.value = *e }
+
 // valueBind is a slice of the values that the pointer entry E points to.
 type valueBind[E any] interface {
 	// next zeroes the element past the end of the slice, growing the slice when it is
@@ -129,6 +165,8 @@ type sink[K Key, E Entry[K]] struct {
 	buf []E
 	// values is the slice that BindValues bound, or nil.
 	values valueBind[E]
+	// value is the value that BindValue bound, or nil.
+	value valueRef[E]
 	// cur points to the last candidate.
 	cur *E
 	// scratch holds a candidate that the binding does not hold. For a pointer E it
@@ -165,6 +203,9 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 		if s.entries != nil {
 			s.buf = *s.entries
 		}
+	case entries.value != nil:
+		s.value = entries.value
+		s.direct = direct
 	default:
 		s.entry = entries.entry
 		s.direct = direct && !s.pointer && s.entry != nil
@@ -212,9 +253,12 @@ func (s *sink[K, E]) decodePointer(d encoding.Decoder, data []byte) (*E, error) 
 	if s.scratch == nil {
 		s.scratch = new(E)
 	}
-	if s.values != nil {
+	switch {
+	case s.values != nil:
 		*s.scratch = s.values.next()
-	} else {
+	case s.direct:
+		*s.scratch = s.value.zero()
+	default:
 		*s.scratch = s.pointee()
 	}
 	if err := d.Decode(data, *s.scratch); err != nil {
@@ -274,6 +318,12 @@ func (s *sink[K, E]) keep() {
 	switch {
 	case s.values != nil:
 		s.values.keep()
+	case s.value != nil:
+		// The bound value holds a copy, so the next candidate can reuse the slot.
+		if !s.direct {
+			s.value.set(*s.cur)
+		}
+		return
 	case s.entry != nil:
 		if !s.direct {
 			*s.entry = *s.cur
