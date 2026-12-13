@@ -12,7 +12,13 @@ import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { border, direction, type location, type xy } from "@synnaxlabs/x";
+import {
+  border,
+  type dimensions,
+  direction,
+  type location,
+  type xy,
+} from "@synnaxlabs/x";
 import {
   type Edge,
   type EdgeProps,
@@ -409,5 +415,262 @@ describe("Vessel symbols", () => {
       const top = document.elementFromPoint(x + width / 2, y + height / 2);
       expect(label.contains(top)).toBe(true);
     });
+  });
+  describe("openings", () => {
+    const TUBE = { width: 10, wall: 1.5 };
+    /** FILLET is the radius of the curve from a pipe wall to a vessel wall. */
+    const FILLET = 5;
+
+    /** Shape is the size and corner radii of a tank, in pixels and percent. */
+    interface Shape {
+      dimensions?: dimensions.Dimensions;
+      radius?: xy.XY;
+    }
+
+    const SYMBOLS = {
+      tank: ({ id, data }: { id: string; data: Shape }): ReactElement => {
+        const Symbol = Node.REGISTRY.tank.Node;
+        const config = Node.createConfig({
+          variant: "tank",
+          ...(data.dimensions == null ? {} : { dimensions: data.dimensions }),
+          ...(data.radius == null
+            ? {}
+            : { borderRadius: border.constructRadius(data.radius) }),
+        });
+        return (
+          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        );
+      },
+      box: ({ id }: { id: string }): ReactElement => {
+        const Symbol = Node.REGISTRY.box.Node;
+        const config = Node.createConfig({ variant: "box" });
+        return (
+          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        );
+      },
+      cylinder: ({ id, data }: { id: string; data: Shape }): ReactElement => {
+        const Symbol = Node.REGISTRY.cylinder.Node;
+        const config = Node.createConfig({
+          variant: "cylinder",
+          ...(data.dimensions == null ? {} : { dimensions: data.dimensions }),
+        });
+        return (
+          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        );
+      },
+    };
+
+    const renderHeld = async (
+      variant: keyof typeof SYMBOLS,
+      handle: string,
+      tube?: Node.Handle.Tube,
+      shape: Shape = {},
+    ): Promise<Element> => {
+      const nodeTypes: NodeTypes = { held: SYMBOLS[variant] };
+      const nodes: RFNode[] = [
+        { id: "s", type: "held", position: SYMBOL_POSITION, data: { ...shape } },
+      ];
+      const occupied = Node.Handle.occupiedOf([
+        {
+          key: "p",
+          source: { node: "s", param: handle },
+          target: { node: "x", param: "1" },
+          tube,
+        },
+      ]);
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <Node.Handle.OccupiedProvider value={occupied}>
+                  <ReactFlow
+                    className={CSS.B("schematic")}
+                    nodes={nodes}
+                    nodeTypes={nodeTypes}
+                    defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                  />
+                </Node.Handle.OccupiedProvider>
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      await vi.waitFor(() =>
+        expect(container.querySelector(`.${CSS.BE("handle", handle)}`)).not.toBeNull(),
+      );
+      return container;
+    };
+
+    const fillets = (container: Element): SVGPathElement | null =>
+      container.querySelector(`.${CSS.BE("nozzle", "fillets")}`);
+
+    it("should open a tank wall where a pipe holds a handle", async () => {
+      const container = await renderHeld("tank", "1", TUBE);
+      const curves = fillets(container);
+      expect(curves?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+      const covers = container.querySelectorAll(`.${CSS.BE("nozzle", "ground")} path`);
+      expect(covers).toHaveLength(3);
+    });
+
+    it("should paint the fillets in the symbol color, over the ground", async () => {
+      const container = await renderHeld("tank", "8", TUBE);
+      const curves = fillets(container);
+      const tank = container.querySelector(`.${CSS.B("tank")}`);
+      if (curves == null || tank == null) throw new Error("no opening");
+      const probe = document.createElement("div");
+      probe.style.color = "var(--pluto-symbol-display)";
+      probe.style.fill = "var(--pluto-gray-l0)";
+      tank.appendChild(probe);
+      const { color: symbolColor, fill: ground } = getComputedStyle(probe);
+      probe.remove();
+      expect(getComputedStyle(curves).stroke).toBe(symbolColor);
+      const cover = container.querySelector(`.${CSS.BE("nozzle", "ground")} path`);
+      if (cover == null) throw new Error("no cover");
+      expect(getComputedStyle(cover).fill).toBe(ground);
+    });
+
+    it("should leave a tank wall closed where a wire holds a handle", async () => {
+      const container = await renderHeld("tank", "1");
+      expect(fillets(container)).toBeNull();
+    });
+
+    it("should leave a box closed where a pipe holds a handle", async () => {
+      const container = await renderHeld("box", "8", TUBE);
+      expect(fillets(container)).toBeNull();
+    });
+
+    it("should open a cylinder wall where a pipe holds a handle", async () => {
+      const container = await renderHeld("cylinder", "4", TUBE);
+      expect(fillets(container)?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+    });
+
+    const WALLS = {
+      tank: `.${CSS.BE("tank", "wall")} > path`,
+      cylinder: `.${CSS.B("cylinder")} svg > g > path`,
+    };
+
+    /** onScreen returns the points of a path's data, in screen pixels. */
+    const onScreen = (path: SVGPathElement): DOMPoint[] => {
+      const ctm = path.getScreenCTM();
+      if (ctm == null) throw new Error("no screen transform");
+      return [...(path.getAttribute("d") ?? "").matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(
+        ([, x, y]) => new DOMPoint(Number(x), Number(y)).matrixTransform(ctm),
+      );
+    };
+
+    /** gap returns how far p sits from the path, in pixels. */
+    const gap = (path: SVGPathElement, p: DOMPoint): number => {
+      const ctm = path.getScreenCTM();
+      if (ctm == null) throw new Error("no screen transform");
+      const length = path.getTotalLength();
+      let best = Infinity;
+      for (let i = 0; i <= 4000; i++) {
+        const q = path.getPointAtLength((length * i) / 4000).matrixTransform(ctm);
+        best = Math.min(best, Math.hypot(q.x - p.x, q.y - p.y));
+      }
+      return best;
+    };
+
+    it.each([
+      ...["1", "2", "3", "4", "5", "6", "7", "8"].map((handle) => ({
+        variant: "tank" as const,
+        handle,
+      })),
+      ...["2", "3", "4", "5", "6", "7", "8"].map((handle) => ({
+        variant: "cylinder" as const,
+        handle,
+      })),
+    ])(
+      "should meet the $variant wall around the pipe at handle $handle",
+      async ({ variant, handle }) => {
+        const container = await renderHeld(variant, handle, TUBE);
+        const curves = fillets(container);
+        const wall = container.querySelector<SVGPathElement>(WALLS[variant]);
+        const port = container.querySelector(`.${CSS.BE("handle", handle)}`);
+        if (curves == null || wall == null || port == null)
+          throw new Error("no opening");
+        // Each curve leaves a pipe wall along the pipe and ends on the middle of the
+        // vessel wall. A tank's wall is a ring whose edges sit half a stroke from it.
+        const [start, control, end, otherStart, , otherEnd] = onScreen(curves);
+        const middle = variant === "tank" ? 1 : 0;
+        expect(Math.abs(gap(wall, end) - middle)).toBeLessThan(0.5);
+        expect(Math.abs(gap(wall, otherEnd) - middle)).toBeLessThan(0.5);
+        // The handle sits as far from one pipe wall as from the other.
+        const rect = port.getBoundingClientRect();
+        const at = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        const along = { x: control.x - start.x, y: control.y - start.y };
+        const side = (p: DOMPoint): number =>
+          ((at.x - p.x) * along.y - (at.y - p.y) * along.x) /
+          Math.hypot(along.x, along.y);
+        expect(Math.abs(side(start) + side(otherStart))).toBeLessThan(1);
+      },
+    );
+
+    it.each(
+      [
+        { tank: "narrow", shape: { dimensions: { width: 40, height: 80 } } },
+        { tank: "deep headed", shape: { radius: { x: 50, y: 30 } } },
+      ].flatMap(({ tank, shape }) =>
+        [6, 10, 14, 20].flatMap((width) =>
+          ["2", "3", "5", "6"].map((handle) => ({ tank, shape, width, handle })),
+        ),
+      ),
+    )(
+      "should keep the fillets on a $tank tank at handle $handle of a $width px pipe",
+      async ({ shape, width, handle }) => {
+        const container = await renderHeld("tank", handle, { width, wall: 1.5 }, shape);
+        const d = fillets(container)?.getAttribute("d");
+        const view = container.querySelector<SVGSVGElement>(
+          `.${CSS.BE("tank", "wall")}`,
+        )?.viewBox.baseVal;
+        if (d == null || view == null) throw new Error("no opening");
+        const [start, , end, otherStart, , otherEnd] = [
+          ...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g),
+        ].map(([, x, y]) => ({ x: Number(x), y: Number(y) }));
+        const { width: w, height: h } = view;
+        for (const [a, b] of [
+          [start, end],
+          [otherStart, otherEnd],
+        ]) {
+          // Each curve ends on the tank, and each of its arms is at most a fillet.
+          expect(b.x).toBeGreaterThanOrEqual(0);
+          expect(b.x).toBeLessThanOrEqual(w);
+          expect(b.y).toBeGreaterThanOrEqual(0);
+          expect(b.y).toBeLessThanOrEqual(h);
+          expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThanOrEqual(2 * FILLET);
+        }
+      },
+    );
+
+    it.each(
+      [14, 20].flatMap((width) =>
+        ["2", "3", "4", "5", "6", "7", "8"].map((handle) => ({ width, handle })),
+      ),
+    )(
+      "should end the fillets on the wall of a small cylinder at handle $handle of a $width px pipe",
+      async ({ width, handle }) => {
+        const container = await renderHeld(
+          "cylinder",
+          handle,
+          { width, wall: 1.5 },
+          { dimensions: { width: 33, height: 90 } },
+        );
+        const curves = fillets(container);
+        const wall = container.querySelector<SVGPathElement>(WALLS.cylinder);
+        if (curves == null || wall == null) throw new Error("no opening");
+        const [, , end, , , otherEnd] = onScreen(curves);
+        expect(gap(wall, end)).toBeLessThan(0.5);
+        expect(gap(wall, otherEnd)).toBeLessThan(0.5);
+      },
+    );
+
+    it.each(["1", "9", "10"])(
+      "should leave the valve of a cylinder closed where a pipe holds handle %s",
+      async (handle) => {
+        const container = await renderHeld("cylinder", handle, TUBE);
+        expect(fillets(container)).toBeNull();
+      },
+    );
   });
 });

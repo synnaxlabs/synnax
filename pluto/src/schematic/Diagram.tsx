@@ -287,7 +287,20 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const config = configs.get(e.key) as Edge.Config | undefined;
     return config == null ? [] : [{ ...e, config }];
   });
-  const occupied = Node.Handle.occupiedOf(edges);
+  const occupied = Node.Handle.occupiedOf(
+    edges.map(({ key, source, target }): Node.Handle.HeldLine => {
+      const config = configs.get(key) as Edge.Config | undefined;
+      if (config == null) return { key, source, target };
+      const spec = Edge.resolveSpec(config.variant);
+      if (!Edge.tubular(spec.draw)) return { key, source, target };
+      const width = spec.renderedWidth(config.strokeWidth);
+      const wall = Edge.Lines.joints.WALL;
+      if (spec.draw !== "jacketed")
+        return { key, source, target, tube: { width, wall } };
+      const inner = Edge.Lines.tubeWidth(config.strokeWidth);
+      return { key, source, target, tube: { width, wall, inner } };
+    }),
+  );
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
   usePen(lines, fullRef, nodeConfigsRef);
