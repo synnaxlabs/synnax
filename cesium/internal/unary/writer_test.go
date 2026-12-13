@@ -4417,8 +4417,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ReadUnary(ctx, dataDB, telem.NewRangeSeconds(15, 17)),
 						)
 						Expect(
-							f.Get(dataDB.Channel().Key).Series[0],
-						).To(MatchSeriesDataV[int64](7, 4))
+							f.Get(dataDB.Channel().Key).Data(),
+						).To(Equal(telem.NewSeriesV[int64](7, 4).Data))
 					},
 				)
 				Describe("Writes at an alignment on a shared claim", func() {

@@ -146,7 +146,8 @@ type sharedWriter struct {
 	// tracker holds per-domain offset state shared across every Writer of the claim. It
 	// is created once when the resource is opened, so that per-sample byte offsets, the
 	// cumulative session sample count, and the current domain start stay consistent
-	// across writers. Reset on rollover via the domain.Writer's OnRollover hook.
+	// across writers. The OnRollover hook of the domain.Writer moves it to each new
+	// domain.
 	tracker *offsetTracker
 	// highWaterMark is the last stamp of the index that any holder persisted. It stays
 	// zero for a data channel, whose commits take their end from the stamps of their
