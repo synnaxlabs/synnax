@@ -20,6 +20,7 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import * as z from "zod";
 
+import { Address } from "@/platform/address";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
@@ -34,10 +35,12 @@ export interface ConnectModalParams {
 const securityZ = z.enum(["none", "tls", "cnsa2"]);
 type Security = z.infer<typeof securityZ>;
 
-// The form shows the stored insecure and cnsa2 as one choice.
+// The form shows the stored insecure and cnsa2 as one choice. Only the form holds the
+// port to the TCP range: older releases stored any positive port, and a stored record
+// that fails its schema drops every Core.
 const FORM_SCHEMA = Session.Core.coreZ
-  .pick({ name: true, host: true, port: true })
-  .extend({ security: securityZ });
+  .pick({ name: true, host: true })
+  .extend({ port: Address.portZ, security: securityZ });
 
 const ZERO_VALUES: z.infer<typeof FORM_SCHEMA> = {
   name: "",
@@ -163,7 +166,9 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
           />
           <Flex.Box x align="stretch">
             <Form.TextField path={path.host} grow />
-            <Form.NumericField path={path.port} />
+            <Form.Field<number> path={path.port}>
+              {(p) => <Address.PortInput {...p} />}
+            </Form.Field>
             <SecurityField storedCNSA2={isEdit && existing?.cnsa2 === true} />
           </Flex.Box>
         </Modal.Body>

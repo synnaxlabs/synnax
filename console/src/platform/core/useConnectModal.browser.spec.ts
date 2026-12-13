@@ -14,6 +14,7 @@ import { Core } from "@/platform/core";
 import {
   connectHostInput,
   connectNameInput,
+  connectPortInput,
   fillConnectForm,
 } from "@/platform/core/testutil";
 import {
@@ -124,6 +125,26 @@ describe("useConnectModal", () => {
           Object.values(store.getState()[Session.Core.SLICE_NAME].cores),
         ).toHaveLength(2),
       );
+    });
+  });
+
+  describe("port", () => {
+    it("should hold a typed port to the TCP port range", async () => {
+      const { store } = await openConnect([]);
+      fillConnectForm("PortTest", "localhost", "70000");
+      fireEvent.click(findButton("Connect"));
+      await waitFor(() => expect(savedCore(store, "PortTest")?.port).toEqual(65535));
+    });
+
+    it("should be only as wide as the top port", async () => {
+      await openConnect([]);
+      fillConnectForm("PortTest", "localhost", "65535");
+      const input = connectPortInput();
+      await waitFor(() => expect(input.value).toEqual("65535"));
+      const field = input.closest<HTMLElement>(".lyra-input");
+      const width = field?.getBoundingClientRect().width ?? 0;
+      expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
+      expect(width).toBeLessThan(connectHostInput().getBoundingClientRect().width);
     });
   });
 
