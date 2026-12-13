@@ -257,7 +257,7 @@ describe("Controls", () => {
     it("should keep the box it had, 64 units square", () => {
       expect(sized.frame).toEqual({ dimensions: { width: 51.2, height: 51.2 } });
       expect(sized.draw()).toBe(spec);
-      expect(sized.draw(20, 2)).toBe(spec);
+      expect(sized.draw(new Map([["1", 20]]), 2)).toBe(spec);
     });
 
     it("should center its drawing on its old box", () => {

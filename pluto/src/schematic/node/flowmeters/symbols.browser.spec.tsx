@@ -29,6 +29,9 @@ const SynnaxWrapper = createSynnaxWrapper({
 const MEDIUM = color.construct("#2bc46b");
 /** WALL is the width of a pipe's wall. */
 const WALL = 1.5;
+/** BEND is the radius of the bends of a Coriolis meter's tube, in units of its
+ * drawing. */
+const BEND = 6;
 
 interface DrawnProps {
   name: string;
@@ -143,11 +146,16 @@ describe("Flowmeters", () => {
 
   describe("on a pipe", () => {
     /** Renders the built-in on a pipe of outer width tube, and returns its node. */
-    const onPipe = async (name: string, tube: number): Promise<HTMLElement> => {
+    const onPipe = async (
+      name: string,
+      tube: number,
+      scale?: number,
+    ): Promise<HTMLElement> => {
       const SymbolNode = Node.REGISTRY.symbol.Node;
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name },
+        scale,
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (
@@ -222,6 +230,21 @@ describe("Flowmeters", () => {
       }
       expect(drawn[1].width / drawn[0].width).toBeCloseTo(2, 1);
       for (const { axis, middle } of drawn) expect(axis).toBeCloseTo(middle, 0);
+    });
+
+    describe.each(
+      [6, 10, 20].flatMap((tube) => [0.5, 0.8, 1, 2].map((scale) => [tube, scale])),
+    )("a Coriolis meter on a pipe %d wide at scale %d", (tube, scale) => {
+      it("should keep its measuring tube within the radius of its bends", async () => {
+        const node = await onPipe("flowmeter_coriolis", tube, scale);
+        const path = await vi.waitUntil(() =>
+          node.querySelector<SVGPathElement>(`path.pluto-meter__wall[d^="M-"]`),
+        );
+        const ctm = path.getScreenCTM();
+        if (ctm == null) throw new Error("expected the tube on the screen");
+        const width = parseFloat(computed(path, "stroke-width"));
+        expect(width / 2).toBeLessThanOrEqual(BEND * ctm.a + 0.01);
+      });
     });
   });
 });

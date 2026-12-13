@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { type location, xy } from "@synnaxlabs/x";
 import type { InternalNode } from "@xyflow/react";
 
+import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
@@ -22,6 +23,10 @@ const PULL = 8;
 
 /** REACH is how far, in screen pixels, a pipe end finds the wall of a tank. */
 const REACH = 20;
+
+/** halfOf returns half the width that a pipe draws at. */
+export const halfOf = (e: schematic.Edge): number =>
+  Edge.resolveSpec(e.config.variant).renderedWidth(e.config.strokeWidth) / 2;
 
 /** Pulled is the end of a pipe that a person drags onto a wall. */
 export interface Pulled {
@@ -60,6 +65,8 @@ export interface Wall {
   spot: Node.Tank.Spot;
   /** at is where the nozzle forms, in diagram units. */
   at: xy.XY;
+  /** d is how far the cursor lies from at, in diagram units. */
+  d: number;
   /** handle is the handle of the tank that holds the pipe in place of the nozzle, and
    * whether it is free, or null when the nozzle forms. */
   handle: { port: Base.Port; free: boolean } | null;
@@ -70,7 +77,7 @@ export interface Wall {
  * or null away from every wall. A handle near the spot holds the pipe in place of a
  * new nozzle. A handle that goes away once the nozzle forms, a default point with no
  * pipe or a nozzle the pulled end leaves, holds it only where it sits. Any other keeps
- * the new nozzle clear of its fillets.
+ * the new nozzle clear of the fillets of the pipe that holds it.
  */
 export const nearestWall = ({
   nodes,
@@ -109,20 +116,28 @@ export const nearestWall = ({
     const d = xy.distance(at, cursor);
     if (d >= nearest) continue;
     nearest = d;
-    found = { node, tank: node.id, config, spot, at };
+    found = { node, tank: node.id, config, spot, at, d };
   }
   if (found == null) return null;
   const { node, ...wall } = found;
   const stored = wall.config.nozzles ?? {};
   let best: { port: Base.Port; free: boolean; d: number } | null = null;
-  for (const p of Base.portsOf(node.internals)) {
+  const ports = Base.portsOf(node.internals);
+  for (const p of ports) {
     const handle = { node: node.id, param: p.param };
-    const free = port.free(edges, source, handle, pulled?.pipe);
+    const free = port.free(edges, source, handle, ports, pulled?.pipe);
     const left = pulled?.handle.node === node.id && pulled.handle.param === p.param;
     const goes =
       free &&
       (Object.keys(stored).length === 0 || (left && stored[p.param]?.blind !== true));
-    const radius = goes ? pull : Node.Tank.clearance(half, half);
+    // A new nozzle keeps clear of the fillets of the pipe that holds the handle.
+    const holder = edges.find(
+      (e) =>
+        (e.source.node === node.id && e.source.param === p.param) ||
+        (e.target.node === node.id && e.target.param === p.param),
+    );
+    const held = holder == null ? half : halfOf(holder);
+    const radius = goes ? pull : Node.Tank.clearance(half, held);
     const d = xy.distance(p.position, wall.at);
     if (d <= radius && (best == null || d < best.d)) best = { port: p, free, d };
   }

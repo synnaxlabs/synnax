@@ -59,6 +59,69 @@ describe("Schematic.Node.labelInside", () => {
   });
 });
 
+describe("Schematic.Node.placeLabel", () => {
+  const BUBBLE = { starts: true, holds: true };
+  const TANK = { starts: false, holds: true };
+  const VALVE = { starts: false, holds: false };
+
+  it("should move a label that reads the symbol's name inside a node that starts it there", () => {
+    expect(Node.placeLabel("top", true, BUBBLE)).toBe("center");
+  });
+
+  it("should keep a label that a person wrote where it is", () => {
+    expect(Node.placeLabel("top", false, BUBBLE)).toBe("top");
+  });
+
+  it("should keep a label inside a node that can hold it", () => {
+    expect(Node.placeLabel("center", false, TANK)).toBe("center");
+  });
+
+  it("should move a label inside a node that cannot hold it above the node", () => {
+    expect(Node.placeLabel("center", true, VALVE)).toBe("top");
+  });
+});
+
+describe("Schematic.Node.insideOf", () => {
+  it.each([
+    [
+      "an instrument bubble",
+      { variant: "symbol", spec: { type: "builtin", name: "instrument_bubble" } },
+      { starts: true, holds: true },
+    ],
+    [
+      "a valve",
+      { variant: "symbol", spec: { type: "builtin", name: "gate_valve" } },
+      { starts: false, holds: false },
+    ],
+    [
+      "a custom symbol",
+      {
+        variant: "symbol",
+        spec: { type: "custom", key: "00000000-0000-0000-0000-000000000000" },
+      },
+      { starts: false, holds: false },
+    ],
+    ["a tank", { variant: "tank" }, { starts: false, holds: true }],
+    ["a box", { variant: "box" }, { starts: false, holds: true }],
+  ] as const)("should place the label of %s", (_, input, inside) => {
+    expect(Node.insideOf(Node.createConfig(input))).toEqual(inside);
+  });
+});
+
+describe("Schematic.Node.frameOf", () => {
+  it("should give a valve the box its node keeps, with the drawing anchored in it", () => {
+    const frame = Node.frameOf("solenoid_valve");
+    expect(frame?.dimensions.width).toBeGreaterThan(0);
+    expect(frame?.anchor?.x).toBeGreaterThan(0);
+    expect(frame?.anchor?.x).toBeLessThan(1);
+  });
+
+  it("should give no frame to a symbol that draws at its own size", () => {
+    expect(Node.frameOf("t_junction")).toBeUndefined();
+    expect(Node.frameOf("not_a_symbol")).toBeUndefined();
+  });
+});
+
 describe("Schematic.Node.BUILTINS", () => {
   it("should hold a spec for each symbol that the Core lists", async () => {
     const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
@@ -362,6 +425,18 @@ describe("Schematic.Node.BUILTINS", () => {
           RED,
         );
         expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should draw a normally open valve whose channel has no data as shut", async () => {
+        const { paints, gray } = await paintsOf(
+          "normally_open_solenoid_valve",
+          new Map([["active", NaN]]),
+          RED,
+        );
+        expect(paints).toEqual([
+          { stroke: gray },
+          { selectors: [VALVE_ACTUATOR], fill: gray },
+        ]);
       });
 
       it("should draw a valve with no source in its color, with no fill", async () => {

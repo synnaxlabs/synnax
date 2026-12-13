@@ -9161,7 +9161,7 @@
         "shapes": [
           "2.94 2.2 16.23 17.49 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "2.94 19.69 16.23 17.49 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
-          "16.65 15.98 22.22 7.42 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
+          "18.4 15.98 20.47 7.42 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "38.87 12.95 6.07 13.48 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "14.55 12.7 3.85 13.99 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9178,7 +9178,7 @@
         "shapes": [
           "2.94 2.2 16.23 17.49 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "2.94 19.69 16.23 17.49 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
-          "16.65 15.98 22.22 7.42 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
+          "18.4 15.98 20.47 7.42 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "38.87 12.95 6.07 13.48 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "14.55 12.7 3.85 13.99 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9195,7 +9195,7 @@
         "shapes": [
           "4.87 3.41 32.48 34.99 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "4.87 38.4 32.48 34.99 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
-          "32.31 30.98 44.45 14.84 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
+          "35.81 30.98 40.95 14.84 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "76.76 24.91 12.14 26.98 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "28.11 24.4 7.7 27.99 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9212,7 +9212,7 @@
         "shapes": [
           "4.87 3.41 32.48 34.99 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "4.87 38.4 32.48 34.99 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
-          "32.31 30.98 44.45 14.84 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
+          "35.81 30.98 40.95 14.84 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "76.76 24.91 12.14 26.98 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "28.11 24.4 7.7 27.99 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9229,7 +9229,7 @@
         "shapes": [
           "2.21 29.47 17.49 16.24 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "19.7 29.47 17.49 16.24 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
-          "15.99 9.77 7.42 22.22 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
+          "15.99 9.77 7.42 20.47 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "12.95 3.7 13.49 6.07 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "12.7 30.24 14 3.85 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9246,7 +9246,7 @@
         "shapes": [
           "2.21 29.47 17.49 16.24 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "19.7 29.47 17.49 16.24 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
-          "15.99 9.77 7.42 22.22 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
+          "15.99 9.77 7.42 20.47 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "12.95 3.7 13.49 6.07 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "12.7 30.24 14 3.85 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9263,7 +9263,7 @@
         "shapes": [
           "3.41 57.95 34.99 32.48 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "38.41 57.95 34.99 32.48 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
-          "30.99 18.53 14.84 44.46 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
+          "30.99 18.53 14.84 40.96 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "24.91 6.39 26.98 12.14 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "24.41 59.49 28 7.7 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9280,7 +9280,7 @@
         "shapes": [
           "3.41 57.95 34.99 32.48 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "38.41 57.95 34.99 32.48 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
-          "30.99 18.53 14.84 44.46 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
+          "30.99 18.53 14.84 40.96 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "24.91 6.39 26.98 12.14 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "24.41 59.49 28 7.7 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9297,7 +9297,7 @@
         "shapes": [
           "19.69 2.93 17.49 16.24 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "2.2 2.93 17.49 16.24 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
-          "15.98 16.65 7.42 22.22 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
+          "15.98 18.4 7.42 20.47 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "12.95 38.87 13.49 6.07 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "12.69 14.55 14 3.85 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9314,7 +9314,7 @@
         "shapes": [
           "19.69 2.93 17.49 16.24 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "2.2 2.93 17.49 16.24 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
-          "15.98 16.65 7.42 22.22 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
+          "15.98 18.4 7.42 20.47 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "12.95 38.87 13.49 6.07 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "12.69 14.55 14 3.85 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9331,7 +9331,7 @@
         "shapes": [
           "38.39 4.87 34.99 32.48 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "3.4 4.87 34.99 32.48 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
-          "30.97 32.31 14.84 44.46 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
+          "30.97 35.81 14.84 40.96 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "24.9 76.76 26.98 12.14 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "24.39 28.11 28 7.7 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9348,7 +9348,7 @@
         "shapes": [
           "38.39 4.87 34.99 32.48 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "3.4 4.87 34.99 32.48 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
-          "30.97 32.31 14.84 44.46 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
+          "30.97 35.81 14.84 40.96 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "24.9 76.76 26.98 12.14 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "24.39 28.11 28 7.7 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9365,7 +9365,7 @@
         "shapes": [
           "29.47 19.68 16.23 17.49 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "29.47 2.2 16.23 17.49 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
-          "9.77 15.98 22.22 7.42 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
+          "9.77 15.98 20.47 7.42 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "3.7 12.94 6.07 13.48 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "30.24 12.69 3.85 13.99 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9382,7 +9382,7 @@
         "shapes": [
           "29.47 19.68 16.23 17.49 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "29.47 2.2 16.23 17.49 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
-          "9.77 15.98 22.22 7.42 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
+          "9.77 15.98 20.47 7.42 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "3.7 12.94 6.07 13.48 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "30.24 12.69 3.85 13.99 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9399,7 +9399,7 @@
         "shapes": [
           "57.95 38.38 32.48 34.99 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "57.95 3.39 32.48 34.99 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
-          "18.54 30.96 44.45 14.84 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
+          "18.54 30.96 40.95 14.84 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "6.4 24.89 12.14 26.98 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "59.49 24.39 7.7 27.99 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9416,7 +9416,7 @@
         "shapes": [
           "57.95 38.38 32.48 34.99 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "57.95 3.39 32.48 34.99 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
-          "18.54 30.96 44.45 14.84 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
+          "18.54 30.96 40.95 14.84 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "6.4 24.89 12.14 26.98 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "59.49 24.39 7.7 27.99 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke"
         ]
@@ -9425,7 +9425,7 @@
     "geometry": [
       "path d=M0 0L-37.13 18.79C-39.53 20 -41.5 18.8 -41.5 16.1L-41.5 -16.1C-41.5 -18.8 -39.53 -20 -37.13 -18.79Z",
       "path d=M0 0L37.13 -18.79C39.53 -20 41.5 -18.8 41.5 -16.1L41.5 16.1C41.5 18.8 39.53 20 37.13 18.79Z",
-      "path d=M0 -17.43V-13.28M-4 -13.28V-66H4V-13.28M-8.8 -60H8.8M-8.8 -54H8.8",
+      "path d=M0 -17.43V-17.43M-4 -17.43V-66H4V-17.43M-8.8 -60H8.8M-8.8 -54H8.8",
       "path d=M-16 -66A16 14.4 0 0 1 16 -66Z",
       "path d=M-16.6 -8.3Q0 -26.56 16.6 -8.3"
     ],

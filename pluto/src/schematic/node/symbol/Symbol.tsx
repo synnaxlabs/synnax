@@ -56,6 +56,8 @@ interface DrawnProps
   onClickDelay?: Config["onClickDelay"];
   anchorRef?: RefCallback<HTMLElement>;
   disabled?: boolean;
+  /** still draws the symbol as drawn, with no motion, as a thumbnail does. */
+  still?: boolean;
 }
 
 const Drawn = ({
@@ -77,6 +79,7 @@ const Drawn = ({
   onClickDelay,
   anchorRef,
   disabled,
+  still,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
   const paints = Custom.usePaints(spec, value, { nodeColor, builtin });
@@ -93,6 +96,7 @@ const Drawn = ({
       paints={paints}
       readings={readings}
       motionDisabled={motionDisabled}
+      still={still}
       partClicks={partClicks}
       onClickDelay={onClickDelay}
       frame={frame}
@@ -197,12 +201,12 @@ export const Node = ({
     motionDisabled,
   } = config;
   const held = Handle.useHeld(nodeKey);
-  const tubes = [...held.values()].flatMap(({ tube }) => (tube == null ? [] : [tube]));
-  const resolved = useResolved(
-    config.spec,
-    tubes.length === 0 ? undefined : Math.max(...tubes.map(({ width }) => width)),
-    scale,
+  const tubes = new Map(
+    [...held].flatMap(([key, { tube }]) =>
+      tube == null ? [] : [[key, tube.width] as const],
+    ),
   );
+  const resolved = useResolved(config.spec, tubes, scale);
   // The label sits around the drawing, which a frame can hold smaller than its box.
   const placed =
     resolved.spec == null
@@ -327,7 +331,9 @@ export const Preview = ({
   motionDisabled,
   ...rest
 }: PreviewProps<Config>): ReactElement => {
-  const bound = bindStates(useResolved(rest.spec), rest.states);
+  // A preview shows the drawing alone, so its host centers it. The frame keeps the box
+  // of a node on the canvas, where stored positions need it.
+  const { frame: _, ...bound } = bindStates(useResolved(rest.spec), rest.states);
   return (
     <Drawn
       {...bound}
@@ -336,6 +342,7 @@ export const Preview = ({
       mirrored={mirrored}
       scale={scale}
       motionDisabled={motionDisabled}
+      still
       value={NO_VALUES}
     />
   );

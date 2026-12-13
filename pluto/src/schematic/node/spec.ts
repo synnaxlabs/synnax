@@ -72,6 +72,9 @@ export interface Spec<
   colorFallbacks?: ColorFallbacks;
   /** routing is how lines treat the symbol. Defaults to "around". */
   routing?: Routing;
+  /** labelInside is true for a node that can hold its label inside its drawing, as a
+   * tank does. Defaults to false. */
+  labelInside?: boolean;
 }
 
 /**

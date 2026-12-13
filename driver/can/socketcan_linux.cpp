@@ -215,6 +215,7 @@ public:
 
     x::errors::Error write(
         const std::span<const std::uint8_t> data,
+        transport::FrameKind /*kind*/,
         const x::telem::TimeSpan timeout
     ) override {
         const auto deadline = std::chrono::steady_clock::now() + timeout.chrono();

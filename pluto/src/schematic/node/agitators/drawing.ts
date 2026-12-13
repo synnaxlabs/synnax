@@ -829,7 +829,8 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
   const drawn = new Map<number, schematic.symbol.Spec>();
   return {
     frame,
-    draw: (tube = PIPE, scale = 1) => {
+    draw: (tubes, scale = 1) => {
+      const tube = Custom.widest(tubes) ?? PIPE;
       const half = n(tube / (2 * scale));
       let spec = drawn.get(half);
       if (spec == null) {

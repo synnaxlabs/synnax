@@ -18,7 +18,6 @@
 
 namespace x::telem {
 namespace {
-/// @brief the length of the canonical text of a uuid.
 constexpr std::size_t UUID_TEXT_SIZE = 36;
 
 bool is_text(const DataType &dt) {
