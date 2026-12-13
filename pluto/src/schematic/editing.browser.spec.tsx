@@ -1587,6 +1587,97 @@ describe("Schematic editing", () => {
       });
       expect(await parentOf(s, "v")).toBe("c");
     });
+
+    describe("wall crossings", () => {
+      // The bottom wall of the can runs 0.75 above the bottom of its box, which sits 1
+      // inside the node's border.
+      const BOTTOM = 60 + 1 + 200 - 0.75;
+      const LEAVING = [
+        { ...valve("v", { x: 360, y: 140 }), parent: "c" },
+        valve("w", { x: 360, y: 400 }),
+      ];
+
+      /** marksOf returns where each mark of a wall sits in the diagram: the point where
+       * its line crosses the middle of the wall. */
+      const marksOf = (): Array<{ mark: string; at: xy.XY }> =>
+        Array.from(
+          document.querySelectorAll<SVGGElement>(".pluto-lines__mark"),
+          (g) => {
+            const [, , , , x, y] =
+              g
+                .getAttribute("transform")
+                ?.match(/-?[\d.]+/g)
+                ?.map(Number) ?? [];
+            return { mark: g.dataset.mark ?? "", at: { x, y } };
+          },
+        );
+
+      it("should draw a port on the middle of the wall a pipe leaves", async () => {
+        await renderSchematic(
+          [CONTAINER, ...LEAVING],
+          [pipe("e", ["v", "2"], ["w", "1"])],
+        );
+        await waitFor(() => {
+          const marks = marksOf();
+          expect(marks.map((m) => m.mark)).toEqual(["port"]);
+          expect(marks[0].at.y).toBeCloseTo(BOTTOM, 1);
+          expect(marks[0].at.x).toBeGreaterThan(300);
+          expect(marks[0].at.x).toBeLessThan(600);
+        });
+      });
+
+      it("should draw a feedthrough where a wire leaves a sealed wall", async () => {
+        await renderSchematic(
+          [CONTAINER, ...LEAVING],
+          [pipe("e", ["v", "2"], ["w", "1"], { variant: "electric" })],
+        );
+        await waitFor(() =>
+          expect(marksOf().map((m) => m.mark)).toEqual(["feedthrough"]),
+        );
+      });
+
+      it("should draw no mark where a pipe leaves a shield", async () => {
+        const shield: NewNode = {
+          ...CONTAINER,
+          config: {
+            variant: "group_box",
+            wall: {
+              kind: "shield",
+              outline: { type: "builtin", name: "outline_box" },
+              dimensions: { width: 300, height: 200 },
+            },
+          },
+        };
+        await renderSchematic(
+          [shield, ...LEAVING],
+          [pipe("e", ["v", "2"], ["w", "1"])],
+        );
+        await waitFor(() => expect(pointsOf("e").length).toBeGreaterThan(1));
+        expect(marksOf()).toEqual([]);
+      });
+
+      it("should move the mark of a wall with its container", async () => {
+        const s = await renderSchematic(
+          [CONTAINER, ...LEAVING],
+          [pipe("e", ["v", "2"], ["w", "1"])],
+        );
+        await waitFor(() => expect(marksOf()).toHaveLength(1));
+        const wall = query('.react-flow__node[data-id="c"]').getBoundingClientRect();
+        const from = { x: wall.left + 20, y: wall.top + 40 };
+        await drag(from, xy.translate(from, { x: 0, y: 80 }));
+        let moved = 0;
+        await waitFor(async () => {
+          const { nodes } = await s.stored();
+          moved = (nodes.find((n) => n.key === "c")?.position.y ?? 60) - 60;
+          expect(moved).toBeGreaterThan(0);
+        });
+        await waitFor(() => {
+          const marks = marksOf();
+          expect(marks).toHaveLength(1);
+          expect(marks[0].at.y).toBeCloseTo(BOTTOM + moved, 1);
+        });
+      });
+    });
   });
 
   describe("splice", () => {

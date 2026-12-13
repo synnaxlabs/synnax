@@ -121,6 +121,30 @@ describe("signal lines", () => {
     );
   });
 
+  it.each([
+    ["out along the line", { x: 1, y: 0 }, [200 - 1.25, 200 + 25]],
+    ["back along the line", { x: -1, y: 0 }, [200 - 25, 200 + 1.25]],
+  ])(
+    "should keep glyphs clear of the feedthrough of a wall the line leaves %s",
+    (_, out, [lo, hi]) => {
+      const crossing: Lines.WallCrossing = {
+        wall: "c",
+        mark: "feedthrough",
+        at: { x: 200, y: 0 },
+        out,
+        depth: 0.75,
+        pins: [0],
+      };
+      const found = glyphs(
+        draw(line(ACROSS, { wallCrossings: [crossing] }), {
+          glyph: "circle",
+        }),
+      );
+      expect(found.length).toBeGreaterThan(0);
+      found.forEach(({ x }) => expect(x < lo || x > hi).toBe(true));
+    },
+  );
+
   it("should keep glyphs clear of the line's label", () => {
     glyphs(draw(line(ACROSS, { labels: [LABEL] }), { glyph: "foot" })).forEach(
       ({ x }) => expect(Math.abs(x - 200)).toBeGreaterThan(20),

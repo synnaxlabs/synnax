@@ -274,6 +274,20 @@ const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
   );
 };
 
+/**
+ * wallOf returns the wall of a container as lines see it, centered on the box of its
+ * node, or undefined for any other node.
+ */
+const wallOf = (config: Node.Config, at: box.Box): Edge.Lines.Wall | undefined => {
+  if (config.variant !== Node.GroupBox.VARIANT || config.wall == null) return undefined;
+  const { width, height } = config.wall.dimensions;
+  const origin = xy.translate(box.center(at), { x: -width / 2, y: -height / 2 });
+  return {
+    kind: config.wall.kind,
+    ring: Node.GroupBox.boundaryOf(config.wall, origin),
+  };
+};
+
 /** FRAME_BUDGET is the search steps a pass in a frame of movement spends on lines that
  * only might get better, so a drag on a busy schematic keeps its frame rate. The rest
  * route in the first frame without movement. */
@@ -329,12 +343,14 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       const config = nodeConfigs.get(node.id) as Node.Config | undefined;
       if (config == null) continue;
       const at = node.internals.positionAbsolute;
+      const nodeBox = Base.internalNodeBox(node);
       bodies.set(node.id, {
         key: node.id,
-        box: Base.internalNodeBox(node),
+        box: nodeBox,
         routing: Node.routingOf(config),
         keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
         fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
+        wall: wallOf(config, nodeBox),
       });
     }
     // Corners of a path between two symbols that move together move with them.
@@ -396,6 +412,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         strokeWidth: config.strokeWidth,
         color: config.strokeColor,
         tubular: Edge.tubular(spec.draw),
+        wire: spec.wire === true,
         width: spec.renderedWidth(config.strokeWidth),
         rank: edge.zIndex,
         label:
@@ -449,6 +466,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         strokeWidth: config.strokeWidth,
         color: config.strokeColor,
         tubular: Edge.tubular(spec.draw),
+        wire: spec.wire === true,
         width: spec.renderedWidth(config.strokeWidth),
       });
     }
