@@ -165,6 +165,51 @@ describe("Sketch", () => {
     });
   });
 
+  describe("arcPoints", () => {
+    it("should place count points on the ellipse from a0 to a1", () => {
+      const pts = Sketch.arcPoints([10, 0], 4, 2, 0, Math.PI, 3);
+      expect(pts).toHaveLength(3);
+      [
+        [14, 0],
+        [10, 2],
+        [6, 0],
+      ].forEach(([x, y], i) => {
+        expect(pts[i][0]).toBeCloseTo(x, 9);
+        expect(pts[i][1]).toBeCloseTo(y, 9);
+      });
+    });
+  });
+
+  describe("head", () => {
+    const READING = "pluto-test__reading";
+
+    it("should stand the housing 11.5 above the top of the neck", () => {
+      const markup = Sketch.head(3, -10, READING);
+      expect(markup).toContain('<circle cx="3" cy="-21.5" r="7.5"');
+      expect(markup).toContain('<circle cx="3" cy="-21.5" r="4.8"');
+      expect(Sketch.HEAD).toBe(19.5);
+    });
+
+    it("should mark the bar of its display with the reading class", () => {
+      const markup = Sketch.head(0, 0, READING);
+      expect(markup.match(new RegExp(READING, "g"))).toHaveLength(1);
+      expect(markup).toContain('stroke="var(--pluto-gray-l7)"');
+    });
+
+    it("should draw its neck, housing, lit rim, window, track, and bar", () => {
+      expect(Sketch.head(0, 0, READING).match(/<(path|circle)/g)).toHaveLength(6);
+    });
+  });
+
+  describe("display", () => {
+    it("should draw a quiet track and the bar along d", () => {
+      const markup = Sketch.display("M0 0H10", 1.6, "pluto-test__reading");
+      expect(markup.match(/d="M0 0H10"/g)).toHaveLength(2);
+      expect(markup).toContain('class="pluto-test__reading"');
+      expect(markup).toContain('stroke="var(--pluto-symbol-display)"');
+    });
+  });
+
   describe("boxPoints", () => {
     it("should round each corner of the box at the radius", () => {
       const pts = Sketch.boxPoints(0, 0, 20, 10, 2);
