@@ -68,6 +68,62 @@ const SCOPE_WIDTH = 1.25;
 
 const at = (v: number): number => Math.round(v * 100) / 100;
 
+/** FaceShape is a shape that an outline fills: each closed run of its edge, in pixels
+ * of the container, and its fill. */
+export interface FaceShape {
+  runs: xy.XY[][];
+  /** fill is the CSS color that the outline fills the shape with. */
+  fill: string;
+}
+
+/** CORNER_STEP is the longest corner, in pixels of radius, that one segment of a run
+ * stands for. Its chord strays at most 0.4 px from the corner it follows. */
+const CORNER_STEP = 2.5;
+
+// corner adds the points of a quarter turn of radius r about c to out, from the angle
+// from, clockwise on the screen.
+const corner = (c: xy.XY, r: number, from: number, out: xy.XY[]): void => {
+  const steps = Math.max(1, Math.ceil(r / CORNER_STEP));
+  for (let i = 1; i <= steps; i++) {
+    const a = from + (i / steps) * (Math.PI / 2);
+    out.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) });
+  }
+};
+
+// roundedRun is the run of points around the rectangle from (x0, y0) to (x1, y1) with
+// corners of radius r, as Sketch.rounded draws it, from the start of its top edge,
+// clockwise on the screen.
+const roundedRun = (
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  r: number,
+): xy.XY[] => {
+  const k = Math.max(0, Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2));
+  const points: xy.XY[] = [
+    { x: x0 + k, y: y0 },
+    { x: x1 - k, y: y0 },
+  ];
+  corner({ x: x1 - k, y: y0 + k }, k, -Math.PI / 2, points);
+  points.push({ x: x1, y: y1 - k });
+  corner({ x: x1 - k, y: y1 - k }, k, 0, points);
+  points.push({ x: x0 + k, y: y1 });
+  corner({ x: x0 + k, y: y1 - k }, k, Math.PI / 2, points);
+  points.push({ x: x0, y: y0 + k });
+  corner({ x: x0 + k, y: y0 + k }, k, Math.PI, points);
+  return points;
+};
+
+// plateRun is the run of points around the shape that Sketch.plate draws.
+const plateRun = (x: number, y: number, w: number, h: number, r: number) =>
+  roundedRun(x, y, x + w, y + h, r);
+
+// paintOf paints shapes in look, or only their edges and lit lines when the canvas
+// fills them.
+const paintOf = (look: Sketch.Steel, backed: boolean, ...shapes: Sketch.Shape[]) =>
+  Sketch.paint(backed ? { ...look, fill: "none" } : look, ...shapes);
+
 /** box is a thin steel wall: a rounded rectangle, gray l4 on a gray l6 edge. */
 const box = ({ width, height }: dimensions.Dimensions): string => {
   const d = Sketch.rounded(
@@ -97,33 +153,37 @@ const canPath = ({ width, height }: dimensions.Dimensions): string => {
  * can is a sealed can hung from a steel top plate that reaches past its sides. Its
  * wall is hollow, Rest at half strength on the ground, as a vacuum wall is.
  */
-const can = (dims: dimensions.Dimensions): string =>
+const can = (dims: dimensions.Dimensions, backed: boolean): string =>
   Sketch.stroke(canPath(dims), REST, CAN_WALL, {
     extra: ' stroke-opacity="0.5"',
-  }) + Sketch.paint(Sketch.STEEL, Sketch.plate(0.5, 0.5, dims.width - 1, PLATE, 2));
+  }) + paintOf(Sketch.STEEL, backed, Sketch.plate(0.5, 0.5, dims.width - 1, PLATE, 2));
 
 /**
  * cabinet is an electrical cabinet: a sheet steel wall around a mounting plate, filled
  * with the ground, and the hinges of its door on the left.
  */
-const cabinet = ({ width, height }: dimensions.Dimensions): string => {
+// cabinetParts lays out the cabinet outline of a container of the given size: the
+// rectangle of its wall, its mounting plate, and the top of each door hinge.
+const cabinetParts = ({ width, height }: dimensions.Dimensions) => {
   const half = CABINET_WALL / 2;
   const [w, h] = [width - CABINET_WALL, height - CABINET_WALL];
-  const wall = Sketch.rounded(width / 2, height / 2, w, h, CABINET_RADIUS);
-  const mount = Sketch.rounded(
-    width / 2,
-    height / 2,
-    Math.max(0, w - 2 * MOUNT),
-    Math.max(0, h - 2 * MOUNT),
-    2,
+  const mount = { w: Math.max(0, w - 2 * MOUNT), h: Math.max(0, h - 2 * MOUNT) };
+  const hinges = [half + 34, height - half - 40].filter(
+    (y) => y > half + CABINET_RADIUS && y + 12 < height - half,
   );
-  const hinges = [half + 34, height - half - 40]
-    .filter((y) => y > half + CABINET_RADIUS && y + 12 < height - half)
-    .map((y) => Sketch.plate(half - 4.5, y, 3, 12, 1));
+  return { half, w, h, mount, hinges };
+};
+
+const cabinet = (dims: dimensions.Dimensions, backed: boolean): string => {
+  const { width, height } = dims;
+  const { half, w, h, mount: m, hinges: tops } = cabinetParts(dims);
+  const wall = Sketch.rounded(width / 2, height / 2, w, h, CABINET_RADIUS);
+  const mount = Sketch.rounded(width / 2, height / 2, m.w, m.h, 2);
+  const hinges = tops.map((y) => Sketch.plate(half - 4.5, y, 3, 12, 1));
   return (
-    Sketch.fill(Sketch.rounded(width / 2, height / 2, w, h, CABINET_RADIUS), GROUND) +
-    Sketch.paint(BACK, { d: mount }) +
-    (hinges.length > 0 ? Sketch.paint(Sketch.STEEL, ...hinges) : "") +
+    (backed ? "" : Sketch.fill(wall, GROUND)) +
+    paintOf(BACK, backed, { d: mount }) +
+    (hinges.length > 0 ? paintOf(Sketch.STEEL, backed, ...hinges) : "") +
     Sketch.stroke(wall, Sketch.STEEL.edge, CABINET_WALL) +
     Sketch.stroke(wall, Sketch.STEEL.fill, CABINET_WALL - 2) +
     Sketch.stroke(
@@ -159,11 +219,12 @@ const scope = (outline: Outline, dims: dimensions.Dimensions): string =>
     extra: ' stroke-opacity="0.7" stroke-dasharray="7 5"',
   });
 
-const WALLS: Record<Outline, (dims: dimensions.Dimensions) => string> = {
-  outline_box: box,
-  outline_can: can,
-  outline_cabinet: cabinet,
-};
+const WALLS: Record<Outline, (dims: dimensions.Dimensions, backed: boolean) => string> =
+  {
+    outline_box: box,
+    outline_can: can,
+    outline_cabinet: cabinet,
+  };
 
 // drawOutline returns the shapes of a built-in outline that fills a container of the
 // given size, in its pixels. A scope draws its limit, dashed, where the outline's wall
@@ -172,23 +233,26 @@ const drawOutline = (
   outline: Outline,
   dims: dimensions.Dimensions,
   kind: schematic.WallKind,
-): string => (kind === "scope" ? scope(outline, dims) : WALLS[outline](dims));
+  backed: boolean,
+): string => (kind === "scope" ? scope(outline, dims) : WALLS[outline](dims, backed));
 
 /** PREVIEW is the size that a built-in outline draws at in a list of symbols. */
 const PREVIEW: dimensions.Dimensions = { width: 120, height: 90 };
 
 /**
  * createOutlineSpec returns the spec of a built-in outline drawn at the given size for
- * a kind of wall. It has no states and no looks, so the theme's grays draw it.
+ * a kind of wall. It has no states and no looks, so the theme's grays draw it. A backed
+ * outline leaves its fills to the canvas, which draws its face.
  */
 export const createOutlineSpec = (
   outline: Outline,
   dims: dimensions.Dimensions = PREVIEW,
   kind: schematic.WallKind = "sealed",
+  backed: boolean = false,
 ): schematic.symbol.Spec =>
   Sketch.createBuiltin(
     Sketch.layout({
-      shapes: drawOutline(outline, dims, kind),
+      shapes: drawOutline(outline, dims, kind, backed),
       x0: 0,
       x1: dims.width,
       y0: 0,
@@ -218,10 +282,6 @@ export interface Trace {
   rings: Ring[];
 }
 
-/** CORNER_STEP is the longest corner, in pixels of radius, that one segment of a ring
- * stands for. Its chord strays at most 0.4 px from the corner it follows. */
-const CORNER_STEP = 2.5;
-
 /** CURVE_STEPS is how many segments a ring takes along a corner of the can. */
 const CURVE_STEPS = 8;
 
@@ -233,38 +293,13 @@ const ring = (points: xy.XY[], half: number): Ring => {
   return { points: kept, halves: kept.map(() => half) };
 };
 
-// corner adds the points of a quarter turn of radius r about c to out, from the angle
-// from, clockwise on the screen.
-const corner = (c: xy.XY, r: number, from: number, out: xy.XY[]): void => {
-  const steps = Math.max(1, Math.ceil(r / CORNER_STEP));
-  for (let i = 1; i <= steps; i++) {
-    const a = from + (i / steps) * (Math.PI / 2);
-    out.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) });
-  }
-};
-
 // roundedRing is the ring of the rectangle that Sketch.rounded draws, inset from each
 // edge of the box by half the width of its wall.
 const roundedRing = (
   { width, height }: dimensions.Dimensions,
   half: number,
   r: number,
-): Ring => {
-  const [x0, x1, y0, y1] = [half, width - half, half, height - half];
-  const k = Math.max(0, Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2));
-  const points: xy.XY[] = [
-    { x: x0 + k, y: y0 },
-    { x: x1 - k, y: y0 },
-  ];
-  corner({ x: x1 - k, y: y0 + k }, k, -Math.PI / 2, points);
-  points.push({ x: x1, y: y1 - k });
-  corner({ x: x1 - k, y: y1 - k }, k, 0, points);
-  points.push({ x: x0 + k, y: y1 });
-  corner({ x: x0 + k, y: y1 - k }, k, Math.PI / 2, points);
-  points.push({ x: x0, y: y0 + k });
-  corner({ x: x0 + k, y: y0 + k }, k, Math.PI, points);
-  return ring(points, half);
-};
+): Ring => ring(roundedRun(half, half, width - half, height - half, r), half);
 
 // quad adds the points of the quadratic curve from a through control c to b to out.
 const quad = (a: xy.XY, c: xy.XY, b: xy.XY, out: xy.XY[]): void => {
@@ -350,4 +385,46 @@ export const BUILTINS: Record<Outline, schematic.symbol.Spec> = {
   outline_box: createOutlineSpec("outline_box"),
   outline_can: createOutlineSpec("outline_can"),
   outline_cabinet: createOutlineSpec("outline_cabinet"),
+};
+
+/**
+ * faceOf returns the shapes that a built-in outline fills for a container of the given
+ * size and kind of wall, which a backed outline leaves to the canvas.
+ */
+export const faceOf = (
+  outline: Outline,
+  dims: dimensions.Dimensions,
+  kind: schematic.WallKind,
+): FaceShape[] => {
+  if (kind === "scope") return [];
+  if (outline === "outline_can")
+    return [
+      { fill: Sketch.STEEL.fill, runs: [plateRun(0.5, 0.5, dims.width - 1, PLATE, 2)] },
+    ];
+  if (outline === "outline_box") return [];
+  const { half, w, h, mount, hinges } = cabinetParts(dims);
+  const face: FaceShape[] = [
+    {
+      fill: GROUND,
+      runs: [roundedRun(half, half, half + w, half + h, CABINET_RADIUS)],
+    },
+    {
+      fill: BACK.fill,
+      runs: [
+        roundedRun(
+          half + MOUNT,
+          half + MOUNT,
+          half + MOUNT + mount.w,
+          half + MOUNT + mount.h,
+          2,
+        ),
+      ],
+    },
+  ];
+  if (hinges.length > 0)
+    face.push({
+      fill: Sketch.STEEL.fill,
+      runs: hinges.map((y) => plateRun(half - 4.5, y, 3, 12, 1)),
+    });
+  return face;
 };

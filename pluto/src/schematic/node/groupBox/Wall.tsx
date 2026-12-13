@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import type { theme as baseTheme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, dimensions, type xy } from "@synnaxlabs/x";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
@@ -15,7 +16,12 @@ import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
 import { Region } from "@/schematic/node/common/region";
-import { createOutlineSpec, isOutline } from "@/schematic/node/groupBox/outline";
+import {
+  createOutlineSpec,
+  faceOf,
+  type FaceShape,
+  isOutline,
+} from "@/schematic/node/groupBox/outline";
 import { shapesOf } from "@/schematic/node/groupBox/shapes";
 import { useTrace } from "@/schematic/node/groupBox/trace";
 import { Symbol } from "@/schematic/symbol";
@@ -27,20 +33,35 @@ const NO_VALUES: Custom.StateValues = new Map();
 interface Drawn {
   spec?: schematic.symbol.Spec;
   builtin: boolean;
+  /** face holds the shapes that a built-in outline leaves to the canvas. */
+  face: FaceShape[];
 }
+
+const NO_FACE: FaceShape[] = [];
 
 // useDrawn returns the spec that draws the outline of wall at its size, or no spec
 // while a custom outline loads, and for a missing one or a built-in that is no
-// outline, which then draw the box.
-const useDrawn = ({ outline, dimensions: dims, kind }: schematic.Wall): Drawn => {
+// outline, which then draw the box. A backed built-in leaves its face to the canvas.
+const useDrawn = (
+  { outline, dimensions: dims, kind }: schematic.Wall,
+  backed: boolean,
+): Drawn => {
   const custom = Symbol.useResolved(outline.type === "custom" ? outline.key : null);
   if (outline.type === "builtin" && isOutline(outline.name))
-    return { spec: createOutlineSpec(outline.name, dims, kind), builtin: true };
+    return {
+      spec: createOutlineSpec(outline.name, dims, kind, backed),
+      builtin: true,
+      face: backed ? faceOf(outline.name, dims, kind) : NO_FACE,
+    };
   if (outline.type === "custom" && custom.symbol != null)
-    return { spec: custom.symbol.data, builtin: false };
+    return { spec: custom.symbol.data, builtin: false, face: NO_FACE };
   if (outline.type === "custom" && !custom.missing && !custom.failed)
-    return { builtin: false };
-  return { spec: createOutlineSpec("outline_box", dims, kind), builtin: true };
+    return { builtin: false, face: NO_FACE };
+  return {
+    spec: createOutlineSpec("outline_box", dims, kind, backed),
+    builtin: true,
+    face: NO_FACE,
+  };
 };
 
 export interface WallProps {
@@ -58,7 +79,7 @@ export interface WallProps {
   position?: xy.XY;
 }
 
-type FaceShape = Backdrop.UseProps["shapes"][number];
+type Shape = Backdrop.UseProps["shapes"][number];
 
 /** BACKED marks a shape whose fill the canvas draws, so the wall draws only its
  * stroke. */
@@ -67,6 +88,17 @@ const BACKED = CSS.BE("group-box", "backed");
 /** FACE_STEP is the longest segment of a face's edge, in pixels of the container. The
  * edge runs under the wall's stroke, so it needs less detail than the stroke. */
 const FACE_STEP = 4;
+
+/** GRAY matches the theme gray that a built-in outline fills with. */
+const GRAY = /^var\(--pluto-gray-(l\d+)\)$/;
+
+// inkOf returns the color of the theme gray that a built-in outline fills with.
+const inkOf = (fill: string, t: baseTheme.Theme): color.Color => {
+  const step = GRAY.exec(fill)?.[1];
+  if (step == null || !(step in t.colors.gray))
+    throw new Error(`${fill} is no gray of the theme`);
+  return t.colors.gray[step as keyof baseTheme.Theme["colors"]["gray"]];
+};
 
 // fillOf returns the fill that el paints as the page resolves it, or null for none. A
 // gradient or pattern fill is none, so it stays in the wall.
@@ -78,9 +110,17 @@ const fillOf = (el: SVGGeometryElement): color.Color | null => {
   return alpha > 0 ? [r, g, b, alpha] : null;
 };
 
-// faceOf reads the fill of each shape that svg draws, in pixels of a container of dims,
+/** Read is the face of a custom outline, in the units of its view box. */
+interface Read {
+  size: dimensions.Dimensions;
+  shapes: Shape[];
+}
+
+const NO_READ: Read = { size: { width: 1, height: 1 }, shapes: [] };
+
+// readFace reads the fill of each shape that svg draws, in the units of its view box,
 // and marks each shape whose fill it reads, so the wall stops drawing that fill.
-const faceOf = (svg: SVGSVGElement, dims: dimensions.Dimensions): FaceShape[] => {
+const readFace = (svg: SVGSVGElement): Read => {
   svg.querySelectorAll(`.${BACKED}`).forEach((el) => el.classList.remove(BACKED));
   const fills = new Map<SVGGeometryElement, color.Color>();
   const keep = (el: SVGGeometryElement): boolean => {
@@ -89,25 +129,34 @@ const faceOf = (svg: SVGSVGElement, dims: dimensions.Dimensions): FaceShape[] =>
     return fill != null;
   };
   const drawn = shapesOf(svg, { keep, step: FACE_STEP });
-  if (drawn == null) return [];
-  const k = { x: dims.width / drawn.size.width, y: dims.height / drawn.size.height };
-  const face: FaceShape[] = [];
+  if (drawn == null) return NO_READ;
+  const shapes: Shape[] = [];
   for (const { el, runs } of drawn.shapes) {
     const fill = fills.get(el);
     if (fill == null || runs.length === 0) continue;
     el.classList.add(BACKED);
-    face.push({
-      fill,
-      runs: runs.map((run) => run.map(({ x, y }) => ({ x: x * k.x, y: y * k.y }))),
-    });
+    shapes.push({ fill, runs });
   }
-  return face;
+  return { size: drawn.size, shapes };
+};
+
+// stretch scales the runs of shapes from a drawing of size to a container of dims.
+const stretch = (
+  shapes: Shape[],
+  size: dimensions.Dimensions,
+  dims: dimensions.Dimensions,
+): Shape[] => {
+  const k = { x: dims.width / size.width, y: dims.height / size.height };
+  return shapes.map(({ fill, runs }) => ({
+    fill,
+    runs: runs.map((run) => run.map(({ x, y }) => ({ x: x * k.x, y: y * k.y }))),
+  }));
 };
 
 interface FaceProps {
   nodeKey: string;
   box: box.Box;
-  shapes: FaceShape[];
+  shapes: Shape[];
 }
 
 const Face = ({ nodeKey, box: b, shapes }: FaceProps): null => {
@@ -122,21 +171,24 @@ const Face = ({ nodeKey, box: b, shapes }: FaceProps): null => {
  * that cross it.
  */
 export const Wall = ({ wall, nodeKey, position }: WallProps): ReactElement => {
-  const { spec, builtin } = useDrawn(wall);
+  const backed = nodeKey != null && position != null;
+  const { spec, builtin, face } = useDrawn(wall, backed);
   const paints = Custom.usePaints(builtin ? undefined : spec, NO_VALUES);
   const setDrawing = Custom.useRender({ spec, paints, builtin });
   const theme = Theming.use();
   const svgRef = useRef<SVGSVGElement>(null);
   useTrace(nodeKey, svgRef, spec, wall.outline.type === "custom" && spec != null);
-  const [face, setFace] = useState<FaceShape[]>([]);
+  const [read, setRead] = useState<Read>(NO_READ);
   const { width, height } = wall.dimensions;
-  const backed = nodeKey != null && position != null;
-  // The face reads the fills as the page resolves them, so it reads again when the
-  // drawing, its size, or the theme changes.
+  // A custom outline's face is read as the page resolves its fills, once for each
+  // drawing and theme, and stretches with the container.
   useLayoutEffect(() => {
-    if (backed && svgRef.current != null)
-      setFace(faceOf(svgRef.current, { width, height }));
-  }, [backed, spec, paints, width, height, theme]);
+    if (backed && !builtin && svgRef.current != null) setRead(readFace(svgRef.current));
+    else setRead(NO_READ);
+  }, [backed, builtin, spec, theme]);
+  const shapes = builtin
+    ? face.map(({ fill, runs }) => ({ fill: inkOf(fill, theme), runs }))
+    : stretch(read.shapes, read.size, wall.dimensions);
   const drawn = spec == null ? null : Region.measure(spec.drawing.markup);
   return (
     <>
@@ -154,7 +206,7 @@ export const Wall = ({ wall, nodeKey, position }: WallProps): ReactElement => {
         <Face
           nodeKey={nodeKey}
           box={box.construct(position, wall.dimensions)}
-          shapes={face}
+          shapes={shapes}
         />
       )}
     </>
