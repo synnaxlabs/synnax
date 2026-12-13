@@ -202,8 +202,8 @@ export const Tank = ({
         const where = frame(dimensions, middle, strokeWidth, edge, along);
         const flanged = (nozzle.ends ?? look) === "flanged";
         const tube = line?.tube ?? Nozzle.BLIND;
-        const opening = Nozzle.opening(where, tube, strokeWidth, 1, flanged, blind);
-        // A pipe's look starts where the flange stands.
+        const opening = Nozzle.opening(where, tube, strokeWidth, 1, { flanged, blind });
+        // The pipe and its look begin at the face of the nozzle's neck.
         const start = xy.translate(where.at, xy.scale(where.out, opening.start));
         return [{ id, opening, start }];
       })

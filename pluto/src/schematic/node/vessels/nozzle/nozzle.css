@@ -24,6 +24,13 @@
     stroke-linecap: round;
 }
 
+/* A neck ends flat at its face, where a pipe's look begins. */
+.pluto-nozzle__neck {
+    fill: none;
+    stroke: var(--pluto-symbol-display);
+    stroke-linecap: butt;
+}
+
 .pluto-nozzle__ring {
     fill: var(--pluto-symbol-display);
     stroke: none;
