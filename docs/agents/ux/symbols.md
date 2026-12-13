@@ -151,6 +151,28 @@
   line gray with an empty casing, unless its stopped state has a color of its own. An
   ejector's jet shows only while it runs.
 
+## Vessels
+
+- A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
+  in a square box.
+- Heads close the ends of a tank: at the top and bottom when it stands, and at the left
+  and right when it lies down. Flat heads have 8 px corners. Dished heads are 2:1
+  ellipses, a quarter of the width deep. Round heads are half spheres. A cone has a
+  dished head at the top and a straight cone at the bottom, 0.9 of half the width tall,
+  that ends in a 12 px flat for a drain. A tank that lies down draws a cone as dished
+  heads. Heads that are too deep for the tank get shallower until both fit.
+- A tank with no heads draws its corners from its border radius, as before heads.
+  Properties show the border radius only while the tank has no heads, and show no heads
+  and no border radius for a sphere.
+- The level, its line, the fill, and the selection tint follow the outline. The level of
+  a tank that lies down rises across its round section, and the level line of a sphere
+  is a chord.
+- The wall opens where a pipe meets it on every shape and head, and the corner nozzles
+  sit on the outline a quarter of the width in from each side.
+- When a tank lies down or stands up in Properties, its box and its corners turn a
+  quarter turn. A sphere squares its box to its shorter side. A tank that lies down
+  offers no cone, and takes dished heads in place of one.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,

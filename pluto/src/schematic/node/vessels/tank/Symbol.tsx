@@ -21,7 +21,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank/Primitive";
-import { radii } from "@/schematic/node/vessels/tank/wall";
+import { corners, level } from "@/schematic/node/vessels/tank/wall";
 import { Scale as VisScale } from "@/vis/scale";
 
 // The wall draws at the default width, because the tank sets none.
@@ -49,6 +49,8 @@ const Body = ({
     dimensions = Border.DEFAULT_DIMENSIONS,
     borderRadius,
     ends,
+    shape,
+    heads,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
   return (
@@ -57,6 +59,7 @@ const Body = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      keepAspectRatio={shape === "sphere"}
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >
       <Label.Label config={label} onChange={onConfigChange} />
@@ -68,6 +71,8 @@ const Body = ({
         borderRadius={borderRadius}
         fillColor={resolve(fillColor)}
         ends={ends}
+        shape={shape}
+        heads={heads}
       />
     </Grid.Grid>
   );
@@ -79,7 +84,9 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
   const {
     channel,
     rollingAverage,
-    borderRadius,
+    borderRadius = Border.DEFAULT_RADIUS,
+    shape,
+    heads,
     caretVisible,
     scaleVisible,
     dimensions: dims = Border.DEFAULT_DIMENSIONS,
@@ -101,8 +108,12 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     direction: "y",
     externalScale: true,
     showSurface: true,
-    cornerRadii: radii(
-      border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS),
+    outline: level(
+      corners(dims, {
+        shape,
+        heads,
+        borderRadius: border.constructRadius(borderRadius),
+      }),
       dims,
       STROKE_WIDTH,
     ),

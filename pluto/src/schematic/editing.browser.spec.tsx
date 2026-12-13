@@ -2343,6 +2343,37 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should keep a sphere tank square when an edge is dragged", async () => {
+      const dimensions = { width: 100, height: 100 };
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: { x: 100, y: 100 },
+            config: { variant: "tank", shape: "sphere", dimensions },
+          },
+        ],
+        [],
+        ["t"],
+      );
+      // A nozzle handle sits at the middle of the edge, so the drag takes it higher.
+      const edge = query(
+        `.react-flow__node[data-id="t"] .react-flow__resize-control.line.right`,
+      ).getBoundingClientRect();
+      const from = {
+        x: Math.round(edge.x + edge.width / 2),
+        y: Math.round(edge.y + 30),
+      };
+      await drag(from, xy.translate(from, { x: 40, y: 0 }));
+      await waitFor(async () => {
+        const stored = schematic.tankNodeConfigZ.parse(
+          (await s.stored()).nodes[0].config,
+        );
+        expect(stored.dimensions.width).toBeGreaterThan(dimensions.width);
+        expect(stored.dimensions.height).toBe(stored.dimensions.width);
+      });
+    });
+
     it("should take back a resize with a pause in one undo step", async () => {
       const dimensions = { width: 100, height: 200 };
       const s = await renderSchematic(

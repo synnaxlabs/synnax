@@ -105,6 +105,26 @@ BUTTON_MODE_PULSE: Literal["pulse"] = "pulse"
 
 ButtonMode = Literal["fire", "momentary", "pulse"]
 
+VESSEL_SHAPE_VERTICAL: Literal["vertical"] = "vertical"
+
+VESSEL_SHAPE_HORIZONTAL: Literal["horizontal"] = "horizontal"
+
+VESSEL_SHAPE_SPHERE: Literal["sphere"] = "sphere"
+
+
+VesselShape = Literal["vertical", "horizontal", "sphere"]
+
+VESSEL_HEADS_FLAT: Literal["flat"] = "flat"
+
+VESSEL_HEADS_DISHED: Literal["dished"] = "dished"
+
+VESSEL_HEADS_ROUND: Literal["round"] = "round"
+
+VESSEL_HEADS_CONE: Literal["cone"] = "cone"
+
+
+VesselHeads = Literal["flat", "dished", "round", "cone"]
+
 Key: TypeAlias = UUID
 
 
@@ -730,6 +750,8 @@ class TankNodeConfig(LabeledConfig):
         default_factory=lambda: spatial.Dimensions(width=125, height=200)
     )
     border_radius: border.Radius | None = None
+    shape: VesselShape | None = None
+    heads: VesselHeads | None = None
     caret_visible: bool = False
     scale_visible: bool = False
     side: spatial.OuterLocation = "left"

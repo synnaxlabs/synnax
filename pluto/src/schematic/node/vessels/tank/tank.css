@@ -24,3 +24,8 @@
     fill: var(--pluto-symbol-display);
     stroke: none;
 }
+
+/* The schematic fills the tint while the tank is selected. */
+.pluto-tank__tint {
+    fill: none;
+}
