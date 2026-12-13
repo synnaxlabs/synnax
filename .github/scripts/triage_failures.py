@@ -32,8 +32,12 @@ It files one issue with the `flake` label for each failed test that is known or 
 and comments on that issue when the test fails again. The issue body holds the test's
 key, so a test gets one issue. A job that the issue already links gets no second
 comment. A job with more than MAX_TESTS failed tests gets no issues, since one cause
-such as a lost Core failed them all. Reads go through the retrying gh_api.sh, and each
-write is sent one time.
+such as a lost Core failed them all. A test with no open issue that failed only in a
+job its pull request's CI does not run, and only in that pull request's merge groups,
+gets no issue yet, since the change itself can cause it. The summary lists it. A second
+source files it: another pull request's merge group in the window or QUEUE_LOOKBACK
+before it, a push to main, or Nightly. Reads go through the retrying gh_api.sh, and
+each write is sent one time.
 
 Slack posts only when a person should act: a new failure of one test, which has no open
 issue; a new job failure with no single test on main, in Nightly, or in the merge
@@ -134,6 +138,8 @@ class Failure:
     pr: int | None = None
     # The pull request's own CI does not run the job.
     queue_only: bool = False
+    # The test gets no issue until a second source fails it.
+    held: bool = False
     # An earlier sweep handled the failure.
     seen: bool = False
     # A person should act, so Slack posts it.
@@ -629,14 +635,36 @@ def _queue_only(failures: list[Failure], sweeper: Sweep) -> None:
     for f in queue_only:
         prs.setdefault(f.group(), set()).add(f.pr or 0)
     for f in queue_only:
-        seen = set(prs[f.group()])
-        if f.test:
-            seen |= sweeper.issue_prs(f.test.key())
-        if len(seen) > 1:
-            continue
-        note = f"only #{f.pr}'s merge groups failed it so far, and its CI does not run"
-        note += " this job"
+        if f.held:
+            note = f"seen once, from #{f.pr}'s merge groups; no issue until a second"
+            note += " source fails it"
+        else:
+            seen = set(prs[f.group()])
+            if f.test:
+                seen |= sweeper.issue_prs(f.test.key())
+            if len(seen) > 1:
+                continue
+            note = f"only #{f.pr}'s merge groups failed it so far, and its CI does not"
+            note += " run this job"
         f.note = f"{f.note}; {note}" if f.note else note
+
+
+def _hold(failures: list[Failure], sweeper: Sweep, since: datetime) -> None:
+    """Holds the issue of each test with no open issue that failed only in a job its
+    pull request's CI does not run, and only in that pull request's merge groups: in
+    this sweep and in the QUEUE_LOOKBACK before it."""
+    sources: dict[str, set[str]] = {}
+    for f in failures:
+        if f.test:
+            sources.setdefault(f.group(), set()).add(f"#{f.pr}" if f.pr else "main")
+    for f in failures:
+        if not (f.test and f.queue_only and f.pr) or f.group() in sweeper.issues():
+            continue
+        seen = sources[f.group()]
+        if len(seen) == 1:
+            before = sweeper.queue_prs(f.group(), since - QUEUE_LOOKBACK, since)
+            seen = seen | {f"#{n}" for n in before}
+        f.held = len(seen) == 1
 
 
 def sweep(
@@ -666,6 +694,7 @@ def sweep(
         except subprocess.CalledProcessError as e:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
+    _hold(result.failures, sweeper, since)
     runs: dict[int, list[Failure]] = {}
     for f in result.failures:
         runs.setdefault(f.run["id"], []).append(f)
@@ -676,7 +705,8 @@ def sweep(
                 if f.test and f.category in ("new", "known"):
                     note = sweeper.known(f.test)
                     f.category, f.note = ("known", note) if note else ("new", "")
-                    sweeper.file(f)
+                    if not f.held:
+                        sweeper.file(f)
             if all(f.category == "infra" for f in failures):
                 result.reruns[run["id"]] = sweeper.rerun(run)
         except subprocess.CalledProcessError as e:
@@ -711,7 +741,7 @@ def _alert(
         if f.pr:
             prs.setdefault(f.group(), set()).add(f.pr)
     for f in failures:
-        if f.category not in ("new", "known"):
+        if f.category not in ("new", "known") or f.held:
             continue
         if f.category == "new":
             if f.test or not f.pr:

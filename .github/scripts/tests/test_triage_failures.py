@@ -285,16 +285,15 @@ class TestSweep:
                 r"pulls/10735$": "abc\n",
                 r"ci\.yaml/runs\?head_sha=abc": "2\n",
                 r"runs/2/jobs": lines(job(8, "console / Test", "success")),
-                r"^repos/synnaxlabs/synnax/issues$": "77\n",
             },
         )
         _, result = run_sweep(fake)
         assert [(f.category, f.issue, f.note) for f in result.failures] == [
             (
                 "new",
-                77,
-                "only #10735's merge groups failed it so far, and its CI does not run"
-                " this job",
+                None,
+                "seen once, from #10735's merge groups; no issue until a second source"
+                " fails it",
             )
         ]
 
@@ -584,6 +583,111 @@ class TestSweep:
             f"| error | [Run]({URL}/actions/runs/3) | not read | given up after 3"
             " sweeps |"
         ) in summary(result)
+
+
+class TestHold:
+    """A test that failed only in a job the pull request's CI does not run."""
+
+    NAME = "Integration / Test (ubuntu) / console-2"
+    OTHER = "gh-readonly-queue/main/pr-10736-f00"
+
+    def sweep(self, *runs: dict[str, Any], **routes: str) -> Api:
+        """Returns a sweep where the job NAME failed in each of runs. Run 2 is the
+        newest CI run of each pull request, which has no NAME job."""
+        return api(
+            [r for r in runs if r["event"] == "merge_group"],
+            [job(5, self.NAME)],
+            fixture("integration"),
+            **{
+                r"runs/2/jobs": lines(job(8, "console / Test", "success")),
+                **{
+                    rf"runs/{r['id']}/jobs": lines(job(r["id"] * 10, self.NAME))
+                    for r in runs
+                },
+                r"actions/runs\?event=push": lines(
+                    *(r for r in runs if r["event"] == "push")
+                ),
+                r"pulls/\d+$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "2\n",
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+                r"issues/77/comments$": "{}",
+                **routes,
+            },
+        )
+
+    def test_should_file_no_issue_for_one_pull_requests_merge_groups(self) -> None:
+        fake = self.sweep(run(1), run(3))
+        _, result = run_sweep(fake)
+        assert [(f.held, f.issue, f.alert) for f in result.failures] == [
+            (True, None, False),
+            (True, None, False),
+        ]
+        assert fake.posted("issues") == []
+        assert digest(result, SINCE, URL) is None
+        assert "seen once, from #10735's merge groups" in summary(result)
+
+    def test_should_file_when_main_also_failed_it(self) -> None:
+        main = run(
+            3, event="push", conclusion="failure", head_branch="main", name="Nightly"
+        )
+        fake = self.sweep(run(1), main)
+        _, result = run_sweep(fake)
+        assert [(f.held, f.issue) for f in result.failures] == [
+            (False, 77),
+            (False, 77),
+        ]
+        assert len(fake.posted(r"issues$")) == 1
+        assert len(fake.posted(r"issues/77/comments$")) == 1
+
+    def test_should_file_when_another_pull_requests_group_failed_it(self) -> None:
+        fake = self.sweep(run(1), run(3, head_branch=self.OTHER))
+        _, result = run_sweep(fake)
+        assert [f.held for f in result.failures] == [False, False]
+        assert len(fake.posted(r"issues$")) == 1
+
+    def test_should_file_when_another_group_failed_it_before_the_window(self) -> None:
+        before = run(
+            3,
+            head_branch=self.OTHER,
+            updated_at=(SINCE - timedelta(hours=1)).isoformat(),
+        )
+        fake = self.sweep(run(1), before)
+        _, result = run_sweep(fake)
+        assert [(f.held, f.issue) for f in result.failures] == [(False, 77)]
+        assert len(fake.posted(r"issues$")) == 1
+
+    def test_should_file_a_job_that_the_pull_requests_ci_runs(self) -> None:
+        name = "console / Test (ubuntu-latest, 2/5)"
+        fake = api(
+            [run()],
+            [job(5, name)],
+            fixture("vitest"),
+            **{
+                r"pulls/10735$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "2\n",
+                r"runs/2/jobs": lines(job(8, name, "success")),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert {(f.held, f.issue) for f in result.failures} == {(False, 77)}
+        assert len(fake.posted(r"issues$")) == len(result.failures)
+
+    def test_should_comment_on_an_open_issue(self) -> None:
+        key = "integration task/ni_counter_read_forms"
+        issue = {"number": 12, "body": f"<!-- flake-key: {key} -->\nOld."}
+        fake = self.sweep(
+            run(1),
+            **{
+                r"issues\?labels=flake": lines(issue),
+                r"issues/12/comments": "",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert [(f.held, f.issue) for f in result.failures] == [(False, 12)]
+        [again] = fake.posted(r"issues/12/comments$")
+        assert any(a.startswith("body=Failed again.") for a in again)
+        assert fake.posted(r"issues$") == []
 
 
 class TestDigest:
