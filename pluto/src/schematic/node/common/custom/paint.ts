@@ -50,6 +50,8 @@ export interface PaintContext {
   mutedEntryColor: color.Color;
   /** defaulted holds the keys of the states whose node sets their default. */
   defaulted?: ReadonlySet<string>;
+  /** stateless holds the keys of the states that the drawing shows no state for. */
+  stateless?: ReadonlySet<string>;
 }
 
 type Field = "stroke" | "fill";
@@ -111,6 +113,7 @@ const entryColor = (
   ctx: PaintContext,
 ): color.Color | undefined => {
   if (state?.type !== "enumeration") return undefined;
+  if (ctx.stateless?.has(state.key) === true) return ctx.defaultEntryColor;
   const entries =
     state.enumeration == null
       ? []
@@ -172,30 +175,25 @@ const resolvePaint = (
   return show(field, paint.type);
 };
 
-const NONE: ReadonlySet<string> = new Set();
-
 /**
  * @returns whether look applies when the states of a symbol are at value. A look on a
- * state that states lacks, or on a state in stateless, never applies.
+ * state that states lacks never applies.
  */
 export const applies = (
   look: schematic.symbol.Look,
   states: ReadonlyMap<string, schematic.symbol.State>,
   value: StateValues,
-  stateless: ReadonlySet<string> = NONE,
 ): boolean => {
   if (look.when == null) return true;
   const state = states.get(look.when.state);
-  return (
-    state != null &&
-    !stateless.has(state.key) &&
-    look.when.values.includes(drawn(state, value))
-  );
+  return state != null && look.when.values.includes(drawn(state, value));
 };
+
+const NONE: ReadonlySet<string> = new Set();
 
 // statelessOf returns the keys of the states that a drawing shows no state for. In a
 // built-in, a valve with no source and no default that its node sets shows none, so it
-// draws hollow in its color.
+// draws hollow in its color, whatever color its default entry has.
 const statelessOf = (
   states: schematic.symbol.State[],
   ctx: PaintContext,
@@ -225,12 +223,17 @@ const resolveLooks = (
 ): ResolvedLook[] => {
   const states = new Map(spec.states.map((s) => [s.key, s]));
   const stateless = statelessOf(spec.states, ctx, band?.builtin === true);
+  const shown = { ...ctx, stateless };
   return spec.looks
-    .filter((look) => applies(look, states, ctx.value, stateless))
+    .filter(
+      (look) =>
+        (look.when == null || !stateless.has(look.when.state)) &&
+        applies(look, states, ctx.value),
+    )
     .map((look) => ({
       part: look.part,
-      stroke: resolvePaint(look.stroke, "stroke", states, ctx, band),
-      fill: resolvePaint(look.fill, "fill", states, ctx, band),
+      stroke: resolvePaint(look.stroke, "stroke", states, shown, band),
+      fill: resolvePaint(look.fill, "fill", states, shown, band),
       hidden: look.hidden,
     }));
 };

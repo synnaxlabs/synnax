@@ -122,7 +122,7 @@ const stateReading = (
 /**
  * @returns the value of each bound state that has a source: the reading of its
  * channel, or its local value. A state whose channel has no data reads as NaN, and a
- * state with no source has no value. Both draw their default.
+ * state with no source has no value. Both read their default.
  */
 export const values = (
   bindings: Sourced[],

@@ -53,6 +53,18 @@ describe("bind.spec", () => {
   });
 });
 
+describe("bind.defaulted", () => {
+  it("should hold each state whose binding sets a default, zero included", () => {
+    expect(
+      bind.defaulted([
+        { key: "active", default: 0 },
+        { key: "open", default: 1 },
+        { key: "level" },
+      ]),
+    ).toEqual(new Set(["active", "open"]));
+  });
+});
+
 describe("bind.channels", () => {
   it("should list each channel that a state reads or commands once", () => {
     expect(
