@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -59,6 +60,7 @@ var (
 	taskSvc    *task.Service
 	arcTaskSvc *arctask.Service
 	statusSvc  *status.Service
+	framerSvc  *framer.Service
 	rackSvc    *rack.Service
 	testRack   *rack.Rack
 	imexSvc    *imex.Service
@@ -73,6 +75,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	clock = timetestutil.NewClock(time.Now())
 	db = node.DB
+	framerSvc = node.Framer
 	groupSvc = MustOpen(
 		group.OpenService(
 			ctx,
