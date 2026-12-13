@@ -134,18 +134,21 @@ a transient or interrupted Core error never ends `read`.
 spool refuses new frames, so each segment stays contiguous. A frame that the spool
 refuses because it is full or its disk fails goes back to the front of the forwarder
 queue with the frames after it, and the forwarder tries the spool again at its next
-backoff. A frame leaves the queue for good only when the queue budget drops it, and the
-forwarder counts it then, once. A frame that the spool can never take, as it is too
-large, is dropped and counted at once. A segment holds one forwarder's outage: a header
-with the cluster key, the subject, and the channels with their data types, then the
-frames as `driver.spool.pb.Frame` records without data types, and a close record when
-its writer closes. A writer starts a new segment at 1 GiB, so space frees as segments
-drain. The spool syncs each second or each 64 MB. A reader of a closed segment treats
-any damage as corrupt. At open, the spool cuts the damaged tail of a segment without a
-close record, syncs it, and closes it. The cap, a 1 GB free-space floor, the segment
-size, and both sync limits are Driver config settings. The forwarder spools
-`states->filter(fr, subject)`, the frame the bus publishes, and drops virtual calculated
-channels (`core/pkg/service/channel/writer.go:407-408`).
+backoff, and the task status shows the refusal with what to do, such as free disk. A
+queued frame that neither the spool nor the Core takes is dropped and counted once: when
+the task stops, or when a permanent Core error stops the forwarder. While the queue
+budget is full, the forwarder refuses new writes and counts them as drops. A frame that
+the spool can never take, as it is too large, is dropped and counted at once. A segment
+holds one forwarder's outage: a header with the cluster key, the subject, and the
+channels with their data types, then the frames as `driver.spool.pb.Frame` records
+without data types, and a close record when its writer closes. A writer starts a new
+segment at 1 GiB, so space frees as segments drain. The spool syncs each second or each
+64 MB. A reader of a closed segment treats any damage as corrupt. At open, the spool
+cuts the damaged tail of a segment without a close record, syncs it, and closes it. The
+cap, a 1 GB free-space floor, the segment size, and both sync limits are Driver config
+settings. The forwarder spools the channels of a frame that the task held at its write,
+as the route of the write gives them, so a hand-off after the write does not drop them.
+It spools virtual channels too.
 
 The spool and the outbox (§3.4) share one file format, `journal` (NEW). A file starts
 with a magic for its kind, a format version, flags, a random salt, the sync size and

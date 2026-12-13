@@ -2388,6 +2388,33 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolDiskFails) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should show on the task status that the spool refuses frames, and why,
+/// so the operator can free disk before the queue fills and drops them.
+TEST_F(ForwarderSpoolTest, ShowsASpoolThatRefusesFrames) {
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        factory({freighter::UNREACHABLE}),
+        {.channels = {1}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return std::ranges::any_of(shown, [](const auto &w) {
+            return w.first == "Failed to spool frames" &&
+                   w.second.find("Free disk space") != std::string::npos;
+        });
+    }());
+    static_cast<void>(forwarder.close());
+}
+
 /// @brief it should count a frame that the spool refuses once, when the frame leaves
 /// the queue.
 TEST_F(ForwarderSpoolTest, CountsARefusedFrameOnceWhenItLeavesTheQueue) {
