@@ -555,6 +555,29 @@ TEST(MathAvgTest, AppliesAResetOnArrival) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 20.0);
 }
 
+/// @brief it should not fold the last sample again on a pass that brings only a false
+/// reset.
+TEST(MathAvgTest, DoesNotFoldASampleAgainOnAFalseReset) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0}, {sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+
+    auto reset = setup.make_reset_node();
+    write_reset(reset, {0}, {3 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+
+    write_source_f64(source, {60.0}, {4 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 30.0);
+}
+
 TEST(MathAvgTest, StampsFromTheDataInputWhenTheResetBatchIsLonger) {
     TestSetup setup(types::Kind::F64, "avg", {}, true);
     auto node = setup.create_node();

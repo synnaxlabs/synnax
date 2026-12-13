@@ -534,9 +534,10 @@ func (r *avgNode) Next(ctx node.Context) {
 	r.takeResets(ctx)
 	timed := r.HasTime(r.inputIdx)
 	// By sample time, a reset waits for a new sample at or after its stamp, so a pass
-	// that brings only a reset folds nothing. Arc flows apply it on arrival instead.
+	// that brings only a reset folds nothing. Arc flows apply it on arrival instead. A
+	// pass with no new sample and no true reset folds nothing either way.
 	byStamp := r.sampleTime && timed
-	if byStamp && r.InputStale(r.inputIdx) {
+	if r.InputStale(r.inputIdx) && (byStamp || len(r.resets) == 0) {
 		return
 	}
 	inputData := r.Input(r.inputIdx)
