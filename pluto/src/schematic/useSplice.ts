@@ -55,10 +55,9 @@ interface Landing {
 /**
  * useSplice runs a pipe through a symbol that a person drops onto it, from the symbol
  * list or by dragging a symbol that has no pipes. The symbol turns to run along the
- * pipe when it can, and moves square onto it. An agitator that lands with its mount,
- * or the pointer that drops it, near the wall of a tank joins it as a pipe end does:
- * it takes a free nozzle there or forms one, moves to stand one grid step over it, and
- * a neck pipe joins the two.
+ * pipe when it can, and moves square onto it. An agitator that lands with its mount
+ * near the wall of a tank joins it as a pipe end does: it takes a free nozzle there or
+ * forms one, moves to stand one grid step over it, and a neck pipe joins the two.
  */
 export const useSplice = (
   lines: Edge.Lines.Store,
@@ -84,12 +83,8 @@ export const useSplice = (
 
     // mountOn returns the actions that join a mount that lands to the wall of the
     // nearest tank it faces, or null when it is not a mount or no tank's wall is near
-    // probe, or near its handle when it has no probe. A nozzle that a pipe holds there
-    // keeps the mount where it landed.
-    const mountOn = (
-      node: InternalNode,
-      probe: xy.XY | null,
-    ): schematic.Action[] | null => {
+    // its handle. A nozzle that a pipe holds there keeps the mount where it landed.
+    const mountOn = (node: InternalNode): schematic.Action[] | null => {
       const config = configs.current.get(node.id);
       if (
         config?.variant !== "symbol" ||
@@ -105,7 +100,7 @@ export const useSplice = (
         configs: configs.current,
         edges: edges.current,
         source: node.id,
-        cursor: probe ?? mount.position,
+        cursor: mount.position,
         zoom: flow.getZoom(),
         snap: snapRef.current,
         half: tube / 2,
@@ -185,7 +180,7 @@ export const useSplice = (
         )
       )
         return true;
-      const mounted = mountOn(node, l.probe);
+      const mounted = mountOn(node);
       if (mounted != null) {
         const tx = l.tx ?? beginTransaction({ key });
         l.tx = null;
