@@ -105,14 +105,14 @@ var (
 		"level_transmitter", "humidity_transmitter", "gas_analyzer", "gas_detector",
 		"flame_detector", "load_cell", "strain_gauge", "accelerometer",
 		"displacement_sensor", "speed_sensor", "torque_sensor", "current_sensor",
-		"voltage_sensor",
+		"voltage_sensor", "vacuum_gauge",
 	}
 	// contacts are the switches that report their contact and take no command.
 	contacts = []string{"process_switch", "position_switch"}
-	// reports are the test stand parts that report a state of the switch enumeration
-	// and take no command: a quick disconnect is on while mated, and a flare stack
-	// while lit.
-	reports = []string{"quick_disconnect", "flare_stack"}
+	// reports are the parts that report a state of the switch enumeration and take no
+	// command: a quick disconnect is on while mated, a flare stack while lit, and a
+	// superconducting magnet while it carries current.
+	reports = []string{"quick_disconnect", "flare_stack", "superconducting_magnet"}
 	// gridNamed are the body and actuator pairs that kept the name of the valve they
 	// draw for.
 	gridNamed = map[string]string{
@@ -169,6 +169,7 @@ func Builtins() []Builtin {
 		"mass_flow_controller", "cross_junction",
 		"t_junction", "olet_tee", "block_tee",
 		"injector", "composite_bottle", "steel_bottle", "vent_stack",
+		"vacuum_chamber", "cold_trap", "radiation_shield", "dewar", "phase_separator",
 	} {
 		out = append(out, static(name))
 	}
@@ -190,11 +191,13 @@ func Builtins() []Builtin {
 			"flat_blade_agitator", "helical_agitator", "paddle_agitator",
 			"propeller_agitator", "rotary_mixer", "turbopump", "axial_fan",
 			"electric_machine", "dynamometer", "chiller", "temperature_bath",
-			"environmental_chamber",
+			"environmental_chamber", "cryopump", "ion_pump", "leak_detector",
+			"cold_head",
 		}},
 		{switches, []string{
 			"switch", "thruster", "igniter", "gas_generator", "solid_rocket_motor",
-			"hybrid_rocket_motor",
+			"hybrid_rocket_motor", "residual_gas_analyzer", "bake_out_heater",
+			"temperature_stage", "heat_switch", "dilution_unit",
 		}},
 	} {
 		for _, name := range group.names {
