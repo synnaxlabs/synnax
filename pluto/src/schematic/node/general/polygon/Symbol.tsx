@@ -13,8 +13,7 @@ import type { ReactElement } from "react";
 import { Color } from "@/color";
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
-import { Primitive } from "@/schematic/node/common/primitive";
-import { Polygon } from "@/schematic/node/general/polygon/Primitive";
+import { Polygon, sideLengthOfWidth } from "@/schematic/node/general/polygon/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 
 export const Symbol = ({
@@ -34,9 +33,7 @@ export const Symbol = ({
       onRotate={onConfigChange}
       onResize={({ width }) =>
         onConfigChange({
-          sideLength: Math.round(
-            (width * Math.sin(Math.PI / config.numSides)) / Primitive.BASE_SCALE,
-          ),
+          sideLength: sideLengthOfWidth(width, config.numSides, config.strokeWidth),
         })
       }
     >

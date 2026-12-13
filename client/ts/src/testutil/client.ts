@@ -145,6 +145,21 @@ export const requestsTo = (
   target: string,
 ): unknown[] => send.mock.calls.filter(([t]) => t === target).map(([, req]) => req);
 
+/**
+ * @returns the request bodies that send carried to target for the document with the
+ * key. The client sends a document's dispatch after the Core answers the one before
+ * it, so a dispatch that an earlier spec made can go out while a later spec runs. A
+ * spec reads only the dispatches to its own documents.
+ */
+export const dispatchesTo = (
+  send: ReturnType<typeof spyOnSend>,
+  target: string,
+  key: string | number,
+): unknown[] =>
+  requestsTo(send, target).filter(
+    (req) => typeof req === "object" && req != null && "key" in req && req.key === key,
+  );
+
 /** Records each response to target from now on, as the promise the caller awaits. */
 export const recordResponses = (
   client: Synnax,

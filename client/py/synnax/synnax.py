@@ -71,6 +71,7 @@ from synnax import (
     udp as udp_,
     user,
     view,
+    websocket as websocket_,
 )
 from synnax.config import DESKTOP_NOT_RUNNING_MSG, load_options
 from synnax.exceptions import ValidationError
@@ -543,6 +544,11 @@ class Synnax(framer.Client):
     def udp(self) -> udp_.Client:
         """The clients of the UDP resources in the Core."""
         return udp_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def websocket(self) -> websocket_.Client:
+        """The clients of the WebSocket resources in the Core."""
+        return websocket_.Client(client=self._transport.unary)
 
     @_Lazy
     def icds(self) -> icd.Client:

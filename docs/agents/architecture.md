@@ -10,14 +10,15 @@ real-time performance.
   - **Storage** — engine management on a single node: Cesium for telemetry frames,
     Pebble KV for metadata. No cluster awareness.
   - **Distribution** — turns storage into the data plane: the Core's identity, channels
-    with node-aware keys, and the framer (reads, writes, and streams).
+    with node-aware keys, the framer (reads, writes, and streams), and control state.
   - **Service** — business logic: resource search and names across types, groups, auth,
     access control, users, ranges, rack, task, integration devices (ni, labjack, ...),
-    arc automations, project items (schematic, lineplot, log, table).
+    arc automations, project items (schematic, lineplot, log, table, panel, view).
   - **API** — transport-agnostic client interface: request/response types, validation,
     Freighter-compatible service definitions.
-  - Alongside the stack: **transport** (concrete gRPC/HTTP bindings), **server**
-    (multiplexes both protocols on one port), **security** (TLS/cert provider).
+  - Alongside the stack: **transport** (concrete gRPC/HTTP bindings), **server** (splits
+    the traffic of each listener between gRPC, HTTP, and redirects), **security**
+    (TLS/cert provider).
 - **Cesium** (`/cesium/`, Go) — embedded time-series DB: columnar storage, domain-based
   indexing, transactional writers with conflict detection, time-ordered iterators. Built
   for >1kHz sensor data at microsecond precision.
