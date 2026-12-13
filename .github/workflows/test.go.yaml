@@ -71,10 +71,10 @@ on:
         default: false
       warm:
         description:
-          Whether to build the packages that the suites import instead of testing, in
-          one job for each OS, and save that build for warmed runs to restore. A warm
-          run deletes the older cache of each kind before it saves, which needs actions
-          write.
+          Whether to build the packages that the suites import from an empty cache
+          instead of testing, in one job for each OS, and save that build for warmed
+          runs to restore. A warm run deletes the older cache of each kind before it
+          saves, which needs actions write.
         required: false
         type: boolean
         default: false
@@ -95,8 +95,8 @@ on:
         default: false
       actiongraph:
         description:
-          Whether the warm build starts from an empty cache and reports the compile CPU
-          of each package from the Go action graph. Needs warm.
+          Whether the warm build reports the compile CPU of each package from the Go
+          action graph. Needs warm.
         required: false
         type: boolean
         default: false
@@ -616,10 +616,13 @@ jobs:
 
       # A run reads the caches of its own branch and of main, never those of another
       # pull request, so only main saves them. A changed go.sum falls back to an older
-      # cache of the module. The warm keys are empty unless the module is warmed.
+      # cache of the module. The warm keys are empty unless the module is warmed. A warm
+      # run restores nothing: go test keeps a copy of each package it compiles in its
+      # work directory until it exits, so a rebuild of most of the Core on top of the
+      # restored cache fills the disk.
       - name: Restore the Go caches
         id: cache
-        if: ${{ !inputs.actiongraph }}
+        if: ${{ !inputs.warm }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -689,6 +692,7 @@ jobs:
           read -ra graph <<< "$GRAPH"
           go test ${{ runner.os != 'macOS' && '-race' || '' }} "${graph[@]}" \
             -exec=true -run='^$' ./...
+          df -h .
         working-directory: ${{ inputs.directory }}
 
       - name: Report the compile CPU
@@ -821,7 +825,7 @@ jobs:
           path: |
             ${{ steps.key.outputs.build }}
             ${{ steps.key.outputs.modules }}
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
 
       - name: Upload coverage
         if: runner.os != 'macOS' && !inputs.warm
