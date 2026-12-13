@@ -314,6 +314,15 @@ describe("Schematic.Node.BUILTINS", () => {
         expect(paints).toEqual([{ stroke: gray }]);
       });
 
+      it("should draw a normally open valve whose channel has no data in the line gray", async () => {
+        const { paints, gray } = await paintsOf(
+          "normally_open_solenoid_valve",
+          new Map([["active", NaN]]),
+          RED,
+        );
+        expect(paints).toEqual([{ stroke: gray }]);
+      });
+
       it("should draw a valve with no source in its color, with no fill", async () => {
         const { paints } = await paintsOf("solenoid_valve", new Map(), RED);
         expect(paints).toEqual([{ stroke: RED }]);
