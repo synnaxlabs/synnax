@@ -108,7 +108,6 @@ func (g Group) Next(
 	return output, changed
 }
 
-// sameInputs returns true when a and b hold the same inputs.
 func sameInputs(a, b []join.Stale) bool {
 	return len(a) == len(b) && !slices.ContainsFunc(a, func(st join.Stale) bool {
 		return !slices.ContainsFunc(b, func(other join.Stale) bool {
