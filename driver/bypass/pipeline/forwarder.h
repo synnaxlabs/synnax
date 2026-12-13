@@ -1465,10 +1465,18 @@ class Forwarder {
         config.authorities = {0};
         config.err_on_unauthorized = false;
         config.subject.key += ".check";
-        auto [writer, err] = this->server->open_writer(
-            config,
-            std::make_shared<freighter::Canceler>()
-        );
+        // close() cancels the check at the drain deadline, as it does a main open.
+        auto canceler = std::make_shared<freighter::Canceler>();
+        {
+            std::lock_guard lock(this->mu);
+            if (this->closing && this->expired()) canceler->cancel();
+            this->opening = canceler;
+        }
+        x::defer::defer done([this] {
+            std::lock_guard lock(this->mu);
+            this->opening = nullptr;
+        });
+        auto [writer, err] = this->server->open_writer(config, canceler);
         if (err) {
             if (err.matches(x::errors::OVERLAP)) return {true, x::errors::NIL};
             return {false, err};
