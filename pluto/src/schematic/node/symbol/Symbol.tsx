@@ -56,6 +56,8 @@ interface DrawnProps
   onClickDelay?: Config["onClickDelay"];
   anchorRef?: RefCallback<HTMLElement>;
   disabled?: boolean;
+  /** still draws the symbol as drawn, with no motion, as a thumbnail does. */
+  still?: boolean;
 }
 
 const Drawn = ({
@@ -77,6 +79,7 @@ const Drawn = ({
   onClickDelay,
   anchorRef,
   disabled,
+  still,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
   const paints = Custom.usePaints(spec, value, { nodeColor, builtin });
@@ -93,6 +96,7 @@ const Drawn = ({
       paints={paints}
       readings={readings}
       motionDisabled={motionDisabled}
+      still={still}
       partClicks={partClicks}
       onClickDelay={onClickDelay}
       frame={frame}
@@ -336,6 +340,7 @@ export const Preview = ({
       mirrored={mirrored}
       scale={scale}
       motionDisabled={motionDisabled}
+      still
       value={NO_VALUES}
     />
   );

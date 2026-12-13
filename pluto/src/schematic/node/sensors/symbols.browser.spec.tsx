@@ -198,6 +198,29 @@ describe("Sensors", () => {
       );
     };
 
+    it("should move the reading of a sensor placed on the canvas", async () => {
+      const node = await onPipe("pressure_transmitter", 10);
+      const bar = await find(node, ".pluto-sensor__reading");
+      await vi.waitFor(() =>
+        expect(computed(bar, "clip-path")).toBe("inset(0px 100% 0px 0px)"),
+      );
+    });
+
+    it("should draw the thumbnail of a sensor still", async () => {
+      const { Preview } = Node.REGISTRY.symbol;
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pressure_transmitter" },
+      });
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <Preview {...config} />
+        </SynnaxWrapper>,
+      );
+      const bar = await find(container, ".pluto-sensor__reading");
+      expect(computed(bar, "clip-path")).toBe("none");
+    });
+
     it.each(["pressure_transmitter", "temperature_transmitter", "process_switch"])(
       "should stand %s on the wall of its pipe at each width",
       async (name) => {
