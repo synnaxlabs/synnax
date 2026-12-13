@@ -7,4 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as Exchangers from "@/schematic/node/process/exchangers/external";
+export { GROUP } from "@/schematic/node/exchangers/group";
+export { BUILTINS, NAMES, SIZED } from "@/schematic/node/exchangers/symbols";
