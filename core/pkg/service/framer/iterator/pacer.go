@@ -161,7 +161,6 @@ type pacer struct {
 	err     error
 }
 
-// pacerConfig is the configuration of a pacer.
 type pacerConfig struct {
 	framer *framer.Service
 	// modules holds the calculations of the read in graph order.
