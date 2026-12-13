@@ -53,6 +53,8 @@ export const Openings = ({
     <>
       <defs>
         {children != null && (
+          // A mask's shapes take the stroke of the symbol around it, and a light stroke
+          // in a mask shows the wall along the edge of each cut.
           <mask
             id={cut}
             maskUnits="userSpaceOnUse"
@@ -60,6 +62,7 @@ export const Openings = ({
             y={-FAR}
             width={2 * FAR}
             height={2 * FAR}
+            stroke="none"
           >
             <path d={EVERYWHERE} fill="white" />
             <g fill="black">{paths}</g>

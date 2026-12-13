@@ -12,7 +12,8 @@ import "@xyflow/react/dist/base.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   border,
   type dimensions,
@@ -34,6 +35,7 @@ import {
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { render } from "vitest-browser-react";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
@@ -549,13 +551,14 @@ describe("Vessel symbols", () => {
       },
     };
 
-    const renderHeld = async (
+    /** heldFlow is a flow that holds one symbol, with a pipe of tube at handle. */
+    const heldFlow = (
       variant: keyof typeof SYMBOLS,
       handle: string | null,
       tube?: Node.Handle.Tube,
       shape: Shape = {},
-      port: string | null = handle,
-    ): Promise<Element> => {
+      zoom: number = 1,
+    ): ReactElement => {
       const nodeTypes: NodeTypes = { held: SYMBOLS[variant] };
       const nodes: RFNode[] = [
         { id: "s", type: "held", position: SYMBOL_POSITION, data: { ...shape } },
@@ -572,7 +575,7 @@ describe("Vessel symbols", () => {
               },
             ],
       );
-      const { container } = await renderThemed(
+      return (
         <SynnaxWrapper>
           <div style={{ width: 800, height: 800 }}>
             <Haul.Provider>
@@ -582,14 +585,24 @@ describe("Vessel symbols", () => {
                     className={CSS.B("schematic")}
                     nodes={nodes}
                     nodeTypes={nodeTypes}
-                    defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                    defaultViewport={{ x: 0, y: 0, zoom }}
                   />
                 </Node.Handle.OccupiedProvider>
               </ReactFlowProvider>
             </Haul.Provider>
           </div>
-        </SynnaxWrapper>,
+        </SynnaxWrapper>
       );
+    };
+
+    const renderHeld = async (
+      variant: keyof typeof SYMBOLS,
+      handle: string | null,
+      tube?: Node.Handle.Tube,
+      shape: Shape = {},
+      port: string | null = handle,
+    ): Promise<Element> => {
+      const { container } = await renderThemed(heldFlow(variant, handle, tube, shape));
       await vi.waitFor(() =>
         expect(
           container.querySelector(
@@ -635,9 +648,9 @@ describe("Vessel symbols", () => {
     const rgbOf = (css: string): number[] =>
       [...css.matchAll(/[\d.]+/g)].slice(0, 3).map(([v]) => Number(v));
 
-    /** pixel returns the red, green, and blue on screen at p, in pixels from the top
-     * left of el. */
-    const pixel = async (el: Element, p: xy.XY): Promise<number[]> => {
+    /** pixels returns the red, green, and blue on screen at each point, in pixels from
+     * the top left of el. */
+    const pixels = async (el: Element, points: xy.XY[]): Promise<number[][]> => {
       const shot = await page.screenshot({ element: el, save: false });
       const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
       const image = await createImageBitmap(blob);
@@ -646,14 +659,19 @@ describe("Vessel symbols", () => {
       if (ctx == null) throw new Error("no 2D canvas context");
       ctx.drawImage(image, 0, 0);
       const ratio = image.width / el.getBoundingClientRect().width;
-      const { data } = ctx.getImageData(
-        Math.floor(p.x * ratio),
-        Math.floor(p.y * ratio),
-        1,
-        1,
-      );
-      return [...data].slice(0, 3);
+      return points.map((p) => {
+        const { data } = ctx.getImageData(
+          Math.floor(p.x * ratio),
+          Math.floor(p.y * ratio),
+          1,
+          1,
+        );
+        return [...data].slice(0, 3);
+      });
     };
+
+    const pixel = async (el: Element, p: xy.XY): Promise<number[]> =>
+      (await pixels(el, [p]))[0];
 
     const expectNear = (got: number[], want: number[]): void =>
       got.forEach((c, i) =>
@@ -684,6 +702,54 @@ describe("Vessel symbols", () => {
         // ground.
         expectNear(await pixel(tank, { x: width / 2, y: height - 1.75 }), LEVEL);
         expectNear(await pixel(tank, { x: width / 2, y: height - 0.5 }), ground);
+      },
+    );
+
+    /** offBlend returns how far the color c sits from every blend of a and b. */
+    const offBlend = (c: number[], a: number[], b: number[]): number => {
+      const ab = b.map((v, i) => v - a[i]);
+      const ac = c.map((v, i) => v - a[i]);
+      const dot = (u: number[], v: number[]): number =>
+        u.reduce((sum, x, i) => sum + x * v[i], 0);
+      const t = Math.min(Math.max(dot(ac, ab) / dot(ab, ab), 0), 1);
+      return Math.hypot(...ac.map((v, i) => v - t * ab[i]));
+    };
+
+    it.each([
+      ["light", Theming.SYNNAX_LIGHT],
+      ["dark", Theming.SYNNAX_DARK],
+    ] as const)(
+      "should show no wall across an opening in a curved wall in the %s theme",
+      async (_, theme) => {
+        const { container } = await render(
+          <Theming.Provider theme={theme}>
+            {heldFlow("round", "2", TUBE, {}, 2)}
+          </Theming.Provider>,
+        );
+        const node = await vi.waitFor(() => {
+          const found = container.querySelector(".react-flow__node");
+          if (found == null) throw new Error("no node");
+          expect(getComputedStyle(found).visibility).toBe("visible");
+          return found;
+        });
+        const flow = container.querySelector<HTMLElement>(".react-flow");
+        const tank = node.querySelector(`.${CSS.B("tank")}`);
+        const port = node.querySelector(`.${CSS.BE("handle", "2")}`);
+        if (flow == null || tank == null || port == null) throw new Error("no tank");
+        flow.style.background = `rgb(${LEVEL.join(",")})`;
+        const ground = rgbOf(resolve("var(--pluto-gray-l0)", "fill"));
+        const t = tank.getBoundingClientRect();
+        const h = port.getBoundingClientRect();
+        // The pipe leaves the head upward from its handle, which sits on the outer edge
+        // of the wall. Down the pipe's middle, the opening shows the ground outside the
+        // middle of the wall and the level inside it, and never the wall.
+        const x = h.x + h.width / 2 - t.x;
+        const y = h.y + h.height / 2 - t.y;
+        const down = Array.from({ length: 25 }, (_, i) => ({ x, y: y - 4 + i / 2 }));
+        const seen = await pixels(tank, down);
+        seen.forEach((c, i) =>
+          expect(offBlend(c, ground, LEVEL), `${c.join(",")} at ${i}`).toBeLessThan(24),
+        );
       },
     );
 
