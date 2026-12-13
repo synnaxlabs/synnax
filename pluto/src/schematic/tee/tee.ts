@@ -517,7 +517,9 @@ export const heal = (
     const pipes = held(key);
     pipes.forEach(drop);
     const node = nodes.get(key);
-    if (node == null || Node.routingOf(node.config) !== "around") continue;
+    if (node == null) continue;
+    const routing = Node.routingOf(node.config);
+    if (routing !== "around" && routing !== "under") continue;
     if (pipes.length !== 2 || !joinable(key, pipes)) continue;
     const pipe = join(key, [pipes[0], pipes[1]], null, estimate(nodes));
     edges.set(pipe.key, pipe);
@@ -647,8 +649,8 @@ export interface ConvertParams {
   edges: schematic.Edge[];
   /** portsOf returns where the handles of a symbol sit now. */
   portsOf: (node: string) => Diagram.Port[];
-  /** pathOf returns the drawn path of a pipe from its source to its target, or
-   * undefined when the pipe does not draw. */
+  /** pathOf returns the path of a pipe from its source to its target that ends at its
+   * handles, or undefined when the pipe does not draw. */
   pathOf: (key: string) => xy.XY[] | undefined;
 }
 

@@ -11,6 +11,7 @@ import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, scale as xScale, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
@@ -296,6 +297,100 @@ describe("scale/aether/Scale", () => {
         cornerRadii.bottomRight,
         cornerRadii.bottomLeft,
       ]);
+    });
+  });
+
+  describe("surface", () => {
+    /** surface returns the line along the top of the fill, from its lower canvas. */
+    const surface = (recorder: canvasTest.Recorder): number[][] => {
+      const { calls } = recorder.lower2d;
+      return calls
+        .filter((c) => c.op === "moveTo" || c.op === "lineTo")
+        .map((c) => c.args as number[]);
+    };
+    // An external scale takes no gutter, so the bar is the whole box.
+    const bar = BOX;
+
+    it.each([
+      ["an empty", 0, box.bottom(bar)],
+      ["a half", 50, box.center(bar).y],
+      ["a full", 100, box.top(bar)],
+    ])("should draw the surface of %s tank at its level", (_, value, y) => {
+      const { recorder } = setup({ showSurface: true, externalScale: true }, value);
+      expect(surface(recorder)).toEqual([
+        [box.left(bar), y],
+        [box.right(bar), y],
+      ]);
+    });
+
+    it("should draw the surface of a horizontal bar across it at its level", () => {
+      const { recorder } = setup(
+        { showSurface: true, externalScale: true, direction: "x", box: HORIZONTAL },
+        50,
+      );
+      const { x } = box.center(HORIZONTAL);
+      expect(surface(recorder)).toEqual([
+        [x, box.top(HORIZONTAL)],
+        [x, box.bottom(HORIZONTAL)],
+      ]);
+    });
+
+    it.each([
+      ["before the source has a value", {}, NaN],
+      ["when the bounds have no span", { bounds: { lower: 50, upper: 50 } }, 50],
+    ])("should draw no surface %s", (_, state, value) => {
+      const { recorder } = setup(
+        { showSurface: true, externalScale: true, ...state },
+        value,
+      );
+      expect(surface(recorder)).toEqual([]);
+    });
+
+    it("should draw no surface once the channel is deleted", () => {
+      const { recorder, source, draw } = setup(
+        { showSurface: true, externalScale: true },
+        50,
+      );
+      expect(surface(recorder)).not.toEqual([]);
+      recorder.clear();
+      source.status = telem.DELETED_STATUS;
+      source.setValue(50);
+      draw();
+      expect(surface(recorder)).toEqual([]);
+    });
+
+    it("should draw no surface unless asked", () => {
+      const { recorder } = setup({ externalScale: true });
+      expect(surface(recorder)).toEqual([]);
+    });
+
+    it("should draw the surface lighter than a dark fill", () => {
+      const fill = color.construct("#1a3a8a");
+      const { recorder } = setup({ showSurface: true, color: fill });
+      const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
+      expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] + 0.2, 2);
+    });
+
+    it("should draw the surface darker than a light fill", () => {
+      const fill = color.construct("#e8f0ff");
+      const { recorder } = setup({ showSurface: true, color: fill });
+      const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
+      expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] - 0.2, 2);
+    });
+
+    it("should draw no visible surface while the fill is transparent", () => {
+      // With no color and no series colors loaded, the fill is transparent.
+      const { recorder } = setup({ showSurface: true }, 50, []);
+      const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
+      expect(color.opacity(stroke)).toEqual(0);
+    });
+
+    it("should draw the surface lighter than a saturated fill by the full step", () => {
+      // Clipping red's lighter tone into sRGB would raise it by only 0.09.
+      const fill = color.construct("#ff0000");
+      const { recorder } = setup({ showSurface: true, color: fill });
+      const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
+      expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] + 0.2, 1);
     });
   });
 
