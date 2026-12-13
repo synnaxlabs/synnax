@@ -168,7 +168,7 @@ const SIDES: Array<[number, number]> = [
  */
 const legs = (b: Body, sphere: boolean): Support[] => {
   const { width, knee, shoulder, bottom } = b;
-  const floor = b.height + FLOOR;
+  const low = b.height + FLOOR;
   const top = sphere ? knee - 4 : Math.max(knee - 26, shoulder + 3);
   return SIDES.map(([share, s]) => {
     const xo = share * width;
@@ -176,19 +176,19 @@ const legs = (b: Body, sphere: boolean): Support[] => {
     const xb = width / 2 + s * width * 0.24;
     const y0 = Math.max(knee + 6, bottom(xb) + 2);
     const braces =
-      y0 < floor - 6
+      y0 < low - 6
         ? [
-            member({ x: xc, y: y0 }, { x: xb, y: floor - 6 }, 1.8, "back"),
-            member({ x: xc, y: floor - 6 }, { x: xb, y: y0 }, 1.8, "back"),
+            member({ x: xc, y: y0 }, { x: xb, y: low - 6 }, 1.8, "back"),
+            member({ x: xc, y: low - 6 }, { x: xb, y: y0 }, 1.8, "back"),
           ]
         : [];
     return [
-      member({ x: xb, y: bottom(xb) - 4 }, { x: xb, y: floor - 3 }, 4, "back"),
-      plate(xb - 5, floor - 3, 10, 3, "back"),
+      member({ x: xb, y: bottom(xb) - 4 }, { x: xb, y: low - 3 }, 4, "back"),
+      plate(xb - 5, low - 3, 10, 3, "back"),
       ...braces,
       plate(xo - (s < 0 ? 5 : -0.5), top - 3, 5.5, 16),
-      member({ x: xc, y: top }, { x: xc, y: floor - 3 }, 5),
-      plate(xc - 7, floor - 3, 14, 3),
+      member({ x: xc, y: top }, { x: xc, y: low - 3 }, 5),
+      plate(xc - 7, low - 3, 14, 3),
     ];
   });
 };
@@ -203,7 +203,7 @@ const DOOR = { width: 14, height: 18 };
  */
 const skirt = (b: Body, sphere: boolean, pipes: Pipe[]): Support => {
   const { width, knee, bottom } = b;
-  const floor = b.height + FLOOR;
+  const low = b.height + FLOOR;
   const cx = width / 2;
   const half = sphere ? 0.35 * width : cx;
   const [xl, xr] = [cx - half, cx + half];
@@ -222,14 +222,14 @@ const skirt = (b: Body, sphere: boolean, pipes: Pipe[]): Support => {
     );
   const shell: Steel = {
     look: "front",
-    d: rounded(cx, (top + floor - 3) / 2, span, floor - 3 - top, 0.5),
-    lit: `M${n(xl + 0.6)},${n(top + 1)}V${n(floor - 4)}`,
+    d: rounded(cx, (top + low - 3) / 2, span, low - 3 - top, 0.5),
+    lit: `M${n(xl + 0.6)},${n(top + 1)}V${n(low - 4)}`,
   };
   const opening: Steel[] =
     door == null
       ? []
-      : [{ look: "door", d: rounded(door, floor - 17, DOOR.width, DOOR.height, 3) }];
-  return [shell, ...opening, plate(xl - 4, floor - 3, span + 8, 3)];
+      : [{ look: "door", d: rounded(door, low - 17, DOOR.width, DOOR.height, 3) }];
+  return [shell, ...opening, plate(xl - 4, low - 3, span + 8, 3)];
 };
 
 /** LUG_CLEAR is how far above the middle of a vessel its lugs sit at the least, so a

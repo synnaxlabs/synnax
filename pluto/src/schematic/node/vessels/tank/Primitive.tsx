@@ -89,8 +89,8 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
       <g className={CSS.BE("tank", "stand")} mask={`url(#${id})`}>
         {supports.map((support, i) => (
           <g key={i} className={CSS.BE("tank", "support")}>
-            {support.map(({ look, d, lit }) => (
-              <g key={d}>
+            {support.map(({ look, d, lit }, j) => (
+              <g key={j}>
                 <path
                   className={CSS.cls(
                     CSS.BE("tank", "steel"),
