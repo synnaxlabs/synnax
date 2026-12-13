@@ -192,5 +192,4 @@ export const NETWORK: PlatformDevice.Network = {
   make: MAKE,
   location: { shape: "plain" },
   Connect,
-  connectionless: true,
 };
