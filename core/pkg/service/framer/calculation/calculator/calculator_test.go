@@ -174,10 +174,11 @@ var _ = Describe("Calculator", Ordered, func() {
 			bases   []channel.Channel
 			next    [2]uint32
 		)
-		// openLive opens a live calculator of fast + slow. fast is the first read, so
-		// it is the primary.
-		openLive := func(
+		// openLiveOf opens a live calculator of expression, a format in which %[1]s is
+		// fast and %[2]s is slow. fast must be the first read, so it is the primary.
+		openLiveOf := func(
 			ctx context.Context,
+			expression string,
 			cfgs ...calculator.Config,
 		) (*calculator.Calculator, channel.Channel) {
 			GinkgoHelper()
@@ -193,10 +194,18 @@ var _ = Describe("Calculator", Ordered, func() {
 			return open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
-				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Expression: fmt.Sprintf(expression, bases[0].Name, bases[1].Name),
 			}, append([]calculator.Config{{
 				Now: func() telem.TimeStamp { return now },
 			}}, cfgs...)...)
+		}
+		// openLive opens a live calculator of fast + slow.
+		openLive := func(
+			ctx context.Context,
+			cfgs ...calculator.Config,
+		) (*calculator.Calculator, channel.Channel) {
+			GinkgoHelper()
+			return openLiveOf(ctx, "return %[1]s + %[2]s", cfgs...)
 		}
 		// frameAt returns a frame that arrives at the second at, with the samples of
 		// fast and slow at the given seconds. A fast sample is its second, and a slow
@@ -290,36 +299,36 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(stamps(of, calc)).To(Equal(append(seconds(1, 6), seconds(8, 10)...)))
 		})
 
-		It("Should report a stale input once over many frames, then a success when "+
-			"it comes back", func(ctx SpecContext) {
-			c, calc := openLive(ctx)
-			g := calculator.Group{c}
-			step := func(at telem.TimeStamp, slow bool) []calculator.Status {
-				GinkgoHelper()
-				var slowAt []telem.TimeStamp
-				if slow {
-					slowAt = []telem.TimeStamp{at}
-				}
-				var reported []calculator.Status
-				g.Next(ctx, frameAt(at, []telem.TimeStamp{at}, slowAt), func(
-					_ context.Context,
-					key channel.Key,
-					_ string,
-					st calculator.Status,
-				) bool {
-					Expect(key).To(Equal(calc.Key()))
-					reported = append(reported, st)
-					return true
-				})
-				return reported
+		// stepGroup runs g on a frame that arrives at the second at, with a fast sample
+		// at that second and a slow sample when slow is true. It returns the statuses
+		// that g reports for calc.
+		stepGroup := func(
+			ctx context.Context,
+			g calculator.Group,
+			calc channel.Channel,
+			at telem.TimeStamp,
+			slow bool,
+		) []calculator.Status {
+			GinkgoHelper()
+			var slowAt []telem.TimeStamp
+			if slow {
+				slowAt = []telem.TimeStamp{at}
 			}
-			for at := telem.TimeStamp(1); at <= 6; at++ {
-				Expect(step(at, true)).To(BeEmpty())
-			}
-			for at := telem.TimeStamp(7); at <= 9; at++ {
-				Expect(step(at, false)).To(BeEmpty())
-			}
-			Expect(step(10, false)).To(ConsistOf(calculator.Status{
+			var reported []calculator.Status
+			g.Next(ctx, frameAt(at, []telem.TimeStamp{at}, slowAt), func(
+				_ context.Context,
+				key channel.Key,
+				_ string,
+				st calculator.Status,
+			) bool {
+				Expect(key).To(Equal(calc.Key()))
+				reported = append(reported, st)
+				return true
+			})
+			return reported
+		}
+		staleStatus := func(calc channel.Channel) calculator.Status {
+			return calculator.Status{
 				Name:    calc.Name,
 				Variant: status.VariantWarning,
 				Message: "Input stale",
@@ -328,7 +337,24 @@ var _ = Describe("Calculator", Ordered, func() {
 					bases[1].Name,
 					3*telem.Second,
 				),
-			}))
+			}
+		}
+
+		It("Should report a stale input once over many frames, then a success when "+
+			"it comes back", func(ctx SpecContext) {
+			c, calc := openLive(ctx)
+			g := calculator.Group{c}
+			step := func(at telem.TimeStamp, slow bool) []calculator.Status {
+				GinkgoHelper()
+				return stepGroup(ctx, g, calc, at, slow)
+			}
+			for at := telem.TimeStamp(1); at <= 6; at++ {
+				Expect(step(at, true)).To(BeEmpty())
+			}
+			for at := telem.TimeStamp(7); at <= 9; at++ {
+				Expect(step(at, false)).To(BeEmpty())
+			}
+			Expect(step(10, false)).To(ConsistOf(staleStatus(calc)))
 			for at := telem.TimeStamp(11); at <= 20; at++ {
 				Expect(step(at, false)).To(BeEmpty())
 			}
@@ -338,6 +364,38 @@ var _ = Describe("Calculator", Ordered, func() {
 				Message: "Calculation running",
 			}))
 		})
+
+		It("Should report a stale input again when it goes stale after a failed step",
+			func(ctx SpecContext) {
+				c, calc := openLiveOf(
+					ctx,
+					"return %[1]s + f32(100 / i64(%[2]s - 110.0))",
+				)
+				g := calculator.Group{c}
+				step := func(at telem.TimeStamp, slow bool) []calculator.Status {
+					GinkgoHelper()
+					return stepGroup(ctx, g, calc, at, slow)
+				}
+				failed := ConsistOf(SatisfyAll(
+					HaveField("Name", calc.Name),
+					HaveField("Variant", status.VariantError),
+					HaveField("Message", "Failed to run calculation"),
+					HaveField("Description", ContainSubstring("divide by zero")),
+				))
+				for at := telem.TimeStamp(1); at <= 6; at++ {
+					Expect(step(at, true)).To(BeEmpty())
+				}
+				for at := telem.TimeStamp(7); at <= 9; at++ {
+					Expect(step(at, false)).To(BeEmpty())
+				}
+				Expect(step(10, false)).To(ConsistOf(staleStatus(calc)))
+				Expect(step(11, true)).To(failed)
+				for at := telem.TimeStamp(12); at <= 14; at++ {
+					Expect(step(at, false)).To(failed)
+				}
+				Expect(step(15, false)).To(ConsistOf(staleStatus(calc)))
+			},
+		)
 
 		DescribeTable("Should hold a loaded sample for one hold limit of its stamp "+
 			"before the first frame of its input", func(
