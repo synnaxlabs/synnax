@@ -18,6 +18,7 @@ import {
   createActiveBinding,
   createSymbolPayload,
   createValveNode,
+  findToolbarTab,
   pickSymbol,
   preloadTab,
   renderSchematic,
@@ -95,7 +96,7 @@ describe("Toolbar", () => {
       const { key, store } = await renderSchematic(TabToolbar, {
         sessionState: { editable: true },
       });
-      fireEvent.click(await screen.findByText("Control"));
+      fireEvent.click(await findToolbarTab("Control"));
       await screen.findByText("Control authority");
       const switchInput = getSwitch("Show control state legend");
       expect(
