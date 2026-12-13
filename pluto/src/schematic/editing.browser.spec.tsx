@@ -1282,6 +1282,32 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should make one pipe when a line drops on a handle that lies on a tank's wall", async () => {
+      const at = { x: 600, y: 120 };
+      const s = await renderSchematic([
+        ...VALVES,
+        tank("t", { x: 400, y: 60 }),
+        valve("v", at),
+      ]);
+      // The valve moves until its handle lies on the wall, so a drop on the handle lies
+      // as near the wall as the handle.
+      const shift = toFlow(wallAt("right", 0.3)).x - toFlow(port("v", "1")).x;
+      await act(async () => {
+        await client.schematics.dispatch(
+          s.key,
+          schematic.setNodePosition({
+            key: "v",
+            position: xy.translate(at, { x: shift, y: 0 }),
+          }),
+        );
+      });
+      await waitFor(() => expect(port("v", "1").x).toBe(wallAt("right", 0.3).x));
+      await drag(port("a", "2"), port("v", "1"));
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>v:1"]),
+      );
+    });
+
     it("should join a free handle of a tank from past the reach of its wall", async () => {
       const s = await renderSchematic([...VALVES, tank("t", { x: 400, y: 60 })]);
       // The drop lands 25 px out from the tank's right handle: past the reach of the
