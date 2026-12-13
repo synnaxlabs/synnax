@@ -50,13 +50,22 @@ describe("edge registry", () => {
     },
   );
 
-  it.each(Object.keys(Edge.REGISTRY) as Edge.Variant[])(
-    "should carry a %s on a conductor only for an electric signal or a data link",
-    (variant) => {
-      const wire = variant === "electric" || variant === "data";
-      expect(Edge.REGISTRY[variant].wire === true).toBe(wire);
-    },
-  );
+  // Each variant is listed, so a new one must say whether it is a wire.
+  const WIRES: Record<Edge.Variant, boolean> = {
+    pipe: false,
+    electric: true,
+    jacketed: false,
+    hydraulic: false,
+    pneumatic: false,
+    data: true,
+    connection: false,
+    hose: false,
+    capillary: false,
+  };
+
+  it.each(Object.entries(WIRES))("should mark a %s as a wire: %s", (variant, wire) => {
+    expect(Edge.REGISTRY[variant as Edge.Variant].wire === true).toBe(wire);
+  });
 });
 
 describe("renderedWidth", () => {
