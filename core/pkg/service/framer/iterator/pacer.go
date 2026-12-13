@@ -227,7 +227,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for i, k := range groups.keys {
+	for _, k := range groups.keys {
 		it, err := cfg.framer.OpenIterator(ctx, framer.IteratorConfig{
 			Keys:      k,
 			Bounds:    cfg.bounds,
