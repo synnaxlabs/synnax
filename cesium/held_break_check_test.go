@@ -279,15 +279,9 @@ var _ = Describe("Check: CommitHeld of a data writer beside another holder of it
 					write(ctx, w, 1, 2)
 					Expect(held(ctx, w)).To(MatchError(index.ErrDiscontinuous))
 					Expect(read(ctx)).To(BeEmpty())
-					closeErr := w.Close()
+					Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
 					Expect(read(ctx)).To(BeEmpty())
-					Consistently(reports, 250*time.Millisecond).
-						Should(HaveLen(len(reports())))
-					GinkgoWriter.Printf(
-						"probe unstampable: close %v; reports %v\n",
-						closeErr,
-						reports(),
-					)
+					expectReports(0)
 					Expect(c.Close()).To(Succeed())
 				})
 			})
