@@ -10,13 +10,41 @@
 import type { schematic } from "@synnaxlabs/client";
 import { type border, type dimensions, xy } from "@synnaxlabs/x";
 
-/** turned returns a radius turned a quarter turn. */
-export const turned = (r: border.Radius): border.Radius => ({
+import { Border } from "@/schematic/node/common/border";
+
+/** down returns a radius turned a quarter turn, as a tank that lies down turns. */
+const down = (r: border.Radius): border.Radius => ({
   topLeft: xy.swap(r.bottomLeft),
   topRight: xy.swap(r.topLeft),
   bottomRight: xy.swap(r.topRight),
   bottomLeft: xy.swap(r.bottomRight),
 });
+
+/** up returns a radius turned back the quarter turn that down turns it. */
+const up = (r: border.Radius): border.Radius => ({
+  topLeft: xy.swap(r.topRight),
+  topRight: xy.swap(r.bottomRight),
+  bottomRight: xy.swap(r.bottomLeft),
+  bottomLeft: xy.swap(r.topLeft),
+});
+
+const lies = (shape?: schematic.VesselShape): boolean => shape === "horizontal";
+
+/**
+ * vesselRadius returns the border radius a tank takes when its shape changes. Laying a
+ * tank down or standing it up turns its corners a quarter turn, with heads or not. A
+ * sphere keeps the corners of a tank that stands. An absent radius draws the corners of
+ * a tank that stands, so a tank that lies down stores its turned radius.
+ */
+export const vesselRadius = (
+  radius: border.Radius | undefined,
+  from: schematic.VesselShape = "vertical",
+  to: schematic.VesselShape = "vertical",
+): border.Radius | undefined => {
+  if (lies(from) === lies(to)) return radius;
+  if (lies(to)) return down(radius ?? Border.DEFAULT_RADIUS);
+  return radius == null ? undefined : up(radius);
+};
 
 /**
  * vesselBox returns the box a tank takes when its shape changes: a sphere squares its

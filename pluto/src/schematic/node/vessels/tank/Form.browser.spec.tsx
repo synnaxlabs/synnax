@@ -17,6 +17,14 @@ import { createSynnaxWrapper, renderForm } from "@/testutil";
 
 const path = deep.path<schematic.TankNodeConfig>();
 
+/** TOP_ROUND rounds only the top of a tank that stands. */
+const TOP_ROUND: border.Radius = {
+  topLeft: { x: 50, y: 10 },
+  topRight: { x: 50, y: 10 },
+  bottomRight: { x: 0, y: 0 },
+  bottomLeft: { x: 0, y: 0 },
+};
+
 describe("Tank shape and heads form", () => {
   const wrapper = createSynnaxWrapper({ client: null });
 
@@ -69,6 +77,49 @@ describe("Tank shape and heads form", () => {
     expect(result.value(path.dimensions)).toEqual({ width: 125, height: 200 });
     expect(result.value(path.heads)).toBe("round");
     expect(result.value(path.borderRadius)).toBeUndefined();
+  });
+
+  it("should turn the corners of a tank with heads that lies down", async () => {
+    const result = renderStyle({ heads: "dished" });
+    await pick("Vertical", "Horizontal");
+    await waitFor(() => expect(result.value(path.shape)).toBe("horizontal"));
+    await pick("Dished", "Corner radius");
+    await waitFor(() => expect(result.value(path.heads)).toBeUndefined());
+    expect(result.value(path.borderRadius)).toEqual(
+      border.constructRadius({ x: 10, y: 50 }),
+    );
+  });
+
+  it("should turn the corners of a sphere that lies down", async () => {
+    const result = renderStyle({
+      shape: "sphere",
+      dimensions: { width: 125, height: 125 },
+    });
+    await pick("Sphere", "Horizontal");
+    await waitFor(() => expect(result.value(path.shape)).toBe("horizontal"));
+    expect(result.value(path.borderRadius)).toEqual(
+      border.constructRadius({ x: 10, y: 50 }),
+    );
+  });
+
+  it("should keep the corners of a tank that lies down and stands up", async () => {
+    const result = renderStyle({ borderRadius: TOP_ROUND });
+    await pick("Vertical", "Horizontal");
+    await waitFor(() => expect(result.value(path.shape)).toBe("horizontal"));
+    await pick("Horizontal", "Vertical");
+    await waitFor(() => expect(result.value(path.shape)).toBe("vertical"));
+    expect(result.value(path.borderRadius)).toEqual(TOP_ROUND);
+  });
+
+  it("should keep the corners of a tank that goes through a sphere", async () => {
+    const result = renderStyle({ borderRadius: TOP_ROUND });
+    await pick("Vertical", "Horizontal");
+    await waitFor(() => expect(result.value(path.shape)).toBe("horizontal"));
+    await pick("Horizontal", "Sphere");
+    await waitFor(() => expect(result.value(path.shape)).toBe("sphere"));
+    await pick("Sphere", "Vertical");
+    await waitFor(() => expect(result.value(path.shape)).toBe("vertical"));
+    expect(result.value(path.borderRadius)).toEqual(TOP_ROUND);
   });
 
   it("should give a cone tank dished heads when it lies down", async () => {
