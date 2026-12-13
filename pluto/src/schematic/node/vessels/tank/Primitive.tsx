@@ -21,6 +21,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
 import {
   body,
+  contents,
   type Corner,
   corners,
   cssRadius,
@@ -153,12 +154,18 @@ export const Tank = ({
           <path className={CSS.BE("tank", "body")} d={outline} fill={fillCSS} />
         )}
         <path className={CSS.BE("tank", "tint")} d={outline} />
-        <path
-          className={CSS.BE("tank", "ring")}
-          d={ring(outer, dimensions, strokeWidth)}
-          fillRule="evenodd"
-        />
-        <Nozzle.Openings openings={openings} fill={fillCSS} strokeWidth={strokeWidth} />
+        <Nozzle.Openings
+          openings={openings}
+          fill={fillCSS}
+          strokeWidth={strokeWidth}
+          contents={contents(outer, dimensions, strokeWidth)}
+        >
+          <path
+            className={CSS.BE("tank", "ring")}
+            d={ring(outer, dimensions, strokeWidth)}
+            fillRule="evenodd"
+          />
+        </Nozzle.Openings>
       </svg>
       <Handle.Boundary refreshDeps={refreshDeps} orientation="left">
         {ports.map(({ id, side, left, top }) => (

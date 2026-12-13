@@ -208,6 +208,16 @@ export const body = (c: Corners, dims: dimensions.Dimensions): string =>
   edge(c, dims, 0);
 
 /**
+ * contents returns the middle of the wall, where what the tank holds ends and where its
+ * pipes stop.
+ */
+export const contents = (
+  c: Corners,
+  dims: dimensions.Dimensions,
+  strokeWidth: number,
+): string => edge(c, dims, strokeWidth / 2);
+
+/**
  * level returns the middle of the wall, which the level fills up to, from the corner of
  * the box half the stroke inside the tank.
  */

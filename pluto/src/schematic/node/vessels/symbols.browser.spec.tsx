@@ -26,6 +26,7 @@ import {
 } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
@@ -586,6 +587,65 @@ describe("Vessel symbols", () => {
       if (cover == null) throw new Error("no cover");
       expect(getComputedStyle(cover).fill).toBe(ground);
     });
+
+    /** LEVEL stands in for a tank's level, which the canvas draws under the tank. */
+    const LEVEL = [0, 128, 255];
+
+    /** rgbOf returns the red, green, and blue of a color the browser computed. */
+    const rgbOf = (css: string): number[] =>
+      [...css.matchAll(/[\d.]+/g)].slice(0, 3).map(([v]) => Number(v));
+
+    /** pixel returns the red, green, and blue on screen at p, in pixels from the top
+     * left of el. */
+    const pixel = async (el: Element, p: xy.XY): Promise<number[]> => {
+      const shot = await page.screenshot({ element: el, save: false });
+      const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
+      const image = await createImageBitmap(blob);
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const ctx = canvas.getContext("2d");
+      if (ctx == null) throw new Error("no 2D canvas context");
+      ctx.drawImage(image, 0, 0);
+      const ratio = image.width / el.getBoundingClientRect().width;
+      const { data } = ctx.getImageData(
+        Math.floor(p.x * ratio),
+        Math.floor(p.y * ratio),
+        1,
+        1,
+      );
+      return [...data].slice(0, 3);
+    };
+
+    const expectNear = (got: number[], want: number[]): void =>
+      got.forEach((c, i) =>
+        expect(Math.abs(c - want[i]), got.join(",")).toBeLessThan(4),
+      );
+
+    it.each(Object.keys(OUTLINES) as Outline[])(
+      "should show the level where a pipe enters the wall of the %s outline",
+      async (variant) => {
+        const container = await renderHeld(variant, "4", TUBE);
+        const flow = container.querySelector<HTMLElement>(".react-flow");
+        const tank = container.querySelector<HTMLElement>(`.${CSS.B("tank")}`);
+        const node = container.querySelector(".react-flow__node");
+        if (flow == null || tank == null || node == null) throw new Error("no tank");
+        expect(fillets(container)).not.toBeNull();
+        flow.style.background = `rgb(${LEVEL.join(",")})`;
+        const probe = document.createElement("div");
+        probe.style.fill = "var(--pluto-gray-l0)";
+        tank.appendChild(probe);
+        const ground = rgbOf(getComputedStyle(probe).fill);
+        probe.remove();
+        await vi.waitFor(() =>
+          expect(getComputedStyle(node).visibility).toBe("visible"),
+        );
+        const { width, height } = tank.getBoundingClientRect();
+        // The middle of the 2 px wall sits 1 px above the bottom. Inside it, the
+        // opening shows the level. Outside it, the opening hides the pipe walls in the
+        // ground.
+        expectNear(await pixel(tank, { x: width / 2, y: height - 1.75 }), LEVEL);
+        expectNear(await pixel(tank, { x: width / 2, y: height - 0.5 }), ground);
+      },
+    );
 
     it("should leave a tank wall closed where a wire holds a handle", async () => {
       const container = await renderHeld("tank", "1");
