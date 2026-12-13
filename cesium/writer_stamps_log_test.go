@@ -360,6 +360,36 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(clock.Close()).To(Succeed())
 	})
 
+	It(
+		"Should end, when Run stops, a sync that waits for the stamps of its clock",
+		func(
+			ctx SpecContext,
+		) {
+			clock := openClock(ctx)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			synced := make(chan error, 1)
+			go func() { synced <- w.Sync(ctx) }()
+			Consistently(synced).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+			stop()
+			Eventually(synced).Should(Receive(SatisfyAll(
+				MatchError(cesium.ErrDBClosed),
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"clock %d has not made the stamps from %d to %d durable",
+					idx,
+					10*telem.SecondTS,
+					11*telem.SecondTS,
+				))),
+			)))
+			Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+			Expect(clock.Close()).To(MatchError(cesium.ErrDBClosed))
+			Expect(db.Close()).To(Succeed())
+			open(ctx)
+			Expect(read(ctx, data)).To(BeEmpty())
+		},
+	)
+
 	It("Should keep no stretch of its clock at the close of a writer of data", func(
 		ctx SpecContext,
 	) {

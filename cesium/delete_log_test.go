@@ -628,12 +628,17 @@ var _ = Describe("Delete on the pointer log", func() {
 		})
 	})
 
-	It("Should refuse a delete after Close", func(ctx SpecContext) {
+	DescribeTable("Should refuse a delete", func(ctx SpecContext, closed bool) {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		if closed {
+			Expect(db.Close()).To(Succeed())
+		}
 		Expect(db.DeleteTimeRange(ctx, keys, span(0, 1))).
 			To(MatchError(cesium.ErrDBClosed))
-	})
+	},
+		Entry("after the stop of Run", false),
+		Entry("after Close", true),
+	)
 
 	DescribeTable(
 		"Should change nothing for a range with no data",
