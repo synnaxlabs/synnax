@@ -678,12 +678,11 @@ jobs:
 
       # Ginkgo adds cover counters only to the package of each suite, so it reuses
       # these builds of the packages that the suites import, test helpers included.
-      # go list -export compiles each package and test variant with the action IDs of
-      # go test, but links nothing. A go command keeps a copy of each package it
-      # compiles in its work directory until it exits, so the packages build in groups
-      # of one go command each. With one command, the restored cache, the new cache
-      # entries, and their copies overflowed the disk when a change to Cesium rebuilt
-      # the Core.
+      # The build also caches the vet results that Ginkgo reuses. A go command keeps a
+      # copy of each package it compiles in its work directory until it exits, so the
+      # packages build in groups of one go command each. With one command, the restored
+      # cache, the new cache entries, and their copies overflowed the disk when a change
+      # to Cesium rebuilt the Core.
       - name: Build the packages that the Ginkgo suites import
         if: inputs.warm
         shell: bash
@@ -699,8 +698,7 @@ jobs:
             if [[ -n $GRAPH ]]; then
               flags+=("-debug-actiongraph=$GRAPH/actiongraph-$i.json")
             fi
-            go list "${flags[@]}" -export -test -deps -f '{{.ImportPath}}' \
-              "${packages[@]:i*size:size}" > /dev/null
+            go test "${flags[@]}" -exec=true -run='^$' "${packages[@]:i*size:size}"
             df -h / | tail -1
           done
         working-directory: ${{ inputs.directory }}
