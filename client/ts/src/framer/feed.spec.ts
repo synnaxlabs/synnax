@@ -378,20 +378,16 @@ describe("Feed", () => {
       virtual: true,
       expression: `return ${a.data.name} + ${b.data.name}`,
     });
-    // From 3 s to 60 s past a raw block boundary, the commit point has passed the
-    // boundary, and a 65 s window still draws the block before it from raw samples.
-    const span = grid.tileSpan(cacheBlock.RAW_LEVEL);
-    let boundary = grid.tileRange({
+    // From 3 s past a raw block boundary, the commit point has passed the boundary. A
+    // window no wider than two raw blocks draws only raw samples, and a 120 s window
+    // holds the block before the boundary for 50 s past the latest start.
+    const boundary = grid.tileRange({
       level: cacheBlock.RAW_LEVEL,
       tile: cacheBlock.rawTile(TimeStamp.now()),
     }).start;
     const since = boundary.span(TimeStamp.now());
     if (since.lessThan(TimeSpan.seconds(3)))
       await sleep.sleep(TimeSpan.seconds(3).sub(since));
-    else if (since.greaterThan(TimeSpan.seconds(60))) {
-      await sleep.sleep(span.sub(since).add(TimeSpan.seconds(3)));
-      boundary = boundary.add(span);
-    }
     const at = (ms: number[]): TimeStamp[] =>
       ms.map((m) => boundary.add(TimeSpan.milliseconds(m)));
     // client.write only persists, so the writes open a writer that also streams.
@@ -414,7 +410,7 @@ describe("Feed", () => {
     const primary = [
       -2000, -1900, -1800, -1700, -1600, -1500, -1400, -1300, -1200, -1100,
     ];
-    const sub = feed.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(65))));
+    const sub = feed.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(120))));
     try {
       await expect.poll(() => sub.value(calc.key).streaming, POLL).toBe(true);
       await write(
