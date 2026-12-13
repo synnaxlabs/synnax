@@ -301,8 +301,9 @@ func (db *DB) removeDirs(names ...string) {
 // DeleteTimeRange deletes a time range of data in the database in the given channels
 // This method return an error if the channel to be deleted is an index channel and
 // there are other channels depending on it in the time range. DeleteTimeRange is
-// idempotent, but when the channel does not exist, it returns ErrChannelNotFound. It
-// deletes nothing and returns ctx.Err() if ctx is already canceled.
+// idempotent, but when the channel does not exist, it returns ErrChannelNotFound, and
+// ErrMetaInvalid when Open skipped its directory. It deletes nothing and returns
+// ctx.Err() if ctx is already canceled.
 //
 // Writers that open on tr in a channel it deletes, or in a dependent of an index it
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
@@ -459,7 +460,7 @@ func (db *DB) startTimeRangeDelete(
 	for _, ch := range lo.Uniq(chs) {
 		uDB, ok := db.mu.dbs.unary[ch]
 		if !ok {
-			return nil, nil, channel.Wrap(ch, channel.ErrNotFound)
+			return nil, nil, db.noChannelError(ch)
 		}
 		deleted.Add(ch)
 		targets = append(targets, deleteTarget{db: uDB})
