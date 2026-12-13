@@ -130,6 +130,51 @@ class TestScaler:
         offline_pair_step(s, found)
         assert started(client) == [A]
 
+    def test_should_start_spot_instances_first(self, client: Client) -> None:
+        s = scaler(client)
+        spot = instance("stopped") | {"spot": True}
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": spot}
+        offline_pair_step(s, found)
+        assert started(client) == [B]
+
+    def test_should_skip_an_instance_still_stopped_after_its_start(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        s.commander.commanded[A] = (sy.TimeStamp.now() - 2 * RECOMMAND_DELAY, True)
+        offline_pair_step(s, found)
+        assert started(client) == [B]
+
+    def test_should_hold_a_failed_start_until_the_hold_ends(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped")}
+        s.commander.commanded[A] = (sy.TimeStamp.now() - 2 * RECOMMAND_DELAY, True)
+        offline_pair_step(s, found)
+        offline_pair_step(s, found)
+        assert started(client) == []
+
+    def test_should_start_a_held_instance_once_the_hold_ends(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped")}
+        s.commander.commanded[A] = (LONG_AGO, True)
+        s.held[A] = (LONG_AGO, sy.TimeStamp.now() - sy.TimeSpan.SECOND)
+        offline_pair_step(s, found)
+        assert started(client) == [A]
+
+    def test_should_not_hold_an_instance_the_scaler_stopped(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        s.commander.commanded[A] = (sy.TimeStamp.now() - 2 * RECOMMAND_DELAY, False)
+        offline_pair_step(s, found)
+        assert started(client) == [A]
+
     def test_should_count_booting_instances_toward_demand(self, client: Client) -> None:
         s = scaler(client)
         booting = instance("running") | {"launched": sy.TimeStamp.now()}

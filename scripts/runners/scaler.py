@@ -18,7 +18,7 @@ for dispatch.py to act on."""
 import synnax as sy
 
 from commander import Commander
-from common import BUSY, IDLE, OFFLINE, Writes, instance_for
+from common import BUSY, IDLE, OFFLINE, RECOMMAND_DELAY, Writes, instance_for
 from gate import Gate
 from github import GitHub
 from log import Log
@@ -33,6 +33,9 @@ SCALER_ENABLED_INDEX = "runner_scaler_enabled_time"
 BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 # Every line the scaler logs, one sample per line, stored on runner_scaler_history_time.
 SCALER_LOG = "runner_scaler_history"
+# A runner whose instance did not start is skipped for this long. A spot instance
+# refuses a start for about a minute after a stop, or while it has no capacity.
+START_HOLD = 5 * sy.TimeSpan.MINUTE
 
 
 class Scaler:
@@ -56,7 +59,9 @@ class Scaler:
     and no drain, start, stop, or delete is sent, but idle time keeps accruing and each
     decision is logged once, marked [DISABLED], so enabling clears whatever backlog
     built up. A runner this scaler drained is enabled again while disabled, so no drain
-    outlives the switch.
+    outlives the switch. A pool starts its spot instances before its on-demand ones. A
+    runner whose instance is still stopped RECOMMAND_DELAY after its start is not
+    started again for START_HOLD, so the pool starts its other instances.
 
     :param gate: Sends the runner commands, and holds the last one of each runner.
     :param github: Deletes runner registrations.
@@ -94,6 +99,9 @@ class Scaler:
         self.announced: dict[Pool, str] = {}
         # The time of the start each runner was last logged online after.
         self.online: dict[str, sy.TimeStamp] = {}
+        # Runners whose start did not take: the time of that start, and the end of
+        # the hold.
+        self.held: dict[str, tuple[sy.TimeStamp, sy.TimeStamp]] = {}
 
     def refresh_writer(self, known: set[str]) -> None:
         if self.enabled:
@@ -148,13 +156,18 @@ class Scaler:
         leaving: dict[Pool, list[str]] = {}
         # Recently commanded runners still count, they just cannot be commanded again.
         ready = self.commander.ready(known, now=now)
+        spot: set[str] = set()
         for r in sorted(known):
             pool = pool_of(labels.get(r, set()))
             iid = instance_for(r, found=found)
             if pool is None or iid is None:
                 continue
+            if found[iid].get("spot"):
+                spot.add(r)
             state = found[iid]["state"]
             last = self.commander.commanded.get(r)
+            if state == "stopped" and last is not None and last[1] and r in ready:
+                self.hold(r, started=last[0], now=now)
             if state == "stopped" and (r in ready or last is None or not last[1]):
                 offline.setdefault(pool, []).append(r)
             elif r in self.idle_since:
@@ -187,7 +200,10 @@ class Scaler:
             if not POOLS[pool].scaled:
                 continue
             spare = offline.get(pool, [])
-            startable = [r for r in spare if r in ready]
+            startable = sorted(
+                (r for r in spare if r in ready and not self.holding(r, now=now)),
+                key=lambda r: r not in spot,
+            )
             covered = (
                 len(idle.get(pool, [])) + len(booting.get(pool, [])) + surplus(pool)
             )
@@ -203,7 +219,10 @@ class Scaler:
                     for other in POOLS
                     if other != pool
                     for r in offline.get(other, [])
-                    if r in ready and r not in commands and pool in labels.get(r, set())
+                    if r in ready
+                    and r not in commands
+                    and not self.holding(r, now=now)
+                    and pool in labels.get(r, set())
                 ][: n - covered]
                 commands.update(dict.fromkeys(borrowed, True))
             self.announce(
@@ -273,6 +292,20 @@ class Scaler:
         if commands:
             self.command(commands, commander=self.commander, now=now)
         return {r for runners in booting.values() for r in runners}
+
+    def hold(self, runner: str, *, started: sy.TimeStamp, now: sy.TimeStamp) -> None:
+        """Holds a runner whose instance is still stopped after the start at started,
+        once per start."""
+        if (held := self.held.get(runner)) is not None and held[0] == started:
+            return
+        self.held[runner] = (started, now + START_HOLD)
+        self.log(
+            f"{runner} still stopped {RECOMMAND_DELAY} after its start, "
+            f"skipping it for {START_HOLD}"
+        )
+
+    def holding(self, runner: str, *, now: sy.TimeStamp) -> bool:
+        return (held := self.held.get(runner)) is not None and now < held[1]
 
     def drained(self, runner: str) -> bool:
         last = self.gate.commander.commanded.get(runner)

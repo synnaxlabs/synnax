@@ -52,7 +52,8 @@ class AWS:
 
     def instances(self) -> dict[str, dict]:
         """Maps instance id to its region, state, running flag, whether it runs
-        Windows, its type, when it was launched, and its tags."""
+        Windows, whether it is a spot instance, its type, when it was launched, and
+        its tags."""
         found: dict[str, dict] = {}
         with ThreadPoolExecutor(len(REGIONS)) as pool:
             for region, pages in zip(
@@ -69,6 +70,7 @@ class AWS:
                                 "state": state,
                                 "running": state == "running",
                                 "windows": i.get("PlatformDetails") == "Windows",
+                                "spot": i.get("InstanceLifecycle") == "spot",
                                 "type": i["InstanceType"],
                                 "launched": sy.TimeStamp(i["LaunchTime"]),
                                 "tags": {
