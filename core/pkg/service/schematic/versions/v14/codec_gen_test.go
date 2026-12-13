@@ -601,7 +601,14 @@ var _ = Describe("Codec", func() {
 				Side:         spatial.OuterLocation("top"),
 				Ends:         new(v14.Ends("plain")),
 			}}),
-			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Name: "test_1"}}),
+			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{
+				Name: "test_1",
+				Wall: new(v14.Wall{
+					Kind:       v14.WallKind("sealed"),
+					Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_5"}},
+					Dimensions: spatial.Dimensions{Width: 7.5, Height: 8.5},
+				}),
+			}}),
 			Entry("symbol variant", v14.NodeConfig{Variant: v14.SymbolNodeConfig{
 				LabeledConfig:   fullyPopulatedLabeledConfig,
 				ScaledConfig:    fullyPopulatedScaledConfig,
@@ -868,6 +875,29 @@ var _ = Describe("Codec", func() {
 				Match:       nil,
 				Bounds:      nil,
 				Default:     nil,
+			}),
+		)
+	})
+	Describe("Wall", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.Wall) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.Wall
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.Wall{
+				Kind:       v14.WallKind("sealed"),
+				Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_3"}},
+				Dimensions: spatial.Dimensions{Width: 5.5, Height: 6.5},
+			}),
+			Entry("zero values", v14.Wall{
+				Kind:       v14.WallKind(""),
+				Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: ""}},
+				Dimensions: spatial.Dimensions{Width: 0, Height: 0},
 			}),
 		)
 	})
@@ -1215,6 +1245,27 @@ func BenchmarkEncodeDecodeStateBinding(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v14.StateBinding
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeWall(b *testing.B) {
+	seed := v14.Wall{
+		Kind:       v14.WallKind("sealed"),
+		Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_3"}},
+		Dimensions: spatial.Dimensions{Width: 5.5, Height: 6.5},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.Wall
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -2061,7 +2112,14 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Name: "test_1"}}
+		seed := v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{
+			Name: "test_1",
+			Wall: new(v14.Wall{
+				Kind:       v14.WallKind("sealed"),
+				Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_5"}},
+				Dimensions: spatial.Dimensions{Width: 7.5, Height: 8.5},
+			}),
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2532,6 +2590,53 @@ func FuzzDecodeStateBinding(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.StateBinding
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeWall(f *testing.F) {
+	{
+		seed := v14.Wall{
+			Kind:       v14.WallKind("sealed"),
+			Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: "test_3"}},
+			Dimensions: spatial.Dimensions{Width: 5.5, Height: 6.5},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.Wall{
+			Kind:       v14.WallKind(""),
+			Outline:    symbol.Ref{Variant: symbol.BuiltinRef{Name: ""}},
+			Dimensions: spatial.Dimensions{Width: 0, Height: 0},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.Wall
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.Wall
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

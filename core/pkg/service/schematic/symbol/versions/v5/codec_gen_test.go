@@ -259,6 +259,7 @@ var _ = Describe("Codec", func() {
 			Entry("color variant", v5.Paint{Variant: v5.ColorPaint{
 				Value: color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}},
 			}}),
+			Entry("theme variant", v5.Paint{Variant: v5.ThemePaint{Role: v5.GrayRole("ground")}}),
 		)
 	})
 	Describe("Part", func() {
@@ -1473,6 +1474,14 @@ func FuzzDecodePaint(f *testing.F) {
 		seed := v5.Paint{Variant: v5.ColorPaint{
 			Value: color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}},
 		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v5.Paint{Variant: v5.ThemePaint{Role: v5.GrayRole("ground")}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

@@ -52,6 +52,10 @@ export const PAGE_TYPES = ["schematic", "lineplot", "log", "table"] as const;
 export const pageTypeZ = z.enum(PAGE_TYPES);
 export type PageType = z.infer<typeof pageTypeZ>;
 
+export const WALL_KINDS = ["sealed", "shield", "enclosure", "scope"] as const;
+export const wallKindZ = z.enum(WALL_KINDS);
+export type WallKind = z.infer<typeof wallKindZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
@@ -240,6 +244,17 @@ export const nozzleZ = z.object({
   ends: endsZ.optional(),
 });
 export interface Nozzle extends z.infer<typeof nozzleZ> {}
+
+/** Wall is the wall of a container: a group box that holds parts inside it. */
+export const wallZ = z.object({
+  /** kind is what the wall is, which sets the mark where a line crosses it. */
+  kind: wallKindZ,
+  /** outline is the symbol that draws the wall around the container. */
+  outline: symbol.refZ,
+  /** dimensions is the size of the container in pixels. */
+  dimensions: spatial.dimensionsZ,
+});
+export interface Wall extends z.infer<typeof wallZ> {}
 
 /** Order is a sort of schematics. */
 export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
@@ -846,6 +861,11 @@ export const groupBoxNodeConfigZ = z.object({
   variant: z.literal("group_box"),
   /** name is the name of the group. Empty shows the default name. */
   name: z.string().default(""),
+  /**
+   * wall is the wall that makes the group a container of a fixed size. Absent, the box
+   * fits its members.
+   */
+  wall: wallZ.optional(),
 });
 export interface GroupBoxNodeConfig extends z.infer<typeof groupBoxNodeConfigZ> {}
 

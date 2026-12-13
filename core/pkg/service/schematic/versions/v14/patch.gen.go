@@ -150,6 +150,26 @@ func (sb *StateBinding) Patch(c patch.Cursor) error {
 func (sb *StateBinding) PatchKey() string { return sb.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (w *Wall) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "kind":
+		return patch.Value(&w.Kind, c.Next())
+	case "outline":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&w.Outline, c)
+		}
+		return w.Outline.Patch(c)
+	case "dimensions":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&w.Dimensions, c)
+		}
+		return w.Dimensions.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (ec *EdgeConfig) Patch(c patch.Cursor) error {
 	switch v := ec.Variant.(type) {
 	case PipeEdgeConfig:
@@ -1907,6 +1927,16 @@ func (gbnc *GroupBoxNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
 		return patch.Value(&gbnc.Name, c.Next())
+	case "wall":
+		if c = c.Next(); c.Done() || gbnc.Wall == nil {
+			return patch.OptionalValue(&gbnc.Wall, c)
+		}
+		next := *gbnc.Wall
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.Wall = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}

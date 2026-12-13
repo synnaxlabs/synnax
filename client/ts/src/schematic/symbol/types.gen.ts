@@ -21,6 +21,19 @@ export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
 
+export const GRAY_ROLES = [
+  "ground",
+  "box",
+  "wall",
+  "quiet",
+  "line",
+  "rest",
+  "text",
+  "key",
+] as const;
+export const grayRoleZ = z.enum(GRAY_ROLES);
+export type GrayRole = z.infer<typeof grayRoleZ>;
+
 /** Handle is a connection point on a symbol for linking to other diagram elements. */
 export const handleZ = z.object({
   /** key is the handle identifier. */
@@ -223,7 +236,15 @@ export const colorPaintZ = z.object({
 });
 export interface ColorPaint extends z.infer<typeof colorPaintZ> {}
 
-export const PAINT_TYPES = ["entry", "contrast", "node", "color"] as const;
+/** ThemePaint is a gray of the theme, so the paint follows the theme. */
+export const themePaintZ = z.object({
+  type: z.literal("theme"),
+  /** role is the gray of the theme, named by its use. */
+  role: grayRoleZ,
+});
+export interface ThemePaint extends z.infer<typeof themePaintZ> {}
+
+export const PAINT_TYPES = ["entry", "contrast", "node", "color", "theme"] as const;
 export const paintTypeZ = z.enum(PAINT_TYPES);
 export type PaintType = z.infer<typeof paintTypeZ>;
 
@@ -233,8 +254,9 @@ export const paintZ = z.discriminatedUnion("type", [
   contrastPaintZ,
   nodePaintZ,
   colorPaintZ,
+  themePaintZ,
 ]);
-export type Paint = EntryPaint | ContrastPaint | NodePaint | ColorPaint;
+export type Paint = EntryPaint | ContrastPaint | NodePaint | ColorPaint | ThemePaint;
 
 export const PAINT_SCHEMAS: {
   [K in PaintType]: z.ZodType<Extract<Paint, { type: K }>>;
@@ -243,6 +265,7 @@ export const PAINT_SCHEMAS: {
   contrast: contrastPaintZ,
   node: nodePaintZ,
   color: colorPaintZ,
+  theme: themePaintZ,
 };
 
 /** SpinMotion turns a part around its pivot. */

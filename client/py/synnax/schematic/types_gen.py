@@ -78,6 +78,17 @@ PAGE_TYPE_TABLE: Literal["table"] = "table"
 
 PageType = Literal["schematic", "lineplot", "log", "table"]
 
+WALL_KIND_SEALED: Literal["sealed"] = "sealed"
+
+WALL_KIND_SHIELD: Literal["shield"] = "shield"
+
+WALL_KIND_ENCLOSURE: Literal["enclosure"] = "enclosure"
+
+WALL_KIND_SCOPE: Literal["scope"] = "scope"
+
+
+WallKind = Literal["sealed", "shield", "enclosure", "scope"]
+
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
@@ -313,6 +324,20 @@ class Nozzle(BaseModel):
     at: float = Field(ge=0, le=1, allow_inf_nan=False)
     blind: bool = False
     ends: Ends | None = None
+
+
+class Wall(BaseModel):
+    """Is the wall of a container: a group box that holds parts inside it.
+
+    Attributes:
+        kind: Is what the wall is, which sets the mark where a line crosses it.
+        outline: Is the symbol that draws the wall around the container.
+        dimensions: Is the size of the container in pixels.
+    """
+
+    kind: WallKind
+    outline: symbol.Ref
+    dimensions: spatial.Dimensions
 
 
 class Order(BaseModel):
@@ -796,6 +821,7 @@ class GroupBoxNodeConfig(BaseModel):
 
     variant: Literal["group_box"] = "group_box"
     name: str = ""
+    wall: Wall | None = None
 
 
 class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
