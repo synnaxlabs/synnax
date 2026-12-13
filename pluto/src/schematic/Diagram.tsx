@@ -319,7 +319,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
   const snapRef = useSyncedRef(useSnapContext());
   usePen(lines, fullRef, nodeConfigsRef, snapRef);
-  useSplice(lines, fullRef, nodeConfigsRef);
+  useSplice(lines, fullRef, nodeConfigsRef, snapRef);
 
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();

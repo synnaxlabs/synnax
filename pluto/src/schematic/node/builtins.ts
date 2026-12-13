@@ -96,7 +96,13 @@ export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
  * an olet or block tee draws a body in their place.
  */
 export const fixedEnds = (name: string): boolean =>
-  PARTS.has(name) || Agitators.FIXED_ENDS.has(name) || Vessels.TEE_BODIES.has(name);
+  PARTS.has(name) || Agitators.MOUNTED.has(name) || Vessels.TEE_BODIES.has(name);
+
+/**
+ * mounted returns whether the built-in symbol with the given name stands on a vessel's
+ * nozzle, as an agitator does. Its one handle joins the nozzle through a short pipe.
+ */
+export const mounted = (name: string): boolean => Agitators.MOUNTED.has(name);
 
 /**
  * flangeFaced returns whether the ends of the built-in symbol with the given name are
