@@ -561,18 +561,17 @@ describe("Symbol node", () => {
     },
   );
 
-  it("should keep the contrast detail lines of a running pump in a colored node", async () => {
+  it("should draw the rotor of a running pump in the theme's ink, not its node color", async () => {
     const { container } = renderNode({
       spec: { type: "builtin", name: "pump" },
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
+    // The light theme shows the white of a running rotor as black.
     await vi.waitFor(() => {
-      const details = container.querySelectorAll<SVGElement>(".pluto--detail");
-      expect(details.length).toBeGreaterThan(0);
-      details.forEach((el) =>
-        expect(el.style.stroke).not.toMatch(/^$|^rgb\(160, 194, 227\)$/),
-      );
+      const rotor = container.querySelectorAll<SVGElement>(".pluto-pump__rotor path");
+      expect(rotor.length).toBeGreaterThan(0);
+      rotor.forEach((el) => expect(el.style.stroke).toBe("rgb(0, 0, 0)"));
     });
   });
 

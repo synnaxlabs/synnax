@@ -171,6 +171,10 @@ describe("Schematic.Node.BUILTINS", () => {
     const SOLID = ".pluto--solid";
     const VALVE_BODY = ".pluto-valve__body";
     const VALVE_ACTUATOR = ".pluto-valve__actuator";
+    const PUMP_CASING = ".pluto-pump__casing";
+    const PUMP_ROTOR = ".pluto-pump__rotor";
+    // A running rotor draws white, which the light theme shows as black.
+    const KEY = color.construct("#000000");
 
     const expectPaints = async (
       name: string,
@@ -217,13 +221,14 @@ describe("Schematic.Node.BUILTINS", () => {
           { selectors: [VALVE_ACTUATOR], fill: BANDED_GREEN },
         ],
       ],
+      ["pump", 0, [{ stroke: RED }]],
       [
         "pump",
         1,
         [
           { stroke: BANDED_GREEN },
-          { fill: BANDED_GREEN },
-          { selectors: [".pluto--detail"], stroke: color.construct("#000000e6") },
+          { selectors: [PUMP_CASING], fill: BANDED_GREEN },
+          { selectors: [PUMP_ROTOR], stroke: KEY },
         ],
       ],
       [
@@ -372,6 +377,40 @@ describe("Schematic.Node.BUILTINS", () => {
           { stroke: gray },
           { selectors: [VALVE_ACTUATOR], fill: gray },
         ]);
+      });
+
+      it("should draw a stopped pump in the theme's line gray, with no fill", async () => {
+        const { paints, gray } = await paintsOf("pump", 0, RED);
+        expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should fill a running pump's casing in its color, with a white rotor", async () => {
+        const { paints } = await paintsOf("pump", 1, RED);
+        expect(paints).toEqual([
+          { stroke: RED },
+          { selectors: [PUMP_CASING], fill: RED },
+          { selectors: [PUMP_ROTOR], stroke: KEY },
+        ]);
+      });
+
+      it("should show an ejector's jet only while it runs", async () => {
+        const stopped = await paintsOf("ejection_pump", 0, RED);
+        expect(stopped.paints).toEqual([
+          { stroke: stopped.gray },
+          { selectors: [PUMP_ROTOR], hidden: true },
+        ]);
+        const { paints } = await paintsOf("ejection_pump", 1, RED);
+        expect(paints).toEqual([
+          { stroke: RED },
+          { selectors: [PUMP_CASING], fill: RED },
+          { selectors: [PUMP_ROTOR], hidden: true },
+          { selectors: [PUMP_ROTOR], stroke: KEY, hidden: false },
+        ]);
+      });
+
+      it("should mute a stopped agitator, which shares the pump's states", async () => {
+        const { paints, gray } = await paintsOf("agitator", 0, RED);
+        expect(paints).toEqual([{ stroke: gray }]);
       });
     });
 

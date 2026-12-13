@@ -10,6 +10,7 @@
 import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import type { Custom } from "@/schematic/node/common/custom";
 import { Valves } from "@/schematic/node/valves";
 
 type Handles = Record<string, location.Outer>;
@@ -94,24 +95,26 @@ describe("Valves.BUILTINS", () => {
 });
 
 describe("Valves.SIZED", () => {
+  const PIPE: Custom.Tubes = new Map([["1", 10]]);
+
   it("should draw a valve with no sense line once for every scale", () => {
     const { draw } = Valves.SIZED.solenoid_valve;
-    const first = draw(10, 1);
+    const first = draw(PIPE, 1);
     // A resize drag sends a new scale on each step.
-    for (let i = 1; i <= 50; i++) draw(10, 1 + i / 50);
-    expect(draw(10, 1.37)).toBe(first);
+    for (let i = 1; i <= 50; i++) draw(PIPE, 1 + i / 50);
+    expect(draw(PIPE, 1.37)).toBe(first);
   });
 
   it("should draw a regulator again for a new scale, as its sense line moves", () => {
     const { draw } = Valves.SIZED.regulator;
-    expect(draw(10, 2)).not.toBe(draw(10, 1));
-    expect(draw(10, 2)).toBe(draw(10, 2));
+    expect(draw(PIPE, 2)).not.toBe(draw(PIPE, 1));
+    expect(draw(PIPE, 2)).toBe(draw(PIPE, 2));
   });
 
   it("should keep only the newest drawings of a valve", () => {
     const { draw } = Valves.SIZED.regulator;
-    const first = draw(10, 1);
-    for (let i = 1; i <= 50; i++) draw(10, 1 + i / 50);
-    expect(draw(10, 1)).not.toBe(first);
+    const first = draw(PIPE, 1);
+    for (let i = 1; i <= 50; i++) draw(PIPE, 1 + i / 50);
+    expect(draw(PIPE, 1)).not.toBe(first);
   });
 });

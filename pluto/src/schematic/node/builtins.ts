@@ -42,11 +42,11 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
   new Map(Object.entries({ ...Fittings.PARTS, ...Process.PARTS, ...Safety.PARTS }));
 
 /**
- * FRAMED maps the name of each valve that draws for the width of its pipe, inside a box
- * of a fixed size, to how it draws.
+ * FRAMED maps the name of each valve and pump that draws for the width of its pipe,
+ * inside a box of a fixed size, to how it draws.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
-  Object.entries(Valves.SIZED),
+  Object.entries({ ...Pumps.SIZED, ...Valves.SIZED }),
 );
 
 /**

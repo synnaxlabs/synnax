@@ -196,12 +196,12 @@ export const Node = ({
     motionDisabled,
   } = config;
   const held = Handle.useHeld(nodeKey);
-  const tubes = [...held.values()].flatMap(({ tube }) => (tube == null ? [] : [tube]));
-  const resolved = useResolved(
-    config.spec,
-    tubes.length === 0 ? undefined : Math.max(...tubes.map(({ width }) => width)),
-    scale,
+  const tubes = new Map(
+    [...held].flatMap(([key, { tube }]) =>
+      tube == null ? [] : [[key, tube.width] as const],
+    ),
   );
+  const resolved = useResolved(config.spec, tubes, scale);
   // The label sits around the drawing, which a frame can hold smaller than its box.
   const placed =
     resolved.spec == null
