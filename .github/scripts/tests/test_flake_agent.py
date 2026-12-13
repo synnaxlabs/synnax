@@ -321,6 +321,56 @@ class TestGate:
         assert run_gate(api, 11396)[0].startswith("skip an agent started")
         assert api.writes == []
 
+    def test_should_take_the_siblings_when_the_dispatched_issue_skips(self) -> None:
+        api = Api(issue(11395), issue(11396, key="core/pkg/a_test.go: B"))
+        api.timelines[11395] = [reference(11500)]
+        verdict, prompt = run_gate(api)
+        assert verdict == "run"
+        assert api.commented() == [11396]
+        assert "Fix #11396 in one PR." in prompt
+
+    def test_should_skip_with_the_issue_reason_when_no_sibling_may_start(
+        self,
+    ) -> None:
+        api = Api(issue(11395), issue(11396, key="core/pkg/a_test.go: B"))
+        api.timelines[11395] = [reference(11500)]
+        api.timelines[11396] = [start(ago=timedelta(hours=1))]
+        verdict, _ = run_gate(api)
+        assert verdict == "skip open pull request #11500 names it"
+        assert api.writes == []
+
+    def test_should_not_follow_an_issue_the_sweep_did_not_file(self) -> None:
+        api = Api(issue(11395, author="someone"), issue(11396))
+        verdict, _ = run_gate(api)
+        assert verdict == "skip the sweep did not file the issue"
+        assert api.writes == []
+
+    def test_should_take_at_most_max_issues(self) -> None:
+        api = Api(*(issue(11395 + n, key=f"core/pkg/a_test.go: {n}") for n in range(6)))
+        run_gate(api)
+        assert api.commented() == [11395, 11396, 11397, 11398]
+
+    def test_should_keep_the_evidence_within_its_bound(self) -> None:
+        issues = [issue(11395 + n, key=f"core/pkg/a_test.go: {n}") for n in range(4)]
+        api = Api(*issues)
+        for i in issues:
+            i["body"] = f"<!-- flake-key: core/pkg/a_test.go: {i['number']} -->" + (
+                "é" * 8_000
+            )
+            api.timelines[i["number"]] = [
+                again(ago=timedelta(hours=h), job="é" * 8_000) for h in (1, 2)
+            ]
+        _, prompt = run_gate(api)
+        assert len(api.commented()) < 4
+        assert len(prompt.encode()) < 100_000
+
+
+class TestCut:
+    def test_should_cut_by_bytes(self) -> None:
+        long = issue()
+        long["body"] = "é" * 10_000
+        assert len(evidence(long, []).encode()) < 8_100
+
 
 class TestMain:
     def test_should_write_the_run_and_the_prompt_to_the_output(

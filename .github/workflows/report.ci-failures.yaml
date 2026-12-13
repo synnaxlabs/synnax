@@ -11,8 +11,8 @@
 # Nightly, and pushes to main. It reruns the failed jobs of a run that only infra faults
 # stopped, files or updates one `flake` issue per failed test, and posts one Slack
 # digest when a person needs to see something. .github/scripts/triage_failures.py
-# tells how. For each issue it files or comments on, it starts Agent - Flake, which
-# gates the agent.
+# tells how. It starts Agent - Flake for one issue per test file that it files or
+# comments on, at most three a sweep, and that workflow gates the agent.
 
 name: Report - CI failures
 # The next sweep starts where the last successful Sweep started, not a Dry run.

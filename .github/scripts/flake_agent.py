@@ -18,9 +18,11 @@ sweep, new issues first, at most MAX_AGENTS a sweep. The rest wait for their nex
 failure. gate decides in that workflow whether an agent may start on an issue. It may
 when the sweep filed the issue, the issue is open with the `flake` label, no open pull
 request names it, no agent started on it in the last WINDOW, and no agent ended on it
-with no pull request since a maintainer last commented. Then gate comments the MARKER
-on the issue and on each open flake issue of the same test file that may start, and
-writes the prompt for them all to --output. Anyone can comment on a public issue, so
+with no pull request since a maintainer last commented. gate takes the issue and the
+other open flake issues of its test file that may start, so a dispatched issue that
+may not start does not hold back the rest of its file. It takes at most MAX_ISSUES and
+MAX_EVIDENCE bytes of their text. Then it comments the MARKER on each issue it took,
+and writes the prompt for them all to --output. Anyone can comment on a public issue, so
 the prompt holds only the text that the sweep wrote. It prints "run" or "skip
 <reason>". Environment: GH_TOKEN, GITHUB_REPOSITORY, and AGENT_LOGINS (optional, a JSON
 array).
@@ -53,6 +55,10 @@ MAX_AGENTS = 3
 # The newest failures of each issue that the prompt holds, and the most text of each.
 MAX_FAILURES = 2
 MAX_TEXT = 8_000
+# The most issues one agent takes, and the most bytes of their text in its prompt. The
+# prompt reaches the agent as one environment variable, which Linux caps at 128 KiB.
+MAX_ISSUES = 4
+MAX_EVIDENCE = 64_000
 KEY = re.compile(r"<!-- flake-key: (.+?) -->")
 AGAIN = "Failed again."
 PROMPT = Path(__file__).resolve().parents[1] / "agents" / "flake.md"
@@ -175,7 +181,11 @@ def skip(
 
 
 def _cut(text: str) -> str:
-    return text if len(text) <= MAX_TEXT else "…" + text[-MAX_TEXT:]
+    """Returns the last MAX_TEXT bytes of text."""
+    data = text.encode()
+    if len(data) <= MAX_TEXT:
+        return text
+    return "…" + data[-MAX_TEXT:].decode(errors="ignore")
 
 
 def evidence(issue: dict[str, Any], timeline: list[Event]) -> str:
@@ -239,13 +249,24 @@ class Gate:
         issue = json.loads(self.api(f"repos/{self.repo}/issues/{number}"))
         timeline = self.timeline(number)
         reason = skip(issue, timeline, now, self.agents)
-        if reason:
+        if issue.get("pull_request") or _login(issue) != ACTIONS:
             return f"skip {reason}", ""
-        taken = [(issue, timeline)]
-        for sibling in self.siblings(issue):
-            t = self.timeline(sibling["number"])
-            if not skip(sibling, t, now, self.agents):
-                taken.append((sibling, t))
+        taken: list[tuple[dict[str, Any], list[Event]]] = []
+        size = 0
+        candidates = [(issue, timeline), *((s, None) for s in self.siblings(issue))]
+        for i, t in candidates:
+            if len(taken) == MAX_ISSUES:
+                break
+            t = self.timeline(i["number"]) if t is None else t
+            if skip(i, t, now, self.agents):
+                continue
+            more = len(evidence(i, t).encode())
+            if taken and size + more > MAX_EVIDENCE:
+                break
+            taken.append((i, t))
+            size += more
+        if not taken:
+            return f"skip {reason}", ""
         for i, _ in taken:
             self.write(
                 f"repos/{self.repo}/issues/{i['number']}/comments",
