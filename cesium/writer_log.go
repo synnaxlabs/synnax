@@ -832,7 +832,9 @@ func (w *logWriter) commitWith(
 	if left > 0 {
 		left, err = w.dropFinal(left)
 	}
-	if w.samples > 0 {
+	// A commit leaves out of samples the keys that skip held, so a later commit of such
+	// a key can raise the end of a writer of data with no write since.
+	if w.samples > 0 || w.stamps != nil {
 		end := w.end + 1
 		// The end of a writer of data stays at its last commit when the clock does not
 		// stamp its samples.

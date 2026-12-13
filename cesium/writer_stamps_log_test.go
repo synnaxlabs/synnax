@@ -390,6 +390,64 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(read(ctx, held)).To(ConsistOf(MatchSeriesDataV[int64](5, 6)))
 	})
 
+	DescribeTable("Should return the end of the stamps that the commit of a key that "+
+		"skip held stores, past the end of the commit that held the key", func(
+		ctx SpecContext,
+		ended bool,
+		drops int,
+	) {
+		held := GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		writeClock(ctx, 10, 11)
+		keys := []cesium.ChannelKey{data, held}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: keys,
+			Start:    10 * telem.SecondTS,
+		}))
+		write := func(skip func(cesium.ChannelKey) bool, d, h int64) {
+			GinkgoHelper()
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				keys,
+				[]telem.Series{telem.NewSeriesV(d), telem.NewSeriesV(h)},
+			), skip))
+		}
+		write(nil, 1, 2)
+		write(func(key cesium.ChannelKey) bool { return key == data }, 3, 4)
+		if ended {
+			write(nil, 5, 6)
+			writeClock(ctx, 20, 21)
+		}
+		end, skipped := MustSucceed2(w.Commit(
+			ctx,
+			func(key cesium.ChannelKey) bool { return key == held },
+		))
+		Expect(end).To(Equal(10*telem.SecondTS + 1))
+		Expect(skipped).To(BeTrue())
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+		if drops > 0 {
+			Expect(reports).To(Receive(dropped(drops)))
+		}
+		Expect(reports).ToNot(Receive())
+		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1)))
+		var stored []int64
+		for _, s := range read(ctx, held) {
+			stored = append(stored, s.Unmarshal[int64]()...)
+		}
+		Expect(stored).To(Equal([]int64{2, 4}))
+	},
+		Entry("with each sample on a stamp", false, 0),
+		Entry(
+			"after a drop of the samples of the other key that can not store",
+			true,
+			1,
+		),
+	)
+
 	DescribeTable("Should store a write past the stamps in parts as the clock stamps "+
 		"it, and read it back after a reopen", func(
 		ctx SpecContext,
@@ -916,13 +974,13 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			stored = append(stored, s.Unmarshal[int64]()...)
 		}
 		Expect(stored).To(Equal([]int64{10, 11, 12, 13, 14}))
-		sealed := 0
+		segments := 0
 		for _, name := range entryNames(fs, fmt.Sprint(idx)) {
 			if strings.HasSuffix(name, ".seg") {
-				sealed++
+				segments++
 			}
 		}
-		Expect(sealed).To(BeNumerically(">", 1))
+		Expect(segments).To(BeNumerically(">", 1))
 	})
 
 	It("Should keep the writer open when the context ends in the wait for stamps of "+
