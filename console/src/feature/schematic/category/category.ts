@@ -87,6 +87,13 @@ const writes = (
       out.push([f, fieldOf(source, f)]);
   if (source.variant === target.variant)
     for (const f of own) if (has(target, f)) out.push([f, fieldOf(source, f)]);
+  // A tank that takes another shape turns or squares its box, as the shape field does.
+  if (category === "style" && source.variant === "tank" && target.variant === "tank")
+    if ((source.shape ?? "vertical") !== (target.shape ?? "vertical"))
+      out.push([
+        "dimensions",
+        Schematic.Node.vesselBox(target.dimensions, target.shape, source.shape),
+      ]);
   if (category === "style") {
     if (main != null && from != null) out.push([main, fieldOf(source, from)]);
     if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target))
