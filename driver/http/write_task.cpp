@@ -8,10 +8,13 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -24,6 +27,7 @@
 #include "x/cpp/payload/types.gen.h"
 #include "x/cpp/strings/strings.h"
 
+#include "driver/common/common.h"
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -57,6 +61,18 @@ command_keys(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
 std::string describe(const Request &req) {
     return std::string(to_string(req.method)) + " " + req.url;
 }
+
+/// @returns the error of a sent request whose data names the request, or nil when the
+/// endpoint accepted it.
+x::errors::Error
+send_error(const Request &req, const Response &resp, const x::errors::Error &req_err) {
+    if (req_err) return {req_err, describe(req) + ": " + req_err.data()};
+    const auto status_err = errors::from_status(resp.status_code);
+    if (!status_err) return x::errors::NIL;
+    auto msg = describe(req) + " returned " + std::to_string(resp.status_code);
+    if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
+    return {status_err, msg};
+}
 }
 
 std::pair<WriteTaskConfig, x::errors::Error>
@@ -79,12 +95,108 @@ WriteTaskSink::WriteTaskSink(
     std::vector<synnax::channel::Key> cmd_keys,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
-    std::vector<driver::icd::Writer> writers
+    std::vector<driver::icd::Writer> writers,
+    RetryConfig retry_cfg
 ):
     Sink(std::move(cmd_keys)),
     processor(std::move(processor)),
     requests(std::move(requests)),
-    writers(std::move(writers)) {}
+    writers(std::move(writers)),
+    retry_cfg(retry_cfg),
+    retries(this->writers.size()) {
+    this->retry_thread = std::thread(&WriteTaskSink::run_retries, this);
+}
+
+WriteTaskSink::~WriteTaskSink() {
+    {
+        std::lock_guard lock(this->mu);
+        this->stopping = true;
+    }
+    this->cv.notify_all();
+    this->retry_thread.join();
+}
+
+x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &) {
+    std::lock_guard lock(this->mu);
+    for (auto &r: this->retries) {
+        r.request.reset();
+        r.dropped = x::errors::NIL;
+    }
+    return x::errors::NIL;
+}
+
+x::errors::Error WriteTaskSink::stop() {
+    std::lock_guard lock(this->mu);
+    for (auto &r: this->retries)
+        r.request.reset();
+    return x::errors::NIL;
+}
+
+common::Warning WriteTaskSink::held_warning() {
+    std::lock_guard lock(this->mu);
+    std::vector<std::string> dropped;
+    std::vector<std::string> waiting;
+    for (const auto &r: this->retries)
+        if (r.dropped)
+            dropped.push_back(common::error_sentence(r.dropped));
+        else if (r.request)
+            waiting.push_back(common::error_sentence(r.err));
+    if (!dropped.empty())
+        return {
+            .message = "Dropped command",
+            .description = x::strings::join(dropped, " ") +
+                           " The task stopped sending the command. Check the "
+                           "device, then send the command again.",
+        };
+    if (!waiting.empty())
+        return {
+            .message = "Retrying command",
+            .description = x::strings::join(waiting, " ") +
+                           " The task sends the command again until the device "
+                           "accepts it.",
+        };
+    return {};
+}
+
+void WriteTaskSink::run_retries() {
+    std::unique_lock lock(this->mu);
+    while (!this->stopping) {
+        Retry *due = nullptr;
+        for (auto &r: this->retries)
+            if (r.request && (due == nullptr || r.next < due->next)) due = &r;
+        if (due == nullptr) {
+            this->cv.wait(lock);
+            continue;
+        }
+        if (Clock::now() < due->next) {
+            this->cv.wait_until(lock, due->next);
+            continue;
+        }
+        const auto req = *due->request;
+        due->sending = true;
+        lock.unlock();
+        const auto [resp, req_err] = this->processor->execute(req);
+        auto err = send_error(req, resp, req_err);
+        lock.lock();
+        due->sending = false;
+        this->cv.notify_all();
+        // stop() forgets a retry that was sending.
+        if (!due->request) continue;
+        const auto now = Clock::now();
+        if (err.matches(errors::TEMPORARY_ERROR) &&
+            now + due->wait.chrono() < due->deadline) {
+            due->err = std::move(err);
+            due->next = now + due->wait.chrono();
+            due->wait = std::min(due->wait * 2, this->retry_cfg.max_wait);
+            continue;
+        }
+        due->request.reset();
+        due->dropped = std::move(err);
+        lock.unlock();
+        this->warning_changed();
+        lock.lock();
+    }
+}
 
 x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     // Queue i holds the requests of endpoint i in sample order. Each round sends the
@@ -115,8 +227,23 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         }
     }
 
+    {
+        // A retry that is on the wire would land after the newer command.
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [&] {
+            for (std::size_t i = 0; i < queues.size(); i++)
+                if (!queues[i].empty() && this->retries[i].sending) return false;
+            return true;
+        });
+        for (std::size_t i = 0; i < queues.size(); i++)
+            if (!queues[i].empty()) this->retries[i].request.reset();
+    }
+
     bool sent = false;
-    bool temporary = false;
+    std::vector<bool> accepted(queues.size(), false);
+    std::vector<std::optional<std::pair<Request, x::errors::Error>>> failed(
+        queues.size()
+    );
     std::vector<Request> batch;
     std::vector<std::size_t> owners;
     while (true) {
@@ -130,38 +257,44 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         if (batch.empty()) break;
         auto results = this->processor->execute(batch);
         for (std::size_t j = 0; j < results.size(); j++) {
-            auto &queue = queues[owners[j]];
+            const auto i = owners[j];
+            auto &queue = queues[i];
             auto &[resp, req_err] = results[j];
-            x::errors::Error err = x::errors::NIL;
-            if (req_err)
-                err = req_err;
-            else if (
-                auto status_err = errors::from_status(resp.status_code); status_err
-            )
-                err = status_err;
+            auto err = send_error(batch[j], resp, req_err);
             if (!err) {
                 sent = true;
+                accepted[i] = true;
                 queue.pop_front();
                 continue;
             }
-            if (err.matches(errors::TEMPORARY_ERROR))
-                temporary = true;
-            else if (first_error_type.empty())
-                first_error_type = err.type();
-            auto msg = describe(batch[j]);
-            if (req_err)
-                msg += ": " + req_err.data();
-            else {
-                msg += " returned " + std::to_string(resp.status_code);
-                if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
+            error_msgs.push_back(err.data());
+            if (!err.matches(errors::TEMPORARY_ERROR)) {
+                if (first_error_type.empty()) first_error_type = err.type();
+                queue.clear();
+                continue;
             }
-            error_msgs.push_back(std::move(msg));
+            // The last request of the queue holds the latest command of each field.
+            failed[i].emplace(std::move(queue.back()), std::move(err));
             queue.clear();
         }
     }
     if (sent) this->set_state();
-    if (first_error_type.empty() && temporary)
-        first_error_type = errors::TEMPORARY_ERROR.type();
+
+    {
+        std::lock_guard lock(this->mu);
+        const auto now = Clock::now();
+        for (std::size_t i = 0; i < queues.size(); i++) {
+            auto &r = this->retries[i];
+            if (accepted[i]) r.dropped = x::errors::NIL;
+            if (!failed[i]) continue;
+            r.request = std::move(failed[i]->first);
+            r.err = std::move(failed[i]->second);
+            r.next = now + this->retry_cfg.initial_wait.chrono();
+            r.deadline = now + this->retry_cfg.window.chrono();
+            r.wait = this->retry_cfg.initial_wait * 2;
+        }
+    }
+    this->cv.notify_all();
 
     if (!refused.empty())
         this->warn({
@@ -169,7 +302,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             .description = x::strings::join(refused, " "),
         });
 
-    if (error_msgs.empty()) return x::errors::NIL;
+    if (first_error_type.empty()) return x::errors::NIL;
     return {first_error_type, x::strings::join(error_msgs, "; ")};
 }
 
