@@ -42,6 +42,7 @@
   The branch's tint stops at the main's bore.
 - Where two sizes meet, the thin line tapers from the wide size over 6 px.
 - Two lines that meet at a corner with nothing else draw as one bend.
+- Line widths 1 to 4 draw pipes 6, 10, 14, and 20 px wide.
 
 ## Schematic editing
 

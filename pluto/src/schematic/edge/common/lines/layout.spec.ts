@@ -71,6 +71,23 @@ const B = body("b", { x: 400, y: 0 });
 const A_TO_B = pipe("ab", end("a", 40, 20, "right"), end("b", 400, 20, "left"));
 const WALL = box.construct({ x: 200, y: -40 }, { width: 40, height: 120 });
 
+describe("Lines.tubeWidth", () => {
+  it.each([
+    [1, 6],
+    [2, 10],
+    [3, 14],
+    [4, 20],
+    [5, 22],
+    [6, 26],
+  ])("should draw stroke width %i as a tube %i wide", (strokeWidth, width) => {
+    expect(Lines.tubeWidth(strokeWidth)).toBe(width);
+  });
+
+  it("should widen a jacket with its tube", () => {
+    expect(Lines.jacketWidth(4) - Lines.jacketWidth(3)).toBe(6);
+  });
+});
+
 describe("Lines.layout", () => {
   it("should draw a straight line between two facing handles", () => {
     expect(layout([A, B], [A_TO_B]).get("ab")?.points).toEqual([
