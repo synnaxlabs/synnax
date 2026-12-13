@@ -153,7 +153,7 @@ const renderPump = async (
     const r = handleOf(key).getBoundingClientRect();
     return { x: r.x + r.width / 2 - origin.left, y: r.y + r.height / 2 - origin.top };
   };
-  // Each path of a pump moves and draws lines only, so its numbers are its points.
+  // A casing or wall path moves and draws lines only, so its numbers are its points.
   const vertices = (paths: SVGPathElement[]): xy.XY[] =>
     paths.flatMap((el) => {
       const v = (el.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
@@ -297,6 +297,9 @@ describe("Pump symbols", () => {
           expect(casing, `casing at port ${key}`).toBeGreaterThan(pipe);
           expect(walls, `walls at port ${key}`).toBeGreaterThan(pipe);
           expect(Math.abs(casing - LAP), `lap at port ${key}`).toBeLessThan(TOLERANCE);
+          expect(Math.abs(walls - LAP), `wall lap at port ${key}`).toBeLessThan(
+            TOLERANCE,
+          );
         }
       },
     );
