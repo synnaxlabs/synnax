@@ -4502,9 +4502,14 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
     class Writer final : public ::driver::pipeline::Writer {
         OrderedCore &core;
         bool wrote = false;
+        /// @brief the values and the last time at the last commit. A refused commit
+        /// drops the values after it.
+        size_t committed_size;
+        x::telem::Timestamp committed_last;
 
     public:
-        explicit Writer(OrderedCore &core): core(core) {}
+        explicit Writer(OrderedCore &core):
+            core(core), committed_size(core.values.size()), committed_last(core.last) {}
 
         x::errors::Error write(const x::telem::Frame &fr) override {
             if (this->core.down) return freighter::UNREACHABLE;
@@ -4540,8 +4545,15 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
         [[nodiscard]] x::errors::Error commit() override {
             if (this->core.down) return freighter::UNREACHABLE;
             if (!std::exchange(this->wrote, false)) return x::errors::NIL;
-            if (this->core.refuse_commit.exchange(false))
+            std::lock_guard lock(this->core.mu);
+            if (this->core.refuse_commits > 0) {
+                --this->core.refuse_commits;
+                this->core.values.resize(this->committed_size);
+                this->core.last = this->committed_last;
                 return x::errors::Error(x::errors::VALIDATION, "index out of order");
+            }
+            this->committed_size = this->core.values.size();
+            this->committed_last = this->core.last;
             return x::errors::NIL;
         }
 
@@ -4551,8 +4563,8 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
 public:
     /// @brief true while each open and write fails as unreachable.
     std::atomic<bool> down = true;
-    /// @brief makes the next commit after a write fail as not valid.
-    std::atomic<bool> refuse_commit = false;
+    /// @brief the next commits after a write that fail as not valid.
+    std::atomic<int> refuse_commits = 0;
     /// @brief the writes the Core takes before it goes down. Negative means no limit.
     std::atomic<int> writes_left = -1;
 
@@ -4562,6 +4574,7 @@ public:
         const std::shared_ptr<freighter::Canceler> &
     ) override {
         if (this->down) return {nullptr, freighter::UNREACHABLE};
+        std::lock_guard lock(this->mu);
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 
@@ -4852,41 +4865,10 @@ TEST_F(ForwarderSpoolTest, SendsADecreaseOfItsTurnWaitAfterItsQueuedFrames) {
     ASSERT_EQ(server->ops->at(1), OpType::SetAuthority);
 }
 
-/// @brief it should give a replay that the Core refuses to the drainer, show the
-/// refusal on the task status, and go on with the frames after it.
-TEST_F(ForwarderSpoolTest, GivesARefusedReplayToTheDrainer) {
-    const auto core = std::make_shared<OrderedCore>();
-    const auto warnings = std::make_shared<Warnings>();
-    Forwarder forwarder(
-        core,
-        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
-        {.warn = record(warnings),
-         .breaker = {.base_interval = x::telem::HOUR},
-         .spool = this->spool,
-         .segment_header = header_of({1})}
-    );
-    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
-    for (int i = 1; i <= 5; i++)
-        ASSERT_NIL(
-            forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
-        );
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
-    core->hold(x::telem::Timestamp::now());
-    core->down = false;
-    ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_FALSE(this->spool->segments().empty());
-    for (const auto key: this->spool->segments())
-        ASSERT_NIL(this->spool->remove(key));
-    ASSERT_NIL(forwarder.write(at(6, x::telem::Timestamp::now() + x::telem::SECOND)));
-    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
-    ASSERT_EQ(core->taken(), std::vector<float>{6});
-    ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
-    ASSERT_NIL(forwarder.close());
-}
-
-/// @brief it should open again after a refused replay only once the drainer writes the
-/// valid frames after the refused one, so they reach the Core before newer frames.
-TEST_F(ForwarderSpoolTest, OpensAfterTheDrainerWritesARefusedReplay) {
+/// @brief it should send a replay that the Core refuses again frame by frame, drop and
+/// count only the refused frame, show the refusal on the task status, and send the
+/// valid frames in order before newer ones.
+TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayThatTheCoreRefuses) {
     const auto core = std::make_shared<OrderedCore>();
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
@@ -4906,26 +4888,15 @@ TEST_F(ForwarderSpoolTest, OpensAfterTheDrainerWritesARefusedReplay) {
     core->hold(base + x::telem::MILLISECOND * 2);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_FALSE(this->spool->segments().empty());
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
     ASSERT_NIL(forwarder.write(at(6, x::telem::Timestamp::now() + x::telem::SECOND)));
-    ASSERT_EVENTUALLY_TRUE(warned(*warnings, TURN_WARNING));
-    ASSERT_TRUE(core->taken().empty());
-    // The spec writes each shared segment, then removes it, as the drainer does.
-    for (const auto key: this->spool->segments()) {
-        {
-            const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
-            const auto writer = ASSERT_NIL_P(core->open_writer({}, nullptr));
-            while (true) {
-                const auto fr = ASSERT_NIL_P(reader->read());
-                if (!fr.has_value()) break;
-                static_cast<void>(writer->write(fr.value()));
-            }
-        }
-        ASSERT_NIL(this->spool->remove(key));
-    }
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 5);
     ASSERT_EQ(core->taken(), (std::vector<float>{2, 3, 4, 5, 6}));
+    ASSERT_EQ(forwarder.dropped().refused, 1);
+    ASSERT_EQ(forwarder.dropped().total(), 1);
+    ASSERT_TRUE(warned(*warnings, "The Core refused frames"));
     ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(this->spool->segments().empty());
 }
 
 /// @brief it should keep the marks of a replayed segment at its first frame that the
@@ -5490,9 +5461,14 @@ TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesEachFrame) {
     );
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(1)));
-    ASSERT_EVENTUALLY_TRUE(forwarder.write(frame(2)).matches(x::errors::VALIDATION));
+    size_t writes = 1;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        writes++;
+        return forwarder.write(frame(2)).matches(x::errors::VALIDATION);
+    }());
     static_cast<void>(forwarder.close());
-    EXPECT_LE(server->writer_opens.load(), 3);
+    // The replay sends each refused frame in its batch, then alone.
+    EXPECT_LE(server->writer_opens.load(), 2 * writes + 2);
 }
 
 /// @brief it should stop when the Core refuses a frame of each writer, though the
@@ -5664,9 +5640,9 @@ TEST_F(ForwarderSpoolTest, SpoolsAnOpThatWaitsForItsTurnPastTheClose) {
     ASSERT_FALSE(this->spool->segments().empty());
 }
 
-/// @brief it should give a replay whose commit the Core refuses to the drainer, and go
-/// on with the frames after it once the drainer is done with it.
-TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
+/// @brief it should send a replay whose commit the Core refuses again frame by frame,
+/// and drop and count only the frame whose own commit the Core refuses.
+TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayWhoseCommitTheCoreRefuses) {
     const auto core = std::make_shared<OrderedCore>();
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
@@ -5683,17 +5659,16 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
     ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
-    core->refuse_commit = true;
+    // The commit of the replay, then the commit of its first frame alone.
+    core->refuse_commits = 2;
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_FALSE(this->spool->segments().empty());
-    // The drainer removes the segment once the Core refuses its frames again.
-    for (const auto key: this->spool->segments())
-        ASSERT_NIL(this->spool->remove(key));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 2);
     ASSERT_NIL(forwarder.write(at(4, x::telem::Timestamp::now())));
-    ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
-    ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3, 4}));
-    ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 3);
+    ASSERT_EQ(core->taken(), (std::vector<float>{2, 3, 4}));
+    ASSERT_EQ(forwarder.dropped().refused, 1);
+    ASSERT_TRUE(warned(*warnings, "The Core refused frames"));
     ASSERT_NIL(forwarder.close());
 }
 

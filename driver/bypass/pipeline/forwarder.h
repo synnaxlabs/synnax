@@ -118,10 +118,10 @@ struct Spill {
 /// with SPILL_SHARED.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
-/// @brief a replayed frame that the Core refused as an overlap, so the Core holds it.
-/// The forwarder opens a new writer at once and goes on after it. When the replay does
-/// not know which frame the Core holds, it marks the frames since its last commit, and
-/// the new writer commits each of them alone.
+/// @brief a replayed frame that the Core refused as an overlap, so the Core holds it,
+/// or as not valid. The forwarder opens a new writer at once and goes on after it.
+/// When the replay does not know which frame the Core holds or refused, it marks the
+/// frames since its last commit, and the new writer commits each of them alone.
 inline const x::errors::Error SPILL_STORED("bypass.spill_stored", "");
 
 /// @brief a held spool segment that the forwarder gave to the drainer, because it
@@ -168,11 +168,14 @@ struct Drops {
     /// @brief replayed frames in a commit that the Core took without control of all
     /// of their channels, so it may have dropped them.
     size_t uncontrolled = 0;
+    /// @brief replayed frames that the Core refused as not valid, such as frames older
+    /// than ones it holds.
+    size_t refused = 0;
 
     /// @returns the frames dropped for any cause.
     [[nodiscard]] size_t total() const {
         return this->full + this->stopped + this->failed + this->unspooled +
-               this->uncontrolled;
+               this->uncontrolled + this->refused;
     }
 };
 
@@ -627,6 +630,7 @@ class Forwarder {
         add(dropped.failed, "a Core error stopped delivery");
         add(dropped.unspooled, "the Driver could not keep them for the Core");
         add(dropped.uncontrolled, "the task lacked control when it sent them again");
+        add(dropped.refused, "the Core refused them when the Driver sent them again");
         this->show("Dropped frames", description);
     }
 
@@ -687,8 +691,8 @@ class Forwarder {
                      ? "The Core refused a frame and ended the stream. The Driver sends "
                        "its queue again, but the frames that the Core got after the "
                        "refused one can be lost. "
-                     : "The Driver gave them to its drainer, which tries each frame "
-                       "again and counts the ones the Core refuses as lost. ") +
+                     : "The Driver sends each frame again alone, and drops and counts "
+                       "the ones the Core refuses. ") +
                     this->refused_err.data()
             );
             return;
@@ -1405,25 +1409,45 @@ class Forwarder {
         return err.matches(x::errors::VALIDATION) && !err.matches(x::errors::OVERLAP);
     }
 
-    /// @brief gives the segment key, which the Core refused at err, to the drainer, so
-    /// the forwarder goes on with the rest. The segment keeps its marks for the
-    /// drainer, so the next Core writer opens only after the drainer writes the valid
-    /// frames after the refused one. The task status shows the refusal.
-    /// @returns SPILL_SHARED, so the forwarder opens a new Core writer.
-    x::errors::Error
-    refuse(Spill &run, const std::uint64_t key, const x::errors::Error &err) {
+    /// @brief handles a refusal at err of the frames that reader sent since its last
+    /// commit. It marks them as sent, so the next writer commits each of them alone and
+    /// the Core takes the valid ones in order. When reader sent one marked frame, the
+    /// Core refused that frame, so it moves the read offset past it and counts it as
+    /// dropped. The task status shows the refusal.
+    /// @returns SPILL_STORED, so the forwarder opens a new Core writer at once, or
+    /// SPILL_UNREAD when the read offset fails to store.
+    x::errors::Error refuse(
+        std::unique_ptr<spool::Reader> &reader,
+        const bool marked,
+        const std::uint64_t key,
+        const x::errors::Error &err
+    ) {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                     << " gives spool segment " << key
-                     << " to the drainer, since the Core refused it: " << err;
-        run.keys.pop_front();
-        this->spool->share(key);
+                     << " sends spool segment " << key
+                     << " again frame by frame, since the Core refused it: " << err;
         this->refused_err = err;
         this->refused_at = std::chrono::steady_clock::now();
         this->refused_live = false;
-        return x::errors::Error(
-            SPILL_SHARED,
-            "segment " + std::to_string(key) + ": " + err.message()
-        );
+        const auto message = "segment " + std::to_string(key) + ": " + err.message();
+        if (!marked) {
+            reader->mark_sent();
+            reader.reset();
+            return x::errors::Error(SPILL_STORED, message);
+        }
+        {
+            std::lock_guard lock(this->mu);
+            this->drops.refused++;
+            this->dropped_total = this->drops.total();
+        }
+        const auto o_err = reader->commit();
+        reader.reset();
+        if (o_err)
+            // A backoff keeps a failing disk from a reopen loop.
+            return x::errors::Error(
+                SPILL_UNREAD,
+                message + ": failed to store the read offset: " + o_err.message()
+            );
+        return x::errors::Error(SPILL_STORED, message);
     }
 
     /// @brief opens a spool writer with the segment header of this forwarder.
@@ -1845,7 +1869,8 @@ class Forwarder {
     /// the frames that the Core confirmed. It removes each segment once the Core
     /// confirms all of it, and gives what is left to the drainer once the drain timeout
     /// passes. When a commit lacks control, it counts the frames of the commit as
-    /// Drops::uncontrolled and goes on.
+    /// Drops::uncontrolled and goes on. When the Core refuses frames as not valid, the
+    /// next writer sends them again one by one and drops the refused ones.
     /// @returns the Core error, SPILL_UNREAD, SPILL_SHARED, or SPILL_STORED that
     /// stopped it. run keeps the unsent segments then. The spool marks the unconfirmed
     /// frames as sent, or, after an overlap at a marked frame, stores the read offset
@@ -1887,9 +1912,10 @@ class Forwarder {
                         );
                     }
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
+                        if (refused(c_err))
+                            return this->refuse(reader, false, key, c_err);
                         reader->mark_sent();
                         reader.reset();
-                        if (refused(c_err)) return this->refuse(run, key, c_err);
                         return c_err;
                     }
                     std::lock_guard lock(this->mu);
@@ -1953,9 +1979,10 @@ class Forwarder {
                             );
                             return this->skip_held(*reader, sent, marked, key, w_err);
                         }
+                        if (refused(w_err))
+                            return this->refuse(reader, marked, key, w_err);
                         reader->mark_sent();
                         reader.reset();
-                        if (refused(w_err)) return this->refuse(run, key, w_err);
                         return w_err;
                     }
                     sent.push_back(
@@ -1973,9 +2000,10 @@ class Forwarder {
                     if (c_err.matches(x::errors::OVERLAP))
                         return this->skip_held(*reader, sent, marked, key, c_err);
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
+                        if (refused(c_err))
+                            return this->refuse(reader, marked, key, c_err);
                         reader->mark_sent();
                         reader.reset();
-                        if (refused(c_err)) return this->refuse(run, key, c_err);
                         return c_err;
                     }
                     std::lock_guard lock(this->mu);
@@ -2061,7 +2089,7 @@ class Forwarder {
             return true;
         // The Core refused a live frame, such as one older than a frame that another
         // writer sent on a shared index. The queue goes to the spool, so the replay
-        // gives the refused frames to the drainer, and the frames after them go on. A
+        // drops the refused frames, and the frames after them go on. A
         // second refusal within REFUSAL_WINDOW stops the forwarder, as the Core refuses
         // what it sends. The client reports a refusal at a later write, so the count of
         // frames sent since the last refusal cannot tell the cases apart.
