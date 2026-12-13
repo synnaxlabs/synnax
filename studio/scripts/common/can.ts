@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 
 import type { Locator } from "playwright";
@@ -76,26 +75,31 @@ const requireVCAN = (): void => {
 };
 
 /**
- * startEngine starts the simulated engine. Its stop throws when the engine failed or
- * exited before the stop, so a shot never passes with no engine data.
+ * startSimulator runs a simulator program. Its stop throws when the program failed to
+ * start or exited before the stop, so a shot never passes with no simulated data.
+ * `closed` resolves when the program's process closes.
  */
-const startEngine = (): { stop: () => Promise<void> } => {
-  const sim = spawn("python3", ["-c", ENGINE_PROGRAM], {
-    stdio: ["ignore", "ignore", "pipe"],
-  });
+export const startSimulator = (
+  command: string,
+  args: string[],
+): { stop: () => Promise<void>; closed: Promise<void> } => {
+  const sim = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   sim.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
   let failure: Error | null = null;
   sim.on("error", (err) => (failure = err));
   let stopping = false;
-  const exited = once(sim, "close");
-  sim.on("close", (code, signal) => {
-    if (stopping || failure != null) return;
-    failure = new Error(
-      `the simulated engine exited early with ${code ?? signal}: ${stderr.trim()}`,
-    );
-  });
+  const exited = new Promise<void>((resolve) =>
+    sim.once("close", (code, signal) => {
+      if (!stopping && failure == null)
+        failure = new Error(
+          `${command} exited early with ${code ?? signal}: ${stderr.trim()}`,
+        );
+      resolve();
+    }),
+  );
   return {
+    closed: exited,
     stop: async () => {
       stopping = true;
       if (sim.exitCode == null && sim.signalCode == null && failure == null) {
@@ -117,7 +121,7 @@ export const canBus = (name: string, { engine = false } = {}): Device => ({
   treePrefix: "can_bus:",
   start: async () => {
     requireVCAN();
-    const sim = engine ? startEngine() : null;
+    const sim = engine ? startSimulator("python3", ["-c", ENGINE_PROGRAM]) : null;
     return {
       create: async (client, rack) => {
         await client.can.buses.create({
