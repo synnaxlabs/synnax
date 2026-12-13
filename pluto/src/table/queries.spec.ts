@@ -10,6 +10,7 @@
 import { NotFoundError, table } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -923,8 +924,7 @@ describe("table queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(path.value, "Pressure"));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/table/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/table/dispatch", created.key);
       expect(req).toMatchObject({
         actions: [
           {

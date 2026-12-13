@@ -11,6 +11,7 @@ import { type enumeration, icd, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  dispatchesTo,
   failRequests,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
@@ -576,9 +577,7 @@ describe("ICD editor", () => {
       expect(await retrieveNames(ic.key)).toEqual(["A", "A copy", "B", "C", "C copy"]),
     );
     await waitFor(() =>
-      expect(
-        send.mock.calls.find(([target]) => target === "/icd/dispatch")?.[1],
-      ).toMatchObject({
+      expect(dispatchesTo(send, "/icd/dispatch", ic.key)[0]).toMatchObject({
         actions: [
           { type: "insert", insert: { path: ["messages"], after: a.key } },
           { type: "insert", insert: { path: ["messages"], after: c.key } },
@@ -2341,9 +2340,7 @@ describe("ICD editor", () => {
     const send = spyOnSend(client);
     await commit("Start bit", 2, "16");
     await waitFor(() =>
-      expect(
-        send.mock.calls.find(([target]) => target === "/icd/dispatch")?.[1],
-      ).toMatchObject({
+      expect(dispatchesTo(send, "/icd/dispatch", ic.key)[0]).toMatchObject({
         actions: [
           {
             type: "set",

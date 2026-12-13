@@ -10,6 +10,7 @@
 import { arc, query, status, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   expectLive,
   spyOnSend,
   waitForStreamLive,
@@ -515,8 +516,7 @@ describe("Arc queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(inputs.key_or_name, "pressure"));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/arc/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/arc/dispatch", a.key);
       expect(req).toMatchObject({
         actions: [
           {

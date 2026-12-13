@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -333,9 +333,7 @@ describe("Table", () => {
       text.innerText = "after";
       fireEvent.keyDown(text, { key: "Enter" });
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/table/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, "/table/dispatch", textKey)[0]).toMatchObject({
           actions: [
             {
               type: "set",
@@ -446,7 +444,12 @@ describe("Table", () => {
         </Table.Suspended>,
         { wrapper },
       );
-      return { c, onSelectionChange, text: await c.findByText("left") };
+      return {
+        c,
+        key: created.key,
+        onSelectionChange,
+        text: await c.findByText("left"),
+      };
     };
 
     it("should leave arrow keys to the text of a cell under edit", async () => {
@@ -461,7 +464,7 @@ describe("Table", () => {
     });
 
     it("should move to the next cell on Tab from the text of a cell under edit", async () => {
-      const { c, onSelectionChange, text } = await renderLeftRight("tab");
+      const { c, key, onSelectionChange, text } = await renderLeftRight("tab");
       fireEvent.click(text);
       fireEvent.dblClick(text);
       await waitFor(() => expect(text.getAttribute("contenteditable")).toBe("true"));
@@ -472,9 +475,7 @@ describe("Table", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith(["b"]);
       expect(document.activeElement).toBe(c.container.querySelector("table"));
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/table/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, "/table/dispatch", key)[0]).toMatchObject({
           actions: [{ type: "set", set: { value: "edited" } }],
         }),
       );
