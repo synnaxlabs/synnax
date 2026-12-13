@@ -28,8 +28,8 @@ export interface Paint {
 
 /**
  * StateValues is the value of every state of a symbol, or the value of each state by
- * its key. A state with no value in the map, or a NaN value, reads its default entry,
- * or the lower bound of a number state.
+ * its key. A state with no value in the map has no source, and a NaN value is a source
+ * with no data. Both read the default entry, or the lower bound of a number state.
  */
 export type StateValues = number | ReadonlyMap<string, number>;
 
@@ -93,8 +93,10 @@ const entryColor = (
     entries.find((e) => e.value === state.default);
   const own = entry?.color == null ? undefined : ctx.resolve(entry.color);
   if (own != null) return own;
+  // A valve with no source shows no state, so it never draws muted.
+  const sourced = typeof ctx.value === "number" || ctx.value.has(state.key);
   const muted = state.enumeration == null ? undefined : MUTED.get(state.enumeration);
-  return muted === value ? ctx.mutedEntryColor : ctx.defaultEntryColor;
+  return sourced && muted === value ? ctx.mutedEntryColor : ctx.defaultEntryColor;
 };
 
 // The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp

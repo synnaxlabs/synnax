@@ -89,7 +89,7 @@
   and its body's center stays put as its pipe changes width.
 - An open valve fills its body and its actuator at 40% of its color. A shut valve draws
   in the theme's line gray with an empty body, unless its shut state has a color of its
-  own.
+  own. A valve whose state has no source shows no state, so it draws in its color.
 
 ## Schematic editing
 

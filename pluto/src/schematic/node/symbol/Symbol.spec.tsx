@@ -951,6 +951,24 @@ describe("Symbol node", () => {
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
   });
 
+  it("should draw the preview of a valve with no source in its color, not muted", async () => {
+    const { container } = render(
+      <LocalWrapper>
+        <Node.REGISTRY.symbol.Preview
+          {...schematic.symbolNodeConfigZ.parse({
+            variant: "symbol",
+            spec: { type: "builtin", name: "solenoid_valve" },
+            color: COLOR,
+          })}
+        />
+      </LocalWrapper>,
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+    );
+    expect(container.querySelector(FILLED)).toBeNull();
+  });
+
   it.each([
     ["a built-in symbol that does not exist", { type: "builtin", name: "nope" }],
     ["a missing symbol", { type: "missing", key: "deleted" }],
