@@ -268,7 +268,6 @@ func createEnvironment(
 	return e
 }
 
-// deleteAfterSpec deletes e when the spec ends.
 func deleteAfterSpec(e environment.Environment) {
 	GinkgoHelper()
 	DeferCleanup(func(ctx SpecContext) {
@@ -300,7 +299,6 @@ func newTask(ctx context.Context, typ string, cfg msgpack.EncodedJSON) task.Task
 	return t
 }
 
-// taskStatus retrieves the status of t.
 func taskStatus(ctx context.Context, t task.Task) (task.Status, error) {
 	var stat task.Status
 	err := statusSvc.NewRetrieve[task.StatusDetails]().
@@ -310,7 +308,6 @@ func taskStatus(ctx context.Context, t task.Task) (task.Status, error) {
 	return stat, err
 }
 
-// environmentStatus retrieves the status of e.
 func environmentStatus(
 	ctx context.Context,
 	e environment.Environment,
