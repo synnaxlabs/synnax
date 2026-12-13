@@ -457,6 +457,25 @@ var _ = Describe("Completion", func() {
 					}))
 				},
 			)
+
+			It(
+				"should qualify a bare-name suggestion by the last segment of a dotted import",
+				func(ctx SpecContext) {
+					OpenArcDocument(
+						server,
+						ctx,
+						docURI,
+						"import (lib.sub.n)\n\nfunc test() {\n    g\n}",
+					)
+					completions := Completion(server, ctx, docURI, 3, 5)
+					item := MustBeOk(FindCompletion(completions.Items, "n.g"))
+					Expect(ItemTextEdit(item).NewText).To(Equal("n.g($0)"))
+					Expect(item.AdditionalTextEdits).To(BeEmpty())
+					Expect(
+						HasCompletion(completions.Items, "lib.sub.n.g"),
+					).To(BeFalse())
+				},
+			)
 		})
 
 		It(
@@ -2013,6 +2032,23 @@ var _ = Describe("Completion", func() {
 					ctx,
 					docURI,
 					"import (time as t)\n\nfunc test() {\n    no\n}",
+				)
+				completions := Completion(server, ctx, docURI, 3, 6)
+				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
+			},
+		)
+
+		It(
+			"qualifies a bare-name suggestion by the alias while the document has a parse error",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"import (time as t)\n\nfunc test() {\n    no\n",
 				)
 				completions := Completion(server, ctx, docURI, 3, 6)
 				item := MustBeOk(FindCompletion(completions.Items, "t.now"))

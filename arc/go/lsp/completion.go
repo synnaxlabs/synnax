@@ -823,14 +823,12 @@ func (s *Server) getImportPathCompletions(
 	return items
 }
 
-// isModuleImportedInSource reports whether the document text contains a
-// top-level import of moduleName (loose or block form). Matching is on the
-// importPath, not the AS alias — `import (math as t)` matches "math" but
-// not "t". This is the textual fallback used when the analyzer's symbol
-// tree is unavailable because the document has a parse error. The lexer
-// succeeds even when the parser fails, so this scan stays accurate while
-// the user is mid-typing a dot completion.
-func isModuleImportedInSource(content, moduleName string, cfg parser.Config) bool {
+// sourceImportAlias returns the name that a top-level import of moduleName binds in
+// the document text (loose or block form): the AS identifier, else the last path
+// segment. It is the fallback for when the document has a parse error and the
+// analyzer drops its symbol tree. The lexer succeeds even when the parser fails, so
+// the scan stays accurate while the user types.
+func sourceImportAlias(content, moduleName string, cfg parser.Config) (string, bool) {
 	tokens := parserTokens(content, cfg)
 	for i := 0; i < len(tokens); i++ {
 		if tokens[i].GetTokenType() != parser.ArcLexerIMPORT {
@@ -841,17 +839,20 @@ func isModuleImportedInSource(content, moduleName string, cfg parser.Config) boo
 			break
 		}
 		if tokens[i].GetTokenType() != parser.ArcLexerLPAREN {
-			if path, _ := readImportPath(tokens, i); path == moduleName {
-				return true
+			if path, alias, _ := readImportItem(tokens, i); path == moduleName {
+				return alias, true
 			}
 			continue
 		}
-		var found bool
-		if found, i = importBlockContains(tokens, i+1, moduleName); found {
-			return true
+		var (
+			alias string
+			found bool
+		)
+		if alias, found, i = importBlockAlias(tokens, i+1, moduleName); found {
+			return alias, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func parserTokens(content string, cfg parser.Config) []antlr.Token {
@@ -870,28 +871,48 @@ func parserTokens(content string, cfg parser.Config) []antlr.Token {
 	return tokens
 }
 
-// importBlockContains scans the entries of an import block from tokens[i] and
-// returns whether one imports moduleName, with the index where the scan stopped.
-func importBlockContains(tokens []antlr.Token, i int, moduleName string) (bool, int) {
+// importBlockAlias scans the entries of an import block from tokens[i] and returns
+// the name bound by the entry that imports moduleName, whether one does, and the
+// index where the scan stopped.
+func importBlockAlias(
+	tokens []antlr.Token,
+	i int,
+	moduleName string,
+) (string, bool, int) {
 	for i < len(tokens) && tokens[i].GetTokenType() != parser.ArcLexerRPAREN {
-		path, next := readImportPath(tokens, i)
+		path, alias, next := readImportItem(tokens, i)
 		if next == i {
 			i++
 			continue
 		}
 		if path == moduleName {
-			return true, i
+			return alias, true, i
 		}
 		i = next
-		if i < len(tokens) && tokens[i].GetTokenType() == parser.ArcLexerAS {
+	}
+	return "", false, i
+}
+
+// readImportItem reads tokens at start as an importItem (importPath (AS IDENTIFIER)?)
+// and returns its path, the name it binds, and the index of the first token past the
+// item. Returns ("", "", start) when tokens[start] is not a valid importPath head.
+func readImportItem(tokens []antlr.Token, start int) (string, string, int) {
+	path, i := readImportPath(tokens, start)
+	if i == start {
+		return "", "", start
+	}
+	alias := path
+	if _, last, ok := strings.CutLast(path, "."); ok {
+		alias = last
+	}
+	if i < len(tokens) && tokens[i].GetTokenType() == parser.ArcLexerAS {
+		i++
+		if i < len(tokens) && tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER {
+			alias = tokens[i].GetText()
 			i++
-			if i < len(tokens) &&
-				tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER {
-				i++
-			}
 		}
 	}
-	return false, i
+	return path, alias, i
 }
 
 // readImportPath reads tokens at start as an importPath
@@ -971,7 +992,7 @@ func buildAutoImportEditFromSnapshot(
 	// token-level fallback the dot completion would re-add the import
 	// the user just inserted. A textual scan answers "is moduleName
 	// already imported?" without needing a valid AST.
-	if isModuleImportedInSource(content, moduleName, cfg) {
+	if _, ok := sourceImportAlias(content, moduleName, cfg); ok {
 		return nil
 	}
 	return formatter.AddImport(symbols, moduleName)
@@ -1003,16 +1024,31 @@ func appendModuleMemberCompletions(
 				continue
 			}
 			seen.Add(mod)
+			var (
+				name       = child.Name
+				importEdit []protocol.TextEdit
+				resolved   = imported
+			)
 			for _, member := range mod.Children() {
 				if !isMemberCompletion(member, prefix, execFilter) {
 					continue
 				}
-				qualifiedName := child.Name + "." + member.Name
+				if !resolved {
+					// The symbol tree has no alias while the document has a parse
+					// error, so read the bound name from the text.
+					if alias, ok := sourceImportAlias(
+						doc.displayContent(), mod.Name, cfg,
+					); ok {
+						name = alias
+					} else {
+						importEdit = formatter.AddImport(doc.IR.Symbols, mod.Name)
+					}
+					resolved = true
+				}
+				qualifiedName := name + "." + member.Name
 				item := qualifiedMemberItem(member, qualifiedName, replace)
 				item.Label = qualifiedName
-				if !imported {
-					item.AdditionalTextEdits = buildAutoImportEdit(doc, mod.Name, cfg)
-				}
+				item.AdditionalTextEdits = importEdit
 				items = append(items, item)
 			}
 		}
