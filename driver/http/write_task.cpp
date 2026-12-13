@@ -258,13 +258,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     }
 
     {
-        // A retry that is on the wire would land after the newer command.
-        std::unique_lock lock(this->mu);
-        this->cv.wait(lock, [&] {
-            for (std::size_t i = 0; i < queues.size(); i++)
-                if (!queues[i].empty() && this->retries[i].sending) return false;
-            return true;
-        });
+        std::lock_guard lock(this->mu);
         for (std::size_t i = 0; i < queues.size(); i++)
             if (!queues[i].empty()) this->retries[i].request.reset();
     }
@@ -279,11 +273,25 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     while (true) {
         batch.clear();
         owners.clear();
-        for (std::size_t i = 0; i < queues.size(); i++)
-            if (!queues[i].empty()) {
-                batch.push_back(queues[i].front());
-                owners.push_back(i);
-            }
+        {
+            // A retry that is on the wire would land after the newer command, so its
+            // endpoint waits for it, and the other endpoints send.
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [&] {
+                bool waiting = false;
+                for (std::size_t i = 0; i < queues.size(); i++) {
+                    if (queues[i].empty()) continue;
+                    if (!this->retries[i].sending) return true;
+                    waiting = true;
+                }
+                return !waiting;
+            });
+            for (std::size_t i = 0; i < queues.size(); i++)
+                if (!queues[i].empty() && !this->retries[i].sending) {
+                    batch.push_back(queues[i].front());
+                    owners.push_back(i);
+                }
+        }
         if (batch.empty()) break;
         auto results = this->processor->execute(batch);
         for (std::size_t j = 0; j < results.size(); j++) {

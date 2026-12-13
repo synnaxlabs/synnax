@@ -14,6 +14,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -1489,6 +1490,73 @@ TEST(HTTPWriteTask, DroppedCommandShowsRetryOfOtherEndpoint) {
         "/api/b returned 503. The task sends the command again until the device "
         "accepts it."
     )) << held.description;
+}
+
+/// @brief a write should wait for a retry of an endpoint that is on the wire before it
+/// sends that endpoint a newer command, and the other endpoints should send at once.
+TEST(HTTPWriteTask, WriteWaitsOnlyForRetryOfSameEndpoint) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/api/a",
+                    .status_code = 503,
+                    .delay = 400 * x::telem::MILLISECOND,
+                    .remaining_failures = 1,
+                },
+                {.method = Method::POST, .path = "/api/b"},
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = write_config({
+        endpoint("POST", "/api/a", 1),
+        endpoint("POST", "/api/b", 2),
+    });
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND}
+    );
+
+    x::telem::Frame first;
+    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(first));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return count_requests_for_path(server.received_requests(), "/api/a"); },
+        size_t(2),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+
+    x::telem::Frame second;
+    second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
+    second.emplace(synnax::channel::Key(2), x::telem::Series(std::vector{3.0}));
+    x::errors::Error write_err;
+    std::thread writer([&] { write_err = sink->write(second); });
+    x::defer::defer join_writer([&] {
+        if (writer.joinable()) writer.join();
+    });
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return count_requests_for_path(server.received_requests(), "/api/b"); },
+        size_t(1),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    EXPECT_EQ(count_requests_for_path(server.received_requests(), "/api/a"), 2);
+    writer.join();
+    ASSERT_NIL(write_err);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/a"),
+        (std::vector<std::string>{
+            R"({"value":1})",
+            R"({"value":1})",
+            R"({"value":2})",
+        })
+    );
 }
 
 /// @brief a command that times out for the whole retry window should show a status
