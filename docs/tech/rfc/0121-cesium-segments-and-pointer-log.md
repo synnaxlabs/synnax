@@ -284,15 +284,14 @@ of the first head.
 | `DB.Write`, `DB.WriteSeries`                                          | Gone                                                                                                                                                                     | Gone from `main`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Relay, streamer, stream writer, control, virtual channels, meta files | Gone                                                                                                                                                                     | The relay, the streamer, and the stream writer left Cesium in #8654, control in #8879, and virtual channels in #9081. `cesium/internal/meta` goes. The framer runs sessions, the relay, virtual channels, and control                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
-The errors `ErrCorrupt` and `ErrDiskFull` exist inside Cesium
-(`cesium/internal/place/place.go:23`, `cesium/internal/checkpoint/owner.go:24`), and
-`cesium` exports them (NEW). The framer calls `Sync` on the interval of auto commit from
-a background task per writer, so a write and the relay never wait for a sync, and a
-failed `Sync` raises a status and keeps the writer and its stream running. Its
-`EndDomain` command keeps its name. From RFC 0120 Phase 25 the framer opens one Cesium
-writer per session, over all of its groups. Before it, on the pointer log, it opens one
-per live clock, for the session that holds the clock (§12). On a control handoff, its
-region owner calls `DB.Handoff` as one event (RFC 0120 §4.8).
+The error `ErrCorrupt` exists inside Cesium (`cesium/internal/place/place.go:23`), and
+`cesium` exports it (NEW). The framer calls `Sync` on the interval of auto commit from a
+background task per writer, so a write and the relay never wait for a sync, and a failed
+`Sync` raises a status and keeps the writer and its stream running. Its `EndDomain`
+command keeps its name. From RFC 0120 Phase 25 the framer opens one Cesium writer per
+session, over all of its groups. Before it, on the pointer log, it opens one per live
+clock, for the session that holds the clock (§12). On a control handoff, its region
+owner calls `DB.Handoff` as one event (RFC 0120 §4.8).
 
 ### 4.3 Package boundaries
 
@@ -860,12 +859,19 @@ to a writer, and the Core and its other writers go on.
     trailer.
 11. When the sealed records of the head pass the part size (8 MiB), or the head is older
     than the live log, open asks the log for one switch (§5.3) and does not wait for it,
-    so a switch that cannot run does not keep the database closed. A switch waits for an
-    entry in the live log, and a mark holds none. So when no segment is open, open logs
-    a Restart, which then seals nothing, and the switch runs at once. When a segment is
-    open (a clean stop before the switch ran), a Restart would seal a segment that a
-    writer can take over, so open logs nothing, and the first commit starts the switch.
-    This holds for head 1 of a conversion (§9 step 6) and for any other such head.
+    so a switch that cannot run does not keep the database closed. It asks only while
+    the live log is fewer than 4 generations past the head. Each ask makes one log,
+    which stays when the Core stops before the head commits. Without the limit, a Core
+    that stops at each start would fill the disk, and a head whose write stops the Core
+    would stop it at each start. From the limit on, the next switch by size or by age
+    writes the head. When step 9 put the Restart in the next log, open asks for nothing:
+    the checkpointer writes the head of that log first, from the recovered state. A
+    switch waits for an entry in the live log, and a mark holds none. So when no segment
+    is open, open logs a Restart, which then seals nothing, and the switch runs at once.
+    When a segment is open (a clean stop before the switch ran), a Restart would seal a
+    segment that a writer can take over, so open logs nothing, and the first commit
+    starts the switch. This holds for head 1 of a conversion (§9 step 6) and for any
+    other such head.
 
 ### 5.6 Seal, deletes, and compaction
 
@@ -1170,7 +1176,7 @@ does not panic.
 | 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                   |
 | 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again |
-| 8 Full disk                                                                                   | A write fails with no space                                                                                       | The write returns `ErrDiskFull`, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                                                                                                                 |
+| 8 Full disk                                                                                   | A write fails with no space                                                                                       | The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                                                                                                  |
 
 **The metadata store**: Gorp runs on Pebble, the only channel registry, and its bounds
 are Pebble's (v2.1.7, measured on the crash harness). Lasting corruption of the last 32
@@ -1223,24 +1229,26 @@ the bad one, so repair loses only the records of the bad frame.
    Commit against stored stamps that names a rebuilt range takes its cuts or its
    alignment again from its time range or its first stamp. A record that still breaks a
    rule of §5.2 only because a record of the bad frame is gone is skipped and listed. A
-   valid Replace whose old segment has no file takes that segment out of the state. Its
-   copy takes the pointers that the Replace states when they pass the checks of a
-   Commit's pointers: the blocks pass, the pointers rise inside the copy's length, and
-   none overlaps a live pointer of the key. If not, the copy's bytes are listed
-   unplaced. Any other segment whose file is gone leaves the state, and is listed, when
-   a lost record can explain it: a sealed segment (a lost Replace, delete, or Drop), or
-   any segment of a key whose directory is gone (a lost Drop). When the file of an open
-   segment is gone while its key's directory remains, no lost record explains it, and
-   repair fails with an error that names the segment. With both heads bad, the records
-   of a log older than a part's switch are skipped for that part's segments, which
-   already hold them. A part's live segments were live at its switch. So when one
-   overlaps an older segment of its key in time, the older one had left the state or
-   lost that range. When the two hold the same alignments, the newer one is a rewrite,
-   and the older one leaves the state, as it does when its file is gone. Else the record
-   of a delete is lost, and repair fails with an error that names the key, the time
-   range, and both segment files, before it writes. An orphan segment whose samples a
-   live segment of its key already holds (equal bytes in version 1, equal stamps in
-   version 2) is the output of a lost rewrite: it is listed and renamed
+   skipped Commit still moves each open segment that it names to its length and tail
+   checksum, with no pointer, so the next Commit takes none of its bytes, and those
+   bytes are listed unplaced. A valid Replace whose old segment has no file takes that
+   segment out of the state. Its copy takes the pointers that the Replace states when
+   they pass the checks of a Commit's pointers: the blocks pass, the pointers rise
+   inside the copy's length, and none overlaps a live pointer of the key. If not, the
+   copy's bytes are listed unplaced. Any other segment whose file is gone leaves the
+   state, and is listed, when a lost record can explain it: a sealed segment (a lost
+   Replace, delete, or Drop), or any segment of a key whose directory is gone (a lost
+   Drop). When the file of an open segment is gone while its key's directory remains, no
+   lost record explains it, and repair fails with an error that names the segment. With
+   both heads bad, the records of a log older than a part's switch are skipped for that
+   part's segments, which already hold them. A part's live segments were live at its
+   switch. So when one overlaps an older segment of its key in time, the older one had
+   left the state or lost that range. When the two hold the same alignments, the newer
+   one is a rewrite, and the older one leaves the state, as it does when its file is
+   gone. Else the record of a delete is lost, and repair fails with an error that names
+   the key, the time range, and both segment files, before it writes. An orphan segment
+   whose samples a live segment of its key already holds (equal bytes in version 1,
+   equal stamps in version 2) is the output of a lost rewrite: it is listed and renamed
    `<S>.seg.unrecovered`, not placed. When the state holds the old segment of a lost
    rewrite but its file is gone, the orphan takes the old segment's pointers, with their
    alignments and time ranges, on an exact fit only. When two orphans fit one segment,
@@ -1266,6 +1274,9 @@ the bad one, so repair loses only the records of the bad frame.
      candidate type and clock, or for more than one, or it has no full block yet (under
      64 KiB of samples): renamed `<S>.seg.unrecovered` before the commit point, never
      removed;
+   - each segment with no pointer that holds unplaced bytes or only an unchecked tail
+     block, unless a Drop drops its key: it leaves the state, and its file is renamed in
+     the same way, also when a Seal would bury it;
    - each segment whose file is gone and that leaves the state (step 2);
    - the records of the bad frame that touch no sample: a lost Tombstone brings deleted
      data back, a lost Replace keeps the old segment, a lost Drop or Intent leaves the
@@ -1274,20 +1285,27 @@ the bad one, so repair loses only the records of the bad frame.
      heads, so deleted samples can come back. Repair lists each key with a segment from
      a part whose switch is older than the oldest log, with the count and the time range
      of those segments.
-5. Ask, through the `confirm` call of `cesium.Repair`; nothing is written before it. On
-   yes, rename each orphan of step 4 with `.unrecovered` and sync each key directory.
-   Then write a head and a log of the generation one above the newest head or log
-   without a suffix, the log starting with a Restart, and sync each file and the root.
-   The header sector of the new head is the commit point. Only after it, rename the
-   damaged log or heads with the suffix `.damaged`, and sync the root. A rename never
-   replaces a file: when the name is in use, as after an undo that started the
-   generations again, it adds the next free `.<k>`. A crash before the commit point
-   leaves the old files, and repair runs again; the orphan pass keeps `.damaged`,
-   `.undone`, and `.unrecovered` files.
+5. Ask, through the `confirm` call of `cesium.Repair`; nothing is written before it.
+   `synnax repair` first names each file with unplaced or unchecked bytes, so a person
+   can copy it. On yes, rename each orphan and each segment with no pointer of step 4
+   with `.unrecovered` and sync each key directory. Then write a head and a log of the
+   generation one above the newest head or log without a suffix, the log starting with a
+   Restart, and sync each file and the root. The header sector of the new head is the
+   commit point. Only after it, rename the damaged log or heads with the suffix
+   `.damaged`, and sync the root. A rename never replaces a file: when the name is in
+   use, as after an undo that started the generations again, it adds the next free
+   `.<k>`. A crash before the commit point leaves the old files, and repair runs again
+   and reads a file that it renamed under its new name; the orphan pass keeps
+   `.damaged`, `.undone`, and `.unrecovered` files.
 
 So repair loses the commit boundaries and the alignments of one frame, the unchecked
 tail block of a segment whose last commit was in it, and the deletes and compactions in
-it. It keeps every sample that a checked block holds.
+it. It places every sample of a checked block that it can time, and lists the others as
+unplaced. Unplaced bytes in a file that also holds placed samples do not last: the next
+open cuts those past the committed length, and a compaction or a delete drops the rest.
+Repair copies none of them, since a copy that finds the disk full would fail the repair
+and keep the Core down. The repair at start opens at once, so nobody can copy a file
+first.
 
 ## 7 Determinism
 
@@ -1354,7 +1372,7 @@ Phase 8 builds it with the read check.
 | Warm scan, memory file system                  | CPU per byte at most 1.25 × (1/`F_copy` + 1/`F_crc`)                                                                                                                                                                                                                                                                                                                                    | A read is the copy and one CRC pass                                                                                                                                                                                          |
 | Point read, wide-stride read, time to position | At most 1.25 × `F_block` per block read                                                                                                                                                                                                                                                                                                                                                 | A wide-stride read checks one block per kept sample (`cesium/internal/unary/iterator.go:1165-1199`), and Phase 7 adds its benchmark. A time lookup reads one block of a version 2 clock and at most two of a version 1 clock |
 | Cold scan                                      | At least 0.5 × min(`F_read`, `F_crc`)                                                                                                                                                                                                                                                                                                                                                   | One sequential stream per segment                                                                                                                                                                                            |
-| Recovery                                       | At most 3 × bytes read / min(`F_read`, `F_crc`), plus, after an unclean stop, open segments × `F_page` / 32, the width of the pool                                                                                                                                                                                                                                                      | A head of a few MB and at most 64 MiB of log. Replay keeps the last slot list of each clock, so a slot is a compare and a store                                                                                              |
+| Recovery                                       | At most 3 × bytes read / min(`F_read`, `F_crc`), plus, after an unclean stop, open segments × `F_page` / 32, the width of the pool                                                                                                                                                                                                                                                      | A head of a few MB and at most 64 MiB of log, plus 64 MiB for each head since the last good one that failed or that a stop cut short. Replay keeps the last slot list of each clock, so a slot is a compare and a store      |
 | Switch                                         | At most 3 × (bytes written and read: new parts, the head, and the heads that `Clean` reads) / min(`F_write`, `F_crc`)                                                                                                                                                                                                                                                                   | One walk over the sorted records of the parts and the state, with no map per record. About 26 MB, so about 50 ms, at 100,000 keys of 5 segments each                                                                         |
 | Conversion                                     | At most 2 × (old metadata bytes / `F_read` + (part bytes + head bytes + 2 × log size) / `F_write` + old files × `F_files(32)` / 1,000 + stamp reads × `F_page`), measured in Phase 8. Stamp reads: 2 per old index pointer, up to 27 per data piece that starts inside an index pointer, and 1 per piece that ends inside one. 10,000 channels convert in under a minute on a real disk | 40 million old pointers are 1 GB to read and 1.5 GB of parts. One sync per old file through the pool, most of them clean                                                                                                     |
 | Compaction, progression encoding               | `BenchmarkCommit` p99 with a rewrite running: at most 1.2 × its value alone                                                                                                                                                                                                                                                                                                             | A background copy under a rate limit                                                                                                                                                                                         |
