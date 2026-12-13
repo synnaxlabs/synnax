@@ -209,15 +209,21 @@ export interface Ring {
   halves: number[];
 }
 
+/**
+ * Trace is the drawn edge of a custom outline: a ring along each shape it draws, in the
+ * units of its drawing, and the size of the drawing, which stretches to its container.
+ */
+export interface Trace {
+  size: dimensions.Dimensions;
+  rings: Ring[];
+}
+
 /** CORNER_STEP is the longest corner, in pixels of radius, that one segment of a ring
  * stands for. Its chord strays at most 0.4 px from the corner it follows. */
 const CORNER_STEP = 2.5;
 
 /** CURVE_STEPS is how many segments a ring takes along a corner of the can. */
 const CURVE_STEPS = 8;
-
-/** CUSTOM_WALL is the width of the wall at the edge of a custom outline's box. */
-const CUSTOM_WALL = 1.5;
 
 // ring returns a ring through points with a wall of the same half width throughout,
 // without the points that repeat the one before them.
@@ -238,14 +244,13 @@ const corner = (c: xy.XY, r: number, from: number, out: xy.XY[]): void => {
 };
 
 // roundedRing is the ring of the rectangle that Sketch.rounded draws, inset from each
-// edge of the box, for a wall half wide.
+// edge of the box by half the width of its wall.
 const roundedRing = (
   { width, height }: dimensions.Dimensions,
-  inset: number,
+  half: number,
   r: number,
-  half: number = inset,
 ): Ring => {
-  const [x0, x1, y0, y1] = [inset, width - inset, inset, height - inset];
+  const [x0, x1, y0, y1] = [half, width - half, half, height - half];
   const k = Math.max(0, Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2));
   const points: xy.XY[] = [
     { x: x0 + k, y: y0 },
@@ -315,22 +320,29 @@ const ringOf = (
 };
 
 /**
- * boundaryOf returns the ring of a container's wall, with the container's top left at
+ * boundaryOf returns the rings of a container's wall, with the container's top left at
  * origin. A built-in outline gives the middle of the wall it draws, and a missing
- * outline the box it draws instead. A custom outline gives the edge of the box it
- * stretches to.
+ * outline the box it draws instead. A custom outline gives the drawn edge of its shapes
+ * from its trace, stretched to the container, and no ring before it is traced.
  */
 export const boundaryOf = (
   { kind, outline, dimensions: dims }: schematic.Wall,
   origin: xy.XY = xy.ZERO,
-): Ring => {
+  trace?: Trace,
+): Ring[] => {
+  if (outline.type === "custom") {
+    if (trace == null) return [];
+    const sx = dims.width / trace.size.width;
+    const sy = dims.height / trace.size.height;
+    return trace.rings.map(({ points, halves }) => ({
+      halves,
+      points: points.map((p) => ({ x: origin.x + p.x * sx, y: origin.y + p.y * sy })),
+    }));
+  }
   const name =
     outline.type === "builtin" && isOutline(outline.name) ? outline.name : null;
-  const local =
-    outline.type === "custom"
-      ? roundedRing(dims, 0, 0, CUSTOM_WALL / 2)
-      : ringOf(name ?? "outline_box", dims, kind);
-  return { ...local, points: local.points.map((p) => xy.translate(p, origin)) };
+  const local = ringOf(name ?? "outline_box", dims, kind);
+  return [{ ...local, points: local.points.map((p) => xy.translate(p, origin)) }];
 };
 
 /** BUILTINS maps the name of each built-in outline to its spec. */

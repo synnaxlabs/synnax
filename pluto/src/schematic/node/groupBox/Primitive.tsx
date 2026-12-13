@@ -72,15 +72,16 @@ const Fitted = ({
 export const Primitive = ({
   wall,
   className,
+  nodeKey,
   ...rest
 }: PrimitiveProps): ReactElement =>
   wall == null ? (
-    <Fitted className={className} {...rest} />
+    <Fitted className={className} nodeKey={nodeKey} {...rest} />
   ) : (
     <div
       className={CSS.cls(className, CSS.B("group-box"))}
       style={{ width: wall.dimensions.width, height: wall.dimensions.height }}
     >
-      <Wall wall={wall} />
+      <Wall wall={wall} nodeKey={nodeKey} />
     </div>
   );

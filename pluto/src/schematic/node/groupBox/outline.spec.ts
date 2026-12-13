@@ -33,7 +33,7 @@ describe("GroupBox.boundaryOf", () => {
     ["outline_box", 1.8],
     ["outline_cabinet", 2.5],
   ])("should run the ring of the %s along the middle of its wall", (name, half) => {
-    const ring = GroupBox.boundaryOf(wallOf(builtin(name)));
+    const [ring] = GroupBox.boundaryOf(wallOf(builtin(name)));
     expect(extent(ring)).toEqual({
       x0: half,
       x1: DIMS.width - half,
@@ -45,7 +45,7 @@ describe("GroupBox.boundaryOf", () => {
   });
 
   it("should round the corners of the box ring as the box draws them", () => {
-    const { points } = GroupBox.boundaryOf(wallOf(builtin("outline_box")));
+    const [{ points }] = GroupBox.boundaryOf(wallOf(builtin("outline_box")));
     // No point of the ring falls in the square corner the box rounds off.
     expect(points.some((p) => p.x < 4 && p.y < 4)).toBe(false);
     // The ring passes the corner of radius 10 at 45° within half a pixel.
@@ -57,7 +57,7 @@ describe("GroupBox.boundaryOf", () => {
   });
 
   it("should close the ring of the can across the middle of its top plate", () => {
-    const ring = GroupBox.boundaryOf(wallOf(builtin("outline_can")));
+    const [ring] = GroupBox.boundaryOf(wallOf(builtin("outline_can")));
     const top = ring.points.findIndex(
       (p, i) => p.y === 5.5 && ring.points[(i + 1) % ring.points.length].y === 5.5,
     );
@@ -69,21 +69,45 @@ describe("GroupBox.boundaryOf", () => {
   });
 
   it("should run the ring of a scope along its dashed limit", () => {
-    const ring = GroupBox.boundaryOf(wallOf(builtin("outline_box"), "scope"));
+    const [ring] = GroupBox.boundaryOf(wallOf(builtin("outline_box"), "scope"));
     expect(extent(ring)).toEqual({ x0: 0.625, x1: 199.375, y0: 0.625, y1: 99.375 });
-    const can = GroupBox.boundaryOf(wallOf(builtin("outline_can"), "scope"));
+    const [can] = GroupBox.boundaryOf(wallOf(builtin("outline_can"), "scope"));
     expect(extent(can).y0).toBe(10);
   });
 
-  it("should run the ring of a custom outline along the edge of its box", () => {
-    const ring = GroupBox.boundaryOf(wallOf({ type: "custom", key: "rocket" }));
-    expect(ring.points).toEqual([
-      { x: 0, y: 0 },
-      { x: 200, y: 0 },
-      { x: 200, y: 100 },
-      { x: 0, y: 100 },
+  it("should give a custom outline no ring before it is traced", () => {
+    expect(GroupBox.boundaryOf(wallOf({ type: "custom", key: "rocket" }))).toEqual([]);
+  });
+
+  it("should stretch the trace of a custom outline to its container", () => {
+    const trace: GroupBox.Trace = {
+      size: { width: 50, height: 50 },
+      rings: [
+        {
+          points: [
+            { x: 0, y: 25 },
+            { x: 25, y: 0 },
+            { x: 50, y: 25 },
+          ],
+          halves: [1, 1, 1],
+        },
+      ],
+    };
+    const rings = GroupBox.boundaryOf(
+      wallOf({ type: "custom", key: "rocket" }),
+      { x: 10, y: 20 },
+      trace,
+    );
+    expect(rings).toEqual([
+      {
+        points: [
+          { x: 10, y: 70 },
+          { x: 110, y: 20 },
+          { x: 210, y: 70 },
+        ],
+        halves: [1, 1, 1],
+      },
     ]);
-    expect(ring.halves).toEqual([0.75, 0.75, 0.75, 0.75]);
   });
 
   it("should run the ring of a missing outline along the box it draws", () => {
@@ -93,8 +117,8 @@ describe("GroupBox.boundaryOf", () => {
   });
 
   it("should place the ring with the container's top left at origin", () => {
-    const local = GroupBox.boundaryOf(wallOf(builtin("outline_cabinet")));
-    const placed = GroupBox.boundaryOf(wallOf(builtin("outline_cabinet")), {
+    const [local] = GroupBox.boundaryOf(wallOf(builtin("outline_cabinet")));
+    const [placed] = GroupBox.boundaryOf(wallOf(builtin("outline_cabinet")), {
       x: 40,
       y: -30,
     });
