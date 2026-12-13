@@ -17,13 +17,12 @@ import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/re
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -71,28 +70,11 @@ const offsetOf = (transform: string | undefined): xy.XY => {
 const THEME = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxLight);
 const RADIUS = THEME.sizes.border.radius.small * THEME.sizes.base;
 
-// Single-hook bootstrap so the suspending useEnsure is not followed by other
-// hooks, which trips a React 19 concurrent replay warning (same pattern as
-// table queries.spec.tsx).
 const loadTable = async (
   wrapper: React.FC<PropsWithChildren>,
   key: table.Key,
 ): Promise<void> => {
-  const testID = `loaded-${key}`;
-  const Bootstrap = (): ReactElement => {
-    Table.useEnsure({ key });
-    return <div data-testid={testID} />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Errors.SuspenseBoundary loading={null}>
-        <Bootstrap />
-      </Errors.SuspenseBoundary>,
-      { wrapper },
-    );
-  });
-  await utils.findByTestId(testID);
+  await renderResolved(() => Table.useEnsure({ key }), wrapper);
 };
 
 // The @juggle polyfill reads computed styles, which jsdom leaves empty, so it
