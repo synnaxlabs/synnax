@@ -842,7 +842,9 @@ func (w *logWriter) commitWith(
 		left = max(left, w.keep(lk))
 	}
 	if left > 0 {
-		left, err = w.dropFinal(left)
+		if left, err = w.dropFinal(left); err != nil {
+			return 0, false, err
+		}
 	}
 	// A commit leaves out of samples the keys that skip held, so a later commit of such
 	// a key can raise the end of a writer of data with no write since.
@@ -859,7 +861,7 @@ func (w *logWriter) commitWith(
 		err = w.sealFull(ctx, wait)
 	}
 	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
-		err = w.syncWith(ctx, wait)
+		err = w.syncIn(ctx, wait)
 	}
 	return w.lastCommit, held, err
 }
@@ -1110,7 +1112,7 @@ func (w *logWriter) sealFull(ctx context.Context, wait bool) error {
 			continue
 		}
 		if !synced {
-			if err := w.syncWith(ctx, wait); err != nil {
+			if err := w.syncIn(ctx, wait); err != nil {
 				return err
 			}
 			synced = true
@@ -1420,12 +1422,17 @@ func waitEnded(err error) bool { return errors.Is(err, errWaitEnded) }
 // them. Once the engine starts to close, sync returns ErrDBClosed and syncs nothing. A
 // sync in progress then ends its wait for stamps with ErrDBClosed, and takes back the
 // commits that the stamps were for.
-func (w *logWriter) sync(ctx context.Context) error {
+func (w *logWriter) sync(ctx context.Context) error { return w.syncIn(ctx, true) }
+
+// syncIn syncs as syncWith does, once it enters the append gate, so the close of the
+// engine waits for it. Once the engine starts to close, it syncs nothing and returns
+// ErrDBClosed.
+func (w *logWriter) syncIn(ctx context.Context, wait bool) error {
 	if !w.e.appends.enter() {
 		return ErrDBClosed
 	}
 	defer w.e.appends.exit()
-	return w.syncWith(ctx, true)
+	return w.syncWith(ctx, wait)
 }
 
 // syncWith syncs as sync does. When wait is false, it does not wait for those stamps:
@@ -1568,14 +1575,18 @@ func (w *logWriter) commitAsked() error {
 // not write its clock, once none of them can store, as its Close would, so they take no
 // room until then. It counts them for the report at Close. A key that skip held keeps
 // its samples for its next commit, since some of them can lie on stamps. It returns
-// left, the most samples that a key of batch holds, or zero when it drops them.
+// left, the most samples that a key of batch holds, or zero when it drops them or
+// fails.
 func (w *logWriter) dropFinal(left uint32) (uint32, error) {
 	if w.stamps == nil || w.unstored {
 		return left, nil
 	}
 	final, err := w.stamps.final()
-	if err != nil || !final {
-		return left, err
+	if err != nil {
+		return 0, err
+	}
+	if !final {
+		return left, nil
 	}
 	for _, lk := range w.batch {
 		if lk.w != nil {
