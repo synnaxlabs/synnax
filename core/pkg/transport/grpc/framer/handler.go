@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/errors"
@@ -156,7 +157,7 @@ func (t frameIteratorRequestTranslator) Backward(
 		}
 	}
 	return framer.IteratorRequest{
-		Command:   framer.IteratorCommand(msg.Command),
+		Command:   iterator.Command(msg.Command),
 		Span:      telem.TimeSpan(msg.Span),
 		Bounds:    bounds,
 		Stamp:     telem.TimeStamp(msg.Stamp),
