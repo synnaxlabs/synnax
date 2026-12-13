@@ -90,7 +90,8 @@ struct FactoryConfig {
     /// the device answers, as for UDP. The tasks then set no device status.
     bool connectionless = false;
     /// @brief check_send returns the error that keeps a task from sending to a device.
-    /// A write task sends, and a read task sends when an entry polls.
+    /// A write task sends, and a read task sends when an entry polls or has a start
+    /// request.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
         [](const Device<Properties> &) { return x::errors::NIL; };
     /// @brief header gives the header of each message that a write task sends to dev,
@@ -150,7 +151,7 @@ class Factory final : public task::Factory {
         auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
         if (std::ranges::any_of(entries, [](const auto &e) {
-                return e.poll.has_value();
+                return e.poll.has_value() || !e.start_request.empty();
             }))
             if (const auto check_err = this->cfg.check_send(dev))
                 return {common::ConfigureResult{}, check_err};

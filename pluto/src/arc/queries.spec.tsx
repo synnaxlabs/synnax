@@ -1182,17 +1182,16 @@ describe("Arc queries", () => {
         }),
         { wrapper },
       );
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
       await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 20, y: 0 } })],
-        });
-      });
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 40, y: 0 } })],
-        });
+        await Promise.all(
+          [20, 40].map((x) =>
+            result.current.dispatch.dispatchAsync({
+              key: isolated.key,
+              actions: [arc.setNodePosition({ key: "n1", position: { x, y: 0 } })],
+            }),
+          ),
+        );
       });
       await waitFor(() =>
         expect(result.current.nodes.find((n) => n.key === "n1")?.position).toEqual({

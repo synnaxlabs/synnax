@@ -101,7 +101,7 @@ var (
 // OpenCursor implements Source.
 func (db *DB) OpenCursor(cfg IteratorConfig) Cursor {
 	db.resourceCount.Add(1)
-	c := Cursor{it: Iterator{db: db}}
+	c := Cursor{it: Iterator{db: db, idx: db.idx}}
 	c.it.SetBounds(cfg.Bounds)
 	return c
 }
@@ -164,6 +164,17 @@ func (c *Cursor) Prev() bool {
 	return c.ranges.Prev()
 }
 
+// Reload repeats the last move of the cursor, from where that move started, against the
+// DB as it is now. A move that a delete raced then loads the domain that the DB holds
+// now. Reload returns what the move returns, and false after SetBounds or before the
+// first move. It panics on a cursor of other ranges.
+func (c *Cursor) Reload(ctx context.Context) bool {
+	if c.ranges != nil {
+		panic("domain: Reload of a cursor of other ranges")
+	}
+	return c.it.reload(ctx)
+}
+
 // Valid returns true when the cursor is at a range in its bounds.
 func (c *Cursor) Valid() bool {
 	if c.ranges == nil {
@@ -176,6 +187,17 @@ func (c *Cursor) Valid() bool {
 func (c *Cursor) TimeRange() telem.TimeRange {
 	if c.ranges == nil {
 		return c.it.TimeRange()
+	}
+	return c.ranges.TimeRange()
+}
+
+// ReadRange returns the part of the current range that a read takes, so that a read
+// gets each instant once. On the old layout it is all of the domain after a seek, and
+// the part that the cursor did not pass after Next or Prev. On the pointer log layout
+// it is all of the range, as the steps of a cursor stay in one load.
+func (c *Cursor) ReadRange() telem.TimeRange {
+	if c.ranges == nil {
+		return c.it.readRange
 	}
 	return c.ranges.TimeRange()
 }

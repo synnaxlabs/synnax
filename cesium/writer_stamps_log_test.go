@@ -39,6 +39,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		idx, data cesium.ChannelKey
 		faults    syncFaults
 	)
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpen(cesium.Open(
@@ -46,6 +47,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			"",
 			cesium.WithFS(syncFaultFS{FS: fs, faults: &faults}),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop = StartRun(db.Run)
 	}
@@ -357,6 +359,36 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(read(ctx, data)).To(BeEmpty())
 		Expect(clock.Close()).To(Succeed())
 	})
+
+	It(
+		"Should end, when Run stops, a sync that waits for the stamps of its clock",
+		func(
+			ctx SpecContext,
+		) {
+			clock := openClock(ctx)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			synced := make(chan error, 1)
+			go func() { synced <- w.Sync(ctx) }()
+			Consistently(synced).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+			stop()
+			Eventually(synced).Should(Receive(SatisfyAll(
+				MatchError(cesium.ErrDBClosed),
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"clock %d has not made the stamps from %d to %d durable",
+					idx,
+					10*telem.SecondTS,
+					11*telem.SecondTS,
+				))),
+			)))
+			Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+			Expect(clock.Close()).To(MatchError(cesium.ErrDBClosed))
+			Expect(db.Close()).To(Succeed())
+			open(ctx)
+			Expect(read(ctx, data)).To(BeEmpty())
+		},
+	)
 
 	It("Should keep no stretch of its clock at the close of a writer of data", func(
 		ctx SpecContext,
@@ -791,6 +823,7 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				db        *cesium.DB
 				idx, a, b cesium.ChannelKey
 			)
+			BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 			BeforeEach(func(ctx SpecContext) {
 				db = mustOpenDBOnFS(ctx, openFS(), cesium.WithPointerLog())
 				idx = GenerateChannelKey()
@@ -1055,6 +1088,7 @@ var _ = DescribeTableSubtree("An unstored writer of data against stored stamps",
 		db        *cesium.DB
 		idx, data cesium.ChannelKey
 	)
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		var opts []cesium.Option
 		if pointerLog {
@@ -1122,6 +1156,7 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		data  []cesium.ChannelKey
 		clock *cesium.Writer
 	)
+	BeforeEach(func() { DeferCleanup(func() { db, clock = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(
 			ctx,

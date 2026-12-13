@@ -21,43 +21,6 @@ import (
 // Key uniquely identifies an HTTP server.
 type Key = versions.Key
 
-// Auth holds the credentials that the Driver sends with each request.
-type Auth = versions.Auth
-
-// AuthVariant is implemented by every Auth variant.
-type AuthVariant = versions.AuthVariant
-
-// AuthType is the "type" value that selects a variant of Auth.
-type AuthType = versions.AuthType
-
-const (
-	// NoneAuthType sends no credentials.
-	NoneAuthType AuthType = versions.NoneAuthType
-	// BearerAuthType sends a bearer token in the Authorization header.
-	BearerAuthType AuthType = versions.BearerAuthType
-	// BasicAuthType sends a user name and password with HTTP basic authentication.
-	BasicAuthType AuthType = versions.BasicAuthType
-	// APIKeyHeaderAuthType sends an API key in a request header.
-	APIKeyHeaderAuthType AuthType = versions.APIKeyHeaderAuthType
-	// APIKeyQueryParamAuthType sends an API key in a URL query parameter.
-	APIKeyQueryParamAuthType AuthType = versions.APIKeyQueryParamAuthType
-)
-
-// NoneAuth sends no credentials.
-type NoneAuth = versions.NoneAuth
-
-// BearerAuth sends a bearer token in the Authorization header.
-type BearerAuth = versions.BearerAuth
-
-// BasicAuth sends a user name and password with HTTP basic authentication.
-type BasicAuth = versions.BasicAuth
-
-// APIKeyHeaderAuth sends an API key in a request header.
-type APIKeyHeaderAuth = versions.APIKeyHeaderAuth
-
-// APIKeyQueryParamAuth sends an API key in a URL query parameter.
-type APIKeyQueryParamAuth = versions.APIKeyQueryParamAuth
-
 // BaseResponse carries the fields that every expected response shares.
 type BaseResponse = versions.BaseResponse
 

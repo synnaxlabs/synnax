@@ -61,6 +61,8 @@ cc_library(
         "//client/cpp/udp:client",
         "//client/cpp/udp/socket",
         "//client/cpp/version",
+        "//client/cpp/websocket:client",
+        "//client/cpp/websocket/server",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
