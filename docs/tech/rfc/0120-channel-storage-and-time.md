@@ -24,7 +24,7 @@ channel.
 - **The index channel does five jobs**: It is a time column, a shared position space, a
   write group, a time source, and a fixed reference on the channel record. Users must
   create it first and write it with every channel of its group in each frame
-  (`cesium/writer_stream.go:951-970`).
+  (`cesium/writer_group.go:963-1029`).
 - **A type change breaks every stream**: The frame codec of `core/v0.62.0` fails the
   encode of a series whose type differs from its key's
   (`core/pkg/distribution/framer/codec/codec.go:625-643`), and the TypeScript cache
@@ -733,9 +733,10 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   session. The authority filter runs after the group check: a channel that the writer
   does not control pauses, and the rest of its group writes. The cost is one presence
   count per declared group per frame, as `main` counts per index group
-  (`cesium/writer_stream.go:1012-1052`).
+  (`cesium/writer_group.go:963-1003`).
 - **Kinds**: A writer picks one at open. **Supplied**, the default: each present group
-  has its time in the frame, and a write of stored channels with no `"time"` fails.
+  has its time in the frame, and a write of stored channels with no `"time"` fails
+  (until Phase 50, only in an open that declares groups; see "Index channels").
   **`arrival_timed`**: the framer stamps each present group on arrival, and a write that
   holds `"time"` fails. **`time_of`**: the channels take the stored stamps of another
   channel, the source, from `start`, in one group, and the writer waits for those stamps
@@ -828,10 +829,11 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   group whole, as today. So a session that never writes `"time"` never contends for an
   index, as on `main`. One case differs from `main`: a session at authority 0 that never
   writes `"time"` still holds an added index against another session at authority 0, and
-  until Phase 28 a writer of channels without their index channel takes the stored kind,
-  as today. From Phase 44 the Core makes a stored channel with no index channel (§5).
-  `is_index=`, `index=`, and index keys in a write work on the Core until Phase 50, and
-  in each client until its removal phase (46 to 49).
+  until Phase 50 an open that declares no groups and no kind takes the stored kind for
+  channels without their index channel, as today. From Phase 28 an open that declares
+  groups or a kind follows its kind. From Phase 44 the Core makes a stored channel with
+  no index channel (§5). `is_index=`, `index=`, and index keys in a write work on the
+  Core until Phase 50, and in each client until its removal phase (46 to 49).
 - **Other producers**: The metrics service and scripts give no groups. Driver common
   code builds one time series per group, where `generate_index_data` copies one per
   index channel today (`driver/common/sample_clock.h:222-244`). Phase 31 adds the group
@@ -1418,7 +1420,8 @@ and 19 (RFC 0121 §12); RFC 0119 Phase 39, which documents the new model, on Pha
 
 Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase 13 adds
 `WriterResponse.clocks`. Phase 28 adds the writer config fields and keeps field 9
-(`auto_index`) as `arrival_timed` until Phase 50. Phase 21 picks a primary for each
+(`auto_index`) with its meaning on `main` until Phase 50: a write that holds the index
+uses its stamps, where an `arrival_timed` write fails. Phase 21 picks a primary for each
 calculation record that has none. Phase 44 deletes the stored `<name>_time` records
 after it retargets their references. Phases 32 to 40 mint one schema version each, with
 migrations, for each schema that the Port maps of §4.9 name: the NI device (from v2);
