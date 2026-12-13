@@ -79,15 +79,16 @@ export const matched = (state: schematic.symbol.State, value: StateValues): numb
 };
 
 /**
- * unknown returns whether state is the state of a driven valve whose channel has no
- * data. Such a valve shows no state: it draws as shut, and no look of its state
- * applies.
+ * @returns the value that state draws at value. A driven valve whose channel has no
+ * data draws as shut, in its color and its looks. Any other state draws its match.
  */
-const unknown = (state: schematic.symbol.State, value: StateValues): boolean => {
-  if (state.type !== "enumeration" || state.enumeration == null) return false;
-  if (!MUTED.has(state.enumeration)) return false;
+export const drawn = (state: schematic.symbol.State, value: StateValues): number => {
+  const shut =
+    state.type === "enumeration" && state.enumeration != null
+      ? MUTED.get(state.enumeration)
+      : undefined;
   const v = typeof value === "number" ? value : value.get(state.key);
-  return v != null && Number.isNaN(v);
+  return shut != null && v != null && Number.isNaN(v) ? shut : matched(state, value);
 };
 
 const entryColor = (
@@ -100,8 +101,7 @@ const entryColor = (
       ? []
       : (ctx.enumerations.get(state.enumeration)?.entries ?? []);
   const muted = state.enumeration == null ? undefined : MUTED.get(state.enumeration);
-  const value =
-    muted != null && unknown(state, ctx.value) ? muted : matched(state, ctx.value);
+  const value = drawn(state, ctx.value);
   const entry =
     entries.find((e) => e.value === value) ??
     entries.find((e) => e.value === state.default);
@@ -158,8 +158,7 @@ const resolvePaint = (
 
 /**
  * @returns whether look applies when the states of a symbol are at value. A look on a
- * state that states lacks, or on the state of a driven valve with no data, never
- * applies.
+ * state that states lacks never applies.
  */
 export const applies = (
   look: schematic.symbol.Look,
@@ -168,11 +167,7 @@ export const applies = (
 ): boolean => {
   if (look.when == null) return true;
   const state = states.get(look.when.state);
-  return (
-    state != null &&
-    !unknown(state, value) &&
-    look.when.values.includes(matched(state, value))
-  );
+  return state != null && look.when.values.includes(drawn(state, value));
 };
 
 interface ResolvedLook {

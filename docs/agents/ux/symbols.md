@@ -104,10 +104,13 @@
   selects and moves the valve, and no press sends it a command.
 - A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
-- An open valve fills its body and its actuator at 40% of its color. A shut valve draws
-  in the theme's line gray with an empty body, unless its shut state has a color of its
-  own. A valve whose channel has no data draws as shut, a normally open one too. A valve
-  whose state has no source shows no state, so it draws in its color.
+- The body of an open valve fills at 40% of its color, and its actuator fills while it
+  is driven, so a normally open valve fills only its body while open and only its
+  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
+  unless its shut state has a color of its own. A valve whose channel has no data draws
+  as shut, in its color and its looks, a custom symbol's too. A valve whose state has no
+  source draws its rest state in its color: a valve hollow, a normally open valve with
+  its body filled.
 
 ## Schematic editing
 
