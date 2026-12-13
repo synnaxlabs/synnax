@@ -12,11 +12,12 @@ import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import type { xy } from "@synnaxlabs/x";
+import { location, type xy } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
+import { Route } from "@/schematic/edge/common/route";
 import { Node } from "@/schematic/node";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -30,6 +31,8 @@ const SynnaxWrapper = createSynnaxWrapper({
 const WALL = 1.5;
 /** TOLERANCE is how far, in pixels, a casing wall may sit from its pipe's wall. */
 const TOLERANCE = 0.3;
+/** LAP is how far, in pixels, a casing and its walls run on past each port. */
+const LAP = 1;
 
 /** The pumps whose suction stub leaves from a side, and the key of its handle. */
 const SUCTIONS: Array<[name: string, handle: string]> = [
@@ -55,9 +58,20 @@ const WIDE = [
   "liquid_ring_compressor",
 ];
 
+/** Reach is how far each thing at a port reaches past the center of its handle, in
+ * pixels along the way out of the handle. */
+interface Reach {
+  /** pipe is the end of the pipe on the handle. */
+  pipe: number;
+  casing: number;
+  walls: number;
+}
+
 interface Rendered {
   /** handle returns the center of a handle, from the top left of the flow. */
   handle: (key: string) => xy.XY;
+  /** reach measures the port of handle key, which holds a pipe of outer width tube. */
+  reach: (key: string, tube: number) => Reach;
   /** ends are the ends of each casing wall, from the top left of the flow. */
   ends: xy.XY[];
   /** box is the box the drawing keeps, from the top left of the flow. */
@@ -130,17 +144,56 @@ const renderPump = async (
     toFlow(w, w.getPointAtLength(0)),
     toFlow(w, w.getPointAtLength(w.getTotalLength())),
   ]);
-  const handle = (key: string): xy.XY => {
+  const handleOf = (key: string): Element => {
     const el = node.querySelector(`.${CSS.BE("handle", key)}`);
     if (el == null) throw new Error(`no handle ${key}`);
-    const r = el.getBoundingClientRect();
+    return el;
+  };
+  const handle = (key: string): xy.XY => {
+    const r = handleOf(key).getBoundingClientRect();
     return { x: r.x + r.width / 2 - origin.left, y: r.y + r.height / 2 - origin.top };
+  };
+  // Each path of a pump moves and draws lines only, so its numbers are its points.
+  const vertices = (paths: SVGPathElement[]): xy.XY[] =>
+    paths.flatMap((el) => {
+      const v = (el.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+      return Array.from({ length: Math.floor(v.length / 2) }, (_, i) =>
+        toFlow(el, new DOMPoint(v[2 * i], v[2 * i + 1])),
+      );
+    });
+  // The first casing path is the casing's outline.
+  const casing = node.querySelector<SVGPathElement>(".pluto-pump__casing");
+  if (casing == null) throw new Error("pump has no casing");
+  const reach = (key: string, tube: number): Reach => {
+    const el = handleOf(key);
+    const side = el.getAttribute("data-handlepos") ?? "";
+    if (!location.isOuter(side)) throw new Error(`handle ${key} has no side`);
+    const d = Route.OUTWARD[side];
+    const c = handle(key);
+    const along = (p: xy.XY): number => (p.x - c.x) * d.x + (p.y - c.y) * d.y;
+    const across = (p: xy.XY): number =>
+      Math.abs((p.x - c.x) * d.y - (p.y - c.y) * d.x);
+    const farthest = (paths: SVGPathElement[]): number =>
+      Math.max(
+        ...vertices(paths)
+          .filter((p) => across(p) <= tube / 2 + 1)
+          .map(along),
+      );
+    const r = el.getBoundingClientRect();
+    // A pipe ends TUCK inside the outer edge of its handle.
+    const edge = (d.x === 0 ? r.height : r.width) / 2;
+    return {
+      pipe: edge - Route.TUCK,
+      casing: farthest([casing]),
+      walls: farthest(walls),
+    };
   };
   const frame = node.querySelector(`.${CSS.BE("custom-drawing", "frame")}`);
   if (frame == null) throw new Error("drawing has no frame");
   const r = frame.getBoundingClientRect();
   return {
     handle,
+    reach,
     ends,
     box: new DOMRect(r.x - origin.left, r.y - origin.top, r.width, r.height),
   };
@@ -152,8 +205,9 @@ const expectMeetsAt = ({ handle, ends }: Rendered, key: string, tube: number): v
   const port = handle(key);
   const across = key === "4" ? "x" : "y";
   const along = key === "4" ? "y" : "x";
+  // Each wall ends a pixel past its port.
   const meeting = ends
-    .filter((e) => Math.abs(e[along] - port[along]) < 1)
+    .filter((e) => Math.abs(e[along] - port[along]) < LAP + 1)
     .map((e) => e[across] - port[across])
     .sort((a, b) => a - b);
   const half = tube / 2 - WALL / 2;
@@ -212,6 +266,40 @@ describe("Pump symbols", () => {
     expect(box.width).toBeCloseTo(size, 0);
     expect(box.height).toBeCloseTo(size, 0);
     expect(handle("1").y).toBeCloseTo(box.y + box.height / 2, 0);
+  });
+
+  // Each kind, with a pipe on each port that opens into its casing.
+  const KINDS = SUCTIONS.filter(([, key]) => key === "1").map(
+    ([name]): [string, string[]] => [
+      name,
+      name === "ejection_pump" ? ["1", "2", "4"] : ["1", "2"],
+    ],
+  );
+
+  describe.each(KINDS)("%s", (name, keys) => {
+    it.each([
+      [10, 0.5],
+      [10, 1],
+      [10, 2],
+      [20, 0.5],
+      [20, 1],
+      [20, 2],
+    ])(
+      "should run its casing past the end of a pipe %i wide at scale %s",
+      async (tube, scale) => {
+        const { reach } = await renderPump(
+          name,
+          keys.map((key): [string, number] => [key, tube]),
+          scale,
+        );
+        for (const key of keys) {
+          const { pipe, casing, walls } = reach(key, tube);
+          expect(casing, `casing at port ${key}`).toBeGreaterThan(pipe);
+          expect(walls, `walls at port ${key}`).toBeGreaterThan(pipe);
+          expect(Math.abs(casing - LAP), `lap at port ${key}`).toBeLessThan(TOLERANCE);
+        }
+      },
+    );
   });
 
   it("should raise the discharge of a volute above its suction", async () => {
