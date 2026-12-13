@@ -231,7 +231,7 @@ func (p *placer) locate(ctx context.Context) error {
 // ended returns true when the samples are ahead on a stretch that no writer of the
 // clock can stamp again. Every stamp of that stretch is then visible.
 func (p *placer) ended() (bool, error) {
-	if !p.stored || !p.ahead || p.misplaced {
+	if !p.ahead || p.misplaced {
 		return false, nil
 	}
 	return p.st.Ended(p.next.DomainIndex())
