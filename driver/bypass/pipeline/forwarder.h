@@ -362,8 +362,9 @@ class Forwarder {
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     synnax::framer::WriterConfig config;
-    /// @brief config with each authority change that the task queued. Requires mu.
-    synnax::framer::WriterConfig requested;
+    /// @brief the authority of each channel of config after each authority change that
+    /// the task queued. Kept only with an order, which reads it. Requires mu.
+    std::vector<x::control::Authority> requested;
     const std::shared_ptr<Budget> budget;
     const std::chrono::nanoseconds drop_report_interval;
     const std::chrono::nanoseconds drain_timeout;
@@ -405,6 +406,10 @@ class Forwarder {
     std::deque<Op> outage;
     /// @brief the marks in order of the authority changes of outage, oldest first.
     std::deque<std::uint64_t> outage_changes;
+    /// @brief how many of the last authority changes of outage the task made while
+    /// the forwarder waited for its turn to open. These are live, so they do not cap
+    /// the open or the changes before them.
+    size_t live_changes = 0;
     /// @brief the segment header once segment_header gives one, for the timestamps
     /// of live frames.
     std::optional<spool::Header> index_header;
@@ -954,6 +959,7 @@ class Forwarder {
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
+                this->live_changes = this->turn_waiting ? this->live_changes + 1 : 0;
             }
             if (refused) {
                 this->batch.erase(
@@ -1072,10 +1078,36 @@ class Forwarder {
         );
     }
 
+    /// @brief applies authorities to requested, as Authorities::apply does to a
+    /// config. Requires mu.
+    /// @returns true when it lowers the authority of a channel.
+    bool request_locked(const ::driver::pipeline::Authorities &authorities) {
+        bool lowers = false;
+        const auto set = [&](const size_t at, const x::control::Authority next) {
+            if (next < this->requested[at]) lowers = true;
+            this->requested[at] = next;
+        };
+        const auto &values = authorities.authorities;
+        if (authorities.keys.empty()) {
+            const auto all = values.empty() ? x::control::AUTHORITY_ABSOLUTE
+                                            : values[0];
+            for (size_t i = 0; i < this->requested.size(); i++)
+                set(i, values.size() == this->requested.size() ? values[i] : all);
+            return lowers;
+        }
+        const auto &channels = this->config.channels;
+        for (size_t i = 0; i < authorities.keys.size(); i++) {
+            const auto it = std::ranges::find(channels, authorities.keys[i]);
+            if (it == channels.end()) continue;
+            set(it - channels.begin(), values[values.size() == 1 ? 0 : i]);
+        }
+        return lowers;
+    }
+
     /// @returns the authority of each channel after the changes of the outage, also
-    /// those that a replay queued and did not send yet. The live changes in the queue
-    /// stay out, so the frames before them go to the Core at the authority that they
-    /// were written with.
+    /// those that a replay queued and did not send yet. The live changes, in the queue
+    /// or spooled while the forwarder waited for its turn, stay out, so the frames
+    /// before them go to the Core at the authority that they were written with.
     std::vector<x::control::Authority> newest_authorities() {
         auto config = this->config;
         {
@@ -1087,9 +1119,13 @@ class Forwarder {
                     auth != nullptr && entry.replayed)
                     auth->apply(config);
         }
+        size_t capping = this->outage_changes.size() - this->live_changes;
         for (const auto &op: this->outage)
-            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op))
+            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op);
+                auth != nullptr && capping > 0) {
                 auth->apply(config);
+                capping--;
+            }
         return per_channel(config);
     }
 
@@ -1113,11 +1149,16 @@ class Forwarder {
         const std::vector<x::control::Authority> &newest
     ) {
         if (this->outage.empty()) return;
+        size_t capping = this->outage_changes.size() - this->live_changes;
+        this->live_changes = 0;
         for (auto &op: this->outage) {
             auto *auth = std::get_if<::driver::pipeline::Authorities>(&op);
             if (auth == nullptr) continue;
             auth->apply(opened);
-            cap(opened, newest);
+            if (capping > 0) {
+                cap(opened, newest);
+                capping--;
+            }
             *auth = {.keys = opened.channels, .authorities = opened.authorities};
         }
         {
@@ -1159,6 +1200,7 @@ class Forwarder {
                     this->spool->share(key);
         this->outage.clear();
         this->outage_changes.clear();
+        this->live_changes = 0;
         this->order->remove_changes(this->owner);
     }
 
@@ -1224,22 +1266,13 @@ class Forwarder {
         if (const auto err = this->segment->sync()) this->failed_sync(err);
     }
 
-    /// @brief sends the ops of the queue before its first authority change to the
-    /// spool, and syncs the segment when the sync interval is due. The change and the
-    /// ops after it stay in the queue, so the change stays live and does not cap the
-    /// authority of the next open, whenever the wait polls.
+    /// @brief sends the queue to the spool, and syncs the segment when the sync
+    /// interval is due.
     void spool_turn_wait() {
         {
             std::lock_guard lock(this->mu);
-            const auto change = std::ranges::find_if(this->queue, [](const Entry &e) {
-                return std::holds_alternative<::driver::pipeline::Authorities>(e.op);
-            });
-            if (change == this->queue.begin()) return;
-            this->batch.assign(
-                std::make_move_iterator(this->queue.begin()),
-                std::make_move_iterator(change)
-            );
-            this->queue.erase(this->queue.begin(), change);
+            if (this->queue.empty()) return;
+            this->batch.swap(this->queue);
         }
         this->spool_batch();
         if (this->segment == nullptr) return;
@@ -2522,7 +2555,7 @@ public:
     ):
         server(std::move(server)),
         config(std::move(config)),
-        requested(this->config),
+        requested(per_channel(this->config)),
         budget(cfg.budget),
         drop_report_interval(cfg.drop_report_interval.chrono()),
         drain_timeout(cfg.drain_timeout.chrono()),
@@ -2789,12 +2822,8 @@ public:
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
-            const auto prior = per_channel(this->requested);
-            authorities.apply(this->requested);
-            const auto next = per_channel(this->requested);
-            if (entry.extra != nullptr)
-                for (size_t i = 0; i < next.size(); i++)
-                    if (next[i] < prior[i]) entry.extra->releases = true;
+            if (this->order != nullptr)
+                entry.extra->releases = this->request_locked(authorities);
             this->budget->reserve(entry.bytes, true);
             this->spill = nullptr;
             this->spilling.store(false, std::memory_order_relaxed);
