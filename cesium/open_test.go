@@ -877,8 +877,8 @@ func setMeta(s fs.FS, key cesium.ChannelKey, fields map[string]any) {
 	Expect(w.Close()).To(Succeed())
 }
 
-// openReporting opens a DB on s with opts whose error handler sends each error to the
-// returned channel.
+// openReporting opens a DB on s with opts and an error handler that sends each error
+// to the returned channel.
 func openReporting(
 	ctx SpecContext,
 	s fs.FS,

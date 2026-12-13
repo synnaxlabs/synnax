@@ -122,8 +122,8 @@ func (db *DB) keepDirs(ch []Channel, n int) error {
 }
 
 // RetrieveChannels retrieves the channels by the specified keys. It is atomic and will
-// either return all the channels or no channels if there is an error. It fails for a
-// key as RetrieveChannel does.
+// either return all the channels or no channels if there is an error. It returns the
+// error of RetrieveChannel for the first key that fails.
 func (db *DB) RetrieveChannels(
 	ctx context.Context,
 	keys ...ChannelKey,

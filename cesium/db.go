@@ -73,7 +73,8 @@ var (
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
 	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
 	// directory whose metadata is missing or invalid, or whose index Open could not
-	// load. It also marks the error of a retrieve of the key of a skipped directory.
+	// load. It also marks the error of RetrieveChannel on the key of a skipped
+	// directory.
 	ErrMetaInvalid = meta.ErrInvalid
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
