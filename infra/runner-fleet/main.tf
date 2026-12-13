@@ -100,8 +100,10 @@ resource "aws_iam_role_policy" "describe_instances" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect   = "Allow"
-      Action   = ["ec2:DescribeInstances", "ec2:DescribeVolumes"]
+      Effect = "Allow"
+      Action = [
+        "ec2:DescribeInstances", "ec2:DescribeVolumes", "ec2:DescribeSpotPriceHistory",
+      ]
       Resource = "*"
     }]
   })

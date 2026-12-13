@@ -10,11 +10,12 @@
 import {
   type Middleware,
   NoTLS,
+  RequiresTLS,
   Timeout,
   Unreachable,
   UntrustedCertificate,
 } from "@synnaxlabs/freighter";
-import { array, errors, strings, type url } from "@synnaxlabs/x";
+import { array, errors, runtime, strings, type url } from "@synnaxlabs/x";
 import * as z from "zod";
 
 export class SynnaxError extends /* @__PURE__ */ errors.createTyped("sy") {}
@@ -162,11 +163,16 @@ export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconne
 
 /**
  * Whether the error means the Core could not be reached: a request that failed on the
- * wire or got no response in time, or one short-circuited while the connection is known
- * unreachable.
+ * wire, failed on the TLS setting or certificate of the Core, or got no response in
+ * time, or one short-circuited while the connection is known unreachable.
  */
 export const isConnectionError = (err: unknown): boolean =>
-  Unreachable.matches(err) || Timeout.matches(err) || DisconnectedError.matches(err);
+  Unreachable.matches(err) ||
+  NoTLS.matches(err) ||
+  RequiresTLS.matches(err) ||
+  UntrustedCertificate.matches(err) ||
+  Timeout.matches(err) ||
+  DisconnectedError.matches(err);
 
 // The status text of each kind of InternalError: what failed, then what the user loses
 // and what to do now.
@@ -406,6 +412,9 @@ const encode: errors.Encoder = (error) => {
 /** Registers the decoders of the Core's errors, so each one survives the wire. */
 export const registerErrors = (): void => errors.register({ encode, decode });
 
+const CERTIFICATE_DOCS =
+  "https://docs.synnaxlabs.com/reference/enterprise/certificates#install-the-certificate";
+
 /**
  * @returns a middleware that decodes the errors of a transport to the Core at address,
  * and says in each connection error what the user can do about it.
@@ -422,25 +431,44 @@ export const createErrorsMiddleware =
         err.message = err.hint == null ? message : `${message}. ${err.hint}`;
       }
       const core = `${address.host}:${address.port}`;
+      // A browser has no insecure or caCert setting to name.
+      const browser = runtime.usesBrowserNetwork();
+      const trust = caCertUnsupported
+        ? "Start Deno with --cert, or set DENO_CERT,"
+        : "Set caCert or SYNNAX_CLIENT_CA_CERT";
       // A request can carry the error of a nested request, such as a login.
-      if (err instanceof NoTLS && !(err.cause instanceof NoTLS))
-        throw new NoTLS(
-          `The Core at ${core} does not use TLS. If it runs with --insecure, set ` +
-            "insecure: true or SYNNAX_CLIENT_INSECURE=true.",
-          { cause: err },
-        );
+      if (err instanceof NoTLS && !(err.cause instanceof NoTLS)) {
+        const fix = browser
+          ? "Connect without TLS."
+          : "If it runs with --insecure, set insecure: true or " +
+            "SYNNAX_CLIENT_INSECURE=true.";
+        throw new NoTLS(`The Core at ${core} does not use TLS. ${fix}`, { cause: err });
+      }
+      if (err instanceof RequiresTLS && !(err.cause instanceof RequiresTLS)) {
+        const untrusted = UntrustedCertificate.matches(err.cause);
+        let text = `The Core at ${core} uses TLS.`;
+        if (browser && untrusted)
+          text =
+            `The Core at ${core} uses TLS, but this computer does not trust its ` +
+            "certificate. Install the Core's CA certificate, then connect with TLS. " +
+            `See ${CERTIFICATE_DOCS}.`;
+        else if (browser) text += " Connect with TLS.";
+        else {
+          text += " Set insecure: false or SYNNAX_CLIENT_INSECURE=false.";
+          if (untrusted) text += ` ${trust} to the CA certificate that signed it.`;
+        }
+        throw new RequiresTLS(text, { cause: err });
+      }
       if (
         err instanceof UntrustedCertificate &&
         !(err.cause instanceof UntrustedCertificate)
       ) {
-        const trust = caCertUnsupported
-          ? "Start Deno with --cert, or set DENO_CERT,"
-          : "Set caCert or SYNNAX_CLIENT_CA_CERT";
-        throw new UntrustedCertificate(
-          `The certificate of the Core at ${core} is not trusted. ${trust} to the CA ` +
-            "certificate that signed it.",
-          { cause: err },
-        );
+        const text = browser
+          ? `This computer does not trust the certificate of the Core at ${core}. ` +
+            `Install the Core's CA certificate. See ${CERTIFICATE_DOCS}.`
+          : `The certificate of the Core at ${core} is not trusted. ${trust} to the CA ` +
+            "certificate that signed it.";
+        throw new UntrustedCertificate(text, { cause: err });
       }
       throw errors.fromUnknown(err);
     }
