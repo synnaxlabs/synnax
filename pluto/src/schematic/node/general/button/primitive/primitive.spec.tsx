@@ -145,6 +145,23 @@ describe("button symbol", () => {
       expect(onClick).not.toHaveBeenCalled();
     });
 
+    it("should release a momentary press that ends outside the button", () => {
+      const onMouseDown = vi.fn();
+      const onMouseUp = vi.fn();
+      const { container } = render(
+        <Primitive.Button
+          mode="momentary"
+          onMouseDown={onMouseDown}
+          onMouseUp={onMouseUp}
+        />,
+      );
+      fireEvent.mouseDown(getButton(container));
+      fireEvent.mouseUp(document.body);
+      expect(onMouseUp).toHaveBeenCalledTimes(1);
+      fireEvent.mouseUp(document.body);
+      expect(onMouseUp).toHaveBeenCalledTimes(1);
+    });
+
     it("should send nothing from a disabled button in any mode", () => {
       for (const mode of ["fire", "momentary", "pulse"] as const) {
         const onClick = vi.fn();

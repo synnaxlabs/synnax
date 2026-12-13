@@ -12,7 +12,13 @@ import "@/schematic/node/general/button/button.css";
 import type { schematic } from "@synnaxlabs/client";
 import { Button as Base } from "@synnaxlabs/lyra/button";
 import { color, TimeSpan } from "@synnaxlabs/x";
-import type { CSSProperties, MouseEventHandler, ReactElement } from "react";
+import {
+  type CSSProperties,
+  type MouseEventHandler,
+  type ReactElement,
+  useEffect,
+  useRef,
+} from "react";
 
 import { CSS } from "@/css";
 import { Handle } from "@/schematic/node/common/handle";
@@ -32,6 +38,26 @@ const primaryOnly = (
         if (e.button === LEFT_BUTTON) handler(e);
       };
 
+// The release of a press can land outside the button, so it is heard on the window.
+const useWindowRelease = (onRelease?: () => void): (() => void) | undefined => {
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  if (onRelease == null) return undefined;
+  return () => {
+    stop.current?.();
+    const handleUp = (e: MouseEvent): void => {
+      if (e.button !== LEFT_BUTTON) return;
+      stop.current?.();
+      onRelease();
+    };
+    window.addEventListener("mouseup", handleUp, true);
+    stop.current = () => {
+      window.removeEventListener("mouseup", handleUp, true);
+      stop.current = null;
+    };
+  };
+};
+
 interface ButtonProps extends Partial<
   Pick<schematic.ButtonNodeConfig, "orientation" | "size" | "mode" | "onClickDelay">
 > {
@@ -41,7 +67,7 @@ interface ButtonProps extends Partial<
   disabled?: boolean;
   onClick?: MouseEventHandler<HTMLButtonElement>;
   onMouseDown?: MouseEventHandler<HTMLButtonElement>;
-  onMouseUp?: MouseEventHandler<HTMLButtonElement>;
+  onMouseUp?: () => void;
 }
 
 export const Button = ({
@@ -67,13 +93,16 @@ export const Button = ({
   // pulse keeps its raw press edge. Momentary always acts on raw press/release:
   // the hold is the actuation, so a hold delay has no meaning there.
   const delayed = (delay ?? 0) > 0;
-  let handlers: Pick<ButtonProps, "onClick" | "onMouseDown" | "onMouseUp">;
+  const holdRelease = useWindowRelease(onMouseUp);
+  let handlers: Pick<ButtonProps, "onClick" | "onMouseDown">;
   // A disabled Lyra button still passes a press and a release to their handlers.
   if (disabled) handlers = {};
   else if (mode === "momentary")
     handlers = {
-      onMouseDown: primaryOnly(onMouseDown),
-      onMouseUp: primaryOnly(onMouseUp),
+      onMouseDown: primaryOnly((e) => {
+        onMouseDown?.(e);
+        holdRelease?.();
+      }),
     };
   else if (mode === "pulse")
     handlers = delayed
