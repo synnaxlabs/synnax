@@ -203,12 +203,17 @@ describe("Vessel symbols", () => {
      * of the corner's height, when the corner spans half the width. */
     const HEAD = 1 - Math.sqrt(0.75);
 
-    const renderTank = async (radius: xy.XY): Promise<Element> => {
+    const renderTank = async (
+      radius: xy.XY,
+      input: Omit<Node.Input<"tank">, "variant"> = {},
+      selected = false,
+    ): Promise<Element> => {
       const Tank = Node.REGISTRY.tank.Node;
       const config = Node.createConfig({
         variant: "tank",
         dimensions: SIZE,
         borderRadius: border.constructRadius(radius),
+        ...input,
       });
       const nodeTypes: NodeTypes = {
         tank: ({ id }) => (
@@ -216,7 +221,7 @@ describe("Vessel symbols", () => {
         ),
       };
       const nodes: RFNode[] = [
-        { id: "tank", type: "tank", position: SYMBOL_POSITION, data: {} },
+        { id: "tank", type: "tank", position: SYMBOL_POSITION, data: {}, selected },
       ];
       const { container } = await renderThemed(
         <SynnaxWrapper>
@@ -240,6 +245,82 @@ describe("Vessel symbols", () => {
       return container;
     };
 
+    const renderBox = async (
+      input: Omit<Node.Input<"box">, "variant">,
+    ): Promise<Element> => {
+      const Box = Node.REGISTRY.box.Node;
+      const config = Node.createConfig({ variant: "box", dimensions: SIZE, ...input });
+      const nodeTypes: NodeTypes = {
+        box: ({ id }) => (
+          <Box nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        ),
+      };
+      const nodes: RFNode[] = [
+        { id: "box", type: "box", position: SYMBOL_POSITION, data: {} },
+      ];
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <ReactFlow
+                  className={CSS.B("schematic")}
+                  nodes={nodes}
+                  nodeTypes={nodeTypes}
+                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                />
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      await vi.waitFor(() =>
+        expect(container.querySelector(`.${CSS.BE("tank", "ring")}`)).not.toBeNull(),
+      );
+      return container;
+    };
+
+    /** ringOf returns a symbol's wall ring, hit tested on its fill alone, once React
+     * Flow has measured the node and shows it to hit testing. */
+    const ringOf = async (container: Element): Promise<[HTMLElement, Element]> => {
+      const tank = container.querySelector<HTMLElement>(`.${CSS.B("tank")}`);
+      const ring = container.querySelector<SVGPathElement>(
+        `.${CSS.BE("tank", "ring")}`,
+      );
+      const node = container.querySelector(".react-flow__node");
+      if (tank == null || ring == null || node == null) throw new Error("no wall");
+      ring.style.pointerEvents = "visibleFill";
+      await vi.waitFor(() => expect(getComputedStyle(node).visibility).toBe("visible"));
+      return [tank, ring];
+    };
+
+    it("should leave its fill under the selection tint", async () => {
+      const container = await renderTank(
+        { x: 50, y: 10 },
+        { fillColor: { type: "fixed", value: "#ff0000" } },
+        true,
+      );
+      const [tank, ring] = await ringOf(container);
+      // The tint is an inset shadow: it paints over a background, under any content.
+      const style = getComputedStyle(tank);
+      expect(style.backgroundColor).toBe("rgb(255, 0, 0)");
+      expect(style.boxShadow).toContain("inset");
+      const { x, y, width, height } = tank.getBoundingClientRect();
+      expect(document.elementsFromPoint(x + width / 2, y + height / 2)).not.toContain(
+        ring,
+      );
+      expect(document.elementsFromPoint(x + width / 2, y + 0.5)).toContain(ring);
+    });
+
+    it("should keep the outer corners of a box round under a wide stroke", async () => {
+      const container = await renderBox({ strokeWidth: 10, borderRadius: 3 });
+      const [box, ring] = await ringOf(container);
+      const { x, y } = box.getBoundingClientRect();
+      expect(document.elementsFromPoint(x + 0.4, y + 0.4)).not.toContain(ring);
+      expect(document.elementsFromPoint(x + 5, y + 0.5)).toContain(ring);
+      expect(document.elementsFromPoint(x + 0.5, y + 5)).toContain(ring);
+    });
+
     const nozzle = (container: Element, id: string): xy.XY => {
       const el = container.querySelector<HTMLElement>(`.${CSS.BE("handle", id)}`);
       if (el == null) throw new Error(`no handle ${id}`);
@@ -258,6 +339,75 @@ describe("Vessel symbols", () => {
       expect(nozzle(container, "3")).toEqual({ x: 75, ...top });
       expect(nozzle(container, "5")).toEqual({ x: 25, ...bottom });
       expect(nozzle(container, "6")).toEqual({ x: 75, ...bottom });
+    });
+
+    it("should draw its wall in its symbol color over its whole box", async () => {
+      const container = await renderTank({ x: 50, y: 10 });
+      const tank = container.querySelector<HTMLElement>(`.${CSS.B("tank")}`);
+      const wall = container.querySelector(`.${CSS.BE("tank", "wall")}`);
+      const path = wall?.querySelector("path");
+      if (tank == null || wall == null || path == null) throw new Error("no tank wall");
+      const { x, y, width, height } = tank.getBoundingClientRect();
+      expect(wall.getBoundingClientRect()).toMatchObject({ x, y, width, height });
+      const probe = document.createElement("div");
+      probe.style.color = "var(--pluto-symbol-display)";
+      tank.appendChild(probe);
+      const symbolColor = getComputedStyle(probe).color;
+      probe.remove();
+      expect(getComputedStyle(path).fill).toBe(symbolColor);
+      expect(getComputedStyle(tank).borderTopWidth).toBe("0px");
+    });
+
+    it.each([
+      [
+        "in a symbol list",
+        (config: Node.ConfigOf<"tank">) => (
+          <div style={{ position: "relative", width: 300, height: 300 }}>
+            <Node.REGISTRY.tank.Preview {...config} />
+          </div>
+        ),
+      ],
+      [
+        "in a thumbnail",
+        (config: Node.ConfigOf<"tank">) => <Node.Thumbnail config={config} />,
+      ],
+    ])("should draw its wall over its own box %s", async (_, host) => {
+      const config = Node.createConfig({ variant: "tank", dimensions: SIZE });
+      const { container } = await renderThemed(
+        <SynnaxWrapper>{host(config)}</SynnaxWrapper>,
+      );
+      const tank = container.querySelector(`.${CSS.B("tank")}`);
+      const wall = container.querySelector(`.${CSS.BE("tank", "wall")}`);
+      if (tank == null || wall == null) throw new Error("no tank wall");
+      const { x, y, width, height } = tank.getBoundingClientRect();
+      expect(wall.getBoundingClientRect()).toMatchObject({ x, y, width, height });
+    });
+
+    it("should paint a label in its center over its fill", async () => {
+      const container = await renderTank(
+        { x: 50, y: 10 },
+        {
+          fillColor: { type: "fixed", value: "#ff0000" },
+          label: { label: "Tank", orientation: "center" },
+        },
+      );
+      const label = container.querySelector<HTMLElement>(
+        `.${CSS.BE("symbol", "label")}`,
+      );
+      const path = container.querySelector<SVGPathElement>(
+        `.${CSS.BE("tank", "wall")} path`,
+      );
+      if (label == null || path == null) throw new Error("no label or wall");
+      // Hit testing follows paint order, so both take the pointer for the probe.
+      path.style.pointerEvents = "all";
+      label.style.pointerEvents = "auto";
+      // React Flow hides a node from hit testing until it measures the node.
+      const node = label.closest(".react-flow__node");
+      if (node == null) throw new Error("no node");
+      await vi.waitFor(() => expect(getComputedStyle(node).visibility).toBe("visible"));
+      const { x, y, width, height } = label.getBoundingClientRect();
+      const top = document.elementFromPoint(x + width / 2, y + height / 2);
+      expect(label.contains(top)).toBe(true);
     });
   });
 });

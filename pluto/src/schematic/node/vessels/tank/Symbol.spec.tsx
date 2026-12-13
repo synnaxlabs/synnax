@@ -10,7 +10,7 @@
 import { type channel, color, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { color as xcolor, uuid } from "@synnaxlabs/x";
+import { border, color as xcolor, uuid } from "@synnaxlabs/x";
 import {
   act,
   render,
@@ -110,6 +110,24 @@ describe("Tank.Symbol", () => {
     await waitFor(() => expect(updated).toHaveBeenCalled());
     expect(withDefault).toBeDefined();
     expect(updated.mock.lastCall?.[0]).toEqual(withDefault);
+  });
+
+  it("should clip the fill to the wall's corners, scaled down where they overlap", async () => {
+    // On the default 125 by 200 px tank, 80% by 40% corners scale to 50% by 25%, and
+    // the clip follows the middle of the 2 px wall.
+    const { container } = await renderTank(7, border.constructRadius({ x: 80, y: 40 }));
+    await waitFor(() => expect(updated).toHaveBeenCalled());
+    const corner = { x: 61.5, y: 49 };
+    expect(updated.mock.lastCall?.[0]).toEqual({
+      topLeft: corner,
+      topRight: corner,
+      bottomLeft: corner,
+      bottomRight: corner,
+    });
+    // The wall's outer and inner edges sit half the stroke either side of the clip.
+    const wall = container.querySelector(".pluto-tank__wall path")?.getAttribute("d");
+    expect(wall).toContain("A62.5,50 ");
+    expect(wall).toContain("A60.5,48 ");
   });
 });
 
