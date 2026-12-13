@@ -68,7 +68,6 @@ func deleteSubject(ctx context.Context, id resource.ID) {
 		Exec(ctx, db)).To(Succeed())
 }
 
-// hash hashes plaintext with svc.
 func hash(svc *password.Service, plaintext string) password.Hash {
 	GinkgoHelper()
 	return MustSucceed(svc.Hash(plaintext))
