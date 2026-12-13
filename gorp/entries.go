@@ -40,8 +40,8 @@ type Entries[K Key, E Entry[K]] struct {
 	// entries is set when the client binds a slice. Mutually exclusive
 	// with entry.
 	entries *[]E
-	// values is set when BindValues binds a slice of the values that E points to.
-	// Mutually exclusive with entry and entries.
+	// values is set when BindValues binds a slice of the values that E points to, or
+	// BindValue binds one of them. Mutually exclusive with entry and entries.
 	values valueBind[E]
 	// changes counts the number of writes applied to the bound
 	// entry/entries since the last bind.
@@ -52,8 +52,7 @@ type Entries[K Key, E Entry[K]] struct {
 
 func (e *Entries[K, E]) replace(entries []E) {
 	if e.values != nil {
-		e.values.replace(entries)
-		e.changes += len(entries)
+		e.changes += e.values.replace(entries)
 		return
 	}
 	if e.isMultiple {
@@ -75,8 +74,15 @@ func (e *Entries[K, E]) replace(entries []E) {
 func (e *Entries[K, E]) MapInPlace(f func(E) (E, bool, error)) error {
 	if e.values != nil {
 		n, err := e.values.mapInPlace(f)
-		e.changes += n
-		return err
+		if err != nil || e.values.multiple() {
+			e.changes += n
+			return err
+		}
+		if n == 0 {
+			e.values = nil
+		}
+		e.changes++
+		return nil
 	}
 	if e.isMultiple {
 		nEntries := make([]E, 0, len(*e.entries))
@@ -131,7 +137,7 @@ func (e *Entries[K, E]) Bound() bool {
 	if e.isMultiple {
 		return e.entries != nil || e.values != nil
 	}
-	return e.entry != nil
+	return e.entry != nil || e.values != nil
 }
 
 // IsMultiple returns true if multiple entries were bound to the query.
@@ -157,7 +163,7 @@ func (e *Entries[K, E]) bindValues(values valueBind[E]) {
 	e.values = values
 	e.entry = nil
 	e.entries = nil
-	e.isMultiple = true
+	e.isMultiple = values.multiple()
 	e.changes = 0
 }
 
