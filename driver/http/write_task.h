@@ -136,8 +136,9 @@ public:
     /// if no write() returned it.
     x::errors::Error flush() override;
 
-    /// @brief implements common::Sink to show the commands that wait for a retry, and
-    /// the commands that the sink dropped after the retry window.
+    /// @brief implements common::Sink to show the error of a retry that failed for a
+    /// reason that is not temporary. Without one, it shows the commands that the sink
+    /// dropped after the retry window and the commands that wait for a retry.
     [[nodiscard]] common::Warning held_warning() override;
 
     /// @brief implements common::Sink to forget the retries of the last run.

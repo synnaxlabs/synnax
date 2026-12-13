@@ -1321,6 +1321,176 @@ TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
     ASSERT_NIL(sink->flush());
 }
 
+/// @brief retries that end at the first retry that fails.
+const RetryConfig SHORT_WINDOW{
+    .initial_wait = x::telem::MILLISECOND,
+    .max_wait = x::telem::MILLISECOND,
+    .window = x::telem::MILLISECOND,
+};
+
+/// @brief a dropped command should show until the endpoint accepts a later command.
+TEST(HTTPWriteTask, AcceptedCommandClearsDroppedCommand) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 2,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        SHORT_WINDOW
+    );
+
+    x::telem::Frame first;
+    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(first));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return sink->held_warning().message; },
+        std::string("Dropped command"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    x::telem::Frame second;
+    second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
+    ASSERT_NIL(sink->write(second));
+    EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief a start should clear the dropped command of the last run.
+TEST(HTTPWriteTask, StartClearsDroppedCommand) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {.method = Method::POST, .path = "/api/control", .status_code = 503}
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        SHORT_WINDOW
+    );
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(frame));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return sink->held_warning().message; },
+        std::string("Dropped command"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    ASSERT_NIL(sink->stop());
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(sink->start("start", cancel));
+    EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief a new temporary failure of an endpoint should replace its dropped command
+/// with a retry.
+TEST(HTTPWriteTask, NewFailureReplacesDroppedCommand) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .delay = 300 * x::telem::MILLISECOND,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        SHORT_WINDOW
+    );
+
+    x::telem::Frame first;
+    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(first));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return sink->held_warning().message; },
+        std::string("Dropped command"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    x::telem::Frame second;
+    second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
+    ASSERT_NIL(sink->write(second));
+    EXPECT_EQ(sink->held_warning().message, "Retrying command");
+}
+
+/// @brief a dropped command of one endpoint should not hide the retry of another.
+TEST(HTTPWriteTask, DroppedCommandShowsRetryOfOtherEndpoint) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/api/a",
+                    .status_code = 503,
+                    .remaining_failures = 2,
+                },
+                {
+                    .method = Method::POST,
+                    .path = "/api/b",
+                    .status_code = 503,
+                    .delay = 300 * x::telem::MILLISECOND,
+                },
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = write_config({
+        endpoint("POST", "/api/a", 1),
+        endpoint("POST", "/api/b", 2),
+    });
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        SHORT_WINDOW
+    );
+
+    x::telem::Frame a;
+    a.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(a));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return sink->held_warning().message; },
+        std::string("Dropped command"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    x::telem::Frame b;
+    b.emplace(synnax::channel::Key(2), x::telem::Series(std::vector{2.0}));
+    ASSERT_NIL(sink->write(b));
+    const auto held = sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped command");
+    EXPECT_TRUE(held.description.ends_with(
+        "POST " + server.base_url() +
+        "/api/b returned 503. The task sends the command again until the device "
+        "accepts it."
+    )) << held.description;
+}
+
 /// @brief a command that times out for the whole retry window should show a status
 /// that names the endpoint, and the task should keep running.
 TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
