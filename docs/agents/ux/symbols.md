@@ -79,8 +79,11 @@
 ## Valves
 
 - A valve is a body, a mark at its center that names its type, and an actuator on a stem
-  above it. Any body takes any actuator, and each pair is its own built-in, such as
-  `globe_valve_pneumatic`.
+  above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
+  needle, angle, three way, and three way ball) takes each of the six actuators, and
+  each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
+  and four way bodies take no actuator, and the mass flow controller takes only its own
+  head.
 - Every actuator sits on the same stem. The solenoid is wider than tall. The
   proportional mark is one arrow across the coil, with its head out past the top corner.
 - A dome-loaded regulator is a regulator with a pilot line on its dome, not its own
