@@ -139,21 +139,6 @@ private:
         });
     }
 
-    /// @brief true when an owner other than owner has a mark on channel before time.
-    /// A mark of the drainer counts only with drainer, and only while the drainer can
-    /// write its segment. Requires mu.
-    [[nodiscard]] bool earlier(
-        const Owner owner,
-        const std::uint32_t channel,
-        const x::telem::Timestamp time,
-        const bool drainer
-    ) const {
-        return this->any_mark(channel, [&](const Mark &m) {
-            if (m.owner == owner || !(m.time < time)) return false;
-            return m.owner != DRAINER || (drainer && this->drains(owner, m));
-        });
-    }
-
     /// @returns the earliest mark of owner on channel, if any. Requires mu.
     [[nodiscard]] std::optional<x::telem::Timestamp>
     first(const Owner owner, const std::uint32_t channel) const {
@@ -373,6 +358,9 @@ public:
     }
 
     /// @returns true when another owner has a mark on one of channels before time.
+    /// When only marks of forwarders block owner, and each of those forwarders waits
+    /// for its turn at an op later than time, owner is not blocked, so crossed marks
+    /// on shared channels cannot stop all of them.
     /// @param drainer counts the marks of the drainer too.
     [[nodiscard]] bool blocked(
         const Owner owner,
@@ -382,9 +370,19 @@ public:
     ) const {
         if (this->empty()) return false;
         std::lock_guard lock(this->mu);
-        return std::ranges::any_of(channels, [&](const std::uint32_t ch) {
-            return this->earlier(owner, ch, time, drainer);
-        });
+        std::unordered_set<Owner> blockers;
+        for (const auto ch: channels) {
+            const auto it = this->marks.find(ch);
+            if (it == this->marks.end()) continue;
+            for (const auto &m: it->second) {
+                if (m.owner == owner || !(m.time < time)) continue;
+                if (m.owner != DRAINER)
+                    blockers.insert(m.owner);
+                else if (drainer && this->drains(owner, m))
+                    return true;
+            }
+        }
+        return !blockers.empty() && !this->stuck(owner, blockers, time);
     }
 
     /// @returns the earliest mark, on any channel, of the forwarders that have a mark
