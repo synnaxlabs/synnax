@@ -27,7 +27,7 @@ const renderSelect = async (
 ) =>
   await renderSelectInForm(
     {
-      icon: NI.Device.TYPED_HARDWARE.icon,
+      icon: NI.Device.HARDWARE.icon,
       onConfigure,
       variant,
       source: NI.Device.TYPED_SOURCE,
