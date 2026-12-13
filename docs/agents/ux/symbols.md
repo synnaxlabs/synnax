@@ -496,10 +496,11 @@
 
 - A group with a wall is a container. The wall sets its size, so it does not fit its
   members as a group does, and a resize changes the wall.
-- A part joins a container when a drag or a drop puts its center inside the wall, and
-  leaves when a drag puts it outside, in the undo step of the drag. Where walls nest,
-  the nearest container wins: the one inside the most groups, then the smallest. A
-  member of a group that is not a container stays in its group.
+- A part joins a container when a drag puts its center inside the wall, or a drop puts
+  its top left corner there, and leaves when a drag puts its center outside, in the undo
+  step of the drag or the drop. A drop of channels counts. Where walls nest, the nearest
+  container wins: the one inside the most groups, then the smallest. A member of a group
+  that is not a container stays in its group.
 - A container selects as a group does: a click takes it, its members, and its lines, and
   a double-click goes inside.
 - Convert to container is on the menu of one box or one group. The container keeps the

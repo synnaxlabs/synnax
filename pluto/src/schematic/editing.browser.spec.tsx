@@ -2966,6 +2966,32 @@ describe("Schematic editing", () => {
       expect(y?.config).toMatchObject({ states: [] });
     });
 
+    it("should put a symbol that channels make inside a container in it", async () => {
+      const [ch] = await createChannels(["", DataType.FLOAT32]);
+      const container: NewNode = {
+        key: "c",
+        position: { x: 150, y: 100 },
+        zIndex: -1,
+        config: {
+          variant: "group_box",
+          wall: {
+            kind: "sealed",
+            outline: { type: "builtin", name: "outline_can" },
+            dimensions: { width: 300, height: 200 },
+          },
+        },
+      };
+      const s = await renderSchematic([...FAR, container]);
+      await s.drop([ch.key], center(query('.react-flow__node[data-id="c"]')));
+      await waitFor(async () => {
+        const nodes = (await s.stored()).nodes.filter(
+          (n) => !KEYS.has(n.key) && n.key !== "c",
+        );
+        expect(nodes).toHaveLength(1);
+        expect(nodes[0]).toMatchObject({ config: { variant: "value" }, parent: "c" });
+      });
+    });
+
     describe("in view mode", () => {
       // A refused drop sends nothing, so the specs wait for a send that never comes.
       const settle = async (): Promise<void> =>
