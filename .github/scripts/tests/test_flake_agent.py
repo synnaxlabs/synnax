@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 import flake_agent
+import gh
 from flake_agent import ACTIONS, MARKER, dispatch, gate, issue_numbers, skip
 
 REPO = "synnaxlabs/synnax"
@@ -206,7 +207,7 @@ class TestMain:
         api = Api(issue())
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         monkeypatch.setattr(
-            flake_agent.gh,
+            gh,
             "api",
             lambda *a, retry=True: api.read(*a) if retry else api.write(*a),
         )
@@ -236,7 +237,7 @@ class TestMain:
     ) -> None:
         api = Api(issue())
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
-        monkeypatch.setattr(flake_agent.gh, "api", lambda *a, retry=True: api.write(*a))
+        monkeypatch.setattr(gh, "api", lambda *a, retry=True: api.write(*a))
         missing = str(tmp_path / "issues.json")
         flake_agent.main(["flake_agent.py", "dispatch", missing, "--ref", "main"])
         assert api.writes == []
@@ -248,7 +249,7 @@ class TestMain:
         api = Api(issue())
         api.fail = {"11395"}
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
-        monkeypatch.setattr(flake_agent.gh, "api", lambda *a, retry=True: api.write(*a))
+        monkeypatch.setattr(gh, "api", lambda *a, retry=True: api.write(*a))
         path = tmp_path / "issues.json"
         path.write_text(json.dumps([{"number": 11395, "key": "a", "new": True}]))
         with pytest.raises(SystemExit, match="#11395"):
