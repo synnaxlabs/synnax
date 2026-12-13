@@ -214,7 +214,8 @@ The TypeScript client supports:
   uses. To trust a CA certificate of your own, connect from the main process. Do not set
   `caCert` in a renderer. With `nodeIntegration`, a renderer also reads the
   [environment variables](/reference/client/connect#connect-with-environment-variables)
-  of the main process, so pass `insecure` to its client to skip `SYNNAX_CLIENT_CA_CERT`.
+  of the main process. To skip `SYNNAX_CLIENT_CA_CERT` and keep TLS, give its client
+  `insecure: false`.
 
 The TypeScript client does not support:
 
