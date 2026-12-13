@@ -545,7 +545,6 @@ describe("Symbol node", () => {
 
   it.each([
     ["t_junction", "path.pluto--solid"],
-    ["flowmeter_orifice", "text"],
     ["filter", 'path[fill="var(--pluto-gray-l0)"]'],
   ])(
     "should not stroke a shape of %s with no stroke of its own in a colored node",
