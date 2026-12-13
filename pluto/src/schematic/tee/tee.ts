@@ -700,14 +700,15 @@ export const convert = ({
       .filter((e) => paths.has(e.key) && (meets(e.source, at) || meets(e.target, at)))
       .sort(byKind);
 
-  // fromAt returns the path of a pipe from its end at a handle.
+  // fromAt returns the path of a pipe from its end at the port of a handle.
   const fromAt = (pipe: schematic.Edge, at: schematic.Handle): xy.XY[] => {
     const path = paths.get(pipe.key)!;
     return meets(pipe.source, at) ? path : path.toReversed();
   };
 
-  // move takes the end of a pipe at a handle onto another handle, whose lines meet at
-  // to. It drops the leading corners that behind reports, as they lie behind to.
+  // move takes the end of a pipe at the port of a handle onto another handle, whose
+  // lines meet at to. It drops the leading corners that behind reports, as they lie
+  // behind to.
   const move = (
     pipe: schematic.Edge,
     at: schematic.Handle,
