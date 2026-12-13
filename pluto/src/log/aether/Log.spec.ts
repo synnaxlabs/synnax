@@ -10,7 +10,7 @@
 import { log as clientLog } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { log, type LogEntry } from "@/log/aether";
 import { logTest } from "@/log/aether/testutil";
@@ -18,6 +18,19 @@ import { telem } from "@/telem/aether";
 import { type Handle, renderAether } from "@/testutil/internal";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
+
+// The day formatters read the time zone when their module loads, so it is set before
+// the imports. On a host in UTC, the local and UTC day text would be the same.
+const HOST_TZ = vi.hoisted(() => {
+  const tz = process.env.TZ;
+  process.env.TZ = "America/Denver";
+  return tz;
+});
+
+afterAll(() => {
+  if (HOST_TZ == null) delete process.env.TZ;
+  else process.env.TZ = HOST_TZ;
+});
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
