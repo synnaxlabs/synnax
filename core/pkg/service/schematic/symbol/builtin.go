@@ -10,6 +10,8 @@
 package symbol
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/x/spatial"
 )
@@ -204,7 +206,7 @@ func Builtins() []Builtin {
 	}
 	// A linear actuator's number state holds the position that its rod follows.
 	out = append(out, reading("linear_actuator"))
-	for _, name := range append(contacts, reports...) {
+	for _, name := range slices.Concat(contacts, reports) {
 		out = append(out, indicator(name, enumeration.SwitchKey))
 	}
 	return append(out, indicator("light", enumeration.LightKey))
