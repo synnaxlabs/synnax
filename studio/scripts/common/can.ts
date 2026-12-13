@@ -9,7 +9,7 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import type { Locator } from "playwright";
 
@@ -60,13 +60,51 @@ const ENGINE_PROGRAM =
   "    i += 1\n" +
   "    time.sleep(0.01)\n";
 
-/** requireVCAN throws when VCAN is missing, with the commands that add it. */
+/** IFF_UP is the flag of an interface that is up, in `/sys/class/net/<if>/flags`. */
+const IFF_UP = 0x1;
+
+/** requireVCAN throws when VCAN is missing or down, with the commands that fix it. */
 const requireVCAN = (): void => {
-  if (existsSync(`/sys/class/net/${VCAN}`)) return;
-  throw new Error(
-    `${VCAN} is missing: run sudo ip link add dev ${VCAN} type vcan && ` +
-      `sudo ip link set ${VCAN} up`,
-  );
+  const flags = `/sys/class/net/${VCAN}/flags`;
+  if (!existsSync(flags))
+    throw new Error(
+      `${VCAN} is missing: run sudo ip link add dev ${VCAN} type vcan && ` +
+        `sudo ip link set ${VCAN} up`,
+    );
+  if ((Number.parseInt(readFileSync(flags, "utf8"), 16) & IFF_UP) === 0)
+    throw new Error(`${VCAN} is down: run sudo ip link set ${VCAN} up`);
+};
+
+/**
+ * startEngine starts the simulated engine. Its stop throws when the engine failed or
+ * exited before the stop, so a shot never passes with no engine data.
+ */
+const startEngine = (): { stop: () => Promise<void> } => {
+  const sim = spawn("python3", ["-c", ENGINE_PROGRAM], {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  sim.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+  let failure: Error | null = null;
+  sim.on("error", (err) => (failure = err));
+  let stopping = false;
+  const exited = once(sim, "close");
+  sim.on("close", (code, signal) => {
+    if (stopping || failure != null) return;
+    failure = new Error(
+      `the simulated engine exited early with ${code ?? signal}: ${stderr.trim()}`,
+    );
+  });
+  return {
+    stop: async () => {
+      stopping = true;
+      if (sim.exitCode == null && sim.signalCode == null && failure == null) {
+        sim.kill("SIGTERM");
+        await exited;
+      }
+      if (failure != null) throw failure;
+    },
+  };
 };
 
 /**
@@ -79,9 +117,7 @@ export const canBus = (name: string, { engine = false } = {}): Device => ({
   treePrefix: "can_bus:",
   start: async () => {
     requireVCAN();
-    const sim = engine
-      ? spawn("python3", ["-c", ENGINE_PROGRAM], { stdio: "ignore" })
-      : null;
+    const sim = engine ? startEngine() : null;
     return {
       create: async (client, rack) => {
         await client.can.buses.create({
@@ -91,11 +127,7 @@ export const canBus = (name: string, { engine = false } = {}): Device => ({
           bitrate: 500000,
         });
       },
-      stop: async () => {
-        if (sim == null || sim.exitCode != null) return;
-        sim.kill("SIGTERM");
-        await once(sim, "exit");
-      },
+      stop: async () => await sim?.stop(),
     };
   },
 });
