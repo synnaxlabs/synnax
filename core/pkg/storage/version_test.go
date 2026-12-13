@@ -17,7 +17,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,6 +47,53 @@ func entries(dir string) []string {
 		names[i] = e.Name()
 	}
 	return names
+}
+
+// writeNewerLayout writes an index channel with three samples to the time-series data
+// of
+// dir in the pointer log layout.
+func writeNewerLayout(ctx context.Context, dir string) {
+	GinkgoHelper()
+	db := MustSucceed(cesium.Open(
+		ctx,
+		filepath.Join(dir, "cesium"),
+		cesium.WithPointerLog(),
+	))
+	stop := StartRun(db.Run)
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: 1, Name: "time", IsIndex: true, DataType: telem.TimestampT},
+	)).To(Succeed())
+	keys := []cesium.ChannelKey{1}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Clock:    1,
+		Start:    10 * telem.SecondTS,
+	}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(
+		keys,
+		[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
+	), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close()).To(Succeed())
+	stop()
+	Expect(db.Close()).To(Succeed())
+}
+
+// files returns the contents of each file under dir by its path.
+func files(dir string) map[string]string {
+	GinkgoHelper()
+	found := make(map[string]string)
+	root := os.DirFS(dir)
+	Expect(fs.WalkDir(root, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(root, p)
+		found[p] = string(data)
+		return err
+	})).To(Succeed())
+	return found
 }
 
 func newDataDir() string {
@@ -113,6 +162,34 @@ var _ = Describe("Recorded version", func() {
 		Entry("newer minor", "0.61.0", "0.60.5"),
 		Entry("release of the candidate", "0.60.0", "0.60.0-rc.3"),
 		Entry("later candidate", "0.60.0-rc.10", "0.60.0-rc.9"),
+	)
+
+	DescribeTable(
+		"Opening data in a layout that only a newer version reads",
+		func(ctx SpecContext, recorded string, backupDisabled bool) {
+			openAt(ctx, dir, recorded)
+			writeNewerLayout(ctx, dir)
+			before := files(dir)
+			Expect(before).To(And(
+				HaveKey(HaveSuffix(".head")),
+				HaveKey(HaveSuffix(".seg")),
+			))
+			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:              dir,
+				Version:              "0.63.0",
+				UpdateBackupDisabled: new(backupDisabled),
+			})).Error().To(And(
+				beRefused(),
+				MatchError(
+					"a newer version of Synnax wrote this data, and this version "+
+						"cannot read it, so start the newer version",
+				),
+			))
+			Expect(files(dir)).To(Equal(before))
+		},
+		Entry("an update with a backup", "0.62.0", false),
+		Entry("an update with no backup", "0.62.0", true),
+		Entry("the same version", "0.63.0", false),
 	)
 
 	DescribeTable(
