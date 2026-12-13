@@ -150,6 +150,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		// once.
 		changesMu sync.Mutex
 	)
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{

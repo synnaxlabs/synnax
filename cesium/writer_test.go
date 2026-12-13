@@ -195,13 +195,15 @@ var _ = Describe("Writer Behavior", func() {
 				db = mustOpenDBOnFS(ctx, fs)
 			})
 			// layoutDB returns db for the old layout, and for the pointer log a new
-			// database in a directory of fs, which closes when the spec ends.
+			// database in a new directory of fs. The end of the spec closes the
+			// database and removes its directory.
 			layoutDB := func(ctx SpecContext, pointerLog bool) *cesium.DB {
 				GinkgoHelper()
 				if !pointerLog {
 					return db
 				}
 				dir := "pointer-log-" + strconv.Itoa(int(GenerateChannelKey()))
+				DeferCleanup(func() { Expect(fs.Remove(dir)).To(Succeed()) })
 				return mustOpenDBOnFS(
 					ctx,
 					MustSucceed(fs.Sub(dir)),
