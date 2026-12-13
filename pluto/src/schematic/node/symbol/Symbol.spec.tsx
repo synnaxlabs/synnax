@@ -941,6 +941,19 @@ describe("Symbol node", () => {
     expect(parse.mock.calls.length).toBe(parsed);
   });
 
+  it("should draw a thruster inside the box it had before it drew from code", async () => {
+    const { container } = renderNode({ spec: { type: "builtin", name: "thruster" } });
+    const frame = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".pluto-custom-drawing__frame"),
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
+      "64.8px",
+    );
+    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-height")).toBe(
+      "33.6px",
+    );
+  });
+
   it("should warn for a custom symbol whose markup does not parse", async () => {
     const { key, Wrapper } = await createCustomSymbol("<svg><rect></svg>");
     const { findByText } = renderNode({ spec: { type: "custom", key } }, Wrapper);

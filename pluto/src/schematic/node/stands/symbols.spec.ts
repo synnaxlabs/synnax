@@ -269,6 +269,37 @@ describe("Test stands", () => {
       expect(at("2")?.y).toBeCloseTo(0.5, 6);
       expect(at("3")?.x).toBeCloseTo(at("4")?.x ?? 0, 6);
     });
+
+    it("should keep the box it had before it drew from code", () => {
+      const sized = Stands.SIZED.thruster;
+      expect(sized.frame).toEqual({
+        dimensions: { width: 64.8, height: 33.6 },
+        anchor: { x: 0, y: 0.5 },
+      });
+      expect(sized.draw()).toBe(spec);
+    });
+
+    it("should keep its injector port and its axis where a stored thruster had them", () => {
+      const placed = Node.Custom.placeInFrame({
+        spec,
+        frame: Stands.SIZED.thruster.frame,
+      });
+      if (placed == null)
+        throw new Error("expected the thruster to spill over its box");
+      const { frame, inset } = placed;
+      const width = frame.width - inset.left - inset.right;
+      const height = frame.height - inset.top - inset.bottom;
+      const at = (key: string): { x: number; y: number } => {
+        const handle = spec.handles.find((h) => h.key === key);
+        if (handle == null) throw new Error(`expected the handle ${key}`);
+        const { x, y } = handle.position;
+        return { x: inset.left + x * width, y: inset.top + y * height };
+      };
+      // The old thruster held its injector port at 3.125% of its width, on its axis.
+      expect(Math.abs(at("1").x - 0.03125 * 64.8)).toBeLessThan(1.5);
+      expect(at("1").y).toBeCloseTo(16.8, 6);
+      expect(at("2").y).toBeCloseTo(16.8, 6);
+    });
   });
 
   describe.each(FIRES)("%s", (name) => {

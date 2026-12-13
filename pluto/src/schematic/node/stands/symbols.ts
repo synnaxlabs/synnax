@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 import {
   type Behavior,
   drawFixed,
@@ -27,7 +28,7 @@ const ON_LINE = {
 } as const satisfies Record<string, readonly [kind: LineKindName, behavior: Behavior]>;
 
 /** FIXED maps the name of each other test stand part to the kind it draws and what it
- * shows. The thruster keeps the handles, the state, and the commands it had. */
+ * shows. The thruster keeps its handles, its state, its commands, and its box. */
 const FIXED = {
   thruster: ["thrust", "fire"],
   injector: ["injector", "still"],
@@ -68,6 +69,19 @@ export const BUILTINS: Record<
 > = {
   ...record.map(ON_LINE, ([kind, behavior]) => drawOnLine(kind, behavior)),
   ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
+};
+
+/**
+ * SIZED maps the thruster to how it draws inside the box it had before it drew from
+ * code: 81 by 42 units at the scale of built-in drawings. Its injector end and its axis
+ * stay where they were, so a stored position keeps its meaning, and the longer engine
+ * reaches past the box downstream.
+ */
+export const SIZED: Record<"thruster", Custom.Sized> = {
+  thruster: {
+    frame: { dimensions: { width: 64.8, height: 33.6 }, anchor: { x: 0, y: 0.5 } },
+    draw: () => BUILTINS.thruster,
+  },
 };
 
 /** NAMES maps the name of each built-in test stand part to its names. */

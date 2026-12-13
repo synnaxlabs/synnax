@@ -62,11 +62,12 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
   );
 
 /**
- * FRAMED maps the name of each valve and pump that draws for the width of its pipe,
- * inside a box of a fixed size, to how it draws.
+ * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
+ * it draws: each valve and pump, which draws for the width of its pipe, and the
+ * thruster, whose redrawn engine is larger than the box it had.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
-  Object.entries({ ...Pumps.SIZED, ...Valves.SIZED }),
+  Object.entries({ ...Pumps.SIZED, ...Stands.SIZED, ...Valves.SIZED }),
 );
 
 /**

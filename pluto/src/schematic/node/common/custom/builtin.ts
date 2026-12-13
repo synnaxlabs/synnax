@@ -184,9 +184,9 @@ const createBehavior = (key: FamilyKey): Behavior => {
 };
 
 /**
- * Sized is a built-in symbol that draws for the width of its pipe, inside a box that
- * keeps the size the symbol had before, so the positions schematics stored keep their
- * meaning.
+ * Sized is a built-in symbol that draws inside a box that keeps the size the symbol had
+ * before, so the positions schematics stored keep their meaning. Most draw for the
+ * width of their pipe.
  */
 export interface Sized {
   frame: Frame;

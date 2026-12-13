@@ -174,6 +174,9 @@
   Burning gas is in the theme's grays.
 - A line ends under the body. A port opens the wall through 3 px fillets, as a pipe
   meets a tank, and a pipe into a cabinet crosses its steel to the part inside.
+- The thruster keeps the box it had before, with its injector end and its axis where
+  they were, so a stored position keeps its meaning. The longer engine reaches past the
+  box downstream.
 - The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
   enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
   plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
