@@ -30,6 +30,9 @@ const STROKE_WIDTH = Border.DEFAULT_STROKE_WIDTH;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
 const OVERLAP = STROKE_WIDTH / 2;
+// React Flow stops a resize at a 10 px box, which holds a tank with no supports. A tank
+// on supports stops at the same height.
+const MIN_HEIGHT = 10;
 
 interface BodyProps extends NodeProps<schematic.TankNodeConfig> {
   staleIndicated: boolean;
@@ -64,7 +67,9 @@ const Body = ({
       editable={selected}
       nodeKey={nodeKey}
       onResize={({ width, height }) =>
-        onConfigChange({ dimensions: { width, height: height - below } })
+        onConfigChange({
+          dimensions: { width, height: Math.max(height - below, MIN_HEIGHT) },
+        })
       }
     >
       <Label.Label config={label} onChange={onConfigChange} />

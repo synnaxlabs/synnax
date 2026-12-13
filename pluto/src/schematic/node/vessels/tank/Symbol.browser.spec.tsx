@@ -318,9 +318,9 @@ describe("Tank supports", () => {
     expectNear(await pixel(node, { x: SIZE.width / 2 + 9, y: below }), steel);
   });
 
-  /** resized drags the bottom edge of a selected tank down 20 px, and returns the
+  /** resized drags the bottom edge of a selected tank down by px, and returns the
    * dimensions the tank stores. */
-  const resized = async (input: Input): Promise<unknown> => {
+  const resized = async (input: Input, by = 20): Promise<unknown> => {
     const onConfigChange = vi.fn();
     const { container } = await renderTank(input, { selected: true, onConfigChange });
     const control = container.querySelector<HTMLElement>(
@@ -341,9 +341,9 @@ describe("Tank supports", () => {
       );
     };
     drag("mousedown", 0);
-    drag("mousemove", 10);
-    drag("mousemove", 20);
-    drag("mouseup", 20);
+    drag("mousemove", by / 2);
+    drag("mousemove", by);
+    drag("mouseup", by);
     await vi.waitFor(() => expect(onConfigChange).toHaveBeenCalled());
     return onConfigChange.mock.lastCall?.[0];
   };
@@ -352,6 +352,12 @@ describe("Tank supports", () => {
     const bare = await resized({ heads: "dished" });
     expect(bare).toMatchObject({ dimensions: { height: expect.any(Number) } });
     expect(await resized({ heads: "dished", supports: "legs" })).toEqual(bare);
+  });
+
+  it("should stop a tank on its legs at the height it stops a tank with none", async () => {
+    const bare = await resized({ heads: "dished" }, -400);
+    expect(bare).toMatchObject({ dimensions: { height: expect.any(Number) } });
+    expect(await resized({ heads: "dished", supports: "legs" }, -400)).toEqual(bare);
   });
 
   describe("keepouts", () => {
