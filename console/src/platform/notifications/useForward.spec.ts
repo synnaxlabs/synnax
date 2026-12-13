@@ -372,6 +372,34 @@ describe("Notifications.useForward", () => {
       expect(await screen.findByText(problem.message)).toBeTruthy();
     });
 
+    it("should keep the reply that replaced a problem while the problem repeats", async () => {
+      const rule: Notifications.Rule = {
+        kind: (stat) => (status.detailsOf(stat)?.cmd == null ? "state" : "reply"),
+      };
+      await renderForward(client, { channel: rule });
+      const owner = await createOwner();
+      const problem = {
+        owner,
+        variant: "error",
+        message: uniqueName("message"),
+      } as const;
+      await write(problem);
+      await screen.findByText(problem.message);
+      const { message: reply } = await client.statuses.set({
+        owner,
+        name: "",
+        variant: "error",
+        message: uniqueName("reply"),
+        time: TimeStamp.now(),
+        details: { cmd: "start" },
+      });
+      await screen.findByText(reply);
+      await write(problem);
+      await settleWrites(client);
+      expect(screen.getByText(reply)).toBeTruthy();
+      expect(screen.queryByText(problem.message)).toBeNull();
+    });
+
     it("should check the place of a problem only when its text changes", async () => {
       const owner = await createOwner();
       let shown = false;
@@ -620,11 +648,11 @@ describe("Notifications.useForward", () => {
       } as const;
       await write(problem);
       await settleWrites(client);
-      advance(TimeSpan.seconds(3));
+      advance(TimeSpan.seconds(1));
       await write(problem);
       await settleWrites(client);
       expect(screen.queryByText(problem.message)).toBeNull();
-      advance(TimeSpan.seconds(2));
+      advance(TimeSpan.seconds(4));
       expect(screen.getByText(problem.message)).toBeTruthy();
       advance(TimeSpan.seconds(4));
       await write(problem);
