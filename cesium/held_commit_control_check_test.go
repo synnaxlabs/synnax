@@ -10,10 +10,11 @@
 package cesium_test
 
 import (
+	"sync"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -25,11 +26,46 @@ var _ = Describe(
 	func() {
 		for fsName, openFS := range FileSystems {
 			Context("FS: "+fsName, func() {
-				var db *cesium.DB
+				var (
+					db *cesium.DB
+					// mu guards reports, the errors that the DB reported.
+					mu      sync.Mutex
+					reports []error
+				)
 				BeforeEach(func(ctx SpecContext) {
-					db = openDBOnFS(ctx, openFS())
+					reports = nil
+					db = openDBOnFS(ctx, openFS(), cesium.WithErrorHandler(
+						func(err error) {
+							mu.Lock()
+							defer mu.Unlock()
+							reports = append(reports, err)
+						},
+					))
 					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 				})
+				reported := func() []error {
+					mu.Lock()
+					defer mu.Unlock()
+					return reports
+				}
+				// storedAtClose checks that data holds 1, 2, and 3 at 10 s, 11 s, and
+				// 12 s, the samples that the held commit asked for, and that the DB
+				// reported nothing.
+				storedAtClose := func(ctx SpecContext, data cesium.ChannelKey) {
+					GinkgoHelper()
+					series := MustSucceed(
+						db.Read(ctx, telem.TimeRangeMax, data),
+					).Get(data).Series
+					Expect(series).To(HaveLen(1))
+					Expect(
+						series[0].Data,
+					).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+					Expect(series[0].TimeRange).To(Equal(telem.TimeRange{
+						Start: 10 * telem.SecondTS,
+						End:   12*telem.SecondTS + 1,
+					}))
+					Expect(reported()).To(BeEmpty())
+				}
 				DescribeTable(
 					"Should skip the commit and store none of the samples, whether the "+
 						"index commits the stamps before or after the commit",
@@ -92,10 +128,9 @@ var _ = Describe(
 					Entry("when the index commits the stamps first", false),
 					Entry("when the index commits the stamps after the commit", true),
 				)
-				It("Should store none of the samples at Close, and return the error "+
-					"of the held commit, when the writer wrote after that commit", func(
-					ctx SpecContext,
-				) {
+				It("Should store the samples that the held commit asked for at Close, "+
+					"with no error and no report, when the writer wrote after that "+
+					"commit", func(ctx SpecContext) {
 					idx, data := GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(
 						ctx,
@@ -133,16 +168,14 @@ var _ = Describe(
 					Expect(MustSucceed2(iw.Commit(ctx, nil))).To(
 						Equal(13*telem.SecondTS + 1),
 					)
-					Expect(dw.Close()).To(MatchError(index.ErrDiscontinuous))
+					Expect(dw.Close()).To(Succeed())
 					Expect(iw.Close()).To(Succeed())
-					Expect(MustSucceed(
-						db.Read(ctx, telem.TimeRangeMax, data),
-					).Get(data).Series).To(BeEmpty())
+					storedAtClose(ctx, data)
 				})
 				DescribeTable(
-					"Should store none of the samples at Close, and return the error of "+
-						"the held commit that names its start, when the writer wrote after "+
-						"that commit and then skipped the channel",
+					"Should store the samples that the held commit asked for at Close, "+
+						"with no error and no report, when the writer wrote after that "+
+						"commit and then skipped the channel",
 					func(ctx SpecContext, skipByCommit bool) {
 						idx, data := GenerateChannelKey(), GenerateChannelKey()
 						Expect(db.CreateChannel(
@@ -199,16 +232,9 @@ var _ = Describe(
 						Expect(MustSucceed2(iw.Commit(ctx, nil))).To(
 							Equal(13*telem.SecondTS + 1),
 						)
-						Expect(dw.Close()).To(SatisfyAll(
-							MatchError(index.ErrDiscontinuous),
-							MatchError(
-								ContainSubstring((10 * telem.SecondTS).String()),
-							),
-						))
+						Expect(dw.Close()).To(Succeed())
 						Expect(iw.Close()).To(Succeed())
-						Expect(MustSucceed(
-							db.Read(ctx, telem.TimeRangeMax, data),
-						).Get(data).Series).To(BeEmpty())
+						storedAtClose(ctx, data)
 					},
 					Entry("with a commit that skips it", true),
 					Entry("with a write that skips it", false),
