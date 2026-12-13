@@ -279,6 +279,18 @@ var _ = Describe("Containers", func() {
 				To(Equal([]resource.ID{schematic.ResourceID(s.Key)}))
 		})
 
+		It("Should list a schematic once when a container and a node both use it", func(
+			ctx SpecContext,
+		) {
+			s := diagram(
+				container("c", wall(customRef(sym))),
+				symbolNode("n", schematic.SymbolNodeConfig{Spec: customRef(sym)}),
+			)
+			Expect(create(ctx, &s)).To(Succeed())
+			Expect(svc.Symbol.Uses(ctx, db, sym.Key)).
+				To(Equal([]resource.ID{schematic.ResourceID(s.Key)}))
+		})
+
 		It("Should delete a custom symbol once no container outlines it", func(
 			ctx SpecContext,
 		) {
