@@ -505,10 +505,9 @@ var _ = Describe("Access", func() {
 				To(Equal([]calculation.Action{set(second.Key())}))
 			Expect(apply(remove)).
 				To(Equal([]calculation.Action{remove, set(first.Key())}))
-			constant := calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: "return 1.0",
-			})
+			constant := calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: "return 1.0"},
+			)
 			Expect(apply(constant)).To(Equal([]calculation.Action{
 				constant,
 				calculation.NewSetAction(calculation.SetPayload{

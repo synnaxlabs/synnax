@@ -499,9 +499,8 @@ var _ = Describe("Calculation primaries upgrade", func() {
 			_, err := l.Calculation.NewWriter(tx).Apply(
 				ctx,
 				c.Key,
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return plain * 3",
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+					Expression: "return plain * 3",
 				}),
 			)
 			return err

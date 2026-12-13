@@ -976,10 +976,9 @@ var _ = Describe("Writer", func() {
 			return computed, repicks
 		}
 		setExpression := func(expression string) calculation.Action {
-			return calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: expression,
-			})
+			return calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: expression},
+			)
 		}
 		start := 10 * telem.SecondTS
 
@@ -1566,9 +1565,8 @@ var _ = Describe("Writer", func() {
 				computed, err = svc.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return faster + fast",
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return faster + fast",
 					}),
 				)
 				return err
@@ -1656,7 +1654,15 @@ var _ = Describe("Writer", func() {
 				Expression: "return read * 2",
 			}
 			Expect(create(ctx, &c)).To(Succeed())
-			Expect(apply(ctx, c.Key, "primary", other.Key())).To(SatisfyAll(
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, c.Key, calculation.NewSetAction(
+					calculation.SetPayload{
+						Path:  []string{"primary"},
+						Value: other.Key(),
+					},
+				))
+				return err
+			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("not a channel that the expression reads")),
 			))

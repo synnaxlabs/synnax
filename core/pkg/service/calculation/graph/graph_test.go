@@ -1602,10 +1602,9 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 		}
 		expressionAction := func(expression string) calculation.Action {
-			return calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: expression,
-			})
+			return calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: expression},
+			)
 		}
 
 		It("Should name the first and the last primary input of two new picks", func(
@@ -1841,9 +1840,8 @@ var _ = Describe("Graph", func() {
 			Expect(creator.Apply(
 				ctx,
 				out.Key(),
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return pc_named_b * 2",
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+					Expression: "return pc_named_b * 2",
 				}),
 				calculation.NewSetAction(calculation.SetPayload{
 					Path:  []string{"primary"},
