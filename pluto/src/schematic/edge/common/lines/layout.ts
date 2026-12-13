@@ -362,6 +362,24 @@ const directionOf = (points: xy.XY[], first: boolean): xy.XY | null => {
   return null;
 };
 
+/** room returns how far a line runs straight from its first or last point before its
+ * first corner starts to curve. A line that runs straight to its other end has room up
+ * to the fitting there. */
+const room = (line: Line, first: boolean): number => {
+  const { points } = line;
+  const start = first ? points[0] : points[points.length - 1];
+  const step = first ? 1 : -1;
+  for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
+    const len = xy.distance(start, points[i]);
+    if (len === 0) continue;
+    const through = first ? i === points.length - 1 : i === 0;
+    if (!through) return len - cornerRadius(line.width);
+    const far = line.fittings?.[first ? 1 : 0];
+    return len - (far == null ? 0 : fittings.extent(far, line.width / 2));
+  }
+  return 0;
+};
+
 /** TeeArm is one tubular line that leaves a tee. */
 interface TeeArm {
   line: Line;
@@ -373,7 +391,8 @@ interface TeeArm {
 /**
  * teeFittings gives each tubular line that meets a tee with a fitting the look it
  * draws on its arm: an ends look past the fillets on every arm, an olet on each branch,
- * or a block on the widest arm.
+ * or a block on the widest arm. A look that the arm's straight run cannot hold draws
+ * nothing.
  */
 const teeFittings = (
   bodies: ReadonlyMap<string, Body>,
@@ -389,35 +408,40 @@ const teeFittings = (
       if (line == null || !line.tubular) return [];
       return [{ line, first, u: directionOf(line.points, first) }];
     });
-    if (arms.length < 3) continue;
+    if (arms.length === 0) continue;
     const reach = Math.max(...arms.map(({ line }) => line.width / 2));
     const set = ({ line, first }: TeeArm, fitting: fittings.Fitting): void => {
       const both = line.fittings ?? [undefined, undefined];
       line.fittings = first ? [fitting, both[1]] : [both[0], fitting];
+    };
+    // A block is a body, so it draws while any pipe meets it.
+    if (look === "block") {
+      const widest = arms.reduce((a, b) => (b.line.width > a.line.width ? b : a));
+      set(widest, { look, at: 0, half: reach + 3.5 });
+      continue;
+    }
+    // Two lines meet as a bend or a straight run, where no look draws.
+    if (arms.length < 3) continue;
+    const place = (arm: TeeArm, fitting: fittings.Fitting): void => {
+      if (fittings.extent(fitting, arm.line.width / 2) <= room(arm.line, arm.first))
+        set(arm, fitting);
     };
     // opposite returns the arm that runs straight on from arm, if any.
     const opposite = (arm: TeeArm): TeeArm | undefined =>
       arms.find(
         (o) => o !== arm && arm.u != null && o.u != null && xy.dot(arm.u, o.u) < -0.99,
       );
-    if (look === "block") {
-      const widest = arms.reduce((a, b) => (b.line.width > a.line.width ? b : a));
-      set(widest, { look, at: 0, half: reach + 3.5 });
-      continue;
-    }
     if (look === "olet") {
-      for (const arm of arms) if (opposite(arm) == null) set(arm, { look, at: reach });
+      for (const arm of arms)
+        if (opposite(arm) == null) place(arm, { look, at: reach });
       continue;
     }
     const at = fittings.armAt(look, reach);
     for (const arm of arms) {
-      const fitting: fittings.Fitting = { look, at };
-      // A thin run holds the size of the wide run it meets head on past the fillets,
-      // so its look does too.
-      const wide = opposite(arm);
-      if (wide != null && wide.line.width > arm.line.width)
-        fitting.half = wide.line.width / 2;
-      set(arm, fitting);
+      // A thin run tapers from the wide run it meets head on, so its look starts past
+      // the taper, at its own size.
+      const taper = arm.line.joint?.ends[arm.first ? 0 : 1].reach ?? 0;
+      place(arm, { look, at: Math.max(at, taper) });
     }
   }
 };
