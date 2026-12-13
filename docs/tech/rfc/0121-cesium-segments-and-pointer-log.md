@@ -443,8 +443,10 @@ that do not rise through the end of the file is a crash tail: the pass logs a To
 whose left cut is the first sample of that run, by alignment, for the clock and for each
 key that it times at or past that position. Any other sample whose stamp is not above
 the last kept stamp is cut alone, for the clock and for each key that it times at that
-position, by a split of the pointer around it. A warning names the channel and the time
-range of each cut.
+position, by a split of the pointer around it. In a file of a variable type, it also
+walks the length prefixes of each pointer, since a damaged old index can give a pointer
+more samples than its bytes hold (§9). Samples past the last whole one are cut, by
+position, for that key only. A warning names the channel and the time range of each cut.
 
 | Offset | Size | Type     | Check file of a version 0 segment of length `len`, from `f`, the block of its first pointer when the pass writes the file, with `n = ceil(len / 65,536) - f` |
 | ------ | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1228,12 +1230,18 @@ the bad one, so repair loses only the records of the bad frame.
    segment is gone while its key's directory remains, no lost record explains it, and
    repair fails with an error that names the segment. With both heads bad, the records
    of a log older than a part's switch are skipped for that part's segments, which
-   already hold them. An orphan segment whose samples a live segment of its key already
-   holds (equal bytes in version 1, equal stamps in version 2) is the output of a lost
-   rewrite: it is listed and renamed `<S>.seg.unrecovered`, not placed. When the state
-   holds the old segment of a lost rewrite but its file is gone, the orphan takes the
-   old segment's pointers, with their alignments and time ranges, on an exact fit only.
-   When two orphans fit one segment, neither takes it.
+   already hold them. A part's live segments were live at its switch. So when one
+   overlaps an older segment of its key in time, the older one had left the state or
+   lost that range. When the two hold the same alignments, the newer one is a rewrite,
+   and the older one leaves the state, as it does when its file is gone. Else the record
+   of a delete is lost, and repair fails with an error that names the key, the time
+   range, and both segment files, before it writes. An orphan segment whose samples a
+   live segment of its key already holds (equal bytes in version 1, equal stamps in
+   version 2) is the output of a lost rewrite: it is listed and renamed
+   `<S>.seg.unrecovered`, not placed. When the state holds the old segment of a lost
+   rewrite but its file is gone, the orphan takes the old segment's pointers, with their
+   alignments and time ranges, on an exact fit only. When two orphans fit one segment,
+   neither takes it.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of its first pointer after it are
    one range, from the full blocks that pass their check in the clock segment and in
@@ -1259,7 +1267,10 @@ the bad one, so repair loses only the records of the bad frame.
    - the records of the bad frame that touch no sample: a lost Tombstone brings deleted
      data back, a lost Replace keeps the old segment, a lost Drop or Intent leaves the
      key to the start check of §4.1, and a lost Check makes the check pass run again.
-     Both heads bad: the dead marks, kills, and cut segments of the lost heads.
+     Both heads bad: nothing shows the dead marks, kills, and cut segments of the lost
+     heads, so deleted samples can come back. Repair lists each key with a segment from
+     a part whose switch is older than the oldest log, with the count and the time range
+     of those segments.
 5. Ask, through the `confirm` call of `cesium.Repair`; nothing is written before it. On
    yes, rename each orphan of step 4 with `.unrecovered` and sync each key directory.
    Then write a head and a log of the generation one above the newest head or log
