@@ -358,6 +358,26 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(iter.Close()).To(Succeed())
 		})
 
+		It("Should seek at or before the largest stamp and read back the latest value",
+			func(ctx SpecContext) {
+				create(ctx, "seek_max_fast", span(1, 10), seconds)
+				create(ctx, "seek_max_slow", span(1, 12), tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "seek_max",
+					Expression: "return seek_max_fast + seek_max_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{calc.Key(), calc.Index()},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekLE(telem.TimeStampMax)).To(BeTrue())
+				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+				data := values(iter.Value().Get(calc.Key()).Series)
+				Expect(data[len(data)-1]).To(Equal(float32(110)))
+				Expect(iter.Close()).To(Succeed())
+			},
+		)
+
 		It("Should give a latest read fewer values past the hold limit of an input",
 			func(ctx SpecContext) {
 				create(ctx, "latest_stale_fast", span(1, 10), seconds)

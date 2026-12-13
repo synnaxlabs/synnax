@@ -470,7 +470,7 @@ func (p *pacer) run(
 	case CommandSeekLast:
 		ok, err = p.seek(p.bounds.End, false)
 	case CommandSeekLE:
-		ok, err = p.seek(min(req.Stamp+1, p.bounds.End), false)
+		ok, err = p.seek(min(req.Stamp, p.bounds.End-1)+1, false)
 	case CommandNext:
 		ok, err = p.next(ctx, req.Span, send)
 	case CommandPrev:
