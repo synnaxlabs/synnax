@@ -16,9 +16,10 @@ import {
   location,
   type xy,
 } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves, type Reading } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
@@ -194,7 +195,10 @@ export const Drawing = ({
     clicks: partClicks,
     delay: onClickDelay,
   });
-  const hostRef = useCombinedRefs(setDrawing, ref);
+  const groupRef = useRef<SVGGElement>(null);
+  const hostRef = useCombinedRefs(setDrawing, ref, groupRef);
+  // A drawing sized to its pipe can spill over its node, and lines keep clear of it.
+  Keepout.useRemeasure(groupRef, frame == null ? null : spec);
   const dims = Region.measure(spec.drawing.markup);
   if (dims == null) return null;
   const placed = place(dims, spec.scale, { frame, scale, orientation, mirrored });

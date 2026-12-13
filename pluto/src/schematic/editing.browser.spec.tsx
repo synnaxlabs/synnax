@@ -65,6 +65,17 @@ const valve = (
   config: { variant: "symbol", spec: { type: "builtin", name: "valve" }, orientation },
 });
 
+/** part is a flame arrestor, a line part whose pipes run on under it. */
+const part = (key: string, position: xy.XY): NewNode => ({
+  key,
+  position,
+  config: {
+    variant: "symbol",
+    spec: { type: "builtin", name: "flame_arrestor" },
+    orientation: "left",
+  },
+});
+
 /** junction is a tee's junction, centered on at. */
 const junction = (key: string, at: xy.XY): NewNode => ({
   key,
@@ -915,6 +926,40 @@ describe("Schematic editing", () => {
       expect(document.querySelector(ERROR)).toBeNull();
       await glide(past, xy.translate(from, { x: 360, y: 0 }), 1);
       await waitFor(() => expect(document.querySelector(ERROR)).not.toBeNull());
+    });
+
+    it("should mark a line invalid where it runs through a line part", async () => {
+      await renderSchematic([
+        valve("a", { x: 100, y: 100 }),
+        part("f", { x: 300, y: 90 }),
+      ]);
+      const ERROR = `.${CSS.B("lines")} path[stroke="var(--pluto-error-z)"]`;
+      const from = port("a", "2");
+      const short = xy.translate(from, { x: 60, y: 0 });
+      await step("pointerdown", from, 1);
+      await glide(from, short, 1);
+      expect(document.querySelector(ERROR)).toBeNull();
+      await glide(short, xy.translate(from, { x: 360, y: 0 }), 1);
+      await waitFor(() => expect(document.querySelector(ERROR)).not.toBeNull());
+    });
+
+    it("should set the end grip of a pipe back out of a line part it runs under", async () => {
+      await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), part("f", { x: 300, y: 90 })],
+        [pipe("e", ["a", "2"], ["f", "1"], { strokeWidth: 4 })],
+        ["e"],
+      );
+      const grip = await waitFor(() =>
+        query(`[${Schematic.Edge.Segmented.END_ATTRIBUTE}="target"]`),
+      );
+      // The pipe ends at the part's handle, and its grip sits on the pipe outside the
+      // part, even where the part draws past its node for a wide pipe.
+      const end = pointsOf("e").at(-1)!;
+      expect(xy.distance(end, port("f", "1"))).toBeLessThan(3);
+      const drawn = query(`.react-flow__node[data-id="f"] svg`).getBoundingClientRect();
+      const at = center(grip);
+      expect(at.x).toBeLessThan(drawn.left);
+      expect(Math.abs(at.y - end.y)).toBeLessThan(1);
     });
 
     const MOVED = [
