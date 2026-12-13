@@ -149,13 +149,23 @@ jobs:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: pnpm run batch "$VIDEOS" --exact --force
 
+      # Uploads each video that recorded, so one failed capture does not hold back the
+      # others.
       - name: Upload to the docs CDN
-        if: env.SPACES_READY == 'true'
+        if: always() && env.SPACES_READY == 'true'
         working-directory: studio
         env:
           DO_SPACES_KEY: ${{ secrets.DO_SPACES_KEY }}
           DO_SPACES_SECRET: ${{ secrets.DO_SPACES_SECRET }}
-        run: pnpm run upload "$VIDEOS" --exact
+        run: |
+          produced=()
+          IFS=, read -ra ids <<< "$VIDEOS"
+          for id in "${ids[@]}"; do
+            if [ -f "out/$id/produce.json" ]; then produced+=("$id"); fi
+          done
+          if [ ${#produced[@]} -eq 0 ]; then exit 0; fi
+          list=$(IFS=,; echo "${produced[*]}")
+          pnpm run upload "$list" --exact
 
       - name: Upload the videos
         if: always()
@@ -176,6 +186,7 @@ jobs:
           path: |
             studio/out/**/*.log
             studio/out/**/*.json
+            studio/out/**/waitfor-timeout.png
             ${{ runner.temp }}/console.log
           retention-days: 14
           if-no-files-found: ignore

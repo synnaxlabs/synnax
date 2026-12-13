@@ -91,8 +91,9 @@ const openWide = async (session: capture.CaptureSession): Promise<void> => {
  */
 export const connectScript = (
   connection: Connection,
+  options?: { palette?: boolean },
 ): ((session: capture.CaptureSession) => Promise<void>) =>
-  connectServerScript(connection, openWide);
+  connectServerScript(connection, openWide, options);
 
 /** A device of the bus docs, which a task shot creates off camera. */
 export interface Device {
