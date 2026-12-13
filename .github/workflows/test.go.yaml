@@ -678,6 +678,8 @@ jobs:
 
       # Ginkgo adds cover counters only to the package of each suite, so it reuses
       # these builds of the packages that the suites import, test helpers included.
+      # go list -export compiles them and links nothing. go test links every test
+      # binary, and the binaries wait on disk for their turn to run, which fills it.
       - name: Build the packages that the Ginkgo suites import
         if: inputs.warm
         shell: bash
@@ -687,8 +689,8 @@ jobs:
             runner.temp) || '' }}
         run: |
           read -ra graph <<< "$GRAPH"
-          go test ${{ runner.os != 'macOS' && '-race' || '' }} "${graph[@]}" \
-            -exec=true -run='^$' ./...
+          go list ${{ runner.os != 'macOS' && '-race' || '' }} "${graph[@]}" \
+            -test -deps -export ./... > /dev/null
         working-directory: ${{ inputs.directory }}
 
       - name: Report the compile CPU
