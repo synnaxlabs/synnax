@@ -1270,6 +1270,17 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should join a free handle of a tank from past the reach of its wall", async () => {
+      const s = await renderSchematic([...VALVES, tank("t", { x: 400, y: 60 })]);
+      // The drop lands 25 px out from the tank's right handle: past the reach of the
+      // wall, but within React Flow's reach of the handle.
+      const at = xy.translate(port("t", "8"), { x: 25, y: 0 });
+      await drag(port("a", "2"), at);
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>t:8"]),
+      );
+    });
+
     it("should keep a new nozzle clear of the fillets of a wider pipe", async () => {
       const nozzles = { n: { edge: "left", at: 0.5, blind: false } } as const;
       const s = await renderSchematic(

@@ -385,13 +385,17 @@ export const usePen = (
       taken: Target | null,
     ): Aimed | null => {
       const from = (p: xy.XY): number => xy.distance(p, s.cursor);
-      if (free != null)
-        return {
-          target: free,
-          tap: null,
-          node: free.node,
-          d: from(free.handle.position),
-        };
+      if (free != null) {
+        // React Flow connects no handle of a tank, so the pen joins one as it joins the
+        // wall, from the handle's own point: React Flow ends a line it refuses at the
+        // cursor.
+        const internals =
+          tankOf(free.node) == null ? undefined : nodes().get(free.node)?.internals;
+        const handle =
+          internals == null ? null : Base.resolveEndpoint(internals, free.param);
+        const target: Target = handle == null ? free : { ...free, handle, wall: true };
+        return { target, tap: null, node: free.node, d: from(target.handle.position) };
+      }
       const held = taken == null ? null : joinAt(s, taken);
       if (held != null && taken != null)
         return {
