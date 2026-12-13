@@ -10,7 +10,7 @@
 import "@/platform/channel/CalculatedModal.css";
 
 import {
-  type channel,
+  channel,
   DataType,
   type group,
   impact,
@@ -62,12 +62,18 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
-interface ExpressionEditorProps extends Input.Control<string> {
+interface ExpressionEditorProps
+  extends Input.Control<string>, Pick<Code.EditorProps, "resource"> {
   /** stored is true when the form edits a calculation that the Core stores. */
   stored: boolean;
 }
 
-const ExpressionEditor = ({ value, onChange, stored }: ExpressionEditorProps) => {
+const ExpressionEditor = ({
+  value,
+  onChange,
+  stored,
+  resource,
+}: ExpressionEditorProps) => {
   const editor = useRef<Code.EditorHandle>(null);
   // The editor reads its value only on mount, so it takes each value the form sets,
   // such as the stored expression after a refused save.
@@ -86,6 +92,7 @@ const ExpressionEditor = ({ value, onChange, stored }: ExpressionEditorProps) =>
         onValueChange={onChange}
         extraMenuItems={EXTRA_MENU_ITEMS}
         isBlock
+        resource={resource}
         bordered
         rounded
       />
@@ -99,6 +106,9 @@ const Calculated = ({
   close,
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
+  const resource = primitive.isZero(channelKey)
+    ? undefined
+    : channel.resourceID(channelKey);
   const { capture } = Analytics.use();
   const nameRef = useRef<HTMLInputElement>(null);
   const client = Synnax.use();
@@ -177,7 +187,12 @@ const Calculated = ({
           )}
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
-              <ExpressionEditor value={value} onChange={onChange} stored={isEdit} />
+              <ExpressionEditor
+                value={value}
+                onChange={onChange}
+                stored={isEdit}
+                resource={resource}
+              />
             )}
           </Form.Field>
           <Flex.Box x className={CSS.B("operations")} align="start">

@@ -161,6 +161,40 @@ var _ = Describe("Version", func() {
 					Expect(db.Holds()).To(BeZero())
 				})
 
+				It("Should show each commit of a staged domain once its group "+
+					"publishes, after the delete that kept the version", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+						Start: 60 * telem.SecondTS,
+					}))
+					MustSucceed(w.Write([]byte{5, 6}))
+					var gA, gB domain.Group
+					Expect(w.CommitPrefix(ctx, 61*telem.SecondTS, 1, &gA)).To(Succeed())
+					Expect(w.CommitPrefix(ctx, 62*telem.SecondTS, 2, &gB)).To(Succeed())
+					Expect(w.Close()).To(Succeed())
+					deletes := db.Snapshot(0, false)
+					DeferCleanup(func() { db.ReleaseSnapshot(deletes) })
+					remove(ctx, 20)
+					v := MustSucceed(db.Version(deletes))
+					Expect(starts(ctx, v)).
+						To(Equal([]telem.TimeStamp{10, 20, 30, 40, 50}))
+					// last returns the time range of the last domain of v.
+					last := func() telem.TimeRange {
+						GinkgoHelper()
+						c := v.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+						Expect(c.SeekLast(ctx)).To(BeTrue())
+						tr := c.TimeRange()
+						Expect(c.Close()).To(Succeed())
+						return tr
+					}
+					start := 60 * telem.SecondTS
+					gA.Publish()
+					Expect(last()).To(Equal(start.Range(61 * telem.SecondTS)))
+					gB.Publish()
+					Expect(last()).To(Equal(start.Range(62 * telem.SecondTS)))
+				})
+
 				It("Should keep one version for each count that readers hold", func(
 					ctx SpecContext,
 				) {

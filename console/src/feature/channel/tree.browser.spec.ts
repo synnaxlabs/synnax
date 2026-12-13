@@ -586,6 +586,24 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 
+    // The device uses only the index, which the user opened the delete on.
+    it("names one channel to remove after Delete too picks a second", async () => {
+      const index = await createChannel();
+      await createLabJack(index);
+      const data = await createChannel({
+        dataType: DataType.FLOAT32,
+        isIndex: false,
+        index: index.key,
+      });
+      await openDelete(client, [index]);
+      fireEvent.click(
+        await screen.findByRole("checkbox", { name: `${data.name} Delete too` }),
+      );
+      await clickDelete();
+      await screen.findByText("1 record blocks the delete");
+      screen.getByText("Remove the channel from it, or cancel.");
+    });
+
     it("focuses the pick of the first blocker when the records arrive", async () => {
       const ch = await createChannel();
       const task = await createReadTask(client, [ch.key]);
