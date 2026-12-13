@@ -1417,7 +1417,11 @@ class Forwarder {
         // The reopen chain must not wait on a writer that waits for a later gate.
         if (this->on_close) this->on_close();
         this->show_turn_wait();
-        this->order->set_waiting_open(this->owner, x::telem::Timestamp::now());
+        this->order->set_waiting_open(
+            this->owner,
+            this->queued_from(x::telem::Timestamp::now()),
+            this->config.channels
+        );
         x::defer::defer waited([this] { this->order->set_done(this->owner); });
         return this->order->wait(
             blocked,

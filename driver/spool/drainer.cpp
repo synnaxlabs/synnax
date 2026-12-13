@@ -117,7 +117,9 @@ void Drainer::run() {
         x::errors::Error err;
         const auto keys = this->cfg.spool->segments();
         std::map<std::uint64_t, Head> heads;
-        bool peeked = keys.size() < 2;
+        auto &order = this->cfg.spool->order();
+        // One segment needs its head only to compare it with the marks of forwarders.
+        bool peeked = keys.size() < 2 && order.empty();
         std::set<std::uint64_t> done;
         bool moved = true;
         bool stop = false;
@@ -131,8 +133,13 @@ void Drainer::run() {
                     heads = this->heads(keys);
                     peeked = true;
                 }
-                const auto bound = earliest_other(heads, key);
+                auto bound = earliest_other(heads, key);
                 const auto head = heads.find(key);
+                // A forwarder with an earlier mark on these channels goes first.
+                if (head != heads.end())
+                    if (const auto fwd = order.first_forwarder(head->second.channels);
+                        fwd && (!bound || *fwd < *bound))
+                        bound = fwd;
                 if (!seg_err && bound && head != heads.end() && head->second.next &&
                     *bound < *head->second.next)
                     continue;
