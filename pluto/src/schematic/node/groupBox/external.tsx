@@ -30,6 +30,8 @@ export const spec: Spec<typeof VARIANT, Config> = {
   Node: Symbol,
   Preview,
   zIndex: -1,
+  // A container draws its face on the canvas at its position.
+  needsPosition: true,
   routing: "through",
   labelInside: true,
 };

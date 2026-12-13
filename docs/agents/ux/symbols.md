@@ -555,8 +555,11 @@
   px inside in gray l2 on a gray l4 edge, and two door hinges on the left.
 - A scope has no wall: its outline draws as a dashed line in Rest at 70%, 1.25 px, with
   7 px dashes and 5 px gaps.
-- A custom outline stretches to the container, and its strokes keep their width. A
-  missing outline draws the box.
+- A custom outline stretches to the container, and its strokes keep their width. It
+  fills only the shapes that set a fill, as a symbol drawing does. A missing outline
+  draws the box.
+- The parts inside a container draw over the face of its outline, so a tank's level
+  shows inside a cabinet or a filled custom outline.
 - Where a line passes through a wall, the wall's kind sets the mark: a sealed wall draws
   a port for a pipe and a feedthrough for a wire, an enclosure draws a port for a pipe
   and a gland for a wire, and a shield and a scope draw none. A wire is an electric
@@ -575,7 +578,8 @@
 - A look can paint with a gray of the theme by its role: Ground, Box, Wall, Quiet, Line,
   Rest, Text, or Key, which are gray l0, l1, l6, l7, l8, l9, l10, and l11. The symbol
   editor offers it as Theme gray. A theme gray never takes the band of the theme.
-- A container with no name shows Container in the layers panel.
+- A container draws its name above its wall, from its left edge, as a symbol draws its
+  label. A container with no name draws none, and shows Container in the layers panel.
 
 ## ISO set
 

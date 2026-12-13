@@ -11,6 +11,7 @@ import { dimensions, xy } from "@synnaxlabs/x";
 import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
 import type { Ring, Trace } from "@/schematic/node/groupBox/outline";
+import { shapesOf } from "@/schematic/node/groupBox/shapes";
 
 const sameRing = (a: Ring, b: Ring): boolean =>
   a.points.length === b.points.length &&
@@ -68,21 +69,8 @@ export const createTraceStore = (): TraceStore => {
 export const TraceContext = createContext<TraceStore | null>(null);
 TraceContext.displayName = "GroupBox.TraceContext";
 
-/** SHAPES are the elements of a drawing whose edges a trace follows. */
-const SHAPES = "path, rect, circle, ellipse, polygon, polyline, line";
-
-/** STEP is the longest part of a drawn edge, in pixels of the container, that one
- * segment of a trace stands for. */
-const STEP = 2;
-
-/** MIN_STEPS and MAX_STEPS bound the segments a trace takes along one shape. */
-const MIN_STEPS = 8;
-const MAX_STEPS = 512;
-
 /** WALL is the width of the wall along a shape that draws no stroke. */
 const WALL = 1.5;
-
-const round = (v: number): number => Math.round(v * 100) / 100;
 
 /**
  * traceOf follows the edge of each shape that svg draws, in the units of its view box:
@@ -92,49 +80,15 @@ const round = (v: number): number => Math.round(v * 100) / 100;
  * @returns the trace, or null when svg is not on the page or has no view box.
  */
 export const traceOf = (svg: SVGSVGElement): Trace | null => {
-  if (!svg.isConnected) return null;
-  const box = svg.viewBox.baseVal;
-  const toDrawing = svg.getScreenCTM()?.inverse();
-  if (toDrawing == null || box == null || !(box.width > 0) || !(box.height > 0))
-    return null;
-  // Pixels of the container per unit of the drawing, so the samples fall by pixels.
-  const perUnit = Math.max(
-    svg.width.baseVal.value / box.width,
-    svg.height.baseVal.value / box.height,
-  );
-  const rings: Ring[] = [];
-  for (const el of svg.querySelectorAll<SVGGeometryElement>(SHAPES)) {
-    const ctm = el.getScreenCTM();
-    const length = el.getTotalLength();
-    if (ctm == null || !(length > 0)) continue;
-    const m = toDrawing.multiply(ctm);
-    const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) * perUnit;
-    const steps = Math.min(
-      MAX_STEPS,
-      Math.max(MIN_STEPS, Math.ceil((length * scale) / STEP)),
-    );
+  const drawn = shapesOf(svg);
+  if (drawn == null) return null;
+  const rings = drawn.shapes.flatMap(({ el, runs }): Ring[] => {
     const style = getComputedStyle(el);
     const stroke = parseFloat(style.strokeWidth);
     const half = style.stroke === "none" || !(stroke > 0) ? WALL / 2 : stroke / 2;
-    // A sample farther than a step from the one before it starts a new part of the
-    // path, as a move does.
-    const jump = (length / steps) * 1.5;
-    let points: xy.XY[] = [];
-    const close = (): void => {
-      if (points.length >= 3) rings.push({ points, halves: points.map(() => half) });
-      points = [];
-    };
-    let prev: DOMPoint | null = null;
-    for (let i = 0; i < steps; i++) {
-      const p = el.getPointAtLength((length * i) / steps);
-      if (prev != null && Math.hypot(p.x - prev.x, p.y - prev.y) > jump) close();
-      const q = p.matrixTransform(m);
-      points.push({ x: round(q.x), y: round(q.y) });
-      prev = p;
-    }
-    close();
-  }
-  return { size: { width: box.width, height: box.height }, rings };
+    return runs.map((points) => ({ points, halves: points.map(() => half) }));
+  });
+  return { size: drawn.size, rings };
 };
 
 /**

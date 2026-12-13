@@ -43,6 +43,7 @@ import { PartsMenu } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Diagram } from "@/vis/diagram";
+import { backdrop } from "@/vis/backdrop/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { canvasTest } from "@/vis/render/testutil";
@@ -465,6 +466,7 @@ const renderSchematic = async (
     client: viewer,
     additionalRegistry: {
       ...diagram.REGISTRY,
+      ...backdrop.REGISTRY,
       ...symbolNode.REGISTRY,
       ...value.REGISTRY,
       ...stringValue.REGISTRY,

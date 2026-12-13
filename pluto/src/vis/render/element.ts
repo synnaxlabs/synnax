@@ -17,6 +17,12 @@ export interface Pass {
   readonly canvas: CanvasVariant;
 }
 
+/**
+ * A pass on the lower 2D canvas that a view draws before LOWER_2D, so what it draws
+ * sits under what LOWER_2D draws, whatever the order of the elements.
+ */
+export const BACK_2D: Pass = { key: "back2d", canvas: "lower2d" };
+
 /** A pass on the lower 2D canvas, which draws under the GL canvas. */
 export const LOWER_2D: Pass = { key: "lower2d", canvas: "lower2d" };
 
