@@ -73,7 +73,8 @@ class Frame:
     indexes: dict[channel.Key, channel.Key]
     # _times holds the time series of each clock, by clock key.
     _times: dict[int, list[Series]]
-    # _paths holds the text other than its name that keys a channel, by channel key.
+    # _paths holds the text that keys each channel of a read by name or path, by channel
+    # key.
     _paths: dict[channel.Key, str]
 
     @overload
@@ -240,7 +241,7 @@ class Frame:
             raise MultipleFoundError(
                 f"Channels {keys} in the frame share the name {key}. Use a key."
             )
-        return {key, *keys}
+        return {key, *keys, *(self._paths[k] for k in keys if k in self._paths)}
 
     @overload
     def get(
