@@ -10,7 +10,8 @@
 import "schemas/synnax/channel"
 import "schemas/x/telem"
 
-@ts output "client/ts/src/framer"
+@cpp output "client/cpp/framer"
+@ts output  "client/ts/src/framer"
 
 WriterCommand enum {
     Open         = 0
@@ -18,6 +19,7 @@ WriterCommand enum {
     Commit       = 2
     SetAuthority = 3
 
+    @cpp omit
     @doc value """
         defines commands controlling the lifecycle of frame write operations in the
         Synnax framer protocol. Writers follow a strict sequence: Open → Write+ → Commit
@@ -64,6 +66,7 @@ HistoryChange struct {
         @doc value "holds every sample that the change added or removed."
     }
 
+    @cpp omit
     @doc value """
         names a time range of a channel's stored data that a delete or a write before
         the channel's newest data changed. The Core publishes lists of history changes

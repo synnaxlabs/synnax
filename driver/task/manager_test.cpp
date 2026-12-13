@@ -5509,6 +5509,7 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
     managed->telem = synnax::framer::Client(
         std::make_unique<ScriptedStreamerClient>(stream),
         nullptr,
+        nullptr,
         managed->channels
     );
     // The open ack.
@@ -5587,6 +5588,7 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     const auto managed = std::make_shared<synnax::Synnax>(new_test_client());
     managed->telem = synnax::framer::Client(
         std::make_unique<ScriptedStreamerClient>(stream),
+        nullptr,
         nullptr,
         managed->channels
     );
@@ -5669,6 +5671,7 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
     const auto stream = std::make_shared<ScriptedStream>();
     managed->telem = synnax::framer::Client(
         std::make_unique<ScriptedStreamerClient>(stream),
+        nullptr,
         nullptr,
         managed->channels
     );
@@ -5876,6 +5879,7 @@ protected:
         const auto managed = std::make_shared<synnax::Synnax>(conn);
         managed->telem = synnax::framer::Client(
             std::make_unique<ScriptedStreamerClient>(this->scripted.stream),
+            nullptr,
             nullptr,
             managed->channels
         );

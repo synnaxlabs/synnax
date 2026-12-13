@@ -111,6 +111,10 @@ Transport::Transport(
         grpc::framer::WriterRequest,
         grpc::framer::WriterResponse,
         grpc::framer::FrameWriterService>>(pool, base_target);
+    this->frame_iterate = std::make_unique<freighter::grpc::StreamClient<
+        grpc::framer::IteratorRequest,
+        grpc::framer::IteratorResponse,
+        grpc::framer::FrameIteratorService>>(pool, base_target);
     this->chan_create = unary<
         grpc::channel::CreateRequest,
         grpc::channel::CreateResponse,

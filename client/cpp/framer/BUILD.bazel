@@ -15,11 +15,13 @@ cc_library(
     name = "framer",
     srcs = [
         "codec.cpp",
+        "iterator.cpp",
         "streamer.cpp",
         "writer.cpp",
     ],
     hdrs = [
         "framer.h",
+        "types.gen.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -61,6 +63,7 @@ cc_test(
     name = "framer_test",
     srcs = [
         "codec_core_test.cpp",
+        "iterator_test.cpp",
         "streamer_test.cpp",
         "writer_test.cpp",
     ],
