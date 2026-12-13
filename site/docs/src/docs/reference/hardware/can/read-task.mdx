@@ -11,9 +11,8 @@ import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-A CAN read task reads the frames on a CAN bus and records their values in channels. For
-example, it can record the engine speed that an engine controller sends in frame
-`0x0CF00400`. Before you start,
+A CAN read task records the values of CAN frames in channels, such as the engine speed
+in frame `0x0CF00400`. Before you start,
 [connect a CAN bus](/reference/hardware/can/connect-bus).
 
 <Divider.Divider x />
@@ -22,23 +21,17 @@ example, it can record the engine speed that an engine controller sends in frame
 
 The task reads the [binary messages](/reference/hardware/icds/reference#binary-messages)
 of an [interface control document (ICD)](/reference/hardware/icds). Each message needs a
-**CAN** identifier, which holds the CAN ID of its frames. To get the messages of a DBC
-file, [import it](/reference/hardware/icds/import#dbc-files) into an ICD.
+**CAN** identifier with the CAN ID of its frames. Two messages of a task cannot match
+the same CAN ID. To use a DBC file,
+[import it](/reference/hardware/icds/import#dbc-files).
 
-A task holds entries. An entry reads the messages of one ICD.
+Each entry of a task reads the messages of one ICD.
 
-- **Fields** -> you choose the fields that the task reads and the channel that records
-  each one. The task does not read a field with no channel.
-- **One CAN ID** -> two messages of a task cannot match the same CAN ID.
-- **CAN FD** -> a message that is a CAN FD frame needs a bus with CAN FD.
-- **Timestamps** -> the task stamps each message with the time that the kernel received
-  its frame.
-- **No poll** -> a CAN device sends its frames on its own, so an entry has no query.
-- **Bad values** -> when a field of a frame fails to decode, the task writes no sample
-  for that frame to the index channel of the field, or to any channel on that index. A
-  virtual channel loses only its own sample. The task shows the warning "Failed to
-  decode message".
-- **Many tasks** -> more than one read task can read one bus.
+- **Fields** -> the task reads only the fields that have a channel.
+- **Timestamps** -> each sample gets the time that the kernel received its frame.
+- **Bad values** -> when a field fails to decode, the task writes no sample for that
+  frame to the field's index or to any channel on that index. A virtual channel loses
+  only its own sample.
 
 <Divider.Divider x />
 
@@ -49,21 +42,20 @@ A task holds entries. An entry reads the messages of one ICD.
 
 1. In the devices toolbar, right-click the bus and select **Create read task**. You can
    also run the "Create CAN read task" command.
-2. Click **Add entry**. The entry reads a new message with no fields.
+2. Click **Add entry**.
 3. Select the entry. In **Message format**, select the message, or select **New binary
    message**.
 4. For a new message, click **Open in editor** next to **Message format**. Set the
    **Identifier** to **CAN**, and enter the **ID**. Select **Extended ID** for a 29-bit
    ID.
-5. Back in the task, click **Add field** for each value of the message. Select a field
-   to set its start bit and its length.
-6. Under **Channel**, set the **Data type** of the field's channel.
-7. Click the dot of a field to turn it on or off. The task does not read a field that is
-   crossed out.
+5. Back in the task, click **Add field** for each value. Select a field to set its start
+   bit and length.
+6. Under **Channel**, set the **Data type**.
+7. Click the dot of a field to turn it on or off.
 8. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each field that the task reads. After the task creates
-the channel, you can rename it in the **Channel** field.
+The Console creates a channel for each field that the task reads. Rename a channel in
+the **Channel** field.
 
   </Fragment>
   <Fragment slot="python">
@@ -124,17 +116,17 @@ task.start()
 
 | Console label | Python field           | Default | Notes                                                     |
 | ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| CAN bus       | `device`               |         | The key of the CAN bus.                                   |
+| CAN bus       | `device`               |         | The key of the bus.                                       |
 | Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
 | Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
 
-An entry has these settings:
+Entry settings:
 
 | Setting                            | Default | Notes                                                             |
 | ---------------------------------- | ------- | ----------------------------------------------------------------- |
 | ICD <small>`icd`</small>           |         | The ICD that holds the messages.                                  |
-| Messages <small>`messages`</small> |         | The messages that the entry reads, and the channel of each field. |
-| Disabled <small>`disabled`</small> | Off     | The task does not read a disabled entry.                          |
+| Messages <small>`messages`</small> |         | The messages to read, and the channel of each field.              |
+| Disabled <small>`disabled`</small> | Off     | The task skips a disabled entry.                                  |
 
 <Divider.Divider x />
 
@@ -145,7 +137,7 @@ An entry has these settings:
 <Problem.Item message={"message <name> of ICD <icd> has no CAN identifier"}>
 <Problem.Cause>
 
-A message that the task reads has no CAN ID, so the task cannot match its frames.
+The task cannot match frames to a message with no CAN ID.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -162,13 +154,12 @@ Open the message in the ICD editor, set its **Identifier** to **CAN**, and enter
 >
 <Problem.Cause>
 
-Two messages of the task match the same CAN ID, or their masks overlap.
+Two messages match the same CAN ID, or their masks overlap.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Read each CAN ID in one message only. Disable one of the entries, or change the ID or
-the mask of one message.
+Disable one of the entries, or change the ID or mask of one message.
 
 </Problem.Fix>
 </Problem.Item>
@@ -180,13 +171,13 @@ the mask of one message.
 >
 <Problem.Cause>
 
-The message is a CAN FD frame, and the bus has CAN FD off.
+The bus has CAN FD off.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Turn on **CAN FD** for the bus, and set up the interface for CAN FD. Or turn off **CAN
-FD** in the identifier of the message.
+Turn on **CAN FD** for the bus and the interface. Or turn off **CAN FD** in the
+identifier of the message.
 
 </Problem.Fix>
 </Problem.Item>
@@ -194,7 +185,7 @@ FD** in the identifier of the message.
 <Problem.Item message={"a CAN device sends frames on its own, so remove the poll"}>
 <Problem.Cause>
 
-An entry has a query. A CAN task cannot poll.
+An entry has a query.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -207,12 +198,12 @@ Remove `poll` from the entry.
 <Problem.Item message={"Dropped frames"}>
 <Problem.Cause>
 
-Frames arrived faster than the task read them, and the kernel dropped some.
+Frames came in faster than the task read them, so the kernel dropped some.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Read fewer CAN IDs in one task, or lower the load on the computer that runs the Driver.
+Read fewer CAN IDs in one task, or lower the load on the Driver's computer.
 
 </Problem.Fix>
 </Problem.Item>
@@ -225,12 +216,12 @@ A frame does not fit its message, such as a frame that is shorter than its field
 </Problem.Cause>
 <Problem.Fix>
 
-Read the description of the warning, then fix the message in the ICD.
+Fix the message in the ICD. The warning description gives the details.
 
 </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
 
-For errors that the interface causes, see
+For interface errors, see
 [connect a CAN bus](/reference/hardware/can/connect-bus#troubleshooting).
