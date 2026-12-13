@@ -423,9 +423,9 @@ var _ = Describe("Builtins", func() {
 		func(name string) {
 			b := builtin(name)
 			Expect(b.States).To(HaveLen(1))
-			Expect(
-				b.States[0].Variant.(symbol.EnumerationState).Key,
-			).To(Equal("active"))
+			st, ok := b.States[0].Variant.(symbol.EnumerationState)
+			Expect(ok).To(BeTrue())
+			Expect(st.Key).To(Equal("active"))
 			Expect(enumerationOf(b.States[0])).
 				To(HaveValue(Equal(enumeration.SwitchKey)))
 			Expect(b.Commands).To(BeEmpty())
