@@ -107,6 +107,8 @@ interface Connection {
   cursor: xy.XY;
   /** target is the handle under the cursor. */
   target: Target | null;
+  /** valid is true when React Flow joins the line to target once it is let go. */
+  valid: boolean;
 }
 
 /** connectionOf returns the line a person drags out of a handle, in schematic space, or
@@ -129,6 +131,7 @@ const connectionOf = (c: ConnectionState): Connection | null => {
             handle: { position: c.to, orientation: c.toPosition },
             param,
           },
+    valid: c.isValid === true,
   };
 };
 
@@ -868,6 +871,7 @@ export const usePen = (
         param: fixed.param,
         cursor: toFlow(e),
         target: null,
+        valid: false,
       };
       session = { ...start(c, { pipe, reversed: end === "source" }), holding: true };
       attach();
@@ -883,10 +887,14 @@ export const usePen = (
         drag.cursor = c.cursor;
         const free =
           c.target != null && port.free(edges.current, c.source.node, c.target);
-        ({ target: drag.target, tap: drag.tap } = closer(
-          wallNear(drag),
-          offWall(drag, free ? c.target : null, free ? null : c.target),
-        ));
+        // React Flow joins a line to a handle it finds valid on the same move, so the
+        // pen gives way to it.
+        ({ target: drag.target, tap: drag.tap } = c.valid
+          ? { target: c.target, tap: null }
+          : closer(
+              wallNear(drag),
+              offWall(drag, free ? c.target : null, free ? null : c.target),
+            ));
         settle(drag);
         show(drag);
         return;
