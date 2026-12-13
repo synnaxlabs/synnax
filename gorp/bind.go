@@ -67,6 +67,27 @@ type valueBind[E any] interface {
 	// mapInPlace replaces each bound value with the result of f, removes it from a
 	// slice when f returns false, and returns the number of values kept.
 	mapInPlace(f func(E) (E, bool, error)) (int, error)
+	// slot returns a pointer to a pointer to a new zero value outside the binding, made
+	// in one allocation.
+	slot() *E
+	// clear zeroes the value that e points to.
+	clear(e E)
+}
+
+// newSlot returns a pointer to a pointer to a new zero T, made in one allocation.
+func newSlot[T any, E interface{ *T }]() *E {
+	s := new(struct {
+		pointer E
+		value   T
+	})
+	s.pointer = &s.value
+	return &s.pointer
+}
+
+// clearIn zeroes the value that e points to.
+func clearIn[T any, E interface{ *T }](e E) {
+	var zero T
+	*e = zero
 }
 
 // valueSlice is the valueBind of a slice of T.
@@ -114,6 +135,10 @@ func (v valueSlice[T, E]) mapInPlace(f func(E) (E, bool, error)) (int, error) {
 	return len(kept), nil
 }
 
+func (v valueSlice[T, E]) slot() *E { return newSlot[T, E]() }
+
+func (v valueSlice[T, E]) clear(e E) { clearIn[T](e) }
+
 // valuePointer is the valueBind of one T.
 type valuePointer[T any, E interface{ *T }] struct{ value *T }
 
@@ -149,6 +174,10 @@ func (v valuePointer[T, E]) mapInPlace(f func(E) (E, bool, error)) (int, error) 
 	*v.value = *n
 	return 1, nil
 }
+
+func (v valuePointer[T, E]) slot() *E { return newSlot[T, E]() }
+
+func (v valuePointer[T, E]) clear(e E) { clearIn[T](e) }
 
 // nextIn zeroes the element of s past its length, growing s when it is full, and
 // returns a pointer to that element.
@@ -276,14 +305,25 @@ func (s *sink[K, E]) target() *E {
 	return e
 }
 
-// decodePointer is decode for a pointer E.
+// decodePointer is decode for a pointer E. A direct sink decodes into the bound value
+// and returns a nil pointer, since nothing tests or keeps its candidate after the
+// decode. It so needs no pointer to E, which would escape to the heap.
 func (s *sink[K, E]) decodePointer(d encoding.Decoder, data []byte) (*E, error) {
-	if s.scratch == nil {
+	switch {
+	case s.direct:
+		return nil, d.Decode(data, s.values.next())
+	case s.one && s.scratch == nil:
+		s.scratch = s.values.slot()
+	case s.one:
+		s.values.clear(*s.scratch)
+	case s.scratch == nil:
 		s.scratch = new(E)
 	}
-	if s.values != nil && (!s.one || s.direct) {
+	switch {
+	case s.one:
+	case s.values != nil:
 		*s.scratch = s.values.next()
-	} else {
+	default:
 		*s.scratch = s.pointee()
 	}
 	if err := d.Decode(data, *s.scratch); err != nil {

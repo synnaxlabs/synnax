@@ -226,6 +226,31 @@ var _ = Describe("Pointer entries", func() {
 			))
 		})
 
+		It(
+			"Should return a new value from each call to an iterator's Value",
+			func(ctx SpecContext) {
+				iter := MustSucceed(gorp.WrapReader[int32, *pointerEntry](db).
+					OpenIterator(gorp.IterOptions{}))
+				Expect(iter.First()).To(BeTrue())
+				first := *iter.Value()
+				Expect(iter.Next()).To(BeTrue())
+				second := *iter.Value()
+				Expect(iter.Close()).To(Succeed())
+				Expect(first).ToNot(BeIdenticalTo(second))
+				Expect(first).To(Equal(&pointerEntry{ID: 1, Name: "a"}))
+				Expect(second).To(Equal(&pointerEntry{ID: 2, Name: "b"}))
+			},
+		)
+
+		It("Should return a new value from each get", func(ctx SpecContext) {
+			r := gorp.WrapReader[int32, *pointerEntry](db)
+			first := MustSucceed(r.Get(ctx, 1))
+			second := MustSucceed(r.Get(ctx, 2))
+			Expect(first).ToNot(BeIdenticalTo(second))
+			Expect(first).To(Equal(&pointerEntry{ID: 1, Name: "a"}))
+			Expect(second).To(Equal(&pointerEntry{ID: 2, Name: "b"}))
+		})
+
 		It("Should update entries and their indexes", func(ctx SpecContext) {
 			Expect(table.NewUpdate().
 				Where(gorp.MatchKeys[int32, *pointerEntry](2)).
