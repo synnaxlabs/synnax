@@ -41,8 +41,6 @@ class Log(ConsolePage):
             self.set_channel(channel_name)
 
     def _pane(self) -> Locator:
-        if self.pane_locator is None:
-            raise RuntimeError("Log pane locator not available")
         return self.pane_locator
 
     def _channels(self) -> Locator:
@@ -176,7 +174,6 @@ class Log(ConsolePage):
         return self._hold_toggle().get_attribute("aria-pressed") == "true"
 
     def wait_until_scrolling_paused(self) -> bool:
-        """Wait until log scrolling is paused."""
         try:
             expect(self._hold_toggle()).to_have_attribute("aria-pressed", "true")
             return True

@@ -525,9 +525,7 @@ TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
         CoreScanner s(api);
         ASSERT_OCCURRED_AS(
             s.scanner.scan(common::ScannerContext{}),
-            x::errors::Error(
-                "failed to retrieve error message for status code -2147467263"
-            )
+            errors::CRITICAL_HARDWARE_ERROR
         );
         EXPECT_TRUE(s.devices().empty());
     }
@@ -623,21 +621,6 @@ TEST(ScannerTest, testStoresAlias) {
     EXPECT_EQ(devices[0].alias, "Dev1");
     EXPECT_EQ(devices[0].resource_name, "3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12");
     EXPECT_FALSE(devices[0].identifier.has_value());
-}
-
-/// @brief it should write no legacy devices.
-TEST(ScannerTest, testWritesNoLegacyDevices) {
-    CoreScanner s(
-        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
-            {unique_serial(), "NI 9485"},
-        })
-    );
-    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
-    const auto stored = ASSERT_NIL_P(s.client->devices.retrieve(
-        synnax::device::Where{.rack = s.rack.key},
-        synnax::device::RetrieveOptions{}
-    ));
-    EXPECT_TRUE(stored.empty());
 }
 
 /// @brief it should mark a stored device as disconnected when a scan finds no hardware.

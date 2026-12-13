@@ -74,6 +74,32 @@ var _ = Describe("Arrays", func() {
 				},
 			},
 			{
+				Name:          "List",
+				QualifiedName: "test.List",
+				Form: resolution.AliasForm{
+					Target: resolution.TypeRef{
+						Name: "Array",
+						TypeArgs: []resolution.TypeRef{
+							{Name: "T", TypeParam: &resolution.TypeParam{Name: "T"}},
+						},
+					},
+					TypeParams: []resolution.TypeParam{{Name: "T"}},
+				},
+			},
+			{
+				Name:          "Bag",
+				QualifiedName: "test.Bag",
+				Form: resolution.DistinctForm{
+					Base: resolution.TypeRef{
+						Name: "test.List",
+						TypeArgs: []resolution.TypeRef{
+							{Name: "E", TypeParam: &resolution.TypeParam{Name: "E"}},
+						},
+					},
+					TypeParams: []resolution.TypeParam{{Name: "E"}},
+				},
+			},
+			{
 				Name:          "Arr",
 				QualifiedName: "test.Arr",
 				Form:          resolution.BuiltinGenericForm{Name: "Array", Arity: 1},
@@ -136,6 +162,22 @@ var _ = Describe("Arrays", func() {
 					TypeArgs: []resolution.TypeRef{{Name: "int32"}},
 				},
 				"int32",
+			),
+			Entry(
+				"generic alias with type args",
+				resolution.TypeRef{
+					Name:     "test.List",
+					TypeArgs: []resolution.TypeRef{{Name: "test.Label"}},
+				},
+				"test.Label",
+			),
+			Entry(
+				"generic distinct over a generic alias",
+				resolution.TypeRef{
+					Name:     "test.Bag",
+					TypeArgs: []resolution.TypeRef{{Name: "test.Label"}},
+				},
+				"test.Label",
 			),
 		)
 

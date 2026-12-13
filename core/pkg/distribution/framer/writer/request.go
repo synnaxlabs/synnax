@@ -81,7 +81,7 @@ type Response struct {
 	Command Command
 	// Authorized flags whether the operation was authorized. It is only valid during
 	// calls to CommandWrite, CommandCommit, and CommandEndDomain. A commit is not
-	// authorized if the writer lacks control, or if a write since the last commit was
-	// refused for no control.
+	// authorized if the writer lacks control of a channel with samples to commit, or if
+	// a write since the last commit was refused for no control.
 	Authorized bool
 }

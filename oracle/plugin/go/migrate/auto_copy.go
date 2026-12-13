@@ -87,8 +87,6 @@ func generateAutoCopy(
 
 const errorsImportPath = "github.com/synnaxlabs/x/errors"
 
-// --- Data types ---
-
 type fileData struct {
 	Package string
 	Imports []importEntry
@@ -165,8 +163,6 @@ type classification struct {
 	// type-checks.
 	omit bool
 }
-
-// --- Template ---
 
 var autoCopyTmpl = template.Must(
 	template.New("autoCopy").Parse(`{{define "preamble"}}
@@ -278,8 +274,6 @@ func autoMigrate{{$fn.GoName}}({{- if $fn.UsesCtx}}ctx{{else}}_{{end}} context.C
 {{end}}
 {{- end}}`),
 )
-
-// --- Collector ---
 
 type collector struct {
 	pkg, outputPath, repoRoot string
@@ -1132,8 +1126,6 @@ func (c *collector) sliceFunc(
 	}
 }
 
-// --- Field classification ---
-
 func (c *collector) classifyField(
 	ref resolution.TypeRef, accessor, goName string, isOptional bool,
 ) classification {
@@ -1226,8 +1218,6 @@ func (c *collector) classifyMap(
 		ElemExpr: c.requireFunc(valResolved) + "(ctx, v)",
 	}}
 }
-
-// --- Type resolution helpers ---
 
 // isSameType reports whether both versions denote typ with one Go type, making any
 // migration a pure copy. A version that aliases the name back to the declaring version
@@ -1368,8 +1358,6 @@ func (c *collector) resolveRef(ref resolution.TypeRef) (resolution.Type, bool) {
 	return resolution.Type{}, false
 }
 
-// --- Type introspection ---
-
 func (c *collector) isOracleDefined(typ resolution.Type) bool {
 	nt, ok := c.newCounterpart(typ)
 	return ok && output.GetPath(nt, "go") != ""
@@ -1435,8 +1423,6 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	}
 	return false
 }
-
-// --- Pure helpers ---
 
 func needsAutoMigrate(
 	types []resolution.Type,

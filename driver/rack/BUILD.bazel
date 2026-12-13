@@ -78,6 +78,7 @@ cc_library(
         "//driver/tcp:tasks",
         "//driver/udp:tasks",
         "//driver/version",
+        "//driver/websocket:tasks",
         "//x/cpp/args",
         "//x/cpp/defer",
         "//x/cpp/env",
@@ -135,6 +136,7 @@ cc_test(
         "//driver/tcp:tasks",
         "//driver/udp:tasks",
         "//driver/version",
+        "//driver/websocket:tasks",
         "@googletest//:gtest_main",
     ],
 )

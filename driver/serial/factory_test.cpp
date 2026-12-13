@@ -90,8 +90,7 @@ protected:
 
     /// @returns the last status that the tasks set on the serial port.
     synnax::serial::port::Status status() {
-        EXPECT_TRUE(this->ctx->device_snapshot().empty());
-        const auto statuses = this->ctx->resource_snapshot();
+        const auto statuses = this->ctx->device_snapshot();
         EXPECT_FALSE(statuses.empty());
         if (statuses.empty()) return synnax::serial::port::Status{};
         EXPECT_EQ(
@@ -138,7 +137,7 @@ reported(const transport::Reach reach, const x::errors::Error &err = x::errors::
         reach,
         err
     );
-    const auto statuses = ctx->resource_snapshot();
+    const auto statuses = ctx->device_snapshot();
     EXPECT_EQ(statuses.size(), 1);
     if (statuses.empty()) return synnax::serial::port::Status{};
     EXPECT_EQ(statuses[0].owner, synnax::serial::port::resource_id(key));

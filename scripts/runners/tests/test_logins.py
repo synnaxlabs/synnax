@@ -16,7 +16,7 @@ from logins import LIFETIME, MAX_HOLDERS, PREFIX, Login, Logins
 
 NOW = 1_800_000_000
 YEAR = 365 * 24 * 3600
-NAME = f"{PREFIX}claude-1"
+NAME = f"{PREFIX}login-ada"
 
 
 def logins(secrets: Secrets) -> Logins:
@@ -24,16 +24,16 @@ def logins(secrets: Secrets) -> Logins:
 
 
 def stored() -> tuple[Secrets, Logins, Login]:
-    """Returns the secrets that hold login claude-1, the logins that read them, and the
+    """Returns the secrets that hold login login-ada, the logins that read them, and the
     login."""
     secrets = Secrets()
     secrets.tags[NAME] = {"agent": "claude", "expires": str(NOW)}
     logs = logins(secrets)
-    return secrets, logs, logs.read()["claude-1"]
+    return secrets, logs, logs.read()["login-ada"]
 
 
 def login(**fields: Any) -> Login:
-    return Login(**{"name": "claude-1", "arn": "a", "agent": "claude"} | fields)
+    return Login(**{"name": "login-ada", "arn": "a", "agent": "claude"} | fields)
 
 
 class TestLogin:
@@ -66,28 +66,28 @@ class TestLogins:
 
     def test_should_list_the_logins_from_their_tags(self) -> None:
         secrets = Secrets()
-        secrets.tags[f"{PREFIX}claude-1"] = {
+        secrets.tags[f"{PREFIX}login-ada"] = {
             "agent": "claude",
             "expires": str(NOW),
             "limited-until": "5",
             "broken": "",
             "holders": "AROAROLE:i-1 AROAROLE:i-2",
         }
-        secrets.tags[f"{PREFIX}claude-2"] = {"agent": "claude", "expires": str(NOW)}
+        secrets.tags[f"{PREFIX}login-bo"] = {"agent": "claude", "expires": str(NOW)}
         secrets.tags["other"] = {}
         assert logins(secrets).read() == {
-            "claude-1": Login(
-                name="claude-1",
-                arn=f"arn:{PREFIX}claude-1",
+            "login-ada": Login(
+                name="login-ada",
+                arn=f"arn:{PREFIX}login-ada",
                 agent="claude",
                 expires=NOW,
                 limited_until=5,
                 broken=True,
                 holders=["AROAROLE:i-1", "AROAROLE:i-2"],
             ),
-            "claude-2": Login(
-                name="claude-2",
-                arn=f"arn:{PREFIX}claude-2",
+            "login-bo": Login(
+                name="login-bo",
+                arn=f"arn:{PREFIX}login-bo",
                 agent="claude",
                 expires=NOW,
             ),
@@ -95,21 +95,21 @@ class TestLogins:
 
     def test_should_skip_a_login_deleted_after_the_list(self) -> None:
         secrets = Secrets()
-        for name in ("claude-1", "claude-2", "claude-3"):
+        for name in ("login-ada", "login-bo", "login-cy"):
             secrets.tags[f"{PREFIX}{name}"] = {"agent": "claude", "expires": str(NOW)}
-        secrets.deleted.add(f"{PREFIX}claude-1")
-        secrets.gone.add(f"{PREFIX}claude-2")
-        assert list(logins(secrets).read()) == ["claude-3"]
+        secrets.deleted.add(f"{PREFIX}login-ada")
+        secrets.gone.add(f"{PREFIX}login-bo")
+        assert list(logins(secrets).read()) == ["login-cy"]
 
     def test_should_fail_on_a_login_without_an_expiry(self) -> None:
         secrets = Secrets()
-        secrets.tags[f"{PREFIX}claude-1"] = {"agent": "claude"}
+        secrets.tags[f"{PREFIX}login-ada"] = {"agent": "claude"}
         with pytest.raises(KeyError):
             logins(secrets).read()
 
     def test_should_fail_on_a_login_with_an_expiry_that_is_not_whole(self) -> None:
         secrets = Secrets()
-        secrets.tags[f"{PREFIX}claude-1"] = {"agent": "claude", "expires": "1.5"}
+        secrets.tags[f"{PREFIX}login-ada"] = {"agent": "claude", "expires": "1.5"}
         with pytest.raises(ValueError, match="invalid literal"):
             logins(secrets).read()
 

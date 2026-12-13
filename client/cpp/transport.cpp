@@ -26,8 +26,6 @@
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
 #include "core/pkg/transport/grpc/control/control.grpc.pb.h"
 #include "core/pkg/transport/grpc/control/control.pb.h"
-#include "core/pkg/transport/grpc/device/device.grpc.pb.h"
-#include "core/pkg/transport/grpc/device/device.pb.h"
 #include "core/pkg/transport/grpc/enumeration/enumeration.grpc.pb.h"
 #include "core/pkg/transport/grpc/ethercat/master/master.grpc.pb.h"
 #include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
@@ -59,6 +57,7 @@
 #include "core/pkg/transport/grpc/task/task.pb.h"
 #include "core/pkg/transport/grpc/tcp/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/udp/socket/socket.grpc.pb.h"
+#include "core/pkg/transport/grpc/websocket/server/server.grpc.pb.h"
 
 namespace synnax::details {
 namespace {
@@ -162,22 +161,6 @@ Transport::Transport(
         grpc::task::DispatchRequest,
         google::protobuf::Empty,
         grpc::task::TaskDispatchService>(pool, base_target, versions);
-    this->device_create = unary<
-        grpc::device::CreateRequest,
-        grpc::device::CreateResponse,
-        grpc::device::DeviceCreateService>(pool, base_target, versions);
-    this->device_retrieve = unary<
-        grpc::device::RetrieveRequest,
-        ::api::device::pb::RetrieveResponse,
-        grpc::device::DeviceRetrieveService>(pool, base_target, versions);
-    this->device_delete = unary<
-        grpc::device::DeleteRequest,
-        google::protobuf::Empty,
-        grpc::device::DeviceDeleteService>(pool, base_target, versions);
-    this->device_dispatch = unary<
-        grpc::device::DispatchRequest,
-        google::protobuf::Empty,
-        grpc::device::DeviceDispatchService>(pool, base_target, versions);
     this->labjack_device_create = unary<
         grpc::labjack_device::CreateRequest,
         grpc::labjack_device::CreateResponse,
@@ -354,6 +337,22 @@ Transport::Transport(
         ::api::udp_socket::pb::RetrieveRequest,
         ::api::udp_socket::pb::RetrieveResponse,
         grpc::udp_socket::UDPSocketRetrieveService>(pool, base_target, versions);
+    this->websocket_server_create = unary<
+        grpc::websocket_server::CreateRequest,
+        grpc::websocket_server::CreateResponse,
+        grpc::websocket_server::WebSocketServerCreateService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->websocket_server_retrieve = unary<
+        ::api::websocket_server::pb::RetrieveRequest,
+        ::api::websocket_server::pb::RetrieveResponse,
+        grpc::websocket_server::WebSocketServerRetrieveService>(
+        pool,
+        base_target,
+        versions
+    );
     this->control_retrieve = unary<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -431,7 +430,7 @@ Transport::Transport(
         ::api::enumeration::pb::RetrieveResponse,
         grpc::enumeration::EnumerationRetrieveService>(pool, base_target, versions);
     this->connectivity_check = unary<
-        google::protobuf::Empty,
+        grpc::connectivity::CheckRequest,
         grpc::connectivity::CheckResponse,
         grpc::connectivity::ConnectivityService>(pool, base_target, versions);
 };
@@ -455,10 +454,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     task_retrieve->use(mw);
     task_delete->use(mw);
     task_dispatch->use(mw);
-    device_create->use(mw);
-    device_retrieve->use(mw);
-    device_delete->use(mw);
-    device_dispatch->use(mw);
     labjack_device_create->use(mw);
     labjack_device_retrieve->use(mw);
     labjack_device_dispatch->use(mw);
@@ -495,6 +490,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     can_bus_retrieve->use(mw);
     udp_socket_create->use(mw);
     udp_socket_retrieve->use(mw);
+    websocket_server_create->use(mw);
+    websocket_server_retrieve->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);

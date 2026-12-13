@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -49,8 +48,10 @@ var _ = Describe("Channel", Ordered, func() {
 				DescribeTable(
 					"Validation",
 					func(ctx SpecContext, substring string, channels ...cesium.Channel) {
+						// Fixed keys need a database that no other spec uses.
+						fresh := mustOpenDBOnFS(ctx, openFS())
 						Expect(
-							db.CreateChannel(ctx, channels...),
+							fresh.CreateChannel(ctx, channels...),
 						).To(MatchError(ContainSubstring(substring)))
 					},
 					Entry("ChannelKey has no datatype",
@@ -98,7 +99,7 @@ var _ = Describe("Channel", Ordered, func() {
 					),
 					Entry(
 						"ChannelKey has index - LocalIndex does not exist",
-						"index: channel <9994>: does not exist",
+						"index: channel <9994>: channel not found",
 						cesium.Channel{
 							Key:      9997,
 							Index:    9994,
@@ -564,10 +565,7 @@ var _ = Describe("Channel create", func() {
 		Eventually(h.held).Should(BeClosed())
 		Expect(db.Delete([]cesium.ChannelKey{index.Key})).To(Succeed())
 		release()
-		Eventually(created).Should(Receive(SatisfyAll(
-			MatchError(query.ErrNotFound),
-			MatchError(ContainSubstring("does not exist")),
-		)))
+		Eventually(created).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
 		Expect(disk.Exists("2")).To(BeFalse())
 		// An empty directory of the deleted index would stop this Open.
 		image := MustSucceed(disk.Crash(fault.CrashConfig{EntrySurvivalRate: 1}))

@@ -258,6 +258,7 @@ func (n *nodeImpl) callSlice(ctx node.Context, start, count uint64) error {
 	b.stack[compiler.BatchCountParam] = count
 	b.stack[compiler.BatchOutParam] = uint64(b.arena.base)
 	if err := b.fn.CallWithStack(ctx.Context, b.stack); err != nil {
+		n.faultGuard.Check(err)
 		return trapCause(err)
 	}
 	outBytes := count * uint64(b.outDensity)

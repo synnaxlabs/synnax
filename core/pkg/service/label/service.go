@@ -102,7 +102,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close releases the resources of the service. Call it when the service is done.
+// Close releases the resources of the service.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to labels.
@@ -113,6 +113,9 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Label] {
 // Actions returns the action batches that Dispatch and Writer attach to their
 // transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
+
+// Idempotency returns the idempotency index of labels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new Retrieve query to fetch labels.
 func (s *Service) NewRetrieve() Retrieve {

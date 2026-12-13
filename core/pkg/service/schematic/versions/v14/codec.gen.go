@@ -929,9 +929,33 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if v.Shape != nil {
+			w.Bool(true)
+			w.String(string(*v.Shape))
+		} else {
+			w.Bool(false)
+		}
+		if v.Heads != nil {
+			w.Bool(true)
+			w.String(string(*v.Heads))
+		} else {
+			w.Bool(false)
+		}
+		if v.Supports != nil {
+			w.Bool(true)
+			w.String(string(*v.Supports))
+		} else {
+			w.Bool(false)
+		}
 		w.Bool(v.CaretVisible)
 		w.Bool(v.ScaleVisible)
 		w.String(string(v.Side))
+		if v.Ends != nil {
+			w.Bool(true)
+			w.String(string(*v.Ends))
+		} else {
+			w.Bool(false)
+		}
 	case GroupBoxNodeConfig:
 		w.String("group_box")
 		w.String(v.Name)
@@ -948,6 +972,12 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		}
 		if err := v.Spec.EncodeOrc(w); err != nil {
 			return err
+		}
+		if v.Ends != nil {
+			w.Bool(true)
+			w.String(string(*v.Ends))
+		} else {
+			w.Bool(false)
 		}
 		if v.Color != nil {
 			w.Bool(true)
@@ -1982,6 +2012,57 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				v.BorderRadius = &hv
 			}
 		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv VesselShape
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = VesselShape(rawV)
+				}
+				v.Shape = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv VesselHeads
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = VesselHeads(rawV)
+				}
+				v.Heads = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv VesselSupports
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = VesselSupports(rawV)
+				}
+				v.Supports = &hv
+			}
+		}
 		if v.CaretVisible, err = r.Bool(); err != nil {
 			return err
 		}
@@ -1994,6 +2075,23 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			v.Side = spatial.OuterLocation(rawV)
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv Ends
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = Ends(rawV)
+				}
+				v.Ends = &hv
+			}
 		}
 		nc.Variant = v
 	case "group_box":
@@ -2015,6 +2113,23 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		if err = v.Spec.DecodeOrc(r); err != nil {
 			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv Ends
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = Ends(rawV)
+				}
+				v.Ends = &hv
+			}
 		}
 		{
 			present, err := r.Bool()
@@ -2302,6 +2417,12 @@ func (s Schematic) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if s.Ends != nil {
+		w.Bool(true)
+		w.String(string(*s.Ends))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -2374,6 +2495,23 @@ func (s *Schematic) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Project = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Ends
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = Ends(rawV)
+			}
+			s.Ends = &hv
 		}
 	}
 	return nil

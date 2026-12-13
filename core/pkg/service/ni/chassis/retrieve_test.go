@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -76,32 +77,15 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	Describe("OrderBy", func() {
-		DescribeTable(
-			"Should walk the chassis by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				q := svc.NewRetrieve().OrderBy(chassis.OrderByName(dir))
-				Expect(names(ctx, q)).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"chassis",
+			chassis.OrderByName,
+			func(dir gorp.Direction) chassis.Order {
+				return chassis.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := chassis.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+			func(ctx SpecContext, o chassis.Order) []string {
+				return names(ctx, svc.NewRetrieve().OrderBy(o))
 			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
 	})
 })

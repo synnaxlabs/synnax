@@ -14,7 +14,7 @@ import type { Flux } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { assert, beforeAll } from "vitest";
+import { assert } from "vitest";
 
 import { Range } from "@/feature/range";
 import { Modals } from "@/platform/modals";
@@ -97,5 +97,8 @@ export const renderOverview = async (
   return { store, project: proj.key, setTabResource, statuses: () => statuses };
 };
 
-/** Loads the module of the lazy overview before the specs of a file run. */
-export const preloadOverview = (): void => beforeAll(TAB.Content.preload);
+/**
+ * Loads the module of the lazy overview. Await it at the top level of a spec file, so
+ * the cold load runs while the file imports, which no timeout bounds.
+ */
+export const preloadOverview = async (): Promise<void> => await TAB.Content.preload();

@@ -33,7 +33,6 @@ public:
     /// nanosecond-precision UTC timestamp.
     explicit constexpr Timestamp(const std::int64_t value): value(value) {}
 
-    /// @brief returns the number of nanoseconds since Unix epoch.
     /// @returns the number of nanoseconds since Unix epoch.
     [[nodiscard]] std::int64_t nanoseconds() const { return this->value; }
 
@@ -80,12 +79,10 @@ public:
             char frac[9];
             strings::write_number(frac, c.nanosecond, 9);
 
-            // find last non-zero digit
             int8_t last = 8;
             while (last >= 0 && frac[last] == '0')
                 --last;
 
-            // copy only needed digits
             for (int i = 0; i <= last; ++i)
                 buf[len++] = frac[i];
         }

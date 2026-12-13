@@ -238,6 +238,14 @@ const buildDrawing = (
   for (const { namespaceURI, name, value } of Array.from(root.attributes))
     if (namespaceURI !== XMLNS_NAMESPACE && !ROOT_ONLY_ATTRIBUTES.has(name))
       drawing.setAttributeNS(namespaceURI, name, value);
+  // The view box of the host starts at zero, so the drawing moves its own view box
+  // there.
+  const { x, y } = Region.origin(root);
+  if (x !== 0 || y !== 0) {
+    const shift = `translate(${-x} ${-y})`;
+    const own = drawing.getAttribute("transform");
+    drawing.setAttribute("transform", own == null ? shift : `${own} ${shift}`);
+  }
   while (root.firstChild != null) drawing.appendChild(root.firstChild);
   moveMotionStyles(drawing);
   host.appendChild(drawing);

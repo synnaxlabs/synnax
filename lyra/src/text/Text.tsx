@@ -71,16 +71,15 @@ export type TextProps<E extends Generic.ElementType = "p"> = Omit<
 > &
   ExtensionProps;
 
-const SCHEME_SEPARATOR = "://";
-const HTTP_SECURE_SCHEME = `https${SCHEME_SEPARATOR}`;
+const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//i;
+const HTTP_SECURE_SCHEME = "https://";
 
 const formatHref = (
   href?: string,
   autoFormatHref: boolean = false,
 ): string | undefined => {
   if (href == null) return href;
-  if (autoFormatHref && !href.includes(SCHEME_SEPARATOR))
-    return HTTP_SECURE_SCHEME + href;
+  if (autoFormatHref && !SCHEME_PREFIX.test(href)) return HTTP_SECURE_SCHEME + href;
   return href;
 };
 

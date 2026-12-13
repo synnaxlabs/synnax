@@ -58,16 +58,27 @@ func (s *Service) Allocate(ctx context.Context, channels []Channel) ([]Channel, 
 	return out, nil
 }
 
-// Reserve raises the counter of the host node, so that no later Allocate returns a key
-// in keys. A free key or a key of another node raises nothing.
+// Reserve raises the counters of the host node, so that no later Allocate returns a key
+// in keys, and no ClockLease gives a clock key at or under any key in keys that is not
+// free. A free key raises nothing.
 func (s *Service) Reserve(ctx context.Context, keys Keys) error {
-	var highest LocalKey
+	var (
+		highestLocal LocalKey
+		highest      Key
+	)
 	for _, k := range keys {
+		if k.Free() {
+			continue
+		}
+		highest = max(highest, k)
 		if k.Lease() == s.cfg.HostKey {
-			highest = max(highest, k.LocalKey())
+			highestLocal = max(highestLocal, k.LocalKey())
 		}
 	}
-	return s.leasedCounter.raise(ctx, highest)
+	if err := s.leasedCounter.raise(ctx, int64(highestLocal)); err != nil {
+		return err
+	}
+	return s.clockCounter.raise(ctx, int64(highest))
 }
 
 // Issued reports whether no later Allocate can return key k. A key leased to the host
@@ -107,11 +118,11 @@ func assignKeys(ctx context.Context, c *counter, channels []Channel) error {
 			toAssign++
 		}
 	}
-	next, err := c.add(ctx, toAssign)
+	last, err := c.add(ctx, int64(toAssign))
 	if err != nil {
 		return err
 	}
-	next -= toAssign
+	next := LocalKey(last) - toAssign
 	for i := range channels {
 		if channels[i].LocalKey == 0 {
 			next++

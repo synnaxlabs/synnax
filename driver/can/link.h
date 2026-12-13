@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
 namespace driver::can {
@@ -47,6 +47,9 @@ struct Link {
     [[nodiscard]] bool is_virtual() const;
 };
 
+/// @returns the network interface that the SocketCAN adapter of props names.
+const std::string &interface_name(const synnax::can::bus::Bus &props);
+
 /// @brief checks that a device with props can use link, its interface.
 /// @param link the interface, or nothing when no interface has the name of props.
 /// @returns transport::UNREACHABLE_ERROR when the interface is missing, down, or
@@ -54,9 +57,9 @@ struct Link {
 /// support, bitrates, or listen-only mode differ from props. The message names the
 /// interface and the command or the device change that fixes it.
 x::errors::Error
-check(const std::optional<Link> &link, const synnax::can::Properties &props);
+check(const std::optional<Link> &link, const synnax::can::bus::Bus &props);
 
 /// @returns the error of the interface of props when it goes bus-off, as check returns
 /// it.
-x::errors::Error bus_off(const synnax::can::Properties &props);
+x::errors::Error bus_off(const synnax::can::bus::Bus &props);
 }

@@ -10,7 +10,8 @@
 # Fails when the runner scaler's workflow_job webhook stops getting through. Without it,
 # the scaler misses queued jobs and they get cancelled. Also fails when an agent seat's
 # CLI is signed out, so its jobs fail, when a shared Claude login needs a new token,
-# when most control runners are offline, and when the scaler stays switched off.
+# when every shared Claude login is at a usage limit, when most control runners are
+# offline, and when the scaler stays switched off.
 
 name: Check - Runners
 
@@ -252,6 +253,90 @@ jobs:
           # The check prints a line only when it could read the scaler state.
           if [ -z "$summary" ]; then
             text="Runner scaler check could not run. $RUN_URL"
+          fi
+          jq --null-input --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+  usage:
+    name: Check the Claude login usage
+    if: github.event.schedule != '5 15 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/actions
+            scripts/runners
+          persist-credentials: false
+
+      - name: Assume the seat sign-in role
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::004704223095:role/synnax-agent-seat-auth
+          aws-region: us-east-1
+
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
+        with:
+          cache-dependency-glob: scripts/runners/uv.lock
+
+      # Each kind of failure posts once: a run posts only when the last check ended
+      # another way. When the lookup fails, kind stays empty, so the job still posts.
+      - name: Find the last check
+        id: last
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        shell: bash
+        working-directory: scripts/runners
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          kind=$(uv run --locked --no-dev login_check.py --last-kind)
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+
+      # When every login is at a usage limit, the controller leaves each seat stopped,
+      # and reviews and agent jobs wait with no other alert.
+      - name: Check the login usage
+        id: usage
+        shell: bash
+        working-directory: scripts/runners
+        run: |
+          code=0
+          uv run --locked --no-dev login_check.py > "$RUNNER_TEMP/usage.txt" || code=$?
+          cat "$RUNNER_TEMP/usage.txt"
+          if [ "$code" = 3 ]; then
+            echo "outage=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$code"
+
+      # login_check.py finds the last outage by this step's name and conclusion.
+      - name: Fail while every login is at a usage limit
+        if: steps.usage.outputs.outage == 'true'
+        run: exit 1
+
+      - name: Post the failure to Slack
+        if: >-
+          failure() && github.event_name == 'schedule' && steps.last.outputs.kind !=
+          (steps.usage.outputs.outage == 'true' && 'outage' || 'error')
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          out=$(grep 'none usable' "$RUNNER_TEMP/usage.txt" 2> /dev/null || true)
+          text="No Claude login can start a seat: ${out//$'\n'/; }. $RUN_URL"
+          # The check prints a login line only when it could read the logins.
+          if [ -z "$out" ]; then
+            text="Claude login usage check could not run. $RUN_URL"
           fi
           jq --null-input --arg text "$text" '{text: $text}' |
             curl --fail --silent --show-error \

@@ -407,7 +407,6 @@ class DriverNIDigitalWrite(Latency):
         plt.tight_layout()
         plt.subplots_adjust(top=0.85)
 
-        # Save the plot
         os.makedirs("tests/results", exist_ok=True)
         output_path = "tests/results/ni_do_latency_analysis.png"
         plt.savefig(output_path, dpi=300, bbox_inches="tight")

@@ -418,7 +418,7 @@ inline ::testing::AssertionResult eventually_bool(
     EXPECT_EVENTUALLY_GE_WITH_TIMEOUT((fn) (), expected, timeout, interval)
 
 namespace x::testutil {
-/// @brief Helper function for ASSERT_NIL_P macro that works with MSVC
+/// @brief implements ASSERT_NIL_P in a form that works with MSVC.
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
 /// @param file The source filename
@@ -441,7 +441,7 @@ auto assert_nil_p(Pair &&pair_result, const char *file, const int line)
 #define ASSERT_NIL_P(pair_expr)                                                        \
     x::testutil::assert_nil_p((pair_expr), __FILE__, __LINE__)
 
-/// @brief Helper function for ASSERT_OCCURRED_AS_P macro
+/// @brief implements ASSERT_OCCURRED_AS_P.
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
 /// @param expected The expected error

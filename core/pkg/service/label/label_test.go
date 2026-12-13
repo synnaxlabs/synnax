@@ -44,6 +44,20 @@ var _ = Describe("Label", Ordered, func() {
 		tx = DeferClose(db.OpenTx())
 		w = svc.NewWriter(tx)
 	})
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the label index", func(
+			ctx SpecContext,
+		) {
+			k := uuid.New()
+			rec := gorp.IdempotencyRecord[label.Key]{
+				Keys: []label.Key{k},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should create a new label", func(ctx SpecContext) {
 			l := &label.Label{

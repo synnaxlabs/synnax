@@ -8,9 +8,23 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from synnax import can, serial, tcp, udp
+from synnax import can, serial, tcp, udp, websocket
 from x import net, payload
 from x.strings import random_name
+
+
+def create_channels(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel, sy.Channel]:
+    """Creates an index channel, a data channel on it, and a virtual command channel."""
+    index = client.channels.create(
+        name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+    )
+    data = client.channels.create(
+        name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
+    )
+    cmd = client.channels.create(
+        name=random_name(), data_type=sy.DataType.FLOAT64, virtual=True
+    )
+    return index, data, cmd
 
 
 def create_read_entry(
@@ -84,8 +98,16 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
     )
 
 
+def new_websocket_server(rack: sy.Rack, name: str = "Feed") -> websocket.server.Server:
+    return websocket.server.Server(
+        rack=rack.key, name=name, address=net.Address(host="feed.example.com")
+    )
+
+
 def new_bus(rack: sy.Rack, name: str = "Engine bus") -> can.bus.Bus:
-    return can.bus.Bus(rack=rack.key, name=name, interface="can0")
+    return can.bus.Bus(
+        rack=rack.key, name=name, adapter=can.bus.SocketcanAdapter(interface="can0")
+    )
 
 
 def new_port(rack: sy.Rack, name: str = "Scale") -> serial.port.Port:

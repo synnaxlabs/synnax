@@ -8,26 +8,58 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { xy } from "@synnaxlabs/x";
+
+import type { Diagram } from "@/vis/diagram";
 
 /** Pipe is what free reads of a pipe: its key and the handles it joins. */
 export type Pipe = Pick<schematic.Edge, "key" | "source" | "target">;
 
+/** EPS is how far apart, in diagram units, two handles may meet pipes and still be one
+ * port. */
+const EPS = 0.01;
+
+const ENDS = ["source", "target"] as const;
+
 /**
- * free returns true when a pipe from the symbol source may end on handle. A pipe never
- * joins a symbol to itself, and a handle holds one pipe. The handles of moving, a pipe
- * whose end a person drags, count as free.
+ * keysAt returns the keys of the handles in ports that meet pipes at the point of the
+ * handle param, param included. They are one port. ports are the handles of one node.
+ */
+export const keysAt = (ports: Diagram.Port[], param: string): string[] => {
+  const at = ports.find((p) => p.param === param)?.position;
+  if (at == null) return [param];
+  return ports.filter((p) => xy.equals(p.position, at, EPS)).map((p) => p.param);
+};
+
+/**
+ * endsAt returns each pipe with an end at the port of handle, and which end. ports are
+ * the handles of the node of handle.
+ */
+export const endsAt = <P extends Pipe>(
+  pipes: P[],
+  handle: schematic.Handle,
+  ports: Diagram.Port[],
+): { pipe: P; end: (typeof ENDS)[number] }[] => {
+  const keys = keysAt(ports, handle.param);
+  return pipes.flatMap((pipe) => {
+    const end = ENDS.find(
+      (e) => pipe[e].node === handle.node && keys.includes(pipe[e].param),
+    );
+    return end == null ? [] : [{ pipe, end }];
+  });
+};
+
+/**
+ * free returns true when a pipe from the symbol source may end on handle. ports are the
+ * handles of the node of handle. A pipe never joins a symbol to itself, and a port
+ * holds one pipe. The ends of moving, a pipe whose end a person drags, count as free.
  */
 export const free = (
   pipes: Pipe[],
   source: string,
   handle: schematic.Handle,
+  ports: Diagram.Port[],
   moving?: string,
 ): boolean =>
   handle.node !== source &&
-  !pipes.some(
-    (p) =>
-      p.key !== moving &&
-      [p.source, p.target].some(
-        (h) => h.node === handle.node && h.param === handle.param,
-      ),
-  );
+  endsAt(pipes, handle, ports).every(({ pipe }) => pipe.key === moving);

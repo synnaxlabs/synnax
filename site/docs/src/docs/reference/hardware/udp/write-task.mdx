@@ -142,12 +142,12 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
 
 A target has these settings:
 
-| Setting                            | Default    | Notes                                                    |
-| ---------------------------------- | ---------- | -------------------------------------------------------- |
-| ICD <small>`icd`</small>           |            | The ICD that holds the message.                          |
-| Message <small>`message`</small>   |            | The message to send, and the bindings of its fields.     |
-| Period <small>`period`</small>     | On command | How often the target sends. Empty sends on each command. |
-| Disabled <small>`disabled`</small> | Off        | A disabled target sends nothing.                         |
+| Setting                             | Default    | Notes                                                    |
+| ----------------------------------- | ---------- | -------------------------------------------------------- |
+| Message format <small>`icd`</small> |            | The ICD that holds the message.                          |
+| Message <small>`message`</small>    |            | The message to send, and the bindings of its fields.     |
+| Period <small>`period`</small>      | On command | How often the target sends. Empty sends on each command. |
+| <small>`disabled`</small>           | Off        | A disabled target sends nothing.                         |
 
 A binding fills one field of the message. `sy.icd.ChannelWriteBinding` sends the
 commands of a `channel`, and `sy.icd.ValueWriteBinding` sends a fixed `value`. A field

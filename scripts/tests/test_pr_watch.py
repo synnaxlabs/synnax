@@ -198,11 +198,26 @@ class TestWatcher:
         fleet.remove_prs([10758])
         w.poll()
         saved = json.loads((tmp_path / "watch" / "s1.json").read_text())
-        assert list(saved) == ["4335"]
+        assert list(saved["prs"]) == ["4335"]
         fleet.remove_prs([4335])
         fleet.add_prs([10758])
         assert w.poll() == 0
         assert lines(tmp_path, "s1") == []
+
+    def test_a_state_saved_by_another_version_gives_no_event(
+        self, tmp_path: Path
+    ) -> None:
+        Fleet("s1", root=tmp_path).add_prs([10758])
+        state = tmp_path / "watch" / "s1.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"10758": {"state": "open"}}))
+        conflicting = {**open_pr(), "conflicts": True}
+        w = Watcher(root=tmp_path, read=Reader([conflicting]))
+        assert w.queued() == set()
+        assert w.poll() == 0
+        assert lines(tmp_path, "s1") == []
+        saved = json.loads(state.read_text())
+        assert saved == {"version": pr_board.VERSION, "prs": {"10758": conflicting}}
 
     def test_a_pr_without_a_fresh_summary_is_unread(self, tmp_path: Path) -> None:
         Fleet("s1", root=tmp_path).add_prs([10758, 4335])

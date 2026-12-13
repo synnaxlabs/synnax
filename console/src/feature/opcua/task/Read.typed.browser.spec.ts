@@ -26,7 +26,7 @@ import {
 
 const client = createTestClient();
 
-preloadForms(OPCUA.Task.FORMS);
+await preloadForms(OPCUA.Task.FORMS);
 
 const createReadChannel = (): OPCUA.Task.ReadChannel => {
   const nodeName = uniqueName("node").replace(/_/g, "");

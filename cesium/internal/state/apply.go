@@ -53,18 +53,22 @@ type core struct {
 	// each key.
 	drops   atomic.Uint64
 	dropped map[uint32]uint64
+	// stretches holds the stretch that the clean close of the last writer session of
+	// each clock kept, in memory only. A Drop of the clock clears it.
+	stretches map[uint32]Stretch
 }
 
 func newCore(versions set.Set[uint16]) *core {
 	return &core{
-		versions: versions,
-		count:    &pubCount{},
-		channels: map[uint32]*keyEntry{},
-		segments: map[uint64]*segEntry{},
-		clocks:   map[uint32]set.Set[*segEntry]{},
-		intents:  set.Set[uint32]{},
-		keys:     set.Set[uint32]{},
-		dropped:  map[uint32]uint64{},
+		versions:  versions,
+		count:     &pubCount{},
+		channels:  map[uint32]*keyEntry{},
+		segments:  map[uint64]*segEntry{},
+		clocks:    map[uint32]set.Set[*segEntry]{},
+		intents:   set.Set[uint32]{},
+		keys:      set.Set[uint32]{},
+		dropped:   map[uint32]uint64{},
+		stretches: map[uint32]Stretch{},
 	}
 }
 
@@ -316,6 +320,7 @@ func (c *core) drop(key uint32) error {
 		}
 	}
 	c.dropped[key] = c.drops.Add(1)
+	delete(c.stretches, key)
 	if ch, ok := c.channels[key]; ok {
 		// The database unlinks the file of each segment once the log covers the Drop
 		// and no read may use it.

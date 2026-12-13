@@ -111,6 +111,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
+// DropDangling removes from b each channel of its reads and writes that does not exist
+// in tx. It reports whether it removed one.
+func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, b *Bus) (bool, error) {
+	return s.table.DropDangling(ctx, tx, b)
+}
+
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
