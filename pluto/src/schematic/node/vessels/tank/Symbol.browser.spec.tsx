@@ -13,7 +13,7 @@ import "@xyflow/react/dist/base.css";
 import type { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box, type location, type xy } from "@synnaxlabs/x";
+import { box, type dimensions, type location, xy } from "@synnaxlabs/x";
 import {
   type Node as RFNode,
   type NodeTypes,
@@ -267,6 +267,21 @@ describe("Tank supports", () => {
     expect(label.top).toBeGreaterThan(node.bottom);
   });
 
+  it.each([["left"], ["right"]] as const)(
+    "should center a %s label on a tank on legs, not on its legs",
+    async (orientation) => {
+      const { container } = await renderTank({
+        supports: "legs",
+        heads: "dished",
+        label: { label: "TK-101", orientation },
+      });
+      const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
+      const tank = rectOf(container, `.${CSS.B("tank")}`);
+      const off = label.y + label.height / 2 - (tank.y + tank.height / 2);
+      expect(Math.abs(off)).toBeLessThan(1.5);
+    },
+  );
+
   it.each([
     ["no pipe leaves the bottom", [], 0.75],
     ["a pipe leaves the right of the bottom", ["6"], 0.25],
@@ -318,24 +333,30 @@ describe("Tank supports", () => {
     expectNear(await pixel(node, { x: SIZE.width / 2 + 9, y: below }), steel);
   });
 
-  /** resized drags the bottom edge of a selected tank down by px, and returns the
-   * dimensions the tank stores. */
-  const resized = async (input: Input, by = 20): Promise<unknown> => {
+  /** resized drags a resize control of a selected tank, the bottom edge unless control
+   * names another, down by px, and right by px for a control on the right. It returns
+   * the dimensions the tank stores. */
+  const resized = async (
+    input: Input,
+    by = 20,
+    control = "bottom",
+  ): Promise<unknown> => {
     const onConfigChange = vi.fn();
     const { container } = await renderTank(input, { selected: true, onConfigChange });
-    const control = container.querySelector<HTMLElement>(
-      ".react-flow__resize-control.bottom",
+    const el = container.querySelector<HTMLElement>(
+      `.react-flow__resize-control.${control}`,
     );
-    if (control == null) throw new Error("no resize control");
-    const { x, y, width, height } = control.getBoundingClientRect();
+    if (el == null) throw new Error("no resize control");
+    const { x, y, width, height } = el.getBoundingClientRect();
+    const across = control.includes("right") ? 1 : 0;
     const drag = (type: string, dy: number): void => {
-      const target = type === "mousedown" ? control : window;
+      const target = type === "mousedown" ? el : window;
       target.dispatchEvent(
         new MouseEvent(type, {
           bubbles: true,
           view: window,
           button: 0,
-          clientX: x + width / 2,
+          clientX: x + width / 2 + across * dy,
           clientY: y + height / 2 + dy,
         }),
       );
@@ -353,6 +374,29 @@ describe("Tank supports", () => {
     expect(bare).toMatchObject({ dimensions: { height: expect.any(Number) } });
     expect(await resized({ heads: "dished", supports: "legs" })).toEqual(bare);
   });
+
+  it.each([
+    ["a sphere on legs", { shape: "sphere", dimensions: { width: 125, height: 125 } }],
+    ["a tank on legs", {}],
+    [
+      "a lying tank on saddles",
+      { shape: "horizontal", dimensions: { width: 200, height: 125 } },
+    ],
+  ] as const)(
+    "should keep the aspect of %s when a corner is dragged",
+    async (_, input) => {
+      const { width, height } = "dimensions" in input ? input.dimensions : SIZE;
+      const supports =
+        "shape" in input && input.shape === "horizontal" ? "saddles" : "legs";
+      const { dimensions: stored } = (await resized(
+        { heads: "dished", supports, ...input },
+        60,
+        "bottom.right",
+      )) as { dimensions: dimensions.Dimensions };
+      expect(stored.width).toBeGreaterThan(width);
+      expect(stored.height / stored.width).toBeCloseTo(height / width, 2);
+    },
+  );
 
   it("should stop a tank on its legs at the height it stops a tank with none", async () => {
     const bare = await resized({ heads: "dished" }, -400);
@@ -435,6 +479,92 @@ describe("Tank supports", () => {
       expect(box.left(lugs[0])).toBeLessThan(AT.x - 12);
       set(undefined);
       await reported(store, 0);
+    });
+  });
+});
+
+describe("Tank preview", () => {
+  /** TOLERANCE is how far, in pixels, a drawing may sit from where a spec wants it. */
+  const TOLERANCE = 1;
+
+  const CASES: Array<[string, Input]> = [
+    ...(["vertical", "horizontal", "sphere"] as const).flatMap((shape) =>
+      (["flat", "dished", "round", "cone"] as const).map((heads): [string, Input] => [
+        `a ${shape} tank with ${heads} heads`,
+        { shape, heads },
+      ]),
+    ),
+    ...(
+      [
+        ["vertical", "legs"],
+        ["vertical", "skirt"],
+        ["vertical", "lugs"],
+        ["horizontal", "saddles"],
+        ["sphere", "legs"],
+        ["sphere", "skirt"],
+      ] as const
+    ).map(([shape, supports]): [string, Input] => [
+      `a ${shape} tank on ${supports}`,
+      { shape, supports },
+    ]),
+    [
+      "a tank with a blind nozzle",
+      { nozzles: { n: { edge: "left", at: 0.5, blind: true } } },
+    ],
+  ];
+
+  /** drawingOf returns the box on the screen that every path of the drawing fills. */
+  const drawingOf = (root: Element): DOMRect => {
+    // A mask is not drawn, and the stand's mask reaches far past the tank.
+    const rects = [...root.querySelectorAll("path")]
+      .filter((p) => p.closest("defs") == null)
+      .map((p) => p.getBoundingClientRect())
+      .filter((r) => r.width > 0 || r.height > 0);
+    if (rects.length === 0) throw new Error("no drawing");
+    const left = Math.min(...rects.map((r) => r.left));
+    const top = Math.min(...rects.map((r) => r.top));
+    const right = Math.max(...rects.map((r) => r.right));
+    const bottom = Math.max(...rects.map((r) => r.bottom));
+    return new DOMRect(left, top, right - left, bottom - top);
+  };
+
+  const center = (r: DOMRect): xy.XY => ({
+    x: r.left + r.width / 2,
+    y: r.top + r.height / 2,
+  });
+
+  describe.each([
+    [
+      "a thumbnail",
+      `.${CSS.B("symbol-thumbnail")}`,
+      (config: Node.ConfigOf<"tank">) => <Node.Thumbnail config={config} />,
+    ],
+    [
+      "its own box",
+      `.${CSS.B("tank")}`,
+      (config: Node.ConfigOf<"tank">) => (
+        <div style={{ display: "flex", padding: 40 }}>
+          <Node.REGISTRY.tank.Preview {...config} scale={1} />
+        </div>
+      ),
+    ],
+  ])("in %s", (_, selector, host) => {
+    it.each(CASES)("should draw %s whole at the center", async (_, input) => {
+      const config = Node.createConfig({ variant: "tank", ...input });
+      const { container } = await renderThemed(
+        <SynnaxWrapper>{host(config)}</SynnaxWrapper>,
+      );
+      const root = container.querySelector(selector);
+      if (root == null) throw new Error(`no ${selector}`);
+      await vi.waitFor(() => {
+        const b = root.getBoundingClientRect();
+        const drawing = drawingOf(root);
+        expect(drawing.left).toBeGreaterThanOrEqual(b.left - TOLERANCE);
+        expect(drawing.right).toBeLessThanOrEqual(b.right + TOLERANCE);
+        expect(drawing.top).toBeGreaterThanOrEqual(b.top - TOLERANCE);
+        expect(drawing.bottom).toBeLessThanOrEqual(b.bottom + TOLERANCE);
+        expect(xy.distance(center(drawing), center(b))).toBeLessThan(TOLERANCE);
+      });
     });
   });
 });

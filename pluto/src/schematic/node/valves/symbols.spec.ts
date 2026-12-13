@@ -10,6 +10,7 @@
 import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import type { Custom } from "@/schematic/node/common/custom";
 import { Valves } from "@/schematic/node/valves";
 
 type Handles = Record<string, location.Outer>;
@@ -59,7 +60,29 @@ const SHIPPED: Record<string, Handles> = {
   valve: LINE,
 };
 
+describe("Valves.NAMES", () => {
+  // The symbols toolbar builds an item for each built-in from its names when it loads.
+  it("should name each built-in valve, and nothing else", () => {
+    expect(Object.keys(Valves.NAMES).sort()).toEqual(
+      Object.keys(Valves.BUILTINS).sort(),
+    );
+  });
+});
+
 describe("Valves.BUILTINS", () => {
+  const cryogenic = Object.keys(Valves.BUILTINS).filter((n) =>
+    n.endsWith("_cryogenic"),
+  );
+
+  it.each(cryogenic)("should start the bonnet of %s no lower than its stem", (name) => {
+    const { drawing } = Valves.BUILTINS[name];
+    const markup = drawing.type === "svg" ? drawing.markup : "";
+    // The stem runs from y0 to the bonnet's base, then the bonnet's sides rise.
+    const match = /M0 (-?[\d.]+)V(-?[\d.]+)M-4 \2V/.exec(markup);
+    expect(match).not.toBeNull();
+    expect(Number(match![2])).toBeLessThanOrEqual(Number(match![1]));
+  });
+
   it.each(Object.entries(SHIPPED))(
     "should keep the handle keys and sides of %s",
     (name, handles) => {
@@ -232,6 +255,21 @@ describe("Valves.ALIASES", () => {
       expect(drawing(alias)).toEqual(drawing(name));
     },
   );
+
+  // A change of symbol keeps a pipe on a handle of the same key, so an alias that
+  // stands for a built-in must keep the built-in's handles.
+  it.each(Object.entries(Valves.ALIASES))(
+    "should give %s the handle keys and sides of %s",
+    (alias, name) => {
+      const handles = (n: string) =>
+        Valves.BUILTINS[n]?.handles.map(({ key, orientation, position }) => ({
+          key,
+          orientation,
+          position,
+        }));
+      expect(handles(alias)).toEqual(handles(name));
+    },
+  );
 });
 
 describe("Valves.GROUP", () => {
@@ -246,5 +284,30 @@ describe("Valves.GROUP", () => {
       (name) => !Object.hasOwn(Valves.ALIASES, name),
     );
     expect(Valves.GROUP.symbols).toEqual(names);
+  });
+});
+
+describe("Valves.SIZED", () => {
+  const PIPE: Custom.Tubes = new Map([["1", 10]]);
+
+  it("should draw a valve with no sense line once for every scale", () => {
+    const { draw } = Valves.SIZED.solenoid_valve;
+    const first = draw(PIPE, 1);
+    // A resize drag sends a new scale on each step.
+    for (let i = 1; i <= 50; i++) draw(PIPE, 1 + i / 50);
+    expect(draw(PIPE, 1.37)).toBe(first);
+  });
+
+  it("should draw a regulator again for a new scale, as its sense line moves", () => {
+    const { draw } = Valves.SIZED.regulator;
+    expect(draw(PIPE, 2)).not.toBe(draw(PIPE, 1));
+    expect(draw(PIPE, 2)).toBe(draw(PIPE, 2));
+  });
+
+  it("should keep only the newest drawings of a valve", () => {
+    const { draw } = Valves.SIZED.regulator;
+    const first = draw(PIPE, 1);
+    for (let i = 1; i <= 50; i++) draw(PIPE, 1 + i / 50);
+    expect(draw(PIPE, 1)).not.toBe(first);
   });
 });

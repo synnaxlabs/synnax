@@ -113,7 +113,6 @@ func openRacks(ctx context.Context) *rack.Service {
 	}))
 }
 
-// createServer creates an HTTP server under key on the rack rk.
 func createServer(ctx context.Context, svc *http.Service, rk rack.Key, key server.Key) {
 	GinkgoHelper()
 	srv := server.Server{

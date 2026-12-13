@@ -562,6 +562,21 @@ export const pickSymbol = async (name: string): Promise<void> => {
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));
 };
 
+/**
+ * Finds the tab of the toolbar with the name in the toolbar's own tab bar, because the
+ * symbols tab draws its groups as tabs too.
+ */
+export const findToolbarTab = async (name: string): Promise<HTMLElement> => {
+  const bar = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(
+      ".console-schematic__toolbar-tab-selector",
+    );
+    assertDefined(el);
+    return el;
+  });
+  return await within(bar).findByRole("tab", { name });
+};
+
 /** Creates a virtual channel on the test Core and returns its key. */
 export const createChannel = async (): Promise<channel.Key> =>
   (

@@ -29,7 +29,6 @@ import { staleness } from "@/vis/staleness/aether";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 // How far left of the digits the negative sign draws, as a multiple of the font height.
-// It seems to keep the sign in the right place.
 const NEGATIVE_SIGN_OFFSET = 0.6;
 
 // Below this contrast against the background a color is illegible and gets swapped for
@@ -270,6 +269,16 @@ export class Value
     if (background != null) parts.push(background.region);
     const drawn = box.bound(parts);
     return clip == null ? drawn : box.intersection(drawn, clip.region);
+  }
+
+  /** The text style that a draw sets, so a parent can set it once for many values. */
+  textStyle(): draw2d.TextStyle {
+    return {
+      font: this.internal.fontString,
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      fillStyle: color.hex(this.getTextColor()),
+    };
   }
 
   draw(layout: Layout | null): void {

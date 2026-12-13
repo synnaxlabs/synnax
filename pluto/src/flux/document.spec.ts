@@ -10,6 +10,7 @@
 import { type actions, query, type rack, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -92,13 +93,16 @@ const OTHER_ROUTING_KEY = await createRoutingKey();
 const fetchStored = async (key: task.Key): Promise<task.Task> =>
   await createTestClient().tasks.retrieve(key);
 
-const countDispatches = (send: ReturnType<typeof spyOnSend>): number =>
-  send.mock.calls.filter(([target]) => target === "/task/dispatch").length;
+const countDispatches = (send: ReturnType<typeof spyOnSend>, key: task.Key): number =>
+  dispatchesTo(send, "/task/dispatch", key).length;
 
-const dispatchedActions = (send: ReturnType<typeof spyOnSend>): unknown[] =>
-  send.mock.calls
-    .filter(([target]) => target === "/task/dispatch")
-    .map(([, req]) => (req as { actions: unknown[] }).actions);
+const dispatchedActions = (
+  send: ReturnType<typeof spyOnSend>,
+  key: task.Key,
+): unknown[] =>
+  dispatchesTo(send, "/task/dispatch", key).map(
+    (req) => (req as { actions: unknown[] }).actions,
+  );
 
 const setRoutingKey = (value: string) => ({
   type: "set",
@@ -180,8 +184,10 @@ describe("createDocumentForm", () => {
       result.current.form.set(path.config.routingKey, uuid.create());
       result.current.form.set(path.config.routingKey, OTHER_ROUTING_KEY);
     });
-    await waitFor(() => expect(countDispatches(send)).toBe(1));
-    expect(dispatchedActions(send)).toEqual([[setRoutingKey(OTHER_ROUTING_KEY)]]);
+    await waitFor(() => expect(countDispatches(send, t.key)).toBe(1));
+    expect(dispatchedActions(send, t.key)).toEqual([
+      [setRoutingKey(OTHER_ROUTING_KEY)],
+    ]);
     await formClient.tasks.settled(t.key);
     expect((await fetchStored(t.key)).config).toMatchObject({
       routingKey: OTHER_ROUTING_KEY,
@@ -212,7 +218,7 @@ describe("createDocumentForm", () => {
     const send = spyOnSend(formClient);
     act(() => result.current.form.set(path.config.routingKey, ROUTING_KEY));
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(countDispatches(send)).toBe(0);
+    expect(countDispatches(send, t.key)).toBe(0);
   });
 
   it("should send only the fields that a write of the whole form changes", async () => {
@@ -230,8 +236,7 @@ describe("createDocumentForm", () => {
       OTHER_ROUTING_KEY,
     );
     await act(async () => expect(await result.current.flush()).toBe(true));
-    const [, req] =
-      send.mock.calls.find(([target]) => target === "/task/dispatch") ?? [];
+    const [req] = dispatchesTo(send, "/task/dispatch", t.key);
     expect(req).toMatchObject({
       actions: [{ type: "set", set: { path: ["config", "routing_key"] } }],
     });
@@ -264,7 +269,7 @@ describe("createDocumentForm", () => {
       }),
     );
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(dispatchedActions(send).flat()).toEqual([
+    expect(dispatchedActions(send, t.key).flat()).toEqual([
       expect.objectContaining({ type: "move" }),
       {
         type: "set",
@@ -290,7 +295,7 @@ describe("createDocumentForm", () => {
     write(uuid.create());
     write(OTHER_ROUTING_KEY);
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(countDispatches(send)).toBe(1);
+    expect(countDispatches(send, t.key)).toBe(1);
     expect((await fetchStored(t.key)).config).toMatchObject({
       routingKey: OTHER_ROUTING_KEY,
     });
@@ -314,7 +319,7 @@ describe("createDocumentForm", () => {
     const send = spyOnSend(formClient);
     act(() => result.current.form.set(path, { ...result.current.form.value() }));
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(countDispatches(send)).toBe(0);
+    expect(countDispatches(send, t.key)).toBe(0);
   });
 
   it("should hold a value that fails its schema until the value passes", async () => {
@@ -323,14 +328,16 @@ describe("createDocumentForm", () => {
     const send = spyOnSend(formClient);
     act(() => result.current.form.set(path.config.routingKey, ""));
     await act(async () => expect(await result.current.flush()).toBe(false));
-    expect(countDispatches(send)).toBe(0);
+    expect(countDispatches(send, t.key)).toBe(0);
     expect(result.current.form.get(path.config.routingKey).value).toBe("");
     expect((await fetchStored(t.key)).config).toMatchObject({
       routingKey: ROUTING_KEY,
     });
     act(() => result.current.form.set(path.config.routingKey, OTHER_ROUTING_KEY));
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(dispatchedActions(send)).toEqual([[setRoutingKey(OTHER_ROUTING_KEY)]]);
+    expect(dispatchedActions(send, t.key)).toEqual([
+      [setRoutingKey(OTHER_ROUTING_KEY)],
+    ]);
     expect((await fetchStored(t.key)).config).toMatchObject({
       routingKey: OTHER_ROUTING_KEY,
     });
@@ -349,7 +356,7 @@ describe("createDocumentForm", () => {
       ),
     );
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(countDispatches(send)).toBe(1);
+    expect(countDispatches(send, t.key)).toBe(1);
     expect((await fetchStored(t.key)).config).toMatchObject({
       alerts: [{ key: "a", status: "" }],
     });
@@ -553,7 +560,7 @@ describe("createDocumentForm", () => {
       result.current.form.remove(path.config.alerts.a);
     });
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(countDispatches(send)).toBe(0);
+    expect(countDispatches(send, t.key)).toBe(0);
     expect((await fetchStored(t.key)).config).toMatchObject({
       alerts: [{ key: "b", status: "st-b" }],
     });
@@ -597,7 +604,7 @@ describe("createDocumentForm", () => {
         result.current.form.remove(path.config.alerts.a);
       });
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(countDispatches(send)).toBe(0);
+      expect(countDispatches(send, t.key)).toBe(0);
       expect((await fetchStored(t.key)).config).toMatchObject({ alerts: [] });
     },
   );
@@ -651,7 +658,7 @@ describe("createDocumentForm", () => {
       const send = spyOnSend(formClient);
       act(() => result.current.form.set(unionPath.config.channels.a.address, 2));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(dispatchedActions(send)).toMatchObject([
+      expect(dispatchedActions(send, t.key)).toMatchObject([
         [
           {
             type: "set",
@@ -674,7 +681,7 @@ describe("createDocumentForm", () => {
         result.current.form.set(unionPath.config.channels.a.type, "holding_register"),
       );
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(dispatchedActions(send)).toMatchObject([
+      expect(dispatchedActions(send, t.key)).toMatchObject([
         [
           {
             type: "set",
@@ -698,7 +705,7 @@ describe("createDocumentForm", () => {
         result.current.form.set<string>(unionPath.config.channels.a.type, "bogus"),
       );
       await act(async () => expect(await result.current.flush()).toBe(false));
-      expect(countDispatches(send)).toBe(0);
+      expect(countDispatches(send, t.key)).toBe(0);
       expect((await fetchStored(t.key)).config).toMatchObject({
         channels: [{ key: "a", type: "coil" }],
       });
@@ -716,7 +723,7 @@ describe("createDocumentForm", () => {
       }),
     );
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(countDispatches(send)).toBe(1);
+    expect(countDispatches(send, t.key)).toBe(1);
     const edited = await fetchStored(t.key);
     expect(edited.name).toBe("renamed");
     expect(edited.config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
@@ -827,10 +834,12 @@ describe("createDocumentForm", () => {
         flushed = result.current.flush();
       });
       await act(async () => {});
-      expect(countDispatches(send)).toBe(0);
+      expect(countDispatches(send, t.key)).toBe(0);
       gate.resolve();
       await act(async () => expect(await flushed).toBe(true));
-      expect(dispatchedActions(send)).toEqual([[setRoutingKey(OTHER_ROUTING_KEY)]]);
+      expect(dispatchedActions(send, t.key)).toEqual([
+        [setRoutingKey(OTHER_ROUTING_KEY)],
+      ]);
     });
 
     it("should send edits in order when each send waits", async () => {
@@ -848,7 +857,7 @@ describe("createDocumentForm", () => {
       gates[1].resolve();
       gates[0].resolve();
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(countDispatches(send)).toBe(2);
+      expect(countDispatches(send, t.key)).toBe(2);
       expect((await fetchStored(t.key)).name).toBe("second");
     });
 
@@ -957,7 +966,7 @@ describe("createDocumentForm", () => {
       );
     });
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(countDispatches(send)).toBe(0);
+    expect(countDispatches(send, t.key)).toBe(0);
     expect(result.current.form.value()).toEqual(values);
   });
 
@@ -991,8 +1000,7 @@ describe("createDocumentForm", () => {
       const send = spyOnSend(formClient);
       act(() => result.current.form.set(config.routingKey, OTHER_ROUTING_KEY));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/task/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/task/dispatch", t.key);
       expect(req).toMatchObject({
         actions: [{ type: "set", set: { path: ["config", "routing_key"] } }],
       });
@@ -1030,7 +1038,7 @@ describe("createDocumentForm", () => {
       const send = spyOnSend(formClient);
       act(() => result.current.form.set(alert.status, "st-b"));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(countDispatches(send)).toBe(0);
+      expect(countDispatches(send, t.key)).toBe(0);
       expect((await fetchStored(t.key)).config).toMatchObject({ alerts: [] });
     });
 
@@ -1126,7 +1134,7 @@ describe("createDocumentForm", () => {
           ],
         ],
       ]);
-      expect(dispatchedActions(send)).toEqual([
+      expect(dispatchedActions(send, t.key)).toEqual([
         [
           setRoutingKey(OTHER_ROUTING_KEY),
           { type: "set", set: expect.objectContaining({ path: ["name"] }) },
@@ -1154,7 +1162,9 @@ describe("createDocumentForm", () => {
           ],
         ],
       ]);
-      expect(dispatchedActions(send)).toEqual([[setRoutingKey(OTHER_ROUTING_KEY)]]);
+      expect(dispatchedActions(send, t.key)).toEqual([
+        [setRoutingKey(OTHER_ROUTING_KEY)],
+      ]);
       expect(preprocess).not.toHaveBeenCalled();
     });
   });

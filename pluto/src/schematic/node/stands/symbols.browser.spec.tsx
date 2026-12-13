@@ -74,6 +74,69 @@ const shown = (el: Element): boolean => computed(el, "display") !== "none";
 
 const active = (value: number): Map<string, number> => new Map([["active", value]]);
 
+/** INWARD points from a handle on each side into its body. */
+const INWARD: Record<string, [x: number, y: number]> = {
+  top: [0, 1],
+  bottom: [0, -1],
+  left: [1, 0],
+  right: [-1, 0],
+};
+
+/** MOUTH is how deep a port's mouth is checked: the fillet where its pipe's walls turn
+ * into the body's, and as far again. */
+const MOUTH = 6;
+
+interface Port {
+  key: string;
+  position: { x: number; y: number };
+  orientation: string;
+}
+
+/** mouths returns the drawing of the built-in name, and the points of each of its
+ * ports from its handle MOUTH deep into its body, in the units of the drawing. */
+const mouths = async (
+  name: string,
+): Promise<{ svg: SVGSVGElement; points: Array<[key: string, DOMPoint[]]> }> => {
+  const spec = Node.BUILTINS.get(name);
+  if (spec == null) throw new Error(`${name} is not a built-in`);
+  const container = await draw(name, new Map());
+  const svg = await vi.waitUntil(() =>
+    container.querySelector<SVGSVGElement>("svg[viewBox]"),
+  );
+  const shift = svg
+    .querySelector<SVGGElement>("g[transform]")
+    ?.transform.baseVal.consolidate()?.matrix;
+  if (shift == null) throw new Error("expected the drawing to place its origin");
+  const { width, height } = svg.viewBox.baseVal;
+  const steps = Array.from({ length: MOUTH * 4 + 1 }, (_, i) => i / 4);
+  const along = ({ position, orientation }: Port): DOMPoint[] => {
+    const [dx, dy] = INWARD[orientation];
+    const [x, y] = [position.x * width - shift.e, position.y * height - shift.f];
+    return steps.map((d) => new DOMPoint(x + dx * d, y + dy * d));
+  };
+  return { svg, points: spec.handles.map((h) => [h.key, along(h)]) };
+};
+
+/** PORTED are the parts whose lines meet their bodies. A bottle's line leaves its boss
+ * or its valve, which is steel, not a wall. */
+const PORTED = [
+  "thruster",
+  "injector",
+  "igniter",
+  "gas_generator",
+  "turbopump",
+  "solid_rocket_motor",
+  "hybrid_rocket_motor",
+  "vent_stack",
+  "flare_stack",
+  "linear_actuator",
+  "environmental_chamber",
+  "temperature_bath",
+  "chiller",
+  "electric_machine",
+  "dynamometer",
+];
+
 describe("Test stands", () => {
   describe.each([
     ["thruster", ".pluto-stand__fire"],
@@ -136,6 +199,28 @@ describe("Test stands", () => {
       };
       await vi.waitFor(() => expect(at()).toBeCloseTo(offset, 1));
     });
+  });
+
+  describe.each(PORTED)("%s", (name) => {
+    it("should keep the mouth of each port clear of its walls", async () => {
+      const { svg, points } = await mouths(name);
+      const walls = [...svg.querySelectorAll<SVGPathElement>(".pluto-stand__wall")];
+      const closed = points.filter(([, mouth]) =>
+        mouth.some((at) => walls.some((w) => w.isPointInStroke(at))),
+      );
+      expect(closed.map(([key]) => key)).toEqual([]);
+    });
+  });
+
+  it("should fill each fuel port of the thruster into its manifold", async () => {
+    const { svg, points } = await mouths("thruster");
+    const fills = [...svg.querySelectorAll<SVGPathElement>("path.pluto--solid")];
+    const fuel = points.filter(([key]) => key === "3" || key === "4");
+    expect(fuel).toHaveLength(2);
+    const gaps = fuel.filter(([, mouth]) =>
+      mouth.slice(1).some((at) => !fills.some((f) => f.isPointInFill(at))),
+    );
+    expect(gaps.map(([key]) => key)).toEqual([]);
   });
 
   it("should draw the walls of the thruster in the node color", async () => {

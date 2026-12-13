@@ -69,6 +69,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+import gh
 from failure_log import FailedTest, Verdict, flaky, read
 
 WORKFLOW = "report.ci-failures.yaml"
@@ -811,21 +812,6 @@ def summary(result: Result) -> str:
     return "\n".join(rows) + "\n"
 
 
-def _gh_api(*args: str) -> str:
-    return subprocess.run(
-        [str(Path(__file__).parent / "gh_api.sh"), *args],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-
-
-def _gh_write(*args: str) -> str:
-    return subprocess.run(
-        ["gh", "api", *args], check=True, stdout=subprocess.PIPE, text=True
-    ).stdout
-
-
 def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", type=int, required=True)
@@ -835,11 +821,15 @@ def main(argv: list[str]) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     root = Path(__file__).resolve().parents[1]
     flakes = json.loads((root / "flakes.json").read_text())
-    since, until = window(_gh_api, repo, args.run_id)
+    since, until = window(gh.api, repo, args.run_id)
     sweeper = Sweep(
-        api=_gh_api, write=_gh_write, repo=repo, flakes=flakes, dry_run=args.dry_run
+        api=gh.api,
+        write=lambda *a: gh.api(*a, retry=False),
+        repo=repo,
+        flakes=flakes,
+        dry_run=args.dry_run,
     )
-    result = sweep(sweeper, since, until, unread(_gh_api, repo))
+    result = sweep(sweeper, since, until, unread(gh.api, repo))
     if result.unread:
         print(f"::notice title={UNREAD}::{json.dumps(result.unread)}")
     args.out.mkdir(parents=True, exist_ok=True)

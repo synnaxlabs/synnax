@@ -109,6 +109,9 @@ export interface Opening {
   flange?: Flange;
   /** stub is the stub of a blind nozzle that no pipe holds. */
   stub?: Stub;
+  /** start is how far out of the frame's point, along the pipe, in screen pixels, the
+   * flange stands, clear of the fillets. A pipe's other looks start there too. */
+  start: number;
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -241,8 +244,8 @@ export const opening = (
   };
   const start = neck * scale + CLEAR;
   if (!blind) {
-    if (!flanged) return { covers: placed, fillets };
-    return { covers: placed, fillets, flange: flangeAt(start) };
+    if (!flanged) return { covers: placed, fillets, start };
+    return { covers: placed, fillets, start, flange: flangeAt(start) };
   }
   // A blind flange sits on the end of the stub, with its seam at the stub's length.
   const face = Math.max(start, STUB - Part.FLANGE / 2) / scale;
@@ -257,6 +260,6 @@ export const opening = (
     ? `M${pt(P(-sp, neck))}L${pt(P(-sp, face))}M${pt(P(sp, neck))}L${pt(P(sp, face))}`
     : `M${pt(P(-sp, neck))}L${pt(P(-sp, end))}${cap}${pt(P(sp, end))}L${pt(P(sp, neck))}`;
   const stub = { bore: inside, walls };
-  if (!flanged) return { covers: placed, fillets, stub };
-  return { covers: placed, fillets, stub, flange: flangeAt(face * scale) };
+  if (!flanged) return { covers: placed, fillets, stub, start };
+  return { covers: placed, fillets, stub, start, flange: flangeAt(face * scale) };
 };

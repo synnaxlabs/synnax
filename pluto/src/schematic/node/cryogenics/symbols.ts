@@ -74,7 +74,10 @@ export const NAMES = {
   cryopump: { name: "Cryopump", label: "Cryopump" },
   ion_pump: { name: "Ion pump", label: "Ion pump" },
   cold_trap: { name: "Cold trap", label: "Cold trap" },
-  residual_gas_analyzer: { name: "Gas analyzer", label: "Residual gas analyzer" },
+  residual_gas_analyzer: {
+    name: "Residual gas analyzer",
+    label: "Residual gas analyzer",
+  },
   leak_detector: { name: "Leak detector", label: "Leak detector" },
   bake_out_heater: { name: "Bake-out heater", label: "Bake-out heater" },
   cold_head: { name: "Cold head", label: "Cold head" },
