@@ -94,13 +94,16 @@ var (
 	gridActuators = []string{
 		"solenoid", "pneumatic", "motor", "proportional", "cryogenic", "manual",
 	}
-	// sensors are the sensors whose number state holds the value that they measure.
+	// sensors are the sensors and instrument bubbles whose number state holds the value
+	// that they measure.
 	sensors = []string{
-		"pressure_transmitter", "differential_pressure_transmitter",
-		"temperature_transmitter", "level_transmitter", "humidity_transmitter",
-		"gas_analyzer", "gas_detector", "flame_detector", "load_cell", "strain_gauge",
-		"accelerometer", "displacement_sensor", "speed_sensor", "torque_sensor",
-		"current_sensor", "voltage_sensor",
+		"instrument_bubble", "instrument_bubble_panel", "instrument_bubble_dcs",
+		"instrument_bubble_computer", "instrument_bubble_sis", "pressure_transmitter",
+		"differential_pressure_transmitter", "temperature_transmitter",
+		"level_transmitter", "humidity_transmitter", "gas_analyzer", "gas_detector",
+		"flame_detector", "load_cell", "strain_gauge", "accelerometer",
+		"displacement_sensor", "speed_sensor", "torque_sensor", "current_sensor",
+		"voltage_sensor",
 	}
 	// contacts are the switches that report their contact and take no command.
 	contacts = []string{"process_switch", "position_switch"}

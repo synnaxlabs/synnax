@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(181))
+		Expect(names).To(HaveLen(186))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -143,6 +143,11 @@ var _ = Describe("Builtins", func() {
 			}}}))
 			Expect(b.Commands).To(BeEmpty())
 		},
+		Entry("field instrument bubble", "instrument_bubble"),
+		Entry("panel instrument bubble", "instrument_bubble_panel"),
+		Entry("DCS instrument bubble", "instrument_bubble_dcs"),
+		Entry("computer instrument bubble", "instrument_bubble_computer"),
+		Entry("safety instrument bubble", "instrument_bubble_sis"),
 		Entry("pressure transmitter", "pressure_transmitter"),
 		Entry("differential pressure", "differential_pressure_transmitter"),
 		Entry("temperature transmitter", "temperature_transmitter"),
