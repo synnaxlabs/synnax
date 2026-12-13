@@ -1222,6 +1222,35 @@ describe("Schematic editing", () => {
       });
     });
 
+    it.each([
+      ["drops", false],
+      ["is clicked", true],
+    ] as const)(
+      "should join a handle beside a tank's wall when a line %s on it",
+      async (_, clicked) => {
+        const s = await renderSchematic([
+          ...VALVES,
+          tank("t", { x: 400, y: 60 }),
+          valve("v", { x: 515, y: 120 }),
+        ]);
+        const target = port("v", "1");
+        // The handle sits within the reach of the tank's wall.
+        expect(Math.abs(target.x - wallAt("right", 0.5).x)).toBeLessThan(20);
+        const from = port("a", "2");
+        if (clicked) {
+          const bend = xy.translate(from, { x: 60, y: 0 });
+          await drag(from, bend);
+          await glide(bend, target, 0);
+          await click(target);
+        } else await drag(from, target);
+        await waitFor(async () => {
+          const stored = await s.stored();
+          expect(ends(stored.edges)).toEqual(["a:2>v:1"]);
+          expect(nozzlesOf(stored)).toEqual({});
+        });
+      },
+    );
+
     it("should snap a nozzle to the middle of a side", async () => {
       const s = await renderSchematic([
         ...VALVES,
