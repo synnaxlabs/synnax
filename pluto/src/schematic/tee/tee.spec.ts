@@ -760,13 +760,20 @@ describe("tee", () => {
       edges: schematic.Edge[];
       /** paths are drawn paths. A pipe without one draws straight between its ports. */
       paths?: Record<string, xy.XY[]>;
+      /** extra are more handles of a node, by node key. */
+      extra?: Record<string, Diagram.Port[]>;
     }
 
-    const convert = ({ nodes, edges, paths = {} }: World): schematic.Action[] => {
+    const convert = ({
+      nodes,
+      edges,
+      paths = {},
+      extra = {},
+    }: World): schematic.Action[] => {
       const nodeOf = new Map(nodes.map((n) => [n.key, n]));
       const ports = (key: string): Diagram.Port[] => {
         const node = nodeOf.get(key);
-        return node == null ? [] : portsOf(node);
+        return node == null ? [] : [...portsOf(node), ...(extra[key] ?? [])];
       };
       const portAt = (h: schematic.Handle): xy.XY | undefined =>
         ports(h.node).find((p) => p.param === h.param)?.position;
@@ -838,6 +845,74 @@ describe("tee", () => {
     it("should return no actions when no handle holds two pipes", () => {
       const world = { nodes: [A, B], edges: [line("p1", ["a", "2"], ["b", "1"])] };
       expect(convert(world)).toEqual([]);
+    });
+
+    describe("where two handles of a symbol meet", () => {
+      // a's handle 3 sits at the point of its handle 2.
+      const TWIN: Diagram.Port = {
+        param: "3",
+        position: at(40, 20),
+        orientation: "right",
+      };
+
+      it("should tee two pipes that end on the two handles", () => {
+        const world: World = {
+          ...TWO,
+          edges: [
+            line("p1", ["a", "2"], ["b", "1"]),
+            line("p2", ["a", "3"], ["c", "1"]),
+          ],
+          extra: { a: [TWIN] },
+        };
+        const after = apply(world, convert(world));
+        expect(ends(world, after)).toEqual(["a:2>j0:1", "j0:2>b:1", "j0:4>c:1"]);
+        expect(convert({ ...after, extra: world.extra })).toEqual([]);
+      });
+
+      it("should chain from the handle of the pipe that keeps the point", () => {
+        // p2 is seen first, on handle 2, but p1 keeps the point from handle 3.
+        const bend = (y: number): xy.XY[] => [
+          at(40, 20),
+          at(60, 20),
+          at(60, y + 20),
+          at(300, y + 20),
+        ];
+        const world: World = {
+          nodes: [
+            A,
+            valve("b", 600, 0),
+            valve("c", 300, -200),
+            valve("d", 300, 200),
+            valve("e", 300, -300),
+            valve("f", 300, 300),
+          ],
+          edges: [
+            line("p2", ["a", "2"], ["c", "1"]),
+            line("p1", ["a", "3"], ["b", "1"]),
+            line("p3", ["a", "3"], ["d", "1"]),
+            line("p4", ["a", "2"], ["e", "1"]),
+            line("p5", ["a", "3"], ["f", "1"]),
+          ],
+          paths: { p2: bend(-200), p3: bend(200), p4: bend(-300), p5: bend(300) },
+          extra: { a: [TWIN] },
+        };
+        const actions = convert(world);
+        expect(ends(world, apply(world, actions))).toEqual([
+          "a:3>j0:1",
+          "j0:2>j1:1",
+          "j0:3>d:1",
+          "j0:4>c:1",
+          "j1:2>b:1",
+          "j1:3>f:1",
+          "j1:4>e:1",
+        ]);
+        const centers = actions.flatMap((a) =>
+          a.type === "set_node"
+            ? [xy.translate(a.setNode.node.position, at(16, 16))]
+            : [],
+        );
+        expect(centers).toEqual([at(40 + AWAY, 20), at(40 + 2 * AWAY, 20)]);
+      });
     });
 
     it("should do nothing in a second pass", () => {

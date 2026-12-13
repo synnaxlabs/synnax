@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -41,12 +40,9 @@ var _ = Describe("Where", Ordered, func() {
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			c chassis.Chassis,
-		) rack.Key {
+		env.CreateRacks(ctx, vectors.Distinct(v, func(c chassis.Chassis) rack.Key {
 			return c.Rack
-		}))...)
+		})...)
 		for _, c := range v.Records {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &c)

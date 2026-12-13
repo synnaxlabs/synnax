@@ -169,8 +169,8 @@
 - A process or position switch reads the switch enumeration and takes no command. A
   process switch's contact is open while normal and closed when tripped. A position
   switch's light is lit while made. Both take the color of the state's entry.
-- Impulse tubes, a current sensor's wire, and the fitting under a sensor take the node's
-  color. Nothing else on a sensor does.
+- Impulse tubes, a current sensor's wire, the fitting under a sensor, and the display
+  bar take the node's color. Nothing else on a sensor does.
 - An instrument bubble is the tag form of ISA 5.1: the head's housing grown to hold the
   tag, shaped by where its function lives. A circle is in the field, a circle with a
   line is on the main panel, a circle in a square is in a DCS or PLC, a hexagon is in a
@@ -499,8 +499,9 @@
   it. A drag on the end grip pulls the end off the tee.
 - A pulled end starts from the corners the line shows. A pulled end let go on empty
   canvas goes back. A new line let go there places a corner, and the pen goes on.
-- A connection point holds one line. A line dropped on a connection point in use joins
-  that point's line through a new tee 24 px out, one major grid step.
+- A connection point holds one line. Handles of one symbol at one point are one
+  connection point. A line dropped on a connection point in use joins that point's line
+  through a new tee 24 px out, one major grid step.
 - An old schematic's shared connection points become tees 24 px out when an editor first
   turns on edit mode, in one change that undo does not take back. A viewer never
   converts.

@@ -90,9 +90,8 @@ protected:
     /// fails.
     synnax::task::Status configure(const std::vector<synnax::bus::ReadEntry> &entries) {
         EXPECT_EQ(this->configure_task(entries), nullptr);
-        const auto statuses = this->ctx->snapshot();
-        EXPECT_FALSE(statuses.empty());
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
+        EXPECT_FALSE(this->ctx->snapshot().empty());
+        return this->ctx->last_status();
     }
 
     /// @returns the task of a commanded configure of a write task with targets, or

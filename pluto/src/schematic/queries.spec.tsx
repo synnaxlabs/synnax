@@ -10,6 +10,7 @@
 import { NotFoundError, type project, query, schematic } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -804,8 +805,7 @@ describe("schematic queries", () => {
       await dispatch(
         schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
       );
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/schematic/dispatch", schem.key);
       expect(req).toMatchObject({
         actions: [
           { type: "set_node_position" },
@@ -821,8 +821,7 @@ describe("schematic queries", () => {
         schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
       );
       await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 0 }));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/schematic/dispatch", schem.key);
       expect(req).toMatchObject({ actions: [{ type: "set_node_position" }] });
       expect(getEdgeCfg()?.segments).toEqual([]);
     });
@@ -1180,8 +1179,7 @@ describe("schematic queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(path.scaleVisible, true));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/schematic/dispatch", schem.key);
       expect(req).toMatchObject({
         actions: [
           {
@@ -1208,8 +1206,7 @@ describe("schematic queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(pipePath.strokeColor, red));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      const [, req] =
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+      const [req] = dispatchesTo(send, "/schematic/dispatch", schem.key);
       expect(req).toMatchObject({
         actions: [
           {
