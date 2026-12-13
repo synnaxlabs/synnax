@@ -33,7 +33,6 @@ export {
   type LayoutParams,
   type Line,
   type Pipe,
-  routed,
   tubeWidth,
 } from "@/schematic/edge/common/lines/layout";
 export {

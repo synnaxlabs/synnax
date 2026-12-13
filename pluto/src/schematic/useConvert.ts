@@ -61,10 +61,7 @@ export const useConvert = (): void => {
         nodes: s.nodes,
         edges: s.edges,
         portsOf,
-        pathOf: (edge) => {
-          const line = lines.line(edge);
-          return line == null ? undefined : Edge.Lines.routed(line);
-        },
+        pathOf: (edge) => lines.line(edge)?.points,
       });
       if (actions.length > 0)
         handleError(async () => {

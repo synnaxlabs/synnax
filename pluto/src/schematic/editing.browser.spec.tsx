@@ -952,10 +952,10 @@ describe("Schematic editing", () => {
       const grip = await waitFor(() =>
         query(`[${Schematic.Edge.Segmented.END_ATTRIBUTE}="target"]`),
       );
-      // The pipe runs on to the part's center, and its grip sits on the pipe outside
-      // the part, even where the part draws past its node for a wide pipe.
+      // The pipe ends at the part's handle, and its grip sits on the pipe outside the
+      // part, even where the part draws past its node for a wide pipe.
       const end = pointsOf("e").at(-1)!;
-      expect(xy.distance(end, body("f"))).toBeLessThan(1);
+      expect(xy.distance(end, port("f", "1"))).toBeLessThan(3);
       const drawn = query(`.react-flow__node[data-id="f"] svg`).getBoundingClientRect();
       const at = center(grip);
       expect(at.x).toBeLessThan(drawn.left);

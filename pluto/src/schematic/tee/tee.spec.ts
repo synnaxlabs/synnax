@@ -121,24 +121,6 @@ describe("tee", () => {
       ).toMatchObject({ pipe: { key: "q" }, at: at(40, 4) });
     });
 
-    it("should keep a tap a margin out of the handle of a line part", () => {
-      // The line runs on 30 past its target handle, at 70, to the part's center.
-      const under = {
-        key: "p",
-        points: [at(0, 0), at(100, 0)],
-        under: [0, 30] as [number, number],
-      };
-      expect(
-        tee.nearest({
-          lines: [under],
-          pipes: [pipe()],
-          cursor: at(80, 3),
-          reach: Infinity,
-          margin: 14,
-        }),
-      ).toMatchObject({ pipe: { key: "p" }, at: at(56, 0) });
-    });
-
     it("should leave out the line of a pipe the cursor may not join", () => {
       expect(
         tee.nearest({

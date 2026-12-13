@@ -444,13 +444,13 @@ describe("Lines.layout", () => {
           pipe("pb", end("p", 222, 20, "right"), end("b", 400, 20, "left")),
         ],
       );
-      const ap = lines.get("ap")!.points;
-      const pb = lines.get("pb")!.points;
+      const ap = lines.get("ap")!.drawn!;
+      const pb = lines.get("pb")!.drawn!;
       expect(ap.at(-1)).toEqual({ x: 200, y: 20 });
       expect(pb[0]).toEqual({ x: 200, y: 20 });
     });
 
-    it("should end its lines at its handles where a tee places them", () => {
+    it("should end the points of its lines at its handles, where tees and grips go", () => {
       const lines = layout(
         [A, B, PART],
         [
@@ -458,13 +458,17 @@ describe("Lines.layout", () => {
           pipe("pb", end("p", 222, 20, "right"), end("b", 400, 20, "left")),
         ],
       );
-      const ap = Lines.routed(lines.get("ap")!);
-      const pb = Lines.routed(lines.get("pb")!);
+      const ap = lines.get("ap")!;
+      const pb = lines.get("pb")!;
       // Each line stops a tuck under the part, where the router ends a line, and an end
       // at another symbol stays where it is drawn.
-      expect(ap.at(-1)!.x).toBeCloseTo(178 + Route.TUCK);
-      expect(pb[0].x).toBeCloseTo(222 - Route.TUCK);
-      expect(ap[0]).toEqual(lines.get("ap")!.points[0]);
+      expect(ap.points.at(-1)!.x).toBeCloseTo(178 + Route.TUCK);
+      expect(pb.points[0].x).toBeCloseTo(222 - Route.TUCK);
+      expect(ap.points[0]).toEqual(ap.drawn![0]);
+    });
+
+    it("should draw a line that meets no part along its points alone", () => {
+      expect(layout([A, B, PART], [A_TO_B]).get("ab")!.drawn).toBeUndefined();
     });
 
     it("should meet a handle off its axis outside its body, never under it", () => {
