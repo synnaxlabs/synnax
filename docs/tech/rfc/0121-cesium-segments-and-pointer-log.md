@@ -446,10 +446,16 @@ the last kept stamp is cut alone, for the clock and for each key that it times a
 position, by a split of the pointer around it. A warning names the channel and the time
 range of each cut.
 
-| Offset | Size | Type     | Check file of a version 0 segment of length `len`, with `n = ceil(len / 65,536)`                                     |
-| ------ | ---- | -------- | -------------------------------------------------------------------------------------------------------------------- |
-| `4b`   | 4    | `uint32` | CRC of old file bytes `65,536 b` to `min(65,536 (b + 1), len) - 1`. Place: kind 1, version 0, file offset `65,536 b` |
-| `4n`   | 4    | `uint32` | CRC of the `n` entries. Place: kind 2, version 1, file offset 0                                                      |
+| Offset | Size | Type     | Check file of a version 0 segment of length `len`, from `f`, the block of its first pointer when the pass writes the file, with `n = ceil(len / 65,536) - f` |
+| ------ | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `4i`   | 4    | `uint32` | CRC of old file bytes `65,536 (f + i)` to `min(65,536 (f + i + 1), len) - 1`. Place: kind 1, version 0, file offset `65,536 (f + i)`                         |
+| `4n`   | 4    | `uint32` | CRC of the `n` entries. Place: kind 2, version 1, file offset `65,536 f`                                                                                     |
+
+The segments that the conversion cuts from one old file (§9) all start at file offset 0,
+and each ends at the end of its last pointer. A check file covers only the blocks from
+the first pointer of its segment, so the pass reads each block of an old file about
+once, not once per segment. The length of the check file gives `f`, and the place of the
+last entry binds it.
 
 While an undo can restore the old layout, compaction and progression encoding skip a
 version 0 file, and only a delete that leaves it with nothing live unlinks it. An undo
