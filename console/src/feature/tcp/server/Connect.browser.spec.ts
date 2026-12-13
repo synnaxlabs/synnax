@@ -23,7 +23,7 @@ import { commitFieldInput } from "@/platform/task/testutil";
 const client = createTestClient();
 
 const portInput = (): HTMLInputElement =>
-  screen.getByLabelText<HTMLInputElement>("Port");
+  screen.getByLabelText<HTMLInputElement>(/^Port/);
 
 describe("TCP.Server.useConnectModal", () => {
   const createServer = async (): Promise<tcp.server.Server> => {
@@ -138,12 +138,12 @@ describe("TCP.Server.useConnectModal", () => {
     expect(host.top < port.bottom && port.top < host.bottom).toBe(true);
   });
 
-  it("should mark the host as required", async () => {
+  it("should mark the host and the port as required", async () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
     const mark = (input: HTMLElement) =>
       input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
     expect(mark(await screen.findByPlaceholderText("192.168.1.20"))).toBeTruthy();
-    expect(mark(portInput())).toBeFalsy();
+    expect(mark(portInput())).toBeTruthy();
   });
 
   it("should show no port on a new server", async () => {

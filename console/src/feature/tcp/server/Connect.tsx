@@ -88,6 +88,7 @@ const Connect = ({
                   path={formPath.address.port}
                   label="Port"
                   padHelpText={false}
+                  required
                 >
                   {(p) => <Address.PortInput {...p} emptyValue={0} />}
                 </Form.Field>
