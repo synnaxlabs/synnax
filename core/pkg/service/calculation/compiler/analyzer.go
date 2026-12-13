@@ -173,13 +173,17 @@ func (a *Analyzer) analysisRoot() *symbol.Symbol {
 
 // newRoot returns the root that the expression of a calculation resolves in: the
 // channels that symbols gives and the standard library with no module that a program
-// can import, since a calculation imports none. cfg is how the expression is lexed. Its
-// diagnostics name no channel that the expression does not, since no reader filters
-// symbols.
-func newRoot(symbols arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
+// can import, since a calculation imports none, and extra. cfg is how the expression is
+// lexed. Its diagnostics name no channel that the expression does not, since no reader
+// filters symbols.
+func newRoot(
+	symbols arc.SymbolResolver,
+	cfg parser.Config,
+	extra ...*symbol.Symbol,
+) *symbol.Symbol {
 	return symbol.NewRoot(
 		symbols,
-		calculationSymbols(),
+		append(calculationSymbols(), extra...),
 		symbol.WithParserConfig(cfg),
 		symbol.WithChannelNamesHidden(true),
 	)
@@ -193,8 +197,7 @@ func calculationSymbols() []*symbol.Symbol {
 
 // AnalysisResult holds the output of a calculation analysis. When the expression fails
 // analysis with diagnostics, Unresolved, Deps, and the scopes hold what the analysis
-// resolved, and the other fields are zero. An expression that returns no value holds
-// only its scopes.
+// resolved, and the other fields are zero. Other errors give a zero result.
 type AnalysisResult struct {
 	// ChanDataType is the inferred type of the expression when combined with
 	// operations. For example, a derivative operation will convert the channels return
@@ -280,8 +283,10 @@ func (a *Analyzer) AnalyzeExpression(
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", output.Name,
 		))
-		return AnalysisResult{root: root},
-			parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
+		return AnalysisResult{
+			Deps: reads(aCtx, t),
+			root: root,
+		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	chanType := types.Chan(dataType)
 	if output.LocalKey != 0 {
@@ -324,6 +329,7 @@ func (a *Analyzer) guard(
 		a.snap,
 		lookups,
 		resolver.NewConsistent(a.symbols),
+		nil,
 		kept,
 		a.allowed,
 	)
@@ -340,7 +346,7 @@ func refusal(
 	if !aCtx.Diagnostics.Ok() {
 		return aCtx.Diagnostics, nil
 	}
-	err := guard.Check(ctx)
+	err := guard.Check(ctx, nil)
 	if err == nil {
 		return nil, nil
 	}

@@ -80,6 +80,12 @@ func (f *holdReadFile) ReadAt(p []byte, off int64) (int, error) {
 var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 	for fsName, makeFS := range FileSystems {
 		Context("FS: "+fsName, func() {
+			untimed := func(channels []cesium.ChannelKey) cesium.IteratorConfig {
+				return cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: channels,
+				}
+			}
 			timed := func(channels []cesium.ChannelKey) cesium.IteratorConfig {
 				return cesium.IteratorConfig{
 					Bounds:   telem.TimeRangeMax,
@@ -94,12 +100,13 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					ctx SpecContext,
 					config func(channels []cesium.ChannelKey) cesium.IteratorConfig,
 					holdClock bool,
+					opts ...cesium.Option,
 				) {
 					h := &readHold{
 						entered: make(chan struct{}),
 						release: make(chan struct{}),
 					}
-					db := mustOpenDBOnFS(ctx, &holdReadFS{FS: makeFS(), h: h})
+					db := mustOpenDBOnFS(ctx, &holdReadFS{FS: makeFS(), h: h}, opts...)
 					idx, a, b := GenerateChannelKey(), GenerateChannelKey(),
 						GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a, b}
@@ -268,20 +275,32 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(stored.Get(b).Series[0].Unmarshal[int64]()).
 						To(Equal(values(21, 2000)))
 				},
-				Entry("a read with no clock", func(
-					channels []cesium.ChannelKey,
-				) cesium.IteratorConfig {
-					return cesium.IteratorConfig{
-						Bounds:   telem.TimeRangeMax,
-						Channels: channels,
-					}
-				}, false),
+				Entry("a read with no clock", untimed, false),
 				Entry("a read that holds the stamps of each channel", timed, false),
 				Entry(
 					"a read that holds the stamps of each channel, held in its first "+
 						"read of the clock",
 					timed,
 					true,
+				),
+				Entry(
+					"a read on the pointer log with no clock",
+					untimed,
+					false,
+					cesium.WithPointerLog(),
+				),
+				Entry(
+					"a read on the pointer log that holds the stamps of each channel",
+					timed,
+					false,
+					cesium.WithPointerLog(),
+				),
+				Entry(
+					"a read on the pointer log that holds the stamps of each channel, "+
+						"held in its first read of the clock",
+					timed,
+					true,
+					cesium.WithPointerLog(),
 				),
 			)
 
@@ -293,15 +312,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, a, telem.Int64T)
 					// write writes one domain with a sample at each second from first
 					// to last, with the value base at first and one more at each
 					// second after it.
@@ -458,15 +469,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, a, telem.Int64T)
 					write := func(r rewrite) {
 						GinkgoHelper()
 						var (
@@ -566,15 +569,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, str := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, str}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, str, telem.StringT)
 					// write writes one domain at 10 s to 19 s. Each value is "v",
 					// the version, pad underscores, "@", and the milliseconds of its
 					// stamp.

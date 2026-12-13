@@ -43,9 +43,9 @@ var (
 	ErrDeletedDuringRead = errors.New("data deleted during the read")
 )
 
-// NewRangeWriteConflictError creates a new error returned when existing data in the
+// newRangeWriteConflictError creates a new error returned when existing data in the
 // database overlaps with a callers attempt to write new data.
-func NewRangeWriteConflictError(newTR, existingTR telem.TimeRange) error {
+func newRangeWriteConflictError(newTR, existingTR telem.TimeRange) error {
 	if newTR.Span().IsZero() {
 		return NewPointWriteConflictError(newTR.Start, existingTR)
 	}

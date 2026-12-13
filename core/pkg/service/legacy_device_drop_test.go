@@ -60,9 +60,6 @@ var _ = Describe("Legacy device drop", func() {
 		r       role.Role
 		pol     policy.Policy
 	)
-	chainKeys := func(chain []gorp.Migration) []string {
-		return lo.Map(chain, func(m gorp.Migration, _ int) string { return m.Key() })
-	}
 	tableEmpty := func(ctx context.Context) {
 		GinkgoHelper()
 		var left []device.Device
@@ -80,29 +77,25 @@ var _ = Describe("Legacy device drop", func() {
 		rk := rackKey(ctx)
 		node = testutil.NewNode(ctx)
 		// A v0.62 Core applied the device chain up to the make and model migration.
-		chain := chainKeys(
+		chain := lo.Map(
 			deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
+			func(m gorp.Migration, _ int) string { return m.Key() },
 		)
 		shipped := slices.Index(chain, devicev2.MakeModelMigration.Key())
 		Expect(shipped).To(BeNumerically(">", 0))
 		markApplied(ctx, node.DB, types.Name[device.Device](), chain[:shipped+1]...)
-		markApplied(
+		markChainApplied(
 			ctx,
 			node.DB,
 			types.Name[status.Status[any]](),
-			chainKeys(statusversions.Migrations)...,
+			statusversions.Migrations,
 		)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[role.Role](),
-			chainKeys(roleversions.Migrations)...,
-		)
-		markApplied(
+		markChainApplied(ctx, node.DB, types.Name[role.Role](), roleversions.Migrations)
+		markChainApplied(
 			ctx,
 			node.DB,
 			types.Name[policy.Policy](),
-			chainKeys(policyversions.Migrations)...,
+			policyversions.Migrations,
 		)
 		unknown = device.Device{
 			Key:        "acme-1",

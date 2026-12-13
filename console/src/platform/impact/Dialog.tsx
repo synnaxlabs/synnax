@@ -1489,7 +1489,12 @@ const Dialog = ({
   }, [ready, painted]);
   const drawn = Modals.usePending(!painted);
   const updating = useSpinner(planning && view != null);
-  const plural = names.length > 1;
+  // A "Delete too" pick adds its channel to the change.
+  const added =
+    view?.plan.entries.filter(
+      (e) => e.record.type === "channel" && picks[recordKey(e)] === "delete",
+    ).length ?? 0;
+  const plural = names.length + added > 1;
   // After the Core refused a stale plan, the text names the records as they are now.
   const heading = view?.heading;
   const named = heading?.names ?? names;
@@ -1508,7 +1513,8 @@ const Dialog = ({
       setFooter({
         variant: "error",
         message: blockedOf(blockers.length, spec),
-        description: blockedNextOf(kinds, plural),
+        // A pick adds a deleted channel, not a channel that a blocker uses.
+        description: blockedNextOf(kinds, names.length > 1),
       });
       return;
     }
