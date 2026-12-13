@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { Part } from "@/schematic/node/common/part";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
 
 const TUBE = { width: 10, wall: 1.5 };
@@ -83,5 +84,42 @@ describe("Nozzle.opening", () => {
     // The inner tube is 10 wide with walls of 1.5, so its bore spans 3.5 each side.
     expect(Math.max(...xs)).toBe(3.5);
     expect(Math.min(...xs)).toBe(-3.5);
+  });
+
+  it("should draw the flange every flange takes, clear of the curves", () => {
+    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, true);
+    // The curves end FILLET out of the wall, and the flange starts 2.5 past them.
+    expect(flange).toEqual({
+      ...Part.flange(FILLET + 2.5, TUBE.width / 2),
+      transform: "matrix(0 -1 1 0 50 0)",
+    });
+  });
+
+  it("should scale a flange into the units of the drawing", () => {
+    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2, true);
+    expect(flange).toEqual({
+      ...Part.flange(FILLET + 2.5, TUBE.width / 2),
+      transform: "matrix(0 -0.5 0.5 0 50 0)",
+    });
+  });
+
+  it.each([false, true])(
+    "should start a pipe's look where the flange stands, flanged %s",
+    (flanged) => {
+      const { start } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, flanged);
+      expect(start).toBe(FILLET + 2.5);
+    },
+  );
+
+  it("should start a pipe's look past the longer fillet on a curved wall", () => {
+    const wall = (s: number): number => -0.1 * s * s;
+    const { start, fillets } = Nozzle.opening(Nozzle.frame(AT, "top", wall), TUBE, 2);
+    const out = Math.max(...points(fillets).map(({ y }) => -y));
+    expect(start).toBeCloseTo(out + 2.5, 1);
+  });
+
+  it("should draw no flange on a nozzle that is not flanged", () => {
+    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
+    expect(flange).toBeUndefined();
   });
 });

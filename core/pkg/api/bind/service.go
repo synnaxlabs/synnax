@@ -82,7 +82,6 @@ type ServiceConfig struct {
 	Now func() telem.TimeStamp
 }
 
-// defaultServiceConfig is the default configuration for a Service.
 var defaultServiceConfig = ServiceConfig{Now: telem.Now}
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -121,7 +120,7 @@ type Service struct {
 	mu  sync.Mutex
 	// accepting holds the servers that Create bound, which accept an idempotency key.
 	accepting set.Set[freighter.Transport]
-	// reads holds the servers that Retrieve bound.
+	// reads holds the servers that RetrieveHandler bound.
 	reads set.Set[freighter.Transport]
 	// running holds the subject, request type, and key of each keyed create that is
 	// running.

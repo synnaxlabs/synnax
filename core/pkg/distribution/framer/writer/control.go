@@ -452,7 +452,10 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 		}
 		return auths
 	}
-	explicit := set.New[channel.Key]()
+	var (
+		explicit = set.New[channel.Key]()
+		moved    = set.New[channel.Key]()
+	)
 	for i, key := range cfg.Keys {
 		auth := cfg.Authorities[0]
 		if len(cfg.Authorities) > 1 {
@@ -463,14 +466,15 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 			explicit.Add(key)
 			continue
 		}
-		for _, grp := range g.groups {
+		for index, grp := range g.groups {
 			if _, ok := grp.dataAuth[key]; ok {
 				grp.dataAuth[key] = auth
+				moved.Add(index)
 			}
 		}
 	}
 	for index, grp := range g.groups {
-		if !grp.written || explicit.Contains(index) || len(grp.dataAuth) == 0 {
+		if !grp.written || explicit.Contains(index) || !moved.Contains(index) {
 			continue
 		}
 		var highest control.Authority
