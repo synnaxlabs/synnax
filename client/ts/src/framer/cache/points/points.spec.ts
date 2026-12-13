@@ -877,6 +877,11 @@ describe("Points", () => {
             );
         expect(firstDrawn().before(reach)).toBe(true);
         expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
+        // Each drawn series keeps its stamps while the read waits.
+        const { series, time } = points.value();
+        expect(time?.series.map((t) => t.length)).toEqual(
+          series.series.map((s) => s.length),
+        );
         stalled = false;
         stalls.forEach((resolve) => resolve());
         await expect
