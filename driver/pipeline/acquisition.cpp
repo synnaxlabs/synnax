@@ -11,6 +11,8 @@
 
 #include "absl/log/log.h"
 
+#include "x/cpp/defer/defer.h"
+
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 
@@ -147,6 +149,9 @@ bool Acquisition::run_once(Run &run) {
     this->breaker.reset_unlimited();
     this->source->writer_opened();
     this->set_writer(writer.get());
+    // An exception frees the writer, so interrupt must not reach it after that. A
+    // normal end clears it earlier, before the close.
+    x::defer::defer forget([this] { this->set_writer(nullptr); });
     x::errors::Error source_err;
     // A running breaker means the pipeline user has not called stop.
     while (this->breaker.running()) {
