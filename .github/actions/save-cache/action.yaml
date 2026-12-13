@@ -32,7 +32,8 @@ runs:
   using: composite
   steps:
     # GitHub evicts older caches too, so one can be gone before its delete. A cache
-    # under the same key stays, because the save then keeps it.
+    # under the same key stays, because the save then keeps it. On Windows, jq ends
+    # each line with CRLF, and a CR in an ID breaks the delete URL.
     - name: Delete the older caches of the kind
       if: inputs.delete-older == 'true'
       shell: bash
@@ -47,6 +48,7 @@ runs:
           --json id,key |
           jq -r --arg kind "$kind" --arg key "$KEY" --arg suffix "$suffix" \
             '.[] | select(.key != $key and (.key | sub($suffix; "")) == $kind) | .id' |
+          tr -d '\r' |
           while read -r id; do
             if ! error=$(gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" 2>&1)
             then
