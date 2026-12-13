@@ -85,7 +85,7 @@ class Latest:
         return self._state[ch][-1]
 
     def series(self, ch: channel.Key | str) -> MultiSeries:
-        """Returns every sample of the channel in the latest frame, not only the last."""
+        """Returns every sample of the channel in the latest frame."""
         return self._state[ch]
 
     def __getattr__(self, name: str) -> SampleValue:
