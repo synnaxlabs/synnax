@@ -91,15 +91,15 @@ describe("Colored", () => {
     });
 
     it("should keep device logos in the text color inside a colored region", () => {
-      const { NI, LabJack, MQTT, Modbus, EtherCAT } = Icon.Logo;
-      for (const Logo of [NI, LabJack, MQTT, Modbus, EtherCAT]) {
+      for (const name of ["NI", "LabJack", "MQTT", "Modbus", "EtherCAT"] as const) {
+        const Logo = Icon.Logo[name];
         const svg = renderSVG(
           <Icon.Colored>
             <Logo />
           </Icon.Colored>,
         );
         for (const el of [svg, ...svg.querySelectorAll<SVGElement>("*")])
-          expect(el.style.color, Logo.displayName).toEqual("");
+          expect(el.style.color, name).toEqual("");
       }
     });
   });
