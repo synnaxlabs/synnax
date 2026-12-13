@@ -410,6 +410,8 @@
 - A drawout breaker's plug-in contacts reach 11 px past its case, under the chevrons of
   the one-line standards.
 - A utility source, a transformer, a bus, and a ground show no state.
+- A ground's earth bars draw in gray l9, as the board draws them, and do not take the
+  node's color.
 - A count or a quantity would need a stored property, so each draws one: a battery of
   four cells, a load bank of three steps, a meter of kW, and a bus with one incomer and
   four feeders.

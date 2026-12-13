@@ -244,6 +244,12 @@ describe("Power", () => {
     },
   );
 
+  it("should draw the ground's earth bars in gray l9, not the node's color", () => {
+    const spec = specOf("ground");
+    expect(spec.looks).toEqual([]);
+    expect(spec.drawing.markup).toContain('stroke="var(--pluto-gray-l9)"');
+  });
+
   it("should part the element of a fuse while it is on, which is while blown", () => {
     const spec = specOf("fuse");
     expect(hidden(spec, "on")).toEqual([at("active", 0)]);
