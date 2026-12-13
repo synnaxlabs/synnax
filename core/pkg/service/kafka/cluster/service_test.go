@@ -92,7 +92,7 @@ var _ = Describe("Service", func() {
 		)).To(Succeed())
 	})
 
-	createRack := func(ctx context.Context, integrations ...string) rack.Key {
+	createRack := func(ctx context.Context, integrations ...rack.Integration) rack.Key {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Other", Integrations: integrations}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())

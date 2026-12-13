@@ -31,7 +31,7 @@ import (
 // from its last boot, and devices on that rack. It returns the Core rack too.
 func newCoreRackNode(
 	ctx context.Context,
-	integration string,
+	integration rack.Integration,
 	devices ...device.Device,
 ) (testutil.Node, rack.Rack) {
 	GinkgoHelper()
@@ -53,7 +53,7 @@ func newCoreRackNode(
 		Key:          coreRack.Key,
 		Name:         coreRack.Name,
 		Embedded:     true,
-		Integrations: []string{integration},
+		Integrations: []rack.Integration{integration},
 	})).To(Succeed())
 	storeLegacyDevices(ctx, node.DB, coreRack.Key, devices...)
 	return node, coreRack

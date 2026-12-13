@@ -44,10 +44,10 @@ func (p MovePayload) Handle(r Rack) (Rack, error) {
 // document is the part of a rack that path actions edit: its name, integrations, Driver
 // version, and group.
 type document struct {
-	Name         string     `json:"name"`
-	Integrations []string   `json:"integrations"`
-	Version      *string    `json:"version,omitzero"`
-	Group        *group.Key `json:"group,omitzero"`
+	Name         string        `json:"name"`
+	Integrations []Integration `json:"integrations"`
+	Version      *string       `json:"version,omitzero"`
+	Group        *group.Key    `json:"group,omitzero"`
 }
 
 // edit applies a path action to a copy of the rack's document. An action outside the

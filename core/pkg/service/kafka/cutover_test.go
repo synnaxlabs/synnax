@@ -37,7 +37,10 @@ import (
 var _ = Describe("DeviceMigration", func() {
 	var rackKey rack.Key
 	BeforeEach(func(ctx SpecContext) {
-		r := rack.Rack{Name: "Kafka", Integrations: []string{kcluster.Integration}}
+		r := rack.Rack{
+			Name:         "Kafka",
+			Integrations: []rack.Integration{kcluster.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())

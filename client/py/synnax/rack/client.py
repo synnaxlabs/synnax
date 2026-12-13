@@ -18,6 +18,7 @@ from synnax.exceptions import NotFoundError
 from synnax.rack import actions_gen
 from synnax.rack.types_gen import (
     Cursor,
+    Integration,
     Key,
     Order,
     Rack,
@@ -135,7 +136,7 @@ class Client:
         key: Key,
         name: filter.StringInput = ...,
         embedded: filter.BoolInput = ...,
-        integrations: filter.ContainsInput[str] = ...,
+        integrations: filter.ContainsInput[Integration] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -154,7 +155,7 @@ class Client:
         key: filter.SetInput[Key] = ...,
         name: str,
         embedded: filter.BoolInput = ...,
-        integrations: filter.ContainsInput[str] = ...,
+        integrations: filter.ContainsInput[Integration] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -173,7 +174,7 @@ class Client:
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
         embedded: filter.BoolInput = ...,
-        integrations: filter.ContainsInput[str] = ...,
+        integrations: filter.ContainsInput[Integration] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -182,7 +183,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         names: list[str] | None = ...,
-        integration: str | None = ...,
+        integration: Integration | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
         one: Literal[True],
@@ -195,7 +196,7 @@ class Client:
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         embedded: filter.BoolInput = ...,
-        integrations: filter.ContainsInput[str] = ...,
+        integrations: filter.ContainsInput[Integration] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -204,7 +205,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         names: list[str] | None = ...,
-        integration: str | None = ...,
+        integration: Integration | None = ...,
         search_term: str = ...,
         limit: int | None = ...,
         order: Order | None = ...,
@@ -220,7 +221,7 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         names: list[str] | None = None,
-        integration: str | None = None,
+        integration: Integration | None = None,
         search_term: str = "",
         limit: int | None = None,
         order: Order | None = None,
@@ -271,7 +272,9 @@ class Client:
             key=None if keys is None else filter.Set[Key](in_=keys),
             name=None if names is None else filter.String(in_=names),
             integrations=(
-                None if integration is None else filter.Contains[str](any=[integration])
+                None
+                if integration is None
+                else filter.Contains[Integration](any=[integration])
             ),
         )
         req = RetrieveRequest(
@@ -285,7 +288,7 @@ class Client:
         res = self._client.send("/rack/retrieve", req, _RetrieveResponse)
         return sole("rack", req, res.racks) if single else res.racks
 
-    def retrieve_embedded_rack(self, integration: str | None = None) -> Rack:
+    def retrieve_embedded_rack(self, integration: Integration | None = None) -> Rack:
         """Retrieves a rack embedded in the Core.
 
         :param integration: Keeps only an embedded rack that runs this integration.

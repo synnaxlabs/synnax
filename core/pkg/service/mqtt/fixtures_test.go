@@ -205,7 +205,10 @@ func (c *subscribeStallingClient) Subscribe(
 // of one spec.
 func createRack(ctx context.Context) rack.Key {
 	GinkgoHelper()
-	r := rack.Rack{Name: "mqtt-rack", Integrations: []string{mqttbroker.Integration}}
+	r := rack.Rack{
+		Name:         "mqtt-rack",
+		Integrations: []rack.Integration{mqttbroker.Integration},
+	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &r)
 	})).To(Succeed())

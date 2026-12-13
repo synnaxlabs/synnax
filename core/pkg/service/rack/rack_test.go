@@ -366,7 +366,7 @@ var _ = Describe("Rack", Ordered, func() {
 				To(MatchError(ContainSubstring("name")))
 		})
 		It("Should refuse a rack whose key exists", func(ctx SpecContext) {
-			r := rack.Rack{Name: "original", Integrations: []string{"ni"}}
+			r := rack.Rack{Name: "original", Integrations: []rack.Integration{"ni"}}
 			Expect(writer.Create(ctx, &r)).To(Succeed())
 			again := rack.Rack{Key: r.Key, Name: "again"}
 			Expect(writer.Create(ctx, &again)).To(SatisfyAll(
@@ -379,7 +379,7 @@ var _ = Describe("Rack", Ordered, func() {
 				Entry(&res).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(res.Name).To(Equal("original"))
-			Expect(res.Integrations).To(Equal([]string{"ni"}))
+			Expect(res.Integrations).To(Equal([]rack.Integration{"ni"}))
 		})
 	})
 	Describe("CreateMany", func() {
@@ -510,7 +510,7 @@ var _ = Describe("Rack", Ordered, func() {
 				func(ctx SpecContext) {
 					r := &rack.Rack{
 						Name:         "ni-rack",
-						Integrations: []string{"ni", "opc"},
+						Integrations: []rack.Integration{"ni", "opc"},
 					}
 					Expect(writer.Create(ctx, r)).To(Succeed())
 					var res []rack.Rack
@@ -529,7 +529,7 @@ var _ = Describe("Rack", Ordered, func() {
 				func(ctx SpecContext) {
 					r := &rack.Rack{
 						Name:         "opc-only-rack",
-						Integrations: []string{"opc"},
+						Integrations: []rack.Integration{"opc"},
 					}
 					Expect(writer.Create(ctx, r)).To(Succeed())
 					var res []rack.Rack
@@ -547,7 +547,7 @@ var _ = Describe("Rack", Ordered, func() {
 				func(ctx SpecContext) {
 					r := &rack.Rack{
 						Name:         "empty-integrations-rack",
-						Integrations: []string{},
+						Integrations: []rack.Integration{},
 					}
 					Expect(writer.Create(ctx, r)).To(Succeed())
 					var res []rack.Rack
@@ -617,10 +617,13 @@ var _ = Describe("Rack", Ordered, func() {
 		})
 		Describe("Combinators", func() {
 			It("Should compose filters with And", func(ctx SpecContext) {
-				hit := &rack.Rack{Name: "combo-and-hit", Integrations: []string{"ni"}}
+				hit := &rack.Rack{
+					Name:         "combo-and-hit",
+					Integrations: []rack.Integration{"ni"},
+				}
 				miss := &rack.Rack{
 					Name:         "combo-and-miss",
-					Integrations: []string{"opc"},
+					Integrations: []rack.Integration{"opc"},
 				}
 				Expect(writer.Create(ctx, hit)).To(Succeed())
 				Expect(writer.Create(ctx, miss)).To(Succeed())
@@ -633,9 +636,18 @@ var _ = Describe("Rack", Ordered, func() {
 				Expect(res[0].Name).To(Equal("combo-and-hit"))
 			})
 			It("Should compose filters with Or", func(ctx SpecContext) {
-				r1 := &rack.Rack{Name: "combo-or-a", Integrations: []string{"ni"}}
-				r2 := &rack.Rack{Name: "combo-or-b", Integrations: []string{"opc"}}
-				r3 := &rack.Rack{Name: "combo-or-c", Integrations: []string{"modbus"}}
+				r1 := &rack.Rack{
+					Name:         "combo-or-a",
+					Integrations: []rack.Integration{"ni"},
+				}
+				r2 := &rack.Rack{
+					Name:         "combo-or-b",
+					Integrations: []rack.Integration{"opc"},
+				}
+				r3 := &rack.Rack{
+					Name:         "combo-or-c",
+					Integrations: []rack.Integration{"modbus"},
+				}
 				Expect(writer.Create(ctx, r1)).To(Succeed())
 				Expect(writer.Create(ctx, r2)).To(Succeed())
 				Expect(writer.Create(ctx, r3)).To(Succeed())
@@ -649,8 +661,14 @@ var _ = Describe("Rack", Ordered, func() {
 				Expect(names).ToNot(ContainElement("combo-or-c"))
 			})
 			It("Should invert a filter with Not", func(ctx SpecContext) {
-				r1 := &rack.Rack{Name: "combo-not-ni", Integrations: []string{"ni"}}
-				r2 := &rack.Rack{Name: "combo-not-opc", Integrations: []string{"opc"}}
+				r1 := &rack.Rack{
+					Name:         "combo-not-ni",
+					Integrations: []rack.Integration{"ni"},
+				}
+				r2 := &rack.Rack{
+					Name:         "combo-not-opc",
+					Integrations: []rack.Integration{"opc"},
+				}
 				Expect(writer.Create(ctx, r1)).To(Succeed())
 				Expect(writer.Create(ctx, r2)).To(Succeed())
 				var res []rack.Rack
@@ -825,7 +843,7 @@ var _ = Describe("Rack", Ordered, func() {
 		It("Should persist integrations on the rack", func(ctx SpecContext) {
 			r := &rack.Rack{
 				Name:         "persist-integ-rack",
-				Integrations: []string{"ni", "opc", "arc"},
+				Integrations: []rack.Integration{"ni", "opc", "arc"},
 			}
 			Expect(writer.Create(ctx, r)).To(Succeed())
 			var res rack.Rack
@@ -835,7 +853,9 @@ var _ = Describe("Rack", Ordered, func() {
 					Entry(&res).
 					Exec(ctx, tx),
 			).To(Succeed())
-			Expect(res.Integrations).To(ConsistOf([]string{"ni", "opc", "arc"}))
+			Expect(
+				res.Integrations,
+			).To(ConsistOf([]rack.Integration{"ni", "opc", "arc"}))
 		})
 	})
 	Describe("Rename", func() {
@@ -858,7 +878,7 @@ var _ = Describe("Rack", Ordered, func() {
 				expected := before
 				expected.Name = "Renamed Embedded"
 				// A path action stores a rack with no integrations as an empty list.
-				expected.Integrations = []string{}
+				expected.Integrations = []rack.Integration{}
 				Expect(after).To(Equal(expected))
 				Expect(after.Embedded).To(BeTrue())
 				renamed := MustSucceed(retrieveStatusTx(ctx, stat, tx, svc.EmbeddedKey))
@@ -868,7 +888,10 @@ var _ = Describe("Rack", Ordered, func() {
 		)
 		It("Should keep a rack's integrations", func(ctx SpecContext) {
 			openTx()
-			r := &rack.Rack{Name: "rename-integ-rack", Integrations: []string{"ni"}}
+			r := &rack.Rack{
+				Name:         "rename-integ-rack",
+				Integrations: []rack.Integration{"ni"},
+			}
 			Expect(writer.Create(ctx, r)).To(Succeed())
 			Expect(writer.Rename(ctx, r.Key, "renamed-integ-rack")).To(Succeed())
 			var res rack.Rack
@@ -877,7 +900,7 @@ var _ = Describe("Rack", Ordered, func() {
 				Entry(&res).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(res.Name).To(Equal("renamed-integ-rack"))
-			Expect(res.Integrations).To(Equal([]string{"ni"}))
+			Expect(res.Integrations).To(Equal([]rack.Integration{"ni"}))
 		})
 		It("Should write the default status when the rack has none", func(
 			ctx SpecContext,
@@ -1156,7 +1179,7 @@ var _ = Describe("Rack", Ordered, func() {
 					Exec(ctx, db)).To(Succeed())
 				Expect(res.Name).To(Equal("edited embedded"))
 				Expect(res.Embedded).To(BeTrue())
-				Expect(res.Integrations).To(Equal([]string{"arc"}))
+				Expect(res.Integrations).To(Equal([]rack.Integration{"arc"}))
 			},
 		)
 		It(
@@ -1175,7 +1198,7 @@ var _ = Describe("Rack", Ordered, func() {
 					svc.RetrieveOrCreateEmbedded(ctx, "kept embedded", set),
 				)
 				Expect(r.Key).To(Equal(created.Key))
-				Expect(r.Integrations).To(Equal([]string{"arc"}))
+				Expect(r.Integrations).To(Equal([]rack.Integration{"arc"}))
 				frames := rec.Snapshot()
 				Expect(frames).To(HaveLen(2))
 				Expect(frames[0].Actions).To(Equal([]rack.Action{

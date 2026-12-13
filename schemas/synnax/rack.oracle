@@ -43,12 +43,12 @@ Status = status.Status<StatusDetails> {
 }
 
 Rack struct {
-    key          Key        {
+    key          Key           {
         @doc value         "is the composite identifier for this rack."
         @key
         @validate required
     }
-    name         string     {
+    name         string        {
         @doc value         "is a human-readable name for the rack."
         @filter
         @index sorted
@@ -59,25 +59,25 @@ Rack struct {
         @doc value "is true if this rack is embedded within the Synnax server process."
         @filter
     }
-    status       Status?    {
+    status       Status?       {
         @doc value  "is the current operational status of the rack."
         @go marshal omit
         @include
     }
-    integrations string[] = [] {
+    integrations Integration[] = [] {
         @doc value """
-            is the list of hardware integrations this rack supports (e.g., "ni", "opc",
-            "labjack"). An empty or nil list means the rack supports no integrations.
+            is the list of hardware integrations this rack supports. An empty list means
+            the rack supports no integrations.
         """
         @filter
     }
-    version      string?    {
+    version      string?       {
         @doc value """
             is the version of the Driver that runs the rack, written at each connect.
             Absent until a Driver reports it.
         """
     }
-    group        group.Key? {
+    group        group.Key?    {
         @cpp omit
         @doc value     "is the group the rack sits in, if any."
         @group pinned
@@ -85,7 +85,7 @@ Rack struct {
         @ref kind      place
         @ref on_delete detach
     }
-    role         role.Key   {
+    role         role.Key      {
         @cpp omit
         @doc value     "is the role that grants the rack its permissions."
         @pb omit
@@ -155,4 +155,65 @@ New struct extends Rack {
     @pb omit
     @py name      "Rack"
     @ts use_input
+}
+
+Integration enum {
+    arc       = "arc" {
+        @doc value "runs Arc programs."
+    }
+    can       = "can" {
+        @doc value "reads and writes CAN buses."
+    }
+    ethercat  = "ethercat" {
+        @doc value "reads and writes EtherCAT networks."
+    }
+    file      = "file" {
+        @doc value "reads and writes files."
+    }
+    http      = "http" {
+        @doc value "reads and writes HTTP servers."
+    }
+    kafka     = "kafka" {
+        @doc value "reads and writes Kafka clusters."
+    }
+    labjack   = "labjack" {
+        @doc value "reads and writes LabJack devices."
+    }
+    modbus    = "modbus" {
+        @doc value "reads and writes Modbus devices."
+    }
+    mqtt      = "mqtt" {
+        @doc value "reads and writes MQTT brokers."
+    }
+    ni        = "ni" {
+        @doc value "reads and writes National Instruments hardware."
+    }
+    opc       = "opc" {
+        @doc value "reads and writes OPC UA servers."
+    }
+    pagerduty = "pagerduty" {
+        @doc value "sends alerts to PagerDuty."
+    }
+    serial    = "serial" {
+        @doc value "reads and writes serial ports."
+    }
+    sift      = "sift" {
+        @doc value "uploads data to Sift."
+    }
+    tcp       = "tcp" {
+        @doc value "reads and writes TCP servers."
+    }
+    udp       = "udp" {
+        @doc value "reads and writes UDP sockets."
+    }
+    websocket = "websocket" {
+        @doc value "reads and writes WebSocket servers."
+    }
+
+    @doc value    """
+        is a hardware integration that a rack can run. A reader drops a value it does
+        not know, so a newer Driver can report an integration that an older Core does
+        not have.
+    """
+    @unknown drop
 }

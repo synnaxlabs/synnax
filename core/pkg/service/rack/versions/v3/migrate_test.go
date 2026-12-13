@@ -47,7 +47,7 @@ var _ = Describe("Migration", func() {
 			Key:          old.Key,
 			Name:         "Node 1",
 			Embedded:     true,
-			Integrations: []string{"ni", "opc"},
+			Integrations: []v3.Integration{v3.IntegrationNI, v3.IntegrationOpc},
 		}))
 	})
 })

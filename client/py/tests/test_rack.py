@@ -175,7 +175,9 @@ class TestRackClient:
         )
         where = rack.Where(
             or_=[
-                rack.Where(integrations=filter.Contains[str](any=["labjack"])),
+                rack.Where(
+                    integrations=filter.Contains[rack.Integration](any=["labjack"])
+                ),
                 rack.Where(name=filter.String(eq=racks[1].name)),
             ]
         )
@@ -322,3 +324,10 @@ class TestRackGroup:
         assert client.racks.retrieve(rack.key).group == g.key
         client.racks.set_group(rack.key)
         assert client.racks.retrieve(rack.key).group is None
+
+
+class TestRackIntegrations:
+    def test_drop_unknown_integration(self) -> None:
+        """Should drop an integration that this client does not know."""
+        r = rack.Rack.model_validate({"name": "r", "integrations": ["ni", "future"]})
+        assert r.integrations == ["ni"]

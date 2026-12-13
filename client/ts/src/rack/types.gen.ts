@@ -20,6 +20,28 @@ import { status } from "@/status";
 export const keyZ = z.uint32();
 export type Key = z.infer<typeof keyZ>;
 
+export const INTEGRATIONS = [
+  "arc",
+  "can",
+  "ethercat",
+  "file",
+  "http",
+  "kafka",
+  "labjack",
+  "modbus",
+  "mqtt",
+  "ni",
+  "opc",
+  "pagerduty",
+  "serial",
+  "sift",
+  "tcp",
+  "udp",
+  "websocket",
+] as const;
+export const integrationZ = z.enum(INTEGRATIONS);
+export type Integration = z.infer<typeof integrationZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
@@ -39,7 +61,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
   embedded?: filter.Bool;
-  integrations?: filter.Contains<z.ZodString>;
+  integrations?: filter.Contains<typeof integrationZ>;
   groups?: group.Key[];
   grouped?: boolean;
 };
@@ -52,7 +74,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     /** embedded selects by embedded. */
     embedded: filter.boolZ.optional(),
     /** integrations selects by integrations. */
-    integrations: filter.containsZ(z.string()).optional(),
+    integrations: filter.containsZ(integrationZ).optional(),
     /** groups matches the racks in any of the given groups. */
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the racks in a group, or in no group when false. */
@@ -105,13 +127,10 @@ export const payloadZ = z.object({
   /** status is the current operational status of the rack. */
   status: statusZ.optional(),
   /**
-   * integrations is the list of hardware integrations this rack supports (e.g., "ni",
-   * "opc", "labjack"). An empty or nil list means the rack supports no integrations.
+   * integrations is the list of hardware integrations this rack supports. An empty list
+   * means the rack supports no integrations.
    */
-  integrations: z
-    .string()
-    .array()
-    .default(() => []),
+  integrations: zod.dropUnknown(integrationZ).default(() => []),
   /**
    * version is the version of the Driver that runs the rack, written at each connect.
    * Absent until a Driver reports it.

@@ -111,7 +111,7 @@ var _ = Describe("Upload", func() {
 		GinkgoHelper()
 		other := rack.Rack{
 			Name:         "other",
-			Integrations: []string{environment.Integration},
+			Integrations: []rack.Integration{environment.Integration},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)

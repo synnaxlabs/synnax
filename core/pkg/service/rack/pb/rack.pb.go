@@ -93,8 +93,8 @@ type Rack struct {
 	Embedded bool `protobuf:"varint,3,opt,name=embedded,proto3" json:"embedded,omitempty"`
 	// status is the current operational status of the rack.
 	Status *pb.Status `protobuf:"bytes,4,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	// integrations is the list of hardware integrations this rack supports (e.g., "ni",
-	// "opc", "labjack"). An empty or nil list means the rack supports no integrations.
+	// integrations is the list of hardware integrations this rack supports. An empty list
+	// means the rack supports no integrations.
 	Integrations []string `protobuf:"bytes,5,rep,name=integrations,proto3" json:"integrations,omitempty"`
 	// version is the version of the Driver that runs the rack, written at each connect.
 	// Absent until a Driver reports it.
@@ -328,27 +328,27 @@ func (x *KeySet) GetIn() *KeyList {
 	return nil
 }
 
-type StringList struct {
+type IntegrationList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *StringList) Reset() {
-	*x = StringList{}
+func (x *IntegrationList) Reset() {
+	*x = IntegrationList{}
 	mi := &file_core_pkg_service_rack_pb_rack_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *StringList) String() string {
+func (x *IntegrationList) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*StringList) ProtoMessage() {}
+func (*IntegrationList) ProtoMessage() {}
 
-func (x *StringList) ProtoReflect() protoreflect.Message {
+func (x *IntegrationList) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_service_rack_pb_rack_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -360,41 +360,41 @@ func (x *StringList) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use StringList.ProtoReflect.Descriptor instead.
-func (*StringList) Descriptor() ([]byte, []int) {
+// Deprecated: Use IntegrationList.ProtoReflect.Descriptor instead.
+func (*IntegrationList) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_rack_pb_rack_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *StringList) GetValues() []string {
+func (x *IntegrationList) GetValues() []string {
 	if x != nil {
 		return x.Values
 	}
 	return nil
 }
 
-// StringContains selects arrays by the elements they hold.
-type StringContains struct {
+// IntegrationContains selects arrays by the elements they hold.
+type IntegrationContains struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// any matches an array that holds an element of any.
-	Any           *StringList `protobuf:"bytes,1,opt,name=any,proto3" json:"any,omitempty"`
+	Any           *IntegrationList `protobuf:"bytes,1,opt,name=any,proto3" json:"any,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *StringContains) Reset() {
-	*x = StringContains{}
+func (x *IntegrationContains) Reset() {
+	*x = IntegrationContains{}
 	mi := &file_core_pkg_service_rack_pb_rack_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *StringContains) String() string {
+func (x *IntegrationContains) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*StringContains) ProtoMessage() {}
+func (*IntegrationContains) ProtoMessage() {}
 
-func (x *StringContains) ProtoReflect() protoreflect.Message {
+func (x *IntegrationContains) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_service_rack_pb_rack_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -406,12 +406,12 @@ func (x *StringContains) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use StringContains.ProtoReflect.Descriptor instead.
-func (*StringContains) Descriptor() ([]byte, []int) {
+// Deprecated: Use IntegrationContains.ProtoReflect.Descriptor instead.
+func (*IntegrationContains) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_rack_pb_rack_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *StringContains) GetAny() *StringList {
+func (x *IntegrationContains) GetAny() *IntegrationList {
 	if x != nil {
 		return x.Any
 	}
@@ -478,7 +478,7 @@ type Where struct {
 	// embedded selects by embedded.
 	Embedded *pb1.Bool `protobuf:"bytes,6,opt,name=embedded,proto3,oneof" json:"embedded,omitempty"`
 	// integrations selects by integrations.
-	Integrations *StringContains `protobuf:"bytes,7,opt,name=integrations,proto3,oneof" json:"integrations,omitempty"`
+	Integrations *IntegrationContains `protobuf:"bytes,7,opt,name=integrations,proto3,oneof" json:"integrations,omitempty"`
 	// groups matches the racks in any of the given groups.
 	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the racks in a group, or in no group when false.
@@ -559,7 +559,7 @@ func (x *Where) GetEmbedded() *pb1.Bool {
 	return nil
 }
 
-func (x *Where) GetIntegrations() *StringContains {
+func (x *Where) GetIntegrations() *IntegrationContains {
 	if x != nil {
 		return x.Integrations
 	}
@@ -606,22 +606,21 @@ const file_core_pkg_service_rack_pb_rack_proto_rawDesc = "" +
 	"\x06KeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x12(\n" +
 	"\x02in\x18\x02 \x01(\v2\x18.service.rack.pb.KeyListR\x02inB\x05\n" +
-	"\x03_eq\"$\n" +
-	"\n" +
-	"StringList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"?\n" +
-	"\x0eStringContains\x12-\n" +
-	"\x03any\x18\x01 \x01(\v2\x1b.service.rack.pb.StringListR\x03any\"&\n" +
+	"\x03_eq\")\n" +
+	"\x0fIntegrationList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"I\n" +
+	"\x13IntegrationContains\x122\n" +
+	"\x03any\x18\x01 \x01(\v2 .service.rack.pb.IntegrationListR\x03any\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\x85\x04\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x8a\x04\n" +
 	"\x05Where\x12,\n" +
 	"\x03and\x18\x01 \x01(\v2\x1a.service.rack.pb.WhereListR\x03and\x12*\n" +
 	"\x02or\x18\x02 \x01(\v2\x1a.service.rack.pb.WhereListR\x02or\x12-\n" +
 	"\x03not\x18\x03 \x01(\v2\x16.service.rack.pb.WhereH\x00R\x03not\x88\x01\x01\x12.\n" +
 	"\x03key\x18\x04 \x01(\v2\x17.service.rack.pb.KeySetH\x01R\x03key\x88\x01\x01\x12,\n" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x122\n" +
-	"\bembedded\x18\x06 \x01(\v2\x11.x.filter.pb.BoolH\x03R\bembedded\x88\x01\x01\x12H\n" +
-	"\fintegrations\x18\a \x01(\v2\x1f.service.rack.pb.StringContainsH\x04R\fintegrations\x88\x01\x01\x125\n" +
+	"\bembedded\x18\x06 \x01(\v2\x11.x.filter.pb.BoolH\x03R\bembedded\x88\x01\x01\x12M\n" +
+	"\fintegrations\x18\a \x01(\v2$.service.rack.pb.IntegrationContainsH\x04R\fintegrations\x88\x01\x01\x125\n" +
 	"\x06groups\x18\b \x01(\v2\x1d.service.rack.pb.GroupKeyListR\x06groups\x12\x1d\n" +
 	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
@@ -647,31 +646,31 @@ func file_core_pkg_service_rack_pb_rack_proto_rawDescGZIP() []byte {
 
 var file_core_pkg_service_rack_pb_rack_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_core_pkg_service_rack_pb_rack_proto_goTypes = []any{
-	(*StatusDetails)(nil),  // 0: service.rack.pb.StatusDetails
-	(*Rack)(nil),           // 1: service.rack.pb.Rack
-	(*WhereList)(nil),      // 2: service.rack.pb.WhereList
-	(*KeyList)(nil),        // 3: service.rack.pb.KeyList
-	(*KeySet)(nil),         // 4: service.rack.pb.KeySet
-	(*StringList)(nil),     // 5: service.rack.pb.StringList
-	(*StringContains)(nil), // 6: service.rack.pb.StringContains
-	(*GroupKeyList)(nil),   // 7: service.rack.pb.GroupKeyList
-	(*Where)(nil),          // 8: service.rack.pb.Where
-	(*pb.Status)(nil),      // 9: service.status.pb.Status
-	(*pb1.String)(nil),     // 10: x.filter.pb.String
-	(*pb1.Bool)(nil),       // 11: x.filter.pb.Bool
+	(*StatusDetails)(nil),       // 0: service.rack.pb.StatusDetails
+	(*Rack)(nil),                // 1: service.rack.pb.Rack
+	(*WhereList)(nil),           // 2: service.rack.pb.WhereList
+	(*KeyList)(nil),             // 3: service.rack.pb.KeyList
+	(*KeySet)(nil),              // 4: service.rack.pb.KeySet
+	(*IntegrationList)(nil),     // 5: service.rack.pb.IntegrationList
+	(*IntegrationContains)(nil), // 6: service.rack.pb.IntegrationContains
+	(*GroupKeyList)(nil),        // 7: service.rack.pb.GroupKeyList
+	(*Where)(nil),               // 8: service.rack.pb.Where
+	(*pb.Status)(nil),           // 9: service.status.pb.Status
+	(*pb1.String)(nil),          // 10: x.filter.pb.String
+	(*pb1.Bool)(nil),            // 11: x.filter.pb.Bool
 }
 var file_core_pkg_service_rack_pb_rack_proto_depIdxs = []int32{
 	9,  // 0: service.rack.pb.Rack.status:type_name -> service.status.pb.Status
 	8,  // 1: service.rack.pb.WhereList.values:type_name -> service.rack.pb.Where
 	3,  // 2: service.rack.pb.KeySet.in:type_name -> service.rack.pb.KeyList
-	5,  // 3: service.rack.pb.StringContains.any:type_name -> service.rack.pb.StringList
+	5,  // 3: service.rack.pb.IntegrationContains.any:type_name -> service.rack.pb.IntegrationList
 	2,  // 4: service.rack.pb.Where.and:type_name -> service.rack.pb.WhereList
 	2,  // 5: service.rack.pb.Where.or:type_name -> service.rack.pb.WhereList
 	8,  // 6: service.rack.pb.Where.not:type_name -> service.rack.pb.Where
 	4,  // 7: service.rack.pb.Where.key:type_name -> service.rack.pb.KeySet
 	10, // 8: service.rack.pb.Where.name:type_name -> x.filter.pb.String
 	11, // 9: service.rack.pb.Where.embedded:type_name -> x.filter.pb.Bool
-	6,  // 10: service.rack.pb.Where.integrations:type_name -> service.rack.pb.StringContains
+	6,  // 10: service.rack.pb.Where.integrations:type_name -> service.rack.pb.IntegrationContains
 	7,  // 11: service.rack.pb.Where.groups:type_name -> service.rack.pb.GroupKeyList
 	12, // [12:12] is the sub-list for method output_type
 	12, // [12:12] is the sub-list for method input_type
