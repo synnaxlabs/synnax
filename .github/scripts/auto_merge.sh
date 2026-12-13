@@ -13,18 +13,19 @@
 # turns auto-merge on for a pull request into main or a release branch that is labeled
 # review/bot, not review/human, and is not a draft. It also turns auto-merge on for a
 # review/human pull request that the bot opened, once a maintainer approved its head
-# commit and no maintainer's last review of the head requests changes. A push after an
-# approval turns it off until a maintainer approves the new head. A maintainer is a
-# person with write access, and only the last approval or request for changes of each
-# on the head counts. A review/human pull request that a person opened stays as its
-# author left it. When a pull request stops qualifying, it turns off only auto-merge that the bot turned on;
+# commit and no maintainer's last review of the head requests changes. When the approval
+# stops holding, after a push or a request for changes, it turns that auto-merge off and
+# removes the pull request from the merge queue. A maintainer is a person with write
+# access, and only the last approval or request for changes of each on the head counts.
+# A review/human pull request that a person opened stays as its author left it. When a
+# pull request stops qualifying, it turns off only auto-merge that the bot turned on;
 # auto-merge that a person turned on stays on. GitHub does not allow auto-merge on a
 # pull request in a stack, so the script leaves a stacked pull request unchanged. A
 # closed or merged pull request needs no change, and GitHub rejects both calls on one.
-# Prints the decision. A release branch requires a pull request to be up to date, so
-# the script then updates a release pull request with auto-merge on that is behind. For
-# a pull request labeled hold, it turns auto-merge off, whoever turned it on, and
-# removes the pull request from the merge queue.
+# Prints the decision. A release branch requires a pull request to be up to date, so the
+# script then updates a release pull request with auto-merge on that is behind. For a
+# pull request labeled hold, it turns auto-merge off, whoever turned it on, and removes
+# the pull request from the merge queue.
 
 set -euo pipefail
 
@@ -65,8 +66,8 @@ check_approval() {
     local verdicts login verdict permission approved=false
     # Pages come oldest first, and jq sees one page at a time, so awk keeps the last
     # verdict.
-    verdicts=$(HEAD=$head "$API" "repos/$REPO/pulls/$PR/reviews?per_page=100" --paginate \
-        --jq '.[] | select(.commit_id == env.HEAD and .user.type == "User"
+    verdicts=$(HEAD=$head "$API" "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+        --paginate --jq '.[] | select(.commit_id == env.HEAD and .user.type == "User"
             and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))
             | "\(.user.login) \(.state)"')
     while read -r login verdict; do
@@ -83,13 +84,10 @@ check_approval() {
     want=$approved
 }
 
-if [ "$state" = open ] && [ "$held" = false ] && [ "$stacked" = false ] \
-    && [ "$approvable" = true ]; then
-    check_approval
-fi
-if [ "$state" != open ]; then
-    echo "unchanged: the pull request is $state"
-elif [ "$held" = true ]; then
+# Removes the pull request from the merge queue and sets removed to true when it was
+# queued. Exits 1 when it stays queued.
+dequeue() {
+    local id
     # The queue comes first: a merge group can merge while this runs.
     queued() {
         "$API" graphql -f query="$QUEUED" -f owner="${REPO%%/*}" \
@@ -102,17 +100,26 @@ elif [ "$held" = true ]; then
         [ -n "$id" ] || break
         removed=true
         if gh api graphql -f query="$DEQUEUE" -f id="$id" > /dev/null; then
-            id=""
-            break
+            return 0
         fi
         # A dequeue that fails can still land, so read the queue again.
         sleep "${DEQUEUE_DELAY:-5}"
         id=$(queued)
     done
     if [ -n "$id" ]; then
-        echo "held: could not remove the pull request from the merge queue" >&2
+        echo "could not remove the pull request from the merge queue" >&2
         exit 1
     fi
+}
+
+if [ "$state" = open ] && [ "$held" = false ] && [ "$stacked" = false ] \
+    && [ "$approvable" = true ]; then
+    check_approval
+fi
+if [ "$state" != open ]; then
+    echo "unchanged: the pull request is $state"
+elif [ "$held" = true ]; then
+    dequeue
     [ "$enabled" = false ] || gh pr merge "$PR" --repo "$REPO" --disable-auto
     if [ "$removed" = true ]; then
         echo "held: removed from the merge queue"
@@ -121,6 +128,16 @@ elif [ "$held" = true ]; then
     fi
 elif [ "$stacked" = true ]; then
     echo "unchanged: the pull request is in a stack"
+elif [ "$approvable" = true ] && [ "$want" = false ]; then
+    dequeue
+    [ "$ours" = false ] || gh pr merge "$PR" --repo "$REPO" --disable-auto
+    if [ "$removed" = true ]; then
+        echo "disabled: removed from the merge queue"
+    elif [ "$ours" = true ]; then
+        echo disabled
+    else
+        echo unchanged
+    fi
 elif [ "$want" = true ] && [ "$enabled" = false ]; then
     gh pr merge "$PR" --repo "$REPO" --auto --squash
     echo enabled

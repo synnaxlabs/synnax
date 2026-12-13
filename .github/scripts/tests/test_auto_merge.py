@@ -237,6 +237,7 @@ def review(
 @pytest.fixture
 def reviewed(gh: FakeGH) -> Callable[..., None]:
     """Serves the reviews of pull request 7. emilbon99 and pjdotson are maintainers."""
+    gh.serve("api graphql", queue(None))
     access = {"emilbon99": "write", "pjdotson": "admin", "outsider": "read"}
     for login, permission in access.items():
         gh.serve(f"api */collaborators/{login}/permission", {"permission": permission})
@@ -331,6 +332,40 @@ class TestApproval:
         decision, calls = run(human(enabled_by=BOT))
         assert decision == "disabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_dequeues_when_a_maintainer_requests_changes(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should remove a queued bot pull request from the merge queue once a
+        maintainer requests changes."""
+        reviewed(review("emilbon99", "CHANGES_REQUESTED"))
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(human())
+        assert decision == "disabled: removed from the merge queue"
+        assert calls == []
+        assert dequeued(gh)
+
+    def test_leaves_an_approved_queued_pull_request(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should not read the queue of a bot pull request whose head is approved."""
+        reviewed(review("emilbon99", "APPROVED"))
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(human(enabled_by=BOT))
+        assert decision == "unchanged"
+        assert calls == []
+        assert not any(c[:2] == ["api", "graphql"] for c in gh.calls())
+
+    def test_leaves_a_queued_person_pull_request(
+        self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should leave a queued review/human pull request that a person opened."""
+        reviewed(review("pjdotson", "CHANGES_REQUESTED"))
+        gh.serve("api graphql", queue(2))
+        decision, calls = run(pull(["review/human"]))
+        assert decision == "unchanged"
+        assert calls == []
+        assert not dequeued(gh)
 
     def test_leaves_an_approved_person_pull_request(
         self, gh: FakeGH, run: Run, reviewed: Callable[..., None]
