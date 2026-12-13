@@ -3234,12 +3234,13 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(flanges()).toHaveLength(1));
     });
 
-    /** flangeAt returns the count of rings, the width of the seam, and where the seam
-     * starts and ends on the screen, of the flange that a pipe draws at a port. */
+    /** flangeAt returns the count of rings and the width of the seam of the flange
+     * that a pipe draws at a port, and where its seam and its first ring start on the
+     * screen. */
     const flangeAt = (
       node: string,
       param: string,
-    ): { rings: number; seam: number; from: number; to: number } => {
+    ): { rings: number; seam: number; from: number; ring: number } => {
       const at = port(node, param);
       const origin = (g: Element): xy.XY => {
         const o = new DOMPoint(0, 0).matrixTransform(
@@ -3251,12 +3252,11 @@ describe("Schematic editing", () => {
         xy.distance(origin(a), at) <= xy.distance(origin(b), at) ? a : b,
       );
       const [over, ground] = g.querySelectorAll<SVGPathElement>("path");
-      const { left, right } = ground.getBoundingClientRect();
       return {
         rings: over.getAttribute("d")?.match(/M/g)?.length ?? 0,
         seam: ground.getBBox().width,
-        from: left,
-        to: right,
+        from: ground.getBoundingClientRect().left,
+        ring: over.getBoundingClientRect().left,
       };
     };
 
@@ -3270,9 +3270,9 @@ describe("Schematic editing", () => {
       ];
       return Math.max(
         ...shapes.map((el) => {
-          const half =
-            (parseFloat(getComputedStyle(el).strokeWidth) * el.getScreenCTM()!.a) / 2;
-          return el.getBoundingClientRect().right + half;
+          const style = getComputedStyle(el);
+          const width = style.stroke === "none" ? 0 : parseFloat(style.strokeWidth);
+          return el.getBoundingClientRect().right + (width * el.getScreenCTM()!.a) / 2;
         }),
       );
     };
@@ -3305,10 +3305,11 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(flanges()).toHaveLength(2));
       const valve = flangeAt("a", "2");
       expect(valve).toMatchObject({ rings: 1, seam: 2.5 });
-      // The seam starts under the valve's flat end, so no pipe shows between them.
+      // The seam starts at the valve's flat end, and the ring stands a seam's width
+      // from it, each within half a pixel.
       const face = faceOf("a");
-      expect(valve.from).toBeLessThan(face);
-      expect(valve.to).toBeGreaterThan(face);
+      expect(valve.from).toBeLessThan(face + 0.5);
+      expect(valve.ring - face).toBeCloseTo(2.5, 0);
       expect(flangeAt("p", "1")).toMatchObject({ rings: 2, seam: 2.5 });
     });
 
