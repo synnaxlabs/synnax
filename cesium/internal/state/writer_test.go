@@ -1285,11 +1285,8 @@ var _ = Describe("Writer", func() {
 			))
 			Expect(data.WaitStamps(ctx, c)).
 				To(SatisfyAll(MatchError(context.DeadlineExceeded), undurable))
-			Expect(data.StampsDurable(c)).To(SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				Not(MatchError(state.ErrStampsTakenBack)),
-				undurable,
-			))
+			Expect(data.StampsDurable(c)).
+				To(SatisfyAll(MatchError(state.ErrStampsNotDurable), undurable))
 			durable(create(clockID, 5, 5), clockStamp)
 			Expect(data.WaitStamps(context.Background(), c)).To(Succeed())
 			Expect(data.StampsDurable(c)).To(Succeed())
@@ -1319,7 +1316,7 @@ var _ = Describe("Writer", func() {
 			))
 			tookBack := SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
-				MatchError(state.ErrStampsTakenBack),
+				Not(MatchError(state.ErrStampsNotDurable)),
 				MatchError(
 					ContainSubstring("clock 5 took back the stamps from 110 to 110"),
 				),
@@ -2196,6 +2193,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Held(5)).Error().To(MatchError(s.Err()))
 			Expect(w.Continue(0)).Error().To(MatchError(s.Err()))
 			Expect(w.Ended(1)).Error().To(MatchError(s.Err()))
+			Expect(w.StampsDurable(&log.Commit{})).To(MatchError(s.Err()))
 			Expect(w.CloseKeeping(state.Stretch{})).To(MatchError(s.Err()))
 		})
 	})

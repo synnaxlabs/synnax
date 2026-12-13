@@ -1255,8 +1255,8 @@ func (w *logWriter) needStamps() []*log.Commit {
 
 // waitStamps returns nil once the stamps of commits are durable, and waits for them
 // when wait is true. When they are not durable yet, it first calls syncClock, and an
-// error it returns then keeps the error of syncClock. It does not call syncClock for
-// stamps that the clock took back, which no sync makes durable.
+// error it returns then keeps the error of syncClock. It fails at once for stamps that
+// the clock took back, since no sync makes them durable.
 func (w *logWriter) waitStamps(
 	ctx context.Context,
 	wait bool,
@@ -1265,12 +1265,10 @@ func (w *logWriter) waitStamps(
 	var syncErr error
 	if w.syncClock != nil {
 		err := w.st.StampsDurable(commits...)
-		if err == nil {
-			return nil
+		if !errors.Is(err, state.ErrStampsNotDurable) {
+			return err
 		}
-		if !errors.Is(err, state.ErrStampsTakenBack) {
-			syncErr = w.syncClock(ctx)
-		}
+		syncErr = w.syncClock(ctx)
 	}
 	var err error
 	if wait {

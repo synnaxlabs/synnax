@@ -20,9 +20,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// ErrStampsTakenBack is the error of WaitStamps and StampsDurable when the clock took
-// back stamps that the commits need. No later sync of the clock makes them durable.
-var ErrStampsTakenBack = errors.Wrap(index.ErrDiscontinuous, "stamps taken back")
+// ErrStampsNotDurable is the error of StampsDurable when a sync of the clock can still
+// make the stamps that the commits need durable.
+var ErrStampsNotDurable = errors.Wrap(index.ErrDiscontinuous, "stamps not durable")
 
 // stampNeed is the samples of one commit against the stored stamps of a clock, whose
 // stamps the clock must hold.
@@ -52,21 +52,22 @@ func (r *stampWaitRequest) run(s *State) {
 	case done:
 		r.done <- err
 	case !r.park:
-		r.done <- r.undurable(nil)
+		r.done <- r.undurable(ErrStampsNotDurable)
 	default:
 		s.stampWaits = append(s.stampWaits, r)
 	}
 }
 
 // undurable returns the error of a wait that ends before the stamps of r are durable,
-// which wraps cause when it is not nil.
+// which wraps cause.
 func (r *stampWaitRequest) undurable(cause error) error {
-	first, last := r.needs[0].first, r.needs[len(r.needs)-1].last
-	msg := "clock %d has not made the stamps from %d to %d durable"
-	if cause == nil {
-		return errors.Wrapf(index.ErrDiscontinuous, msg, r.w.cfg.Clock, first, last)
-	}
-	return errors.Wrapf(cause, msg, r.w.cfg.Clock, first, last)
+	return errors.Wrapf(
+		cause,
+		"clock %d has not made the stamps from %d to %d durable",
+		r.w.cfg.Clock,
+		r.needs[0].first,
+		r.needs[len(r.needs)-1].last,
+	)
 }
 
 // stampsDurable returns true and nil when the durable pointers of the clock of r hold
@@ -85,7 +86,7 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 			return false, nil
 		}
 		return true, errors.Wrapf(
-			ErrStampsTakenBack,
+			index.ErrDiscontinuous,
 			"clock %d took back the stamps from %d to %d",
 			clock,
 			n.first,
@@ -117,16 +118,16 @@ func (s *State) checkStampWaits() {
 // samples of each of commits. Each is a commit of w against the stored stamps of the
 // clock, before TakeClock or with no TakeClock. It returns an error that wraps
 // ctx.Err() when ctx ends first, and the commits then stay visible. It returns an error
-// that wraps ErrStampsTakenBack when the clock took back a stamp that commits need,
-// after the owner took back in the same step the visible data of w that needed it.
+// when the clock took back a stamp that commits need, after the owner took back in the
+// same step the visible data of w that needed it.
 func (w *Writer) WaitStamps(ctx context.Context, commits ...*log.Commit) error {
 	return w.waitStamps(ctx, true, commits)
 }
 
 // StampsDurable returns nil when the durable pointers of the clock of w hold the stamps
-// of the samples of each of commits, and otherwise the error that WaitStamps returns at
-// the end of its context, or an error that wraps ErrStampsTakenBack when the clock took
-// them back. It does not wait.
+// of the samples of each of commits. It returns an error that wraps ErrStampsNotDurable
+// when only the visible pointers hold them, and the error of WaitStamps when the clock
+// took one back. It does not wait.
 func (w *Writer) StampsDurable(commits ...*log.Commit) error {
 	return w.waitStamps(context.Background(), false, commits)
 }
