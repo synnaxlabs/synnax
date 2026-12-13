@@ -1688,6 +1688,23 @@ describe("log/aether/Log", () => {
       expect(Math.abs(wide - ascii)).toBeLessThanOrEqual(1);
     });
 
+    it("should wrap an emoji as two columns at every width", () => {
+      const valueRows = (value: string): string[] => {
+        const { leaf } = setup([{ ...makeEntry(0), value }]);
+        return leaf
+          .layout()
+          .rows.filter((r) => r.day !== true)
+          .map((r) => r.value);
+      };
+      for (let n = 40; n <= 120; n++) {
+        const value = `${"a".repeat(n)}😀`;
+        const rows = valueRows(value);
+        expect(rows.join("")).toBe(value);
+        for (const row of rows) expect(row).not.toBe("");
+        expect(rows).toHaveLength(valueRows("a".repeat(n + 2)).length);
+      }
+    });
+
     it("should keep every character of a wide value", () => {
       const value = "日本語a".repeat(60);
       const { leaf, recorder } = setup([{ ...makeEntry(0), value }], REGION_500);
