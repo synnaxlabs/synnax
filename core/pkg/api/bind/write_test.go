@@ -12,6 +12,7 @@ package bind_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -864,6 +866,53 @@ var _ = Describe("Write", func() {
 			},
 		),
 	)
+	Describe("A compound record", func() {
+		var (
+			out  channel.Channel
+			calc calculation.Calculation
+		)
+		BeforeEach(func(ctx SpecContext) {
+			out = channel.Channel{
+				Name:     "out_" + uuid.New().String()[:8],
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Channel.NewWriter(tx).Create(ctx, &out); err != nil {
+					return err
+				}
+				calc = calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return 2",
+				}
+				return svc.Calculation.NewWriter(tx).Create(ctx, &calc)
+			})).To(Succeed())
+		})
+		deleteCalc := func(ctx context.Context, tx gorp.Tx) error {
+			return svc.Calculation.NewWriter(tx).Delete(ctx, calc.Key)
+		}
+
+		It("Should name no record in a denial on a record that it links and the "+
+			"subject cannot retrieve", func(ctx SpecContext) {
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionDelete, calculation.ResourceID(calc.Key))
+			Expect(write(ctx, u, deleteCalc)).To(MatchError(fmt.Sprintf(
+				"%s cannot update a record that it cannot retrieve: %s",
+				u.ResourceID(),
+				access.ErrDenied,
+			)))
+		})
+
+		It("Should name a record that it links when the subject can retrieve it", func(
+			ctx SpecContext,
+		) {
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionDelete, calculation.ResourceID(calc.Key))
+			grant(ctx, u, access.ActionRetrieve, channel.ResourceID(out.Key()))
+			Expect(write(ctx, u, deleteCalc)).
+				To(denied(u, access.ActionUpdate, channel.ResourceID(out.Key())))
+		})
+	})
 
 	It("Should roll back every write when access is denied", func(ctx SpecContext) {
 		u := newUser(ctx)
@@ -1708,6 +1757,57 @@ var _ = Describe("WriteRetrievable", func() {
 				}, nil
 			},
 		)(AuthedCtx(ctx, u), "request")).To(Equal([]bool{true, false}))
+	})
+})
+
+var _ = Describe("WritePreparedRetrievable", func() {
+	It("Should pass apply what prepare returns and what the subject can retrieve",
+		func(ctx SpecContext) {
+			u := newUser(ctx)
+			seen, hidden := createLabel(ctx), createLabel(ctx)
+			grant(ctx, u, access.ActionRetrieve, seen.ResourceID())
+			Expect(bind.WritePreparedRetrievable(
+				binder,
+				func(_ context.Context, req string) (string, error) {
+					return req + " prepared", nil
+				},
+				func(
+					_ context.Context,
+					_ gorp.Tx,
+					retrievable bind.Retrievable,
+					_ string,
+					prepared string,
+				) ([]string, error) {
+					return []string{
+						prepared,
+						strconv.FormatBool(retrievable(seen.ResourceID())),
+						strconv.FormatBool(retrievable(hidden.ResourceID())),
+					}, nil
+				},
+			)(AuthedCtx(ctx, u), "request")).
+				To(Equal([]string{"request prepared", "true", "false"}))
+		})
+	It("Should return the error of prepare without running apply", func(
+		ctx SpecContext,
+	) {
+		u := newUser(ctx)
+		failed := errors.New("failed")
+		applied := false
+		Expect(bind.WritePreparedRetrievable(
+			binder,
+			func(context.Context, string) (string, error) { return "", failed },
+			func(
+				context.Context,
+				gorp.Tx,
+				bind.Retrievable,
+				string,
+				string,
+			) (string, error) {
+				applied = true
+				return "response", nil
+			},
+		)(AuthedCtx(ctx, u), "request")).Error().To(MatchError(failed))
+		Expect(applied).To(BeFalse())
 	})
 })
 

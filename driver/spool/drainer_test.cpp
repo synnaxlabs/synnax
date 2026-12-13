@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -251,6 +252,111 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
     ASSERT_NIL(holder.close());
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().frames, 0);
+}
+
+/// @brief it should start on the older outage segment of a task run before its spill
+/// segment, which has a smaller key but newer frames, so a task that claims during the
+/// drain gets only frames newer than what the drainer sends.
+TEST_F(DrainerTest, LeavesATaskOnlyTheNewerSegmentsOfItsRunAfterARestart) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    auto run = this->header(this->cluster);
+    run.task = x::uuid::create();
+    // A spill opens its segment before the outage segment of the same run.
+    this->write_segment({at(4), at(5)}, run);
+    this->write_segment({at(0), at(1)}, run);
+    auto done = std::make_shared<std::promise<std::vector<std::uint64_t>>>();
+    auto claimed_future = done->get_future();
+    auto once = std::make_shared<std::atomic<bool>>(false);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .on_create =
+                [this, done, once, task = run.task](const std::filesystem::path &path) {
+                    if (path.extension() == ".offset" && !once->exchange(true))
+                        done->set_value(this->spool->claim([&](const Header &h) {
+                            return h.task == task;
+                        }));
+                    return x::errors::NIL;
+                },
+        })
+    );
+    const auto drainer = this->drainer();
+    ASSERT_EQ(
+        claimed_future.wait_for(std::chrono::seconds(10)),
+        std::future_status::ready
+    );
+    const auto claimed = claimed_future.get();
+    ASSERT_FALSE(claimed.empty());
+    // The task replays what it claimed, then writes a live frame.
+    std::vector<x::telem::Frame> frames;
+    for (const auto key: claimed) {
+        const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
+        while (true) {
+            auto fr = ASSERT_NIL_P(reader->read());
+            if (!fr.has_value()) break;
+            frames.push_back(std::move(*fr));
+        }
+    }
+    x::telem::Frame live;
+    live.emplace(this->index.key, x::telem::Series(at(6)));
+    live.emplace(this->data.key, x::telem::Series(1.5f));
+    frames.push_back(std::move(live));
+    const auto header = this->header(this->cluster);
+    const auto time = [&header](const x::telem::Frame &fr) {
+        return first_timestamp(header, fr).value_or(x::telem::Timestamp(0));
+    };
+    std::ranges::sort(frames, [&](const auto &a, const auto &b) {
+        return time(a) < time(b);
+    });
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(absolute_writer_config(
+        {this->index.key, this->data.key},
+        time(frames.front()),
+        "task"
+    )));
+    for (const auto &fr: frames)
+        ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    for (const auto key: claimed)
+        ASSERT_NIL(this->spool->remove(key));
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
+/// @brief it should let a task claim every segment of its run while the drainer reads
+/// the first frame of one of them to order them.
+TEST_F(DrainerTest, LetsATaskClaimASegmentWhoseFirstFrameItReads) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    auto run = this->header(this->cluster);
+    run.task = x::uuid::create();
+    this->write_segment({at(4), at(5)}, run);
+    this->write_segment({at(0), at(1)}, run);
+    const auto keys = this->spool->segments();
+    std::vector<std::uint64_t> claimed;
+    std::atomic<bool> peeked = false;
+    std::atomic<bool> done = false;
+    Drainer drainer({
+        .spool = this->spool,
+        .client = this->client,
+        .cluster = this->cluster,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .on_peek = [&](const std::uint64_t key) {
+            if (key != keys.front() || peeked.exchange(true)) return;
+            claimed = this->spool->claim([&](const Header &h) {
+                return h.task == run.task;
+            });
+            done = true;
+        },
+    });
+    ASSERT_EVENTUALLY_TRUE(done.load());
+    ASSERT_EQ(claimed, keys);
+    ASSERT_TRUE(this->spool->segments().empty());
+    for (const auto key: claimed)
+        ASSERT_NIL(this->spool->remove(key));
+    ASSERT_EQ(drainer.lost().frames, 0);
 }
 
 /// @brief it should leave a segment that a task claims after the drainer lists it, and

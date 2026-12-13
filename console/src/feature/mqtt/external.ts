@@ -8,6 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/mqtt/broker";
-export * from "@/feature/mqtt/ContextMenuItems";
 export * from "@/feature/mqtt/task";
 export * from "@/feature/mqtt/tree";

@@ -9,9 +9,11 @@
 
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "absl/log/log.h"
@@ -41,6 +43,7 @@
 #include "client/cpp/transport.h"
 #include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
+#include "client/cpp/websocket/client.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
@@ -211,11 +214,23 @@ namespace details {
 std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 }
 
+/// @brief the backoff of a request that the Core may have received and can safely
+/// replay.
+inline const x::breaker::Config REPLAY_BREAKER{
+    .name = "synnax.replay",
+    .base_interval = 100 * x::telem::MILLISECOND,
+    .max_retries = 3,
+    .scale = 2,
+    .max_interval = x::telem::SECOND,
+};
+
 /// @brief Client to perform operations against a Synnax Core.
 class Synnax {
     /// @brief the version of this client and the last version the Core reported.
     std::shared_ptr<connection::Versions> versions;
     details::Transport t;
+    /// @brief the routes that the Core can safely replay, by its last answered check.
+    std::shared_ptr<connection::Replayable> replayable;
 
 public:
     /// @brief Client for creating and retrieving channels from the Core.
@@ -255,6 +270,8 @@ public:
     ::synnax::can::Client can;
     /// @brief Clients for managing UDP sockets.
     ::synnax::udp::Client udp;
+    /// @brief Clients for managing WebSocket servers.
+    ::synnax::websocket::Client websocket;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -276,6 +293,21 @@ public:
     explicit Synnax(const Config &cfg):
         versions(std::make_shared<connection::Versions>(synnax::version::get())),
         t(cfg.port, cfg.host, details::new_pool(cfg), this->versions),
+        replayable([&] {
+            auto r = std::make_shared<connection::Replayable>();
+            this->t.use(
+                std::make_shared<connection::ReplayMiddleware>(
+                    r,
+                    REPLAY_BREAKER,
+                    [](const x::telem::TimeSpan span) {
+                        std::this_thread::sleep_for(
+                            std::chrono::nanoseconds(span.nanoseconds())
+                        );
+                    }
+                )
+            );
+            return r;
+        }()),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
             auto mw = std::make_shared<auth::Middleware>(
@@ -298,7 +330,8 @@ public:
                 30 * x::telem::SECOND,
                 this->versions,
                 cfg.host,
-                cfg.clock_skew_threshold
+                cfg.clock_skew_threshold,
+                this->replayable
             )
         ),
         ranges(
@@ -409,6 +442,12 @@ public:
             .sockets = ::synnax::udp::socket::Client(
                 std::move(this->t.udp_socket_create),
                 std::move(this->t.udp_socket_retrieve)
+            ),
+        },
+        websocket{
+            .servers = ::synnax::websocket::server::Client(
+                std::move(this->t.websocket_server_create),
+                std::move(this->t.websocket_server_retrieve)
             ),
         },
         statuses(

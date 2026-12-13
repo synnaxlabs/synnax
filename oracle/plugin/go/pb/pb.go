@@ -534,7 +534,6 @@ type unionBaseTranslatorData struct {
 	FromPB string
 }
 
-// unionVariantTranslatorData holds data for one variant of a union translator.
 type unionVariantTranslatorData struct {
 	// GoVariantType is the qualified Go variant struct (e.g.
 	// "schematic.NodeConfigCap").

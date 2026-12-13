@@ -48,16 +48,8 @@ var _ = Describe("Codec", func() {
 				LocalIndex:  v2.LocalKey(7),
 				Virtual:     true,
 				Concurrency: control.Concurrency(0),
-				Operations: []v2.Operation{
-					{
-						Type:         v2.OperationType("min"),
-						ResetChannel: v2.Key(12),
-						Duration:     telem.TimeSpan(13),
-					},
-				},
-				Expression:  "test_13",
-				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-				Description: "test_15",
+				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Description: "test_10",
 			}),
 			Entry("zero values", v2.Channel{
 				Name:        "",
@@ -68,24 +60,8 @@ var _ = Describe("Codec", func() {
 				LocalIndex:  v2.LocalKey(0),
 				Virtual:     false,
 				Concurrency: control.Concurrency(0),
-				Operations:  []v2.Operation{},
-				Expression:  "",
 				Group:       nil,
 				Description: "",
-			}),
-			Entry("empty collections", v2.Channel{
-				Name:        "test_1",
-				Leaseholder: node.Key(3),
-				DataType:    telem.DataType("test_3"),
-				IsIndex:     false,
-				LocalKey:    v2.LocalKey(6),
-				LocalIndex:  v2.LocalKey(7),
-				Virtual:     true,
-				Concurrency: control.Concurrency(0),
-				Operations:  []v2.Operation{},
-				Expression:  "test_10",
-				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
-				Description: "test_12",
 			}),
 		)
 	})
@@ -154,16 +130,8 @@ func BenchmarkEncodeDecodeChannel(b *testing.B) {
 		LocalIndex:  v2.LocalKey(7),
 		Virtual:     true,
 		Concurrency: control.Concurrency(0),
-		Operations: []v2.Operation{
-			{
-				Type:         v2.OperationType("min"),
-				ResetChannel: v2.Key(12),
-				Duration:     telem.TimeSpan(13),
-			},
-		},
-		Expression:  "test_13",
-		Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-		Description: "test_15",
+		Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+		Description: "test_10",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -232,16 +200,8 @@ func FuzzDecodeChannel(f *testing.F) {
 			LocalIndex:  v2.LocalKey(7),
 			Virtual:     true,
 			Concurrency: control.Concurrency(0),
-			Operations: []v2.Operation{
-				{
-					Type:         v2.OperationType("min"),
-					ResetChannel: v2.Key(12),
-					Duration:     telem.TimeSpan(13),
-				},
-			},
-			Expression:  "test_13",
-			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-			Description: "test_15",
+			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Description: "test_10",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -259,31 +219,8 @@ func FuzzDecodeChannel(f *testing.F) {
 			LocalIndex:  v2.LocalKey(0),
 			Virtual:     false,
 			Concurrency: control.Concurrency(0),
-			Operations:  []v2.Operation{},
-			Expression:  "",
 			Group:       nil,
 			Description: "",
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v2.Channel{
-			Name:        "test_1",
-			Leaseholder: node.Key(3),
-			DataType:    telem.DataType("test_3"),
-			IsIndex:     false,
-			LocalKey:    v2.LocalKey(6),
-			LocalIndex:  v2.LocalKey(7),
-			Virtual:     true,
-			Concurrency: control.Concurrency(0),
-			Operations:  []v2.Operation{},
-			Expression:  "test_10",
-			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
-			Description: "test_12",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

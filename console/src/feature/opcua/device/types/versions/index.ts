@@ -8,5 +8,3 @@
 // included in the file licenses/APL.txt.
 
 export * as v0 from "@/feature/opcua/device/types/versions/v0";
-export * as v1 from "@/feature/opcua/device/types/versions/v1";
-export * as v2 from "@/feature/opcua/device/types/versions/v2";

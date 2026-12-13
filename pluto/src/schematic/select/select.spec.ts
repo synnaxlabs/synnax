@@ -129,4 +129,12 @@ describe("Select.sameKind", () => {
     expect(same(["a"], new Set(["c"]))).toEqual(["a", "b", "d"]);
     expect(same(["p1"], new Set(["p4"]))).toEqual(["p1", "p2", "p3"]);
   });
+
+  it("should take an old name as the kind of the built-in it draws the same as", () => {
+    // valve is the old name of gate_valve, which a channel drop or the toolbar adds.
+    const mixed = [createNode("old", "valve"), createNode("new", "gate_valve")];
+    expect(
+      Select.sameKind({ nodes: mixed, edges: [], selected: ["new"], pinned: NONE }),
+    ).toEqual(["new", "old"]);
+  });
 });

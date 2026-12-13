@@ -10,7 +10,9 @@
 import type { Notifications } from "@/platform/notifications";
 
 /**
- * The notification rule for channel statuses, which only calculated channels have. A
- * calculated channel is always in use.
+ * The notification rule for the statuses of calculations, which their calculated
+ * channels show. A calculated channel is always in use.
  */
-export const NOTIFICATION_RULE: Notifications.Rule = { kind: () => "state" };
+export const CALCULATION_NOTIFICATION_RULE: Notifications.Rule = {
+  kind: () => "state",
+};

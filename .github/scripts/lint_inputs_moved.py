@@ -24,7 +24,10 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
+
+import gh
+import git
 
 Api = Callable[..., str]
 
@@ -72,26 +75,13 @@ def merge_base(api: Api, repo: str, pr: int, base_sha: str) -> str:
     return sha
 
 
-def changed(base: str, head: str) -> list[str]:
-    """Returns the files changed between base and head. A rename lists both names."""
-    subprocess.run(
-        ["git", "fetch", "--no-tags", "--depth=1", "origin", base], check=True
-    )
-    return subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", base, head],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.splitlines()
-
-
 def moved(
     api: Api,
     repo: str,
     head_ref: str,
     base_sha: str,
     first_parent: str,
-    diff: Callable[[str, str], list[str]] = changed,
+    diff: Callable[[str, str], list[str]] = git.changed,
 ) -> bool:
     """Returns True if a lint input changed after the pull request branched, or if
     that cannot be found."""
@@ -103,18 +93,9 @@ def moved(
         return True
 
 
-def _gh_api(*args: str) -> str:
-    return subprocess.run(
-        [str(Path(__file__).parent / "gh_api.sh"), *args],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-
-
 def main(argv: list[str]) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
-    print(str(moved(_gh_api, repo, argv[1], argv[2], argv[3])).lower())
+    print(str(moved(gh.api, repo, argv[1], argv[2], argv[3])).lower())
 
 
 if __name__ == "__main__":
