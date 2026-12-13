@@ -366,6 +366,26 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary CAN bus delete", http.MethodPost, "/api/v1/can/bus/delete"),
 			Entry(
+				"unary WebSocket server create",
+				http.MethodPost,
+				"/api/v1/websocket/server/create",
+			),
+			Entry(
+				"unary WebSocket server retrieve",
+				http.MethodPost,
+				"/api/v1/websocket/server/retrieve",
+			),
+			Entry(
+				"unary WebSocket server dispatch",
+				http.MethodPost,
+				"/api/v1/websocket/server/dispatch",
+			),
+			Entry(
+				"unary WebSocket server delete",
+				http.MethodPost,
+				"/api/v1/websocket/server/delete",
+			),
+			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/dispatch",

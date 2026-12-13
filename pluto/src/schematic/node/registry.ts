@@ -11,7 +11,7 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { NAMES } from "@/schematic/node/builtins";
+import { NAMES, PARTS } from "@/schematic/node/builtins";
 import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -257,6 +257,16 @@ export const isJunction = (config: Config): config is schematic.SymbolNodeConfig
   config.spec.type === "builtin" &&
   Vessels.JUNCTIONS.has(config.spec.name);
 
+/** isPart returns true when the config draws a line part, which takes its pipe to its
+ * center. */
+const isPart = (config: Config): boolean =>
+  config.variant === SYMBOL_VARIANT &&
+  config.spec.type === "builtin" &&
+  PARTS.has(config.spec.name);
+
 /** @returns how lines treat the symbol that the config draws. */
-export const routingOf = (config: Config): Routing =>
-  isJunction(config) ? "center" : (resolveSpec(config.variant).routing ?? "around");
+export const routingOf = (config: Config): Routing => {
+  if (isJunction(config)) return "center";
+  if (isPart(config)) return "under";
+  return resolveSpec(config.variant).routing ?? "around";
+};

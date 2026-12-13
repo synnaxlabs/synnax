@@ -35,6 +35,7 @@ var _ = Describe("Handoff", func() {
 		syncs       *atomic.Int64
 		clock, data cesium.ChannelKey
 	)
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	create := func(ctx SpecContext) {
 		GinkgoHelper()
 		Expect(db.CreateChannel(

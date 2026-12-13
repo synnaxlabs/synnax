@@ -60,6 +60,7 @@ const RULES: Notifications.Rules = {
   serial_port: HARDWARE_RULE,
   sift_environment: HARDWARE_RULE,
   udp_socket: HARDWARE_RULE,
+  websocket_server: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   calculation: Channel.CALCULATION_NOTIFICATION_RULE,
   device: LEGACY_DEVICE_RULE,

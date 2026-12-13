@@ -2562,6 +2562,30 @@ var _ = Describe("C++ Union Generation", func() {
 		},
 	)
 
+	It("Should generate a file for a schema that holds only a union", func() {
+		source := `
+			@cpp output "out"
+
+			Auth union on type {
+				none {}
+				bearer {
+					token string
+				}
+
+				@doc value "holds the credentials."
+			}
+		`
+		resp := MustGenerate(source, "auth", loader, cppPlugin)
+		ExpectContent(resp, "types.gen.h").
+			ToContain(
+				`struct NoneAuth {`,
+				`struct BearerAuth {`,
+				`std::string token;`,
+				"/// @brief Auth holds the credentials.\nusing Auth = std::variant<NoneAuth, BearerAuth>;",
+				`Auth parse_auth(x::json::Parser parser);`,
+			)
+	})
+
 	It("Should emit resource helpers for a union", func() {
 		source := `
 			@cpp output "out"

@@ -532,6 +532,43 @@ describe("tee", () => {
         expect(tee.heal(doc([into, mid, last]), actions)).toEqual([...actions, joined]);
       });
 
+      describe("a line part", () => {
+        const part = (name: string): schematic.Node => ({
+          ...node("v"),
+          config: Node.createConfig({
+            variant: "symbol",
+            spec: { type: "builtin", name },
+          }),
+        });
+        const withPart = (
+          name: string,
+          edges: schematic.Edge[],
+        ): schematic.Schematic => ({
+          ...doc(edges),
+          nodes: [node("a"), node("b"), node("c"), part(name), J],
+        });
+
+        it("should join the two pipes it holds into one", () => {
+          expect(tee.heal(withPart("filter", [into, out]), [removeV])).toEqual([
+            removeV,
+            joined,
+          ]);
+        });
+
+        it("should stay when its last pipe goes", () => {
+          const actions = [schematic.removeEdge({ key: "p" })];
+          expect(tee.heal(withPart("cap", [into]), actions)).toEqual(actions);
+        });
+
+        it("should stay when two of its three pipes are left", () => {
+          const third = edge("r", { node: "c", param: "2" }, { node: "v", param: "3" });
+          const actions = [schematic.removeEdge({ key: "r" })];
+          expect(
+            tee.heal(withPart("flow_straightener", [into, out, third]), actions),
+          ).toEqual(actions);
+        });
+      });
+
       it("should heal a junction that its pipe ran to", () => {
         const toJ = edge("r", { node: "v", param: "2" }, { node: "j", param: "3" });
         expect(tee.heal(doc([head, rest, toJ]), [removeV])).toEqual([

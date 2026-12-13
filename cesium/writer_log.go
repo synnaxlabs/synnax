@@ -149,6 +149,9 @@ type logKey struct {
 	// to store.
 	ranges []keyRange
 	asked  int
+	// dropped counts the samples of the key that a commit asked to store and that a
+	// drop took out once none of them could store, for the report at Close.
+	dropped uint32
 	// whole counts the first ranges that the commit in progress stores whole, and split
 	// the stored samples of the next range. When those samples end before the written
 	// bytes of the segment, cut is true and point is their end.
@@ -841,7 +844,9 @@ func (w *logWriter) commitWith(
 	if left > 0 {
 		left, err = w.dropFinal(left)
 	}
-	if w.samples > 0 {
+	// A commit leaves out of samples the keys that skip held, so a later commit of such
+	// a key can raise the end of a writer of data with no write since.
+	if w.samples > 0 || w.stamps != nil {
 		end := w.end + 1
 		// The end of a writer of data stays at its last commit when the clock does not
 		// stamp its samples.
@@ -1379,8 +1384,12 @@ func (w *logWriter) waitStamps(
 	}
 	var err error
 	if wait {
-		err = w.st.WaitStamps(ctx, commits...)
-		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		waitCtx, release := w.e.appends.bind(ctx)
+		err = w.st.WaitStamps(waitCtx, commits...)
+		release()
+		if err != nil && w.e.appends.closingStarted() {
+			err = errors.Join(err, ErrDBClosed)
+		} else if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			err = errors.Mark(err, errWaitEnded)
 		}
 	} else {
@@ -1408,8 +1417,16 @@ func waitEnded(err error) bool { return errors.Is(err, errWaitEnded) }
 // clock that takes the stamps back, takes the samples that no durable record covers out
 // of view, reports their time ranges to history, and logs the Seal of each segment at
 // its durable length. A full log refuses those Seals too, and the state then holds
-// them.
-func (w *logWriter) sync(ctx context.Context) error { return w.syncWith(ctx, true) }
+// them. Once the engine starts to close, sync returns ErrDBClosed and syncs nothing. A
+// sync in progress then ends its wait for stamps with ErrDBClosed, and takes back the
+// commits that the stamps were for.
+func (w *logWriter) sync(ctx context.Context) error {
+	if !w.e.appends.enter() {
+		return ErrDBClosed
+	}
+	defer w.e.appends.exit()
+	return w.syncWith(ctx, true)
+}
 
 // syncWith syncs as sync does. When wait is false, it does not wait for those stamps:
 // when they are still not durable after syncClock, it takes back the commits that no
@@ -1499,15 +1516,16 @@ func (w *logWriter) flush() error {
 }
 
 // close seals each held segment that a delete emptied, syncs, releases the claims of w,
-// and closes its segment files. An unstored writer holds none of them. After the engine
-// closes, close only closes the files, and returns ErrDBClosed. After a sync with every
-// sample committed, the clock keeps the stretch of w for the next session. A writer
-// that is not broken and does not write its clock first commits the samples that its
-// last commit asked to store.
+// and closes its segment files. An unstored writer holds none of them. Once the engine
+// starts to close, close only closes the files, and returns ErrDBClosed. After a sync
+// with every sample committed, the clock keeps the stretch of w for the next session. A
+// writer that is not broken and does not write its clock first commits the samples that
+// its last commit asked to store.
 func (w *logWriter) close(broken bool) error {
-	if w.e.closed.Load() {
+	if !w.e.appends.enter() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
 	}
+	defer w.e.appends.exit()
 	if w.unstored {
 		return nil
 	}
@@ -1546,10 +1564,11 @@ func (w *logWriter) commitAsked() error {
 	return err
 }
 
-// dropFinal drops every held sample of a stored writer that does not write its clock
-// once none of them can store, as its Close would, so they take no room until then. It
-// counts the samples that a commit asked to store for the report at Close. It returns
-// left, the most samples that a key holds, or zero when it drops them.
+// dropFinal drops the held samples of each key of batch, for a stored writer that does
+// not write its clock, once none of them can store, as its Close would, so they take no
+// room until then. It counts them for the report at Close. A key that skip held keeps
+// its samples for its next commit, since some of them can lie on stamps. It returns
+// left, the most samples that a key of batch holds, or zero when it drops them.
 func (w *logWriter) dropFinal(left uint32) (uint32, error) {
 	if w.stamps == nil || w.unstored {
 		return left, nil
@@ -1558,22 +1577,24 @@ func (w *logWriter) dropFinal(left uint32) (uint32, error) {
 	if err != nil || !final {
 		return left, err
 	}
-	w.stamps.dropped += w.askedSamples()
-	for _, lk := range w.keys {
+	for _, lk := range w.batch {
 		if lk.w != nil {
 			lk.w.PutBack()
+		}
+		for _, r := range lk.ranges[:lk.asked] {
+			lk.dropped += r.samples
 		}
 		lk.ranges, lk.asked = lk.ranges[:0], 0
 	}
 	return 0, nil
 }
 
-// askedSamples returns the most samples of one key that the last commits asked to
-// store.
+// askedSamples returns the most samples of one key that commits asked to store and
+// that no commit stored: those that a drop took out, and those that the key holds.
 func (w *logWriter) askedSamples() uint32 {
 	var most uint32
 	for _, lk := range w.keys {
-		var n uint32
+		n := lk.dropped
 		for _, r := range lk.ranges[:lk.asked] {
 			n += r.samples
 		}
@@ -1585,9 +1606,12 @@ func (w *logWriter) askedSamples() uint32 {
 // dropHeld drops the samples that a writer that does not write its clock holds, and
 // reports to the error handler the samples that a commit asked to store.
 func (w *logWriter) dropHeld() {
-	dropped := w.stamps.asked + w.stamps.dropped + w.askedSamples()
+	dropped := w.stamps.asked + w.askedSamples()
 	w.putBack()
-	w.stamps.unplaced, w.stamps.asked, w.stamps.dropped = 0, 0, 0
+	for _, lk := range w.keys {
+		lk.dropped = 0
+	}
+	w.stamps.unplaced, w.stamps.asked = 0, 0
 	if dropped > 0 {
 		w.e.errorHandler(errors.Wrapf(
 			index.ErrDiscontinuous,

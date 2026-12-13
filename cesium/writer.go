@@ -74,8 +74,10 @@ func (w *Writer) fail(err error) error {
 // Sync makes the commits of the writer durable. On the pointer log layout, it first
 // waits until the stamps of its commits against the stored stamps of its clock are
 // durable, and ends with an error that wraps ctx.Err() when ctx ends first: its commits
-// then stay visible, and a later call syncs them. On the old layout, it persists the
-// index of each channel that the writer stores, and syncs no file.
+// then stay visible, and a later call syncs them. When Run stops first, the wait ends
+// with an error that wraps ErrDBClosed, and the sync takes those commits back. On the
+// old layout, it persists the index of each channel that the writer stores, and syncs
+// no file.
 func (w *Writer) Sync(ctx context.Context) error {
 	w.guard.check()
 	if err := w.check(); err != nil {

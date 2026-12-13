@@ -34,6 +34,10 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(
+		func() { DeferCleanup(func() { fs, opts, db, stop = nil, nil, nil, nil }) },
+	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		d := MustSucceed(

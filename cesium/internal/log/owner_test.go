@@ -728,9 +728,9 @@ var _ = Describe("Log", func() {
 				open(logSize)
 				closeLog()
 				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).Error().
-					To(MatchError("log is closed"))
+					To(MatchError(log.ErrClosed))
 				Expect(hook.refusals()).
-					To(HaveExactElements(MatchError("log is closed")))
+					To(HaveExactElements(MatchError(log.ErrClosed)))
 			})
 
 			It("Should refuse the first Commit that does not fit and each later one, "+
@@ -832,7 +832,7 @@ var _ = Describe("Log", func() {
 				Expect(last.Clean).To(BeTrue())
 				Expect(last.Sequence).To(Equal(uint64(6)))
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
-					To(MatchError("log is closed"))
+					To(MatchError(log.ErrClosed))
 			})
 
 			DescribeTable(

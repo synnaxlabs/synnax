@@ -350,6 +350,7 @@ func (m *monitor) handleChange(
 			resource.TypeUDPSocket,
 			resource.TypeSerialPort,
 			resource.TypeCANBus,
+			resource.TypeWebsocketServer,
 			resource.TypeCalculation:
 			m.mu.statusTimes[ch.Key] = ch.Value.Time
 		default:
