@@ -325,6 +325,7 @@ func (a *Analyzer) guard(
 		a.snap,
 		lookups,
 		resolver.NewConsistent(a.symbols),
+		nil,
 		kept,
 		a.allowed,
 	)
@@ -341,7 +342,7 @@ func refusal(
 	if !aCtx.Diagnostics.Ok() {
 		return aCtx.Diagnostics, nil
 	}
-	err := guard.Check(ctx)
+	err := guard.Check(ctx, nil)
 	if err == nil {
 		return nil, nil
 	}
