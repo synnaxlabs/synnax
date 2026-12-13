@@ -776,14 +776,13 @@ export const convertActions = ({
     if (config.wall != null) return null;
     converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
   } else if (config.variant === "box") {
-    const { parent, ...rest } = node;
-    const next: schematic.Node = {
-      ...rest,
-      zIndex: -1,
-      config: { variant: Node.GroupBox.VARIANT, name: config.label.label, wall },
-    };
+    const name = config.label.label;
     converted = schematic.setNode({
-      node: parent == null ? next : { ...next, parent },
+      node: {
+        ...node,
+        zIndex: -1,
+        config: { variant: Node.GroupBox.VARIANT, name, wall },
+      },
     });
   } else return null;
   const parent = node.parent ?? null;
