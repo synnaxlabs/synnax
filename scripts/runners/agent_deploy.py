@@ -34,7 +34,14 @@ from mypy_boto3_ssm.type_defs import CommandInvocationTypeDef
 
 from agent_log import WINDOWS_RUNNER_DIRS
 from aws import AWS
-from common import Samples, Writes, add_connection_args, connect, parameter_store
+from common import (
+    GONE,
+    Samples,
+    Writes,
+    add_connection_args,
+    connect,
+    parameter_store,
+)
 from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED
 
 SOURCE = "https://raw.githubusercontent.com/synnaxlabs/synnax/{}/scripts/runners"
@@ -43,7 +50,6 @@ POLL = 5 * sy.TimeSpan.SECOND
 # Long enough for a stopped Windows runner to boot and take the commands.
 TIMEOUT = 15 * sy.TimeSpan.MINUTE
 UNFINISHED = {"Pending", "InProgress", "Delayed"}
-GONE = {"shutting-down", "terminated"}
 # Tags a host that has no GitHub runner with the name its agent reports under.
 USAGE_TAG = "RunnerAgent"
 NAME = re.compile(r"[A-Za-z0-9_]+")

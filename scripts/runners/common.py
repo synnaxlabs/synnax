@@ -26,6 +26,9 @@ HEARTBEAT_INTERVAL = 5 * sy.TimeSpan.SECOND
 # How long stop() waits for the final false to land.
 STOP_TIMEOUT = 2 * sy.TimeSpan.SECOND
 ABBREVIATIONS = {"windows": "win", "build_bot": "build", "tester": "test"}
+# The states of an instance that can no longer back a runner. EC2 lists a terminated
+# instance for about an hour, and its id can share the prefix of a runner's instance.
+GONE = {"shutting-down", "terminated"}
 
 # Command channels that controller.py creates for every runner named after an
 # instance, each a boolean on its own <channel>_time index, for dispatch.py to
@@ -148,7 +151,11 @@ def instance_for(runner: str, *, found: dict[str, dict]) -> str | None:
     prefix = instance_prefix(runner)
     if prefix is None:
         return None
-    matches = [iid for iid in found if iid.startswith(prefix)]
+    matches = [
+        iid
+        for iid, info in found.items()
+        if iid.startswith(prefix) and info["state"] not in GONE
+    ]
     if len(matches) > 1:
         raise LookupError(f"multiple EC2 instances match {runner}")
     return matches[0] if matches else None

@@ -228,8 +228,18 @@ class TestPriceTable:
         c = Cost(log=log, aws=Account(pricing=ListPrices(), volumes={}))
         c.known = [RUNNER, OTHER]
         instances = {
-            "i-0aaa": {"type": "t3.large", "region": "us-east-1", "windows": True},
-            "i-0bbb": {"type": "c7i.4xlarge", "region": "us-east-1", "windows": True},
+            "i-0aaa": {
+                "type": "t3.large",
+                "region": "us-east-1",
+                "windows": True,
+                "state": "running",
+            },
+            "i-0bbb": {
+                "type": "c7i.4xlarge",
+                "region": "us-east-1",
+                "windows": True,
+                "state": "running",
+            },
         }
         assert c.price_table(instances) == {RUNNER: ("i-0aaa", 0.5, 0.0)}
         c.close()

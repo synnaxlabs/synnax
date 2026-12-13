@@ -73,20 +73,35 @@ class TestConnectionArgs:
         assert not parse("--no-create-channels").create_channels
 
 
+RUNNING: dict = {"state": "running"}
+
+
 class TestInstanceFor:
     """Tests for matching a runner to its EC2 instance."""
 
     def test_should_return_the_instance_the_suffix_names(self) -> None:
-        found: dict[str, dict] = {"i-0f44aa": {}, "i-0b12cc": {}}
+        found = {"i-0f44aa": RUNNING, "i-0b12cc": RUNNING}
         assert instance_for("ubuntu-build-bot-i-0f44", found=found) == "i-0f44aa"
 
     def test_should_return_none_without_a_match(self) -> None:
-        assert instance_for("ubuntu-build-bot-i-0f44", found={"i-0b12cc": {}}) is None
+        found = {"i-0b12cc": RUNNING}
+        assert instance_for("ubuntu-build-bot-i-0f44", found=found) is None
 
     def test_should_raise_when_the_suffix_is_ambiguous(self) -> None:
-        found: dict[str, dict] = {"i-0f44aa": {}, "i-0f44bb": {}}
+        found = {"i-0f44aa": RUNNING, "i-0f44bb": {"state": "stopped"}}
         with pytest.raises(LookupError):
             instance_for("ubuntu-build-bot-i-0f44", found=found)
+
+    @pytest.mark.parametrize("state", ["shutting-down", "terminated"])
+    def test_should_skip_a_gone_instance_that_shares_the_suffix(
+        self, state: str
+    ) -> None:
+        found = {"i-0f44aa": RUNNING, "i-0f44bb": {"state": state}}
+        assert instance_for("ubuntu-build-bot-i-0f44", found=found) == "i-0f44aa"
+
+    def test_should_return_none_when_only_a_gone_instance_matches(self) -> None:
+        found = {"i-0f44bb": {"state": "terminated"}}
+        assert instance_for("ubuntu-build-bot-i-0f44", found=found) is None
 
     def test_should_ignore_runners_without_an_instance(self) -> None:
         assert instance_prefix("github-hosted") is None
