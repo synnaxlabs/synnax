@@ -585,11 +585,19 @@ var _ = Describe("Codec", func() {
 					BottomLeft:  spatial.XY{X: 37.5, Y: 38.5},
 					BottomRight: spatial.XY{X: 40.5, Y: 41.5},
 				}),
-				Shape:        new(v14.VesselShape("vertical")),
-				Heads:        new(v14.VesselHeads("flat")),
-				Supports:     new(v14.VesselSupports("legs")),
-				CaretVisible: true,
-				ScaleVisible: false,
+				Shape:    new(v14.VesselShape("vertical")),
+				Heads:    new(v14.VesselHeads("flat")),
+				Supports: new(v14.VesselSupports("legs")),
+				Nozzles: map[string]v14.Nozzle{
+					"test_45": {
+						Edge:  spatial.OuterLocation("top"),
+						At:    47.5,
+						Blind: false,
+						Ends:  new(v14.Ends("plain")),
+					},
+				},
+				CaretVisible: false,
+				ScaleVisible: true,
 				Side:         spatial.OuterLocation("top"),
 				Ends:         new(v14.Ends("plain")),
 			}}),
@@ -629,6 +637,31 @@ var _ = Describe("Codec", func() {
 				}),
 				Mirrored: false,
 			}}),
+		)
+	})
+	Describe("Nozzle", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.Nozzle) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.Nozzle
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.Nozzle{
+				Edge:  spatial.OuterLocation("top"),
+				At:    2.5,
+				Blind: true,
+				Ends:  new(v14.Ends("plain")),
+			}),
+			Entry("zero values", v14.Nozzle{
+				Edge:  spatial.OuterLocation(""),
+				At:    0,
+				Blind: false,
+				Ends:  nil,
+			}),
 		)
 	})
 	Describe("ScaleIndicatorConfig", func() {
@@ -1012,6 +1045,28 @@ func BenchmarkEncodeDecodeNodeConfig(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v14.NodeConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeNozzle(b *testing.B) {
+	seed := v14.Nozzle{
+		Edge:  spatial.OuterLocation("top"),
+		At:    2.5,
+		Blind: true,
+		Ends:  new(v14.Ends("plain")),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.Nozzle
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1983,11 +2038,19 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				BottomLeft:  spatial.XY{X: 37.5, Y: 38.5},
 				BottomRight: spatial.XY{X: 40.5, Y: 41.5},
 			}),
-			Shape:        new(v14.VesselShape("vertical")),
-			Heads:        new(v14.VesselHeads("flat")),
-			Supports:     new(v14.VesselSupports("legs")),
-			CaretVisible: true,
-			ScaleVisible: false,
+			Shape:    new(v14.VesselShape("vertical")),
+			Heads:    new(v14.VesselHeads("flat")),
+			Supports: new(v14.VesselSupports("legs")),
+			Nozzles: map[string]v14.Nozzle{
+				"test_45": {
+					Edge:  spatial.OuterLocation("top"),
+					At:    47.5,
+					Blind: false,
+					Ends:  new(v14.Ends("plain")),
+				},
+			},
+			CaretVisible: false,
+			ScaleVisible: true,
 			Side:         spatial.OuterLocation("top"),
 			Ends:         new(v14.Ends("plain")),
 		}}
@@ -2059,6 +2122,55 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.NodeConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeNozzle(f *testing.F) {
+	{
+		seed := v14.Nozzle{
+			Edge:  spatial.OuterLocation("top"),
+			At:    2.5,
+			Blind: true,
+			Ends:  new(v14.Ends("plain")),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.Nozzle{
+			Edge:  spatial.OuterLocation(""),
+			At:    0,
+			Blind: false,
+			Ends:  nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.Nozzle
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.Nozzle
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
