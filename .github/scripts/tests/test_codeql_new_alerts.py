@@ -28,6 +28,10 @@ OLD = "e" * 40
 # The parents of SHA: the base when GitHub built SHA, and the head of the pull request.
 BASE_SIDE = "f" * 40
 HEAD = "9" * 40
+# In a stack, the merge base of main and BASE_SIDE, older than FORK, and a commit of
+# main that contains it and not FORK.
+BASE_SIDE_FORK = "7" * 40
+BETWEEN = "6" * 40
 GO = "/language:go"
 PYTHON = "/language:python"
 CATEGORIES = {GO, PYTHON}
@@ -100,9 +104,10 @@ def alert(number: int, state: str = "open", commit: str = SHA) -> Alert:
 class FakeAPI:
     """Answers the `gh api` calls of a check and records them. Each list of analyses
     of the checked ref or of main answers one poll, and the last answers every poll
-    after it. compare maps "<base>...<head>" to the status of that comparison. Like
-    GitHub after it replaced SHA on the merge ref, it answers a comparison with SHA
-    with a 404 and reads SHA only through the Git database API."""
+    after it. compare maps "<base>...<head>" to the status of that comparison, and
+    forks maps a head to its merge base with main, FORK by default. Like GitHub after
+    it replaced SHA on the merge ref, it answers a comparison with SHA with a 404 and
+    reads SHA only through the Git database API."""
 
     def __init__(
         self,
@@ -110,11 +115,13 @@ class FakeAPI:
         analyses: list[list[Raw]] | None = None,
         compare: dict[str, str] | None = None,
         main: list[list[Raw]] | None = None,
+        forks: dict[str, str] | None = None,
     ) -> None:
         self.alerts = {PULL: pull, MAIN: MAIN_ALERTS}
         self.analyses = analyses or [ANALYSES]
         self.main = main or [MAIN_ANALYSES]
         self.compare = {f"{FORK}...{SCANNED}": "ahead", **(compare or {})}
+        self.forks = forks or {}
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args: str) -> str:
@@ -128,7 +135,7 @@ class FakeAPI:
         if "/compare/" in path and path.endswith(SHA):
             raise subprocess.CalledProcessError(1, ["gh_api.sh", *args])
         if ".merge_base_commit.sha" in args:
-            return FORK + "\n"
+            return self.forks.get(path.split("...")[1], FORK) + "\n"
         if "/compare/" in path:
             return self.compare[path.split("/compare/")[1]] + "\n"
         ref = path.split("ref=")[1].split("&")[0]
@@ -296,6 +303,24 @@ class TestCheck:
             "--jq",
             ".merge_base_commit.sha",
         )
+
+    def test_should_wait_for_the_base_to_analyze_the_merge_base_of_a_stack(
+        self,
+    ) -> None:
+        lagging = [analysis(GO, BETWEEN), analysis(PYTHON, SCANNED)]
+        api = FakeAPI(
+            [[raw(5)]],
+            compare={
+                f"{BASE_SIDE_FORK}...{FORK}": "ahead",
+                f"{BASE_SIDE_FORK}...{BETWEEN}": "ahead",
+                f"{FORK}...{BETWEEN}": "behind",
+            },
+            main=[lagging, MAIN_ANALYSES],
+            forks={BASE_SIDE: BASE_SIDE_FORK},
+        )
+        clock = Clock()
+        assert run(api, clock)[0] == 1
+        assert clock.sleeps == [POLL]
 
     def test_should_read_the_parents_of_a_merge_commit_github_replaced(
         self,

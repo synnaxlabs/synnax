@@ -25,7 +25,8 @@ fail the check.
 
 <sha> is a merge commit of <ref>. GitHub can build the merge commit again with the same
 parents and drop the first one from <ref>. The compare API then answers 404 for <sha>,
-also on a rerun, so the script compares the parents of <sha> instead.
+also on a rerun, so the script compares the parents of <sha> instead. The merge base
+of <sha> and <base> is the newer of the merge bases of its parents.
 
 An alert that <base> fixed in a commit that <sha> does not contain is stale, not new:
 the fix landed after GitHub built <sha>. The script warns about it and does not fail.
@@ -236,10 +237,16 @@ def check(
         return known[commit, head]
 
     heads = parents(api, repo, sha)
-    # The first parent holds base as GitHub built sha, so it has the merge base of sha.
-    fork = api(
-        f"repos/{repo}/compare/{base}...{heads[0]}", "--jq", ".merge_base_commit.sha"
-    ).strip()
+    forks = [
+        api(
+            f"repos/{repo}/compare/{base}...{h}", "--jq", ".merge_base_commit.sha"
+        ).strip()
+        for h in heads
+    ]
+    fork = forks[0]
+    for f in forks[1:]:
+        if f != fork and contained(fork, f):
+            fork = f
     while True:
         analyzed = {
             a["category"] for a in analyses(api, repo, ref) if a["commit_sha"] == sha
