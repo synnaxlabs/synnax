@@ -814,36 +814,35 @@ var _ = Describe("Takeover check", func() {
 		MustSucceed2(w.Write(ctx, takeoverFrame(start, first.Payload), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		armed.Store(true)
+		// A failure below still frees the held log sync, so the close of w and the
+		// cleanup of e end.
+		var unhold sync.Once
+		free := func() {
+			unhold.Do(func() {
+				armed.Store(false)
+				close(release)
+			})
+		}
+		DeferCleanup(free)
 		closed := make(chan error, 1)
 		go func() { closed <- w.Close() }()
 		Eventually(entered).Should(Receive())
-		secondStart := telem.TimeStamp(second.ID) * telem.SecondTS
-		// The writer gets no claim of the keys that the closing session holds, so its
-		// write is refused.
-		next := make(chan *cesium.Writer, 1)
-		refused := make(chan error, 1)
+		opened := make(chan error, 1)
 		go func() {
 			defer GinkgoRecover()
-			later := MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
-				Start:    secondStart,
+			later, err := e.db.OpenWriter(ctx, cesium.WriterConfig{
+				Start:    telem.TimeStamp(second.ID) * telem.SecondTS,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
-			}))
-			next <- later
-			_, _, err := later.Write(
-				ctx,
-				takeoverFrame(secondStart, second.Payload),
-				nil,
-			)
-			refused <- err
+			})
+			opened <- err
+			if err == nil {
+				Expect(later.Close()).To(Succeed())
+			}
 		}()
 		var err error
-		Eventually(refused).Should(Receive(&err))
-		armed.Store(false)
-		close(release)
-		var later *cesium.Writer
-		Eventually(next).Should(Receive(&later))
-		Expect(later.Close()).To(Succeed())
+		Eventually(opened).Should(Receive(&err))
+		free()
 		held := telem.TimeRange{Start: 2 * telem.SecondTS, End: telem.TimeStampMax}
 		Expect(err).To(SatisfyAll(
 			MatchError(MatchRegexp(`^writer of key 1[123] starting at 2000000000 `+
