@@ -255,13 +255,15 @@ const updateForm = async ({
   const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
     "description",
   ]);
-  if (stored?.name !== values.name)
-    edits.unshift(channel.rename({ name: values.name }));
   if (edits.length > 0) await client.channels.dispatch(values.key, edits);
 };
 
 export type FormQuery = RetrieveQuery;
 
+/**
+ * A form that creates a channel or edits one. The save of an edit leaves the name, so
+ * the caller can show what a rename changes before it renames the channel.
+ */
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
@@ -419,8 +421,6 @@ const updateCalculatedForm = async ({
     values,
     ["description"],
   );
-  if (stored?.name !== values.name)
-    channelEdits.unshift(channel.rename({ name: values.name }));
   // The channel edits carry no base, so when the calculation edit after them fails, no
   // base that the Core no longer holds stays in the form.
   if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
@@ -435,6 +435,10 @@ const updateCalculatedForm = async ({
   }
 };
 
+/**
+ * A form that creates a calculated channel or edits one. The save of an edit leaves the
+ * name, so the caller can show what a rename changes before it renames the channel.
+ */
 export const useCalculatedForm = Flux.createForm<
   FormQuery,
   typeof calculatedFormSchema
