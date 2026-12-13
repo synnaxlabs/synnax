@@ -77,10 +77,20 @@ func FDSFromPB(pbs []*FD) ([]bus.FD, error) {
 
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r bus.StatusDetails) (*StatusDetails, error) {
+	stateVal, err := StateToPB(r.State)
+	if err != nil {
+		return nil, err
+	}
 	pb := &StatusDetails{
-		Rack:      uint32(r.Rack),
-		Connected: r.Connected,
-		Bus:       r.Bus.String(),
+		Rack:        uint32(r.Rack),
+		Connected:   r.Connected,
+		ErrorFrames: r.ErrorFrames,
+		Dropped:     r.Dropped,
+		Overruns:    r.Overruns,
+		Bus:         r.Bus.String(),
+		State:       stateVal,
+		TxErrors:    uint32(r.TxErrors),
+		RxErrors:    uint32(r.RxErrors),
 	}
 	return pb, nil
 }
@@ -100,8 +110,23 @@ func StatusDetailsFromPB(pb *StatusDetails) (bus.StatusDetails, error) {
 	if err != nil {
 		return bus.StatusDetails{}, err
 	}
+	r.State, err = StateFromPB(pb.State)
+	if err != nil {
+		return bus.StatusDetails{}, err
+	}
+	r.TxErrors, err = xpb.Narrow[uint16](pb.TxErrors)
+	if err != nil {
+		return bus.StatusDetails{}, err
+	}
+	r.RxErrors, err = xpb.Narrow[uint16](pb.RxErrors)
+	if err != nil {
+		return bus.StatusDetails{}, err
+	}
 	r.Rack = rack.Key(pb.Rack)
 	r.Connected = pb.Connected
+	r.ErrorFrames = pb.ErrorFrames
+	r.Dropped = pb.Dropped
+	r.Overruns = pb.Overruns
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -610,5 +635,45 @@ func BackendFromPB(v Backend) (bus.Backend, error) {
 		return bus.BackendSocketcan, nil
 	default:
 		return bus.Backend(""), errors.Newf("unrecognized Backend value: %v", v)
+	}
+}
+
+// StateToPB converts bus.State to State.
+func StateToPB(v bus.State) (State, error) {
+	switch v {
+	case bus.StateErrorActive:
+		return State_STATE_ERROR_ACTIVE, nil
+	case bus.StateErrorWarning:
+		return State_STATE_ERROR_WARNING, nil
+	case bus.StateErrorPassive:
+		return State_STATE_ERROR_PASSIVE, nil
+	case bus.StateBusOff:
+		return State_STATE_BUS_OFF, nil
+	case bus.StateAdapterMissing:
+		return State_STATE_ADAPTER_MISSING, nil
+	case bus.StateClosed:
+		return State_STATE_CLOSED, nil
+	default:
+		return 0, errors.Newf("unrecognized bus.State value: %v", v)
+	}
+}
+
+// StateFromPB converts State to bus.State.
+func StateFromPB(v State) (bus.State, error) {
+	switch v {
+	case State_STATE_ERROR_ACTIVE:
+		return bus.StateErrorActive, nil
+	case State_STATE_ERROR_WARNING:
+		return bus.StateErrorWarning, nil
+	case State_STATE_ERROR_PASSIVE:
+		return bus.StateErrorPassive, nil
+	case State_STATE_BUS_OFF:
+		return bus.StateBusOff, nil
+	case State_STATE_ADAPTER_MISSING:
+		return bus.StateAdapterMissing, nil
+	case State_STATE_CLOSED:
+		return bus.StateClosed, nil
+	default:
+		return bus.State(""), errors.Newf("unrecognized State value: %v", v)
 	}
 }

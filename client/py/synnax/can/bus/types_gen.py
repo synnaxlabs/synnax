@@ -20,6 +20,28 @@ from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
 
+STATE_ERROR_ACTIVE: Literal["error_active"] = "error_active"
+
+STATE_ERROR_WARNING: Literal["error_warning"] = "error_warning"
+
+STATE_ERROR_PASSIVE: Literal["error_passive"] = "error_passive"
+
+STATE_BUS_OFF: Literal["bus_off"] = "bus_off"
+
+STATE_ADAPTER_MISSING: Literal["adapter_missing"] = "adapter_missing"
+
+STATE_CLOSED: Literal["closed"] = "closed"
+
+
+State = Literal[
+    "error_active",
+    "error_warning",
+    "error_passive",
+    "bus_off",
+    "adapter_missing",
+    "closed",
+]
+
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
@@ -95,17 +117,34 @@ Adapter = Annotated[
 
 
 class StatusDetails(BaseModel):
-    """Identifies the bus and rack that a status pertains to.
+    """Identifies the bus and rack of a status, and holds the health of the bus.
 
     Attributes:
         rack: Is the key of the rack the bus belongs to.
         bus: Is the key of the bus.
         connected: Is true when a task on the bus holds its adapter open.
+        state: Is the state of the bus.
+        tx_errors: Is the transmit error counter of the controller, or 0 while the
+            adapter is closed.
+        rx_errors: Is the receive error counter of the controller, or 0 while the
+            adapter is closed.
+        error_frames: Is the number of error frames that the adapter reported since the
+            first task on the bus started.
+        dropped: Is the number of frames that the host lost since the first task on the
+            bus started.
+        overruns: Is the number of frames that the adapter lost since the first task on
+            the bus started. An adapter that reports a loss with no count adds 1.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     bus: Key
     connected: bool = False
+    state: State = "closed"
+    tx_errors: int = Field(default=0, ge=0, le=65535)
+    rx_errors: int = Field(default=0, ge=0, le=65535)
+    error_frames: int = Field(default=0, ge=0, le=18446744073709551615)
+    dropped: int = Field(default=0, ge=0, le=18446744073709551615)
+    overruns: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class Where(BaseModel):

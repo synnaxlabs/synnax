@@ -76,7 +76,17 @@ TEST(RetrieveResponse, RoundTripsProto) {
     status.key = "status";
     status.variant = "success";
     status.message = "Open";
-    status.details = StatusDetails{.rack = 1, .bus = b.key, .connected = true};
+    status.details = StatusDetails{
+        .rack = 1,
+        .bus = b.key,
+        .connected = true,
+        .state = STATE_ERROR_PASSIVE,
+        .tx_errors = 128,
+        .rx_errors = 3,
+        .error_frames = 5000000000,
+        .dropped = 7,
+        .overruns = 2,
+    };
     b.status = status;
     const RetrieveResponse res{.buses = {b}};
     x::testutil::expect_proto_round_trip(res);

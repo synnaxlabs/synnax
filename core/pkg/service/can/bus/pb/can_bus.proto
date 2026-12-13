@@ -18,6 +18,17 @@ import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/can/bus/pb";
 
+// State is the state of a bus, as the Driver that opens it sees it.
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_ERROR_ACTIVE = 1;
+  STATE_ERROR_WARNING = 2;
+  STATE_ERROR_PASSIVE = 3;
+  STATE_BUS_OFF = 4;
+  STATE_ADAPTER_MISSING = 5;
+  STATE_CLOSED = 6;
+}
+
 // Backend is the driver library that the Driver opens a CAN adapter through.
 enum Backend {
   BACKEND_UNSPECIFIED = 0;
@@ -30,7 +41,8 @@ message FD {
   uint32 data_bitrate = 1;
 }
 
-// StatusDetails identifies the bus and rack that a status pertains to.
+// StatusDetails identifies the bus and rack of a status, and holds the health of the
+// bus.
 message StatusDetails {
   // rack is the key of the rack the bus belongs to.
   uint32 rack = 1;
@@ -38,6 +50,23 @@ message StatusDetails {
   string bus = 2;
   // connected is true when a task on the bus holds its adapter open.
   bool connected = 3;
+  // state is the state of the bus.
+  State state = 4;
+  // tx_errors is the transmit error counter of the controller, or 0 while the adapter
+  // is closed.
+  uint32 tx_errors = 5;
+  // rx_errors is the receive error counter of the controller, or 0 while the adapter is
+  // closed.
+  uint32 rx_errors = 6;
+  // error_frames is the number of error frames that the adapter reported since the
+  // first task on the bus started.
+  uint64 error_frames = 7;
+  // dropped is the number of frames that the host lost since the first task on the bus
+  // started.
+  uint64 dropped = 8;
+  // overruns is the number of frames that the adapter lost since the first task on the
+  // bus started. An adapter that reports a loss with no count adds 1.
+  uint64 overruns = 9;
 }
 
 // Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.

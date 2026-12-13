@@ -121,8 +121,11 @@ var _ = Describe("Service", func() {
 			Expect(st.Name).To(Equal("Engine bus"))
 			Expect(st.Variant).To(Equal(status.VariantInfo))
 			Expect(st.Message).To(Equal("Waiting for the Driver"))
-			Expect(st.Details).
-				To(Equal(bus.StatusDetails{Rack: rackKey, Bus: s.Key}))
+			Expect(st.Details).To(Equal(bus.StatusDetails{
+				Rack:  rackKey,
+				Bus:   s.Key,
+				State: bus.StateClosed,
+			}))
 		})
 
 		It("Should refuse an empty interface", func(ctx SpecContext) {
