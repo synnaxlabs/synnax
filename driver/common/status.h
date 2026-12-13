@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -67,6 +68,18 @@ inline std::string config_err_description(const x::errors::Error &err) {
     return fields.has_value() ? fields->description : err.data();
 }
 
+/// @brief a source of a background warning on a task status. A source earlier in this
+/// order shows over a later one.
+enum class Background {
+    /// @brief the task waits for the Core to answer.
+    CoreWait,
+    /// @brief the queue of frames for the Core lags or drops frames.
+    Forwarder,
+};
+
+/// @brief the number of Background sources.
+constexpr size_t BACKGROUND_SOURCES = 2;
+
 /// @brief a utility structure for managing the state of tasks. A status that answers no
 /// command is sent at most once per window, and only when it changes. Safe to call from
 /// any thread.
@@ -115,7 +128,8 @@ struct StatusHandler {
         this->stop_flusher();
     }
 
-    /// @brief resets the state handler to its initial state.
+    /// @brief resets the state handler to its initial state, with no background
+    /// warning.
     void reset() {
         std::lock_guard lock(this->mu);
         this->reset_locked();
@@ -150,14 +164,18 @@ struct StatusHandler {
         this->maybe_set_status(lock);
     }
 
-    /// @brief shows warning while the task runs with no warning or error of its own. An
-    /// empty warning stops showing it. A warning or error of the task hides it, and
-    /// clear_warning does not clear it. The flusher thread sends the change, so the
-    /// caller never writes to the Core or waits for a write.
-    void set_background_warning(const Warning &warning) {
+    /// @brief sets the background warning of source, which shows while the task runs
+    /// with no warning or error of its own. Each source holds its own warning, and the
+    /// first source in Background order with one shows. An empty warning clears the
+    /// warning of source. A warning or error of the task hides it, and clear_warning
+    /// does not clear it. send_stop adds the description of each to the stop status and
+    /// clears them. The flusher thread sends the change, so the caller never writes to
+    /// the Core or waits for a write.
+    void set_background_warning(const Background source, const Warning &warning) {
         std::lock_guard lock(this->mu);
-        if (this->closed || this->background == warning) return;
-        this->background = warning;
+        auto &slot = this->background[static_cast<size_t>(source)];
+        if (this->closed || slot == warning) return;
+        slot = warning;
         if (this->last.has_value()) this->defer(this->shown(*this->last));
     }
 
@@ -224,8 +242,9 @@ struct StatusHandler {
     /// @brief sends a stop message to the task state, using the provided command key as
     /// part of the state. If an error has been accumulated, then the error will be sent
     /// as part of the state. Regardless of the error state, the task will be marked as
-    /// not running. Skips the window because the Console waits for command
-    /// acknowledgments keyed by cmd.
+    /// not running. Adds the description of each background warning, and clears them.
+    /// Skips the window because the Console waits for command acknowledgments keyed by
+    /// cmd.
     void send_stop(const std::string &cmd_key) {
         std::unique_lock lock(this->mu);
         this->status.details.cmd = cmd_key;
@@ -236,6 +255,12 @@ struct StatusHandler {
         } else {
             this->status.variant = synnax::status::VARIANT_SUCCESS;
             this->set_text("Stopped task");
+        }
+        for (auto &warning: this->background) {
+            if (warning.empty()) continue;
+            auto &description = this->status.description;
+            description += (description.empty() ? "" : " ") + warning.description;
+            warning = {};
         }
         this->set_status(lock);
     }
@@ -297,8 +322,8 @@ private:
     std::chrono::steady_clock::time_point sent_at;
     /// @brief true once close is called.
     bool closed = false;
-    /// @brief the warning that set_background_warning shows.
-    Warning background;
+    /// @brief the background warning of each source, indexed by Background.
+    std::array<Warning, BACKGROUND_SOURCES> background;
     /// @brief the last status the task sent, before background is applied.
     std::optional<synnax::task::Status> last;
     /// @brief sends the pending status when its window ends. Started on first use.
@@ -321,6 +346,7 @@ private:
         this->status.variant = synnax::status::VARIANT_SUCCESS;
         this->accumulated_err = x::errors::NIL;
         this->accumulated_msg.clear();
+        this->background = {};
     }
 
     /// @brief implements error. Requires mu.
@@ -359,12 +385,16 @@ private:
 
     /// @brief returns status with background applied. Requires mu.
     [[nodiscard]] synnax::task::Status shown(synnax::task::Status status) const {
-        if (this->background.empty() || !status.details.running ||
+        if (!status.details.running ||
             status.variant != synnax::status::VARIANT_SUCCESS)
             return status;
-        status.variant = synnax::status::VARIANT_WARNING;
-        status.message = this->background.message;
-        status.description = this->background.description;
+        for (const auto &warning: this->background) {
+            if (warning.empty()) continue;
+            status.variant = synnax::status::VARIANT_WARNING;
+            status.message = warning.message;
+            status.description = warning.description;
+            break;
+        }
         return status;
     }
 

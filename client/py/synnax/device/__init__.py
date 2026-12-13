@@ -22,8 +22,6 @@ from synnax.device.actions_gen import (
     set,
     set_rack,
 )
-from synnax.device.client import Client
-from synnax.device.properties import ensure_object
 from synnax.device.types_gen import (
     TYPE_RESOURCE_ID,
     Cursor,
@@ -40,7 +38,6 @@ from synnax.device.types_gen import (
 __all__ = [
     "TYPE_RESOURCE_ID",
     "Action",
-    "Client",
     "CreatePayload",
     "Cursor",
     "Device",
@@ -56,7 +53,6 @@ __all__ = [
     "Where",
     "WhereInput",
     "create",
-    "ensure_object",
     "insert",
     "move",
     "remove",

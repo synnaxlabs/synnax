@@ -53,11 +53,10 @@ var _ = Describe("Service", func() {
 
 	newBus := func() bus.Bus {
 		return bus.Bus{
-			Rack:      rackKey,
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Rack:    rackKey,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 		}
 	}
 	create := func(ctx context.Context) bus.Bus {
@@ -128,7 +127,7 @@ var _ = Describe("Service", func() {
 
 		It("Should refuse an empty interface", func(ctx SpecContext) {
 			s := newBus()
-			s.Interface = ""
+			s.Adapter = bus.Adapter{Variant: bus.SocketcanAdapter{}}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("interface")),
@@ -164,13 +163,13 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
 		})
 
-		It("Should set the bitrate and keep the interface", func(ctx SpecContext) {
+		It("Should set the bitrate and keep the adapter", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, s.Key, set([]string{"bitrate"}, 250000))).
 				To(Succeed())
 			Expect(retrieve(ctx, s.Key).Bitrate).To(Equal(uint32(250000)))
-			Expect(retrieve(ctx, s.Key).Interface).To(Equal("can0"))
+			Expect(retrieve(ctx, s.Key).Adapter).To(Equal(s.Adapter))
 		})
 
 		It("Should turn on CAN FD", func(ctx SpecContext) {
@@ -352,11 +351,10 @@ var _ = Describe("Channels", func() {
 	createWithChannels := func(ctx context.Context) bus.Bus {
 		GinkgoHelper()
 		p := bus.Bus{
-			Rack:      rackKey,
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Rack:    rackKey,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 			Reads: map[string]bus.ReadChannels{
 				"entry#message": {
 					Index:    ch[0],

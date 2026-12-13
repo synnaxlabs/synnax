@@ -146,6 +146,9 @@ export class Points {
   private steps: TimeStamp[] = [];
   // raw holds the raw samples last served, which stand in for blocks being read again.
   private raw: Series[] = [];
+  // rawTimes holds the stamps that each raw series drew with. A stand-in keeps them
+  // after its clock's block yields to history.
+  private readonly rawTimes = new WeakMap<Series, Series>();
   // rawRead is reading while a raw read or its backoff runs, and stopped once the read
   // outlasts the breaker.
   private rawRead: "idle" | "reading" | "stopped" = "idle";
@@ -374,13 +377,17 @@ export class Points {
     raw: Series[],
     tail: join.Held[],
   ): Series[] | undefined {
+    const rawTimes = raw.map((s) => {
+      const time = this.rawTime(s) ?? this.rawTimes.get(s);
+      if (time != null) this.rawTimes.set(s, time);
+      return time;
+    });
     const times: Series[] = [];
     for (const { time } of drawn) {
       if (time == null) return undefined;
       times.push(...time);
     }
-    for (const s of raw) {
-      const time = this.rawTime(s);
+    for (const time of rawTimes) {
       if (time == null) return undefined;
       times.push(time);
     }
@@ -945,6 +952,10 @@ export class Points {
       const b = i <= current ? store.raw(this.key, i) : store.findRaw(this.key, i);
       if (b != null) blocks.push(b);
     }
+    // A calculation's block that the stream left yields to history once the commit
+    // point passes it. Its samples stay drawn until the read lands.
+    for (const b of blocks)
+      if (b.tile < joinFrom) store.yieldToHistory(this.key, b.tile);
     const joined = this.props.joins.joined(this.key);
     const filling = new Set(
       blocks

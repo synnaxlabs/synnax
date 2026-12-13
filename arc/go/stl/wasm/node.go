@@ -343,8 +343,9 @@ func (s sampleStamps) at(i int64) uint64 {
 
 // runSamples calls the guest once per sample, reporting whether a trap ended the cycle.
 // It frees the transient strings of each sample after it reads the results, so the
-// strings limit applies to one sample. The string outputs of the cycle may pass the
-// string inputs that its calls loaded by at most MaxBytes.
+// strings limit applies to one sample. At each sample, the string outputs so far may
+// pass the string input samples that its calls loaded so far by at most MaxBytes, or
+// the cycle fails with stlstrings.ErrLimit.
 func (n *nodeImpl) runSamples(
 	ctx node.Context,
 	maxLength int64,

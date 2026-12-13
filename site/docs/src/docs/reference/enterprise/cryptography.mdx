@@ -128,11 +128,11 @@ does not encrypt this file.
 
 ## Client libraries
 
-| Client     | TLS                                                                                                                                                                                                                         | Status                                                     |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Python     | The OpenSSL of the Python runtime, and the trust store of the operating system, or `ca_cert`. With OpenSSL before 3.5, the client issues a `PostQuantumTLSWarning`. The CLI keeps API keys in the operating system keyring. | Hybrid with OpenSSL 3.5 or later, else classical.          |
-| TypeScript | The TLS of the runtime: Node.js, Bun, Deno, or the browser.                                                                                                                                                                 | Hybrid when the runtime offers X25519MLKEM768.             |
-| C++        | BoringSSL through gRPC, the same as the Driver.                                                                                                                                                                             | Hybrid with the Core. Post-quantum with a Core in `cnsa2`. |
+| Client     | TLS                                                                                                                                                                                                                                                                                                                                      | Status                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Python     | The OpenSSL of the Python runtime, and the trust store of the operating system, or `ca_cert`. With OpenSSL before 3.5, the client issues a `PostQuantumTLSWarning`. With Python 3.15 or later and OpenSSL 3.5 or later, the client also offers SecP384r1MLKEM1024 and MLKEM1024. The CLI keeps API keys in the operating system keyring. | Hybrid with OpenSSL 3.5 or later, else classical. Post-quantum with a Core in `cnsa2` with OpenSSL 3.5 or later, and with Python 3.15 or an OpenSSL configuration. |
+| TypeScript | The TLS of the runtime: Node.js, Bun, Deno, or the browser.                                                                                                                                                                                                                                                                              | Hybrid when the runtime offers X25519MLKEM768.                                                                                                                     |
+| C++        | BoringSSL through gRPC, the same as the Driver.                                                                                                                                                                                                                                                                                          | Hybrid with the Core. Post-quantum with a Core in `cnsa2`.                                                                                                         |
 
 <Divider.Divider x />
 
@@ -176,11 +176,13 @@ The tables below answer each question for Synnax.
 
 Synnax does not yet meet these points. Each has a plan, but no date:
 
-- **Clients of a `cnsa2` Core** -> most Python and TypeScript runtimes, and the Console
-  in a browser, do not offer an ML-KEM-1024 group, so they cannot connect to a Core in
-  `cnsa2` mode. The desktop Console connects through a proxy of its own. See
+- **Clients of a `cnsa2` Core** -> the Console in a browser does not offer an
+  ML-KEM-1024 group, so it cannot connect to a Core in `cnsa2` mode. The desktop Console
+  connects through a proxy of its own. See
   [Connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
-  The plan is to let the Python and TypeScript clients connect.
+  Python needs OpenSSL 3.5 or later, and Python before 3.15 also needs an OpenSSL
+  configuration file. Most TypeScript runtimes cannot connect. The plan is to let the
+  Console in a browser and the TypeScript client connect.
 - **Default key exchange** -> the default is `any`, which accepts classical groups. The
   plan is to make `hybrid` the default.
 - **FIPS 140-3** -> no build uses a validated cryptographic module. `--fips` changes
