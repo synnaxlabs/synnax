@@ -59,6 +59,7 @@ var _ = Describe("Channel limit", func() {
 		calcs := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      n.DB,
 			Channel: channels,
+			Framer:  n.Framer,
 		}))
 		open := func() *metrics.Service {
 			GinkgoHelper()

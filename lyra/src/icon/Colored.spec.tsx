@@ -30,28 +30,45 @@ const partColors = (svg: SVGSVGElement): string[] =>
 describe("Colored", () => {
   describe("brand logos", () => {
     it("should take the text color outside a colored region", () => {
-      const svg = renderSVG(<Icon.Logo.LabJack />);
+      const svg = renderSVG(<Icon.Logo.PingIdentity />);
       expect(svg.style.color).toEqual("");
+    });
+
+    it("should draw every logo in the text color outside a colored region", () => {
+      for (const [name, Logo] of Object.entries(Icon.Logo)) {
+        const svg = renderSVG(<Logo />);
+        // A clip path never draws, so its fill does not count.
+        const drawn = [svg, ...svg.querySelectorAll<SVGElement>("*")].filter(
+          (el) => el.closest("defs") == null,
+        );
+        for (const el of drawn) {
+          for (const attr of ["fill", "stroke"])
+            expect(["currentColor", "none", null], `${name} ${attr}`).toContain(
+              el.getAttribute(attr),
+            );
+          expect(el.style.color, name).toEqual("");
+        }
+      }
     });
 
     it("should take the brand's light color in the light theme", () => {
       const svg = renderSVG(
         <Icon.Colored>
-          <Icon.Logo.LabJack className="custom" />
+          <Icon.Logo.PingIdentity className="custom" />
         </Icon.Colored>,
       );
       expect(svg.getAttribute("class")).toContain("custom");
-      expect(svg.style.color).toEqual("rgb(141, 2, 0)");
+      expect(svg.style.color).toEqual("rgb(210, 14, 15)");
     });
 
     it("should take the brand's dark color in the dark theme", () => {
       const svg = renderSVG(
         <Icon.Colored>
-          <Icon.Logo.LabJack />
+          <Icon.Logo.PingIdentity />
         </Icon.Colored>,
         true,
       );
-      expect(svg.style.color).toEqual("rgb(226, 96, 80)");
+      expect(svg.style.color).toEqual("rgb(248, 67, 55)");
     });
 
     it("should keep the text color in a theme the brand draws it white", () => {
@@ -71,6 +88,28 @@ describe("Colored", () => {
         </Icon.Colored>,
       );
       expect(svg.style.color).toEqual("");
+    });
+
+    it("should keep other third-party logos in the text color inside a colored region", () => {
+      const names = [
+        "NI",
+        "LabJack",
+        "MQTT",
+        "Modbus",
+        "EtherCAT",
+        "LinkedIn",
+        "Windows",
+      ] as const;
+      for (const name of names) {
+        const Logo = Icon.Logo[name];
+        const svg = renderSVG(
+          <Icon.Colored>
+            <Logo />
+          </Icon.Colored>,
+        );
+        for (const el of [svg, ...svg.querySelectorAll<SVGElement>("*")])
+          expect(el.style.color, name).toEqual("");
+      }
     });
   });
 
@@ -101,16 +140,6 @@ describe("Colored", () => {
         for (const g of svg.querySelectorAll("g"))
           expect(g.getAttribute("fill")).toEqual("currentColor");
       }
-    });
-
-    it("should color only the brand parts of a mark", () => {
-      const svg = renderSVG(
-        <Icon.Colored>
-          <Icon.Logo.EtherCAT />
-        </Icon.Colored>,
-      );
-      expect(partColors(svg)).toEqual(["rgb(237, 28, 36)"]);
-      expect(svg.querySelectorAll(":scope > path")).toHaveLength(3);
     });
   });
 });

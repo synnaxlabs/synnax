@@ -24,6 +24,8 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 	const index, data cesium.ChannelKey = 1, 2
 	keys := []cesium.ChannelKey{index, data}
 	var db *cesium.DB
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		db = MustOpen(cesium.Open(
 			ctx,
@@ -33,11 +35,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		DeferCleanup(StartRun(db.Run))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 	})
 	// sessionFrom writes a sample of each key at each of the seconds in one writer that
 	// starts at second start, then commits and closes.

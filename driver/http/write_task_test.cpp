@@ -857,10 +857,7 @@ TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
             "/api/control: message Command: field value: NaN is not a JSON number."
     );
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] {
-            const auto statuses = ctx->snapshot();
-            return statuses.empty() ? "" : statuses.back().message;
-        },
+        [&] { return ctx->last_status().message; },
         std::string("Task running"),
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
@@ -1123,10 +1120,7 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
     x::defer::defer stop_task([&] { write_task.stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] {
-            const auto statuses = ctx->snapshot();
-            return statuses.empty() ? "" : statuses.back().message;
-        },
+        [&] { return ctx->last_status().message; },
         std::string("Failed to write commands"),
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)

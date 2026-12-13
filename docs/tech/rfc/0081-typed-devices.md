@@ -157,6 +157,7 @@ one shared behavior, and it stays in the status service (§4.2).
 | TCP         | `tcp.Server`       | `tcp_server`       | connected  |
 | UDP         | `udp.Socket`       | `udp_socket`       | connected  |
 | CAN         | `can.Bus`          | `can_bus`          | connected  |
+| WebSocket   | `websocket.Server` | `websocket_server` | connected  |
 
 An `ni.Device` is a module in a chassis or a standalone USB or PCIe device; the two
 differ only in whether `chassis` is set. A chassis carries identity only: no task
@@ -266,7 +267,12 @@ Field groups per make:
 - **CAN bus**: `interface`, the name of the network interface that the Driver opens,
   such as SocketCAN's `can0`, and `backend`, `bitrate`, `fd?`, and `listen_only`:
   today's `can.Properties` without `port`. `rack` names the Driver that opens it.
-- **Serial port, TCP server, UDP socket, CAN bus**: also
+- **WebSocket server**: `transport` (a shared `tls.Transport`: `wss://` over TLS,
+  `ws://` in plain text), `address` (a shared `net.Address`; an absent port takes 443
+  over TLS and 80 in plain text), `path`, `query`, and `headers` (the `x/http` types),
+  `auth` (the shared `http_auth.Auth`, as `http.Server` holds it), and
+  `max_message_size` (RFC 0131 §3.1).
+- **Serial port, TCP server, UDP socket, CAN bus, WebSocket server**: also
   `reads map<string, bus.ReadChannels>`, keyed `<entry>#<message>`. It holds the
   channels that a read task deploy made, which the next deploy reuses. Each channel key
   in it is `@ref direction write`, `@ref kind use`, and `@ref on_delete detach`: a
@@ -582,6 +588,7 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
 - **CAN**: no stable release up to 0.62 has it. The CAN cut still moves each legacy
   `can` row: `port` is `interface`, `read` and `write` are `reads` and `writes`, and the
   rest carry over. CAN task configs take the bus key.
+- **WebSocket**: no legacy device holds a WebSocket server, so nothing moves.
 
 Between the typed services landing and this migration landing, a development Core with
 0.59 rows shows them only through the legacy path. Writes through that path in the
@@ -589,11 +596,12 @@ candidate era are not carried forward; the migration reads the latest stable sha
 
 ### 4.9 Access control
 
-`ontology.ResourceType` gains the fifteen types. The builtin role lists that name
+`ontology.ResourceType` gains the sixteen types. The builtin role lists that name
 `resource.TypeDevice` (`core/pkg/service/access/rbac/builtin/builtin.go:33,97,148`) name
-all fifteen; provisioning rewrites them on the next boot. The migration expands a custom
-policy object `{type: "device"}` into the fifteen typed objects and maps a per-key
-`device:<key>` object to its typed successor.
+all sixteen; provisioning rewrites them on the next boot. The migration expands a custom
+policy object `{type: "device"}` into the fifteen typed objects that legacy devices move
+into, and maps a per-key `device:<key>` object to its typed successor. No legacy device
+holds a WebSocket server, so the expansion leaves out `websocket_server`.
 
 ### 4.10 Testing
 
@@ -669,6 +677,8 @@ green at every step. The migration brings 0.59 data forward near the end.
 - **Phases 20g to 20m: CAN bus.** The schema and service, the TypeScript, Python, and
   C++ clients, the Driver, the Console, and the cut. Phase 23 keeps the CAN rows, and
   the cut moves them.
+- **Phase 20n: WebSocket server.** The schema and service, the TypeScript, Python, and
+  C++ clients, the Driver, and the Console (RFC 0131 Phase 2). It has no cut.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite.
 - **Phase 22: Task config references.** Typed device keys on every config, with the
   config migrations of §4.8 step 4 computing the same keys.
@@ -693,11 +703,11 @@ a Core at Phase 23; clients and the Core ship in one train.
 
 1. **No generic device table**: Only `key`, `rack`, and `name` mean the same thing for
    every resource; the rest are placeholders for most makes, and every consumer
-   dispatches on `make` (§1.1). The trade is real: fifteen ontology types instead of
-   one, fifteen client namespaces, and a custom policy migration.
+   dispatches on `make` (§1.1). The trade is real: sixteen ontology types instead of
+   one, sixteen client namespaces, and a custom policy migration.
 2. **No `device.Base` struct**: `key`, `rack`, and `name` are cheap to repeat, and a
    base would force one `Status` shape on every type. The trade is real: three fields
-   are declared fifteen times.
+   are declared sixteen times.
 3. **UUID keys, serial as a field**: Natural keys made the scanner's upsert free but put
    hardware identity in the key, which the pre-0.54 key normalization migration shows is
    fragile. The trade is real: one indexed lookup per found device.
@@ -722,7 +732,7 @@ a Core at Phase 23; clients and the Core ship in one train.
 11. **Naming by what the thing is**: `opcua.Server`, not `opcua.Device`. The `model`
     constants `HTTP server` and `OPC UA` existed only to fill a generic column.
 12. **No generic device store**: A `device.Service[D]` needed 8 hooks, did not fit
-    racks, and left the same code in every other resource. The trade is real: fifteen
+    racks, and left the same code in every other resource. The trade is real: sixteen
     hand-written writers until a project deduplicates all resources.
 13. **Patch dispatch, not a group `Update` union**: The other dispatch resources write
     through patch actions. A whole-group update loses one of two concurrent edits to

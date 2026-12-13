@@ -2276,11 +2276,9 @@ func (p *Plugin) generateNestedArrayConversion(
 ) (forward, backward string, hasError bool) {
 	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
 
-	// Delegate per-element conversion to the inner slice's existing XYZToPB / XYZFromPB
-	// helpers. This preserves type safety and error propagation for nested named-slice
-	// fields (e.g., Strata []Members). Falls back to the earlier broken lo.Map form
-	// only for [][]primitive, which has no struct helper to call — that path was not
-	// used by any schema at the time this fix landed.
+	// Delegate per-element conversion to the inner slice's XYZToPB / XYZFromPB helpers,
+	// which keep each element's error (e.g., Strata []Members). A [][]primitive has no
+	// such helper and falls back to lo.Map.
 	if f, b, ok := p.generateStructNestedArrayConversion(
 		typeRef,
 		data,

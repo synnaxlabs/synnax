@@ -115,6 +115,8 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db, stop = nil, nil }) })
 	start := func(ctx context.Context, suffix string) {
 		GinkgoHelper()
 		fail.Store(false)
@@ -218,6 +220,8 @@ var _ = Describe("Pointer log breaker", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { fs, db, closeDB = nil, nil, nil }) })
 	// open opens and runs a DB on fs. closeDB stops it once, checks that Run returned
 	// no error, and closes it. The cleanup of the spec calls it for a DB still open.
 	open := func(ctx context.Context) {

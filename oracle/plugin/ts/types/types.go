@@ -239,7 +239,6 @@ func hasNonPrimitiveDependency(typ resolution.Type) bool {
 		if ref.Name == "" || ref.IsTypeParam() {
 			return false
 		}
-		// Primitives have no schema dependencies
 		if isPrimitive(ref.Name) {
 			return false
 		}
@@ -1804,7 +1803,6 @@ func isForwardReference(
 		}
 		resolved, ok := table.Get(ref.Name)
 		if !ok {
-			// Try namespace-qualified lookup
 			resolved, ok = table.Lookup(data.Namespace, ref.Name)
 		}
 		if !ok {
@@ -3382,6 +3380,9 @@ func (p *Plugin) applyDefault(
 ) (string, bool) {
 	switch defaultVal.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return zodType + ".default(() => new Uint8Array())", false
+		}
 		return fmt.Sprintf(
 			"%s.default(%s)",
 			zodType,

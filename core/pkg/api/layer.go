@@ -81,6 +81,7 @@ import (
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -448,6 +449,21 @@ type Transport struct {
 	CANBusDispatch freighter.UnaryServer[canbus.DispatchRequest, struct{}]
 	CANBusDelete   freighter.UnaryServer[canbus.DeleteRequest, struct{}]
 
+	// WEBSOCKET SERVER
+	WebSocketServerCreate freighter.UnaryServer[
+		websocketserver.CreateRequest,
+		websocketserver.CreateResponse,
+	]
+	WebSocketServerRetrieve freighter.UnaryServer[
+		websocketserver.RetrieveRequest,
+		websocketserver.RetrieveResponse,
+	]
+	WebSocketServerDispatch freighter.UnaryServer[
+		websocketserver.DispatchRequest,
+		struct{},
+	]
+	WebSocketServerDelete freighter.UnaryServer[websocketserver.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -569,6 +585,7 @@ type Layer struct {
 	UDPSocket       *udpsocket.Service
 	SerialPort      *serialport.Service
 	CANBus          *canbus.Service
+	WebSocketServer *websocketserver.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -878,6 +895,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.CANBusRetrieve,
 		t.CANBusDispatch,
 		t.CANBusDelete,
+
+		// WEBSOCKET SERVER
+		t.WebSocketServerCreate,
+		t.WebSocketServerRetrieve,
+		t.WebSocketServerDispatch,
+		t.WebSocketServerDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -1349,6 +1372,19 @@ func (l *Layer) BindTo(t Transport) {
 	t.CANBusDispatch.BindHandler(bind.Write(l.binder, l.CANBus.Dispatch))
 	t.CANBusDelete.BindHandler(bind.Write(l.binder, l.CANBus.Delete))
 
+	// WEBSOCKET SERVER
+	bind.Create(
+		l.binder,
+		t.WebSocketServerCreate,
+		l.WebSocketServer.Create,
+		l.WebSocketServer.Replay(),
+	)
+	bind.Retrieve(l.binder, t.WebSocketServerRetrieve, l.WebSocketServer.Retrieve)
+	t.WebSocketServerDispatch.BindHandler(
+		bind.Write(l.binder, l.WebSocketServer.Dispatch),
+	)
+	t.WebSocketServerDelete.BindHandler(bind.Write(l.binder, l.WebSocketServer.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1717,6 +1753,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Bus:    cfg.Service.CAN.Buses,
 		Status: cfg.Service.Status,
 	}); err != nil {
+		return nil, err
+	}
+	if l.WebSocketServer, err = websocketserver.NewService(
+		websocketserver.ServiceConfig{
+			Server: cfg.Service.WebSocket.Servers,
+			Status: cfg.Service.Status,
+		},
+	); err != nil {
 		return nil, err
 	}
 	if l.NIChassis, err = nichassis.NewService(nichassis.ServiceConfig{

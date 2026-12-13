@@ -62,6 +62,7 @@ const (
 	PathTCPServerDispatch       = "/tcp/server/dispatch"
 	PathSerialPortDispatch      = "/serial/port/dispatch"
 	PathUDPSocketDispatch       = "/udp/socket/dispatch"
+	PathWebSocketServerDispatch = "/websocket/server/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -118,5 +119,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),
 		PathUDPSocketDispatch:       batch.Route(l.UDPSocket.Dispatch),
+		PathWebSocketServerDispatch: batch.Route(l.WebSocketServer.Dispatch),
 	}
 }
