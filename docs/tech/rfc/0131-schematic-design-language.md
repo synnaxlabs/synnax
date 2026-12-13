@@ -107,12 +107,14 @@ px out of the walls, with a ground seam. A flange in the middle of a pipe is a p
 Dropping it on a pipe splits the pipe through `splice` (`pluto/src/schematic/tee`), and
 deleting it joins the pipe through `heal`. About 20 inline parts are added or redrawn
 (D19). Where a pipe meets a symbol with flanged ends, the pipe draws the flange in the
-pipe's color, as PIP PIC001 §4.2.2.2 shows a mating flange at a nozzle. A valve's flat
-end is its own flange face, so at a valve the pipe adds only its mating ring. At any
-other symbol the pipe draws both rings. A symbol's color shows its state (§4.3), so a
-ring in that color would read as state. A tank draws the flange of each nozzle it opens
-in its own color, since the nozzle is part of its wall. Flanges never draw at a size
-change, a bend, on a wire, or as state.
+pipe's color, as PIP PIC001 §4.2.2.2 shows a mating flange at a nozzle. A symbol's color
+shows its state (§4.3), so a ring in that color would read as state. At a valve, the
+flat end of the body is the flange face: it is part of the body and draws with it, not
+as a ring, so the pipe adds only its mating ring. At any other symbol the pipe draws
+both rings. A tank draws both rings of the flange of each nozzle it opens, in its own
+color, since the nozzle is part of its wall, and the pipe adds no ring there. A port
+with no pipe draws no ring. Flanges never draw at a size change, a bend, on a wire, or
+as state.
 
 The connection look is one optional field in three places:
 
