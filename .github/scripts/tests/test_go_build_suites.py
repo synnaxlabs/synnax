@@ -75,39 +75,42 @@ class TestCommand:
 
 
 class TestBuildAll:
-    def test_returns_the_results_in_the_order_of_the_suites(self) -> None:
+    def test_yields_the_results_in_the_order_of_the_suites(self) -> None:
         suites = [f"./s{i}" for i in range(6)]
         results = go_build_suites.build_all(suites, [], 2, FakeGo())
         assert [r.suite for r in results] == suites
 
     def test_builds_the_first_suite_before_the_others(self) -> None:
         go = FakeGo()
-        go_build_suites.build_all(["./a", "./b", "./c"], [], 2, go)
+        list(go_build_suites.build_all(["./a", "./b", "./c"], [], 2, go))
         assert go.commands[0][-1] == "./a"
         assert sorted(c[-1] for c in go.commands[1:]) == ["./b", "./c"]
 
+    def test_yields_the_first_result_before_the_next_build_starts(self) -> None:
+        go = FakeGo()
+        results = go_build_suites.build_all(["./a", "./b"], [], 2, go)
+        assert next(results).suite == "./a"
+        assert [c[-1] for c in go.commands] == ["./a"]
+
     def test_times_each_build(self) -> None:
         results = go_build_suites.build_all(["./a"], [], 1, FakeGo(), ticking(2.5))
-        assert results[0].seconds == 2.5
+        assert next(results).seconds == 2.5
 
     def test_keeps_the_output_of_a_failed_build(self) -> None:
-        results = go_build_suites.build_all(["./a", "./b"], [], 2, FakeGo(("./b",)))
+        go = FakeGo(("./b",))
+        results = list(go_build_suites.build_all(["./a", "./b"], [], 2, go))
         assert [r.built for r in results] == [True, False]
         assert results[1].output == "boom\n"
 
     def test_builds_nothing_without_suites(self) -> None:
         go = FakeGo()
-        assert go_build_suites.build_all([], [], 2, go) == []
+        assert list(go_build_suites.build_all([], [], 2, go)) == []
         assert go.commands == []
 
 
-class TestTimes:
-    def test_lists_only_the_suites_that_built(self) -> None:
-        results = [
-            go_build_suites.Result("./a", 1.25, "", True),
-            go_build_suites.Result("./b", 3.0, "boom", False),
-        ]
-        assert go_build_suites.times(results) == "./a\t1.2\n"
+def test_line_holds_the_suite_and_its_seconds() -> None:
+    result = go_build_suites.Result("./a", 1.25, "", True)
+    assert go_build_suites.line(result) == "./a\t1.2\n"
 
 
 class TestMain:
@@ -136,3 +139,25 @@ class TestMain:
     def test_rejects_fewer_than_one_job(self) -> None:
         with pytest.raises(SystemExit):
             go_build_suites.main(["--jobs=0", "./a"], FakeGo())
+
+    def test_keeps_each_time_and_log_line_before_the_next_build_returns(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        out = tmp_path / "1.tsv"
+        seen: list[tuple[str, str]] = []
+        go = FakeGo()
+
+        def runner(command: list[str]) -> subprocess.CompletedProcess[str]:
+            if command[-1] == "./b":
+                text = out.read_text() if out.exists() else ""
+                seen.append((text, capsys.readouterr().out))
+            return go(command)
+
+        assert go_build_suites.main([f"--times={out}", "./a", "./b"], runner) == 0
+        assert seen[0][0].startswith("./a\t")
+        assert "Compiled a/a.test" in seen[0][1]
+
+    def test_leaves_a_failed_suite_out_of_the_times(self, tmp_path: Path) -> None:
+        out = tmp_path / "1.tsv"
+        go_build_suites.main([f"--times={out}", "./a", "./b"], FakeGo(("./b",)))
+        assert [ln.split("\t")[0] for ln in out.read_text().splitlines()] == ["./a"]

@@ -14,19 +14,23 @@ Each suite builds with `go test -c` into `<suite>/<folder>.test`. The first suit
 alone, so the packages that most suites share are in the build cache before the other
 suites build in parallel. A time is the wall time of one build, so it includes the
 packages that no earlier build put in the cache. The times file has one line per suite
-that built, `<suite>\\t<seconds>`, in the order of the arguments.
+that built, `<suite>\\t<seconds>`, in the order of the arguments. A result prints, and
+its line is in the times file, as soon as its suite and every suite before it have
+built, so a step that stops early keeps them.
 
 Usage: go_build_suites.py [--jobs N] [--times FILE] [--flag F]... <suite>...
 """
 
 import argparse
+import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import TextIO
 
 
 @dataclass(frozen=True)
@@ -76,18 +80,18 @@ def build_all(
     jobs: int,
     runner: Runner = run,
     clock: Callable[[], float] = time.monotonic,
-) -> list[Result]:
-    """Builds each suite and returns the results in the order of the suites."""
+) -> Iterator[Result]:
+    """Builds each suite and yields each result in the order of the suites, as soon as
+    that suite and every suite before it have built."""
     if not suites:
-        return []
-    first = build(suites[0], flags, runner, clock)
+        return
+    yield build(suites[0], flags, runner, clock)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        rest = pool.map(lambda s: build(s, flags, runner, clock), suites[1:])
-        return [first, *rest]
+        yield from pool.map(lambda s: build(s, flags, runner, clock), suites[1:])
 
 
-def times(results: Sequence[Result]) -> str:
-    return "".join(f"{r.suite}\t{r.seconds:.1f}\n" for r in results if r.built)
+def line(result: Result) -> str:
+    return f"{result.suite}\t{result.seconds:.1f}\n"
 
 
 def main(argv: Sequence[str] | None = None, runner: Runner = run) -> int:
@@ -99,16 +103,23 @@ def main(argv: Sequence[str] | None = None, runner: Runner = run) -> int:
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
-    results = build_all(args.suites, args.flags, args.jobs, runner)
-    for r in results:
-        if r.built:
-            print(f"Compiled {binary(r.suite)} in {r.seconds:.1f}s", flush=True)
-        else:
-            print(f"Failed to compile {r.suite}:\n{r.output}", flush=True)
-    if args.times is not None:
-        args.times.parent.mkdir(parents=True, exist_ok=True)
-        args.times.write_text(times(results))
-    return 0 if all(r.built for r in results) else 1
+    times = open(os.devnull, "w") if args.times is None else create(args.times)
+    passed = True
+    with times:
+        for r in build_all(args.suites, args.flags, args.jobs, runner):
+            if r.built:
+                print(f"Compiled {binary(r.suite)} in {r.seconds:.1f}s", flush=True)
+                times.write(line(r))
+                times.flush()
+            else:
+                print(f"Failed to compile {r.suite}:\n{r.output}", flush=True)
+                passed = False
+    return 0 if passed else 1
+
+
+def create(path: Path) -> TextIO:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.open("w")
 
 
 if __name__ == "__main__":
