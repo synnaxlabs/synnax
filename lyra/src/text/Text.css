@@ -122,13 +122,17 @@ span.lyra-text {
     }
 }
 
-/* Takes the type of the text around it, so it outranks the base rule for code. */
+/* Takes the type of the text around it, so it outranks the base rule for code. An
+   inline block moves to the next line whole, and only a token longer than the line
+   breaks inside it. */
 .lyra-text__code {
+    display: inline-block;
+    max-width: 100%;
     font-family: var(--pluto-code-font-family);
     font-size: inherit;
     font-weight: inherit;
     line-height: inherit;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .lyra-text__mark {
