@@ -133,12 +133,69 @@ class TestWorkflows:
         assert release["if"] == "always() && steps.requeue.outputs.rerun != 'true'"
         assert "/rerun" in release["run"]
 
-    def test_should_relay_only_a_job_that_failed_in_this_attempt(self) -> None:
-        text = (GITHUB / "workflows" / "relay.failure.yaml").read_text()
-        steps = yaml.safe_load(text)["jobs"]["relay"]["steps"]
-        [check] = [s for s in steps if s.get("id") == "new"]
-        assert ".run_attempt == $GITHUB_RUN_ATTEMPT" in check["run"]
-        starts = [s for s in steps if s["name"].startswith(("Start ", "Decide "))]
+    def test_should_start_nothing_from_the_relay_when_the_report_ran_alone(
+        self,
+    ) -> None:
+        starts = [s for s in RELAY_STEPS if s["name"].startswith(("Start ", "Decide "))]
         assert len(starts) == 3
         for step in starts:
-            assert "steps.new.outputs.failed != 'false'" in step["if"]
+            assert "steps.alone.outputs.alone != 'true'" in step["if"]
+
+
+RELAY_STEPS = yaml.safe_load((GITHUB / "workflows" / "relay.failure.yaml").read_text())[
+    "jobs"
+]["relay"]["steps"]
+
+
+def report_job(attempt: int, hold: str) -> dict[str, Any]:
+    return {
+        "id": 9,
+        "name": "slack",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": attempt,
+        "steps": [{"name": HOLD, "conclusion": hold}],
+    }
+
+
+class TestRelay:
+    """Tests for the relay check of an attempt that ran only the report job."""
+
+    def alone(
+        self, tmp_path: Path, *jobs: dict[str, Any], attempt: int, fail: bool = False
+    ) -> str:
+        harness = Harness(tmp_path)
+        harness.gh.serve("api --paginate", {"jobs": list(jobs)})
+        if fail:
+            harness.gh.fail("api --paginate", "HTTP 502")
+        [check] = [s for s in RELAY_STEPS if s.get("id") == "alone"]
+        output = tmp_path / "output"
+        subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", check["run"]],
+            env={
+                **harness.env,
+                "GITHUB_RUN_ATTEMPT": str(attempt),
+                "GITHUB_OUTPUT": str(output),
+            },
+            check=True,
+        )
+        return output.read_text().strip()
+
+    def test_should_relay_when_one_stopped_job_waits_after_another_ran_again(
+        self, tmp_path: Path
+    ) -> None:
+        a = {**agent_job("success", attempt=2), "id": 3}
+        b = agent_job("failure", DRAINED, attempt=1)
+        out = self.alone(tmp_path, a, b, report_job(2, "success"), attempt=2)
+        assert out == "alone=false"
+
+    def test_should_not_relay_when_only_the_report_job_ran_again(
+        self, tmp_path: Path
+    ) -> None:
+        b = agent_job("failure", DRAINED, attempt=1)
+        out = self.alone(tmp_path, b, report_job(2, "skipped"), attempt=2)
+        assert out == "alone=true"
+
+    def test_should_relay_when_the_check_fails(self, tmp_path: Path) -> None:
+        out = self.alone(tmp_path, report_job(2, "skipped"), attempt=2, fail=True)
+        assert out == "alone=false"

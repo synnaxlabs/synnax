@@ -40,19 +40,19 @@ jobs:
       REPORT: ${{ inputs.report && github.event_name == 'schedule' }}
     # No retry: a dispatch that fails with a 5xx can still start a run.
     steps:
-      # Agent - Requeue runs the report job of a run again, alone, when it runs no job
-      # again. That attempt fails with the failed jobs of an earlier attempt, which
-      # the relay already started for. A failed check relays.
-      - name: Check for a job that failed in this attempt
-        id: new
+      # Agent - Requeue runs the job that held the report of a run again, alone, when
+      # it runs no job again. Every job that failed then failed in an earlier attempt,
+      # which the relay already started for. A failed check relays.
+      - name: Check whether only the report job ran in this attempt
+        id: alone
         run: |
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest"
-          failed=$(gh api --paginate "$jobs" --jq ".jobs[]
-            | select(.run_attempt == $GITHUB_RUN_ATTEMPT
-              and (.conclusion == \"failure\" or .conclusion == \"cancelled\"))
-            | .id") || failed=unknown
-          if [ -n "$failed" ]; then failed=true; else failed=false; fi
-          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          hold="Hold the report for a later attempt"
+          others=$(gh api --paginate "$jobs" --jq ".jobs[]
+            | select(.status == \"completed\" and .run_attempt == $GITHUB_RUN_ATTEMPT
+              and all(.steps[]; .name != \"$hold\")) | .id") || others=unknown
+          if [ -z "$others" ]; then alone=true; else alone=false; fi
+          echo "alone=$alone" >> "$GITHUB_OUTPUT"
 
       - name: Check out the scripts
         if: env.REQUEUE == 'true'
@@ -69,8 +69,8 @@ jobs:
       - name: Decide whether to cancel the run
         id: drain
         if: >-
-          ${{ !cancelled() && env.REQUEUE == 'true' && steps.new.outputs.failed !=
-          'false' }}
+          ${{ !cancelled() && env.REQUEUE == 'true' && steps.alone.outputs.alone !=
+          'true' }}
         run: |
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest"
           drained=$(.github/scripts/gh_api.sh --paginate "$jobs" --jq '.jobs[]
@@ -84,8 +84,8 @@ jobs:
       # A failed decision leaves the run failed, and Agent - Requeue still runs it.
       - name: Start Agent - Requeue
         if: >-
-          ${{ !cancelled() && env.REQUEUE == 'true' && steps.new.outputs.failed !=
-          'false' }}
+          ${{ !cancelled() && env.REQUEUE == 'true' && steps.alone.outputs.alone !=
+          'true' }}
         env:
           CANCEL: ${{ steps.drain.outputs.cancel == 'true' }}
         run: |
@@ -99,7 +99,7 @@ jobs:
       - name: Start Report - Failures
         if: >-
           ${{ !cancelled() && env.REPORT == 'true' && steps.drain.outputs.cancel !=
-          'true' && steps.new.outputs.failed != 'false' }}
+          'true' && steps.alone.outputs.alone != 'true' }}
         run: |
           gh api -X POST \
             "repos/$GITHUB_REPOSITORY/actions/workflows/report.failures.yaml/dispatches" \
