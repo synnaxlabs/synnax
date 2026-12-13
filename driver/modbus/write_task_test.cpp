@@ -330,6 +330,51 @@ TEST_F(ModbusWriteTest, testInvalidWriteConfiguration) {
     ASSERT_OCCURRED_AS(p4.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should parse the device key and the persist fields of a stored config.
+TEST_F(ModbusWriteTest, testParsesDeviceAndPersistFields) {
+    this->setup_task_config();
+    const x::json::json task_cfg{
+        {"auto_start", true},
+        {"data_saving_disabled", true},
+        {"device", this->dev.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "coil"},
+               {"address", 0},
+               {"disabled", false},
+               {"channel", this->coil_ch.key}}}
+         )}
+    };
+    ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
+    EXPECT_EQ(cfg->device_key, this->dev.key.to_string());
+    EXPECT_TRUE(cfg->auto_start);
+    EXPECT_TRUE(cfg->data_saving_disabled);
+}
+
+/// @brief it should reject a config with no device or an empty device.
+TEST_F(ModbusWriteTest, testRequiresDevice) {
+    this->setup_task_config();
+    x::json::json task_cfg{
+        {"channels",
+         x::json::json::array(
+             {{{"type", "coil"},
+               {"address", 0},
+               {"disabled", false},
+               {"channel", this->coil_ch.key}}}
+         )}
+    };
+    auto missing = x::json::Parser(task_cfg);
+    cfg = std::make_unique<WriteTaskConfig>(client, missing);
+    ASSERT_OCCURRED_AS(missing.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(missing.field_has_err("device"));
+
+    task_cfg["device"] = "";
+    auto empty = x::json::Parser(task_cfg);
+    cfg = std::make_unique<WriteTaskConfig>(client, empty);
+    ASSERT_OCCURRED_AS(empty.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(empty.field_has_err("device"));
+}
+
 /// @brief it should configure when a disabled channel has no Synnax channel bound
 /// to it.
 TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
