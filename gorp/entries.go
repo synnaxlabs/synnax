@@ -40,12 +40,9 @@ type Entries[K Key, E Entry[K]] struct {
 	// entries is set when the client binds a slice. Mutually exclusive
 	// with entry.
 	entries *[]E
-	// values is set when BindValues binds a slice of the values that E points to.
-	// Mutually exclusive with entry and entries.
+	// values is set when BindValues binds a slice of the values that E points to, or
+	// BindValue binds one of them. Mutually exclusive with entry and entries.
 	values valueBind[E]
-	// value is set when BindValue binds the value that E points to. Mutually exclusive
-	// with entry, entries, and values.
-	value valueRef[E]
 	// changes counts the number of writes applied to the bound
 	// entry/entries since the last bind.
 	changes int
@@ -55,8 +52,7 @@ type Entries[K Key, E Entry[K]] struct {
 
 func (e *Entries[K, E]) replace(entries []E) {
 	if e.values != nil {
-		e.values.replace(entries)
-		e.changes += len(entries)
+		e.changes += e.values.replace(entries)
 		return
 	}
 	if e.isMultiple {
@@ -64,18 +60,10 @@ func (e *Entries[K, E]) replace(entries []E) {
 		e.changes += len(entries)
 		return
 	}
-	if len(entries) == 0 {
-		return
-	}
-	switch {
-	case e.value != nil:
-		e.value.set(entries[0])
-	case e.entry != nil:
+	if len(entries) != 0 && e.entry != nil {
 		*e.entry = entries[0]
-	default:
-		return
+		e.changes++
 	}
-	e.changes++
 }
 
 // MapInPlace iterates over all entries in the provided query and applies the given
@@ -86,8 +74,15 @@ func (e *Entries[K, E]) replace(entries []E) {
 func (e *Entries[K, E]) MapInPlace(f func(E) (E, bool, error)) error {
 	if e.values != nil {
 		n, err := e.values.mapInPlace(f)
-		e.changes += n
-		return err
+		if err != nil || e.values.multiple() {
+			e.changes += n
+			return err
+		}
+		if n == 0 {
+			e.values = nil
+		}
+		e.changes++
+		return nil
 	}
 	if e.isMultiple {
 		nEntries := make([]E, 0, len(*e.entries))
@@ -102,19 +97,6 @@ func (e *Entries[K, E]) MapInPlace(f func(E) (E, bool, error)) error {
 		}
 		*e.entries = nEntries
 		e.changes += len(nEntries)
-		return nil
-	}
-	if e.value != nil {
-		n, ok, err := f(e.value.get())
-		if err != nil {
-			return err
-		}
-		if ok {
-			e.value.set(n)
-		} else {
-			e.value = nil
-		}
-		e.changes++
 		return nil
 	}
 	if e.entry == nil {
@@ -144,9 +126,6 @@ func (e *Entries[K, E]) All() []E {
 		}
 		return *e.entries
 	}
-	if e.value != nil {
-		return []E{e.value.get()}
-	}
 	if e.entry == nil {
 		return nil
 	}
@@ -158,7 +137,7 @@ func (e *Entries[K, E]) Bound() bool {
 	if e.isMultiple {
 		return e.entries != nil || e.values != nil
 	}
-	return e.entry != nil || e.value != nil
+	return e.entry != nil || e.values != nil
 }
 
 // IsMultiple returns true if multiple entries were bound to the query.
@@ -168,7 +147,6 @@ func (e *Entries[K, E]) bindMultiple(entries *[]E) {
 	e.entries = entries
 	e.entry = nil
 	e.values = nil
-	e.value = nil
 	e.isMultiple = true
 	e.changes = 0
 }
@@ -177,7 +155,6 @@ func (e *Entries[K, E]) bindSingle(entry *E) {
 	e.entry = entry
 	e.entries = nil
 	e.values = nil
-	e.value = nil
 	e.isMultiple = false
 	e.changes = 0
 }
@@ -186,17 +163,7 @@ func (e *Entries[K, E]) bindValues(values valueBind[E]) {
 	e.values = values
 	e.entry = nil
 	e.entries = nil
-	e.value = nil
-	e.isMultiple = true
-	e.changes = 0
-}
-
-func (e *Entries[K, E]) bindValue(value valueRef[E]) {
-	e.value = value
-	e.entry = nil
-	e.entries = nil
-	e.values = nil
-	e.isMultiple = false
+	e.isMultiple = values.multiple()
 	e.changes = 0
 }
 
