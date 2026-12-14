@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 )
 
 // uploadKeyPrefix starts the key of the status of every upload.
@@ -358,14 +359,7 @@ func (u *uploader) finish(ctx context.Context, s *UploadStatus, err error) {
 // confirms what it sent on ctx.
 func (u *uploader) send(ctx, runCtx context.Context, s *UploadStatus) error {
 	d := &s.Details
-	var env environment.Environment
-	if err := u.cfg.Environments.NewRetrieve().
-		Where(environment.MatchKeys(d.Device)).
-		Entry(&env).
-		Exec(runCtx, u.cfg.DB); err != nil {
-		return err
-	}
-	conn, err := connect(runCtx, u.cfg, env)
+	conn, err := u.connect(runCtx, d.Device)
 	if err != nil {
 		return err
 	}
@@ -423,6 +417,21 @@ func (u *uploader) send(ctx, runCtx context.Context, s *UploadStatus) error {
 		return nil
 	}
 	return u.setRun(runCtx, e, *d.Range, d.TimeRange)
+}
+
+// connect opens a connection to the Sift environment with key.
+func (u *uploader) connect(
+	ctx context.Context,
+	key environment.Key,
+) (*grpc.ClientConn, error) {
+	var env environment.Environment
+	if err := u.cfg.Environments.NewRetrieve().
+		Where(environment.MatchKeys(key)).
+		Entry(&env).
+		Exec(ctx, u.cfg.DB); err != nil {
+		return nil, err
+	}
+	return connect(ctx, u.cfg, env)
 }
 
 // setRun makes the Sift run of the range with key rk, whose data in tr was uploaded.
