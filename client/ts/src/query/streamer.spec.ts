@@ -1044,91 +1044,49 @@ describe("openStreamer", () => {
   });
 
   describe("Data Type Handling", () => {
-    it("should handle JSON data type parsing with schema validation", async () => {
+    const expectStreamed = async (
+      schema: z.ZodType,
+      series: Series,
+      expected: unknown[],
+    ): Promise<void> => {
       const onChange = vi.fn();
-      const schema = z.object({
-        name: z.string(),
-        age: z.number(),
-        active: z.boolean(),
-      });
-
-      const jsonData = [
-        { name: "Alice", age: 30, active: true },
-        { name: "Bob", age: 25, active: false },
-      ];
-
-      const frames = [
-        new framer.Frame({
-          test: new Series({ data: jsonData, dataType: DataType.JSON }),
-        }),
-      ];
-
       const closeStreamer = await openStreamer(
         createCacheArgs({
           listeners: createListeners("test", schema, onChange),
-          openStreamer: createFrameStreamer(frames),
+          openStreamer: createFrameStreamer([new framer.Frame({ test: series })]),
         }),
       );
-
       await expect.poll(() => onChange.mock.calls.length).toBe(1);
+      expect(onChange.mock.calls[0][0]).toEqual(expected);
+      await closeStreamer();
+    };
 
-      expect(onChange.mock.calls[0][0]).toEqual([
+    it("should handle JSON data type parsing with schema validation", async () => {
+      const data = [
         { name: "Alice", age: 30, active: true },
         { name: "Bob", age: 25, active: false },
-      ]);
-
-      await closeStreamer();
+      ];
+      await expectStreamed(
+        z.object({ name: z.string(), age: z.number(), active: z.boolean() }),
+        new Series({ data, dataType: DataType.JSON }),
+        data,
+      );
     });
 
     it("should handle non-JSON data types with schema parsing", async () => {
-      const onChange = vi.fn();
-      const schema = z.number();
-
-      const frames = [
-        new framer.Frame({
-          test: new Series({ data: [42, 84], dataType: DataType.FLOAT64 }),
-        }),
-      ];
-
-      const closeStreamer = await openStreamer(
-        createCacheArgs({
-          listeners: createListeners("test", schema, onChange),
-          openStreamer: createFrameStreamer(frames),
-        }),
+      await expectStreamed(
+        z.number(),
+        new Series({ data: [42, 84], dataType: DataType.FLOAT64 }),
+        [42, 84],
       );
-
-      await expect.poll(() => onChange.mock.calls.length).toBe(1);
-
-      expect(onChange.mock.calls[0][0]).toEqual([42, 84]);
-
-      await closeStreamer();
     });
 
     it("should handle string data types with schema validation", async () => {
-      const onChange = vi.fn();
-      const schema = z.string();
-
-      const frames = [
-        new framer.Frame({
-          test: new Series({
-            data: ["hello", "world"],
-            dataType: DataType.STRING,
-          }),
-        }),
-      ];
-
-      const closeStreamer = await openStreamer(
-        createCacheArgs({
-          listeners: createListeners("test", schema, onChange),
-          openStreamer: createFrameStreamer(frames),
-        }),
+      await expectStreamed(
+        z.string(),
+        new Series({ data: ["hello", "world"], dataType: DataType.STRING }),
+        ["hello", "world"],
       );
-
-      await expect.poll(() => onChange.mock.calls.length).toBe(1);
-
-      expect(onChange.mock.calls[0][0]).toEqual(["hello", "world"]);
-
-      await closeStreamer();
     });
 
     it("should handle empty series gracefully", async () => {

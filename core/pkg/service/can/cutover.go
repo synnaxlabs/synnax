@@ -73,12 +73,11 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err := moveDevice(ctx, tx, ins, cfg, buses, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -141,14 +140,22 @@ func moveDevice(
 	)
 }
 
+// newAdapter converts the backend and port of the legacy properties p into an adapter.
+// An unknown backend gives an adapter with no variant, which fails validation.
+func newAdapter(p legacyProperties) canbus.Adapter {
+	if canbus.Backend(p.Backend) != canbus.BackendSocketcan {
+		return canbus.Adapter{}
+	}
+	return canbus.Adapter{Variant: canbus.SocketcanAdapter{Interface: p.Port}}
+}
+
 // newBus converts the legacy device d with properties p into a bus with key.
 func newBus(key canbus.Key, d device.Device, p legacyProperties) canbus.Bus {
 	next := canbus.Bus{
 		Key:        key,
 		Rack:       d.Rack,
 		Name:       d.Name,
-		Backend:    canbus.Backend(p.Backend),
-		Interface:  p.Port,
+		Adapter:    newAdapter(p),
 		Bitrate:    p.Bitrate,
 		ListenOnly: p.ListenOnly,
 	}

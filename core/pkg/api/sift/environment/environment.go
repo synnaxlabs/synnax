@@ -82,6 +82,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Environments, func(e environment.Environment, _ int) resource.ID {
+		return environment.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the Sift environments of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, environment.Key] {
+	return bind.Replay[CreateResponse, environment.Key]{
+		Index: s.cfg.Environment.Idempotency(),
+		Keys: func(res CreateResponse) []environment.Key {
+			return lo.Map(
+				res.Environments,
+				func(e environment.Environment, _ int) environment.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[environment.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Environment.NewRetrieve().
+				Where(environment.MatchKeys(rec.Keys...)).
+				Entries(&res.Environments).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Environments {
+				res.Environments[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given environments.
 func (s *Service) Create(
 	ctx context.Context,

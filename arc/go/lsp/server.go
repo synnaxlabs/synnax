@@ -48,6 +48,13 @@ import (
 // should return nil for symbols they do not handle.
 type OnRename func(_ context.Context, _ *symbol.Symbol, oldName, newName string) error
 
+// Check checks an analysis of a document that has no errors. It runs after the analysis
+// on the root of NewDocumentRoot, so the root holds the lookups of the document
+// (symbol.Symbol.ResolvedChannels). locate returns the range of each token of the
+// document that reads a channel by name. A *diagnostics.Diagnostics error adds its
+// diagnostics to the analysis, and any other error adds one error diagnostic.
+type Check func(ctx context.Context, locate func(name string) []protocol.Range) error
+
 // Config defines the configuration for opening an arc LSP Server.
 type Config struct {
 	// NewRoot builds a fresh analyzer root scope. The LSP calls it once per document
@@ -58,6 +65,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	NewRoot func() *symbol.Symbol
+	// NewDocumentRoot builds the root and the check of each analysis of the document at
+	// doc, in place of NewRoot. A nil Check checks nothing, and an error becomes one
+	// error diagnostic. Completion and hover never call it.
+	//
+	// [OPTIONAL] - Defaults to NewRoot and no check.
+	NewDocumentRoot func(ctx context.Context, doc uri.URI) (*symbol.Symbol, Check, error)
 	// AllowDashedNames permits '-' inside channel-name identifiers, set when Core runs
 	// with channel-name validation disabled.
 	//
@@ -113,6 +126,7 @@ var (
 func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.NewRoot = override.Nil(c.NewRoot, other.NewRoot)
+	c.NewDocumentRoot = override.Nil(c.NewDocumentRoot, other.NewDocumentRoot)
 	c.OnRename = override.Nil(c.OnRename, other.OnRename)
 	c.AllowDashedNames = override.If(
 		c.AllowDashedNames,
@@ -497,7 +511,7 @@ func (s *Server) runAnalysis(
 	generation := s.generation
 	s.mu.RUnlock()
 
-	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
+	pDiagnostics, docIR, docDiag := s.analyze(ctx, docURI, content, meta, doc.tokens)
 	if ctx.Err() != nil {
 		return
 	}
@@ -581,70 +595,142 @@ func (s *Server) recoverAnalysis(onPanic func(error)) {
 	onPanic(ErrAnalysisPanic)
 }
 
-// analyze performs parse+analyze on the given content and returns protocol diagnostics,
-// the resulting IR, and the raw diagnostics. It does NOT mutate any Document fields. A
-// panic in analysis becomes an error diagnostic, as analysis runs on goroutines that
-// nothing else recovers.
+// analyze performs parse+analyze on the content of the document at docURI, whose lexed
+// tokens tokens caches, and returns protocol diagnostics, the resulting IR, and the raw
+// diagnostics. It does NOT mutate any Document fields. A panic in analysis becomes an
+// error diagnostic, as analysis runs on goroutines that nothing else recovers.
 func (s *Server) analyze(
 	ctx context.Context,
+	docURI uri.URI,
 	content string,
 	meta documentMetadata,
+	tokens *tokenCache,
 ) (pDiagnostics []protocol.Diagnostic, docIR ir.IR, docDiag diagnostics.Diagnostics) {
 	defer s.recoverAnalysis(func(err error) {
-		docIR = ir.IR{}
-		docDiag = diagnostics.Diagnostics{{
-			Severity: protocol.DiagnosticSeverityError,
-			Message:  err.Error(),
-		}}
-		pDiagnostics = translateDiagnostics(docDiag)
+		pDiagnostics, docIR, docDiag = failedAnalysis(err)
 	})
 	s.cfg.L.Debug("analyzing program")
 	cfg := s.parserConfig()
 	if meta.isFunctionBlock {
-		return s.analyzeFunctionBlock(ctx, content, cfg)
+		return s.analyzeFunctionBlock(ctx, docURI, content, cfg, tokens)
 	}
-	return s.analyzeProgram(ctx, content, meta.isModule, cfg)
+	return s.analyzeProgram(ctx, docURI, content, meta.isModule, cfg, tokens)
+}
+
+// failedAnalysis returns the result of an analysis that err stopped: one error
+// diagnostic and no IR.
+func failedAnalysis(err error) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
+	docDiag := failure(err)
+	return translateDiagnostics(docDiag), ir.IR{}, docDiag
+}
+
+// failure returns the one error diagnostic of err.
+func failure(err error) diagnostics.Diagnostics {
+	return diagnostics.Diagnostics{{
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  err.Error(),
+	}}
+}
+
+// documentRoot returns the root and the check of an analysis of the document at docURI.
+func (s *Server) documentRoot(
+	ctx context.Context,
+	docURI uri.URI,
+) (*symbol.Symbol, Check, error) {
+	if s.cfg.NewDocumentRoot == nil {
+		return s.cfg.NewRoot(), nil, nil
+	}
+	return s.cfg.NewDocumentRoot(ctx, docURI)
 }
 
 // analyzeFunctionBlock analyzes content as the body of a function block.
 func (s *Server) analyzeFunctionBlock(
 	ctx context.Context,
+	docURI uri.URI,
 	content string,
 	cfg parser.Config,
+	tokens *tokenCache,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
-	t, err := parser.ParseBody(content, cfg)
-	if err != nil {
-		docDiag := *parser.UnwrapDiagnostics(err, content)
+	t, parseDiag := parser.ParseBody(content, cfg)
+	if parseDiag != nil {
+		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
 		return translateDiagnostics(docDiag), ir.IR{}, nil
 	}
-	aCtx := acontext.NewRoot(ctx, t, s.cfg.NewRoot()).WithConfig(cfg)
+	root, check, err := s.documentRoot(ctx, docURI)
+	if err != nil {
+		return failedAnalysis(err)
+	}
+	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(cfg)
 	statement.AnalyzeFunctionBody(aCtx)
 	docDiag := *parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
-	pDiagnostics := translateDiagnostics(docDiag)
-	return pDiagnostics, ir.IR{Symbols: aCtx.Scope}, docDiag
+	docIR := ir.IR{Symbols: aCtx.Scope}
+	if check != nil && docDiag.Ok() {
+		docDiag = append(
+			docDiag,
+			checkAnalysis(ctx, check, tokens, content, docIR, true)...,
+		)
+	}
+	return translateDiagnostics(docDiag), docIR, docDiag
 }
 
 // analyzeProgram analyzes content as a program, or as a module when module is true.
 func (s *Server) analyzeProgram(
 	ctx context.Context,
+	docURI uri.URI,
 	content string,
 	module bool,
 	cfg parser.Config,
+	tokens *tokenCache,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
 	if diag != nil {
 		return translateDiagnostics(*diag), ir.IR{}, nil
 	}
+	root, check, err := s.documentRoot(ctx, docURI)
+	if err != nil {
+		return failedAnalysis(err)
+	}
 	analyze := text.Analyze
 	if module {
 		analyze = text.AnalyzeModule
 	}
-	docIR, analysisDiag := analyze(ctx, t, s.cfg.NewRoot(), cfg)
-	if analysisDiag == nil {
+	docIR, analysisDiag := analyze(ctx, t, root, cfg)
+	var docDiag diagnostics.Diagnostics
+	if analysisDiag != nil {
+		docDiag = *analysisDiag
+	}
+	if check != nil && docDiag.Ok() {
+		docDiag = append(
+			docDiag,
+			checkAnalysis(ctx, check, tokens, content, docIR, false)...,
+		)
+	}
+	if len(docDiag) == 0 {
 		return nil, docIR, nil
 	}
-	pDiagnostics := translateDiagnostics(*analysisDiag)
-	return pDiagnostics, docIR, *analysisDiag
+	return translateDiagnostics(docDiag), docIR, docDiag
+}
+
+// checkAnalysis returns the diagnostics of check. analysis is the analysis of content,
+// a block when block is true, and tokens holds the tokens of content.
+func checkAnalysis(
+	ctx context.Context,
+	check Check,
+	tokens *tokenCache,
+	content string,
+	analysis ir.IR,
+	block bool,
+) diagnostics.Diagnostics {
+	err := check(ctx, func(name string) []protocol.Range {
+		return channelReads(ctx, tokens.of(content), analysis, block, name)
+	})
+	if err == nil {
+		return nil
+	}
+	if diag, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+		return *diag
+	}
+	return failure(err)
 }
 
 // publishDiagnostics synchronously parses and publishes diagnostics. Used for DidOpen,
@@ -664,7 +750,7 @@ func (s *Server) publishDiagnostics(
 	generation := s.generation
 	s.mu.RUnlock()
 
-	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
+	pDiagnostics, docIR, docDiag := s.analyze(ctx, docURI, content, meta, doc.tokens)
 	if s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
 		s.sendDiagnostics(ctx, docURI, pDiagnostics)
 	}

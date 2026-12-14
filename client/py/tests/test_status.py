@@ -235,7 +235,6 @@ class TestStatusClient:
         """Should be idempotent - deleting non-existent status should not error."""
         non_existent_key = str(uuid4())
 
-        # Should not raise an error
         client.statuses.delete(non_existent_key)
 
     def test_all_variants(self, client: sy.Synnax) -> None:

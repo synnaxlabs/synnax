@@ -52,9 +52,6 @@ export interface StoreState {
   drift: SliceState;
 }
 
-// Disabling consistent type definitions here because 'empty' interfaces can't be named,
-// which raises an error on build.
-
 export type MaybeKeyPayload = { key?: string };
 export interface KeyPayload {
   key: string;
@@ -136,7 +133,7 @@ export type Payload =
 /** A Drift action. */
 export type Action = PayloadAction<Payload>;
 
-// For some reason, delaying the reload causes Tauri to crash less
+// Tauri crashes less often when the reload is delayed.
 const RELOAD_DELAY = TimeSpan.milliseconds(50);
 const delayedReload = () =>
   setTimeout(() => window.location.reload(), RELOAD_DELAY.milliseconds);
@@ -548,10 +545,10 @@ export const restoreWindows = (current: SliceState, stored: SliceState): SliceSt
 };
 
 /**
- * Raises nextOrdinal past every assigned ordinal so new windows never collide,
- * and gives reserved windows missing one (state persisted before ordinals
- * existed) the next available number. Replaces entries in s.windows; never
- * mutates the window objects themselves.
+ * Raises nextOrdinal past every assigned ordinal so new windows never collide, and
+ * gives reserved windows missing one (state persisted before ordinals existed) the next
+ * available number. Replaces entries in s.windows; never mutates the window objects
+ * themselves.
  */
 export const ensureOrdinals = (s: SliceState): void => {
   let next = s.nextOrdinal ?? 1;

@@ -179,6 +179,16 @@ inline types::Param str_input(const std::string &name) {
 /// live.
 using InputValue = std::variant<x::json::json, std::shared_ptr<VarBinding>>;
 
+/// @brief opens the runtime state of prog with no channels, and throws when it fails.
+inline std::shared_ptr<runtime::state::State> open_state(const ir::IR &prog) {
+    auto [state, err] = runtime::state::State::open(
+        runtime::state::Config{.ir = prog, .channels = {}},
+        runtime::errors::noop_handler
+    );
+    if (err) throw std::runtime_error(err.message());
+    return state;
+}
+
 /// @brief owns the IR and state a node config is built from. Both outlive every config
 /// and state node handed out, so a fixture must stay alive for the test's duration.
 class Fixture {
@@ -210,6 +220,15 @@ public:
         return runtime::node::Config(this->prog, this->ir_node(), this->make_node());
     }
 };
+
+/// @brief returns a fixture for a program that holds only node.
+inline Fixture fixture_of(ir::Node node) {
+    ir::IR prog;
+    std::string key = node.key;
+    prog.nodes.push_back(std::move(node));
+    auto state = open_state(prog);
+    return Fixture(std::move(prog), std::move(state), std::move(key));
+}
 
 /// @brief NodeSpec declares a native's shape for building test configs: its type,
 /// outputs, and input params (names and types; values come from config).
@@ -265,11 +284,7 @@ struct NodeSpec {
         consumer.inputs = std::move(params);
         consumer.outputs = this->outputs;
         prog.nodes.push_back(std::move(consumer));
-        auto [state, err] = runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        );
-        if (err) throw std::runtime_error(err.message());
+        auto state = open_state(prog);
         for (const auto &[binding, key]: binds)
             binding->bind(*state, key);
         return Fixture(std::move(prog), std::move(state), "n");

@@ -14,7 +14,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -52,7 +51,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc, binder := openRoutes(db, layer)
-		answer = bind.Read(binder, svc.Plan)
+		answer = svc.PlanHandler(binder)
 		plan = folderPlanOf(answer)
 		apply = folderPlanOf(svc.ApplyHandler(binder))
 		proj = project.Project{Name: "folders"}

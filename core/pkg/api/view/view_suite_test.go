@@ -61,7 +61,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 })
 
-// grantOn grants the action on the objects to the subject.
 func grantOn(
 	ctx SpecContext,
 	subject resource.ID,

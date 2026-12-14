@@ -103,25 +103,68 @@ var _ = Describe("Group", Ordered, func() {
 		},
 	)
 
-	It(
-		"Should move an adopted index into the group of its free channel",
-		func(ctx SpecContext) {
-			name := UniqueChannelName()
-			orphan := channel.Channel{
-				Name:        name + "_time",
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &orphan)
-			})).To(Succeed())
-			calc := createFree(ctx, name, &g.Key)
-			Expect(calc.Index()).To(Equal(orphan.Key()))
-			Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
-		},
-	)
+	createOrphan := func(ctx SpecContext, name string, folder *group.Key) channel.Key {
+		GinkgoHelper()
+		orphan := channel.Channel{
+			Name:        name + "_time",
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+			Group:       folder,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &orphan)
+		})).To(Succeed())
+		return orphan.Key()
+	}
+
+	It("Should adopt an index in the folder of its free channel", func(
+		ctx SpecContext,
+	) {
+		name := UniqueChannelName()
+		orphan := createOrphan(ctx, name, &g.Key)
+		Expect(createFree(ctx, name, &g.Key).Index()).To(Equal(orphan))
+	})
+
+	It("Should not adopt an index in another folder", func(ctx SpecContext) {
+		name := UniqueChannelName()
+		orphan := createOrphan(ctx, name, nil)
+		calc := createFree(ctx, name, &g.Key)
+		Expect(calc.Index()).ToNot(Equal(orphan))
+		Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
+		Expect(retrieve(ctx, orphan).Group).To(BeNil())
+	})
+
+	It("Should delete a free index of the name in the folder that a free channel "+
+		"moves to", func(ctx SpecContext) {
+		name := UniqueChannelName()
+		calc := createFree(ctx, name, nil)
+		orphan := createOrphan(ctx, name, &g.Key)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
+		})).To(Succeed())
+		Expect(retrieve(ctx, calc.Key()).Index()).To(Equal(calc.Index()))
+		Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(orphan)).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
+	It("Should keep the index of a renamed free channel in the folder that a free "+
+		"channel of its old name moves to", func(ctx SpecContext) {
+		name := UniqueChannelName()
+		renamed := createFree(ctx, name, &g.Key)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				Rename(ctx, renamed.Key(), UniqueChannelName(), false)
+		})).To(Succeed())
+		calc := createFree(ctx, name, nil)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
+		})).To(MatchError(ContainSubstring(name + "_time")))
+		Expect(retrieve(ctx, renamed.Index()).Group).To(Equal(&g.Key))
+	})
 
 	It(
 		"Should refuse a free index whose name a folder holds before any write",
@@ -161,7 +204,7 @@ var _ = Describe("Group", Ordered, func() {
 	)
 
 	It(
-		"Should refuse an adopted index whose name a folder holds in its new group",
+		"Should refuse a free index whose name a folder holds in its group",
 		func(ctx SpecContext) {
 			name := UniqueChannelName()
 			orphan := channel.Channel{
@@ -238,7 +281,7 @@ var _ = Describe("Group", Ordered, func() {
 	It(
 		"Should delete the index of a free channel deleted by name",
 		func(ctx SpecContext) {
-			calc := createFree(ctx, UniqueChannelName(), &g.Key)
+			calc := createFree(ctx, UniqueChannelName(), nil)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
 					DeleteManyByNames(ctx, []string{calc.Name}, false)
@@ -292,21 +335,6 @@ var _ = Describe("Group", Ordered, func() {
 				return w.DeleteManyByNames(ctx, []string{c.Name}, false)
 			},
 		),
-	)
-
-	It(
-		"Should leave a shared index in place when its free channel is created again",
-		func(ctx SpecContext) {
-			name := UniqueChannelName()
-			old := createFree(ctx, name, nil)
-			shareIndex(ctx, old)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, old.Key(), false)
-			})).To(Succeed())
-			calc := createFree(ctx, name, &g.Key)
-			Expect(calc.Index()).To(Equal(old.Index()))
-			Expect(retrieve(ctx, calc.Index()).Group).To(BeNil())
-		},
 	)
 
 	It(
@@ -382,11 +410,13 @@ var _ = Describe("Group", Ordered, func() {
 				Name:     ch.Name,
 				DataType: ch.DataType,
 				IsIndex:  true,
+				Group:    &g.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
 					Create(ctx, &again, channel.RetrieveIfNameExists())
 			})).To(Succeed())
+			Expect(again.Key()).To(Equal(ch.Key()))
 			Expect(retrieve(ctx, ch.Key()).Group).To(Equal(&g.Key))
 		},
 	)
@@ -406,6 +436,134 @@ var _ = Describe("Group", Ordered, func() {
 			Entries(&ungrouped).
 			Exec(ctx, db)).To(Succeed())
 		Expect(channel.KeysFromChannels(ungrouped)).To(ConsistOf(out.Key()))
+	})
+
+	Describe("Within", func() {
+		var top, mid, low, beside group.Group
+		child := func(ctx SpecContext, name string, parent *group.Group) group.Group {
+			GinkgoHelper()
+			c := group.Group{Name: name, Scope: resource.TypeChannel}
+			if parent != nil {
+				c.Parent = new(parent.ResourceID())
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			return c
+		}
+		keysOf := func(ctx SpecContext, f channel.Filter) []channel.Key {
+			GinkgoHelper()
+			var res []channel.Channel
+			Expect(svc.NewRetrieve().Where(f).Entries(&res).Exec(ctx, db)).
+				To(Succeed())
+			return channel.KeysFromChannels(res)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			top = child(ctx, UniqueChannelName(), nil)
+			mid = child(ctx, "mid", &top)
+			low = child(ctx, "low", &mid)
+			beside = child(ctx, "beside", &top)
+		})
+
+		It("Should match the channels in a group and in every group under it", func(
+			ctx SpecContext,
+		) {
+			inMid, inLow := create(ctx, &mid.Key), create(ctx, &low.Key)
+			Expect(keysOf(ctx, channel.MatchWithin(mid.Key))).
+				To(ConsistOf(inMid.Key(), inLow.Key()))
+		})
+
+		It("Should match the channels in a group with no group under it", func(
+			ctx SpecContext,
+		) {
+			inLow := create(ctx, &low.Key)
+			Expect(keysOf(ctx, channel.MatchWithin(low.Key))).
+				To(ConsistOf(inLow.Key()))
+		})
+
+		It("Should leave out the channels beside and above a group", func(
+			ctx SpecContext,
+		) {
+			create(ctx, &top.Key)
+			create(ctx, &beside.Key)
+			create(ctx, nil)
+			inLow := create(ctx, &low.Key)
+			Expect(keysOf(ctx, channel.MatchWithin(mid.Key))).
+				To(ConsistOf(inLow.Key()))
+		})
+
+		It("Should match nothing for a key with no group", func(ctx SpecContext) {
+			create(ctx, &low.Key)
+			Expect(keysOf(ctx, channel.MatchWithin(uuid.New()))).To(BeEmpty())
+		})
+
+		It("Should not walk a group that AllowFolders refuses", func(ctx SpecContext) {
+			inTop, inMid, inLow := create(ctx, &top.Key), create(ctx, &mid.Key),
+				create(ctx, &low.Key)
+			allowed := func(id resource.ID) bool { return id != mid.ResourceID() }
+			within := func(key group.Key) []channel.Key {
+				GinkgoHelper()
+				var res []channel.Channel
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchWithin(key)).
+					AllowFolders(allowed).
+					Entries(&res).
+					Exec(ctx, db)).To(Succeed())
+				return channel.KeysFromChannels(res)
+			}
+			Expect(within(top.Key)).To(ConsistOf(inTop.Key()))
+			Expect(within(mid.Key)).To(BeEmpty())
+			Expect(within(low.Key)).To(ConsistOf(inLow.Key()))
+			Expect(keysOf(ctx, channel.MatchWithin(top.Key))).
+				To(ConsistOf(inTop.Key(), inMid.Key(), inLow.Key()))
+		})
+
+		It("Should match as a branch of an or", func(ctx SpecContext) {
+			inLow, inBeside := create(ctx, &low.Key), create(ctx, &beside.Key)
+			create(ctx, &top.Key)
+			f := MustSucceed(channel.MatchWhere(channel.Where{Or: []channel.Where{
+				{Within: []group.Key{mid.Key}},
+				{Groups: []group.Key{beside.Key}},
+			}}))
+			Expect(keysOf(ctx, f)).To(ConsistOf(inLow.Key(), inBeside.Key()))
+		})
+
+		It("Should keep groups to the channels directly in a group", func(
+			ctx SpecContext,
+		) {
+			inMid := create(ctx, &mid.Key)
+			create(ctx, &low.Key)
+			f := MustSucceed(channel.MatchWhere(channel.Where{
+				Groups: []group.Key{mid.Key},
+			}))
+			Expect(keysOf(ctx, f)).To(ConsistOf(inMid.Key()))
+		})
+
+		It("Should see the groups and channels that a transaction staged", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			staged := group.Group{
+				Name:   "staged",
+				Scope:  resource.TypeChannel,
+				Parent: new(low.ResourceID()),
+			}
+			Expect(groupSvc.NewWriter(tx).Create(ctx, &staged)).To(Succeed())
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+				Group:    &staged.Key,
+			}
+			Expect(svc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
+			var res []channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchWithin(mid.Key)).
+				Entries(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(channel.KeysFromChannels(res)).To(ConsistOf(ch.Key()))
+			Expect(keysOf(ctx, channel.MatchWithin(mid.Key))).To(BeEmpty())
+		})
 	})
 
 	It("Should refuse to delete a group that holds a channel", func(ctx SpecContext) {

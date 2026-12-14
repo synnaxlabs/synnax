@@ -98,23 +98,24 @@ func (b *builtinSet) keys() []Key {
 // work through Writer.Declare.
 func (s *Service) IsBuiltin(k Key) bool { return s.builtins.Load().contains(k) }
 
-// Declare finds the channel named ch.Name or creates ch, and makes its key a built-in
-// channel when the transaction commits. A channel of that name at the root, with the
-// data type and virtual flag of ch, becomes the built-in, unless the holder of one of
-// its uses computes it. Declare renames any other channel of that name, and a folder of
-// that name at the root, with the first free suffix (_2, _3) and writes a warning
-// status for each. Declare fills ch with the stored channel. It returns an error when
-// another built-in holds the name.
+// Declare finds the channel named ch.Name at the top level or creates ch there, and
+// makes its key a built-in channel when the transaction commits. A channel of that name
+// at the top level, with the data type and virtual flag of ch, becomes the built-in,
+// unless the holder of one of its uses computes it. Otherwise Declare renames that
+// channel with the first free suffix (_2, _3) and writes a warning status for it.
+// Before it creates ch, it renames a folder of that name at the top level the same way.
+// Channels of that name in folders stay as they are. Declare fills ch with the stored
+// channel. It returns an error when another built-in holds the name.
 func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	var holders []Channel
 	if err := w.svc.NewRetrieve().
-		Where(MatchNames(ch.Name)).
+		Where(MatchSiblings(group.Sibling{Name: ch.Name})).
 		Entries(&holders).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	match := slices.IndexFunc(holders, func(h Channel) bool {
-		return h.Group == nil && h.DataType == ch.DataType && h.Virtual == ch.Virtual
+		return h.DataType == ch.DataType && h.Virtual == ch.Virtual
 	})
 	if match >= 0 {
 		computed, err := w.computed(ctx, holders[match].Key())
@@ -254,8 +255,8 @@ func (w Writer) warnRenamed(ctx context.Context, noun, from, next, todo string) 
 	})
 }
 
-// freeName returns name with the first suffix (_2, _3) that no channel holds, and that
-// no folder or tombstone holds in the folder g.
+// freeName returns name with the first suffix (_2, _3) that no channel, folder, or
+// tombstone holds in the folder g.
 func (w Writer) freeName(
 	ctx context.Context,
 	name string,
@@ -268,7 +269,7 @@ func (w Writer) freeName(
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s_%d", name, i)
 		taken, err := w.svc.NewRetrieve().
-			Where(MatchNames(candidate)).
+			Where(MatchSiblings(siblingOf(g, candidate))).
 			Exists(ctx, w.tx)
 		if err == nil && !taken {
 			_, taken, err = w.svc.indexes.sibling.Holder(

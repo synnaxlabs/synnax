@@ -40,7 +40,6 @@ const (
 	PathEnumerationDispatch     = "/enumeration/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
-	PathDeviceDispatch          = "/device/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
 	PathArcDirectoryDispatch    = "/arc/directory/dispatch"
 	PathViewDispatch            = "/view/dispatch"
@@ -62,6 +61,7 @@ const (
 	PathTCPServerDispatch       = "/tcp/server/dispatch"
 	PathSerialPortDispatch      = "/serial/port/dispatch"
 	PathUDPSocketDispatch       = "/udp/socket/dispatch"
+	PathWebSocketServerDispatch = "/websocket/server/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -96,7 +96,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
-		PathDeviceDispatch:          batch.Route(l.Device.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
 		PathArcDirectoryDispatch:    batch.Route(l.Arc.DispatchDirectory),
 		PathViewDispatch:            batch.Route(l.View.Dispatch),
@@ -118,5 +117,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),
 		PathUDPSocketDispatch:       batch.Route(l.UDPSocket.Dispatch),
+		PathWebSocketServerDispatch: batch.Route(l.WebSocketServer.Dispatch),
 	}
 }

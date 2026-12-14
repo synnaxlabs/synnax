@@ -16,9 +16,8 @@ import (
 	"io"
 )
 
-// Reader makes it easy to read various primitive data types from binary using a given
-// byte order. Unlike encoding/binary.Read, this avoids reflection overhead by using
-// direct byte operations.
+// Reader reads primitive data types from an io.Reader in a given byte order, without
+// the reflection cost of encoding/binary.Read.
 type Reader struct {
 	r         io.Reader
 	byteOrder binary.ByteOrder

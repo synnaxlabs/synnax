@@ -17,8 +17,9 @@ functions. Language spec: `arc/docs/spec.md`.
 
 ## Language gotchas
 
-- Logical operators (`and`/`or`/`not`) take `bool` only. `^` is exponentiation; there
-  are no bitwise operators.
+- Logical operators (`and`/`or`/`not`) take `bool` or `series bool` only. With a series
+  operand, `and` and `or` do not short-circuit. `^` is exponentiation; there are no
+  bitwise operators.
 - Stage flows run concurrently each cycle; no same-tick read-after-write; first truthy
   `=>` transition in line order wins; stage entry ignores pre-activation channel writes.
   Details + test patterns: `docs/agents/integration-test.md`.

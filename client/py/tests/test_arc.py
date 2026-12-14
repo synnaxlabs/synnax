@@ -441,7 +441,6 @@ class TestArcTask:
         task = sy.arc.Task(name=f"Test Arc Task {uuid4()}", arc_key=arc.key)
         created = create_arc_task(client, task)
         retrieved = client.tasks.retrieve(key=created.key)
-        # Wrap the generic Task as an ArcTask
         arc_task = sy.arc.Task(internal=retrieved)
         assert arc_task.config.arc_key == arc.key
         assert arc_task.config.auto_start is False

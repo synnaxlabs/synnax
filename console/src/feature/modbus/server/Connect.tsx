@@ -31,6 +31,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/modbus/server/queries";
+import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -153,13 +154,12 @@ const Connect = ({
                     path={tcp.address.host}
                     label="Host"
                     padHelpText={false}
+                    grow
                     inputProps={HOST_INPUT_PROPS}
                   />
-                  <Form.NumericField
+                  <Address.PortField
                     path={tcp.address.port}
-                    label="Port"
-                    padHelpText={false}
-                    inputProps={PORT_INPUT_PROPS}
+                    defaultPort={DEFAULT_TCP_PORT}
                   />
                 </Flex.Box>
               ) : (
@@ -291,13 +291,10 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "localhost" } as const;
+// Matches DEFAULT_TCP_PORT in the Driver, which an absent port takes.
+const DEFAULT_TCP_PORT = 502;
 
-const PORT_INPUT_PROPS = {
-  bounds: { lower: 1, upper: 65535 },
-  integer: true,
-  showDragHandle: false,
-} as const;
+const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "localhost" } as const;
 
 const SERIAL_PORT_INPUT_PROPS = {
   autoFocus: true,

@@ -19,7 +19,6 @@ __lazy_modules__ = [
     "synnax.calculation",
     "synnax.channel",
     "synnax.control",
-    "synnax.device",
     "synnax.enumeration",
     "synnax.exceptions",
     "synnax.framer",
@@ -77,6 +76,7 @@ from synnax import (
     tcp,
     tls,
     udp,
+    websocket,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -92,7 +92,6 @@ from synnax.arc import (
 )
 from synnax.channel import Channel
 from synnax.control import Controller
-from synnax.device import Device
 from synnax.exceptions import (
     AccessDenied,
     AuthError,
@@ -100,6 +99,7 @@ from synnax.exceptions import (
     ControlError,
     ExpiredLicense,
     ExpiredToken,
+    InProgressError,
     InvalidLicense,
     InvalidToken,
     LicenseEditionMismatch,
@@ -212,7 +212,6 @@ __all__ = [
     "CrudeTimestamp",
     "DataType",
     "Density",
-    "Device",
     "Edge",
     "Error",
     "ExpiredLicense",
@@ -222,6 +221,7 @@ __all__ = [
     "GraphEdge",
     "GraphNode",
     "Handle",
+    "InProgressError",
     "InvalidLicense",
     "InvalidToken",
     "Iterator",
@@ -313,4 +313,5 @@ __all__ = [
     "tcp",
     "tls",
     "udp",
+    "websocket",
 ]

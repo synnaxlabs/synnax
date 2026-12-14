@@ -31,6 +31,7 @@ import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { Portal } from "@/platform/portal";
 import { createTestPortal } from "@/platform/portal/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -132,9 +133,10 @@ export const renderModalHook = <T,>(
  * press, which the browser sends from wherever the focus is.
  */
 export const pressEscape = async (): Promise<void> => {
-  // jsdom specs import this file too, and vitest/browser loads only in a browser.
-  const { userEvent } = await import("vitest/browser");
   await act(async () => {
+    // jsdom specs import this file too, and vitest/browser loads only in a browser.
+    // The import yields to timers, so it runs inside the act scope.
+    const { userEvent } = await import("vitest/browser");
     await userEvent.keyboard("{Escape}");
   });
 };
@@ -210,13 +212,17 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     additionalRegistry,
     bindings,
   });
+  // The Console draws its modals under the tree provider of its root, which the change
+  // dialog reads.
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
       <ClockProvider value={clock}>
         <Analytics.Provider sink={analytics}>
-          {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
-          <Modals.Stack />
-          {extra}
+          <Tree.Provider items={{}}>
+            {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
+            <Modals.Stack />
+            {extra}
+          </Tree.Provider>
         </Analytics.Provider>
       </ClockProvider>
     </Console>
@@ -331,6 +337,17 @@ export const findSurface = (): HTMLElement => {
   const surface = dialog.querySelector<HTMLElement>(":scope > .lyra--modal");
   if (surface == null) throw new Error("modal surface not found");
   return surface;
+};
+
+/**
+ * Whether the top open modal draws. A pending modal holds the page but draws nothing. A
+ * dropdown open in the modal does not count as a second modal.
+ */
+export const isModalDrawn = (): boolean => {
+  const modals = document.querySelectorAll("dialog[open]");
+  const top = modals.item(modals.length - 1);
+  if (top == null) throw new Error("no open modal");
+  return getComputedStyle(top).visibility === "visible";
 };
 
 /** Finds the icon-only dismiss button a modal Header renders. */

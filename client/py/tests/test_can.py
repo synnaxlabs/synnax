@@ -22,7 +22,7 @@ def _create_bus(
         sy.can.bus.Bus(
             name=random_name(),
             rack=rack,
-            interface="can0",
+            adapter=sy.can.bus.SocketcanAdapter(interface="can0"),
             listen_only=listen_only,
         )
     )

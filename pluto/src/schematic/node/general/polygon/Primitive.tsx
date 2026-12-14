@@ -25,6 +25,22 @@ interface RenderProps extends Omit<
   className?: string;
 }
 
+const padding = (strokeWidth: number): number => 2 * (strokeWidth + 1);
+
+/** @returns the side length of a polygon whose drawn width is width. */
+export const sideLengthOfWidth = (
+  width: number,
+  numSides: number,
+  strokeWidth: number = Border.DEFAULT_STROKE_WIDTH,
+): number =>
+  Math.max(
+    1,
+    Math.round(
+      (width / Primitive.BASE_SCALE - padding(strokeWidth)) *
+        Math.sin(Math.PI / numSides),
+    ),
+  );
+
 const calculatePolygonVertices = (
   numSides: number,
   sideLength: number,
@@ -105,10 +121,10 @@ export const Polygon = ({
   borderRadius,
   strokeWidth = Border.DEFAULT_STROKE_WIDTH,
 }: RenderProps): ReactElement => {
-  const padding = 2 * (strokeWidth + 1);
-  const vertices = calculatePolygonVertices(numSides, sideLength, rotation, padding);
+  const pad = padding(strokeWidth);
+  const vertices = calculatePolygonVertices(numSides, sideLength, rotation, pad);
   const path = generateRoundedPolygonPath(vertices, sideLength, borderRadius ?? 0);
-  const size = 2 * (sideLength / (2 * Math.sin(Math.PI / numSides))) + padding;
+  const size = 2 * (sideLength / (2 * Math.sin(Math.PI / numSides))) + pad;
   return (
     <Primitive.Div className={CSS.cls(className, CSS.B("polygon"))}>
       <Primitive.SVG

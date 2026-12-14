@@ -30,7 +30,10 @@ var _ = Describe(
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					append([]cesium.Option{cesium.WithFS(xfs.NewMem())}, opts...)...,
+					append([]cesium.Option{
+						cesium.WithFS(xfs.NewMem()),
+						cesium.WithLogFileSize(minLogFileSize),
+					}, opts...)...,
 				))
 				stop := StartRun(db.Run)
 				DeferCleanup(func() {
@@ -39,11 +42,7 @@ var _ = Describe(
 				})
 				idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 				keys := []cesium.ChannelKey{idx, data}
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Float64T},
-				)).To(Succeed())
+				createWithIndex(ctx, db, idx, data, telem.Float64T)
 				// write writes ten samples from start in a writer of its own, so each
 				// call makes a domain of its own.
 				write := func(ctx context.Context, start int, first float64) {

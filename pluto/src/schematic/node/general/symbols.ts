@@ -46,13 +46,13 @@ export const REGISTRY = {
   value: Value.spec,
 } as const satisfies Partial<Record<schematic.NodeConfigType, unknown>>;
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in general symbol to its spec. */
 export const BUILTINS = {
   light: LIGHT,
   switch: SWITCH,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in general symbol to its names. */
 export const NAMES = {
   light: { name: "Light", label: "Light" },
   switch: { name: "Switch", label: "Switch" },

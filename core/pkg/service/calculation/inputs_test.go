@@ -57,6 +57,7 @@ var _ = Describe("Service", func() {
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channels,
+			Framer:  node.Framer,
 		}))
 	})
 	// createChannel creates ch, and the calculation of expression and ops that writes
@@ -192,6 +193,13 @@ var _ = Describe("Service", func() {
 		) {
 			base := create(ctx, "")
 			Expect(inputs(ctx, nil, unsaved("return "+base.Name+" * 2"))).
+				To(ConsistOf(base.Key()))
+		})
+		It("Should return the channels that a calculation with no value reads", func(
+			ctx SpecContext,
+		) {
+			base := create(ctx, "")
+			Expect(inputs(ctx, nil, unsaved("x := "+base.Name+" * 2"))).
 				To(ConsistOf(base.Key()))
 		})
 		It("Should read through the given snapshot", func(ctx SpecContext) {

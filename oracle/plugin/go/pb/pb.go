@@ -460,7 +460,8 @@ func (p *Plugin) addEnumTranslators(
 ) {
 	for i := range enums {
 		e := enums[i]
-		if omit.IsSkipped(e, "pb") || omit.IsType(e, "go") {
+		if omit.IsSkipped(e, "pb") || omit.IsType(e, "go") ||
+			resolution.DropsUnknown(e) {
 			continue
 		}
 		enumPBPath := output.GetPBPath(e)
@@ -1926,6 +1927,27 @@ func (p *Plugin) generateEnumArrayConversion(
 	return forward, backward, true
 }
 
+// dropUnknownArrayConversion translates a slice of an enum with @unknown drop, which
+// protobuf holds as strings. The backward conversion drops each value that no member
+// has.
+func (p *Plugin) dropUnknownArrayConversion(
+	resolved resolution.Type,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string, ok bool) {
+	goName, ok := p.qualifiedDistinctGoName(resolved, data)
+	if !ok {
+		return "", "", false
+	}
+	data.AddExternal("github.com/samber/lo")
+	data.AddInternal("xpb", "github.com/synnaxlabs/x/pb")
+	forward = fmt.Sprintf(
+		"lo.Map(%s, func(v %s, _ int) string { return string(v) })",
+		goField, goName,
+	)
+	return forward, fmt.Sprintf("xpb.KnownEnums[%s](%s)", goName, pbField), true
+}
+
 // generateTypeDefConversion converts a distinct type over a primitive. A Go distinct
 // type is a defined type, which has none of its base's methods, so it converts to and
 // from its base around the base's own conversion.
@@ -2024,6 +2046,11 @@ func (p *Plugin) elementArrayConversion(
 	elemResolved, ok := elemType.Resolve(data.table)
 	// An alias element converts as the type it stands for.
 	elem, elemRef, dealiased := resolution.Dealias(elemType, data.table)
+	if dealiased && resolution.DropsUnknown(elem) {
+		if f, b, ok := p.dropUnknownArrayConversion(elem, data, goField, pbField); ok {
+			return f, b, false, false
+		}
+	}
 	if dealiased {
 		if f, b, converted := p.namedArrayConversion(
 			elem,
@@ -2276,11 +2303,9 @@ func (p *Plugin) generateNestedArrayConversion(
 ) (forward, backward string, hasError bool) {
 	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
 
-	// Delegate per-element conversion to the inner slice's existing XYZToPB / XYZFromPB
-	// helpers. This preserves type safety and error propagation for nested named-slice
-	// fields (e.g., Strata []Members). Falls back to the earlier broken lo.Map form
-	// only for [][]primitive, which has no struct helper to call — that path was not
-	// used by any schema at the time this fix landed.
+	// Delegate per-element conversion to the inner slice's XYZToPB / XYZFromPB helpers,
+	// which keep each element's error (e.g., Strata []Members). A [][]primitive has no
+	// such helper and falls back to lo.Map.
 	if f, b, ok := p.generateStructNestedArrayConversion(
 		typeRef,
 		data,

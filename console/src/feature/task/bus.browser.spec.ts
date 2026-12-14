@@ -20,6 +20,8 @@ import { TCP } from "@/feature/tcp";
 import { createServer } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
 import { createSocket } from "@/feature/udp/testutil";
+import { WebSocket } from "@/feature/websocket";
+import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import type { Bus } from "@/platform/bus";
 import { ICD } from "@/platform/icd";
 import {
@@ -94,6 +96,16 @@ const MAKES: Make[] = [
       },
     },
     createDevice: createSocket,
+  },
+  {
+    name: "WebSocket",
+    task: WebSocket.Task,
+    channels: WebSocket.Server.CHANNELS,
+    createDevice: async (client) =>
+      await createWebSocketServer(
+        client,
+        (await client.racks.create({ name: uniqueName("websocket_rack") })).key,
+      ),
   },
 ];
 

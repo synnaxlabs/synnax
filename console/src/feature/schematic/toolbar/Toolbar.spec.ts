@@ -208,8 +208,8 @@ describe("Toolbar", () => {
       expect(screen.queryByLabelText("Change symbol")).toBeNull();
     });
 
-    it("marks the current symbol in the symbols tab", async () => {
-      await renderSelected({ n1: createValveNode() });
+    // isMarked returns whether the symbols tab marks the item with the name as current.
+    const isMarked = async (name: string): Promise<boolean | undefined> => {
       fireEvent.click(await screen.findByLabelText("Change symbol"));
       const symbols = await waitFor(() => {
         const el = document.querySelector<HTMLElement>(".console-schematic__symbols");
@@ -217,12 +217,23 @@ describe("Toolbar", () => {
         return el;
       });
       fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
-        target: { value: "Generic" },
+        target: { value: name },
       });
-      const current = (
-        await within(symbols).findByText("Generic", { selector: "small" })
-      ).parentElement;
-      expect(current?.classList.contains("lyra--selected")).toBe(true);
+      const item = (await within(symbols).findByText(name, { selector: "small" }))
+        .parentElement;
+      return item?.classList.contains("lyra--selected");
+    };
+
+    it("marks the current symbol in the symbols tab", async () => {
+      await renderSelected({
+        n1: createValveNode({ spec: { type: "builtin", name: "solenoid_valve" } }),
+      });
+      expect(await isMarked("Solenoid")).toBe(true);
+    });
+
+    it("marks the item that the alias of the symbol stands for", async () => {
+      await renderSelected({ n1: createValveNode() });
+      expect(await isMarked("Gate")).toBe(true);
     });
 
     it("changes the symbol without adding one", async () => {

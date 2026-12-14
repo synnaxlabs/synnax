@@ -130,7 +130,7 @@ func (t *Tracer) Trace(
 // the propagation of context cancellation but the preservation of tracing:
 //
 //	func myFunc(ctx context.Context) {
-//		// Transfer the trace so the given context cant be used for cancellation,
+//		// Transfer the trace so the given context can't be used for cancellation.
 //		ctx = ins.T.Transfer(ctx, context.Background())
 //		// Will never return.
 //		<-ctx.Done()

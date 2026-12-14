@@ -88,7 +88,7 @@ func (s *Committed) seekBlock(
 		return lo, nil
 	}
 	after, err := first(func(fp uint32) bool { return fp > pos })
-	if err != nil || n == 0 {
+	if err != nil {
 		return 0, 0, err
 	}
 	if after == 0 {

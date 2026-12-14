@@ -44,6 +44,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
 
@@ -78,7 +79,8 @@ var _ = Describe("CompileProgram", func() {
 
 		result := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 		Expect(result.Key).To(Equal(a.Base().Key))
-		Expect(result.Program.IR).ToNot(BeNil())
+		add := MustBeOk(result.Program.Functions.Find("add"))
+		Expect(add.Inputs).To(HaveLen(2))
 	})
 
 	It("Should refuse a module, which never runs", func(ctx SpecContext) {
@@ -147,17 +149,35 @@ var _ = Describe("CompileProgram", func() {
 })
 
 var _ = Describe("OpenService", func() {
-	It("Should refuse a config with no group service", func(ctx SpecContext) {
-		Expect(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:         db,
-			Table:      arcTable,
-			Channel:    channelSvc,
-			Task:       taskSvc,
-			MatchTasks: arcTaskSvc.MatchArcs,
-			Status:     statusSvc,
-			ImEx:       imex.NewService(),
-		})).Error().To(MatchError(ContainSubstring("group: must be non-nil")))
-	})
+	DescribeTable(
+		"Should refuse a config with no service",
+		func(ctx SpecContext, unset func(*arc.ServiceConfig), msg string) {
+			cfg := arc.ServiceConfig{
+				DB:          db,
+				Table:       arcTable,
+				Channel:     channelSvc,
+				Group:       groupSvc,
+				Task:        taskSvc,
+				MatchTasks:  arcTaskSvc.MatchArcs,
+				Status:      statusSvc,
+				Calculation: calculationSvc,
+				ImEx:        imex.NewService(),
+			}
+			unset(&cfg)
+			Expect(arc.OpenService(ctx, cfg)).Error().
+				To(MatchError(ContainSubstring(msg)))
+		},
+		Entry(
+			"group",
+			func(c *arc.ServiceConfig) { c.Group = nil },
+			"group: must be non-nil",
+		),
+		Entry(
+			"calculation",
+			func(c *arc.ServiceConfig) { c.Calculation = nil },
+			"calculation: must be non-nil",
+		),
+	)
 
 	DescribeTable(
 		"Should refuse a local channel limit out of bounds",
@@ -170,6 +190,7 @@ var _ = Describe("OpenService", func() {
 				Task:              taskSvc,
 				MatchTasks:        arcTaskSvc.MatchArcs,
 				Status:            statusSvc,
+				Calculation:       calculationSvc,
 				ImEx:              imex.NewService(),
 				LocalChannelLimit: limit,
 			})).Error().To(MatchError(ContainSubstring("local_channel_limit: " + msg)))
@@ -277,6 +298,47 @@ var _ = Describe("NewLSP", func() {
 			DiagnosticMessage,
 			ContainSubstring("lsp_stand.lsp_pt does not exist"),
 		)))
+	})
+
+	It("Should warn at a bare name while a channel of that name is in a folder that "+
+		"Arc cannot read", func(ctx SpecContext) {
+		folder := group.Group{Name: "LSP Stand", Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &folder)
+		})).To(Succeed())
+		for _, g := range []*group.Key{nil, &folder.Key} {
+			ch := channel.Channel{
+				Name:     "lsp_namesake",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    g,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+		}
+		server := MustSucceed(svc.NewLSP(lspConfig))
+		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
+		client := &MockClient{}
+		server.SetClient(client)
+		OpenArcDocument(
+			server,
+			ctx,
+			"file:///namesake.arc",
+			"func test() {\n\tx := lsp_namesake\n}",
+		)
+		Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
+			HaveField("Severity", protocol.DiagnosticSeverityWarning),
+			WithTransform(DiagnosticMessage, ContainSubstring(
+				`'lsp_namesake' reads the channel that is not in a folder, not `+
+					`"LSP Stand.lsp_namesake"`,
+			)),
+		)))
+
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Rename(ctx, folder.Key, "lsp_stand_b")
+		})).To(Succeed())
+		Eventually(client.Diagnostics).Should(BeEmpty())
 	})
 
 	Context("Read access", func() {
@@ -584,6 +646,28 @@ var _ = Describe("Channel names", func() {
 			Not(ContainSubstring("new_root_ch")),
 		)))
 	})
+
+	It("Should name no channel in the stored hint of a member that an imported "+
+		"module does not hold", func(ctx SpecContext) {
+		m := newModule(arc.Base{
+			Name: "names_pumps",
+			Source: arc.Source{
+				Variant: arc.TextSource{Text: text.Text{Raw: "func f() {}"}},
+			},
+		})
+		create(ctx, &m)
+		a := newAutomation(arc.Base{
+			Name: "names_member",
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "import names_pumps\n\nfunc g() {\n\tx := names_pumps.new_root_c\n}",
+			}}},
+		})
+		create(ctx, &a)
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: new_root_c\n"),
+			Not(ContainSubstring("new_root_ch")),
+		)))
+	})
 })
 
 var _ = Describe("LocalChannelLimit", func() {
@@ -598,6 +682,7 @@ var _ = Describe("LocalChannelLimit", func() {
 			Task:              taskSvc,
 			MatchTasks:        arcTaskSvc.MatchArcs,
 			Status:            statusSvc,
+			Calculation:       calculationSvc,
 			ImEx:              imex.NewService(),
 			TaskSyncDebounce:  5 * telem.Millisecond,
 			LocalChannelLimit: 1,
@@ -683,6 +768,7 @@ var _ = Describe("Build", func() {
 			Task:             taskSvc,
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
+			Calculation:      calculationSvc,
 			ImEx:             imex.NewService(),
 			TaskSyncDebounce: 5 * telem.Millisecond,
 			Compile:          compile,
@@ -970,5 +1056,17 @@ var _ = Describe("Build", func() {
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored.Config).To(HaveKeyWithValue("hash", programHash(ctx, a)))
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[arc.Key]{
+			Keys: []arc.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })

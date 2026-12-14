@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "client/cpp/rack/key.h"
@@ -41,9 +42,9 @@ struct RetrieveRequest;
 struct Bus;
 struct RetrieveResponse;
 
-constexpr const char *BACKEND_SOCKETCAN = "socketcan";
-
 constexpr const char *ORDER_FIELD_NAME = "name";
+
+constexpr const char *BACKEND_SOCKETCAN = "socketcan";
 
 using Key = x::uuid::UUID;
 
@@ -69,7 +70,7 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief bus is the key of the bus.
     Key bus;
-    /// @brief connected is true when a task on the bus holds its interface open.
+    /// @brief connected is true when a task on the bus holds its adapter open.
     bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
@@ -150,6 +151,34 @@ struct Cursor {
     from_proto(const ::api::can_bus::pb::Cursor &pb);
 };
 
+/// @brief SocketcanAdapter reaches the bus through a Linux SocketCAN network interface.
+struct SocketcanAdapter {
+    std::string backend = BACKEND_SOCKETCAN;
+    /// @brief interface is the name of the network interface that the Driver opens,
+    /// such as can0.
+    std::string interface;
+
+    static SocketcanAdapter parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::AdapterSocketcanPayload;
+    [[nodiscard]] std::
+        pair<::service::can_bus::pb::AdapterSocketcanPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<SocketcanAdapter, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::AdapterSocketcanPayload &pb);
+};
+
+/// @brief Adapter is the CAN adapter that the Driver opens to reach a bus.
+using Adapter = std::variant<SocketcanAdapter>;
+
+Adapter parse_adapter(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Adapter &value);
+[[nodiscard]] std::pair<::service::can_bus::pb::Adapter, x::errors::Error>
+to_proto(const Adapter &value);
+std::pair<Adapter, x::errors::Error>
+adapter_from_proto(const ::service::can_bus::pb::Adapter &pb);
+
 /// @brief Order is a sort of buses.
 struct Order {
     /// @brief field is the field to sort by. Records with equal values sort in storage
@@ -221,7 +250,7 @@ struct RetrieveRequest {
     from_proto(const ::api::can_bus::pb::RetrieveRequest &pb);
 };
 
-/// @brief Bus is a CAN bus that a rack's Driver reaches through a network interface.
+/// @brief Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 struct Bus {
     /// @brief key uniquely identifies the bus.
     Key key;
@@ -229,11 +258,8 @@ struct Bus {
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the bus.
     std::string name;
-    /// @brief backend is the driver library that the Driver reaches the bus through.
-    std::string backend = BACKEND_SOCKETCAN;
-    /// @brief interface is the name of the network interface that the Driver opens to
-    /// reach the bus, such as can0.
-    std::string interface;
+    /// @brief adapter is the CAN adapter that the Driver opens to reach the bus.
+    Adapter adapter;
     /// @brief bitrate is the nominal bitrate of the bus, in bits/s.
     std::uint32_t bitrate = 500000;
     /// @brief fd configures CAN FD. Absent when the bus carries only classic frames.

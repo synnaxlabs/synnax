@@ -9,7 +9,6 @@
 
 import {
   arc,
-  device,
   ethercat,
   group,
   ni,
@@ -129,7 +128,7 @@ describe("rack tree item", () => {
         root,
         destination,
         ancestors: [root],
-        moved: [{ id, ancestors }],
+        moved: [{ id, name: id.key, ancestors }],
       });
 
     it("should accept a group of its own rack", () => {
@@ -141,7 +140,9 @@ describe("rack tree item", () => {
     });
 
     it("should refuse a legacy device", () => {
-      expect(canDrop(device.resourceID("d"), [rack.resourceID(1), root])).toBe(false);
+      expect(canDrop({ type: "device", key: "d" }, [rack.resourceID(1), root])).toBe(
+        false,
+      );
     });
 
     it("should accept a typed device of its own rack out of a group", () => {
@@ -325,6 +326,81 @@ describe("rack groups", () => {
     expect(screen.queryByText(grouped.name)).toBeNull();
     expandTreeRow(g.name);
     expect(await findTreeRow(grouped.name)).not.toBeNull();
+  });
+});
+
+describe("rack NI devices", () => {
+  it("should list an NI module under its chassis, not on the rack", async () => {
+    const r = await createRack();
+    const chassis = await client.ni.chassis.create({
+      rack: r.key,
+      name: uniqueName("chassis"),
+      resourceName: uniqueName("res"),
+      model: "cDAQ-9178",
+    });
+    const createDevice = async (holder?: ni.chassis.Key) =>
+      await client.ni.devices.create({
+        rack: r.key,
+        name: uniqueName("ni_device"),
+        resourceName: uniqueName("res"),
+        model: "NI 9205",
+        chassis: holder,
+      });
+    const mod = await createDevice(chassis.key);
+    const standalone = await createDevice();
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, ...NI.Chassis.TREE_ITEMS, ...NI.TREE_ITEMS },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    await findTreeRow(standalone.name);
+    await findTreeRow(chassis.name);
+    expect(screen.queryByText(mod.name)).toBeNull();
+    expandTreeRow(chassis.name);
+    expect(await findTreeRow(mod.name)).not.toBeNull();
+  });
+
+  it("should move an NI module under the rack when it leaves its chassis", async () => {
+    const r = await createRack();
+    const chassis = await client.ni.chassis.create({
+      rack: r.key,
+      name: uniqueName("chassis"),
+      resourceName: uniqueName("res"),
+      model: "cDAQ-9178",
+    });
+    const mod = await client.ni.devices.create({
+      rack: r.key,
+      name: uniqueName("ni_device"),
+      resourceName: uniqueName("res"),
+      model: "NI 9205",
+      chassis: chassis.key,
+    });
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, ...NI.Chassis.TREE_ITEMS, ...NI.TREE_ITEMS },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    await findTreeRow(chassis.name);
+    expect(screen.queryByText(mod.name)).toBeNull();
+    await createTestClient().ni.devices.dispatch(
+      mod.key,
+      ni.device.set({ path: ["chassis"], value: null }),
+    );
+    expect(await findTreeRow(mod.name)).not.toBeNull();
   });
 });
 
