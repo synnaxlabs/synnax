@@ -101,9 +101,8 @@ class Drainer {
     void run();
     /// @brief waits for span or a stop. Returns false on a stop.
     bool wait(x::telem::TimeSpan span);
-    /// @brief the channels of a segment and the time of its next frame to send.
+    /// @brief the time of the next frame of a segment to send.
     struct Head {
-        std::vector<std::uint32_t> channels;
         std::optional<x::telem::Timestamp> next;
     };
 
