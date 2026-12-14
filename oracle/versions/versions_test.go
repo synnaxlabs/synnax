@@ -794,7 +794,9 @@ Node struct {
 }
 `,
 			})
-			Expect(r.File("schemas/x/node", 0)).Error().To(HaveOccurred())
+			Expect(r.File("schemas/x/node", 0)).Error().To(MatchError(
+				ContainSubstring("failed to import schemas/x/telem"),
+			))
 		})
 	})
 
