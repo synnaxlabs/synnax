@@ -67,7 +67,6 @@ var _ = Describe("Cutover", func() {
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
-			Rack:   rackSvc,
 		}))
 	})
 
@@ -106,7 +105,7 @@ var _ = Describe("Cutover", func() {
 			d.Name = "T7-0001"
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &d)
+			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, d)
 		})
 		return d
 	}
@@ -491,7 +490,7 @@ var _ = Describe("Cutover", func() {
 			Model:    "NI 9205",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &ni)
+			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, ni)
 		})
 		openLabJack(ctx)
 		Expect(devices.NewRetrieve().

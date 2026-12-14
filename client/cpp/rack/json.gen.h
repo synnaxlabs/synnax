@@ -47,7 +47,7 @@ inline Rack Rack::parse(x::json::Parser parser) {
                     std::vector<std::string>{}
                 );
                 std::erase_if(values, [](const std::string &v) {
-                    return !INTEGRATION_VALUES.contains(v);
+                    return !is_integration(v);
                 });
                 return values;
             }(),

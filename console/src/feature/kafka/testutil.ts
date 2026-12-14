@@ -96,9 +96,11 @@ export const createRack = async (client: Synnax): Promise<rack.Rack> =>
 export const createTypedCluster = async (
   client: Synnax,
   rack: rack.Key,
+  overrides: Partial<kafka.cluster.New> = {},
 ): Promise<kafka.cluster.Cluster> =>
   await client.kafka.clusters.create({
     rack,
     name: uniqueName("kafka_cluster"),
     brokers: [{ host: "kafka.example.com" }],
+    ...overrides,
   });

@@ -179,6 +179,7 @@ jobs:
       protobuf: ${{ steps.filter.outputs.protobuf }}
       py_packages: ${{ steps.filter.outputs.py_packages }}
       scripts: ${{ steps.filter.outputs.scripts }}
+      spec0_py: ${{ steps.filter.outputs.spec0_py }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
       runners: ${{ steps.filter.outputs.runners }}
       tls: ${{ steps.filter.outputs.tls }}
@@ -537,13 +538,14 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as for the Python client.
   client-ts:
     name: TypeScript client
-    needs: [changes, core-image]
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_ts == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-ts')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_ts == 'true' || needs.changes.outputs.core == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'client-ts')) }}
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -552,6 +554,7 @@ jobs:
       directory: client/ts
       examples_package: "@synnaxlabs/client-examples"
       macos: *full
+      native_artifact: *native
       node_lts: true
       node_projects: client provided-core
       package: client
@@ -1570,6 +1573,28 @@ jobs:
     with:
       full: *full
 
+  # Reads PyPI, so it runs only nightly and when a floor changes, and an outage skips it
+  # with a warning.
+  spec0-py:
+    name: SPEC 0 floors (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.spec0_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'spec0-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check the floors against the SPEC 0 window
+        run: uv run --project .github/scripts .github/scripts/check_spec0_py.py
+
   scripts:
     name: Scripts
     needs: changes
@@ -1990,6 +2015,7 @@ jobs:
       - runners
       - site-common
       - soem
+      - spec0-py
       - studio
       - stylelint
       - stylelint-config

@@ -29,12 +29,14 @@ export const createRack = async (client: Synnax): Promise<rack.Rack> =>
 export const createEnvironment = async (
   client: Synnax,
   rack: rack.Key,
+  overrides: Partial<sift.environment.New> = {},
 ): Promise<sift.environment.Environment> =>
   await client.sift.environments.create({
     rack,
     name: uniqueName("sift_env"),
     address: { host: "api.siftstack.com" },
     apiKey: (await createAPIKey(client)).key,
+    ...overrides,
   });
 
 export interface CreateSiftEnvironmentOptions {

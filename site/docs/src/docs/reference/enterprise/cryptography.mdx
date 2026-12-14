@@ -38,6 +38,10 @@ post-quantum status:
 To see which client runtimes offer X25519MLKEM768, see
 [Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
 
+The Core logs a warning for each remote host that connects with a classical key exchange
+group. The warning gives the host, the group, and the cipher suite. See
+[Find classical clients](/reference/enterprise/tls#find-classical-clients).
+
 ### Certificates
 
 | Use                      | Algorithm and parameters                                                                                                                                                                                           | Where you set it                                                                                 | Status                                        |
@@ -160,8 +164,9 @@ These uses are classical today:
 NIST IR 8547 deprecates RSA and elliptic curve cryptography after 2030. To use
 post-quantum algorithms now, use `--key-algorithm` for ML-DSA certificates, and
 `--key-exchange=hybrid` or `--key-exchange=cnsa2` to refuse classical key exchange.
-Check first that each client supports them. `--key-algorithm` does not change a CA that
-exists. To get an ML-DSA CA, move the certificates out first, as
+Check first that each client supports them: the Core log names each client that connects
+with a classical group. `--key-algorithm` does not change a CA that exists. To get an
+ML-DSA CA, move the certificates out first, as
 [Use ML-DSA certificates](/reference/enterprise/tls#use-ml-dsa-certificates) shows.
 
 <Divider.Divider x />

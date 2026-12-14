@@ -92,7 +92,7 @@ var _ = Describe("Environment scan", func() {
 		e.Name = "Production"
 		e.Address = addr
 		e.Transport = environment.Transport{Variant: environment.PlaintextTransport{}}
-		e.APIKey = createAPIKey(ctx, key)
+		e.APIKey = new(createAPIKey(ctx, key))
 		return e
 	}
 	store := func(ctx SpecContext, e environment.Environment) environment.Environment {
