@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, xy } from "@synnaxlabs/x";
+import { box, color } from "@synnaxlabs/x";
 
 import { LINE_END, type Points } from "@/log/aether/input";
 import {
