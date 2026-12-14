@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { group } from "@/group";
@@ -15,7 +15,13 @@ import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import { schematic } from "@/schematic";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  expectUsesFetchOnlyOnMatch,
+  RECONCILE_RETRY,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -192,7 +198,8 @@ describe("Symbol Client", () => {
       expect(results.map((s) => s.name)).toEqual([`${prefix}-valve`]);
     });
 
-    it("should combine a group with a where", async () => {
+    // Creates a valve and a pump in a group g, and a valve in another group.
+    const createGroupedValves = async () => {
       const g = await createSymbolGroup();
       const [kept] = await client.schematics.symbols.create({
         symbols: [
@@ -205,6 +212,11 @@ describe("Symbol Client", () => {
         data: SYMBOL_DATA,
         group: (await createSymbolGroup()).key,
       });
+      return { g, kept, outsider };
+    };
+
+    it("should combine a group with a where", async () => {
+      const { g, kept, outsider } = await createGroupedValves();
       const retrieved = await client.schematics.symbols.retrieve({
         where: {
           and: [{ groups: [g.key] }, { key: { in: [kept.key, outsider.key] } }],
@@ -214,18 +226,7 @@ describe("Symbol Client", () => {
     });
 
     it("should combine a group with a flat filter", async () => {
-      const g = await createSymbolGroup();
-      const [kept] = await client.schematics.symbols.create({
-        symbols: [
-          { name: "valve", data: SYMBOL_DATA, group: g.key },
-          { name: "pump", data: SYMBOL_DATA, group: g.key },
-        ],
-      });
-      const outsider = await client.schematics.symbols.create({
-        name: "valve",
-        data: SYMBOL_DATA,
-        group: (await createSymbolGroup()).key,
-      });
+      const { g, kept, outsider } = await createGroupedValves();
       const retrieved = await client.schematics.symbols.retrieve({
         groups: [g.key],
         key: [kept.key, outsider.key],
@@ -656,12 +657,41 @@ describe("Symbol Client", () => {
         off();
       }
     });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign symbol it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [key, otherKey] = [uuid.create(), uuid.create()];
+        const create = async (k: schematic.symbol.Key) =>
+          (
+            await client.schematics.symbols.create({
+              key: k,
+              name: id.create(),
+              data: SYMBOL_DATA,
+              group: symbolGroup.key,
+            })
+          ).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/schematic/symbol/retrieve",
+          watchMatched: (c) =>
+            c.schematics.symbols.watch({
+              where: { key: { in: [key] } },
+              includeUses: true,
+            }),
+          watchForeign: (c) =>
+            c.schematics.symbols.watch({ where: { key: { in: [otherKey] } } }),
+          createMatched: async () => await create(key),
+          createForeign: async () => await create(otherKey),
+        });
+      },
+    );
   });
 
   describe("retrieveBuiltins", () => {
     it("should return the symbols that the Core ships", async () => {
       const builtins = await client.schematics.symbols.retrieveBuiltins();
-      expect(builtins).toHaveLength(85);
+      expect(builtins).toHaveLength(163);
       const valve = builtins.find((b) => b.name === "valve");
       expect(valve?.states.map((s) => s.key)).toEqual(["active"]);
       expect(valve?.commands.map((c) => [c.key, c.name])).toEqual([

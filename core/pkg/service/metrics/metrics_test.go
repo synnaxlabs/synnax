@@ -12,17 +12,23 @@ package metrics_test
 import (
 	"context"
 	"fmt"
+	"math"
+	"os"
+	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
@@ -36,6 +42,7 @@ var _ = Describe("Metrics", func() {
 			svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
 				Channel:            channelSvc,
+				Calculation:        calcSvc,
 				Group:              groupSvc,
 				Framer:             framerSvc,
 				DB:                 dist.DB,
@@ -52,6 +59,14 @@ var _ = Describe("Metrics", func() {
 				HostKey: dist.Identity.HostKey,
 				Storage: dist.Storage,
 			})).Error().To(MatchError(ContainSubstring("channel: must be non-nil")))
+		})
+		It("Should fail with a missing Calculation service", func(ctx SpecContext) {
+			Expect(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Channel: channelSvc,
+				Framer:  framerSvc,
+				HostKey: dist.Identity.HostKey,
+				Storage: dist.Storage,
+			})).Error().To(MatchError(ContainSubstring("calculation: must be non-nil")))
 		})
 		It("Should fail with missing Framer service", func(ctx SpecContext) {
 			Expect(metrics.OpenService(ctx, metrics.ServiceConfig{
@@ -97,6 +112,7 @@ var _ = Describe("Metrics", func() {
 				metrics.OpenService(context.Background(), metrics.ServiceConfig{
 					Status:             statusSvc,
 					Channel:            channelSvc,
+					Calculation:        calcSvc,
 					Group:              groupSvc,
 					Framer:             framerSvc,
 					HostKey:            dist.Identity.HostKey,
@@ -119,30 +135,30 @@ var _ = Describe("Metrics", func() {
 			Expect(ch.DataType).To(Equal(telem.TimestampT))
 			Expect(ch.IsIndex).To(BeTrue())
 		})
-		It("Should create CPU metric channel", func(ctx SpecContext) {
-			expectedName := names[1]
-			var ch channel.Channel
+		DescribeTable("Should create a metric channel on the index channel", func(
+			ctx SpecContext,
+			i int,
+		) {
+			var idx, ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
+				Where(channel.MatchNames(names[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB),
+			).To(Succeed())
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(names[i])).
 				Entry(&ch).
 				Exec(ctx, dist.DB),
 			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
+			Expect(ch.Name).To(Equal(names[i]))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
-		It("Should create memory metric channel", func(ctx SpecContext) {
-			expectedName := names[2]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
+			Expect(ch.LocalIndex).To(Equal(idx.LocalKey))
+		},
+			Entry("CPU", 1),
+			Entry("memory", 2),
+			Entry("ts size", 4),
+			Entry("kv (pebble) size", 5),
+		)
 		It(
 			"Should create total disk size metric channel as calculated",
 			func(ctx SpecContext) {
@@ -155,37 +171,23 @@ var _ = Describe("Metrics", func() {
 				).To(Succeed())
 				Expect(ch.Name).To(Equal(expectedName))
 				Expect(ch.DataType).To(Equal(telem.Float32T))
-				Expect(ch.IsCalculated()).To(BeTrue())
+				Expect(ch.Virtual).To(BeTrue())
+				var calc calculation.Calculation
+				Expect(calcSvc.NewRetrieve().
+					Where(calculation.MatchOutputs(ch.Key())).
+					Entry(&calc).
+					Exec(ctx, dist.DB),
+				).To(Succeed())
+				Expect(calc.Expression).To(Equal(
+					"return Metrics." + names[4] + " + Metrics." + names[5],
+				))
 			},
 		)
-		It("Should create ts size metric channel", func(ctx SpecContext) {
-			expectedName := names[4]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
-		It("Should create kv (pebble) size metric channel", func(ctx SpecContext) {
-			expectedName := names[5]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
 		It("Should reuse existing channels", func(ctx SpecContext) {
 			svc2 := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
 				Channel:            channelSvc,
+				Calculation:        calcSvc,
 				Group:              groupSvc,
 				Framer:             framerSvc,
 				HostKey:            dist.Identity.HostKey,
@@ -210,6 +212,7 @@ var _ = Describe("Metrics", func() {
 			return MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
 				Channel:            channelSvc,
+				Calculation:        calcSvc,
 				Group:              groupSvc,
 				Framer:             framerSvc,
 				HostKey:            dist.Identity.HostKey,
@@ -255,21 +258,93 @@ var _ = Describe("Metrics", func() {
 			},
 		)
 
-		It("Should keep a channel in the group it was moved to", func(ctx SpecContext) {
+		It("Should make a channel again in the Metrics group after a user moves it out",
+			func(ctx SpecContext) {
+				names := getNames(dist.Identity.HostKey)
+				svc := open(ctx)
+				mem := retrieve(ctx, names[2])
+				metricsGroup := *mem.Group
+				custom := MustSucceed(groupSvc.CreateOrRetrieve(
+					ctx, "Custom Metrics Group", resource.TypeChannel,
+				))
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).
+						SetGroup(ctx, &custom.Key, mem.Key())
+				})).To(Succeed())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Delete(ctx, mem.Key(), false)
+					})).To(Succeed())
+				})
+				Expect(svc.Close()).To(Succeed())
+				svc = open(ctx)
+				var held []channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(names[2])).
+					Entries(&held).
+					Exec(ctx, dist.DB)).To(Succeed())
+				Expect(held).To(ConsistOf(
+					SatisfyAll(
+						HaveField("Key()", mem.Key()),
+						HaveField("Group", HaveValue(Equal(custom.Key))),
+					),
+					HaveField("Group", HaveValue(Equal(metricsGroup))),
+				))
+				Expect(svc.Close()).To(Succeed())
+			})
+
+		It("Should report one status while a calculated metric does not compile, and "+
+			"clear it once the metric compiles", func(ctx SpecContext) {
 			names := getNames(dist.Identity.HostKey)
-			svc := open(ctx)
-			mem := retrieve(ctx, names[2])
-			custom := MustSucceed(groupSvc.CreateOrRetrieve(
-				ctx, "Custom Metrics Group", resource.TypeChannel,
-			))
+			Expect(open(ctx).Close()).To(Succeed())
+			ts := retrieve(ctx, names[4])
+			total := retrieve(ctx, names[3])
+			text := channel.Channel{
+				Name:       ts.Name,
+				DataType:   telem.StringT,
+				LocalIndex: ts.LocalIndex,
+				Group:      ts.Group,
+			}
 			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).SetGroup(ctx, &custom.Key, mem.Key())
-			})).
-				To(Succeed())
-			Expect(svc.Close()).To(Succeed())
-			svc = open(ctx)
-			Expect(retrieve(ctx, names[2]).Group).To(Equal(&custom.Key))
-			Expect(svc.Close()).To(Succeed())
+				w := channelSvc.NewWriter(tx)
+				if err := w.Delete(ctx, ts.Key(), false); err != nil {
+					return err
+				}
+				if err := w.Delete(ctx, total.Key(), false); err != nil {
+					return err
+				}
+				return w.Create(ctx, &text)
+			})).To(Succeed())
+			deleteText := func(ctx SpecContext) {
+				GinkgoHelper()
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, text.Key(), false)
+				})).To(Succeed())
+			}
+			DeferCleanup(func(ctx SpecContext) {
+				deleteText(ctx)
+				Expect(open(ctx).Close()).To(Succeed())
+			})
+			failures := func(ctx SpecContext) []status.Status[any] {
+				GinkgoHelper()
+				var all []status.Status[any]
+				Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, dist.DB)).
+					To(Succeed())
+				return lo.Filter(all, func(s status.Status[any], _ int) bool {
+					return s.Message == "Failed to create calculated metrics"
+				})
+			}
+			Expect(open(ctx).Close()).To(Succeed())
+			Expect(open(ctx).Close()).To(Succeed())
+			st := failures(ctx)
+			Expect(st).To(HaveLen(1))
+			Expect(st[0].Variant).To(Equal(status.VariantError))
+			Expect(st[0].Description).To(ContainSubstring(
+				"type mismatch: cannot use str and f32 in + operation",
+			))
+			deleteText(ctx)
+			Expect(open(ctx).Close()).To(Succeed())
+			Expect(failures(ctx)).To(BeEmpty())
 		})
 	})
 	Describe("Run", func() {
@@ -278,6 +353,7 @@ var _ = Describe("Metrics", func() {
 			svc = MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
 				Channel:            channelSvc,
+				Calculation:        calcSvc,
 				Group:              groupSvc,
 				Framer:             framerSvc,
 				HostKey:            dist.Identity.HostKey,
@@ -330,6 +406,7 @@ var _ = Describe("Metrics", func() {
 				ticks := make(chan time.Time)
 				svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 					Channel:            channelSvc,
+					Calculation:        calcSvc,
 					Group:              groupSvc,
 					Framer:             framerSvc,
 					HostKey:            dist.Identity.HostKey,
@@ -379,6 +456,7 @@ var _ = Describe("Metrics", func() {
 			svc = MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
 				Channel:            channelSvc,
+				Calculation:        calcSvc,
 				Group:              groupSvc,
 				Framer:             framerSvc,
 				HostKey:            dist.Identity.HostKey,
@@ -453,6 +531,7 @@ var _ = Describe("Metrics", func() {
 			svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
 				Channel:            channelSvc,
+				Calculation:        calcSvc,
 				Group:              groupSvc,
 				DB:                 dist.DB,
 				Framer:             framerSvc,
@@ -548,6 +627,79 @@ var _ = Describe("Metrics", func() {
 			totalSize := totalSizeSeries.ValueAt[float32](0)
 			Expect(totalSize).To(BeNumerically("~", tsSize+kvSize, 0.0001))
 		})
+	})
+
+	Describe("Collection Failure", func() {
+		It(
+			"Should keep writing metrics after a metric fails to collect",
+			func(ctx SpecContext) {
+				if runtime.GOOS != "linux" {
+					Skip("gopsutil reads HOST_PROC only on Linux")
+				}
+				// gopsutil reads the host's process files from HOST_PROC, so an empty
+				// directory makes the CPU and memory metrics fail.
+				Expect(os.Setenv("HOST_PROC", GinkgoT().TempDir())).To(Succeed())
+				DeferCleanup(os.Unsetenv, "HOST_PROC")
+				names := getNames(dist.Identity.HostKey)
+				svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+					Status:             statusSvc,
+					Channel:            channelSvc,
+					Calculation:        calcSvc,
+					Group:              groupSvc,
+					DB:                 dist.DB,
+					Framer:             framerSvc,
+					HostKey:            dist.Identity.HostKey,
+					Storage:            dist.Storage,
+					CollectionInterval: 20 * time.Millisecond,
+				}))
+				StartRun(svc.Run)
+				var channels []channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(names[1], names[2], names[4])).
+					Entries(&channels).
+					Exec(ctx, dist.DB)).To(Succeed())
+				Expect(channels).To(HaveLen(3))
+				keyByName := make(map[string]channel.Key, len(channels))
+				for _, ch := range channels {
+					keyByName[ch.Name] = ch.Key()
+				}
+				streamer := MustSucceed(
+					framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+						Keys: channel.KeysFromChannels(channels),
+					}),
+				)
+				sCtx, cancel := signal.WithCancel(context.Background())
+				DeferCleanup(cancel)
+				requests, responses := confluencetestutil.Attach(streamer)
+				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				DeferCleanup(func() {
+					requests.Close()
+					Eventually(responses.Outlet()).Should(BeClosed())
+				})
+				value := func(g Gomega, fr framer.Frame, name string) float32 {
+					s := fr.Get(keyByName[name])
+					g.Expect(s.Series).ToNot(BeEmpty())
+					return s.Series[0].ValueAt[float32](0)
+				}
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Eventually(responses.Outlet()).Should(Receive(&res))
+					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[1])))).
+						To(BeTrue())
+					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[2])))).
+						To(BeTrue())
+					g.Expect(value(g, res.Frame, names[4])).To(BeNumerically(">", 0))
+				}).Should(Succeed())
+				Expect(os.Unsetenv("HOST_PROC")).To(Succeed())
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Eventually(responses.Outlet()).Should(Receive(&res))
+					mem := value(g, res.Frame, names[2])
+					g.Expect(mem).To(BeNumerically(">=", 0))
+					g.Expect(mem).To(BeNumerically("<=", 100))
+				}).Should(Succeed())
+			},
+		)
 	})
 })
 

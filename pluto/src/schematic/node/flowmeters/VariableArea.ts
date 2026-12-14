@@ -9,16 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { Custom } from "@/schematic/node/common/custom";
+import { create } from "@/schematic/node/flowmeters/create";
 import svg from "@/schematic/node/flowmeters/VariableArea.svg?raw";
 
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
-  svg,
-  handles: [
-    { key: "1", position: { x: 0.04, y: 0.5 }, orientation: "left" },
-    { key: "2", position: { x: 0.98, y: 0.5 }, orientation: "right" },
-    { key: "3", position: { x: 0.5, y: 0.06 }, orientation: "top" },
-    { key: "4", position: { x: 0.5, y: 0.91 }, orientation: "bottom" },
-  ],
-  ...Custom.SOLID_SHAPES,
-});
+export const SYMBOL: schematic.symbol.Spec = create(svg);

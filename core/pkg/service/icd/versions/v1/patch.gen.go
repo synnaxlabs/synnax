@@ -16,26 +16,6 @@ import (
 	"github.com/synnaxlabs/x/patch"
 )
 
-// Patch applies the path action at c, which is not done, to the value.
-func (p *Poll) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "query":
-		return patch.Value(&p.Query, c.Next())
-	case "rate":
-		return patch.Defaulted(&p.Rate, c.Next(), func(def *Poll) {
-			p.Rate = def.Rate
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (p *Poll) HashContent(h *content.Hash) {
-	h.Bytes(p.Query)
-	h.Float(float64(p.Rate))
-}
-
 // HashContent writes the content of the value to h, without its keys.
 func (rb *ReadBinding) HashContent(h *content.Hash) {
 	h.Bytes(rb.Field[:])
@@ -45,51 +25,6 @@ func (rb *ReadBinding) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.String(string(*rb.DataType))
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (re *ReadEntry) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&re.Key, c.Next())
-	case "disabled":
-		return patch.Value(&re.Disabled, c.Next())
-	case "icd":
-		return patch.Value(&re.ICD, c.Next())
-	case "messages":
-		return patch.Value(&re.Messages, c.Next())
-	case "poll":
-		if c = c.Next(); c.Done() || re.Poll == nil {
-			return patch.OptionalValue(&re.Poll, c)
-		}
-		next := *re.Poll
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		re.Poll = &next
-		return nil
-	default:
-		return c.UnknownField()
-	}
-}
-
-// PatchKey returns the key that paths name the value by in a list.
-func (re *ReadEntry) PatchKey() string { return re.Key }
-
-// HashContent writes the content of the value to h, without its keys.
-func (re *ReadEntry) HashContent(h *content.Hash) {
-	h.Bool(re.Disabled)
-	h.Bytes(re.ICD[:])
-	h.Len(len(re.Messages))
-	for i0 := range re.Messages {
-		re.Messages[i0].HashContent(h)
-	}
-	if re.Poll == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		re.Poll.HashContent(h)
 	}
 }
 
@@ -126,43 +61,6 @@ func (wm *WriteMessage) HashContent(h *content.Hash) {
 	h.Len(len(wm.Bindings))
 	for i0 := range wm.Bindings {
 		wm.Bindings[i0].HashContent(h)
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (wt *WriteTarget) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&wt.Key, c.Next())
-	case "disabled":
-		return patch.Value(&wt.Disabled, c.Next())
-	case "icd":
-		return patch.Value(&wt.ICD, c.Next())
-	case "message":
-		if c = c.Next(); c.Done() {
-			return patch.Value(&wt.Message, c)
-		}
-		return wt.Message.Patch(c)
-	case "period":
-		return patch.OptionalValue(&wt.Period, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// PatchKey returns the key that paths name the value by in a list.
-func (wt *WriteTarget) PatchKey() string { return wt.Key }
-
-// HashContent writes the content of the value to h, without its keys.
-func (wt *WriteTarget) HashContent(h *content.Hash) {
-	h.Bool(wt.Disabled)
-	h.Bytes(wt.ICD[:])
-	wt.Message.HashContent(h)
-	if wt.Period == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Uint(uint64(*wt.Period))
 	}
 }
 

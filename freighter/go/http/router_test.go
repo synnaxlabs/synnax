@@ -10,20 +10,28 @@
 package http_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"fmt"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
-	xhttp "github.com/synnaxlabs/x/http"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -41,8 +49,19 @@ var _ = Describe("Router", func() {
 					Errors:              errorCodec(),
 					StreamWriteDeadline: 100 * time.Millisecond,
 					StreamPartSize:      1024,
+					RequestSizeLimit:    1 << 20,
 				}
 				Expect(cfg.Validate()).To(Succeed())
+			})
+
+			It("should reject a config without a positive request size limit", func() {
+				cfg := fhttp.RouterConfig{
+					Errors:           errorCodec(),
+					StreamPartSize:   1024,
+					RequestSizeLimit: -1,
+				}
+				Expect(cfg.Validate()).
+					To(MatchError(ContainSubstring("request_size_limit")))
 			})
 
 			It("should reject a config without a positive part size", func() {
@@ -75,6 +94,14 @@ var _ = Describe("Router", func() {
 		})
 
 		Describe("Override", func() {
+			It("should take the request size limit of the override when set", func() {
+				base := fhttp.RouterConfig{RequestSizeLimit: 10}
+				Expect(base.Override(fhttp.RouterConfig{RequestSizeLimit: 20}).
+					RequestSizeLimit).To(Equal(int64(20)))
+				Expect(base.Override(fhttp.RouterConfig{}).RequestSizeLimit).
+					To(Equal(int64(10)))
+			})
+
 			It(
 				"should fill StreamWriteDeadline from the override when receiver is zero",
 				func() {
@@ -191,40 +218,158 @@ var _ = Describe("Router", func() {
 	})
 
 	Describe("Context", func() {
-		It("should end the context only after the bound app shuts down", func() {
+		It("should end the context only after the router stops", func() {
 			router := MustSucceed(
 				fhttp.NewRouter(
 					GinkgoT().Context(),
 					fhttp.RouterConfig{Errors: errorCodec()},
 				),
 			)
-			app := newFiberApp(fiber.Config{})
-			router.BindTo(app)
 			ctx := router.Context()
 			Expect(ctx.Err()).To(Succeed())
-			Expect(app.Shutdown()).To(Succeed())
+			router.Stop()
 			Expect(ctx.Done()).To(BeClosed())
 		})
 	})
 
-	It(
-		"should report an empty Report — the router itself is a passive container",
-		func() {
-			r := MustSucceed(
-				fhttp.NewRouter(
-					GinkgoT().Context(),
-					fhttp.RouterConfig{Errors: errorCodec()},
-				),
-			)
-			Expect(r.Report()).To(BeEmpty())
-		},
-	)
+	It("should report the method and path of each route", func(ctx SpecContext) {
+		r := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}))
+		r.NewUnaryServer[testutil.Request, testutil.Response]("/unary")
+		r.NewStreamServer[testutil.Request, testutil.Response]("/stream")
+		Expect(r.Report()).To(HaveKeyWithValue(
+			"routes",
+			[]string{"POST /unary", "GET /stream"},
+		))
+	})
 
-	Describe("BindTo", func() {
-		It(
-			"should register a unary route on the bound fiber app",
-			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{DisableKeepalive: true})
+	Describe("ServeHTTP", func() {
+		DescribeTable("should read the request body",
+			func(body io.Reader, length int64, status int) {
+				router := MustSucceed(fhttp.NewRouter(
+					GinkgoT().Context(),
+					fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 64},
+				))
+				router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+					BindHandler(func(
+						_ context.Context,
+						req testutil.Request,
+					) (testutil.Response, error) {
+						return testutil.Response(req), nil
+					})
+				req := httptest.NewRequest(http.MethodPost, "/echo", body)
+				req.ContentLength = length
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				Expect(rec.Code).To(Equal(status), rec.Body.String())
+			},
+			Entry(
+				"of unknown length",
+				io.MultiReader(bytes.NewReader([]byte(`{"id":1}`))),
+				int64(-1),
+				http.StatusOK,
+			),
+			Entry(
+				"refusing a declared length past the limit",
+				bytes.NewReader(make([]byte, 65)),
+				int64(65),
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"refusing a body longer than its declared length",
+				bytes.NewReader([]byte(`{"id":1}`)),
+				int64(2),
+				http.StatusBadRequest,
+			),
+		)
+
+		It("should read a declared body larger than the first buffer", func() {
+			router := MustSucceed(fhttp.NewRouter(
+				GinkgoT().Context(),
+				fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 1 << 20},
+			))
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+				BindHandler(func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				})
+			msg := strings.Repeat("a", 200*1024)
+			body := []byte(`{"id":1,"message":"` + msg + `"}`)
+			req := httptest.NewRequest(http.MethodPost, "/echo", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			Expect(rec.Code).To(Equal(http.StatusOK), rec.Body.String())
+			var res testutil.Response
+			Expect(json.Codec.Decode(rec.Body.Bytes(), &res)).To(Succeed())
+			Expect(res.Message).To(Equal(msg))
+			Expect(rec.Header().Get("Content-Length")).
+				To(Equal(strconv.Itoa(rec.Body.Len())))
+		})
+
+		It("should declare the length of a small response", func() {
+			router := MustSucceed(fhttp.NewRouter(
+				GinkgoT().Context(),
+				fhttp.RouterConfig{Errors: errorCodec()},
+			))
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+				BindHandler(func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				})
+			srv := httptest.NewServer(router)
+			DeferCleanup(srv.Close)
+			client := srv.Client()
+			DeferCleanup(client.CloseIdleConnections)
+			res := MustSucceed(client.Post(
+				srv.URL+"/echo",
+				"application/json",
+				strings.NewReader(`{"id":1}`),
+			))
+			body := MustSucceed(io.ReadAll(res.Body))
+			Expect(res.Body.Close()).To(Succeed())
+			Expect(res.StatusCode).To(Equal(http.StatusOK))
+			Expect(res.ContentLength).To(Equal(int64(len(body))))
+		})
+
+		It("should answer a call whose error encodes as no error", func() {
+			router := MustSucceed(fhttp.NewRouter(
+				GinkgoT().Context(),
+				fhttp.RouterConfig{Errors: errorCodec()},
+			))
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+				BindHandler(func(
+					context.Context,
+					testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response{
+						ID: 7,
+					}, errors.Payload{
+						Type: errors.TypeNil,
+					}
+				})
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/echo",
+				strings.NewReader(`{"id":1}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			Expect(rec.Code).To(Equal(http.StatusOK), rec.Body.String())
+			Expect(rec.Header().Get("Content-Type")).To(Equal("application/json"))
+			var res testutil.Response
+			Expect(json.Codec.Decode(rec.Body.Bytes(), &res)).To(Succeed())
+			Expect(res.ID).To(Equal(7))
+		})
+
+		DescribeTable(
+			"should serve a registered unary route",
+			func(specCtx SpecContext, path string) {
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -239,38 +384,148 @@ var _ = Describe("Router", func() {
 						return testutil.Response(req), nil
 					},
 				)
-				router.BindTo(app)
-				addr := serveApp(app)
+				addr := serveRouter(router)
 
-				Eventually(func(g Gomega) {
-					g.Expect(pollHealth("http://" + addr.String() + "/echo")).
-						To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  json.Codec,
-							Decoders: []xhttp.Decoder{json.Codec},
-						},
-					),
-				)
 				res := MustSucceed(
-					client.Send(
+					newUnaryClient(json.Codec).Send(
 						specCtx,
-						addr+"/echo",
+						addr+address.Address(path),
 						testutil.Request{ID: 1, Message: "hi"},
 					),
 				)
 				Expect(res).To(Equal(testutil.Response{ID: 1, Message: "hi"}))
 			},
+			Entry("without a trailing slash", "/echo"),
+			Entry("with a trailing slash", "/echo/"),
+		)
+
+		It("should write one header line for each string of a slice param", func() {
+			router := MustSucceed(
+				fhttp.NewRouter(
+					GinkgoT().Context(),
+					fhttp.RouterConfig{Errors: errorCodec()},
+				),
+			)
+			server := router.NewUnaryServer[testutil.Request, testutil.Response](
+				"/echo",
+			)
+			server.Use(freighter.MiddlewareFunc(func(
+				ctx freighter.Context,
+				next freighter.Next,
+			) (freighter.Context, error) {
+				oCtx, err := next(ctx)
+				oCtx.Set("Set-Cookie", []string{"a=1", "b=2"})
+				return oCtx, err
+			}))
+			server.BindHandler(
+				func(_ context.Context, req testutil.Request) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				},
+			)
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/echo",
+				strings.NewReader("{}"),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			Expect(rec.Code).To(Equal(http.StatusOK))
+			Expect(rec.Result().Header.Values("Set-Cookie")).
+				To(Equal([]string{"a=1", "b=2"}))
+		})
+
+		It("should report the TLS state of the connection", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors: errorCodec(),
+			}))
+			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/tls")
+			server.BindHandler(func(
+				ctx context.Context,
+				_ testutil.Request,
+			) (testutil.Response, error) {
+				sec := freighter.MDFromContext(ctx).Sec
+				return testutil.Response{
+					Message: fmt.Sprint(sec.TLS.Used, sec.TLS.HandshakeComplete),
+				}, nil
+			})
+			srv := httptest.NewTLSServer(router)
+			DeferCleanup(srv.Close)
+			DeferCleanup(router.Stop)
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx, http.MethodPost, srv.URL+"/tls",
+				bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
+			))
+			req.Header.Set("Content-Type", "application/json")
+			req.Close = true
+			res := MustSucceed(srv.Client().Do(req))
+			DeferCleanup(res.Body.Close)
+			var got testutil.Response
+			Expect(json.Codec.Decode(MustSucceed(io.ReadAll(res.Body)), &got)).
+				To(Succeed())
+			Expect(got.Message).To(Equal("true true"))
+		})
+
+		DescribeTable(
+			"should refuse a request that no route takes",
+			func(ctx SpecContext, method, path string, body []byte, status int) {
+				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+					Errors:           errorCodec(),
+					RequestSizeLimit: 16,
+				}))
+				router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+					BindHandler(func(
+						_ context.Context,
+						req testutil.Request,
+					) (testutil.Response, error) {
+						return testutil.Response(req), nil
+					})
+				router.NewStreamServer[testutil.Request, testutil.Response]("/stream")
+				addr := serveRouter(router)
+				req := MustSucceed(http.NewRequestWithContext(
+					ctx,
+					method,
+					"http://"+addr.String()+path,
+					bytes.NewReader(body),
+				))
+				req.Header.Set("Content-Type", "application/json")
+				res := MustSucceed(http.DefaultClient.Do(req))
+				Expect(res.Body.Close()).To(Succeed())
+				Expect(res.StatusCode).To(Equal(status))
+			},
+			Entry(
+				"on a path with no route",
+				http.MethodPost,
+				"/missing",
+				nil,
+				http.StatusNotFound,
+			),
+			Entry(
+				"with a method the route does not take",
+				http.MethodGet,
+				"/echo",
+				nil,
+				http.StatusMethodNotAllowed,
+			),
+			Entry(
+				"with a body over the request size limit",
+				http.MethodPost,
+				"/echo",
+				[]byte(`{"id":1,"message":"longer than sixteen bytes"}`),
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"on a stream route without a WebSocket upgrade",
+				http.MethodGet,
+				"/stream",
+				nil,
+				http.StatusUpgradeRequired,
+			),
 		)
 
 		It(
-			"should cancel in-flight streams when the bound fiber app shuts down",
+			"should cancel in-flight streams when the router stops",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -292,28 +547,14 @@ var _ = Describe("Router", func() {
 					close(handlerCtxDone)
 					return ctx.Err()
 				})
-				router.BindTo(app)
+				addr := serveRouter(router)
 
-				addr := serveApp(app)
-
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewStreamClient[testutil.Request, testutil.Response](
-						fhttp.StreamClientConfig{
-							Codec:  json.Codec,
-							Errors: errorCodec(),
-						},
-					),
+				stream := MustSucceed(
+					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
 				)
-				stream := MustSucceed(client.Stream(specCtx, addr+"/stream"))
 				Eventually(handlerEntered).Should(BeClosed())
 
-				Expect(app.Shutdown()).To(Succeed())
+				router.Stop()
 				Eventually(handlerCtxDone).Should(BeClosed())
 				Expect(stream.CloseSend()).To(Succeed())
 			},
@@ -322,7 +563,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should deliver a handler's result when it returns normally",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -351,21 +591,10 @@ var _ = Describe("Router", func() {
 					}
 					return stream.Send(testutil.Response(req))
 				})
-				router.BindTo(app)
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(pollHealth("http://" + addr.String() + "/anything")).
-						To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-				client := MustSucceed(
-					fhttp.NewStreamClient[testutil.Request, testutil.Response](
-						fhttp.StreamClientConfig{
-							Codec:  json.Codec,
-							Errors: errorCodec(),
-						},
-					),
+				addr := serveRouter(router)
+				stream := MustSucceed(
+					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
 				)
-				stream := MustSucceed(client.Stream(specCtx, addr+"/stream"))
 				Expect(
 					stream.Send(testutil.Request{ID: 7, Message: "hello"}),
 				).To(Succeed())
@@ -378,7 +607,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should unblock a parked handler and tell the peer why when middleware cancels",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -390,26 +618,7 @@ var _ = Describe("Router", func() {
 				server := router.NewStreamServer[testutil.Request, testutil.Response](
 					"/stream",
 				)
-				server.Use(freighter.MiddlewareFunc(func(
-					ctx freighter.Context,
-					next freighter.Next,
-				) (freighter.Context, error) {
-					dCtx, cancel := context.WithCancelCause(ctx.Context)
-					defer cancel(nil)
-					go func() {
-						select {
-						case <-endSession:
-							cancel(errEnded)
-						case <-dCtx.Done():
-						}
-					}()
-					ctx.Context = dCtx
-					oCtx, err := next(ctx)
-					if cause := context.Cause(dCtx); errors.Is(cause, errEnded) {
-						return oCtx, cause
-					}
-					return oCtx, err
-				}))
+				server.Use(testutil.CancelOnClose(endSession, errEnded))
 				handlerEntered := make(chan struct{})
 				received := make(chan error, 1)
 				server.BindHandler(func(
@@ -421,22 +630,10 @@ var _ = Describe("Router", func() {
 					received <- err
 					return err
 				})
-				router.BindTo(app)
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-				client := MustSucceed(
-					fhttp.NewStreamClient[testutil.Request, testutil.Response](
-						fhttp.StreamClientConfig{
-							Codec:  json.Codec,
-							Errors: errorCodec(),
-						},
-					),
+				addr := serveRouter(router)
+				stream := MustSucceed(
+					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
 				)
-				stream := MustSucceed(client.Stream(specCtx, addr+"/stream"))
 				Eventually(handlerEntered).Should(BeClosed())
 				close(endSession)
 				Eventually(received).Should(Receive())
@@ -450,7 +647,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should install middleware on every server registered before the call",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{DisableKeepalive: true})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -474,24 +670,9 @@ var _ = Describe("Router", func() {
 					calls++
 					return next(ctx)
 				}))
-				router.BindTo(app)
+				addr := serveRouter(router)
 
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  json.Codec,
-							Decoders: []xhttp.Decoder{json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient(json.Codec)
 				MustSucceed(
 					client.Send(
 						specCtx,
@@ -506,7 +687,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should not install middleware on servers registered after the call",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{DisableKeepalive: true})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -530,24 +710,9 @@ var _ = Describe("Router", func() {
 						return testutil.Response(req), nil
 					},
 				)
-				router.BindTo(app)
+				addr := serveRouter(router)
 
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  json.Codec,
-							Decoders: []xhttp.Decoder{json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient(json.Codec)
 				Expect(
 					client.Send(
 						specCtx,
@@ -565,7 +730,6 @@ var _ = Describe("Router", func() {
 		It(
 			"should chain multiple middlewares in registration order",
 			func(specCtx SpecContext) {
-				app := newFiberApp(fiber.Config{DisableKeepalive: true})
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -599,24 +763,9 @@ var _ = Describe("Router", func() {
 						return next(ctx)
 					}),
 				)
-				router.BindTo(app)
+				addr := serveRouter(router)
 
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  json.Codec,
-							Decoders: []xhttp.Decoder{json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient(json.Codec)
 				Expect(
 					client.Send(
 						specCtx,
@@ -631,4 +780,101 @@ var _ = Describe("Router", func() {
 			},
 		)
 	})
+})
+
+// netConnListener wraps each connection it accepts in a netConn.
+type netConnListener struct{ net.Listener }
+
+func (l netConnListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	return netConn{Conn: conn}, err
+}
+
+// netConn hides the type of its connection behind a NetConn method.
+type netConn struct{ net.Conn }
+
+func (c netConn) NetConn() net.Conn { return c.Conn }
+
+var _ = Describe("ConnContext", func() {
+	DescribeTable(
+		"should carry the TLS state of a connection that a cmux listener accepts",
+		func(ctx SpecContext, wrap func(net.Listener) net.Listener) {
+			// The test server supplies a certificate and a client that trusts it.
+			certSource := httptest.NewTLSServer(http.NotFoundHandler())
+			client := certSource.Client()
+			tlsCfg := certSource.TLS.Clone()
+			certSource.Close()
+			DeferCleanup(client.CloseIdleConnections)
+
+			router := MustSucceed(
+				fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+			)
+			secure := make(chan bool, 1)
+			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
+			server.Use(freighter.MiddlewareFunc(func(
+				ctx freighter.Context,
+				next freighter.Next,
+			) (freighter.Context, error) {
+				secure <- ctx.Sec.TLS.Used &&
+					ctx.Sec.TLS.HandshakeComplete
+				return next(ctx)
+			}))
+			server.BindHandler(
+				func(_ context.Context, req testutil.Request) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				},
+			)
+			lis := tls.NewListener(
+				MustSucceed(net.Listen("tcp", "localhost:0")),
+				tlsCfg,
+			)
+			mux := cmux.New(lis)
+			matched := mux.Match(cmux.Any())
+			srv := &http.Server{
+				Handler:           router,
+				ReadHeaderTimeout: 5 * time.Second,
+				ConnContext:       fhttp.ConnContext,
+			}
+			served := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(served)
+				err := srv.Serve(wrap(matched))
+				Expect(errors.Skip(
+					err,
+					http.ErrServerClosed,
+					cmux.ErrListenerClosed,
+					cmux.ErrServerClosed,
+				)).To(Succeed())
+			}()
+			muxed := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(muxed)
+				Expect(errors.Skip(mux.Serve(), net.ErrClosed)).To(Succeed())
+			}()
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(srv.Shutdown(ctx)).To(Succeed())
+				Expect(errors.Skip(lis.Close(), net.ErrClosed)).To(Succeed())
+				Eventually(served).Should(BeClosed())
+				Eventually(muxed).Should(BeClosed())
+			})
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				"https://"+lis.Addr().String()+"/",
+				bytes.NewReader([]byte(`{}`)),
+			))
+			req.Header.Set("Content-Type", "application/json")
+			res := MustSucceed(client.Do(req))
+			Expect(res.Body.Close()).To(Succeed())
+			Expect(res.StatusCode).To(Equal(http.StatusOK))
+			Eventually(secure).Should(Receive(BeTrue()))
+		},
+		Entry("as accepted", func(l net.Listener) net.Listener { return l }),
+		Entry(
+			"wrapped in a connection with a NetConn method",
+			func(l net.Listener) net.Listener { return netConnListener{Listener: l} },
+		),
+	)
 })

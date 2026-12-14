@@ -72,12 +72,12 @@ func (t holdingTx) Commit(ctx context.Context, opts ...any) error {
 var _ = Describe("Delivery", func() {
 	var (
 		db      *gorp.DB
-		records *gorp.Table[int32, entry]
+		records *gorp.Table[int32, *entry]
 		create  = func(ctx context.Context, keys ...int32) func(gorp.Tx) error {
 			return func(tx gorp.Tx) error {
-				entries := make([]entry, len(keys))
+				entries := make([]*entry, len(keys))
 				for i, key := range keys {
-					entries[i] = entry{ID: key, Data: "data"}
+					entries[i] = &entry{ID: key, Data: "data"}
 				}
 				return records.NewCreate().Entries(&entries).Exec(ctx, tx)
 			}
@@ -88,7 +88,7 @@ var _ = Describe("Delivery", func() {
 				Record: gorp.NewTarget("record", key),
 				Kind:   gorp.ChangeCreate,
 				Value: MustSucceed(msgpack.Codec.Encode(
-					entry{ID: key, Data: "data"},
+					&entry{ID: key, Data: "data"},
 				)),
 			}
 		}
@@ -102,7 +102,7 @@ var _ = Describe("Delivery", func() {
 		open = func(ctx context.Context, store kv.DB) {
 			GinkgoHelper()
 			db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
-			records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB:   db,
 				Name: "record",
 			}))
@@ -181,7 +181,7 @@ var _ = Describe("Delivery", func() {
 					return err
 				}
 				return records.NewDelete().
-					Where(gorp.MatchKeys[int32, entry](3)).
+					Where(gorp.MatchKeys[int32, *entry](3)).
 					Exec(ctx, tx)
 			},
 		),
@@ -298,7 +298,7 @@ var _ = Describe("Delivery", func() {
 		go func() { second <- create(ctx, 2)(db) }()
 		Eventually(func(ctx SpecContext) bool {
 			return MustSucceed(records.NewRetrieve().
-				Where(gorp.MatchKeys[int32, entry](2)).
+				Where(gorp.MatchKeys[int32, *entry](2)).
 				Exists(ctx, db))
 		}).WithContext(ctx).Should(BeTrue())
 		close(release)
@@ -321,5 +321,41 @@ var _ = Describe("Delivery", func() {
 		Expect(create(ctx, 2)(db)).To(Succeed())
 		Expect(stopped).To(Equal([]uint64{1}))
 		Expect(*commits).To(HaveLen(2))
+	})
+
+	Describe("SeqOf", func() {
+		seqOf := func(ctx context.Context) uint64 {
+			GinkgoHelper()
+			var seq uint64
+			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				seq = gorp.SeqOf(snap)
+				return nil
+			})).To(Succeed())
+			return seq
+		}
+
+		It("Should return zero before the first commit", func(ctx SpecContext) {
+			Expect(seqOf(ctx)).To(BeZero())
+		})
+
+		It("Should return the Seq of the last commit", func(ctx SpecContext) {
+			commits := collect()
+			Expect(db.WithTx(ctx, create(ctx, 1))).To(Succeed())
+			Expect(db.WithTx(ctx, create(ctx, 2))).To(Succeed())
+			Expect(seqOf(ctx)).To(Equal((*commits)[1].Seq))
+		})
+
+		It("Should not count a commit that changes nothing", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, create(ctx, 1))).To(Succeed())
+			Expect(db.WithTx(ctx, func(gorp.Tx) error { return nil })).To(Succeed())
+			Expect(seqOf(ctx)).To(Equal(uint64(1)))
+		})
+
+		It("Should panic for a transaction", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(func() { gorp.SeqOf(tx) }).To(Panic())
+				return nil
+			})).To(Succeed())
+		})
 	})
 })

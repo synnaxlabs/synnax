@@ -11,6 +11,7 @@ package debounce
 
 import (
 	"context"
+	"io"
 	"runtime/pprof"
 	"sync"
 	"time"
@@ -82,6 +83,8 @@ type Keyed[K comparable] struct {
 	timer   xtime.Timer
 	pending map[K]window
 }
+
+var _ io.Closer = (*Keyed[int])(nil)
 
 // window is a key's pending fire. fireAt slides forward with each trigger; capAt
 // bounds it, measured from the key's first unprocessed trigger.

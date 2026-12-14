@@ -13,6 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -126,6 +127,12 @@ func (bv Broker) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	if bv.Group != nil {
+		w.Bool(true)
+		w.Write((*bv.Group)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -229,6 +236,19 @@ func (bv *Broker) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bv.Group = &hv
 		}
 	}
 	return nil

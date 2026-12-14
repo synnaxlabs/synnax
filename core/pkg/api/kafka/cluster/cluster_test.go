@@ -10,14 +10,15 @@
 package cluster_test
 
 import (
-	"bytes"
 	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apicluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -46,7 +48,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newCluster := func(overrides ...func(*cluster.Cluster)) cluster.Cluster {
 		var s cluster.Cluster
@@ -62,13 +64,27 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, clusterType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			clusterType,
+		)
 	}
 	// grantWrites lets u write any Kafka cluster, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, clusterType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, clusterType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	retrieveCluster := func(ctx SpecContext, key cluster.Key) cluster.Cluster {
 		GinkgoHelper()
@@ -283,25 +299,15 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				prefix = uuid.New().String()
-				named := func(name string) cluster.Key {
-					GinkgoHelper()
-					return createCluster(
-						ctx,
-						func(c *cluster.Cluster) { c.Name = prefix + name },
-					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []cluster.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b cluster.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
-				})
-				byName = []cluster.Key{tie[0], tie[1], beta, gamma}
+				byName = testutil.CreateNameOrder(
+					prefix,
+					func(name string) cluster.Key {
+						return createCluster(
+							ctx,
+							func(c *cluster.Cluster) { c.Name = name },
+						).Key
+					},
+				)
 				grantRetrieve(ctx)
 			})
 			page := func(ctx SpecContext, order apicluster.Order) []cluster.Key {
@@ -315,12 +321,7 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apicluster.RetrieveRequest{
 							Where: &cluster.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
+								In: testutil.OrderNames(prefix),
 							}},
 							Order: &order,
 							After: after,
@@ -389,6 +390,45 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		It("Should fail a replay of a record that no longer exists", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			Expect(apiSvc.Replay().Retrieve(
+				ctx,
+				tx,
+				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				idemKey := uuid.New().String()
+				keyed := func(ctx SpecContext) freighter.Context {
+					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
+				}
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				s := newCluster()
+				s.Key = uuid.Nil()
+				req := func() apicluster.CreateRequest {
+					return apicluster.CreateRequest{Clusters: []cluster.Cluster{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
+				Expect(again.Clusters[0].Key).To(Equal(res.Clusters[0].Key))
+				Expect(create(keyed(ctx), apicluster.CreateRequest{})).Error().
+					To(MatchError(idempotency.ErrMismatch))
+				key := res.Clusters[0].Key
+				Expect(key).ToNot(Equal(uuid.Nil()))
+				Expect(retrieveCluster(ctx, key).Name).To(Equal(s.Name))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Kafka.Clusters.NewWriter(tx).Delete(ctx, key)
+				})).To(Succeed())
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newCluster()
@@ -422,7 +462,7 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, clusterType, statusType)
+			testutil.Grant(ctx, db, svc, u, allWrites, clusterType, statusType)
 			s := newCluster()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
@@ -522,7 +562,14 @@ var _ = Describe("Service", func() {
 			grantWrites(ctx, s.Rack)
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
-			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				other.ResourceID(),
+			)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
 			Expect(retrieveCluster(ctx, s.Key).Rack).To(Equal(other.Key))
 		})

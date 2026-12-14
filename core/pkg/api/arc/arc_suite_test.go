@@ -24,6 +24,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -37,7 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -89,6 +90,10 @@ var (
 		apiarcdirectory.RetrieveRequest,
 		apiarcdirectory.RetrieveResponse,
 	]
+	calculations freighter.UnaryHandler[
+		apiarc.CalculationsRequest,
+		apiarc.CalculationsResponse,
+	]
 	author   user.User
 	rackSvc  *rack.Service
 	testRack *rack.Rack
@@ -100,37 +105,51 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(layer.Open(ctx, node))
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
 	rackSvc = svc.Rack
 	taskSvc = svc.Task
 	channelSvc = svc.Channel
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	creator = calctestutil.Creator{
+		DB:          db,
+		Channel:     channelSvc,
+		Calculation: svc.Calculation,
+	}
 	arcSvc = svc.Arc
 	statusSvc = svc.Status
 	apiChannelSvc := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-		DB:      db,
-		RBAC:    rbacSvc,
-		Channel: channelSvc,
-		Status:  svc.Status,
-		Impact:  svc.Impact,
+		DB:          db,
+		RBAC:        rbacSvc,
+		Channel:     channelSvc,
+		Status:      svc.Status,
+		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
+		Impact:      svc.Impact,
+		Tree:        svc.Tree,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           svc.TaskHolders,
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
-		DB:              db,
-		Arc:             arcSvc,
-		Status:          statusSvc,
-		Channel:         channelSvc,
-		RBAC:            rbacSvc,
-		DispatchChannel: bind.Write(binder, apiChannelSvc.Dispatch),
-		Stopper:         svc.TaskStopper,
+		DB:          db,
+		Arc:         arcSvc,
+		Status:      statusSvc,
+		Channel:     channelSvc,
+		Calculation: svc.Calculation,
+		RBAC:        rbacSvc,
+		DispatchChannel: bind.WritePreparedRetrievable(
+			binder,
+			apiChannelSvc.PrepareDispatch,
+			apiChannelSvc.DispatchPrepared,
+		),
+		Stopper: svc.TaskStopper,
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.WritePrepared(binder, apiSvc.PrepareDelete, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	updateTask = bind.WritePrepared(binder, apiSvc.PrepareUpdateTask, apiSvc.UpdateTask)
@@ -139,6 +158,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deleteDirectory = bind.Write(binder, apiSvc.DeleteDirectory)
 	retrieve = apiSvc.Compiled(bind.Read(binder, apiSvc.Retrieve))
 	retrieveDirectories = bind.Read(binder, apiSvc.RetrieveDirectories)
+	calculations = apiSvc.Calculations(bind.Read(binder, apiSvc.CheckCalculations))
 	var r directory.Directory
 	Expect(arcSvc.NewDirectoryRetrieve().
 		Where(directory.MatchNested(false)).

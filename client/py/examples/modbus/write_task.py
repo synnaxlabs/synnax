@@ -34,7 +34,7 @@ client = sy.Synnax()
 
 # Retrieve the Modbus device from Synnax
 # Update this with the name you gave the device in the Synnax Console
-dev = client.devices.retrieve(name="Modbus Server")
+dev = client.modbus.servers.retrieve(name="Modbus Server")
 
 # Each command channel gets its own index, so a writer can command one channel at a
 # time.
@@ -138,7 +138,7 @@ print("-" * 70)
 with tsk.run():
     # Open a writer to send commands
     with client.open_writer(
-        start=sy.TimeStamp.now(),
+        start=sy.Timestamp.now(),
         channels=[
             coil_cmd_0_time.key,
             coil_cmd_0.key,
@@ -167,7 +167,7 @@ with tsk.run():
             )
 
             # Write all commands with timestamp
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             writer.write(
                 {
                     coil_cmd_0_time.key: now,

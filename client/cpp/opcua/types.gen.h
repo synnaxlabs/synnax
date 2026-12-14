@@ -12,15 +12,17 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/opcua/server/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/rate.h"
 
 namespace synnax::opcua {
 
@@ -106,10 +108,10 @@ struct WriteChannel : public BaseChannel {
 
 /// @brief ReadConfig configures an OPC UA read task.
 struct ReadConfig : public ::synnax::task::ReadConfig {
-    /// @brief device is the key of the device representing the OPC UA server.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the OPC UA server the task reads from, if any.
+    std::optional<::synnax::opcua::server::Key> device;
     /// @brief sampling is how the task samples each node.
-    Sampling sampling = UnarySampling{};
+    Sampling sampling = Sampling{std::in_place_type<UnarySampling>};
     /// @brief channels are the OPC UA nodes the task acquires.
     std::vector<ReadChannel> channels;
     /// @brief nan_fill_enabled is true when a bad value of a float channel is written
@@ -127,7 +129,9 @@ struct ReadConfig : public ::synnax::task::ReadConfig {
 };
 
 /// @brief WriteConfig configures an OPC UA write task.
-struct WriteConfig : public ::synnax::task::WriteConfig {
+struct WriteConfig : public ::synnax::task::PersistConfig {
+    /// @brief device is the key of the OPC UA server the task writes to, if any.
+    std::optional<::synnax::opcua::server::Key> device;
     /// @brief channels are the OPC UA nodes the task drives.
     std::vector<WriteChannel> channels;
 

@@ -12,7 +12,10 @@ package enum
 
 import (
 	"slices"
+	"strings"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/oracle/plugin/cpp/keywords"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/set"
@@ -58,8 +61,8 @@ func collectEnumsFromTypeRef(
 		collectEnumsFromTypeRef(arg, table, seen, enums, files)
 	}
 
-	// Handle type parameters with defaults (e.g., V extends Variant = Variant)
-	// When a field has a type param, check if it has a default and collect from that
+	// A type param with a default, such as V extends Variant = Variant, collects enums
+	// from its default.
 	if ref.IsTypeParam() && ref.TypeParam != nil && ref.TypeParam.HasDefault() {
 		collectEnumsFromTypeRef(*ref.TypeParam.Default, table, seen, enums, files)
 		return
@@ -189,4 +192,15 @@ func CollectOutputEnums(
 		}
 	}
 	return result
+}
+
+// PBValueName returns the protobuf name of the value of an enum. A name that a platform
+// macro holds takes a _VALUE suffix, since protoc writes C++ enumerators with the
+// protobuf names, and buf lint refuses a trailing underscore.
+func PBValueName(enum, value string) string {
+	name := strings.ToUpper(lo.SnakeCase(enum) + "_" + lo.SnakeCase(value))
+	if keywords.Escape(name) != name {
+		return name + "_VALUE"
+	}
+	return name
 }

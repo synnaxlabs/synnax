@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction, type Reducer } from "@reduxjs/toolkit";
 import { box, deep, type dimensions, id, TimeSpan, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { group, groupEnd, log } from "@/debug";
 import {
@@ -45,16 +45,12 @@ export const sliceStateZ = z.object({
   nextOrdinal: z.number(),
 });
 
-/** The Slice State */
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
 
 /** State of a store with a Drift slice */
 export interface StoreState {
   drift: SliceState;
 }
-
-// Disabling consistent type definitions here because 'empty' interfaces can't be named,
-// which raises an error on build.
 
 export type MaybeKeyPayload = { key?: string };
 export interface KeyPayload {
@@ -105,7 +101,7 @@ export type SetWindowErrorPayload = KeyPayload & { message: string };
 export type SetWindowDecorationsPayload = KeyPayload & BooleanPayload;
 export type SetConfigPayload = Partial<Config>;
 
-/** Type representing all possible actions that are Drift related. */
+/** The payload of a Drift action. */
 export type Payload =
   | LabelPayload
   | CreateWindowPayload
@@ -134,10 +130,10 @@ export type Payload =
   | SetConfigPayload
   | ReloadWindowPayload;
 
-/** Type representing all possible actions that are Drift related. */
+/** A Drift action. */
 export type Action = PayloadAction<Payload>;
 
-// For some reason, delaying the reload causes Tauri to crash less
+// Tauri crashes less often when the reload is delayed.
 const RELOAD_DELAY = TimeSpan.milliseconds(50);
 const delayedReload = () =>
   setTimeout(() => window.location.reload(), RELOAD_DELAY.milliseconds);
@@ -267,23 +263,23 @@ const reduceCreateWindow = (
 
   group(s.config.debug, "reducer create window");
 
-  const mainWin = s.windows.main;
-  payload.position = maybePositionInCenter(
-    mainWin,
-    payload.position,
-    payload.size ?? s.config.defaultWindowProps.size,
-  );
-
   if (key in s.keyLabels) {
     log(s.config.debug, "window already exists, un-minimize and focus it");
     const existingLabel = s.keyLabels[payload.key];
     s.windows[existingLabel].visible = true;
     s.windows[existingLabel].focusCount += 1;
     s.windows[existingLabel].minimized = false;
-    s.windows[existingLabel].position = payload.position;
+    if (payload.position != null) s.windows[existingLabel].position = payload.position;
     groupEnd(s.config.debug);
     return;
   }
+
+  const mainWin = s.windows.main;
+  payload.position = maybePositionInCenter(
+    mainWin,
+    payload.position,
+    payload.size ?? s.config.defaultWindowProps.size,
+  );
 
   const [availableLabel, available] = Object.entries(s.windows).find(
     ([, w]) => !w.reserved,
@@ -448,9 +444,6 @@ const reduceInternalSetInitial = (
   }
 };
 
-/**
- * The slice definition now references the extracted reducer functions.
- */
 const slice = createSlice({
   name: SLICE_NAME,
   initialState: ZERO_SLICE_STATE,
@@ -552,10 +545,10 @@ export const restoreWindows = (current: SliceState, stored: SliceState): SliceSt
 };
 
 /**
- * Raises nextOrdinal past every assigned ordinal so new windows never collide,
- * and gives reserved windows missing one (state persisted before ordinals
- * existed) the next available number. Replaces entries in s.windows; never
- * mutates the window objects themselves.
+ * Raises nextOrdinal past every assigned ordinal so new windows never collide, and
+ * gives reserved windows missing one (state persisted before ordinals existed) the next
+ * available number. Replaces entries in s.windows; never mutates the window objects
+ * themselves.
  */
 export const ensureOrdinals = (s: SliceState): void => {
   let next = s.nextOrdinal ?? 1;

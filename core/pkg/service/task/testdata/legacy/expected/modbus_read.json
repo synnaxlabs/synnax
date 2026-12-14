@@ -37,7 +37,7 @@
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-modbus-device",
+  "device": "9cfc5415-4ae0-5725-979f-855aa3fa5ec9",
   "sample_rate": 654.5,
   "stream_rate": 65.5
 }

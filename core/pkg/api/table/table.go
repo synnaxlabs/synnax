@@ -13,6 +13,7 @@ package table
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -72,6 +73,42 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Tables, func(e table.Table, _ int) resource.ID {
+		return table.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the tables of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, table.Key] {
+	return bind.Replay[CreateResponse, table.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []table.Key {
+			return lo.Map(
+				res.Tables,
+				func(e table.Table, _ int) table.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[table.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(table.MatchKeys(rec.Keys...)).
+				Entries(&res.Tables).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create creates the tables. It returns an error wrapping validate.ErrValidation when a
 // table with one of their keys exists.
 func (s *Service) Create(
@@ -104,13 +141,11 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	added, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	return DispatchResponse{Actions: added}, nil
+	return actions.Added(
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -130,7 +165,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Tables))
 	if err != nil {
 		return RetrieveResponse{}, err

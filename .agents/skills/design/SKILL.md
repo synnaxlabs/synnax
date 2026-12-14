@@ -1,294 +1,372 @@
 ---
 name: design
-description:
-  Process and rules for designing and planning complex new features, refactors, and
-  re-architectures. Use whenever producing an RFC or implementation plan, evaluating
-  whether to follow or break an existing pattern, deciding package boundaries or where a
-  behavior lives, researching prior art or user workflows, or interviewing the user to
-  lock design decisions. Enforces research-before-questions, one-decision-at-a-time
-  interviews, and phases that each merge into `main` on their own.
+description: >
+  Process for the design stage of a feature, redesign, refactor, or spike that is not a
+  routine fix. Use at the start of such work, before the first question or build: it
+  proposes the approach (risks, a method and skill for each, criteria, when research is
+  done), then runs the research (the code, pattern history, prior art at its primary
+  source, user workflows), the prototypes, and the interview, and writes the RFC, plan,
+  or research notes. A deep research pass for a design runs here, not in a general
+  research skill. Also use when deciding package boundaries or where a behavior lives,
+  or whether to follow or break a pattern. For a UI redesign or a new UI interaction,
+  load this first, then `ux-work`. Not for a bug fix or a change that fits an existing
+  pattern.
 ---
 
-# Design & Planning
+# Design
 
 A design is a set of claims: this responsibility belongs here, this boundary protects
-that, users need this, and the work can land in these increments without leaving the
-system broken in between. Every claim must be earned with evidence. The session gathers
-the evidence, proposes with a recommendation, and locks decisions with the user one at a
-time. The verdict on hard calls stays with the user; the session's job is to feed that
-judgment the best possible evidence, never to substitute for it.
+that, users need this, and the work can land in these pieces. Each claim needs evidence.
+The session gathers it, proposes with a recommendation, and the user locks the shapes.
+The session's job is to feed the user's judgment the best evidence, never to replace it.
+Lead with the long-term structural answer, never a tactical unblock; work each
+complication through in the design. Scope in files, tests, and lines before you call
+anything expensive. The rules here use MUST, SHOULD, and MAY as root `AGENTS.md` "How
+rules work" defines them.
 
-## 🚨 THE INTERVIEW RULE 🚨
+<!-- R-b73733 ruled Q2149 -->
 
-ALL USER INTERVIEWS ARE GOVERNED BY THE `interview` SKILL. LOAD IT BEFORE ASKING THE
-FIRST QUESTION. ITS CORE: ONE QUESTION PER MESSAGE, PLAIN PROSE, PLAIN TEXT RESPONSES,
-NEVER AskUserQuestion.
+## 1. Propose the approach
 
-## The process spine
+Before any other work, send the approach in one message. The user adjusts it in one
+exchange, and it is then the plan for the feature.
 
-1. **Scope the deliverable.** RFC when the design chooses a shape: an interaction model,
-   a wire or persisted format, an architectural boundary. Plan when the shape is settled
-   (by an RFC or by precedent) and the work is execution: sequencing, kill lists,
-   gotchas. Both are interview-driven; a plan's interview is shorter.
-2. **Research.** Implementation research (Rule 1) and the principles-in-force brief
-   (Rule 2), plus UX grounding (Rule 6) and prior art (Rule 7) where they apply. Produce
-   the artifacts; do not start interviewing without them.
-3. **Interview.** Conducted under the `interview` skill; Rule 8 adds the design-specific
-   gates. Lock decisions; persist locked answers into documents or memories so the same
-   ground is never re-interviewed.
-4. **Draft the deliverable** in the house RFC form (Rule 9), rejections folded in.
-5. **Phase the work** into PRs that each merge into `main` on their own (Rule 10).
+1. Decide whether the work is routine. It is routine when all four answers are no: Does
+   it need technical work this codebase has never done? Does it assume how parts fit
+   together? Does it assume a design exists that no one has found? Is there a hard
+   decision to settle first? And it adds no new pattern, widens no boundary, adds no new
+   kind of interface, replaces no pattern, and breaks no stored shape a stable release
+   shipped. An additive field that clearly fits a pattern can be routine. If it is
+   routine, say so in one line and build.
+2. A request in the user's own words that names its method, such as a demo with no
+   questions, skips only the approach exchange: say the method in one line and start. It
+   never skips the research floor (section 2) or a redesign's references note
+   (`ux-work`). A brief that an agent wrote is not such a request, nor is a message that
+   says an agent wrote it, points to a hand-off file, or has a brief's headings (Goal,
+   Mode, Method).
+3. If your brief holds no approach (risks, a method and skill for each, the bar, and
+   when research is done), write one and send it to whoever started you first, even when
+   the brief orders research first. Then start the research at once; do not wait for the
+   reply. A mode or a method list in a brief an agent wrote is input to the approach.
+4. Read enough to name the risks: the code on `origin/main`, the related RFCs, and the
+   memory notes for the area. This reading is not research. Check who already owns the
+   work: the issue's PRs, recent `main` commits on its files, and open PRs.
+5. Send the approach in this form:
 
-Register for the whole process: lead with the long-term structural answer, never a
-tactical unblock framed as the path forward. No half measures: complications get worked
-through in the design, and the phase list names the PR that handles each one. Scope
-concretely (files, tests, lines) before calling anything expensive.
+   ```markdown
+   Approach: <feature>
 
-## Rule 1: Implementation research — no hallucinated APIs, no reinvented wheels
+   - Question: what the user is asking for, in one to three sentences.
+   - Path: approach, or "routine" with the reason. For UI work, the mode: fix or
+     redesign (`ux-work`).
+   - Risks: each as a failure a test or a look can show. Include the parts the user is
+     most likely to reject.
+   - Methods: for each risk, the method, its skill, its "done when", and why it fits.
+   - Floor: each item of the research floor (section 2), or the item dropped and why.
+   - Criteria: the bars that apply (performance, durability, UX), with numbers.
+   - Principles in force: the principles this feature touches (section 2.2).
+   - Research is done when: the claims the decisions will rest on, and how each gets
+     confirmed.
+   - User needed for: the decisions that come to the user (`interview` Rule 3), and
+     previews.
+   - Not picked: methods considered and left out, with the reason.
+   ```
 
-The recurring design failures are hallucinating APIs that don't exist, recreating
-utilities that already exist, and ignoring common practices and architectural seams.
-Research must be disciplined enough to make each impossible:
+6. Write the adjusted approach at the top of the plan or RFC file.
+7. The approach changes only when a new risk appears. Name the risk and the method you
+   add. You SHOULD NOT drop a method in silence.
 
-1. **The existence ledger.** Every symbol the design references (function, type,
-   service, channel, oracle field) is marked either _exists_, with file:line, actually
-   read, signature confirmed, or _NEW_. No third state. Hallucination happens exactly
-   when a design names an API without having read it.
-2. **Search before invent.** Nothing is marked NEW until the design records where it
-   looked for an existing version (`x/`, the owning package, the nearest sibling
-   feature) and why each candidate doesn't fit. The answer is often "already exists":
-   audit existing tests and machinery before designing replacements.
-3. **The precedent rule.** Everything NEW names its nearest existing analog and either
-   follows its shape or justifies divergence in blood. Cautionary example: a session
-   added a Go `init()`, almost unheard of in this codebase, and on re-examination it was
-   completely unjustified. The absence of a pattern across a large codebase is itself a
-   declared principle.
+<!-- R-b2a4e4 ruled Q2149 Q2158 -->
 
-Research is complete when the session can produce: the current flow narrated end-to-end
-across every layer and language touched, with file:line cites; the pattern
-classification (Rule 3); the kill list, everything the design would delete (sentinels,
-workarounds, compensating constants, dead flows); and the reference implementation, the
-nearest analogous feature traced end-to-end with the why behind its choices extracted
-from code, never from PR summaries. Parallel Explore agents are the right tool for the
-inventories. For shared-primitive changes, the blast radius is three layers: every
-caller, the provenance of each caller's inputs (constants inflated to compensate for old
-behavior), and downstream validators.
+## 2. Research
 
-## Rule 2: The principles-in-force brief
+The approach sets the scope: each risk names a question, and each question names its
+method. Every design that is not routine SHOULD also cover this floor, or the approach
+names the item it drops and why:
 
-Before designing, assemble the governing principles for the affected area from five
-sources:
+- the code on `origin/main` (2.1);
+- the history of each pattern it changes (2.3);
+- every domain it touches, not one instance of it;
+- prior art wherever other products chose the same shape, at its primary source (the
+  live product for a UI or an interaction; the docs and source for a storage, protocol,
+  or API design), with the closest product in another domain (2.5);
+- for UI, how SCADA products serve operators and the conventions users read, such as
+  P&ID symbols, with the bar for beauty set by the best modern software (2.5);
+- the user story for every UX claim (2.4).
 
-1. **Written law** -> root and component AGENTS.md files, `docs/agents/*`, and the
-   Principles and Resolved decisions sections of related RFCs. Resolved decisions
-   especially: past designs already rejected alternatives this design may be about to
-   re-propose.
-2. **Grid placement** -> the cell(s) the change occupies on the three axes (layer ×
-   domain/feature × general-purpose-vs-Synnax-specific), and the invariants each axis
-   imposes there.
-3. **Negative space** -> what the surrounding code conspicuously never does (no
-   `init()`, no reflection, no singletons). Absences never announce themselves; finding
-   them requires breadth-reading neighbors, not just the changed files.
-4. **Unwritten whys** -> the extracted reasons behind the load-bearing patterns
-   identified via Rule 3's signals.
-5. **Violation precedents** -> past decisions where a pattern WAS deliberately violated,
-   and why. A sanctioned violation is evidence that a boundary flexes under those
-   conditions.
+When a test seems to force the design, challenge the test too. A question that no risk
+covers is a new risk: name it and its method.
 
-Every structural claim in the design cites the brief, or explicitly proposes a new
-principle for user sign-off.
+<!-- R-a8395f ruled Q2149 -->
 
-## Rule 3: Load-bearing or incidental — the six signals
+### 2.1 Implementation research
 
-Every codebase pattern is either an invariant protecting something real or an incident
-of history that looks like architecture. The verdict is intuition and cannot be
-codified; the evidence feeding it can. Score each touched pattern on:
+The recurring failures are APIs that do not exist, utilities rebuilt that already exist,
+and seams ignored. Make each impossible:
 
-1. **Breadth** -> conformers span multiple domains, packages, or languages:
-   load-bearing. Confined to one domain: weaker claim to being architecture at all.
-2. **Nameable casualty** -> can you state concretely what breaks, degrades, or becomes
-   impossible to reason about if the rule vanished? No nameable casualty: suspect
-   incident.
-3. **Instantiation of a general principle** -> a pattern backed by dependency direction,
-   single ownership of state, or single source of truth inherits that principle's
-   authority. A sui generis rule must earn authority alone, and usually can't.
-4. **Deliberate arrival** -> introduced by an RFC or a sweeping refactor: declared
-   invariant. Accreted from a one-off commit or copied sideways: incident. Read the
-   actual code and history for the why.
-5. **Enforcement and defense** -> documented in an AGENTS.md, guarded by lint or
-   codegen, or visibly defended in review: load-bearing by revealed preference.
-   Violations that survived review unchallenged: the pattern may already be dead.
-6. **Conformers benefit or merely comply** -> conformance yields reuse, safety, or
-   simpler reasoning: structure. Boilerplate everyone works around: friction wearing
-   architecture's clothes.
+1. **The existence ledger.** Every symbol the design names (function, type, service,
+   channel, Oracle field) is _exists_, with file:line, read, signature confirmed, or
+   _NEW_. No third state. A design that names an API it has not read invents one.
+2. **Search before invent.** Nothing is NEW until the design records where it looked
+   (`x/`, the owning package, the nearest sibling feature) and why each candidate does
+   not fit. Audit the tests and machinery that exist before you design replacements.
+3. **The precedent rule.** Everything NEW names its nearest existing analog and follows
+   its shape or justifies the difference in blood. A pattern absent across a large
+   codebase is itself a principle: a session once added a Go `init()`, and it had no
+   justification.
 
-**The protocol.** The design classifies every pattern it touches as _conform_, _extend_,
-or _replace everywhere_. Silent deviation is banned. Replace verdicts, and any case
-where the signals conflict, go to the user as a short evidence summary with a
-recommendation. The asymmetry: conforming unnecessarily is cheap, rotting a boundary is
-not, so under uncertainty defer; violation requires affirmative evidence. There is no
-middle state where new code quietly deviates while old code keeps the old way, except as
-an explicit migration phase with a committed endpoint.
+Read code on `origin/main` (`git show origin/main:<path>`), never a worktree that may be
+stale. Implementation research is complete when the session can produce: the current
+flow end to end across every layer and language touched, with file:line; the pattern
+classification (2.3); the kill list (everything the design deletes: sentinels,
+workarounds, compensating constants, dead flows); and the reference implementation (the
+nearest analogous feature traced end to end, with the why read from code, never from PR
+summaries). For a change to a shared primitive, the blast radius has three layers: every
+caller, where each caller's inputs come from, and the validators downstream.
 
-## Rule 4: Package extraction — seams, not counters
+<!-- R-7504bc ruled Q2149 -->
 
-Extract a package when:
+### 2.2 Principles in force
 
-1. It is a **common utility that needs to be shared**.
-2. It creates a **clean architectural seam**, especially across layers, where the
-   boundary is a clean interface with clear separation of responsibility.
-3. It **splits a large parent into smaller components**, also seam-driven.
+Before designing, assemble the principles that govern the area from five sources:
 
-**The naming tell:** if the split makes names simpler and clearer, extract. The
-namespace absorbs context the identifiers were carrying (`task.ConfigService` wanting to
-become `config.Service` is the signal firing). Conversely, a package whose contents can
-no longer be covered by one sentence of the form "this package protects X" is overloaded
-and wants splitting.
+1. **Written law**: root and package `AGENTS.md` files, `docs/agents/*`
+   (`architecture.md`, `client.md`, `stored-data.md`, and `ux/principles.md`), and the
+   Principles and Resolved decisions of related RFCs. Resolved decisions show the
+   alternatives past designs already rejected.
+2. **Placement**: the grid in section 5, and the invariants each axis imposes there.
+3. **Negative space**: what the code around it never does (no `init()`, no reflection,
+   no singletons). Find it by reading the neighbors, not only the changed files.
+4. **Unwritten whys**: the reasons behind the load-bearing patterns of 2.3.
+5. **Violation precedents**: past decisions that broke a pattern on purpose, and why.
 
-**The testability tell:** a good boundary makes the package's functionality easy to test
-in isolation. Dependencies arrive by injection at the seam, so tests construct the
-package with test-friendly real dependencies without standing up its siblings or parent.
-If testing a candidate package still requires dragging in the whole parent, the seam is
-not clean; if a tangle of functionality is hard to test where it sits, that is the
-extraction signal firing.
+Every structural claim SHOULD cite this list or propose a new principle for the user to
+approve. The approach names the principles in force.
 
-## Rule 5: Altitude — where a behavior lives
+<!-- R-c1a659 ruled Q2149 -->
+
+### 2.3 Load-bearing or incidental
+
+Each pattern is an invariant that protects something real, or an accident of history
+that looks like architecture. Score each pattern the design touches:
+
+1. **Breadth**: conformers span domains, packages, or languages: load-bearing.
+2. **Nameable casualty**: you can say what breaks if the rule goes. None: suspect an
+   accident.
+3. **Instance of a general principle**: dependency direction, single ownership of state,
+   or one source of truth gives the pattern that principle's authority.
+4. **Deliberate arrival**: an RFC or a sweeping refactor brought it: declared. A one-off
+   commit or a sideways copy: accident.
+5. **Enforcement**: an `AGENTS.md` line, a lint rule, codegen, or a defense in review:
+   load-bearing. Violations that survived review: the pattern may be dead.
+6. **Benefit or compliance**: conformers gain reuse, safety, or simpler reasoning:
+   structure. Boilerplate everyone works around: friction.
+
+Classify every touched pattern as _conform_, _extend_, or _replace everywhere_. You
+SHOULD NOT deviate in silence. A replace verdict, or signals that disagree, goes to the
+user with the evidence and a recommendation. Conforming without need is cheap; rotting a
+boundary is not, so under doubt, conform. New code never quietly differs from old code,
+except in a migration phase with a committed end.
+
+<!-- R-dad013 ruled Q2149 -->
+
+### 2.4 UX claims
+
+"The operator wants X" proves nothing alone. Each UX claim names a role, a moment in the
+workflow, and the cost if the claim is wrong. Two moves ground a claim: scenario prose
+that grounds a hard budget ("close a valve within 5 ms of detecting an overpressure
+condition"), and a map against the tools users already know. Roles: test operator (runs
+procedures on live hardware; low tolerance for surprise), instrumentation and controls
+engineer (configures channels, devices, tasks; the Console power user), test and data
+engineer (review and analysis after a test), automation engineer (writes Arc, builds
+schematics), admin and IT.
+
+Sources, in order of trust: the user's rulings on record (`docs/agents/ux/`, memory, RFC
+resolved decisions); the docs site; the integration tests (real workflows); demo
+schematics; then tools users already know (Ignition, TIA Portal, LabVIEW, Grafana, VS
+Code), for what users expect and how those tools serve them, never as the bar for the
+look. You MUST NOT name customers. Customer evidence: weight paying users higher, name
+the segment of each finding, flag a finding from one segment, and mark ideas users could
+not yet see as "no ask yet", never as weak.
+
+<!-- R-e2ff35 ruled Q2149 Q2158 -->
+
+### 2.5 Prior art
+
+Prior art is required when the design picks a shape other products already picked: an
+interaction model, a data or lifecycle model, a migration strategy. It is not needed for
+internal plumbing with no outside analog.
+
+- Open three or more products, each at its primary source: the live product for a UI or
+  an interaction; the docs and source for a storage, protocol, or API design. A summary
+  of a product is not prior art. Include the closest product in another domain and
+  products outside industrial software.
+- For UI, you SHOULD research how SCADA products serve operators, and learn the UI
+  conventions users read, such as P&ID symbols. The bar for beauty (look, motion, and
+  color) SHOULD come from the best modern software, and the austere SCADA style never
+  limits a design.
+- For each decision, write one line: matches, differs on purpose, or likely wrong.
+- The write-up is a pointed paragraph per decision, never a survey. The research behind
+  it is as deep as the decision needs.
+
+For UI, the `ux-work` skill writes the references note.
+
+<!-- R-fafd5f ruled Q2149 -->
+
+### 2.6 Research agents
+
+A brief to a research agent states the questions, never the expected answers; names the
+sources, the closest other domain included; and sets no word limit. The agent returns a
+claim table: claim, quote or screenshot, file:line or URL, and status (seen, inferred,
+guessed). One agent per topic; independent topics run in parallel. Parallel Explore
+agents suit the inventories of 2.1; an Explore agent loads no instruction files, so its
+brief restates the rules it needs. A subagent's note is a lead: reopen the primary
+source for each claim a decision rests on.
+
+<!-- R-f1ed25 ruled Q2149 -->
+
+### 2.7 Research is done when
+
+Each risk has its method's evidence. Check each claim a decision or a question rests on
+when a check is in reach in this session. Mark "not confirmed" a claim that no check in
+reach can settle, and say why. No decision or question SHOULD rest on a claim marked not
+confirmed: settle it or drop it. Check a recommendation against the code, the owner's
+own guidance (vendor docs, the spec), and one independent source, name the sources, and
+name its cost in performance and lock-in. After research, say whether the earlier
+recommendation still holds, and name the new fact when it changed. Before the user locks
+a shape, do one more pass on its fit with the architecture and the principles.
+
+For a small fix inside the repo (a few hundred lines or less), give the recommendation
+first, from a direct read of the code, with no deep report, even when the user asks for
+deep research, then ask whether more depth is needed. The checks above still hold. A
+redesign or a new interaction is not a small fix.
+
+<!-- R-c7740b ruled Q2149 -->
+
+## 3. Prototypes
+
+When the approach picks a prototype, build it in the real product with real or demo
+data, and let the user try it. For UI, follow `ux-work`. A request in the user's own
+words for a prototype or demo means build now: no RFC, no PR plan, and at most one or
+two questions, each the one that shapes the most. The research floor and a redesign's
+references note still come first. A prototype may change data structures. Between
+tweaks, skip lint, type checks, and tests. No review stage runs on a prototype.
+Prototype code SHOULD reach `main` only rebuilt or brought to the production bar.
+
+<!-- R-bd96dc ruled Q2149 -->
+
+## 4. The interview
+
+Load the `interview` skill before the first question, and follow it. Design adds one
+gate: no question before the existence ledger (2.1) and the principles in force (2.2)
+exist for the area, and each question leads with a recommendation drawn from them.
+
+<!-- R-e8d2b0 ruled Q2149 -->
+
+## 5. Where a behavior lives
 
 When a behavior could live at several layers, decide by:
 
-1. **Deep modules.** Which placement produces a simpler interface over a more powerful
-   implementation? The placement that deepens a module beats one that flattens it. This
-   is the golden rule; most of the others are consequences.
-2. **Cross-language dedup.** Logic placed in core is written once; logic placed in
-   clients is written four times (Go, TS, Python, C++) and drifts.
-3. **Core owns persisted data.** Persisted data structures live in core, and core is the
-   source of truth for migrations. Exceptions: session state for driver, console, and
-   clients.
-4. **The general-purpose seam.** Some infrastructure could build a SaaS CRM (pluto
-   buttons, x math and spatial utilities); some is Synnax domain. Boundaries often split
-   exactly on this seam; keep it visible when placing new code.
-5. **The grid.** Place every new piece explicitly: vertical axis = layer, horizontal
-   axis = domain/feature, third axis = general-purpose vs Synnax-specific.
+1. **Deep modules.** The placement that gives a simpler interface over a more powerful
+   implementation wins. This is the golden rule; most of the others follow from it.
+2. **Cross-language dedup.** Logic in the Core is written once; logic in the clients is
+   written four times (Go, TS, Python, C++) and drifts.
+3. **The Core owns persisted data.** Persisted data structures live in the Core, and the
+   Core is the source of truth for migrations. Exceptions: session state for the Driver,
+   the Console, and the clients.
+4. **The general-purpose seam.** Some infrastructure could build a SaaS CRM (Pluto
+   buttons, `x` math and spatial utilities); some is Synnax domain. Boundaries often
+   split on this seam; keep it visible when you place new code.
+5. **The grid.** Place every new piece on three axes: layer, domain or feature, and
+   general-purpose or Synnax-specific.
 
-Corollaries of deep modules, useful as tiebreakers: put the decision where its inputs
-already live (ship the decision to the data, not the data to the decision); keep the
-transport dumb and the edges smart (broadcast plus consumer-side filter over server-side
-routing); lower layers export mechanism, upper layers inject policy (a generic host
-parameterized by a registry the domain owner provides), and the lower layer never
-reaches up.
+Corollaries, as tiebreakers: put the decision where its inputs already live; keep the
+transport dumb and the edges smart; lower layers export mechanism, and upper layers
+inject policy. The lower layer never reaches up. The principles in
+`docs/agents/architecture.md`, `client.md`, and `stored-data.md` govern where these
+differ.
 
-## Rule 6: UX claims must be grounded
+Extract a package when it is a shared utility, makes a clean seam between layers, or
+splits a large parent. Two checks:
 
-"The operator wants X" is unfalsifiable on its own. Every UX claim names a **role**, a
-**concrete workflow moment**, and a **consequence if we're wrong**. The two corpus
-moves: scenario prose that grounds a hard budget ("close a valve within 5 ms of
-detecting an overpressure condition"), and norm-mapping against the tools users already
-know.
+- **The naming tell**: extract when the split makes names simpler. The namespace takes
+  the context the identifiers carried (`task.ConfigService` wanting to be
+  `config.Service`). A package whose contents no one sentence "this package protects X"
+  covers wants splitting.
+- **The testability tell**: a good boundary is easy to test alone, with real
+  dependencies injected at the seam. If a test of the candidate needs the whole parent,
+  the seam is not clean.
 
-The canonical roles:
+<!-- R-551edc ruled Q2149 -->
 
-1. **Test operator** -> runs procedures against live hardware; safety-critical; low
-   tolerance for surprise.
-2. **Instrumentation/controls engineer** -> configures channels, devices, tasks,
-   calibrations; the Console power user.
-3. **Test/data engineer** -> post-run review and analysis.
-4. **Automation engineer** -> writes Arc, builds schematics.
-5. **Admin/IT** -> standard across industries.
+## 6. The deliverable
 
-Sources, in trust order: **interviewing the user is best**, and interview answers get
-persisted into documents or memories for reuse. Then the docs site (the intended mental
-model), the integration test suite (encoded real workflows), demo schematics, and web
-research on industry tools (Ignition, TIA Portal, Wonderware, LabVIEW) and adjacent
-modern tools (Grafana, VS Code, n8n, Retool). Never name customers (NDA); generalize.
+Write an RFC when design picks a shape (an interaction model, a stored or wire format, a
+boundary). Write a plan when the shape is settled. Write research notes and decisions
+when the user asks for those in place of an RFC.
 
-## Rule 7: Prior art — mandatory for shapes others have already chosen
+- Before you write an RFC, find the one that exists (a draft on any branch, or the RFC
+  this design extends) and amend it.
+- RFCs live in `docs/tech/rfc/`. Read `docs/tech/rfc/AGENTS.md` first: file names, front
+  matter, headings, definition lists, the phase table, and prose.
+- The spine: `0 Summary`, `Motivation` or `Vocabulary`, `Principles`, `Design`,
+  `Implementation phases`, `Resolved decisions`, `Open questions`.
+- Resolved decisions record each rejected alternative with its downsides, and say
+  plainly that the trade is real. Inline rejection suits small calls.
+- State only what gets built. No future-work section. The scope exclusion goes in its
+  own section and names where that work belongs.
+- Claims cite code (file:line) and sibling RFCs by number. Code comments never cite
+  RFCs.
+- Tables for matrices (state by action); prose for reasons. A short RFC is fine when it
+  earns its place. A plan kept in the repo takes RFC form.
+- Draft at half your first length: about 100 lines for a medium design, near 250 for a
+  large one.
 
-External prior-art research is mandatory whenever the design chooses an interaction
-model or a data/lifecycle model other products already had to choose:
-autosave-vs-publish, tabs-vs-mosaic, migration strategies. Skippable for internal
-plumbing with no external analog. Fixed output form: which tools were checked, what each
-chose, and one sentence on why we align or deviate. A pointed paragraph, never a survey.
-Internal prior art (related RFCs by number) is cited throughout.
+<!-- R-b36c88 ruled Q2149 -->
 
-## Rule 8: Interview conduct — the `interview` skill, plus design gates
+## 7. The plan
 
-Conduct (one decision per message, keystone-first ordering, the "it's intuition"
-build-it-together move, termination, persistence) is owned by the `interview` skill.
-Load it before the first question. Design adds these gates on top:
+- Cut PRs under root `AGENTS.md` "PR shape" and the two lines at the end of this
+  section, or the override of them that loads for you. State the PR count in the plan's
+  first line.
+- Order: the quick, low-risk fixes and the work that unblocks others first; the most
+  complex and contested changes last.
+- No dates and no schedule. Size work in lines, PRs, and session hours, and give a pace
+  fact only when it decides a choice.
+- Migrations are entries in the list, and a compatibility statement closes the plan.
+- An RFC's phases end in the phase table that `docs/tech/rfc/AGENTS.md` defines. Each
+  phase lists the files it touches, so workers can split by file set.
+- Then the plan review, where your rules call for one, checks the plan before the build.
 
-- **Research first means Rules 1 and 2.** No question is asked until the existence
-  ledger and the principles-in-force brief exist for the affected area; every question
-  leads with an evidence-backed recommendation drawn from them.
-- **Broad before narrow.** UX and architectural principle/boundary questions come before
-  implementation-specific ones.
-- **Termination lands in the deliverable.** Remaining parameters go to the RFC's Open
-  Questions tail.
-- **Locked means locked.** Persist locked decisions (working doc, then memory). Deliver
-  the full implementation of what was locked as the PR sequence of Rule 10; the order
-  inside that sequence is the session's choice and never a question.
+<!-- R-1ad16c inherited patrick -->
 
-## Rule 9: The deliverable takes the house RFC form
-
-RFCs live in `docs/tech/rfc/`. Read `docs/tech/rfc/AGENTS.md` before you write one: it
-holds the file name, front matter, heading, definition-list, and prose rules for the
-corpus. The spine, in order:
-
-`0 Summary` -> `Motivation` and/or `Vocabulary` -> `Principles` -> `Design` ->
-`Implementation phases` -> `Resolved decisions` -> `Open questions`.
-
-Conventions that matter:
-
-- **Resolved decisions ledger**: Every rejected alternative is recorded with its
-  enumerated downsides and an honest "the trade is real" acknowledgment. Inline prose
-  rejection right after a decision is the dominant style for smaller calls.
-- **What this RFC does not cover**: Explicit scope exclusion, in its own section.
-- **Interview-locked register**: Decisions read terse and settled, rejections folded in;
-  the open-questions tail is short and bounded, each item a parameter choice.
-- **Evidence style**: Claims cite actual code (file:line) and sibling RFCs by number.
-  Never reference RFCs from production code comments.
-- Tables for enumerable matrices (state × action); prose for rationale.
-- Short RFCs are fine when they justify their existence. A plan persisted in the
-  codebase takes RFC form; otherwise plans live in session memory.
-
-## 🚨 Rule 10: A phase is one PR that merges into `main` on its own 🚨
-
-A phase is one pull request. It merges into `main` by itself, leaves `main` green, and
-is a couple hundred lines a reviewer reads in one sitting. The known failure is a design
-delivered as one branch that grows for two weeks and lands as a PR nobody can review.
-The phase list exists to prevent that, and a Claude session enforces it on the user:
-
-- **Phases branch from `main`, not from each other.** A phase that only makes sense
-  after another lands comes later in the list. When it needs an earlier phase that is
-  still open, stack it on that phase's branch instead of waiting for the merge.
-- **Unfinished behavior ships dark.** A feature that needs several phases hides behind a
-  flag from the first phase on; the flag flip or deletion is the last phase. A migration
-  prefers additive-introduce, then an atomic cutover.
-- **Split along seams, then by size.** Wire or identity changes, behavior, and UX land
+- Split along seams, then by size. Wire or identity changes, behavior, and UX land
   separately so bisection points at one culprit. Within a seam, split again when a phase
   would pass a few hundred lines. Mechanical work (renames, regeneration) is its own
   phase.
-- **Lowest-risk, dependency-unblocking work first.** Migrations are first-class entries
-  in the list, and a compatibility statement closes the plan.
-- **The phase list ends in the phase table.** Its format is in
-  `docs/tech/rfc/AGENTS.md`. The `plan-to-issues` skill files one Linear issue per row,
-  so a row that cannot merge alone or lists the wrong dependencies breaks the plan.
-- **The first phase opens this session.** A plan whose first PR is not open by the end
-  of the session that wrote it is the failure mode in progress. When the working diff
-  passes ~300 lines, the session says so and cuts the PR.
+
+<!-- R-dee6f8 inherited patrick -->
+
+- A migration prefers additive-introduce, then an atomic cutover.
+
+<!-- R-5dcd0b ruled Q2149 -->
+
+## 8. Back to design
+
+A build that shows a locked decision is wrong comes back here. Before you build a
+departure from a locked decision, name it and its cost, and send it to whoever locked
+it.
 
 ## Quick reference
 
-| Activity                            | Gate                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------- |
-| Naming any API in a design          | Existence ledger: _exists_ (file:line, read) or _NEW_                               |
-| Marking anything NEW                | Search recorded (x/, owning pkg, siblings) + named precedent                        |
-| Diverging from a codebase norm      | Justified in blood; absence of a pattern is itself a principle                      |
-| Touching any existing pattern       | Classify conform / extend / replace-everywhere; never silent                        |
-| Proposing replace-everywhere        | Six-signal evidence summary + recommendation to the user                            |
-| Extracting a package                | Shared utility, clean seam, or parent split; naming improves; tests in isolation    |
-| Placing a behavior                  | Deep modules first; grid placement explicit                                         |
-| Any UX claim                        | Role + workflow moment + consequence if wrong                                       |
-| Choosing an externally-solved shape | Prior-art paragraph: tools checked, choices, why we differ                          |
-| Asking the user anything            | Research done; recommendation attached; ONE question, prose                         |
-| Ending the interview                | Remaining unknowns are parameters, not shapes                                       |
-| Listing a phase                     | One PR, merges into `main` alone, a few hundred lines; the first opens this session |
+| Activity                  | Gate                                                          |
+| ------------------------- | ------------------------------------------------------------- |
+| Starting non-routine work | Approach sent; research goes on while the user adjusts it     |
+| Naming any API            | Existence ledger: _exists_ (file:line, read) or _NEW_         |
+| Marking anything NEW      | Search recorded; precedent named                              |
+| Differing from a norm     | Justified in blood; an absent pattern is a principle          |
+| Touching a pattern        | Conform, extend, or replace everywhere; never silent          |
+| Any UX claim              | Role, moment, cost if wrong                                   |
+| A shape others chose      | Three or more products at their primary source; a line each   |
+| Asking the user           | `interview`; existence ledger and principles first            |
+| Cutting PRs               | "PR shape" and the seam split, or their override; count first |

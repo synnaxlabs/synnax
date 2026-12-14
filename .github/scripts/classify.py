@@ -42,6 +42,7 @@ HUMAN_TIERS = {HUMAN, "review/light", "review/thorough"}
 # its own result, so it always gets a human.
 CLASSIFIER_PATHS = (
     ".github/scripts/classify.py",
+    ".github/scripts/pick_surfaces.py",
     ".github/scripts/surface.sh",
     ".github/workflows/check.classify.yaml",
     ".github/workflows/label.classify.yaml",
@@ -117,7 +118,12 @@ def read_surfaces(root: Path) -> list[Surface]:
     than a surface has no job for it, which is not a failure. A run with no surface job
     at all never compared anything, so each of its reports is an error."""
     jobs = (root / "jobs").read_text().splitlines()
-    compared = {name for name in SURFACES if f"Compare {name}" in jobs}
+    # A run that finished before the jobs took their titles names each job by its key.
+    compared = {
+        name
+        for name, title in SURFACES.items()
+        if f"Compare {title}" in jobs or f"Compare {name}" in jobs
+    }
     out = []
     for name in SURFACES:
         d = root / f"surface-{name}"
@@ -240,14 +246,15 @@ def gh(*args: str, stdin: str | None = None) -> str:
 
 
 def gh_lines(*args: str) -> list[Any]:
-    return [json.loads(line) for line in gh(*args).splitlines() if line]
+    # str.splitlines also splits on U+2028 and U+2029, which jq leaves raw in strings.
+    return [json.loads(line) for line in gh(*args).split("\n") if line]
 
 
 def find_comment(repo: str, *, number: int, app: str) -> dict[str, Any] | None:
     comments = gh_lines(
         "api",
         "--paginate",
-        f"repos/{repo}/issues/{number}/comments",
+        f"repos/{repo}/issues/{number}/comments?per_page=100",
         "--jq",
         ".[] | {id, body, app: .performed_via_github_app.slug}",
     )
@@ -278,30 +285,29 @@ def write_comment(
     )
 
 
-def count_human_adds(repo: str, *, number: int) -> int:
-    """Returns how many times review/human was added to the pull request."""
-    events = gh(
+def timeline(repo: str, *, number: int) -> list[dict[str, Any]]:
+    """Returns the events of the pull request, oldest first."""
+    return gh_lines(
         "api",
         "--paginate",
-        f"repos/{repo}/issues/{number}/timeline",
+        f"repos/{repo}/issues/{number}/timeline?per_page=100",
         "--jq",
-        f'.[] | select(.event == "labeled" and .label.name == "{HUMAN}") | .event',
+        '.[] | {event, label: .label.name, bot: (.user.type == "Bot")}',
     )
-    return len(events.split())
 
 
-def reviewers_engaged(repo: str, *, number: int) -> bool:
+def count_human_adds(events: list[dict[str, Any]]) -> int:
+    """Returns how many times review/human was added to the pull request."""
+    return sum(e["event"] == "labeled" and e["label"] == HUMAN for e in events)
+
+
+def reviewers_engaged(events: list[dict[str, Any]]) -> bool:
     """Returns whether anyone was ever asked to review the pull request, or a person
     reviewed it. A bot's review, such as Sedosaur's, does not count."""
-    events = gh(
-        "api",
-        "--paginate",
-        f"repos/{repo}/issues/{number}/timeline",
-        "--jq",
-        '.[] | select(.event == "review_requested"'
-        ' or (.event == "reviewed" and .user.type != "Bot")) | .event',
+    return any(
+        e["event"] == "review_requested" or (e["event"] == "reviewed" and not e["bot"])
+        for e in events
     )
-    return bool(events.strip())
 
 
 def set_labels(repo: str, *, number: int, add: list[str], remove: list[str]) -> None:
@@ -335,7 +341,7 @@ def main() -> None:
     files = gh_lines(
         "api",
         "--paginate",
-        f"repos/{repo}/pulls/{number}/files",
+        f"repos/{repo}/pulls/{number}/files?per_page=100",
         "--jq",
         ".[] | {filename}",
     )
@@ -349,11 +355,12 @@ def main() -> None:
         return
     current = {label["name"] for label in pull["labels"]}
     raised = read_raise(comment["body"]) if comment is not None else None
+    events = timeline(repo, number=number)
     add, remove, raised = plan_labels(
         current,
         human=needs_human(surfaces, reasons=reasons),
         raised=raised,
-        adds=count_human_adds(repo, number=number),
+        adds=count_human_adds(events),
     )
     kept = bool(current & HUMAN_TIERS) and HUMAN not in remove
     body = render(
@@ -368,7 +375,7 @@ def main() -> None:
     reviewer = os.environ.get("REVIEWER", "").strip()
     human = HUMAN in add or HUMAN in current
     bot = pull.get("user", {}).get("type") == "Bot"
-    if human and reviewer and bot and not reviewers_engaged(repo, number=number):
+    if human and reviewer and bot and not reviewers_engaged(events):
         gh(
             "api",
             "-X",

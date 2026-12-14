@@ -28,10 +28,11 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -41,7 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -62,7 +63,7 @@ var _ = Describe("References", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
 	createTask := func(ctx SpecContext, typ string, cfg msgpack.EncodedJSON) task.Task {
@@ -77,7 +78,7 @@ var _ = Describe("References", Ordered, func() {
 	Describe("Task configs", func() {
 		var (
 			ch  channel.Channel
-			dev device.Device
+			dev modbus.Server
 			tsk task.Task
 		)
 		BeforeEach(func(ctx SpecContext) {
@@ -89,16 +90,9 @@ var _ = Describe("References", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			dev = device.Device{
-				Key:      UniqueChannelName(),
-				Rack:     layer.Rack.EmbeddedKey,
-				Name:     "plc",
-				Make:     "modbus",
-				Model:    "modbus",
-				Location: "127.0.0.1:502",
-			}
+			dev = modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Device.NewWriter(tx).Create(ctx, &dev)
+				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
 			})).To(Succeed())
 			tsk = createTask(ctx, "modbus_read", msgpack.EncodedJSON{
 				"device": dev.Key,
@@ -150,21 +144,21 @@ var _ = Describe("References", Ordered, func() {
 			},
 		)
 
-		It("Should refuse deleting a device that a task config names", func(
+		It("Should refuse deleting a server that a task config names", func(
 			ctx SpecContext,
 		) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Device.NewWriter(tx).Delete(ctx, dev.Key)
+				return layer.Modbus.Servers.NewWriter(tx).Delete(ctx, dev.Key)
 			})).To(
 				MatchError(gorp.RestrictError{
-					Target:    gorp.NewTarget("device", dev.Key),
+					Target:    gorp.NewTarget("modbus_server", dev.Key),
 					Holder:    gorp.NewTarget("modbus_read_config", tsk.Key),
 					Reference: "device",
 				}),
 			)
 		})
 
-		It("Should delete the channel and device once the task is gone", func(
+		It("Should delete the channel and server once the task is gone", func(
 			ctx SpecContext,
 		) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -176,7 +170,7 @@ var _ = Describe("References", Ordered, func() {
 			})).
 				To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Device.NewWriter(tx).Delete(ctx, dev.Key)
+				return layer.Modbus.Servers.NewWriter(tx).Delete(ctx, dev.Key)
 			})).To(Succeed())
 		})
 	})
@@ -197,16 +191,9 @@ var _ = Describe("References", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			dev := device.Device{
-				Key:      UniqueChannelName(),
-				Rack:     layer.Rack.EmbeddedKey,
-				Name:     "plc",
-				Make:     "modbus",
-				Model:    "modbus",
-				Location: "127.0.0.1:502",
-			}
+			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Device.NewWriter(tx).Create(ctx, &dev)
+				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
 			})).To(Succeed())
 			tsk := createTask(ctx, "modbus_read", msgpack.EncodedJSON{
 				"device": dev.Key,
@@ -480,7 +467,7 @@ var _ = Describe("References", Ordered, func() {
 				tx gorp.Tx,
 				b bindings,
 			) (string, error) {
-				outputs := map[labjack.T7DigitalPort]labjack.CommandStatePair{
+				outputs := map[labjack.T7DigitalPort]channel.CommandStatePair{
 					labjack.T7DigitalPortDio1: {Command: b.cmd},
 				}
 				d := labjack.Device{
@@ -542,6 +529,42 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
+			}, true),
+			Entry("MQTT broker", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				b bindings,
+			) (string, error) {
+				var br broker.Broker
+				br.SetDefaults()
+				br.Key = uuid.New()
+				br.Rack = layer.Rack.EmbeddedKey
+				br.Name = "Plant Broker"
+				br.Address.Host = "mqtt.example.com"
+				br.Reads = []broker.Read{{Variant: broker.SparkplugRead{
+					Group:    "Plant",
+					EdgeNode: "Line1",
+					Tag:      "Pressure",
+					Index:    b.idx,
+					Channel:  b.state,
+				}}}
+				br.Writes = []broker.Write{{Variant: broker.SparkplugWrite{
+					Group:    "Plant",
+					EdgeNode: "Line1",
+					Tag:      "Valve",
+					Channel:  b.cmd,
+				}}}
+				// An edge command writes its channel, as a read does.
+				br.EdgeCommands = []broker.EdgeCommand{{
+					Group:    "Plant",
+					EdgeNode: "Synnax",
+					Tag:      "Setpoint",
+					Channel:  b.state,
+				}}
+				err := gorp.NewCreate[broker.Key, broker.Broker]().
+					Entry(&br).
+					Exec(ctx, tx)
+				return gorp.FormatKey(br.Key), err
 			}, true),
 		)
 	})

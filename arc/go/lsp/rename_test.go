@@ -29,7 +29,7 @@ import (
 var _ = Describe("Rename", func() {
 	var (
 		server *lsp.Server
-		uri    uri.URI
+		docURI uri.URI
 	)
 
 	BeforeEach(func() {
@@ -37,7 +37,7 @@ var _ = Describe("Rename", func() {
 			return NewRoot(nil)
 		}}))
 		server.SetClient(&MockClient{})
-		uri = "file:///test.arc"
+		docURI = "file:///test.arc"
 	})
 
 	Describe("PrepareRename", func() {
@@ -46,11 +46,11 @@ var _ = Describe("Rename", func() {
     x i32 := 42
     y := x + 10
 }`
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			result := MustSucceed(
 				server.PrepareRename(ctx, &protocol.PrepareRenameParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 					Position:     protocol.Position{Line: 1, Character: 4},
 				}),
 			)
@@ -65,12 +65,12 @@ var _ = Describe("Rename", func() {
 			content := `func test() {
     return 42
 }`
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			result := MustSucceed(
 				server.PrepareRename(ctx, &protocol.PrepareRenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{
-						URI: uri,
+						URI: docURI,
 					},
 					Position: protocol.Position{
 						Line:      1,
@@ -92,12 +92,12 @@ var _ = Describe("Rename", func() {
 			server.SetClient(&MockClient{})
 
 			content := "func test() i32 {\n    return myGlobal\n}"
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			result := MustSucceed(
 				server.PrepareRename(ctx, &protocol.PrepareRenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{
-						URI: uri,
+						URI: docURI,
 					},
 					Position: protocol.Position{
 						Line:      1,
@@ -128,44 +128,95 @@ var _ = Describe("Rename", func() {
     y := x + 10
     z := x * 2
 }`
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{
-					URI: uri,
+					URI: docURI,
 				},
 				Position: protocol.Position{Line: 1, Character: 4},
 				NewName:  "value",
 			}))
 			Expect(result).ToNot(BeNil())
-			Expect(result.Changes).To(HaveKey(uri))
-			edits := result.Changes[uri]
+			Expect(result.Changes).To(HaveKey(docURI))
+			edits := result.Changes[docURI]
 			Expect(edits).To(HaveLen(3)) // declaration + 2 usages
 			for _, edit := range edits {
 				Expect(edit.NewText).To(Equal("value"))
 			}
 		})
 
+		It(
+			"should rename a variable in a placeholder of a format string",
+			func(ctx SpecContext) {
+				content := `func test() {
+    count i32 := 42
+    s := f"{count}"
+}`
+				OpenArcDocument(server, ctx, docURI, content)
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     protocol.Position{Line: 1, Character: 4},
+					NewName:      "total",
+				}))
+				Expect(result).ToNot(BeNil())
+				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 4},
+							End:   protocol.Position{Line: 1, Character: 9},
+						},
+						NewText: "total",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 2, Character: 12},
+							End:   protocol.Position{Line: 2, Character: 17},
+						},
+						NewText: "total",
+					},
+				}))
+			},
+		)
+
 		It("should rename function parameter", func(ctx SpecContext) {
 			content := `func multiply() {x f64, y f64} f64 {
     return x * y
 }`
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			// Click on 'x' in return statement
 			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{
-					URI: uri,
+					URI: docURI,
 				},
 				Position: protocol.Position{Line: 1, Character: 11},
 				NewName:  "first",
 			}))
 			Expect(result).ToNot(BeNil())
-			Expect(result.Changes).To(HaveKey(uri))
-			edits := result.Changes[uri]
+			Expect(result.Changes).To(HaveKey(docURI))
+			edits := result.Changes[docURI]
 			Expect(edits).To(HaveLen(2)) // parameter + usage
 			for _, edit := range edits {
 				Expect(edit.NewText).To(Equal("first"))
+			}
+		})
+
+		It("should rename a sequence parameter", func(ctx SpecContext) {
+			content := `sequence main(x f32) {
+    stage s {
+        x -> out
+    }
+}`
+			OpenArcDocument(server, ctx, docURI, content)
+			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+				Position:     protocol.Position{Line: 2, Character: 8},
+				NewName:      "limit",
+			}))
+			Expect(result.Changes[docURI]).To(HaveLen(2))
+			for _, edit := range result.Changes[docURI] {
+				Expect(edit.NewText).To(Equal("limit"))
 			}
 		})
 
@@ -181,12 +232,12 @@ func second() {
     x := 20
     z := x + 2
 }`
-				OpenArcDocument(server, ctx, uri, content)
+				OpenArcDocument(server, ctx, docURI, content)
 
 				// Rename x in first function
 				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{
-						URI: uri,
+						URI: docURI,
 					},
 					Position: protocol.Position{
 						Line:      1,
@@ -195,8 +246,8 @@ func second() {
 					NewName: "value",
 				}))
 				Expect(result).ToNot(BeNil())
-				Expect(result.Changes).To(HaveKey(uri))
-				edits := result.Changes[uri]
+				Expect(result.Changes).To(HaveKey(docURI))
+				edits := result.Changes[docURI]
 				// Should only rename x in first function (declaration + usage)
 				// NOT the x in second function
 				Expect(edits).To(HaveLen(2))
@@ -214,11 +265,11 @@ func second() {
     count = count + 1
     return count
 }`
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{
-					URI: uri,
+					URI: docURI,
 				},
 				Position: protocol.Position{
 					Line:      1,
@@ -227,8 +278,8 @@ func second() {
 				NewName: "total",
 			}))
 			Expect(result).ToNot(BeNil())
-			Expect(result.Changes).To(HaveKey(uri))
-			edits := result.Changes[uri]
+			Expect(result.Changes).To(HaveKey(docURI))
+			edits := result.Changes[docURI]
 			// count is used: declaration, assignment (left), addition (right), return
 			Expect(edits).To(HaveLen(4))
 			for _, edit := range edits {
@@ -244,18 +295,18 @@ func second() {
 func main() {
     result := add(1, 2)
 }`
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{
-					URI: uri,
+					URI: docURI,
 				},
 				Position: protocol.Position{Line: 0, Character: 6},
 				NewName:  "sum",
 			}))
 			Expect(result).ToNot(BeNil())
-			Expect(result.Changes).To(HaveKey(uri))
-			edits := result.Changes[uri]
+			Expect(result.Changes).To(HaveKey(docURI))
+			edits := result.Changes[docURI]
 			Expect(edits).To(HaveLen(2)) // definition + call site
 			for _, edit := range edits {
 				Expect(edit.NewText).To(Equal("sum"))
@@ -273,11 +324,11 @@ func main() {
 			server.SetClient(&MockClient{})
 
 			content := "func test() i32 {\n    return myGlobal\n}"
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{
-					URI: uri,
+					URI: docURI,
 				},
 				Position: protocol.Position{
 					Line:      1,
@@ -313,17 +364,17 @@ func main() {
 					AllowDashedNames: true,
 				}))
 				server.SetClient(&MockClient{})
-				OpenArcDocument(server, ctx, uri, "func test() {\n"+
+				OpenArcDocument(server, ctx, docURI, "func test() {\n"+
 					"    sensor f32 := 1.0\n"+
 					"    y := sensor + sensor-1\n"+
 					"}")
 				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 					Position:     protocol.Position{Line: 1, Character: 4},
 					NewName:      "s",
 				}))
 				Expect(result).ToNot(BeNil())
-				Expect(result.Changes[uri]).To(ConsistOf(
+				Expect(result.Changes[docURI]).To(ConsistOf(
 					protocol.TextEdit{
 						Range: protocol.Range{
 							Start: protocol.Position{Line: 1, Character: 4},
@@ -348,14 +399,14 @@ func main() {
 				AllowDashedNames: true,
 			}))
 			server.SetClient(&MockClient{})
-			OpenArcDocument(server, ctx, uri, "func test() {\n"+
+			OpenArcDocument(server, ctx, docURI, "func test() {\n"+
 				"    ox-pt-1 f64 := 1.0\n"+
 				"    y := ox-pt-1 + 1.0\n"+
 				"}")
 			position := protocol.Position{Line: 2, Character: 13}
 			prepared := MustSucceed(
 				server.PrepareRename(ctx, &protocol.PrepareRenameParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 					Position:     position,
 				}),
 			)
@@ -364,12 +415,12 @@ func main() {
 				End:   protocol.Position{Line: 2, Character: 16},
 			}))
 			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 				Position:     position,
 				NewName:      "ox",
 			}))
 			Expect(result).ToNot(BeNil())
-			Expect(result.Changes[uri]).To(ConsistOf(
+			Expect(result.Changes[docURI]).To(ConsistOf(
 				protocol.TextEdit{
 					Range: protocol.Range{
 						Start: protocol.Position{Line: 1, Character: 4},
@@ -391,11 +442,11 @@ func main() {
 			content := `func test() {
 
 }`
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 
 			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{
-					URI: uri,
+					URI: docURI,
 				},
 				Position: protocol.Position{
 					Line:      1,
@@ -452,11 +503,11 @@ func main() {
 					OnRename: onRename,
 				}))
 				server.SetClient(&MockClient{})
-				OpenArcDocument(server, ctx, uri, channelContent)
+				OpenArcDocument(server, ctx, docURI, channelContent)
 
 				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{
-						URI: uri,
+						URI: docURI,
 					},
 					Position: protocol.Position{
 						Line:      1,
@@ -483,20 +534,92 @@ func main() {
 					OnRename: onRename,
 				}))
 				server.SetClient(&MockClient{})
-				OpenArcDocument(server, ctx, uri, channelContent)
+				OpenArcDocument(server, ctx, docURI, channelContent)
 
 				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 					Position:     protocol.Position{Line: 1, Character: 14},
 					NewName:      "renamed_sensor",
 				}))
 				Expect(result).ToNot(BeNil())
-				Expect(result.Changes).To(HaveKey(uri))
-				edits := result.Changes[uri]
+				Expect(result.Changes).To(HaveKey(docURI))
+				edits := result.Changes[docURI]
 				Expect(edits).To(HaveLen(2))
 				for _, edit := range edits {
 					Expect(edit.NewText).To(Equal("renamed_sensor"))
 				}
+			},
+		)
+
+		It(
+			"should not rename the channel from the first character of a call that "+
+				"shares its name",
+			func(ctx SpecContext) {
+				calls := 0
+				onRename := func(context.Context, *symbol.Symbol, string, string) error {
+					calls++
+					return nil
+				}
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name:       "len",
+							Type:       types.Chan(types.I64()),
+							Kind:       symbol.KindChannel,
+							ID:         44,
+							Renameable: true,
+						}})
+					},
+					OnRename: onRename,
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, "func test() {s str} i64 {\n"+
+					"    x := len\n"+
+					"    return len(s)\n"+
+					"}")
+				Expect(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     protocol.Position{Line: 2, Character: 11},
+					NewName:      "size",
+				})).To(BeNil())
+				Expect(calls).To(BeZero())
+			},
+		)
+
+		It(
+			"should not rename a call of a built-in func that the channel shares a name with",
+			func(ctx SpecContext) {
+				onRename := func(context.Context, *symbol.Symbol, string, string) error { return nil }
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name:       "len",
+							Type:       types.Chan(types.I64()),
+							Kind:       symbol.KindChannel,
+							ID:         44,
+							Renameable: true,
+						}})
+					},
+					OnRename: onRename,
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, "func test() {s str} i64 {\n"+
+					"    x := len\n"+
+					"    return len(s)\n"+
+					"}")
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     protocol.Position{Line: 1, Character: 9},
+					NewName:      "size",
+				}))
+				Expect(result).ToNot(BeNil())
+				Expect(result.Changes[docURI]).To(ConsistOf(protocol.TextEdit{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 1, Character: 9},
+						End:   protocol.Position{Line: 1, Character: 12},
+					},
+					NewText: "size",
+				}))
 			},
 		)
 
@@ -512,10 +635,10 @@ func main() {
 					OnRename: onRename,
 				}))
 				server.SetClient(&MockClient{})
-				OpenArcDocument(server, ctx, uri, channelContent)
+				OpenArcDocument(server, ctx, docURI, channelContent)
 
 				Expect(server.Rename(ctx, &protocol.RenameParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 					Position:     protocol.Position{Line: 1, Character: 14},
 					NewName:      "renamed_sensor",
 				})).Error().To(MatchError(renameErr))
@@ -535,14 +658,14 @@ func main() {
 					OnRename: onRename,
 				}))
 				server.SetClient(&MockClient{})
-				OpenArcDocument(server, ctx, uri, `func test() {
+				OpenArcDocument(server, ctx, docURI, `func test() {
     x i32 := 42
     y := x + 10
 }`)
 
 				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{
-						URI: uri,
+						URI: docURI,
 					},
 					Position: protocol.Position{Line: 1, Character: 4},
 					NewName:  "value",
@@ -561,14 +684,14 @@ func main() {
 					OnRename: onRename,
 				}))
 				server.SetClient(&MockClient{})
-				OpenArcDocument(server, ctx, uri, `func test() {
+				OpenArcDocument(server, ctx, docURI, `func test() {
     x f32 := internal_sensor + 1.0
 }`)
 
 				prepared := MustSucceed(
 					server.PrepareRename(ctx, &protocol.PrepareRenameParams{
 						TextDocument: protocol.TextDocumentIdentifier{
-							URI: uri,
+							URI: docURI,
 						},
 						Position: protocol.Position{
 							Line:      1,
@@ -579,12 +702,226 @@ func main() {
 				Expect(prepared).To(BeNil())
 
 				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 					Position:     protocol.Position{Line: 1, Character: 14},
 					NewName:      "renamed",
 				}))
 				Expect(result).To(BeNil())
 			},
+		)
+	})
+
+	Describe("A channel that a path names", func() {
+		var renamed []int
+		pathContent := `func test() {
+    x f32 := pt_01 + 1.0
+    y := stand.pt_01 * 2.0
+    s := f"{pt_01} {stand.pt_01}"
+}`
+		BeforeEach(func(ctx SpecContext) {
+			renamed = nil
+			pt01 := symbol.Symbol{
+				Name:       "pt_01",
+				Type:       types.Chan(types.F32()),
+				Kind:       symbol.KindChannel,
+				ID:         7,
+				Renameable: true,
+			}
+			inStand := pt01
+			inStand.Name = "stand.pt_01"
+			server = MustSucceed(lsp.New(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewRoot(StaticResolver{pt01, inStand})
+				},
+				OnRename: func(
+					_ context.Context,
+					sym *symbol.Symbol,
+					_, _ string,
+				) error {
+					renamed = append(renamed, sym.ID)
+					return nil
+				},
+			}))
+			server.SetClient(&MockClient{})
+			OpenArcDocument(server, ctx, docURI, pathContent)
+		})
+
+		DescribeTable(
+			"Should rename the bare name and the last segment of the path",
+			func(ctx SpecContext, at protocol.Position) {
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     at,
+					NewName:      "pt_02",
+				}))
+				Expect(result).ToNot(BeNil())
+				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 13},
+							End:   protocol.Position{Line: 1, Character: 18},
+						},
+						NewText: "pt_02",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 2, Character: 15},
+							End:   protocol.Position{Line: 2, Character: 20},
+						},
+						NewText: "pt_02",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 12},
+							End:   protocol.Position{Line: 3, Character: 17},
+						},
+						NewText: "pt_02",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 26},
+							End:   protocol.Position{Line: 3, Character: 31},
+						},
+						NewText: "pt_02",
+					},
+				}))
+				Expect(renamed).To(Equal([]int{7}))
+			},
+			Entry("from the bare name", protocol.Position{Line: 1, Character: 14}),
+			Entry("from the path", protocol.Position{Line: 2, Character: 16}),
+			Entry(
+				"from the bare name in a placeholder",
+				protocol.Position{Line: 3, Character: 13},
+			),
+			Entry(
+				"from the path in a placeholder",
+				protocol.Position{Line: 3, Character: 27},
+			),
+		)
+
+		It(
+			"Should leave a name that a local takes after the rename",
+			func(ctx SpecContext) {
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     protocol.Position{Line: 2, Character: 16},
+					NewName:      "x",
+				}))
+				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 2, Character: 15},
+							End:   protocol.Position{Line: 2, Character: 20},
+						},
+						NewText: "x",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 26},
+							End:   protocol.Position{Line: 3, Character: 31},
+						},
+						NewText: "x",
+					},
+				}))
+				Expect(renamed).To(Equal([]int{7}))
+			},
+		)
+
+		DescribeTable(
+			"Should rename the channel when no name in the document can take the new "+
+				"name",
+			func(ctx SpecContext, name string) {
+				Expect(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     protocol.Position{Line: 1, Character: 14},
+					NewName:      name,
+				})).To(Equal(&protocol.WorkspaceEdit{}))
+				Expect(renamed).To(Equal([]int{7}))
+			},
+			Entry("a name with a space", "pt 02"),
+			Entry("a name with a leading digit", "1pt"),
+		)
+
+		DescribeTable(
+			"Should give a document that a stored query marks no edits of a channel "+
+				"rename, since the host edits its stored text",
+			func(ctx SpecContext, stored uri.URI) {
+				OpenArcDocument(server, ctx, stored, pathContent)
+				Expect(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: stored},
+					Position:     protocol.Position{Line: 1, Character: 14},
+					NewName:      "pt_02",
+				})).To(Equal(&protocol.WorkspaceEdit{}))
+				Expect(renamed).To(Equal([]int{7}))
+			},
+			Entry("an automation", uri.URI("arc://automation/a?stored")),
+			Entry("a module", uri.URI("arc://module/m?stored")),
+		)
+
+		It(
+			"Should rename a local variable in a stored document",
+			func(ctx SpecContext) {
+				stored := uri.URI("arc://automation/a?stored")
+				OpenArcDocument(server, ctx, stored, pathContent)
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: stored},
+					Position:     protocol.Position{Line: 2, Character: 4},
+					NewName:      "z",
+				}))
+				Expect(result.Changes[stored]).To(Equal([]protocol.TextEdit{{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 2, Character: 4},
+						End:   protocol.Position{Line: 2, Character: 5},
+					},
+					NewText: "z",
+				}}))
+			},
+		)
+
+		It("Should rename the channel in a block, at its place in the document",
+			func(ctx SpecContext) {
+				block := generateBlockURI("rename")
+				OpenArcDocument(server, ctx, block, "return pt_01 + stand.pt_01")
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: block},
+					Position:     protocol.Position{Line: 0, Character: 8},
+					NewName:      "pt_02",
+				}))
+				Expect(result.Changes[block]).To(Equal([]protocol.TextEdit{
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 0, Character: 7},
+							End:   protocol.Position{Line: 0, Character: 12},
+						},
+						NewText: "pt_02",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 0, Character: 21},
+							End:   protocol.Position{Line: 0, Character: 26},
+						},
+						NewText: "pt_02",
+					},
+				}))
+				Expect(renamed).To(Equal([]int{7}))
+			})
+
+		DescribeTable(
+			"Should not rename the channel from the folder segment of its path",
+			func(ctx SpecContext, at protocol.Position) {
+				Expect(server.PrepareRename(ctx, &protocol.PrepareRenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     at,
+				})).To(BeNil())
+				Expect(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     at,
+					NewName:      "bay",
+				})).To(BeNil())
+				Expect(renamed).To(BeEmpty())
+			},
+			Entry("in code", protocol.Position{Line: 2, Character: 10}),
+			Entry("in a placeholder", protocol.Position{Line: 3, Character: 21}),
 		)
 	})
 })

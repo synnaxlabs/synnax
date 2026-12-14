@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel } from "@synnaxlabs/client";
+import { channel, impact } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Access, Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
+import { Impact } from "@/platform/impact";
 import {
   isMissing,
   Message,
@@ -131,7 +132,7 @@ interface BoundProps extends StoredProps {
 
 const Bound = ({ channel: key, ...rest }: BoundProps) => {
   const result = Channel.useResultName({ key });
-  const { update } = Channel.useRename();
+  const plan = Impact.useDialog();
   const canRename = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
   const isPreview = useIsPreview();
   if (isMissing(result))
@@ -151,7 +152,8 @@ const Bound = ({ channel: key, ...rest }: BoundProps) => {
     );
   const name = result.data ?? "";
   const handleChange = (next: string) => {
-    if (next.length > 0 && next !== name) update({ key, name: next });
+    if (next.length > 0 && next !== name)
+      void plan({ change: impact.renameChannel(key, next), names: [name] });
   };
   return (
     <Input.Item label="Channel" padHelpText={false}>

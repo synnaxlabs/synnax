@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -39,6 +40,7 @@ type indexes struct {
 	name         *gorp.SortedIndex[Key, Master, string]
 	interfaceVal *gorp.LookupIndex[Key, Master, string]
 	rack         *gorp.KeyReference[Key, Master, rack.Key]
+	group        *gorp.KeyReference[Key, Master, group.Key]
 	search       *gorp.SearchIndex[Key, Master]
 }
 
@@ -75,6 +77,32 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Master, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Master) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Master, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Master,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, Master](
 			"search",
 			func(e *Master) []string {
@@ -99,6 +127,7 @@ func (i indexes) all() []gorp.Index[Key, Master] {
 func (i indexes) references() []gorp.Reference[Key, Master] {
 	return []gorp.Reference[Key, Master]{
 		i.rack,
+		i.group,
 	}
 }
 
@@ -119,7 +148,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Master] {
 		return r.indexes.name.Ordered(dir)
@@ -230,6 +259,38 @@ func MatchInterfaces(vals ...string) Filter {
 	}
 }
 
+// MatchGroups returns a filter for masters
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Master] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for masters whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Master] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// masters with keys to v.
+func setGroup(
+	table *gorp.Table[Key, Master],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, Master] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Master](keys...)).
+		Change(func(_ gorp.Context, e Master) Master {
+			e.Group = v
+			return e
+		})
+}
+
 // Where applies the provided filter to the query, binding it to the Retrieve
 // so service-bound filters can read from r.indexes, r.label, r.hostProvider,
 // etc. To compose multiple filters, chain Where calls or pass a combined
@@ -257,8 +318,8 @@ func (r Retrieve) Entries(es *[]Master) Retrieve {
 // Limit sets the maximum number of masters to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

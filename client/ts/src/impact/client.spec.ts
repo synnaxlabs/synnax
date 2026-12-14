@@ -11,26 +11,20 @@ import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
+import { group } from "@/group";
 import { impact } from "@/impact";
-import { NotFoundError, PlanChangedError } from "@/index";
+import {
+  AccessDeniedError,
+  NotFoundError,
+  PlanChangedError,
+  ValidationError,
+} from "@/index";
 import { lineplot } from "@/lineplot";
+import { project } from "@/project";
 import { task } from "@/task";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
-
-// NO_HIDDEN is the hidden count of a plan whose every record the caller can see.
-const NO_HIDDEN: impact.Hidden = {
-  restrict: 0,
-  cascade: 0,
-  detach: 0,
-  rename: 0,
-  delete: 0,
-  drop: 0,
-  retarget: 0,
-  keep: 0,
-  updateText: 0,
-};
 
 const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
@@ -51,14 +45,10 @@ const createPlot = async (ch: channel.Key): Promise<lineplot.LinePlot> => {
 
 const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   const rack = await client.racks.create({ name: id.create() });
-  const device = await client.devices.create({
-    key: id.create(),
+  const device = await client.modbus.servers.create({
     rack: rack.key,
-    location: "127.0.0.1:502",
     name: "plc",
-    make: "modbus",
-    model: "modbus",
-    properties: {},
+    connection: { transport: "tcp", address: { host: "127.0.0.1" } },
   });
   return await rack.createTask({
     name: id.create(),
@@ -88,9 +78,13 @@ describe("impact", () => {
     const plot = await createPlot(ch.key);
     const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
-      { record: lineplot.resourceID(plot.key), effect: "detach", choices: [] },
+      {
+        record: lineplot.resourceID(plot.key),
+        effect: "detach",
+        choices: [],
+        notes: [],
+      },
     ]);
-    expect(plan.hidden).toEqual(NO_HIDDEN);
     const applied = await client.impact.apply(deleteOf(ch.key), {
       token: plan.token,
     });
@@ -125,7 +119,12 @@ describe("impact", () => {
     expect(err).toSatisfy(PlanChangedError.matches);
     const now = impact.planOf(err as PlanChangedError);
     expect(now.entries).toEqual([
-      { record: lineplot.resourceID(plot.key), effect: "detach", choices: [] },
+      {
+        record: lineplot.resourceID(plot.key),
+        effect: "detach",
+        choices: [],
+        notes: [],
+      },
     ]);
     expect(now.token).not.toEqual(stale.token);
     expect((await client.channels.retrieve(ch.key)).key).toEqual(ch.key);
@@ -152,16 +151,241 @@ describe("impact", () => {
       .toBe(true);
   });
 
-  it("should count a record that the caller cannot see as hidden", async () => {
+  it("should refuse a plan that holds a record that the caller cannot retrieve", async () => {
     const ch = await createChannel();
-    await createReadTask(ch.key);
+    const t = await createReadTask(ch.key);
     const userClient = await createTestClientWithPolicy(client, {
       name: "impact",
       objects: [channel.resourceID(ch.key)],
       actions: ["retrieve", "delete"],
     });
-    const plan = await userClient.impact.plan(deleteOf(ch.key));
-    expect(plan.entries).toEqual([]);
-    expect(plan.hidden).toEqual({ ...NO_HIDDEN, restrict: 1 });
+    const refused = (e: unknown): boolean =>
+      AccessDeniedError.matches(e) && !(e as Error).message.includes(t.key);
+    await expect(userClient.impact.plan(deleteOf(ch.key))).rejects.toSatisfy(refused);
+    await expect(
+      userClient.impact.apply(deleteOf(ch.key), {
+        picks: [{ record: task.resourceID(t.key), effect: "delete" }],
+      }),
+    ).rejects.toSatisfy(refused);
+    expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
+  });
+
+  describe("folder delete", () => {
+    const createFolder = async (): Promise<group.Group> =>
+      await client.groups.create({ name: id.create(), scope: "channel" });
+
+    it("should plan and apply the delete of an empty channel folder", async () => {
+      const g = await createFolder();
+      const change = impact.deleteGroups([g.key]);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([group.resourceID(g.key)]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect(client.impact.plan(change)).rejects.toThrow(NotFoundError);
+    });
+
+    it("should ungroup a channel folder, moving its channel out", async () => {
+      const g = await createFolder();
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+        group: g.key,
+      });
+      const change = impact.ungroupGroups([g.key]);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([group.resourceID(g.key)]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).group)
+        .toBeUndefined();
+      await expect(client.impact.plan(change)).rejects.toThrow(NotFoundError);
+    });
+
+    it("should move a channel into a channel folder", async () => {
+      const g = await createFolder();
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const change = impact.moveChannels([ch.key], g.key);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([
+        channel.resourceID(ch.key),
+        group.resourceID(g.key),
+      ]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).group)
+        .toEqual(g.key);
+    });
+
+    it("should rename a channel", async () => {
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const name = id.create();
+      const change = impact.renameChannel(ch.key, name);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([channel.resourceID(ch.key)]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).name)
+        .toEqual(name);
+    });
+
+    it("should refuse the token of a channel rename to another name", async () => {
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const planned = await client.impact.plan(
+        impact.renameChannel(ch.key, id.create()),
+      );
+      await expect(
+        client.impact.apply(impact.renameChannel(ch.key, id.create()), {
+          token: planned.token,
+        }),
+      ).rejects.toThrow(PlanChangedError);
+    });
+
+    it("should edit the expression of a calculation that names a renamed channel", async () => {
+      const source = await createChannel();
+      const calc = await client.channels.create({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.FLOAT32,
+        expression: `return ${source.name} * 2`,
+      });
+      const { calculation } = (await client.channels.retrieve(calc.key)).payload;
+      const name = id.create();
+      const change = impact.renameChannel(source.key, name);
+      const planned = await client.impact.plan(change);
+      expect(planned.entries).toEqual([
+        {
+          record: { type: "calculation", key: calculation },
+          effect: "update_text",
+          choices: [],
+          notes: [],
+        },
+      ]);
+      await client.impact.apply(change, { token: planned.token });
+      await expect
+        .poll(async () => (await client.channels.retrieve(calc.key)).expression)
+        .toEqual(`return ${name} * 2`);
+    });
+
+    it("should rename a channel folder", async () => {
+      const g = await createFolder();
+      const name = id.create();
+      const change = impact.renameGroup(g.key, name);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([group.resourceID(g.key)]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.groups.retrieve({ key: g.key })).name)
+        .toEqual(name);
+    });
+
+    it("should move a channel folder into a channel folder", async () => {
+      const parent = await createFolder();
+      const g = await createFolder();
+      const change = impact.moveGroups([g.key], parent.key);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([
+        group.resourceID(g.key),
+        group.resourceID(parent.key),
+      ]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.groups.retrieve({ key: g.key })).parent)
+        .toEqual(group.resourceID(parent.key));
+    });
+
+    it("should refuse the token of a folder rename to another name", async () => {
+      const g = await createFolder();
+      const planned = await client.impact.plan(impact.renameGroup(g.key, id.create()));
+      await expect(
+        client.impact.apply(impact.renameGroup(g.key, id.create()), {
+          token: planned.token,
+        }),
+      ).rejects.toThrow(PlanChangedError);
+    });
+
+    it("should refuse a pick on a folder delete", async () => {
+      const g = await createFolder();
+      await expect(
+        client.impact.plan(impact.deleteGroups([g.key]), {
+          picks: [{ record: channel.resourceID(1), effect: "delete" }],
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  describe("import", () => {
+    const logFile = (...keys: channel.Key[]): string =>
+      JSON.stringify({
+        version: 2,
+        type: "log",
+        name: id.create(),
+        channels: keys.map((key) => ({ channel: key })),
+      });
+
+    it("should plan the raw keys of a file and import it with the plan's picks", async () => {
+      const kept = await createChannel();
+      const dropped = await createChannel();
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(logFile(kept.key, dropped.key), {
+        filename: "Pressures.json",
+        parent: project.resourceID(proj.key),
+      });
+      const picks: impact.Pick[] = [
+        { record: channel.resourceID(dropped.key), effect: "drop" },
+      ];
+      const plan = await client.impact.plan(change, { picks });
+      expect(plan.entries).toHaveLength(2);
+      expect(plan.entries).toContainEqual({
+        record: channel.resourceID(kept.key),
+        effect: "keep",
+        choices: ["keep", "drop"],
+        default: "keep",
+        path: kept.name,
+        notes: [],
+      });
+      expect(plan.entries).toContainEqual({
+        record: channel.resourceID(dropped.key),
+        effect: "drop",
+        choices: ["keep", "drop"],
+        default: "keep",
+        path: dropped.name,
+        notes: [],
+      });
+      const applied = await client.impact.apply(change, { token: plan.token, picks });
+      expect(applied.entries).toEqual(plan.entries);
+      expect(applied.records).toHaveLength(1);
+      const imported = await client.logs.retrieve({ key: applied.records[0].key });
+      expect(imported.channels.map(({ channel }) => channel)).toEqual([kept.key]);
+    });
+
+    it("should refuse an import with no filename", async () => {
+      await expect(
+        client.impact.plan(impact.importFile(logFile(), { filename: "" })),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
   });
 });

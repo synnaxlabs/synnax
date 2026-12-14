@@ -9,11 +9,14 @@
 
 # Runs an agent or Sedosaur job again when its seat stopped at the usage limit of its
 # login, or when Claude rejected the token of its login: the job found the limit or the
-# rejection, or the drain of such a seat stopped its runner. The fleet controller then
+# rejection, or the drain of such a seat stopped its runner. It also runs a job again
+# when the runner service of its seat restarted under it, when its runner went away
+# before it took the job, and when its seat had no login. The fleet controller then
 # starts a seat for it, on a shared login with usage left for Claude. When no Claude
 # login or Codex seat has usage left, or the run was already tried three times, this
 # workflow fails instead, and posts to Slack when the relay cancelled the run. Release
-# runs are left to a person.
+# runs are left to a person. When it runs no job again, it runs the job that held the
+# run's report again, so the report posts.
 
 name: Agent - Requeue
 run-name: Requeue run ${{ inputs.run }}
@@ -57,8 +60,8 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > "$RUNNER_TEMP/run"
             if [ "$(jq -r .status "$RUNNER_TEMP/run")" = completed ]; then
               jq -r '"conclusion=\(.conclusion)", "attempt=\(.run_attempt)",
-                "title=\(.display_title)", "name=\(.name)"' "$RUNNER_TEMP/run" \
-                >> "$GITHUB_OUTPUT"
+                "title=\(.display_title)", "name=\(.name)", "path=\(.path)"' \
+                "$RUNNER_TEMP/run" >> "$GITHUB_OUTPUT"
               # A run that a person cancelled runs nothing again.
               requeue=$(jq --argjson relay "$CANCELLED" '.conclusion == "failure"
                 or (.conclusion == "cancelled" and $relay)' "$RUNNER_TEMP/run")
@@ -72,49 +75,43 @@ jobs:
 
       - name: Assume the runner start role
         if: steps.run.outputs.requeue == 'true'
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.AGENT_RUNNER_ROLE_ARN }}
           aws-region: us-east-1
 
-      # agent.yaml runs a drain step only when the agent stopped at a usage limit or a
-      # rejected token. A runner that the drain stopped just after it took a job leaves
-      # no such step, only a lost runner on a seat that shut down. An idle seat never
-      # shuts down under a job, so such a job of a failed run runs again too. Only one
-      # job of a run can run again at a time, so the first one goes.
+      - name: Check out the scripts
+        if: steps.run.outputs.requeue == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # Only one job of a run can run again at a time, so the first one goes.
       - name: Run a job that a usage limit stopped again where usage is left
+        id: requeue
         if: steps.run.outputs.requeue == 'true'
         env:
           CONCLUSION: ${{ steps.run.outputs.conclusion }}
           ATTEMPT: ${{ steps.run.outputs.attempt }}
           TITLE: ${{ steps.run.outputs.title }}
         run: |
-          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest"
-          gh api --paginate "$jobs" --jq '.jobs[] | select(.conclusion == "failure")
-            | select(.name
-                | test("(^|/ )(Run \\([a-z]+\\)|Review|Judge the rebuttals)$"))
-            | [.id, (.runner_name // "" | if . == "" then "-" else . end),
-                any(.steps[]; (.name | startswith("Leave the pool until"))
-                and .conclusion == "success"), .name] | @tsv' > "$RUNNER_TEMP/jobs"
-          found=""
-          while IFS=$'\t' read -r id runner drained name; do
-            if [ "$drained" = false ]; then
-              [ "$CONCLUSION" = failure ] && [[ $runner == agent-*-* ]] || continue
-              annotations="repos/$GITHUB_REPOSITORY/check-runs/$id/annotations"
-              messages=$(gh api "$annotations" --jq '.[].message')
-              grep -qE 'shutdown signal|lost communication' <<< "$messages" ||
-                continue
-            fi
-            found=$id
-            break
-          done < "$RUNNER_TEMP/jobs"
-          if [ -z "$found" ]; then exit 0; fi
+          # The reason goes to the Slack post too.
+          stop() {
+            echo "::error::$*"
+            echo "reason=$*" >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+          job=$(.github/scripts/requeue_job.sh "$RUN" "$CONCLUSION")
+          if [ -z "$job" ]; then exit 0; fi
+          IFS=$'\t' read -r found drained name <<< "$job"
+          echo "drained=$drained" >> "$GITHUB_OUTPUT"
           # Sedosaur runs only on Claude seats.
           agent=$(grep -oP 'Run \(\K[a-z]+(?=\)$)' <<< "$name" || echo claude)
+          # last_attempt.sh holds the same cap.
           if [ "$ATTEMPT" -ge 3 ]; then
-            echo "::error::$name stopped at a usage limit in attempt $ATTEMPT." \
-              "It does not run again."
-            exit 1
+            stop "$name failed in $ATTEMPT attempts."
           fi
           now=$(date +%s)
           resets=""
@@ -152,20 +149,20 @@ jobs:
             holder=$([ "$agent" = claude ] && echo login || echo seat)
             first=$(grep -E '^[0-9]+$' <<< "$resets" | sort -n | head -1)
             if [ -z "$first" ]; then
-              echo "::error::No $agent $holder is usable."
-            else
-              at=$(date -u -d "@$first" '+%F %R UTC')
-              echo "::error::Every $agent $holder is at its usage limit. The first" \
-                "resets at $at. Run the job again then."
+              stop "No ${agent^} $holder is usable: each is broken or expired."
             fi
-            exit 1
+            at=$(date -u -d "@$first" '+%F %R UTC')
+            stop "Every usable ${agent^} $holder is at its usage limit. The first" \
+              "resets at $at."
           fi
           # A rerun cannot reopen the check run that the review ended, so the review of
           # a pull request starts again in a new run, with the flags of its title. A
           # replay has no check run, and a restore has no Review job. Each new run
-          # starts at attempt 1, so the cap counts the reviews of the pull request in
-          # the last day with a failed job instead, with or without repeat. The relay
-          # cancels a run that a usage limit stopped, so cancelled runs count too.
+          # starts at attempt 1, so the cap counts the failed reviews of the pull
+          # request in the last day instead, with or without repeat. A run whose
+          # runner went away before it took the job fails with no failed job. The
+          # relay cancels a run that a usage limit stopped, so a cancelled run with a
+          # failed job counts too.
           read -r pr flags <<< "$TITLE"
           if [ "$name" = Review ] && [[ " $flags " != *" replay "* ]]; then
             repeat=false
@@ -179,21 +176,22 @@ jobs:
                   | select(.display_title | IN(\"$pr\", \"$pr repeat\")) | .id")
               for id in $runs; do
                 jobs="repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest"
-                if gh api "$jobs" --jq '.jobs[].conclusion' | grep -qx failure; then
+                if [ "$status" = failure ] || grep -qx failure \
+                  <<< "$(gh api "$jobs" --jq '.jobs[].conclusion')"; then
                   failed=$((failed + 1))
                 fi
               done
             done
             if [ "$failed" -ge 3 ]; then
-              echo "::error::The review of #$pr failed $failed times in a day." \
-                "It does not run again."
-              exit 1
+              stop "The review of #$pr failed $failed times in a day."
             fi
             gh api -X POST --silent "$review/dispatches" \
               -f ref=main -f "inputs[pr]=$pr" -f "inputs[repeat]=$repeat"
+            echo "rerun=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$found/rerun" --silent
+          echo "rerun=true" >> "$GITHUB_OUTPUT"
 
       # GitHub sends no email for a cancelled run, and none for this run, which the
       # relay started.
@@ -202,10 +200,49 @@ jobs:
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           NAME: ${{ steps.run.outputs.name }}
+          WORKFLOW: ${{ steps.run.outputs.path }}
+          TITLE: ${{ steps.run.outputs.title }}
+          DRAINED: ${{ steps.requeue.outputs.drained }}
+          REASON: ${{ steps.requeue.outputs.reason }}
         run: |
-          runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs"
-          text="A usage limit stopped ${NAME:-a run}, and it does not run again:"
-          text+=" $runs/$RUN. See $runs/$GITHUB_RUN_ID."
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          what="${NAME:-Run $RUN}"
+          next="To run it, rerun its failed jobs."
+          read -r pr flags <<< "$TITLE"
+          if [[ $WORKFLOW == */review.sedosaur.yaml && $pr =~ ^[0-9]+$ ]]; then
+            what="The Sedosaur review of #$pr"
+            # A replay keeps its head, base, and policy only in a rerun of its jobs.
+            # repeat=true reviews a head that already has a review too.
+            if [[ " $flags " == *" replay "* ]]; then
+              what="The Sedosaur replay of #$pr"
+            else
+              next="To run it, run gh workflow run review.sedosaur.yaml -f pr=$pr"
+              next+=" -f repeat=true."
+            fi
+          fi
+          case $DRAINED in
+            limit) why="at a usage limit" ;;
+            token) why="when Claude rejected the token of its login" ;;
+            *) why="on its seat" ;;
+          esac
+          reason=${REASON:-"Agent - Requeue failed: $repo/actions/runs/$GITHUB_RUN_ID."}
+          text="$what stopped $why, and nothing runs it again. $reason $next"
+          text+=" Run: $repo/actions/runs/$RUN."
           jq --null-input --arg text "$text" '{text: $text}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+      # The report job of the run holds its report while a job can run again. When
+      # nothing runs again, the report job runs again alone, and then posts.
+      - name: Run the job that held the report again
+        if: always() && steps.requeue.outputs.rerun != 'true'
+        run: |
+          hold="Hold the report for a later attempt"
+          job=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest" \
+            --jq ".jobs[] | select(any(.steps[]; .name == \"$hold\"
+              and .conclusion == \"success\")) | .id")
+          job=${job%%$'\n'*}
+          if [ -n "$job" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$job/rerun" --silent
+          fi

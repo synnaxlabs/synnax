@@ -45,6 +45,10 @@ const (
 	// ReasonMetricsFolder is the name of the metrics folder on a top-level channel. The
 	// Core keeps that top-level name for its metrics folder.
 	ReasonMetricsFolder
+	// ReasonModule is the name of a top-level folder that holds a channel named like a
+	// member of the module of that name, which a stored Arc reads. A path through the
+	// folder would also name the member.
+	ReasonModule
 )
 
 // renameReason returns why a name pass renames a resource that holds name: what in name
@@ -134,9 +138,9 @@ func ClearRenames(ctx context.Context, tx kv.ReadWriter) error {
 	return nil
 }
 
-// freeName returns base when taken reports false for it, and else base with the first
+// FreeName returns base when taken reports false for it, and else base with the first
 // suffix (_2, _3) for which taken reports false.
-func freeName(base string, taken func(string) bool) string {
+func FreeName(base string, taken func(string) bool) string {
 	if !taken(base) {
 		return base
 	}

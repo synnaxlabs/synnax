@@ -19,11 +19,13 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -58,11 +60,14 @@ var (
 	taskSvc    *task.Service
 	arcTaskSvc *arctask.Service
 	statusSvc  *status.Service
+	framerSvc  *framer.Service
 	rackSvc    *rack.Service
 	testRack   *rack.Rack
 	imexSvc    *imex.Service
 	arcTable   *arc.Table
 	clock      *timetestutil.Clock
+	// calculationSvc stores the calculations of the suite.
+	calculationSvc *calculation.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -70,6 +75,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	clock = timetestutil.NewClock(time.Now())
 	db = node.DB
+	framerSvc = node.Framer
 	groupSvc = MustOpen(
 		group.OpenService(
 			ctx,
@@ -85,9 +91,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
+	}))
+	calculationSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		DB:      db,
+		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: db,
@@ -123,9 +136,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:                  db,
 		Table:               arcTable,
 		Channel:             channelSvc,
+		Group:               groupSvc,
 		Task:                taskSvc,
 		MatchTasks:          arcTaskSvc.MatchArcs,
 		Status:              statusSvc,
+		Calculation:         calculationSvc,
 		ImEx:                imexSvc,
 		TextSweepQuiescence: 5 * telem.Second,
 		TextSweepThreshold:  1,
@@ -202,4 +217,110 @@ func dispatch(
 	return db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.NewWriter(tx).WithDispatchKey(dispatchKey).Apply(ctx, key, acts...)
 	})
+}
+
+// write runs fn with a writer of the Arc service in a transaction of db.
+func write(ctx context.Context, fn func(arc.Writer) error) error {
+	return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
+}
+
+// deploy binds the Arc with key to a task on the test rack and takes its program as the
+// embedded Driver's configure does.
+func deploy(ctx SpecContext, key arc.Key) task.Key {
+	GinkgoHelper()
+	var tsk *task.Task
+	Expect(write(ctx, func(w arc.Writer) (err error) {
+		tsk, err = w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(testRack.Key)})
+		return err
+	})).To(Succeed())
+	MustSucceed(svc.DeployProgram(ctx, key, testRack.Key))
+	return tsk.Key
+}
+
+// retrieveTask retrieves the task with key from snap.
+func retrieveTask(ctx SpecContext, snap gorp.Snapshot, key task.Key) task.Task {
+	GinkgoHelper()
+	var tsk task.Task
+	Expect(taskSvc.NewRetrieve().
+		Where(task.MatchKeys(key)).
+		Entry(&tsk).
+		Exec(ctx, snap)).To(Succeed())
+	return tsk
+}
+
+// newChannel creates a virtual float64 channel named name.
+func newChannel(ctx SpecContext, name string) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
+// want returns the reads and writes lists of an Arc that reads r and writes w.
+func want(r, w channel.Channel) [2][]channel.Key {
+	return [2][]channel.Key{{r.Key()}, {w.Key()}}
+}
+
+// uses returns the holders of each use of ch.
+func uses(ctx SpecContext, ch channel.Channel) []gorp.Target {
+	GinkgoHelper()
+	held := MustSucceed(channelSvc.Uses(ctx, db, []channel.Key{ch.Key()}))
+	targets := make([]gorp.Target, len(held[0]))
+	for i, u := range held[0] {
+		targets[i] = u.Holder
+	}
+	return targets
+}
+
+// arcTarget returns the target of the Arc with key.
+func arcTarget(key arc.Key) gorp.Target {
+	return gorp.NewTarget(string(resource.TypeArc), key)
+}
+
+// deployed returns a function that reads the reads and writes of the program that the
+// Arc with key last deployed.
+func deployed(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
+	return func() [2][]channel.Key {
+		rec := MustSucceed(svc.RetrieveDrift(ctx, db, key))[key]
+		return [2][]channel.Key{rec.Reads, rec.Writes}
+	}
+}
+
+// running returns a status that reports the task with key, read from snap, as running
+// the config it holds, as the Driver does.
+func running(ctx SpecContext, snap gorp.Snapshot, key task.Key) *task.Status {
+	GinkgoHelper()
+	return &task.Status{
+		Owner:   new(task.ResourceID(key)),
+		Name:    "running",
+		Variant: status.VariantSuccess,
+		Time:    telem.Now(),
+		Details: task.StatusDetails{
+			Running:    true,
+			ConfigHash: retrieveTask(ctx, snap, key).ConfigHash,
+		},
+	}
+}
+
+// run reports the task with key as running the config it holds.
+func run(ctx SpecContext, key task.Key) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return statusSvc.NewWriter(tx).Set(ctx, running(ctx, tx, key))
+	})).To(Succeed())
+}
+
+// createDeleted creates a and deletes it when the spec ends.
+func createDeleted(ctx SpecContext, a arc.Arc) arc.Arc {
+	GinkgoHelper()
+	Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
+		To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(write(ctx, func(w arc.Writer) error {
+			return w.Delete(ctx, a.Base().Key)
+		})).To(Succeed())
+	})
+	return a
 }

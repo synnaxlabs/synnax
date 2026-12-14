@@ -25,13 +25,7 @@ struct TestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const uint8_t auth_value, const uint32_t channel):
-        ir(build_ir(auth_value, channel)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(auth_value, channel)), state(testutil::open_state(ir)) {}
 
     [[nodiscard]] runtime::state::Node make_node() const {
         return ASSERT_NIL_P(this->state->node("set_auth"));
@@ -138,6 +132,19 @@ TEST(SetAuthorityModuleTest, CreatesNodeWithQualifiedTypeViaMultiFactory) {
     auto ir_node = f.ir_node();
     ir_node.type = "control.set_authority";
 
+    auto module = std::make_shared<control::Module>(auth_state());
+    runtime::node::MultiFactory multi({module});
+    auto node = ASSERT_NIL_P(
+        multi.create(runtime::node::Config(f.program(), ir_node, f.make_node()))
+    );
+    ASSERT_NE(node, nullptr);
+}
+
+/// @brief it should create the deprecated bare set_authority through a MultiFactory.
+TEST(SetAuthorityModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
+    auto f = const_config(200, 42);
+    auto ir_node = f.ir_node();
+    ir_node.type = "set_authority";
     auto module = std::make_shared<control::Module>(auth_state());
     runtime::node::MultiFactory multi({module});
     auto node = ASSERT_NIL_P(

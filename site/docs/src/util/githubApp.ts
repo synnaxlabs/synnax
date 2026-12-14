@@ -9,7 +9,7 @@
 
 import { TimeSpan } from "@synnaxlabs/x";
 import { sign } from "crypto";
-import { z } from "zod";
+import * as z from "zod";
 
 const API_URL = "https://api.github.com";
 const INSTALLATION_URL = `${API_URL}/orgs/synnaxlabs/installation`;

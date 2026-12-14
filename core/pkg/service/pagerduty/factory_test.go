@@ -193,7 +193,9 @@ var _ = Describe("Factory", func() {
 						Config: cfg,
 					})
 					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
-						To(MatchError(ContainSubstring("routing_key: required")))
+						To(MatchError(ContainSubstring(
+							"routing_key: the task has no routing key",
+						)))
 				},
 			)
 
@@ -351,7 +353,10 @@ var _ = Describe("Factory", func() {
 						Entry(&stat).Exec(ctx, db)).To(Succeed())
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Message).To(Equal("Failed to configure task"))
-					Expect(stat.Description).To(ContainSubstring("routing_key"))
+					Expect(stat.Description).To(Equal(
+						"The task has no routing key. Change the config, then deploy " +
+							"the task.",
+					))
 				},
 			)
 

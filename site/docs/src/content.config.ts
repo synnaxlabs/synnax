@@ -10,10 +10,10 @@
 import { semver } from "@synnaxlabs/x";
 import { glob } from "astro/loaders";
 import { defineCollection } from "astro:content";
-import { z } from "zod";
+import * as z from "zod";
 
-import { Client } from "@/components/client";
-import { Platform } from "@/components/platform";
+import { choice as clientChoice } from "@/components/client/choice";
+import { choice as platformChoice } from "@/components/platform/choice";
 
 // A draft is a .md file, so the collection skips it.
 const releases = defineCollection({
@@ -51,8 +51,8 @@ const pageZ = z.object({
 const reference = defineCollection({
   loader: pages("reference"),
   schema: pageZ.extend({
-    clients: z.array(z.enum(Client.CLIENTS)).optional(),
-    platforms: z.array(z.enum(Platform.PLATFORMS)).optional(),
+    clients: z.array(z.enum(clientChoice.CLIENTS)).optional(),
+    platforms: z.array(z.enum(platformChoice.PLATFORMS)).optional(),
     breadcrumbHidden: z.boolean().default(false),
     onThisPageHidden: z.boolean().default(false),
   }),
@@ -65,6 +65,8 @@ const blog = defineCollection({
     author: z.string().optional(),
     authorImage: z.url().optional(),
     authorLink: z.url().optional(),
+    /** The Open Graph image. Defaults to the Synnax card. */
+    image: z.url().optional(),
   }),
 });
 

@@ -30,8 +30,7 @@ import (
 type Reader[K Key, E Entry[K]] struct {
 	// keyCodec encodes K to prefixed pebble keys and decodes the reverse.
 	keyCodec key.Codec[K]
-	// snap is the underlying snapshot this Reader reads through.
-	snap Snapshot
+	snap     Snapshot
 }
 
 // WrapReader wraps the given Snapshot to provide a strongly typed Reader.
@@ -68,7 +67,7 @@ func (r *Reader[K, E]) get(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := r.snap.Decode(b, entry); err != nil {
+	if err := decode(r.snap, b, entry); err != nil {
 		return nil, nil, errors.Combine(err, closer.Close())
 	}
 	return b, closer, nil
@@ -87,9 +86,8 @@ func (r *Reader[K, E]) has(key K) (bool, error) {
 
 // IterOptions configures a Reader iterator.
 type IterOptions struct {
-	// prefix narrows the scan to keys starting with this byte prefix
-	// (appended to the entry-type prefix). Nil scans all entries of
-	// type E.
+	// prefix narrows the scan to keys starting with this byte prefix (appended to the
+	// entry-type prefix). Nil scans all entries of type E.
 	prefix []byte
 	// after starts the scan strictly past this encoded key. Nil starts at the first
 	// key.
@@ -148,26 +146,25 @@ func (r Reader[K, E]) OpenNexter(ctx context.Context) (iter.Seq[E], io.Closer, e
 type Iterator[E any] struct {
 	// Iterator is the underlying byte-level iterator.
 	kv.Iterator
-	// err is the last decode error encountered by Value. Surfaced via
-	// Error().
+	// err is the last decode error encountered by Value. Surfaced via Error().
 	err error
-	// value is the reusable decode buffer; Value returns a pointer to
-	// this and overwrites it on each call.
+	// value is the reusable decode buffer; Value returns a pointer to this and
+	// overwrites it on each call.
 	value *E
 	// decoder decodes the raw bytes of the iterator into E.
 	decoder encoding.Decoder
 }
 
-// Value returns the decoded value from the iterator. Iterate.Alive must be true
-// for calls to return a valid value. The returned pointer is reused across calls,
-// so callers must copy the value if they need it to persist.
+// Value returns the decoded value from the iterator. Iterator.Valid must be true for
+// calls to return a valid value. The returned pointer is reused across calls, so
+// callers must copy the value if they need it to persist.
 func (k *Iterator[E]) Value() (entry *E) {
 	if k.value == nil {
 		k.value = new(E)
 	}
 	var zero E
 	*k.value = zero
-	if err := k.decoder.Decode(k.Iterator.Value(), k.value); err != nil {
+	if err := decode(k.decoder, k.Iterator.Value(), k.value); err != nil {
 		k.err = err
 		return nil
 	}
@@ -179,8 +176,8 @@ func (k *Iterator[E]) Error() error {
 	return errors.Join(k.err, k.Iterator.Error())
 }
 
-// Valid returns true if the current iterator Value is pointing
-// to a valid entry and the iterator has not accumulated an error.
+// Valid returns true if the current iterator Value is pointing to a valid entry and the
+// iterator has not accumulated an error.
 func (k *Iterator[E]) Valid() bool {
 	return k.err == nil && k.Iterator.Valid()
 }

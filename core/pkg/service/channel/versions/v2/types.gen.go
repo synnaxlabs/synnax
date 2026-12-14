@@ -12,12 +12,13 @@
 package v2
 
 import (
-	"strconv"
+	"uuid"
 
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	control "github.com/synnaxlabs/x/control/versions/v0"
+	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,27 +37,8 @@ type LocalKey = v1.LocalKey
 // unique across channels.
 type Name = v1.Name
 
-// OperationType is the type of aggregation operation to apply to channel data over
-// time.
-type OperationType = v1.OperationType
-
-const (
-	// OperationTypeMin keeps the lowest sample since the last reset.
-	OperationTypeMin OperationType = v1.OperationTypeMin
-	// OperationTypeMax keeps the highest sample since the last reset.
-	OperationTypeMax OperationType = v1.OperationTypeMax
-	// OperationTypeAvg keeps the mean of the samples since the last reset.
-	OperationTypeAvg OperationType = v1.OperationTypeAvg
-	// OperationTypeNone applies no aggregation.
-	OperationTypeNone OperationType = v1.OperationTypeNone
-	// OperationTypeDerivative computes the rate of change of the samples.
-	OperationTypeDerivative OperationType = v1.OperationTypeDerivative
-)
-
-// Operation defines an aggregation operation applied to channel data. Operations
-// calculate min, max, average, or derivative values over a time duration or triggered
-// by a reset channel.
-type Operation = v1.Operation
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = v1.CommandStatePair
 
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
@@ -83,13 +65,10 @@ type Channel struct {
 	// Concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
 	Concurrency control.Concurrency `json:"concurrency" msgpack:"concurrency"`
-	// Operations contains aggregation operations applied to this channel's data.
-	Operations []Operation `json:"operations" msgpack:"operations"`
-	// Expression is an Arc expression for calculated channels. If set, the channel is
-	// automatically configured as virtual.
-	Expression string `json:"expression" msgpack:"expression"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -99,8 +78,72 @@ func (c Channel) Validate() error {
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("data_type", c.DataType)
-	for i := range c.Operations {
-		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
-	}
+	v.MaxLength("description", c.Description, 1024)
 	return v.Error()
+}
+
+// Where is a filter that selects channels.
+type Where struct {
+	// And matches when every child matches.
+	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	// Or matches when any child matches.
+	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	// Not matches when the child does not match.
+	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	// Key selects by key.
+	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Name selects by name.
+	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Leaseholder selects by leaseholder.
+	Leaseholder *filter.Set[node.Key] `json:"leaseholder,omitzero" msgpack:"leaseholder,omitempty"`
+	// DataType selects by data_type.
+	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// IsIndex matches the index channels, or every other channel when false.
+	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
+	// Builtin matches the built-in channels, or every other channel when false.
+	Builtin *filter.Bool `json:"builtin,omitzero" msgpack:"builtin,omitempty"`
+	// Virtual matches virtual channels, or every other channel when false. The channel
+	// API counts the output of a calculation as not virtual.
+	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
+	// Path matches the channels at full paths: the names of the folders from the top,
+	// then the channel's name, joined by '.'.
+	Path *filter.Set[string] `json:"path,omitzero" msgpack:"path,omitempty"`
+	// Groups matches the channels in any of the given groups.
+	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	// Within matches the channels in any of the given groups or in any group under
+	// them.
+	Within []group.Key `json:"within,omitzero" msgpack:"within,omitempty"`
+	// Grouped matches the channels in a group, or in no group when false.
+	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+}
+
+// Tombstone keeps the path of a deleted channel that a display still holds, so a
+// channel made at the path later can take its place.
+type Tombstone struct {
+	// Key is the key of the deleted channel.
+	Key Key `json:"key" msgpack:"key"`
+	// Name is the name of the deleted channel.
+	Name Name `json:"name" msgpack:"name"`
+	// Group is the group of the deleted channel, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t Tombstone) Validate() error {
+	v := validate.New("Tombstone")
+	v.NotEmptyString("name", t.Name)
+	return v.Error()
+}
+
+// PendingDrop is a channel delete whose storage drop has not finished. The delete saves
+// it in the transaction that removes the records, and the drop clears it once the
+// storage is gone. Each start drops the storage of every pending drop left, then clears
+// it.
+type PendingDrop struct {
+	// Key is the key of the pending drop, made by the delete.
+	Key uuid.UUID `json:"key" msgpack:"key"`
+	// Keys are the channels whose records the delete removed and whose storage it
+	// drops.
+	Keys []Key `json:"keys" msgpack:"keys"`
 }

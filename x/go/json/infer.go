@@ -16,10 +16,12 @@ import (
 	"io"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -744,12 +746,15 @@ func (g *inferGroup) shape() Shape {
 	shape := Shape{
 		Sources:    g.sources,
 		Fields:     make([]InferredField, len(g.order)),
-		Containers: make([]string, len(g.containerOrder)),
+		Containers: make([]InferredContainer, len(g.containerOrder)),
 		Present:    g.present,
-		Count:      uint32(g.count),
+		Count:      xmath.MustNarrow[uint32](g.count),
 	}
 	for i, c := range g.containerOrder {
-		shape.Containers[i] = c.pointer.String()
+		shape.Containers[i] = InferredContainer{
+			Pointer:  c.pointer.String(),
+			Optional: c.count < g.count,
+		}
 	}
 	nearest := math.Inf(1)
 	for i, s := range g.order {
@@ -779,6 +784,10 @@ type fieldStats struct {
 	// sample is the start of the last value, and sampled is the number of its document.
 	sample  []byte
 	sampled int
+	// value is the valueKey of the values while they are equal, and varied is true once
+	// two values differ or a value is longer than a sample.
+	value  string
+	varied bool
 }
 
 // timeStats tracks whether the values of a field are timestamps.
@@ -828,6 +837,12 @@ func newFieldStats(pointer Pointer) *fieldStats {
 
 // add adds l, the value of the field in document number of source, written at ref.
 func (s *fieldStats) add(source string, l leaf, ref telem.TimeStamp, number int) {
+	if !s.varied {
+		key, ok := valueKey(l)
+		s.varied = !ok || len(l.raw) > maxSampleLength ||
+			(s.count > 0 && key != s.value)
+		s.value = key
+	}
 	s.count++
 	s.sample, s.sampled = sampleOf(l.raw), number
 	switch l.kind {
@@ -888,6 +903,10 @@ func (s *fieldStats) addTime(source string, l leaf, ref telem.TimeStamp) {
 
 // merge adds the values of o, which is a field at the same pointer.
 func (s *fieldStats) merge(o *fieldStats) {
+	if s.count == 0 {
+		s.value = o.value
+	}
+	s.varied = s.varied || o.varied || (o.count > 0 && o.value != s.value)
 	s.count += o.count
 	s.numbers += o.numbers
 	s.strings += o.strings
@@ -905,6 +924,31 @@ func (s *fieldStats) merge(o *fieldStats) {
 	s.time.merge(o.time)
 	if o.sampled > s.sampled {
 		s.sample, s.sampled = o.sample, o.sampled
+	}
+}
+
+// valueKey returns a text that two values of l's kind share when a value match rule
+// takes them as one value: a string by its text, and a number as one integer when it
+// holds one, else as one float64. ok is false when l does not parse.
+func valueKey(l leaf) (key string, ok bool) {
+	switch l.kind {
+	case '"':
+		text, err := jsontext.AppendUnquote(nil, l.raw)
+		return "s" + string(text), err == nil
+	case '0':
+		n, err := ParseNumber(l.raw)
+		if err != nil {
+			return "", false
+		}
+		if v, isInt := n.Int64(); isInt {
+			return "i" + strconv.FormatInt(v, 10), true
+		}
+		if v, isUint := n.Uint64(); isUint {
+			return "u" + strconv.FormatUint(v, 10), true
+		}
+		return "f" + strconv.FormatFloat(n.Float64(), 'g', -1, 64), true
+	default:
+		return string(l.raw), true
 	}
 }
 
@@ -929,6 +973,7 @@ func (s *fieldStats) field(n int) InferredField {
 		Pointer:  s.pointer.String(),
 		Optional: s.count < n,
 		Sample:   string(s.sample),
+		Constant: !s.varied && s.count == n,
 	}
 	switch {
 	case s.numbers > 0 && s.numbers+s.booleans >= s.strings:

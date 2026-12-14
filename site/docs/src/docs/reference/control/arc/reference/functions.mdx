@@ -99,7 +99,7 @@ func is_high() {v f64} u8 {
         return 1
     }
 }
-// error: function 'is_high' must return a value of type u8 on all paths
+// error: invalid return: function 'is_high' must return a value of type u8 on all paths
 ```
 
 A named output passes a value only in the calls that assign it. A flow with no routing
@@ -176,9 +176,6 @@ string. Call it in a function body only. In a flow, it fails to compile.
 
 ```arc
 func last() {data series f64} f64 {
-    return data[i32(len(data)) - 1]
+    return data[len(data) - 1]
 }
 ```
-
-An `i64` index, such as `len(data) - 1`, compiles, but the automation fails to start
-(known bug). Cast the index to `i32`.

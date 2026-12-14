@@ -77,7 +77,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const automation = await fixtures.runArc({ name: AUTOMATION, text: PROGRAM });
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.createComponent(session, "Schematic");
     await session.waitFor(page.locator(".pluto-diagram").first());
 
@@ -106,8 +106,8 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       channel: string,
       at: capture.CanvasPosition,
     ): Promise<Locator> => {
-      // "Generic" is the catalog name of the plain valve; "Valve" is its label.
-      const symbol = await capture.place(session, "Generic", at);
+      // "Gate" is the catalog name of the plain valve; "Gate valve" is its label.
+      const symbol = await capture.place(session, "Gate", at);
       await openTab("Style");
       await fill("Label", label);
       await openTab("Control");

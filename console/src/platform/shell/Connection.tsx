@@ -8,14 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import type { connection } from "@synnaxlabs/client";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Connection as PlatformConnection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Island } from "@/platform/shell/Island";
+import { Session } from "@/session";
 
 /* Rejected credentials, an unlicensed Core, and an incompatible Core mean the Core
    answered, so the island stays nominal and the surface behind it carries the error. */
@@ -38,12 +40,15 @@ export interface ConnectionCore {
   name: string;
   host: string;
   port: number | string;
-  secure?: boolean;
+  insecure?: boolean;
+  cnsa2?: boolean;
 }
 
 export interface ConnectionProps {
   /** Identity of the Core the surface works against; null hides the island. */
   core?: ConnectionCore | null;
+  /** A dialog the island opens on click. Omit it for an island that only reports. */
+  menu?: ReactNode;
 }
 
 /**
@@ -51,7 +56,7 @@ export interface ConnectionProps {
  * client status is authoritative when the target is the active connection;
  * otherwise a one-shot check reports reachability.
  */
-export const Connection = ({ core }: ConnectionProps): ReactElement | null => {
+export const Connection = ({ core, menu }: ConnectionProps): ReactElement | null => {
   const client = Synnax.use();
   const live = Synnax.useConnectionStatus();
   const isActive =
@@ -59,20 +64,21 @@ export const Connection = ({ core }: ConnectionProps): ReactElement | null => {
     core != null &&
     client.params.host === core.host &&
     Number(client.params.port) === Number(core.port) &&
-    (core.secure ?? true) === client.params.secure;
+    (core.insecure ?? false) === client.params.insecure;
   const checked = Synnax.useCheckConnection(
     isActive || core == null
       ? null
-      : { host: core.host, port: core.port, secure: core.secure },
+      : Session.Core.reachParamsOf({
+          host: core.host,
+          port: Number(core.port),
+          insecure: core.insecure ?? false,
+          cnsa2: core.cnsa2,
+        }),
   );
   if (core == null) return null;
   const { variant, label } = summarize(isActive ? live : checked);
-  return (
-    <Island
-      gap="medium"
-      className={CSS.BE("shell", "connection")}
-      data-tauri-drag-region
-    >
+  const content = (
+    <>
       <Status.Indicator
         variant={variant}
         className={CSS.BE("shell", "connection-dot")}
@@ -95,6 +101,33 @@ export const Connection = ({ core }: ConnectionProps): ReactElement | null => {
       <Text.Text status={variant} className={CSS.BE("shell", "connection-status")}>
         {label}
       </Text.Text>
-    </Island>
+    </>
+  );
+  if (menu == null)
+    return (
+      <Island
+        gap="medium"
+        className={CSS.BE("shell", "connection")}
+        data-tauri-drag-region
+      >
+        {content}
+      </Island>
+    );
+  return (
+    <Dialog.Frame>
+      <Island className={CSS.BE("shell", "connection")}>
+        <Dialog.Trigger
+          aria-label="Core menu"
+          hideCaret
+          variant="text"
+          size="medium"
+          gap="medium"
+          className={CSS.BE("shell", "connection-trigger")}
+        >
+          {content}
+        </Dialog.Trigger>
+      </Island>
+      {menu}
+    </Dialog.Frame>
   );
 };

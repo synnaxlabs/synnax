@@ -44,6 +44,10 @@ var _ = Describe("ImEx", func() {
 		Entry("empty body", map[string]any{}, false),
 	)
 
+	It("Should not require its channel links", func() {
+		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
 	Describe("Export", func() {
 		It("Should export an Arc as a versioned envelope", func(ctx SpecContext) {
 			a := newAutomation(
@@ -211,7 +215,7 @@ var _ = Describe("ImEx", func() {
 			func(ctx SpecContext) {
 				res := importAndRetrieve(
 					ctx, "versions/testdata/import_v0_state.json",
-					imex.ImportOptions{FileName: "Legacy Arc.json", Parent: testParent},
+					imex.ImportOptions{Filename: "Legacy Arc.json", Parent: testParent},
 				)
 				Expect(res.Base().Name).To(Equal("Legacy Arc"))
 				Expect(res.Base().Source.Mode()).To(Equal(arc.ModeGraph))
@@ -242,7 +246,7 @@ var _ = Describe("ImEx", func() {
 			func(ctx SpecContext) {
 				res := importAndRetrieve(
 					ctx, "versions/testdata/import_v2_state.json",
-					imex.ImportOptions{FileName: "V2 Arc.json", Parent: testParent},
+					imex.ImportOptions{Filename: "V2 Arc.json", Parent: testParent},
 				)
 				Expect(res.Base().Source.Mode()).To(Equal(arc.ModeGraph))
 				Expect(graphOf(res.Base()).Edges[0].Source).To(

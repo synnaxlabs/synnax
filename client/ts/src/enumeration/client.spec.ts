@@ -20,6 +20,9 @@ import {
   createTestClient,
   expectDeleted,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
+  RECONCILE_RETRY,
+  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -155,6 +158,26 @@ describe("enumeration.Client", () => {
       expect(retrieved.map((e) => e.key)).toEqual([kept.key]);
     });
 
+    it.each([
+      ["without uses", false],
+      ["with uses", true],
+    ])(
+      "should hold the seq of the read for a where query %s",
+      async (_, includeUses) => {
+        const created = await createEnumeration();
+        const reader = createTestClient();
+        // A read that starts before the stream opens holds no seq.
+        await reader.connect();
+        await waitForCacheCurrent(reader);
+        const found = await reader.enumerations.retrieve({
+          where: { name: { eq: created.name } },
+          includeUses,
+        });
+        expect(found.map((e) => e.key)).toEqual([created.key]);
+        expect(reader.enumerations.store.seqOf(created.key)).toBeGreaterThan(0);
+      },
+    );
+
     it("should retrieve enumerations by search term", async () => {
       const prefix = `searchable-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];
@@ -229,12 +252,13 @@ describe("enumeration.Client", () => {
           ),
         ])
         .catch((e: unknown) => e);
-      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
       expect(err).toBeInstanceOf(PathError);
       expect(err).toMatchObject({
         path: ["requests", "1"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(/^requests\.1: decoding document: /),
+        message: expect.stringMatching(
+          /^requests\.1: \[key\]: the path names no editable field/,
+        ),
       });
       for (const c of [client, createTestClient()])
         await expect(c.enumerations.retrieve(key)).rejects.toThrow(
@@ -394,6 +418,24 @@ describe("enumeration.Client", () => {
         off();
       }
     });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign enumeration it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [prefix, otherName] = [id.create(), id.create()];
+        const create = async (name: string) =>
+          (await remote.enumerations.create({ name, entries: [] })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/enumeration/retrieve",
+          watchMatched: (c) =>
+            c.enumerations.watch({ name: { startsWith: prefix }, includeUses: true }),
+          watchForeign: (c) => c.enumerations.watch({ name: { eq: otherName } }),
+          createMatched: async () => await create(`${prefix}-0`),
+          createForeign: async () => await create(otherName),
+        });
+      },
+    );
 
     it("should keep the uses of an enumeration when a create of its key fails", async () => {
       const created = await createEnumeration();

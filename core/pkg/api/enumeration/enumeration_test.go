@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apienumeration "github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -73,10 +74,77 @@ func enumerationExists(ctx SpecContext, key enumeration.Key) bool {
 var anyEnumeration = resource.ID{Type: resource.TypeEnumeration}
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), anyEnumeration)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), anyEnumeration)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apienumeration.CreateResponse, error) {
+			return create(
+				KeyedCtx(AuthedCtx(ctx, u), key),
+				apienumeration.CreateRequest{
+					Enumerations: []enumeration.Enumeration{{Name: name}},
+				},
+			)
+		}
+
+		It("Should return the same enumeration for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Enumerations).To(HaveLen(1))
+			Expect(second.Enumerations[0].Key).To(Equal(first.Enumerations[0].Key))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			rec := &Recorder[enumeration.Key, enumeration.Action]{}
+			DeferCleanup(svc.Enumeration.Actions().OnChange(rec.Record))
+			MustSucceed(send(ctx, key))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted enumeration", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Enumeration.NewWriter(tx).
+					Delete(ctx, first.Enumerations[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should deny a retry without retrieve on the enumeration", func(
+			ctx SpecContext,
+		) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), anyEnumeration)
+			first := MustSucceed(send(ctx, key))
+			Expect(send(ctx, key)).Error().To(
+				Denied(
+					u,
+					access.ActionRetrieve,
+					enumeration.ResourceID(first.Enumerations[0].Key),
+				),
+			)
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should create the enumerations and stamp the dispatch key onto the broadcast",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			grant(ctx, access.ActionCreate, u.ResourceID(), anyEnumeration)
 			rec := &Recorder[enumeration.Key, enumeration.Action]{}
 			DeferCleanup(svc.Enumeration.Actions().OnChange(rec.Record))
@@ -97,16 +165,16 @@ var _ = Describe("Create", func() {
 	It("Should refuse a create without create on the enumeration", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		e := enumeration.Enumeration{Key: uuid.New(), Name: "Breaker"}
 		Expect(create(AuthedCtx(ctx, u), apienumeration.CreateRequest{
 			Enumerations: []enumeration.Enumeration{e},
-		})).Error().To(denied(u, access.ActionCreate, e.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, e.ResourceID()))
 		Expect(enumerationExists(ctx, e.Key)).To(BeFalse())
 	})
 
 	It("Should refuse two entries with one value", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionCreate, u.ResourceID(), anyEnumeration)
 		Expect(create(AuthedCtx(ctx, u), apienumeration.CreateRequest{
 			Enumerations: []enumeration.Enumeration{{
@@ -129,7 +197,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the enumerations that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createEnumeration(ctx, "Breaker")
 		createEnumeration(ctx, "Damper")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -140,17 +208,17 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should refuse a key that the subject cannot retrieve", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		e := createEnumeration(ctx, "Breaker")
 		Expect(retrieve(AuthedCtx(ctx, u), apienumeration.RetrieveRequest{
 			Where: &enumeration.Where{Key: &filter.Set[enumeration.Key]{Eq: &e.Key}},
-		})).Error().To(denied(u, access.ActionRetrieve, e.ResourceID()))
+		})).Error().To(Denied(u, access.ActionRetrieve, e.ResourceID()))
 	})
 
 	It("Should search the enumerations by name, closest first", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		states := createEnumeration(ctx, "Breaker states")
 		breaker := createEnumeration(ctx, "Breaker")
 		createEnumeration(ctx, "Damper")
@@ -162,7 +230,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should sort the enumerations by name", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		mine := []enumeration.Enumeration{
 			createEnumeration(ctx, "Damper"),
 			createEnumeration(ctx, "alarm"),
@@ -188,7 +256,7 @@ var _ = Describe("Dispatch", func() {
 		Value: "Damper",
 	})}
 	It("Should apply the actions when update is granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		e := createEnumeration(ctx, "Breaker")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), e.ResourceID())
 		MustSucceed(dispatch(
@@ -202,7 +270,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieveEnumeration(ctx, e.Key).Name).To(Equal("Damper"))
 	})
 	It("Should refuse the actions when update is not granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		e := createEnumeration(ctx, "Breaker")
 		Expect(dispatch(
 			AuthedCtx(ctx, u),
@@ -211,11 +279,11 @@ var _ = Describe("Dispatch", func() {
 				DispatchKey: "dk",
 				Actions:     rename,
 			},
-		)).Error().To(denied(u, access.ActionUpdate, e.ResourceID()))
+		)).Error().To(Denied(u, access.ActionUpdate, e.ResourceID()))
 		Expect(retrieveEnumeration(ctx, e.Key).Name).To(Equal("Breaker"))
 	})
 	It("Should return the error of the dispatch", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
 		grant(ctx, access.ActionUpdate, u.ResourceID(), enumeration.ResourceID(key))
 		Expect(dispatch(
@@ -233,7 +301,7 @@ var _ = Describe("Delete", func() {
 	It("Should delete the enumerations when delete is granted", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		e := createEnumeration(ctx, "Breaker")
 		grant(ctx, access.ActionDelete, u.ResourceID(), e.ResourceID())
 		MustSucceed(del(AuthedCtx(ctx, u), apienumeration.DeleteRequest{
@@ -244,11 +312,11 @@ var _ = Describe("Delete", func() {
 	It("Should refuse the delete without delete on the enumeration", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		e := createEnumeration(ctx, "Breaker")
 		Expect(del(AuthedCtx(ctx, u), apienumeration.DeleteRequest{
 			Keys: []enumeration.Key{e.Key},
-		})).Error().To(denied(u, access.ActionDelete, e.ResourceID()))
+		})).Error().To(Denied(u, access.ActionDelete, e.ResourceID()))
 		Expect(enumerationExists(ctx, e.Key)).To(BeTrue())
 	})
 })
@@ -359,7 +427,7 @@ var _ = Describe("Replace", func() {
 	It("Should move each user to the other enumeration and delete the first", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionDelete, u.ResourceID(), from.ResourceID())
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), to.ResourceID())
 		grant(ctx, access.ActionUpdate, u.ResourceID(), holderID("a"), holderID("b"))
@@ -377,7 +445,7 @@ var _ = Describe("Replace", func() {
 		missing access.Action,
 		missingID func() resource.ID,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grants := []struct {
 			action access.Action
 			id     resource.ID
@@ -392,10 +460,12 @@ var _ = Describe("Replace", func() {
 				grant(ctx, g.action, u.ResourceID(), g.id)
 			}
 		}
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), holderID("a"))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), holderID("b"))
 		Expect(replace(AuthedCtx(ctx, u), apienumeration.ReplaceRequest{
 			From: from.Key,
 			To:   to.Key,
-		})).Error().To(denied(u, missing, missingID()))
+		})).Error().To(Denied(u, missing, missingID()))
 		Expect(retrieveHolder(ctx, "a")).To(Equal(from.Key))
 		Expect(enumerationExists(ctx, from.Key)).To(BeTrue())
 	},
@@ -414,12 +484,12 @@ var _ = Describe("Replace", func() {
 		ctx SpecContext,
 	) {
 		unused := createEnumeration(ctx, "Pump")
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionDelete, u.ResourceID(), unused.ResourceID())
 		Expect(replace(AuthedCtx(ctx, u), apienumeration.ReplaceRequest{
 			From: unused.Key,
 			To:   to.Key,
-		})).Error().To(denied(u, access.ActionRetrieve, to.ResourceID()))
+		})).Error().To(Denied(u, access.ActionRetrieve, to.ResourceID()))
 		Expect(enumerationExists(ctx, unused.Key)).To(BeTrue())
 	})
 })
@@ -449,7 +519,7 @@ var _ = Describe("Retrieve uses", func() {
 	}
 
 	It("Should return the uses that the subject can retrieve", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		a := holderID("a")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), e.ResourceID(), a)
 		Expect(retrieveUses(ctx, u, e.Key).Uses).To(Equal([]resource.ID{a}))
@@ -458,7 +528,7 @@ var _ = Describe("Retrieve uses", func() {
 	It("Should return empty uses for an enumeration that nothing uses", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		unused := createEnumeration(ctx, "Damper")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), unused.ResourceID())
 		Expect(retrieveUses(ctx, u, unused.Key).Uses).To(Equal([]resource.ID{}))
@@ -467,7 +537,7 @@ var _ = Describe("Retrieve uses", func() {
 	It("Should leave out uses that the request does not ask for", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), e.ResourceID(), holderID("a"))
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apienumeration.RetrieveRequest{
 			Where: &enumeration.Where{Key: &filter.Set[enumeration.Key]{Eq: &e.Key}},

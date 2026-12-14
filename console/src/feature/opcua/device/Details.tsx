@@ -30,7 +30,6 @@ import {
   useState,
 } from "react";
 
-import { readNodeTimeout } from "@/feature/opcua/device/commandTimeout";
 import { createHaulItem, HAUL_TYPE } from "@/feature/opcua/device/haul";
 import { HaulPreview } from "@/feature/opcua/device/HaulPreview";
 import {
@@ -39,12 +38,15 @@ import {
   nodeIdentity,
   READ_NODE_COMMAND_TYPE,
 } from "@/feature/opcua/device/scan";
-import { executeScanCommand } from "@/feature/opcua/device/scanCommand";
-import type { Device } from "@/feature/opcua/device/types";
+import {
+  executeScanCommand,
+  type ScanTarget,
+  targetParams,
+} from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 
 interface DetailsProps {
-  device: Device;
+  target: ScanTarget;
   nodeId: string;
   field: string;
   /** The name of the node, when the Browser knows it. */
@@ -213,7 +215,7 @@ const Row = ({ label, value, children, ...rest }: RowProps): ReactElement | null
 
 /** Shows the attributes and the current value of one node of a server. */
 export const Details = ({
-  device,
+  target,
   nodeId,
   field,
   name,
@@ -222,7 +224,7 @@ export const Details = ({
 }: DetailsProps): ReactElement => {
   const client = Synnax.use();
   const { startDrag } = Haul.useDrag({ type: HAUL_TYPE });
-  const deviceRef = useSyncedRef(device);
+  const targetRef = useSyncedRef(target);
   const [state, setState] = useState<State | null>(null);
   const [reads, setReads] = useState(0);
   const node = JSON.stringify([nodeId, field]);
@@ -235,13 +237,17 @@ export const Details = ({
       // and a selection that changes meanwhile is never read.
       await reading.current;
       if (signal.aborted) return;
-      const { key, rack, properties } = deviceRef.current;
-      const read = executeScanCommand(client, rack, {
-        type: READ_NODE_COMMAND_TYPE,
-        args: { device: key, node_id: nodeId, field },
-        schema: nodeDetailsZ,
-        timeout: readNodeTimeout(properties.connection),
-      });
+      const current = targetRef.current;
+      const read = targetParams(client, current).then(
+        async ({ args, ...grant }) =>
+          await executeScanCommand(client, current.rack, {
+            type: READ_NODE_COMMAND_TYPE,
+            args: { ...args, node_id: nodeId, field },
+            schema: nodeDetailsZ,
+            timeout: current.readNodeTimeout,
+            ...grant,
+          }),
+      );
       reading.current = read.catch(() => undefined);
       let next: State;
       try {
@@ -255,7 +261,7 @@ export const Details = ({
       }
       if (!signal.aborted) setState(next);
     },
-    [client, deviceRef, node, request, collapsed],
+    [client, targetRef, node, request, collapsed],
   );
   // The last answer stays in view while the next read runs, so the pane never empties.
   const fresh = state?.node === node;

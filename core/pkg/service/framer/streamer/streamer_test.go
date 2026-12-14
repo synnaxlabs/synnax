@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
@@ -53,29 +55,47 @@ var _ = Describe("Streamer", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groups,
 		}))
-		creator = calctestutil.Creator{DB: node.DB, Channel: channelSvc}
+		calcSvc := MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
+			DB:      node.DB,
+			Channel: channelSvc,
+			Framer:  node.Framer,
+		}))
+		creator = calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}
 		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
 			DB:      node.DB,
 			Framer:  node.Framer,
 			Channel: channelSvc,
 		}))
 		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-			DB:      node.DB,
-			Channel: channelSvc,
-			Status:  statusSvc,
+			DB:          node.DB,
+			Calculation: calcSvc,
+			Channel:     channelSvc,
+			Status:      statusSvc,
+			Group:       groups,
 		}))
 		calc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
 			Channel:      channelSvc,
+			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
 		}))
 		StartRun(calc.Run)
@@ -291,21 +311,49 @@ var _ = Describe("Streamer", Ordered, func() {
 		}
 
 		DescribeTable(
-			"Should carry a key update to the first response after it and to no later one",
+			"Should count a key update in every response after it",
 			func(ctx SpecContext, cfg streamer.Config) {
 				key, w, inlet, outlet := open(ctx, cfg)
 				inlet.Inlet() <- streamer.Config{Keys: []channel.Key{key}}
 				res := receive(w, key, outlet)
 				Expect(res.Applied).To(Equal(1))
 				Expect(res.Frame.Get(key).Series).ToNot(BeEmpty())
-				Expect(receive(w, key, outlet).Applied).To(BeZero())
+				Expect(receive(w, key, outlet).Applied).To(Equal(1))
 			},
 			Entry("no throttle", streamer.Config{}),
 			Entry("a throttle", streamer.Config{ThrottleRate: telem.Rate(5)}),
-			// With a factor of 64, the downsampler drops nearly every frame before
-			// the one it sends, so the count rides past the frames it drops.
+			// With a factor of 64, the downsampler drops the 63 frames of one sample
+			// between two that it sends, each with the same total.
 			Entry("a downsampler", streamer.Config{DownsampleFactor: 64}),
 		)
+
+		It("Should merge the frames that carry the same total into one response", func(
+			ctx SpecContext,
+		) {
+			key, w, inlet, outlet := open(
+				ctx,
+				streamer.Config{ThrottleRate: telem.Rate(5)},
+			)
+			inlet.Inlet() <- streamer.Config{Keys: []channel.Key{key}}
+			Expect(receive(w, key, outlet).Applied).To(Equal(1))
+			for range 5 {
+				Expect(w.Write(frame.NewUnary(key, telem.NewSeriesV[float32](1)))).
+					To(BeTrue())
+			}
+			// The five frames reach the throttle well inside one period, so it sends
+			// them in at most a few responses, not one per frame.
+			var responses, samples int
+			Eventually(func(g Gomega) {
+				var res streamer.Response
+				g.Expect(outlet.Outlet()).To(Receive(&res))
+				responses++
+				samples += int(res.Frame.Get(key).Len())
+				g.Expect(res.Applied).To(Equal(1))
+				g.Expect(samples).To(BeNumerically(">=", 5))
+			}).WithTimeout(3 * time.Second).WithPolling(10 * time.Millisecond).
+				Should(Succeed())
+			Expect(responses).To(BeNumerically("<", 5))
+		})
 	})
 
 	Describe("Applied order under a throttle", func() {
@@ -540,8 +588,13 @@ var _ = Describe("Streamer", Ordered, func() {
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
-				inlet.Inlet() <- streamer.Request{Keys: channel.Keys{calculation.Key()}}
-				time.Sleep(500 * time.Millisecond)
+				inlet.Inlet() <- streamer.Request{
+					Keys:         channel.Keys{calculation.Key()},
+					AckRequested: true,
+				}
+				var ack streamer.Response
+				Eventually(outlet.Outlet()).Should(Receive(&ack))
+				Expect(ack.Ack).To(BeTrue())
 				writtenFr := frame.NewMulti(
 					keys,
 					[]telem.Series{
@@ -658,14 +711,10 @@ var _ = Describe("Streamer", Ordered, func() {
 		It("Should send the time of a calculated channel with its values", func(
 			ctx SpecContext,
 		) {
-			calculation := &channel.Channel{
+			calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf("return %s + %s", dataCh1.Name, dataCh2.Name),
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, calculation)
-			})).To(Succeed())
+			}))
 			keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
@@ -736,6 +785,8 @@ var _ = Describe("Streamer", Ordered, func() {
 			Expect(
 				res.Frame.Get(ch.Key()).Series[0],
 			).To(MatchSeriesData(writtenFr.Get(ch.Key()).Series[0].Downsample(2)))
+			Expect(res.Frame.Get(ch.Key()).Series[0].AlignmentMultiple).
+				To(Equal(uint32(2)))
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})
@@ -1097,7 +1148,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})
 
-		It("Should not throttle when rate is 0", func(ctx SpecContext) {
+		It("Should send nothing when its input closes first", func(ctx SpecContext) {
 			ch := &channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
@@ -1106,123 +1157,23 @@ var _ = Describe("Streamer", Ordered, func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
-			keys := []channel.Key{ch.Key()}
-			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start:          telem.Now(),
-				Keys:           keys,
-				ControlSubject: testSubject,
-			}))
-
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
-				Keys:         keys,
-				SendOpenAck:  true,
-				ThrottleRate: 0,
+				Keys:         []channel.Key{ch.Key()},
+				ThrottleRate: telem.Rate(5),
 			}))
-
 			sCtx, cancel := signal.Isolated()
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-
-			Eventually(outlet.Outlet()).Should(Receive())
-
-			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
-			Expect(w.Write(writtenFr)).To(BeTrue())
-
-			var res streamer.Response
-			Eventually(outlet.Outlet()).Should(Receive(&res))
-			Expect(res.Frame.Frame).To(MatchWrittenFrame(writtenFr.Frame))
-
 			inlet.Close()
-			Eventually(outlet.Outlet()).Should(BeClosed())
-		})
-
-		It("Should combine throttling and downsampling", func(ctx SpecContext) {
-			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
+			select {
+			case res, ok := <-outlet.Outlet():
+				Expect(ok).To(BeFalse(), "unexpected response: %v", res)
+			case <-time.After(2 * time.Second):
+				Fail("the streamer did not close its outlet")
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
-			keys := []channel.Key{ch.Key()}
-			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start:          telem.Now(),
-				Keys:           keys,
-				ControlSubject: testSubject,
-			}))
-
-			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
-				Keys:             keys,
-				SendOpenAck:      true,
-				DownsampleFactor: 2,
-				ThrottleRate:     telem.Rate(5),
-			}))
-
-			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluencetestutil.Attach(s)
-			defer cancel()
-			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-
-			Eventually(outlet.Outlet()).Should(Receive())
-
-			writtenFr := frame.NewUnary(
-				ch.Key(),
-				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6),
-			)
-			Expect(w.Write(writtenFr)).To(BeTrue())
-
-			var res streamer.Response
-			Eventually(outlet.Outlet(), 500*time.Millisecond).Should(Receive(&res))
-			Expect(res.Frame.Len()).To(BeNumerically(">", 0))
-
-			inlet.Close()
-			Eventually(outlet.Outlet()).Should(BeClosed())
-		})
-	})
-
-	Describe("Throttling", func() {
-		It("Should accumulate and throttle frames", func(ctx SpecContext) {
-			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
-			keys := []channel.Key{ch.Key()}
-			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start:          telem.Now(),
-				Keys:           keys,
-				ControlSubject: testSubject,
-			}))
-
-			throttleRate := telem.Rate(5)
-			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
-				Keys:         keys,
-				SendOpenAck:  true,
-				ThrottleRate: throttleRate,
-			}))
-
-			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluencetestutil.Attach(s)
-			defer cancel()
-			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-
-			Eventually(outlet.Outlet()).Should(Receive())
-
-			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
-			Expect(w.Write(writtenFr)).To(BeTrue())
-
-			var res streamer.Response
-			Eventually(outlet.Outlet(), 500*time.Millisecond).Should(Receive(&res))
-			Expect(res.Frame.Len()).To(BeNumerically(">", 0))
-
-			inlet.Close()
-			Eventually(outlet.Outlet()).Should(BeClosed())
-		})
+		},
+		)
 
 		It("Should not throttle when rate is 0", func(ctx SpecContext) {
 			ch := &channel.Channel{

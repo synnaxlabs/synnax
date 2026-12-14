@@ -16,17 +16,18 @@ import { group } from "@/group";
 
 /**
  * @returns the typed lines of a channel Where. The built-in line checks the keys that
- * builtIns returns, and only the Core checks it while builtIns returns null. Only the
- * Core checks a path, since it holds the names of the folders.
+ * builtins returns, and only the Core checks it while builtins returns null. Only the
+ * Core checks a path or the groups under a group, since it holds the groups.
  */
-export const createLines = (builtIns: () => Set<Key> | null): Lines => ({
+export const createLines = (builtins: () => Set<Key> | null): Lines => ({
   ...group.MEMBER_LINES,
-  get builtIn() {
-    const keys = builtIns();
+  get builtin() {
+    const keys = builtins();
     if (keys == null) return null;
     return (ch: Payload, value: filter.Bool) =>
       filter.matchesSet(value, keys.has(ch.key));
   },
   virtual: (ch, value) => (ch.virtual && !isCalculated(ch)) === value,
   path: null,
+  within: null,
 });

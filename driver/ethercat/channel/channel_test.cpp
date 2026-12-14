@@ -117,6 +117,9 @@ slave::Properties wide_output_slave() {
     };
 }
 
+/// @brief the key of the slave that every channel config names.
+const std::string SLAVE_KEY = "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01";
+
 nlohmann::json read_entry(
     const uint16_t index,
     const uint8_t sub_index,
@@ -124,7 +127,7 @@ nlohmann::json read_entry(
 ) {
     return {
         {"type", "entry"},
-        {"device", "dev-001"},
+        {"device", SLAVE_KEY},
         {"channel", 42},
         {"disabled", false},
         {"index", index},
@@ -140,7 +143,7 @@ nlohmann::json write_entry(
 ) {
     return {
         {"type", "entry"},
-        {"device", "dev-001"},
+        {"device", SLAVE_KEY},
         {"cmd_channel", 7},
         {"state_channel", 8},
         {"disabled", false},
@@ -153,7 +156,7 @@ nlohmann::json write_entry(
 nlohmann::json read_unresolved(const std::string &pdo) {
     return {
         {"type", "unresolved"},
-        {"device", "dev-001"},
+        {"device", SLAVE_KEY},
         {"channel", 42},
         {"disabled", false},
         {"pdo", pdo},
@@ -163,7 +166,7 @@ nlohmann::json read_unresolved(const std::string &pdo) {
 nlohmann::json write_unresolved(const std::string &pdo) {
     return {
         {"type", "unresolved"},
-        {"device", "dev-001"},
+        {"device", SLAVE_KEY},
         {"cmd_channel", 7},
         {"state_channel", 8},
         {"disabled", false},

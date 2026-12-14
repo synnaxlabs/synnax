@@ -192,10 +192,17 @@ only their warnings and errors, and only for things that are in use:
 - Every other task, each Driver, and each calculated channel is always in use.
 
 A warning from a task, device, or Driver shows only if it does not clear within 5
-seconds.
+seconds. Until a warning or error clears, it shows again only when its name, variant,
+message, or description changes.
 
 When you send a command to a task, such as start or stop, the Console shows the answer
 unless it is a success, loading, or disabled status.
+
+While the focused window shows a task, the task's warnings, errors, and command answers
+show only in the footer of its tab. For a warning, the Console checks the tab when its 5
+seconds end. A warning or error that did not show as a notification because you were on
+the tab does not show as one when you leave the tab, unless the warning becomes an error
+while you are away.
 
 <Divider.Divider x />
 

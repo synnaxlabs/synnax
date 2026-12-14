@@ -14,10 +14,8 @@ cc_library(
     name = "json",
     hdrs = [
         "any.h",
-        "json.gen.h",
         "json.h",
         "struct.h",
-        "types.gen.h",
         "value.h",
     ],
     visibility = ["//visibility:public"],
@@ -27,6 +25,25 @@ cc_library(
         "//x/cpp/mem",
         "@nlohmann_json//:json",
         "@protobuf",
+    ],
+)
+
+# shape holds the generated types of JSON inference apart from json, because their
+# protobuf translation needs //x/cpp/payload, which depends on json.
+cc_library(
+    name = "shape",
+    hdrs = [
+        "json.gen.h",
+        "proto.gen.h",
+        "types.gen.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":json",
+        "//x/cpp/errors",
+        "//x/cpp/payload",
+        "//x/cpp/pb",
+        "//x/go/json:json_grpc",
     ],
 )
 
@@ -122,6 +139,7 @@ cc_test(
         "//x/cpp/base64",
         "//x/cpp/json",
         "//x/cpp/json:convert",
+        "//x/cpp/json:shape",
         "//x/cpp/json/testutil",
         "//x/cpp/payload",
         "//x/cpp/telem",

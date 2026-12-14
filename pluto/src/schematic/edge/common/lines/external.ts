@@ -12,10 +12,12 @@ import { Labels } from "@/schematic/edge/common/lines/labels";
 
 export {
   Context,
+  useHot,
   useLine,
   useMeet,
   useStore,
 } from "@/schematic/edge/common/lines/context";
+export { joints } from "@/schematic/edge/common/lines/joints";
 export {
   Drawing,
   type DrawingProps,

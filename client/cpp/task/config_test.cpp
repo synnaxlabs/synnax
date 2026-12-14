@@ -23,7 +23,7 @@ TEST(StartConfig, testParseWithAutoStart) {
     EXPECT_TRUE(config.auto_start);
 }
 
-/// @brief it should use default values when fields are missing.
+/// @brief it should use default values when StartConfig fields are missing.
 TEST(StartConfig, testParseWithDefaults) {
     const auto json = nlohmann::json{};
     auto parser = x::json::Parser(json);
@@ -45,7 +45,7 @@ TEST(PersistConfig, testParseWithBothFields) {
     EXPECT_TRUE(config.auto_start);
 }
 
-/// @brief it should use default values when fields are missing.
+/// @brief it should use default values when PersistConfig fields are missing.
 TEST(PersistConfig, testParseWithDefaults) {
     const auto json = nlohmann::json{};
     auto parser = x::json::Parser(json);

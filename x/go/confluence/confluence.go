@@ -28,11 +28,11 @@
 // to send messages to segments with different addresses based on some criteria.
 //
 // Collections of segments also be composed into a pipeline using the plumber package's
-// plumber.Pipeline. The Pipeline type is itself a Segment that can be connected to
-// other Segments. This allows for a flexible and powerful composition capabilities.
+// plumber.Pipeline. A plumber.Segment wraps a Pipeline as a Segment that can be
+// connected to other Segments.
 //
-// The confluence package provides a number of built-in Frame that can be used by
-// themselves or embedded into custom Segment(sink) that provide functionality specific
+// The confluence package provides a number of built-in Segments that can be used by
+// themselves or embedded into custom Segments that provide functionality specific
 // to your use case.
 //
 // A Segment is a composition of three interfaces:
@@ -42,11 +42,11 @@
 //     used to stop operations and clear process resources.
 //
 //  2. Source - A Source is the part of the Segment that can send values to output
-//     streams (Inlet(sink)). Inlets(sink) are bound to the Sink (and therefore Segment)
-//     by calling the ApplySink.OutTo(inlets ...Inlet[ValueType]) method.
+//     streams (Inlets). Inlets are bound to the Source (and therefore
+//     Segment) by calling the Source.OutTo(inlets ...Inlet[ValueType]) method.
 //
 //  3. Sink - A Sink is the part of the Segment that can receive values. Input streams
-//     (Outlet(sink)). Outlet(sink) are bound to the Sink (and therefore Segment) by
+//     (Outlets). Outlets are bound to the Sink (and therefore Segment) by
 //     calling the Sink.InFrom(outlets ...Outlet[ValueType]) method.
 //
 // All of this flexibility comes at the cost of needing to follow a few important rules
@@ -65,10 +65,10 @@
 //
 // Related packages:
 //
-//  1. freightfluence - implements transport for writing Segment(sink) that
+//  1. freightfluence - implements transport for writing Segments that
 //     interact with a network freighter.
 //
-//  2. plumber - components for connecting Segment(sink) together and routing
+//  2. plumber - components for connecting Segments together and routing
 //     streams between them.
 package confluence
 
@@ -82,10 +82,10 @@ import (
 // Value represents an item that can be sent through a Stream.
 type Value = any
 
-// Segment is a type that reads a value from a set of Inlet(sink), performs some
-// operation, transformation, etc.and writes a value to a set of Outlet(sink). The user
-// of a Segment should be unaware of what occurs internally, and should only pass values
-// through the Inlet and Outlet interfaces.
+// Segment is a type that reads values from a set of Outlets, performs some operation,
+// transformation, etc. and writes values to a set of Inlets. The user of a Segment
+// should be unaware of what occurs internally, and should only pass values through the
+// Inlet and Outlet interfaces.
 type Segment[I, O Value] interface {
 	Sink[I]
 	Source[O]
@@ -101,7 +101,7 @@ type Flow interface {
 	Flow(ctx signal.Context, opts ...Option)
 }
 
-// Sink is an interface that accepts values from a set of Outlet(sink). The user of a
+// Sink is an interface that accepts values from a set of Outlets. The user of a
 // Sink should be unaware of what occurs internally, and should only pass values through
 // the Outlet interfaces.
 type Sink[O Value] interface {
@@ -109,7 +109,7 @@ type Sink[O Value] interface {
 	Flow
 }
 
-// Source is an interface that sends values to a set of Inlet(sink). The user of a
+// Source is an interface that sends values to a set of Inlets. The user of a
 // Source should be unaware of what occurs internally, and should only pass values
 // through the Inlet interfaces.
 type Source[I Value] interface {
@@ -130,7 +130,7 @@ type Inlet[V Value] interface {
 	Inlet() chan<- V
 	// InletAddress returns the address of the Inlet.
 	InletAddress() address.Address
-	// SetInletAddress sets the OutletAddress of the Inlet.
+	// SetInletAddress sets the InletAddress of the Inlet.
 	SetInletAddress(addr address.Address)
 	Closable
 }

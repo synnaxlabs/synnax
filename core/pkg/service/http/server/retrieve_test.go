@@ -14,18 +14,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("Retrieve", func() {
@@ -35,30 +29,23 @@ var _ = Describe("Retrieve", func() {
 		breaker    server.Server
 	)
 	BeforeEach(func(ctx SpecContext) {
-		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(retrieveDB.Run)
-		MustOpen(group.OpenService(
+		env := racktestutil.OpenServices(ctx)
+		retrieveDB = env.DB
+		secrets := secrettestutil.OpenService(
 			ctx,
-			group.ServiceConfig{DB: retrieveDB, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      retrieveDB,
-			HostKey: 1,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, retrieveDB, roleSvc),
-			),
-		}))
+			retrieveDB,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     retrieveDB,
-			Status: stat,
-			Secret: secrettestutil.OpenService(
+			Status: env.Status,
+			Secret: secrets,
+			Certificate: openCertificates(
 				ctx,
 				retrieveDB,
-				secret.ServiceConfig{EncryptionKey: secretsKey},
+				secrets,
+				env.Status,
+				env.Rack.EmbeddedKey,
 			),
 		}))
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
@@ -67,7 +54,7 @@ var _ = Describe("Retrieve", func() {
 		) server.Server {
 			var s server.Server
 			s.SetDefaults()
-			s.Rack = racks.EmbeddedKey
+			s.Rack = env.Rack.EmbeddedKey
 			s.Name = name
 			s.Address.Host = "weather.example.com"
 			return s
@@ -91,30 +78,13 @@ var _ = Describe("Retrieve", func() {
 	}
 
 	Describe("OrderBy", func() {
-		DescribeTable(
-			"Should walk the servers by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"servers",
+			server.OrderByName,
+			func(dir gorp.Direction) server.Order {
+				return server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 	})
 })

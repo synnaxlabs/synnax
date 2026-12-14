@@ -20,37 +20,39 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 )
 
 // readConfigReferences returns the references of ReadConfig.
 func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 	return []gorp.Reference[uuid.UUID, ReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, broker.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *ReadConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *ReadConfig) []broker.Key {
+				var targets []broker.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *ReadConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *ReadConfig, t broker.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *ReadConfig,
-				to map[device.Key]device.Key,
+				to map[broker.Key]broker.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -89,6 +91,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					switch v4 := v3.Variant.(type) {
 					case PlainReadEntry:
 						if v4.ICD == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *ReadConfig, t icd.Key) {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v10 ReadEntry) bool {
+					switch v11 := v10.Variant.(type) {
+					case PlainReadEntry:
+						if v11.ICD == t {
 							return true
 						}
 					}
@@ -168,6 +181,22 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i20 := range e.Entries {
+					switch v21 := e.Entries[i20].Variant.(type) {
+					case PlainReadEntry:
+						for i22 := range v21.Messages {
+							v21.Messages[i22].Bindings = slices.DeleteFunc(v21.Messages[i22].Bindings, func(v23 icd.ReadBinding) bool {
+								if v23.Channel == t {
+									return true
+								}
+								return false
+							})
+						}
+						e.Entries[i20].Variant = v21
+					}
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -233,6 +262,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v10 ReadEntry) bool {
+					switch v11 := v10.Variant.(type) {
+					case SparkplugReadEntry:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -257,31 +297,33 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 // writeConfigReferences returns the references of WriteConfig.
 func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 	return []gorp.Reference[uuid.UUID, WriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, broker.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *WriteConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *WriteConfig) []broker.Key {
+				var targets []broker.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *WriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *WriteConfig, t broker.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *WriteConfig,
-				to map[device.Key]device.Key,
+				to map[broker.Key]broker.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -320,6 +362,17 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					switch v4 := v3.Variant.(type) {
 					case PlainWriteTarget:
 						if v4.ICD == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *WriteConfig, t icd.Key) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v10 WriteTarget) bool {
+					switch v11 := v10.Variant.(type) {
+					case PlainWriteTarget:
+						if v11.ICD == t {
 							return true
 						}
 					}
@@ -403,6 +456,23 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				for i19 := range e.Targets {
+					switch v20 := e.Targets[i19].Variant.(type) {
+					case PlainWriteTarget:
+						v20.Message.Bindings = slices.DeleteFunc(v20.Message.Bindings, func(v21 icd.WriteBinding) bool {
+							switch v22 := v21.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v22.Channel == t {
+									return true
+								}
+							}
+							return false
+						})
+						e.Targets[i19].Variant = v20
+					}
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -470,6 +540,17 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v10 WriteTarget) bool {
+					switch v11 := v10.Variant.(type) {
+					case SparkplugWriteTarget:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -494,31 +575,33 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 // edgeConfigReferences returns the references of EdgeConfig.
 func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 	return []gorp.Reference[uuid.UUID, EdgeConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, broker.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *EdgeConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *EdgeConfig) []broker.Key {
+				var targets []broker.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *EdgeConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *EdgeConfig, t broker.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *EdgeConfig,
-				to map[device.Key]device.Key,
+				to map[broker.Key]broker.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -555,6 +638,14 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 						e.Tags[i2].Channel = 0
 					}
 				}
+			},
+			Drop: func(e *EdgeConfig, t channel.Key) {
+				e.Tags = slices.DeleteFunc(e.Tags, func(v6 EdgeTag) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -602,6 +693,14 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 						e.Tags[i2].CommandChannel = 0
 					}
 				}
+			},
+			Drop: func(e *EdgeConfig, t channel.Key) {
+				e.Tags = slices.DeleteFunc(e.Tags, func(v6 EdgeTag) bool {
+					if v6.CommandChannel == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,

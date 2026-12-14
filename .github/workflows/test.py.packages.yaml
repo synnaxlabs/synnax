@@ -8,13 +8,21 @@
 # included in the file licenses/APL.txt.
 
 # Builds the Python packages that Release publishes, the same way it does, and checks
-# the distributions before a release can ship them.
+# the distributions before a release can ship them. A full run also installs the wheels
+# on macOS and Windows.
 
 name: Test - Python packages
 
 on:
   workflow_call:
+    inputs: &inputs
+      full:
+        description: Whether to also check the installed wheels on macOS and Windows
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs: *inputs
 
 permissions:
   contents: read
@@ -33,10 +41,7 @@ jobs:
 
       - &install_uv
         name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       # A version other than 0.0.0 shows that the build writes it into
       # synnax/version.py.
@@ -45,11 +50,12 @@ jobs:
 
       # The oldest Python is the lower bound of requires-python, and the newest is the
       # one the workspace runs.
-      - name: Check the wheels in a clean environment
+      - &check_wheels
+        name: Check the wheels in a clean environment
         run: |
           oldest=$(sed -n 's/^requires-python = ">=\([0-9.]*\).*/\1/p' \
             client/py/pyproject.toml)
-          scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" \
+          scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" 3.14 3.14t \
             "$(cat .python-version)"
 
       # W002 flags files with the same content, which every __init__.py that holds only
@@ -62,6 +68,24 @@ jobs:
         working-directory: ${{ runner.temp }}/wheels
         run: uvx twine@7.0.0 check --strict dist/*
 
+      # hatch_build.py copies these files into each package, and license-files skips a
+      # file that is missing.
+      - name: Check the licenses in the packages
+        working-directory: ${{ runner.temp }}/wheels
+        run: |
+          for package in dist/*.whl dist/*.tar.gz; do
+            case "$package" in
+              *.whl) files=$(unzip -Z1 "$package") ;;
+              *) files=$(tar -tzf "$package") ;;
+            esac
+            for license in LICENSE licenses/BSL.txt licenses/APL.txt; do
+              if ! grep -q "/$license\$" <<< "$files"; then
+                echo "::error::$package has no $license."
+                exit 1
+              fi
+            done
+          done
+
       - name: Check that the synnax sdist leaves out examples
         working-directory: ${{ runner.temp }}/wheels
         run: |
@@ -70,9 +94,37 @@ jobs:
             exit 1
           fi
 
+  installed:
+    name: Check the installed wheels (${{ matrix.os }})
+    if: inputs.full
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *install_uv
+      - *check_wheels
+
+  # The versions are the oldest supported Python and the newest.
   alpine:
-    name: Check the client on Alpine Linux
-    runs-on: ubuntu-latest
+    name:
+      Check the client on Alpine (${{ matrix.os }}, Python ${{ matrix.python.version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        python:
+          - version: "3.13"
+            image: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+          - version: "3.15"
+            image: python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - *checkout
@@ -86,7 +138,7 @@ jobs:
       # keyring read raise.
       - name: Check the client
         env:
-          IMAGE: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+          IMAGE: ${{ matrix.python.image }}
         run: |
           cat > "$RUNNER_TEMP/dist/check.py" << 'EOF'
           from freighter.exceptions import Unreachable
@@ -101,8 +153,8 @@ jobs:
               raise SystemExit("The client connected to a Core that does not exist.")
           EOF
           docker run --rm --volume "$RUNNER_TEMP/dist:/dist:ro" \
-            --env SYNNAX_HOST=localhost --env SYNNAX_PORT=9090 \
-            --env SYNNAX_API_KEY=key \
+            --env SYNNAX_CLIENT_HOST=localhost --env SYNNAX_CLIENT_PORT=9090 \
+            --env SYNNAX_CLIENT_API_KEY=key \
             --env PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
             "$IMAGE" sh -euc '
               pip install --quiet --root-user-action=ignore \

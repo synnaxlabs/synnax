@@ -758,6 +758,7 @@ func (d *Driver) configureExistingTasks(ctx context.Context, tasks []task.Task) 
 	if err := sCtx.Wait(); err != nil {
 		d.cfg.L.Error("failed to configure existing tasks", zap.Error(err))
 	}
+	d.cfg.L.Info("configured existing tasks", zap.Int("count", len(tasks)))
 }
 
 // replaceInterrupted replaces the stored status of each of tasks that shows the task

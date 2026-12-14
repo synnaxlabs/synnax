@@ -22,8 +22,13 @@
 package join
 
 import (
+	"slices"
+	"sort"
+	"strconv"
+
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -89,6 +94,9 @@ type Output struct {
 	// Dropped is the number of primary stamps from From on that got no output, because
 	// an input had no sample at or before the stamp, or was past its hold limit.
 	Dropped int
+	// Stale holds each input that left one of those stamps with no output, once, in the
+	// order the join found them.
+	Stale []Stale
 	// Settled is true once the primary of a live join has a frame gap and 3 times the
 	// median of its frame gaps has passed from its first frame to its last, as of the
 	// last call to Next. Before then, drops come from inputs that are still starting. A
@@ -96,10 +104,40 @@ type Output struct {
 	Settled bool
 }
 
+// Stale is an input other than the primary that left a primary stamp with no output.
+type Stale struct {
+	// Input is the index of the input.
+	Input int
+	// Limit is the span that the join held the input's sample for: its hold limit, or
+	// its arrival window when a live join judged it by arrival. It is 0 when the input
+	// had no sample at or before the stamp.
+	Limit telem.TimeSpan
+}
+
+// BacklogError is the error of a history Push that would leave Input, an input other
+// than the primary, with more than Limit samples that the join has not passed. It
+// matches validate.ErrValidation.
+type BacklogError struct {
+	// Input is the index of the input.
+	Input int
+	// Limit is the most samples that the join holds for an input.
+	Limit int
+}
+
+// Error implements error.
+func (e BacklogError) Error() string {
+	return "input " + strconv.Itoa(e.Input) + " would hold more than " +
+		strconv.Itoa(e.Limit) + " samples that the join has not passed"
+}
+
+// Unwrap returns validate.ErrValidation.
+func (e BacklogError) Unwrap() error { return validate.ErrValidation }
+
 // Reset empties o and keeps its buffers.
 func (o *Output) Reset() {
 	o.Runs = o.Runs[:0]
 	o.Dropped = 0
+	o.Stale = o.Stale[:0]
 	o.Settled = false
 }
 
@@ -132,9 +170,11 @@ type input struct {
 	last  telem.TimeStamp
 	added bool
 	// loadedTo is the last stamp that Load added, and loaded is false when Load added
-	// none.
+	// none. pushed is true once a push carried samples, after which Load refuses the
+	// input.
 	loadedTo telem.TimeStamp
 	loaded   bool
+	pushed   bool
 	// held is the last sample at or before the last stamp that Next passed, and full is
 	// false before there is one.
 	held      []byte
@@ -229,30 +269,28 @@ func validateInput(cfg Config, i int) error {
 	return nil
 }
 
-// Load adds stored samples of input i from before a live open, with their stamps in t,
-// which must rise. They fill the input's hold limit and held sample, count as no frame,
-// and never get an output. Until the input's first live frame, its held sample is valid
-// for each primary stamp within one hold limit of its own stamp. Only a live join loads
-// samples, never for an arrival-timed input, and only before the input's first live
-// frame.
+// Load adds stored samples of input i from before a live open or before From, with
+// their stamps in t, which must rise. They fill the input's hold limit and held sample,
+// count as no frame, and never get an output. Until the input's first live frame, its
+// held sample is valid for each primary stamp within one hold limit of its own stamp. A
+// join loads no samples for an arrival-timed input, and none after the input's first
+// push of samples.
 func (j *Join) Load(i int, data, t telem.Series) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
 	}
 	in := j.inputs[i]
 	switch {
-	case !j.live:
-		return errors.Wrap(validate.ErrValidation, "only a live join loads samples")
 	case in.arrivalTimed:
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"input %d is arrival-timed, so it loads no samples",
 			i,
 		)
-	case in.frames.framed:
+	case in.pushed:
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"input %d loads after its first live frame",
+			"input %d loads after its first push",
 			i,
 		)
 	}
@@ -289,8 +327,11 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 	if err := j.add(i, data, t, j.live); err != nil {
 		return err
 	}
-	if j.live && t.Len() > 0 {
-		in.frames.arrive(j.now())
+	if t.Len() > 0 {
+		in.pushed = true
+		if j.live {
+			in.frames.arrive(j.now())
+		}
 	}
 	return nil
 }
@@ -299,23 +340,41 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 // not follow is skipped when skip is true, or refused with the input kept as it was.
 func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 	in := j.inputs[i]
-	stamps, alignments, offsets := len(in.stamps), len(in.alignments), len(in.offsets)
+	ts := unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
+	stamps, alignments := len(in.stamps), len(in.alignments)
+	offsets, bytes := len(in.offsets), len(in.data)
 	last, added := in.last, in.added
 	// pos is the byte of data where sample k starts, and kept the byte where the run
 	// that follows the last skip starts, which add appends at the next skip or at the
 	// end.
-	pos, kept := 0, 0
-	for k := range int(t.Len()) {
+	pos, kept, first := 0, 0, 0
+	if in.density > 0 {
+		first = ordered(ts, last, added)
+		pos, kept = first*in.density, first*in.density
+		in.stamps = append(in.stamps, ts[:first]...)
+		in.data = append(in.data, data.Data[:pos]...)
+		if i == j.primary {
+			n := len(in.alignments)
+			in.alignments = slices.Grow(in.alignments, first)[:n+first]
+			for k := range first {
+				in.alignments[n+k] = t.Alignment + telem.Alignment(k)
+			}
+		}
+		if first > 0 {
+			last, added = ts[first-1], true
+		}
+	}
+	for k := first; k < len(ts); k++ {
 		next := pos + in.density
 		if in.density == 0 {
 			_, n := telem.UnmarshalVariableSample(data.Data[pos:])
 			next = pos + n
 		}
-		stamp := telem.TimeStamp(telem.ByteOrder.Uint64(t.Data[k*8:]))
+		stamp := ts[k]
 		if added && stamp <= last {
 			if !skip {
 				in.stamps, in.alignments = in.stamps[:stamps], in.alignments[:alignments]
-				in.offsets = in.offsets[:offsets]
+				in.offsets, in.data = in.offsets[:offsets], in.data[:bytes]
 				return errors.Wrapf(
 					validate.ErrValidation,
 					"stamp %s of input %d does not follow %s",
@@ -341,6 +400,20 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 	in.data = append(in.data, data.Data[kept:pos]...)
 	in.last, in.added = last, added
 	return nil
+}
+
+// ordered returns how many stamps of ts, from the first, each follow the one before
+// them. When added is true, the first stamp must also follow last.
+func ordered(ts []telem.TimeStamp, last telem.TimeStamp, added bool) int {
+	if len(ts) == 0 || (added && ts[0] <= last) {
+		return 0
+	}
+	for k := 1; k < len(ts); k++ {
+		if ts[k] <= ts[k-1] {
+			return k
+		}
+	}
+	return len(ts)
 }
 
 // newest returns the last sample of data, with its length prefix for a variable-density
@@ -412,12 +485,7 @@ func (j *Join) validate(i int, data, t telem.Series) error {
 			t.Len(),
 		)
 	case !j.live && i != j.primary && len(in.stamps)-in.first+int(t.Len()) > most:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"input %d would hold more than %d samples that the join has not passed",
-			i,
-			most,
-		)
+		return BacklogError{Input: i, Limit: most}
 	case i == j.primary && t.Multiple() != 1:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -437,19 +505,12 @@ func (j *Join) validate(i int, data, t telem.Series) error {
 // stops pushing an input when the input's newest stamp reaches the primary's last.
 func (j *Join) Next(until telem.TimeStamp, out *Output) {
 	p := j.inputs[j.primary]
-	for ; p.first < len(p.stamps) && p.stamps[p.first] <= until; p.first++ {
-		stamp := p.stamps[p.first]
-		j.pass(stamp)
-		p.hold(p.first)
-		if stamp < j.from || (p.loaded && stamp <= p.loadedTo) {
-			continue
+	for p.first < len(p.stamps) && p.stamps[p.first] <= until {
+		if n := j.stretch(until); n > 0 {
+			j.emitStretch(n, out)
+		} else {
+			j.nextStamp(out)
 		}
-		if !j.allValid(stamp) {
-			out.Dropped++
-			j.joined = false
-			continue
-		}
-		j.emit(p.first, out)
 	}
 	// No later primary stamp comes at or before until, so the other inputs pass it too,
 	// which bounds their buffers across a gap of the primary.
@@ -465,6 +526,143 @@ func (j *Join) Next(until telem.TimeStamp, out *Output) {
 	frames := &p.frames
 	out.Settled = !j.live || (frames.gaps.n > 0 &&
 		telem.TimeSpan(frames.arrived-frames.started) >= frames.gaps.within())
+}
+
+// nextStamp joins the primary's next stamp alone.
+func (j *Join) nextStamp(out *Output) {
+	p := j.inputs[j.primary]
+	stamp := p.stamps[p.first]
+	j.pass(stamp)
+	p.hold(p.first)
+	switch {
+	case stamp < j.from || (p.loaded && stamp <= p.loadedTo):
+	case !j.allValid(stamp):
+		out.Dropped++
+		j.addStale(stamp, out)
+		j.joined = false
+	default:
+		j.emit(p.first, out)
+	}
+	p.first++
+}
+
+// stretch returns how many primary stamps from the next one, up to until, Next can join
+// in bulk. Over them, each other input either has its next sample at each stamp, as an
+// input on the primary's clock does, or keeps a held sample that is valid for each
+// stamp. It returns 0 when the next stamp needs a join of its own.
+func (j *Join) stretch(until telem.TimeStamp) int {
+	p := j.inputs[j.primary]
+	k := p.first
+	if p.stamps[k] < j.from || (p.loaded && p.stamps[k] <= p.loadedTo) {
+		return 0
+	}
+	for _, in := range j.inputs {
+		if in.density == 0 || in.arrivalTimed {
+			return 0
+		}
+	}
+	stamps := p.stamps[k:]
+	n := sort.Search(len(stamps), func(d int) bool { return stamps[d] > until })
+	for i, in := range j.inputs {
+		if i == j.primary || j.shares(in, stamps[0]) {
+			continue
+		}
+		// A held sample that is not valid for the stamp, as one that bound stepped to
+		// after it, leaves the stamp to a join of its own.
+		if valid, _ := j.judge(in, stamps[0]); !valid {
+			return 0
+		}
+		if in.first < len(in.stamps) {
+			next := in.stamps[in.first]
+			n = sort.Search(n, func(d int) bool { return stamps[d] >= next })
+		}
+		// From a stamp it is valid for, a held sample stays valid up to some stamp, and
+		// is not valid after it.
+		n = sort.Search(n, func(d int) bool {
+			valid, _ := j.judge(in, stamps[d])
+			return !valid
+		})
+	}
+	// The alignments and each input on the primary's clock bound the stretch by linear
+	// scans. They scan a window that doubles until one of them ends in it, so that a
+	// short stretch never pays for a scan to until.
+	for from, to := 0, min(n, 64); ; from, to = to, min(2*to, n) {
+		m := contiguous(p.alignments[k:k+to], from)
+		for i, in := range j.inputs {
+			if i != j.primary && j.shares(in, stamps[0]) {
+				m = j.sharedFor(in, stamps[:m], from)
+			}
+		}
+		if m < to || to == n {
+			return m
+		}
+	}
+}
+
+// contiguous returns how many alignments of a, from the first, follow it one by one,
+// given that the first from of them do.
+func contiguous(a []telem.Alignment, from int) int {
+	d := from
+	for d < len(a) && a[d] == a[0]+telem.Alignment(d) {
+		d++
+	}
+	return d
+}
+
+// shares reports whether the next sample of in lies at stamp, the stamp of the next
+// primary sample.
+func (j *Join) shares(in *input, stamp telem.TimeStamp) bool {
+	return in.first < len(in.stamps) && in.stamps[in.first] == stamp
+}
+
+// sharedFor returns how many of stamps, from the first, the next samples of in lie at,
+// given that the first from of them do.
+func (j *Join) sharedFor(in *input, stamps []telem.TimeStamp, from int) int {
+	// A live join judges an input's last sample by arrival.
+	end := len(in.stamps)
+	if j.live && in.frames.framed {
+		end--
+	}
+	next := in.stamps[in.first:max(end, in.first)]
+	d := from
+	for d < min(len(stamps), len(next)) && next[d] == stamps[d] {
+		d++
+	}
+	return d
+}
+
+// emitStretch joins the next n primary stamps in bulk, as n calls to nextStamp do.
+func (j *Join) emitStretch(n int, out *Output) {
+	p := j.inputs[j.primary]
+	k := p.first
+	alignment, stamp := p.alignments[k], p.stamps[k]
+	if !j.joined || alignment != j.last+1 || len(out.Runs) == 0 {
+		j.startRun(out, alignment, stamp)
+	}
+	run := &out.Runs[len(out.Runs)-1]
+	for i, in := range j.inputs {
+		values := &run.Values[i]
+		switch {
+		case i == j.primary:
+			values.Data = append(values.Data, p.data[k*p.density:(k+n)*p.density]...)
+		case j.shares(in, stamp):
+			start := in.first * in.density
+			values.Data = append(values.Data, in.data[start:start+n*in.density]...)
+			in.skip(n)
+		default:
+			for range n {
+				values.Data = append(values.Data, in.held...)
+			}
+		}
+	}
+	run.Time.Data = append(
+		run.Time.Data,
+		unsafe.CastSlice[telem.TimeStamp, byte](p.stamps[k:k+n])...,
+	)
+	run.Time.TimeRange.End = after(p.stamps[k+n-1])
+	p.hold(k + n - 1)
+	p.first += n
+	j.last, j.joined = alignment+telem.Alignment(n-1), true
 }
 
 // pass moves the held sample of each other input than the primary to its last sample at
@@ -489,6 +687,23 @@ func (in *input) step() {
 	in.hold(in.first)
 	in.heldStamp, in.full = next, true
 	in.first++
+}
+
+// skip moves the held sample of in over its next n added samples, as n calls to step
+// do. Only the last intervals reach the hold limit.
+func (in *input) skip(n int) {
+	last := in.first + n - 1
+	for k := max(in.first, last-lastIntervals+1); k <= last; k++ {
+		switch {
+		case k > in.first:
+			in.intervals.add(between(in.stamps[k-1], in.stamps[k]))
+		case in.full:
+			in.intervals.add(between(in.heldStamp, in.stamps[k]))
+		}
+	}
+	in.hold(last)
+	in.heldStamp, in.full = in.stamps[last], true
+	in.first = last + 1
 }
 
 // between returns the span from from to to, which does not lie before it, or
@@ -521,46 +736,82 @@ func (in *input) bound() {
 // valid for stamp.
 func (j *Join) allValid(stamp telem.TimeStamp) bool {
 	for i, in := range j.inputs {
-		if i != j.primary && !j.valid(in, stamp) {
+		if i == j.primary {
+			continue
+		}
+		if valid, _ := j.judge(in, stamp); !valid {
 			return false
 		}
 	}
 	return true
 }
 
-// valid reports whether in has a held sample that is valid for stamp.
-func (j *Join) valid(in *input, stamp telem.TimeStamp) bool {
+// addStale adds to out each input other than the primary whose held sample is not valid
+// for stamp, unless out holds the input.
+func (j *Join) addStale(stamp telem.TimeStamp, out *Output) {
+	for i, in := range j.inputs {
+		if i == j.primary {
+			continue
+		}
+		valid, limit := j.judge(in, stamp)
+		if valid || slices.ContainsFunc(out.Stale, func(s Stale) bool {
+			return s.Input == i
+		}) {
+			continue
+		}
+		out.Stale = append(out.Stale, Stale{Input: i, Limit: limit})
+	}
+}
+
+// judge reports whether in has a held sample that is valid for stamp, and for one that
+// is not, the span that it holds the sample for, as Stale.Limit gives it.
+func (j *Join) judge(in *input, stamp telem.TimeStamp) (bool, telem.TimeSpan) {
 	if in.arrivalTimed {
-		return in.full && j.arrivedWithin(in, 0)
+		if !in.full {
+			return false, 0
+		}
+		window := j.window(in, 0)
+		return j.arrivedWithin(in, window), window
 	}
 	// A sample that bound stepped to can lie after stamp.
 	if !in.full || stamp < in.heldStamp {
-		return false
+		return false, 0
+	}
+	byArrival := j.live && in.frames.framed && in.first == len(in.stamps)
+	// A sample held at stamp is valid for any hold limit, so the limit is not computed.
+	if stamp == in.heldStamp && !byArrival {
+		return true, 0
 	}
 	limit := in.intervals.limit()
 	switch {
 	case limit == 0 && in.intervals.n > 0:
 		// The input has no steady rate, so it holds with no limit.
-		return true
-	case j.live && in.frames.framed && in.first == len(in.stamps):
-		return j.arrivedWithin(in, limit)
+		return true, 0
+	case byArrival:
+		window := j.window(in, limit)
+		return j.arrivedWithin(in, window), window
 	case limit == 0:
-		return true
+		return true, 0
 	}
-	return between(in.heldStamp, stamp) <= limit
+	return between(in.heldStamp, stamp) <= limit, limit
 }
 
-// arrivedWithin reports whether the last frame of in arrived within its window before
-// the primary's last frame: the larger of limit and 3 times the median of its frame
-// gaps, or of the primary's until it has one. With no limit and no gap, it holds.
-func (j *Join) arrivedWithin(in *input, limit telem.TimeSpan) bool {
-	primary := &j.inputs[j.primary].frames
+// window returns the span before the primary's last frame within which the last frame
+// of in must arrive: the larger of limit and 3 times the median of its frame gaps, or
+// of the primary's until it has one. A window of 0 holds with no limit.
+func (j *Join) window(in *input, limit telem.TimeSpan) telem.TimeSpan {
 	gaps := &in.frames.gaps
 	if gaps.n == 0 {
-		gaps = &primary.gaps
+		gaps = &j.inputs[j.primary].frames.gaps
 	}
-	span := max(limit, gaps.within())
-	return span == 0 || telem.TimeSpan(primary.arrived-in.frames.arrived) <= span
+	return max(limit, gaps.within())
+}
+
+// arrivedWithin reports whether the last frame of in arrived within window before the
+// primary's last frame.
+func (j *Join) arrivedWithin(in *input, window telem.TimeSpan) bool {
+	arrived := j.inputs[j.primary].frames.arrived - in.frames.arrived
+	return window == 0 || telem.TimeSpan(arrived) <= window
 }
 
 // emit appends the held samples of the inputs at the primary sample k to out, in a new

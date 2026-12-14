@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, DisconnectedError, icd } from "@synnaxlabs/client";
+import { bus, channel, DisconnectedError, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -17,20 +17,12 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, payload, uuid } from "@synnaxlabs/x";
-import {
-  type Dispatch,
-  type PropsWithChildren,
-  type ReactElement,
-  type RefObject,
-  type SetStateAction,
-  useRef,
-  useState,
-} from "react";
+import { deep, payload } from "@synnaxlabs/x";
+import { type PropsWithChildren, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { MessageLabel, SuitRead } from "@/platform/icd/Bindings";
+import { MessageLabel } from "@/platform/icd/Bindings";
 import { type BoundMessage, messageOf } from "@/platform/icd/configure";
 import {
   AddField,
@@ -40,11 +32,11 @@ import {
   MessageSections,
   type MessageSectionsProps,
 } from "@/platform/icd/Details";
-import { entryPrefix, planEntries } from "@/platform/icd/entryChannels";
+import { planEntries } from "@/platform/icd/entryChannels";
 import {
   type FormatForm,
-  formatOf,
   messagesOf,
+  useAddDisabledReason,
   useFormats,
   useMessages,
   WithFormats,
@@ -53,27 +45,31 @@ import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
 import { PollFields } from "@/platform/icd/Poll";
-import { type Field, type Messages, mostRead, readFields } from "@/platform/icd/read";
+import { type Field, type Messages, readFields } from "@/platform/icd/read";
+import {
+  addHomeMessages,
+  createNumbered,
+  numberedName,
+  sourcePrefix,
+} from "@/platform/icd/sources";
+import { StartRequestField } from "@/platform/icd/StartRequest";
 import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use as useTree } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
 
 /** The entries of every task form that reads ICD messages from a port or a socket. */
-const ENTRIES = deep.path<{ config: { entries: icd.ReadEntry[] } }>().config.entries;
+const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
 
-const entryPath = (key: string): deep.Path<icd.ReadEntry> => ENTRIES[key];
-
-const MISSING_DESCRIPTION =
-  "The ICD no longer has this message. Add a message to the entry, then remove this one.";
+const entryPath = (key: string): deep.Path<bus.ReadEntry> => ENTRIES[key];
 
 /** @returns the payload of each message that one of entries reads and its ICD holds. */
-const payloadsIn = (entries: icd.ReadEntry[], messages: Messages): icd.Payload[] =>
+const payloadsIn = (entries: bus.ReadEntry[], messages: Messages): icd.Payload[] =>
   entries
     .flatMap((e) => e.messages.map((_, r) => messageOf(messages, e, r)?.payload))
     .filter((p) => p != null);
 
-const enabledIn = (entries: icd.ReadEntry[]): icd.ReadEntry[] =>
+const enabledIn = (entries: bus.ReadEntry[]): bus.ReadEntry[] =>
   entries.filter(({ disabled }) => !disabled);
 
 // The Core reads the enabled entries of a task as one stream of one format.
@@ -82,7 +78,7 @@ const enabledIn = (entries: icd.ReadEntry[]): icd.ReadEntry[] =>
  * @returns an empty payload for a new message of entries, beside the messages of the
  * enabled entries, else of any entry, else binary.
  */
-const streamPayload = (entries: icd.ReadEntry[], messages: Messages): icd.Payload => {
+const streamPayload = (entries: bus.ReadEntry[], messages: Messages): icd.Payload => {
   const enabled = payloadsIn(enabledIn(entries), messages);
   const siblings = enabled.length > 0 ? enabled : payloadsIn(entries, messages);
   return createSiblingPayload(siblings, "binary");
@@ -93,21 +89,13 @@ const streamPayload = (entries: icd.ReadEntry[], messages: Messages): icd.Payloa
  * enabled entries, or every format when they read no message.
  */
 const entryFormats = (
-  entries: icd.ReadEntry[],
+  entries: bus.ReadEntry[],
   key: string,
   messages: Messages,
 ): readonly payload.Format[] => {
   const others = enabledIn(entries).filter((e) => e.key !== key);
   const format = payloadsIn(others, messages)[0]?.format;
   return format == null ? payload.FORMATS : [format];
-};
-
-/** @returns a name like "Message 2" that no message in held has. */
-const messageName = (held: icd.Message[]): string => {
-  const names = new Set(held.map(({ name }) => name));
-  let n = held.length + 1;
-  while (names.has(`Message ${n}`)) n++;
-  return `Message ${n}`;
 };
 
 interface EntryLabelProps {
@@ -146,11 +134,7 @@ const EntryItem = (props: Tree.ItemRenderProps<string>) => {
       label={<EntryLabel icdKey={icdKey} message={messages[0]?.message} />}
       off={disabled}
     >
-      <MessageMark
-        icdKey={icdKey}
-        messages={messages.map(({ message }) => message)}
-        missingDescription={() => MISSING_DESCRIPTION}
-      />
+      <MessageMark icdKey={icdKey} messages={messages.map(({ message }) => message)} />
       <Task.EnabledCheckbox path={path.disabled} />
     </Task.Views.TreeGroupItem>
   );
@@ -160,7 +144,7 @@ type MessageProps = Omit<MessageSectionsProps, "format">;
 
 /** @returns the props that the panels of a message of an entry share. */
 const messageProps = (
-  entry: icd.ReadEntry,
+  entry: bus.ReadEntry,
   read: number,
   prefix: string,
 ): MessageProps => {
@@ -172,13 +156,14 @@ const messageProps = (
     // A new index field keeps the channel of the old one.
     indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
     sourceLabel: "Arrival time",
-    missingDescription: MISSING_DESCRIPTION,
   };
 };
 
 interface EntryDetailsProps {
   /** The key of the entry. */
   entry: string;
+  /** Hides the start request and the poll, for a device that sends on its own. */
+  requestsUnsupported?: boolean;
   /** The open form of the ICD of the entry. */
   format?: FormatForm;
   /** The props of the message of an entry that reads one. */
@@ -194,12 +179,13 @@ interface EntryDetailsProps {
 }
 
 /**
- * The details of an entry and its poll. An entry that reads one message also shows its
- * format and timestamp, which each message of an entry that reads several shows on its
- * own.
+ * The details of an entry, its start request, and its poll. An entry that reads one
+ * message also shows its format and timestamp, which each message of an entry that
+ * reads several shows on its own.
  */
 const EntryDetails = ({
   entry,
+  requestsUnsupported = false,
   format,
   message,
   onAddField,
@@ -212,6 +198,10 @@ const EntryDetails = ({
   const entries = PForm.useFieldValue(ENTRIES);
   const messages = useMessages();
   const reads = PForm.useFieldValue(path.messages);
+  const entryFormat = payloadsIn(
+    entries.filter((e) => e.key === entry),
+    messages,
+  )[0]?.format;
   const icdKey = PForm.useFieldValue(path.icd);
   const encoding = PForm.useFieldValue(
     PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
@@ -244,7 +234,12 @@ const EntryDetails = ({
               preview={isPreview}
             />
           )}
-          <PollFields path={path} />
+          {!requestsUnsupported && (
+            <>
+              <StartRequestField path={path} hex={entryFormat === "binary"} />
+              <PollFields path={path} />
+            </>
+          )}
         </PForm.Section>
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
@@ -257,36 +252,30 @@ const EntryDetails = ({
 interface PanesProps extends EntriesProps {
   /** The escaped name of the device, which starts the names of new channels. */
   prefix: string;
-  /** The key of each selected tree item. */
-  selected: string[];
-  onSelect: Dispatch<SetStateAction<string[]>>;
-  expanded: string[];
-  onExpand: Dispatch<SetStateAction<string[]>>;
-  /** The key of each message that the task made. */
-  made: RefObject<Set<string>>;
 }
 
 export interface EntriesProps {
-  device: Pick<device.Device, "name"> & {
-    properties: { read: Task.StoredChannels["read"] };
-  };
+  /** The device of the entries, with the channels that deploys stored for it. */
+  device: { name: string; read: Task.StoredChannels["read"] };
+  /**
+   * Hides the start request and the poll of each entry, for a device that sends on its
+   * own.
+   */
+  requestsUnsupported?: boolean;
 }
 
 /** The entries as a tree, beside the details of the selected item. */
-const Panes = ({
-  device,
-  prefix,
-  selected,
-  onSelect,
-  expanded,
-  onExpand,
-  made,
-}: PanesProps): ReactElement => {
+const Panes = ({ device, requestsUnsupported, prefix }: PanesProps): ReactElement => {
   const client = PSynnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = useFormats();
   const entries = PForm.useFieldValue(ENTRIES);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(() => initialExpanded(entries));
+  const made = useRef(new Set<string>());
+  const treeRef = useRef<HTMLDivElement>(null);
+  const addDisabledReason = useAddDisabledReason(entries);
   const {
     tree,
     handleSelect,
@@ -302,15 +291,15 @@ const Panes = ({
     sourceOf: (entry) => entry,
     pathOf: entryPath,
     SourceItem: EntryItem,
-    missingDescription: () => MISSING_DESCRIPTION,
     bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
-    messageName: (_, held) => messageName(held),
+    messageName: (_, held) => numberedName(held),
     fallbackPayload: () => streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)),
     made,
     selected,
-    onSelect,
+    onSelect: setSelected,
     expanded,
-    onExpand,
+    onExpand: setExpanded,
+    treeRef,
   });
 
   /**
@@ -320,27 +309,26 @@ const Panes = ({
   const add = async () => {
     if (client == null) throw new DisconnectedError();
     const current = ctx.get(ENTRIES).value;
-    const home = mostRead(current);
-    const form = home == null ? null : formatOf(formats, home);
-    const held = form?.value().messages ?? [];
-    const message: icd.Message = {
-      key: uuid.create(),
-      name: messageName(held),
-      payload: streamPayload(current, messagesOf(formats)),
-    };
-    let icdKey = home;
-    if (form == null)
-      icdKey = (await client.icds.create({ name: device.name, messages: [message] }))
-        .key;
-    else form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
+    const payload = streamPayload(current, messagesOf(formats));
+    const {
+      icd: icdKey,
+      messages: [message],
+    } = await addHomeMessages({
+      client,
+      formats,
+      sources: current,
+      name: device.name,
+      create: (held) => [createNumbered(held, payload)],
+    });
     made.current.add(message.key);
-    const entry = icd.readEntryZ.parse({
+    const entry = bus.readEntryZ.parse({
       icd: icdKey,
       messages: [icd.readMessageZ.parse({ message: message.key })],
     });
     PForm.fieldListUtils(ctx, ENTRIES).push(entry);
-    onSelect([entry.key]);
+    setSelected([entry.key]);
     tree.expand(entry.key);
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -371,7 +359,7 @@ const Panes = ({
         read={current.read}
         field={current.field}
         format={format}
-        prefix={entryPrefix(prefix, entries, entry.key)}
+        prefix={sourcePrefix(prefix, entries, entry.key)}
       />
     );
   } else if (entry != null && format != null && current?.kind === "message") {
@@ -380,7 +368,7 @@ const Panes = ({
     details = (
       <MessageDetails
         key={selected[0]}
-        {...messageProps(entry, current.read, entryPrefix(prefix, entries, entry.key))}
+        {...messageProps(entry, current.read, sourcePrefix(prefix, entries, entry.key))}
         format={format}
         matchTitle="Values"
         anyLabel="Any value"
@@ -394,10 +382,11 @@ const Panes = ({
       <EntryDetails
         key={entry.key}
         entry={entry.key}
+        requestsUnsupported={requestsUnsupported}
         format={format}
         message={
           entry.messages.length === 1
-            ? messageProps(entry, 0, entryPrefix(prefix, entries, entry.key))
+            ? messageProps(entry, 0, sourcePrefix(prefix, entries, entry.key))
             : undefined
         }
         onAddField={() => addField(entry.key, 0)}
@@ -413,11 +402,13 @@ const Panes = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No entries"
           addLabel="Add entry"
           onAdd={handleAdd}
+          addDisabledReason={addDisabledReason}
         >
           {renderItem}
         </Task.Views.TreeList>
@@ -429,7 +420,7 @@ const Panes = ({
         <Empty.Action
           grow
           message="No entry selected"
-          action={isPreview ? undefined : "Add entry"}
+          action={isPreview || addDisabledReason != null ? undefined : "Add entry"}
           onClick={handleAdd}
         />
       )}
@@ -453,7 +444,7 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
   const bound = entries
     .filter(({ disabled }) => !disabled)
     .flatMap((source) =>
-      source.messages.flatMap((read, r): BoundMessage<icd.ReadEntry>[] => {
+      source.messages.flatMap((read, r): BoundMessage<bus.ReadEntry>[] => {
         const message = messageOf(messages, source, r);
         if (message == null) return [];
         const fields = readFields<Field>(message.payload.fields, read);
@@ -465,7 +456,7 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
     position: read,
     read: source.messages[read],
     message,
-    prefix: entryPrefix(prefix, entries, source.key),
+    prefix: sourcePrefix(prefix, entries, source.key),
     props: stored[Stored.key(source.key, source.messages[read].message)],
   }));
   const plans = Task.useChannelPlans(sources, (planner) =>
@@ -481,35 +472,26 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
 
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads messages of one ICD, and can poll the
- * device with a query. A new entry with no ICD to join reads a new ICD named after the
- * device. The channels that deploying creates start with the name of the device and the
- * position of the entry, such as `port_2_pressure`.
+ * `config.entries` of its form. Each entry reads messages of one ICD. Unless
+ * requestsUnsupported is set, it can send the device a start request each time the
+ * connection opens, and poll it with a query. A new entry with no ICD to join reads a
+ * new ICD named after the device. The channels that deploying creates start with the
+ * name of the device and the position of the entry, such as `port_2_pressure`.
  */
-export const Entries = ({ device }: EntriesProps): ReactElement => {
+export const Entries = ({
+  device,
+  requestsUnsupported,
+}: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
-  // A new ICD mounts the children of WithFormats again, so their state lives here.
-  const [selected, setSelected] = useState<string[]>([]);
-  const [expanded, setExpanded] = useState(() => initialExpanded(entries));
-  const made = useRef(new Set<string>());
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
-      <EntryPlans prefix={prefix} stored={device.properties.read}>
+      <EntryPlans prefix={prefix} stored={device.read}>
         <Panes
           device={device}
+          requestsUnsupported={requestsUnsupported}
           prefix={prefix}
-          selected={selected}
-          onSelect={setSelected}
-          expanded={expanded}
-          onExpand={setExpanded}
-          made={made}
         />
-        {entries.flatMap(({ key, messages }) =>
-          messages.map(({ message }, read) => (
-            <SuitRead key={`${key}/${message}`} path={entryPath(key)} read={read} />
-          )),
-        )}
       </EntryPlans>
     </WithFormats>
   );

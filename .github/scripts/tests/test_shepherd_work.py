@@ -10,6 +10,7 @@
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 from scripts_common import FakeGH
@@ -55,7 +56,7 @@ class Harness:
             "SHEPHERD_RETRY_SECONDS": "0",
         }
         self.thread_count = 0
-        self.queue_events: list[dict[str, str]] = []
+        self.queue_events: list[dict[str, Any]] = []
         self.pull()
         self.ok()
         self.runs()
@@ -122,6 +123,8 @@ class Harness:
         run = {"conclusion": conclusion}
         self.gh.serve("api *check_name=CodeQL%20gate", {"check_runs": [run]})
         self.gh.serve("api */code-scanning/analyses*", [{"commit_sha": "merge"}])
+        parents = {"parents": [{"sha": "base"}, {"sha": "head"}]}
+        self.gh.serve("api */git/commits/merge", parents)
         for ref, numbers in (("refs/pull/7/merge", pull), ("refs/heads/main", main)):
             alerts = [gate_alert(n) for n in numbers]
             self.gh.serve(f"api *ref={ref}*tool_name=CodeQL*", [alerts])
@@ -134,8 +137,12 @@ class Harness:
         self.thread_count = count
         self.graphql()
 
-    def removed(self, at: str, reason: str = "failed_checks") -> None:
-        self.queue_events = [{"createdAt": at, "reason": reason}]
+    def removed(
+        self, at: str, reason: str = "failed_checks", actor: str = "Bot"
+    ) -> None:
+        self.queue_events = [
+            {"createdAt": at, "reason": reason, "actor": {"__typename": actor}}
+        ]
         self.graphql()
 
     def enqueued(self) -> None:
@@ -293,6 +300,16 @@ class TestShepherdWork:
     ) -> None:
         gh.runs("success", groups=("failure",))
         gh.removed(at="2026-01-01T11:00:00Z")
+        assert gh.run() == []
+
+    def test_should_report_a_queue_removal_by_a_bot(self, gh: Harness) -> None:
+        gh.runs("success", groups=("failure",))
+        gh.removed(at="2026-01-01T13:00:00Z", reason="manual")
+        assert gh.run()[0].startswith("queue")
+
+    def test_should_ignore_a_queue_removal_by_a_person(self, gh: Harness) -> None:
+        gh.runs("success", groups=("failure",))
+        gh.removed(at="2026-01-01T13:00:00Z", reason="manual", actor="User")
         assert gh.run() == []
 
     def test_should_ignore_a_queue_removal_for_another_reason(

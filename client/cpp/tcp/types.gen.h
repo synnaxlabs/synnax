@@ -11,40 +11,27 @@
 
 #pragma once
 
-#include <cstdint>
-#include <string>
+#include <optional>
 #include <vector>
 
-#include "client/cpp/device/key.h"
-#include "client/cpp/icd/types.gen.h"
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/task/types.gen.h"
+#include "client/cpp/tcp/server/types.gen.h"
 #include "x/cpp/json/json.h"
 
 namespace synnax::tcp {
 
-struct Properties;
 struct ReadConfig;
 struct WriteConfig;
-
-/// @brief Properties configures the server that a TCP device connects to.
-struct Properties {
-    /// @brief host is the host name or IP address of the server.
-    std::string host;
-    /// @brief port is the TCP port of the server.
-    std::uint16_t port = 0;
-
-    static Properties parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
 
 /// @brief ReadConfig configures a TCP read task, which reads the frames of a TCP
 /// connection as ICD messages and writes their fields to channels.
 struct ReadConfig : public ::synnax::task::PersistConfig {
-    /// @brief device is the key of the TCP device to read from.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the TCP server to read from, if any.
+    std::optional<::synnax::tcp::server::Key> device;
     /// @brief entries contains the devices on the connection and the messages they
     /// send.
-    std::vector<::synnax::icd::ReadEntry> entries;
+    std::vector<::synnax::bus::ReadEntry> entries;
 
     static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -53,10 +40,10 @@ struct ReadConfig : public ::synnax::task::PersistConfig {
 /// @brief WriteConfig configures a TCP write task, which sends ICD messages on a TCP
 /// connection from the commands of channels.
 struct WriteConfig : public ::synnax::task::StartConfig {
-    /// @brief device is the key of the TCP device to write to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the TCP server to write to, if any.
+    std::optional<::synnax::tcp::server::Key> device;
     /// @brief targets contains the messages the task sends on the connection.
-    std::vector<::synnax::icd::WriteTarget> targets;
+    std::vector<::synnax::bus::WriteTarget> targets;
 
     static WriteConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

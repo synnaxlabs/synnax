@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -43,11 +42,7 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Device resolves the cluster devices tasks connect to.
-	//
-	// [REQUIRED]
-	Device *device.Service
-	// Clusters holds the typed Kafka clusters that a typed scan task checks.
+	// Clusters holds the Kafka clusters that tasks connect to.
 	//
 	// [REQUIRED]
 	Clusters *cluster.Service
@@ -84,24 +79,38 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	FetchMaxWait telem.TimeSpan
+	// MetadataMinAge is the least time between two metadata reads of the client of a
+	// read or write task, from 10 milliseconds to 5 minutes. A write task fails a
+	// record that the cluster does not take only at its next try, which waits for a
+	// metadata read.
+	//
+	// [OPTIONAL] - Defaults to 5 seconds.
+	MetadataMinAge telem.TimeSpan
 	// SkipHold is how long a read task warns after it last skips a record.
 	//
 	// [OPTIONAL] - Defaults to driver.SkipHold.
 	SkipHold telem.TimeSpan
-	alamos.Instrumentation
-	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
-	// place of the cluster devices.
+	// StageTimeout bounds one stage of a connection test, and the reach and metadata
+	// read of a browse or a sample.
 	//
-	// [OPTIONAL] - Defaults to false.
-	Typed bool
+	// [OPTIONAL] - Defaults to 5 seconds.
+	StageTimeout telem.TimeSpan
+	// FetchTimeout bounds each fetch of the records of a browse or a sample.
+	//
+	// [OPTIONAL] - Defaults to 3 seconds.
+	FetchTimeout telem.TimeSpan
+	alamos.Instrumentation
 }
 
 var (
 	_                    config.Config[FactoryConfig] = FactoryConfig{}
 	DefaultFactoryConfig                              = FactoryConfig{
-		PingTimeout:  10 * telem.Second,
-		FetchMaxWait: 5 * telem.Second,
-		SkipHold:     telem.TimeSpan(driver.SkipHold),
+		PingTimeout:    10 * telem.Second,
+		FetchMaxWait:   5 * telem.Second,
+		MetadataMinAge: 5 * telem.Second,
+		SkipHold:       telem.TimeSpan(driver.SkipHold),
+		StageTimeout:   5 * telem.Second,
+		FetchTimeout:   3 * telem.Second,
 	}
 )
 
@@ -109,18 +118,19 @@ var (
 func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Device = override.Nil(c.Device, other.Device)
 	c.Clusters = override.Nil(c.Clusters, other.Clusters)
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
-	c.Typed = c.Typed || other.Typed
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.ICD = override.Nil(c.ICD, other.ICD)
 	c.PingTimeout = override.Numeric(c.PingTimeout, other.PingTimeout)
 	c.FetchMaxWait = override.Numeric(c.FetchMaxWait, other.FetchMaxWait)
+	c.MetadataMinAge = override.Numeric(c.MetadataMinAge, other.MetadataMinAge)
 	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
+	c.StageTimeout = override.Numeric(c.StageTimeout, other.StageTimeout)
+	c.FetchTimeout = override.Numeric(c.FetchTimeout, other.FetchTimeout)
 	return c
 }
 
@@ -128,7 +138,6 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 func (c FactoryConfig) Validate() error {
 	v := validate.New("kafka.factory")
 	v.NotNil("db", c.DB)
-	v.NotNil("device", c.Device)
 	v.NotNil("clusters", c.Clusters)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
@@ -138,8 +147,26 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("icd", c.ICD)
 	v.Positive("ping_timeout", c.PingTimeout)
 	v.Positive("fetch_max_wait", c.FetchMaxWait)
+	v.InBounds(
+		"metadata_min_age",
+		c.MetadataMinAge,
+		10*telem.Millisecond,
+		5*telem.Minute+1,
+	)
 	v.Positive("skip_hold", c.SkipHold)
+	v.Positive("stage_timeout", c.StageTimeout)
+	v.Positive("fetch_timeout", c.FetchTimeout)
 	return v.Error()
+}
+
+// probing returns conn with the stage and fetch timeouts of c, for a connection test, a
+// browse, or a sample.
+func (c FactoryConfig) probing(conn connection) probeConnection {
+	return probeConnection{
+		connection:   conn,
+		stageTimeout: c.StageTimeout.Duration(),
+		fetchTimeout: c.FetchTimeout.Duration(),
+	}
 }
 
 type factory struct {
@@ -223,25 +250,32 @@ func (f *factory) ConfigureTask(
 	return configured, nil
 }
 
-// resolveConnection retrieves the Kafka cluster device key and returns its connection.
-func resolveConnection(
+// taskConnection returns the connection of the cluster with key that a read or write
+// task uses.
+func taskConnection(
 	ctx context.Context,
-	db *gorp.DB,
-	svc *device.Service,
-	key device.Key,
+	cfg FactoryConfig,
+	key *cluster.Key,
 ) (connection, error) {
-	var dev device.Device
-	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return svc.NewRetrieve().
-			Where(device.MatchKeys(key)).
-			Entry(&dev).
-			Exec(ctx, snap)
-	}); err != nil {
-		return connection{}, errors.Wrapf(err, "retrieving device %s", key)
+	if key == nil {
+		return connection{}, validate.PathedError(
+			validate.Errorf("the task names no cluster"), "device",
+		)
 	}
-	props, err := decodeProperties(dev)
-	if err != nil {
-		return connection{}, err
-	}
-	return connectionOf(props)
+	var conn connection
+	err := cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var c cluster.Cluster
+		if err := cfg.Clusters.NewRetrieve().
+			Where(cluster.MatchKeys(*key)).
+			Entry(&c).
+			Exec(ctx, snap); err != nil {
+			return errors.Wrapf(err, "retrieving cluster %s", *key)
+		}
+		var err error
+		conn, err = clusterConnection(
+			ctx, snap, cfg.Certificate, revealed(ctx, snap, cfg.Secret), c,
+		)
+		return err
+	})
+	return conn, err
 }

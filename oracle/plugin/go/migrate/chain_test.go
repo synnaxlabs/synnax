@@ -120,6 +120,48 @@ Channel struct {
 		Expect(content).To(ContainSubstring("Name: old.Name"))
 	})
 
+	It("Should drop unknown values of a string list typed as an enum", func() {
+		files := generateChain("rack", `
+Rack struct {
+	key  uint32 @key
+	tags string[]
+
+	@go marshal
+	@go migrate
+}
+`, `
+Tag enum {
+	a = "a"
+
+	@unknown drop
+}
+
+Rack struct {
+	key  uint32 @key
+	tags Tag[]
+
+	@go marshal
+	@go migrate
+}
+`, `
+Tag enum {
+	a = "a"
+
+	@unknown drop
+}
+
+Rack struct {
+	key  uint32 @key
+	tags Tag[]
+}
+`)
+		Expect(files["core/pkg/service/rack/versions/v1/migrate.gen.go"]).To(
+			ContainSubstring(
+				"lo.FilterMap(old.Tags, func(v string, _ int) (Tag, bool) {",
+			),
+		)
+	})
+
 	It("Should leave a field re-keyed across primitive kinds to the hand migration",
 		func() {
 			root := GinkgoT().TempDir()
@@ -1404,6 +1446,67 @@ Members = Member[]
 			},
 			nil,
 		),
+		Entry("migrates the union elements of an alias-of-array element-wise",
+			"board",
+			`Tab union on variant {
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Tab union on variant {
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Tab union on variant {
+	link {
+		name string
+	}
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+	color string
+}
+`,
+			true,
+			[]string{
+				"lo.MapErr(old, func(v v0.Tab, _ int) (Tab, error)",
+				"autoMigrateTab(ctx, v)",
+				"func autoMigrateTab(",
+			},
+			[]string{"Tab(v)"},
+		),
 		Entry("migrates a distinct-of-array element-wise",
 			"keyset",
 			`Member struct {
@@ -1817,6 +1920,135 @@ Node struct extends Base {
 				"Key: old.Key",
 			},
 			nil,
+		),
+		Entry("copies the kept fields of a parent the new version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+}
+`,
+			true,
+			[]string{"A: old.A", "Key: old.Key"},
+			[]string{"Base:", "old.Base", "B: old.B"},
+		),
+		Entry("copies the kept fields of an aliased struct that flattens a parent",
+			"wrapper",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+}
+Wrapper = Node
+`,
+			true,
+			[]string{"func autoMigrateWrapper", "A: old.A", "Key: old.Key"},
+			[]string{"old.Base", "B: old.B"},
+		),
+		Entry("requires a hand step for a parent the old version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	key uuid @key
+}
+`,
+			true,
+			[]string{"migrateNodeBase(ctx, old)", "Key: old.Key"},
+			[]string{"old.Base", "A: old.A"},
 		),
 		Entry("leaves a parent's default override to the parent's copy",
 			"reader",

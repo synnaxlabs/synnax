@@ -21,6 +21,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -297,9 +298,9 @@ var _ = Describe("NewClashMigration", func() {
 
 		It("Should write the new name of a renamed channel in a folder that Arc "+
 			"cannot read bare yet", func(ctx SpecContext) {
-			// A v0.62 Core bound "pt" to the user's channel, the higher key, which the
-			// built-in of the name in its folder takes from it. Until a bare name reads
-			// the top level, Arc reaches pt_2 in any folder.
+			// "pt" reads the user's channel, the higher key, and the built-in of the
+			// name in its folder takes the name from it. Until a bare name reads the
+			// top level, Arc reaches pt_2 in any folder.
 			builtin := channel(1, "pt", &first)
 			builtin.Internal = true
 			calc := channel(3, "doubled", nil)
@@ -368,7 +369,7 @@ var _ = Describe("TextRename", func() {
 			Expect(ok).To(BeFalse())
 		})
 
-	It("Should map no name when the channel that v0.62 bound keeps it", func(
+	It("Should map no name when the channel with the highest key keeps it", func(
 		ctx SpecContext,
 	) {
 		stage(ctx, v1.StagedRename{ID: id(3), From: "Metrics"})
@@ -404,6 +405,12 @@ var _ = Describe("TextRename", func() {
 		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt"})))
 		_, ok := rename.Rename("Rigs")
 		Expect(ok).To(BeFalse())
+	})
+
+	It("Should find no channel by key", func(ctx SpecContext) {
+		stage(ctx, v1.StagedRename{ID: id(3), From: "pt"})
+		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt_2"})))
+		Expect(rename.ResolveKey(ctx, 3)).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return no rename when the upgrade staged none", func() {

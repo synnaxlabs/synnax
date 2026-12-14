@@ -15,6 +15,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/symbol"
 import "schemas/x/border"
 import "schemas/x/color"
+import "schemas/x/control"
 import "schemas/x/filter"
 import "schemas/x/notation"
 import "schemas/x/patch"
@@ -32,17 +33,20 @@ Key = uuid {
 
 Node struct {
     key      string     {
-        @doc value "is the unique node identifier within the schematic."
+        @doc value """
+            is the key of the node, unique among the nodes and edges of the schematic.
+        """
     }
     position spatial.XY {
         @doc value "is the top-left position of the node."
     }
     z_index  int16 = 0 {
         @doc value """
-            is the stacking order of the node within the schematic. Higher values render
-            above lower values. Set by the user via send-to-back / bring-to-front
-            actions.
+            is the level the node draws at. Nodes at 0 and above draw over the edges,
+            group boxes draw at -1, and nodes at -2 and below draw under the edges.
+            Higher values draw above lower values.
         """
+        @patch
     }
     config   NodeConfig {
         @doc value "is the symbol the node draws and its settings."
@@ -52,6 +56,13 @@ Node struct {
         @doc value """
             is the key of the group box node that contains the node. Absent when the
             node is at the top level.
+        """
+        @patch
+    }
+    locked   bool = false {
+        @doc value """
+            is true when the node stays in place. A locked group box also holds its
+            members in place.
         """
         @patch
     }
@@ -76,16 +87,26 @@ Handle struct {
 }
 
 Edge struct {
-    key    string     {
-        @doc value "is the unique edge identifier within the schematic."
+    key     string     {
+        @doc value """
+            is the key of the edge, unique among the nodes and edges of the schematic.
+        """
     }
-    source Handle     {
+    source  Handle     {
         @doc value "is the source endpoint of the edge."
     }
-    target Handle     {
+    target  Handle     {
         @doc value "is the target endpoint of the edge."
     }
-    config EdgeConfig {
+    z_index int16 = 0 {
+        @doc value """
+            is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
+        """
+        @patch
+    }
+    config  EdgeConfig {
         @doc value "is the style of the connection and the path it traces."
         @patch
     }
@@ -272,7 +293,7 @@ LabeledConfig struct {
 }
 
 ControlStateConfig struct {
-    authority        uint8?           {
+    authority        control.Authority? {
         @doc value """
             is the control authority requested when the symbol acquires its command
             channel. Defaults to absolute authority when unset.
@@ -325,7 +346,7 @@ NodeConfig union on variant {
         size            ComponentSize = ComponentSizeMedium {
             @doc value "is the rendered size preset of the button."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -443,7 +464,7 @@ NodeConfig union on variant {
                 is the width of the field in pixels, not counting the Set button.
             """
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -562,7 +583,7 @@ NodeConfig union on variant {
         disabled        bool = false {
             @doc value "indicates whether the select rejects interaction."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -636,7 +657,7 @@ NodeConfig union on variant {
                 is the width of the field in pixels, not counting the Set button.
             """
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -815,8 +836,28 @@ NodeConfig union on variant {
         }
         border_radius border.Radius?        {
             @doc value """
-                is the corner radius of the tank. Absent draws 50 by 10 percent.
+                is the corner radius of the tank, drawn while it has no heads. Absent
+                draws 50 by 10 percent.
             """
+        }
+        shape         VesselShape?          {
+            @doc value "is how the tank stands. Absent stands it up."
+        }
+        heads         VesselHeads?          {
+            @doc value """
+                is how the ends of the tank close. Absent draws its corners from its
+                border radius.
+            """
+        }
+        supports      VesselSupports?       {
+            @doc value "is what the tank stands or hangs on. Absent draws none."
+        }
+        nozzles       map<string, Nozzle> = {} {
+            @doc value        """
+                are the places on the tank's wall where pipes connect, by handle key.
+                Empty places the eight default points, keyed "1" to "8".
+            """
+            @ts preserve_keys
         }
         caret_visible bool = false {
             @doc value "shows the caret marking the current level."
@@ -827,12 +868,17 @@ NodeConfig union on variant {
         side          spatial.OuterLocation = spatial.OuterLocationLeft {
             @doc value "is the edge the axis is drawn along."
         }
+        ends          Ends?                 {
+            @doc value """
+                is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+            """
+        }
 
         @doc value "is the configuration for tank vessel symbols."
     }
     group_box {
-        locked bool = false {
-            @doc value "pins the group and its members in place."
+        name string = "" {
+            @doc value "is the name of the group. Empty shows the default name."
         }
 
         @doc value """
@@ -844,6 +890,12 @@ NodeConfig union on variant {
         spec            symbol.Ref          {
             @doc value "is the symbol that the node draws."
         }
+        ends            Ends?               {
+            @doc value """
+                is how pipes join the symbol's handles. Absent takes the schematic's
+                ends.
+            """
+        }
         color           color.Ref?          {
             @doc value "is the color that node paint reads."
         }
@@ -853,7 +905,7 @@ NodeConfig union on variant {
         motion_disabled bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -865,6 +917,12 @@ NodeConfig union on variant {
         }
         control         ControlStateConfig? {
             @doc value "is the control state display configuration."
+        }
+        mirrored        bool = false {
+            @doc value """
+                is true when the symbol draws flipped across its vertical axis, before
+                its orientation turns it.
+            """
         }
 
         @doc value "is the configuration for a node that draws a symbol."
@@ -909,6 +967,13 @@ Schematic struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+    }
+    ends    Ends?        {
+        @doc value """
+            is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
+        """
+        @patch
     }
 
     action Create {
@@ -963,16 +1028,17 @@ Schematic struct {
 
     action Set = patch.Set {
         @doc value """
-            replaces the value at a path in the schematic's name, group, or project, or
-            in the config of a node or edge. No-op when no node or edge has the key.
+            replaces the value at a path in the schematic's name, group, or project, in
+            the config, parent, lock, or stacking order of a node, or in the config or
+            stacking order of an edge. No-op when no node or edge has the key.
         """
     }
 
     action Remove = patch.Remove {
         @doc value """
             removes an entry from a list or a field from an object in the schematic's
-            group or project, or in the config of a node or edge. No-op when no node or
-            edge has the key.
+            group or project, or in the config of a node or edge, or removes the parent
+            of a node. No-op when no node or edge has the key.
         """
     }
 
@@ -1265,5 +1331,117 @@ EdgeLabelPosition struct {
     }
 
     @doc value  "is where one copy of an edge's label sits."
+    @go marshal
+}
+
+Ends enum {
+    plain       = "plain" {
+        @doc value "joins a pipe with no fitting drawn."
+    }
+    welded      = "welded" {
+        @doc value "joins a pipe with a weld bead."
+    }
+    flanged     = "flanged" {
+        @doc value "joins a pipe with a pair of flange rings."
+    }
+    socket_weld = "socket_weld" {
+        @doc value "joins a pipe that slides into a socket and is welded."
+    }
+    tri_clamp   = "tri_clamp" {
+        @doc value "joins a pipe with a sanitary clamp."
+    }
+    grooved     = "grooved" {
+        @doc value "joins a pipe with a grooved coupling."
+    }
+    compression = "compression" {
+        @doc value "joins a tube with a compression fitting."
+    }
+
+    @doc value "is how a pipe joins a part, as drawn where they meet."
+}
+
+VesselShape enum {
+    vertical   = "vertical" {
+        @doc value "stands the vessel up, with its heads at the top and bottom."
+    }
+    horizontal = "horizontal" {
+        @doc value "lays the vessel down, with its heads at the left and right."
+    }
+    sphere     = "sphere" {
+        @doc value "draws the vessel as a sphere, which has no heads."
+    }
+
+    @doc value "is how a vessel stands."
+}
+
+VesselHeads enum {
+    flat   = "flat" {
+        @doc value "closes the vessel with flat plates."
+    }
+    dished = "dished" {
+        @doc value "closes the vessel with 2:1 elliptical heads."
+    }
+    round  = "round" {
+        @doc value "closes the vessel with hemispherical heads."
+    }
+    cone   = "cone" {
+        @doc value """
+            closes a vertical vessel with a cone at the bottom and a dished head at the
+            top. A horizontal vessel draws it as dished heads.
+        """
+    }
+
+    @doc value "is how the ends of a vessel close."
+}
+
+VesselSupports enum {
+    legs    = "legs" {
+        @doc value """
+            stands the vessel on braced legs. A horizontal vessel draws them as saddles.
+        """
+    }
+    skirt   = "skirt" {
+        @doc value """
+            stands the vessel on a skirt under its bottom head. A horizontal vessel
+            draws it as saddles.
+        """
+    }
+    saddles = "saddles" {
+        @doc value """
+            rests a horizontal vessel on two saddles. A vertical vessel or a sphere
+            draws them as legs.
+        """
+    }
+    lugs    = "lugs" {
+        @doc value """
+            hangs a vertical vessel from lugs on its sides. A sphere draws them as legs,
+            and a horizontal vessel as saddles.
+        """
+    }
+
+    @doc value "is what a vessel stands or hangs on."
+}
+
+Nozzle struct {
+    edge  spatial.OuterLocation {
+        @doc value "is the side of the tank that the nozzle leaves from."
+    }
+    at    float64               {
+        @doc value """
+            is where the nozzle sits along its edge, as a share of the tank's width on
+            the top or bottom, or of its height on the left or right, from the top left.
+        """
+    }
+    blind bool = false {
+        @doc value """
+            is true when a blind flange closes the nozzle, so it stays when no pipe
+            holds it.
+        """
+    }
+    ends  Ends?                 {
+        @doc value "is how a pipe joins the nozzle. Absent takes the tank's ends."
+    }
+
+    @doc value  "is a short pipe in the wall of a tank, where a pipe connects."
     @go marshal
 }

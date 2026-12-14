@@ -2718,7 +2718,7 @@ TEST_F(SOEMMasterTest, DCTimeCountsFromTheDCEpoch) {
     this->mock->context.DCtime = 1'000'000'000;
     EXPECT_EQ(
         this->master->dc_time(),
-        x::telem::TimeStamp(x::telem::SECOND * 946'684'801)
+        x::telem::Timestamp(x::telem::SECOND * 946'684'801)
     );
 }
 
@@ -2741,7 +2741,7 @@ TEST_F(SOEMMasterTest, DCTimeIsPresentWhenTheReferenceSlaveIsDisabled) {
     EXPECT_EQ(this->mock->context.grouplist[1].DCnext, 1);
     EXPECT_EQ(
         this->master->dc_time(),
-        x::telem::TimeStamp(x::telem::SECOND * 946'684'801)
+        x::telem::Timestamp(x::telem::SECOND * 946'684'801)
     );
 }
 
@@ -3760,6 +3760,25 @@ TEST_F(SOEMMasterTest, ActivateKeepsTheSerialNumberOfAParameterizedSlave) {
     this->configs = {{1, {.startup_parameters = {RANGE}}}};
     this->activate_master();
     EXPECT_EQ(ASSERT_NIL_P(this->master->scan())[0].properties.serial, 0x5555);
+}
+
+/// @brief it should keep the settings that the scan read from a slave that it discovers
+/// again after its startup parameters.
+TEST_F(SOEMMasterTest, ActivateKeepsTheSettingsOfAParameterizedSlave) {
+    auto stg = create_stg(ECT_MBXPROT_COE);
+    stg.sdo_objects.erase({0x8050, 3});
+    this->add_slave(stg);
+    const auto scanned = ASSERT_NIL_P(this->master->scan())[0];
+    ASSERT_TRUE(scanned.properties.settings.has_value());
+    ASSERT_FALSE(scanned.status.settings_error.empty());
+    this->configs = {{1, {.startup_parameters = {RANGE}}}};
+    this->activate_master();
+    ASSERT_EQ(this->image.slaves.size(), 1);
+    EXPECT_EQ(this->image.slaves[0].properties.settings, scanned.properties.settings);
+    EXPECT_EQ(
+        this->image.slaves[0].status.settings_error,
+        scanned.status.settings_error
+    );
 }
 
 /// @brief it should read the CoE serial number of a parameterized slave that was below

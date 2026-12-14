@@ -85,6 +85,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Chassis, func(e chassis.Chassis, _ int) resource.ID {
+		return chassis.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the NI chassis of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, chassis.Key] {
+	return bind.Replay[CreateResponse, chassis.Key]{
+		Index: s.cfg.Chassis.Idempotency(),
+		Keys: func(res CreateResponse) []chassis.Key {
+			return lo.Map(
+				res.Chassis,
+				func(e chassis.Chassis, _ int) chassis.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[chassis.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Chassis.NewRetrieve().
+				Where(chassis.MatchKeys(rec.Keys...)).
+				Entries(&res.Chassis).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Chassis {
+				res.Chassis[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given chassis.
 func (s *Service) Create(
 	ctx context.Context,
@@ -118,7 +157,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.cfg.Chassis.NewRetrieve().Entries(&res.Chassis))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -140,39 +179,6 @@ func (s *Service) Retrieve(
 		res.Chassis[i].Status = st
 	}
 	return res, nil
-}
-
-// UpdateRequest names a chassis and the one field group to write to it.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update chassis.Update `json:"update"`
-	// Key selects the chassis to update.
-	Key chassis.Key `json:"key"`
-}
-
-// UpdateResponse carries the chassis as stored after an update.
-type UpdateResponse struct {
-	// Chassis is the stored chassis, without its status.
-	Chassis chassis.Chassis `json:"chassis"`
-}
-
-// Update writes one field group to a chassis and keeps the other as stored. It returns
-// the stored chassis, or a validation error when the request carries no group.
-func (s *Service) Update(
-	ctx context.Context,
-	tx gorp.Tx,
-	req UpdateRequest,
-) (UpdateResponse, error) {
-	if err := s.cfg.Chassis.NewWriter(tx).
-		ApplyUpdate(ctx, req.Key, req.Update); err != nil {
-		return UpdateResponse{}, err
-	}
-	var res UpdateResponse
-	err := s.cfg.Chassis.NewRetrieve().
-		Where(chassis.MatchKeys(req.Key)).
-		Entry(&res.Chassis).
-		Exec(ctx, tx)
-	return res, err
 }
 
 // DispatchRequest carries an action sequence to apply to one chassis. DispatchKey is a

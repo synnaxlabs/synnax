@@ -9,6 +9,7 @@
 
 import random
 import re
+import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -25,6 +26,7 @@ import synnax as sy
 from console.context_menu import ContextMenu
 from console.notifications import NotificationsClient, click_past
 from console.tree import Tree
+from framework.utils import escape_role_name
 
 AriaRole = Literal[
     "alert",
@@ -154,6 +156,20 @@ class LayoutClient:
         self.ctx_menu = ContextMenu(self.page)
         self.notifications = NotificationsClient(self.page)
         self.tree = Tree(self)
+
+    def download(
+        self, start: Callable[[], object], filename: str, *, timeout: float = 5000
+    ) -> str:
+        """Run start, which must start a download, and save the file in the results
+        directory as filename.
+
+        :returns: The path of the saved file.
+        """
+        with self.page.expect_download(timeout=timeout) as download:
+            start()
+        path = str(self.results_dir / filename)
+        download.value.save_as(path)
+        return path
 
     @property
     def dialog(self) -> Locator:
@@ -313,7 +329,7 @@ class LayoutClient:
         drawer_class = nav_drawer.first.get_attribute("class") or ""
         is_expanded = "lyra--expanded" in drawer_class
         if is_expanded:
-            # First click: collapse from expanded to anchored
+            # The first click anchors an expanded drawer.
             active_nav_btn.click()
 
             try:
@@ -321,7 +337,6 @@ class LayoutClient:
                     ".console-nav__drawer.lyra--visible.lyra--expanded:not(.lyra--location-bottom)"
                 ).wait_for(state="hidden", timeout=2000)
             except PlaywrightTimeoutError:
-                # Retry
                 active_nav_btn.click()
                 sy.sleep(0.2)
 
@@ -329,20 +344,17 @@ class LayoutClient:
                 ".console-nav__drawer.lyra--visible:not(.lyra--expanded):not(.lyra--location-bottom)"
             )
             if anchored_drawer.count() > 0 and anchored_drawer.first.is_visible():
-                # Re-find the selected button to close anchored drawer
                 selected_btn = self.page.locator(
                     f"{self._RESOURCE_NAV_ITEMS}.lyra--selected"
                 ).first
                 if selected_btn.count() > 0:
                     selected_btn.click()
         else:
-            # Drawer is anchored (not expanded), single click closes it
             active_nav_btn.click()
 
         nav_drawer.wait_for(state="hidden", timeout=5000)
 
     def fill_input_field(self, input_label: str, value: str) -> None:
-        """Fill an input field by label."""
         input_field = (
             self.page.locator(f"text={input_label}")
             .locator("..")
@@ -385,7 +397,6 @@ class LayoutClient:
         click_past(button)
 
     def click_checkbox(self, checkbox_label: str) -> None:
-        """Click a checkbox by label."""
         checkbox = (
             self.page.locator(f"text={checkbox_label}")
             .locator("..")
@@ -480,7 +491,9 @@ class LayoutClient:
         :param exact: Match the whole item text, ignoring case, instead of a substring.
         :raises RuntimeError: If the item does not show within 5 seconds.
         """
-        name = re.compile(rf"^{re.escape(text)}$", re.IGNORECASE) if exact else text
+        name = (
+            re.compile(rf"^{escape_role_name(text)}$", re.IGNORECASE) if exact else text
+        )
         target = self.dialog.get_by_role("option", name=name)
         generic = self.dialog.locator("input[placeholder*='Search']")
         specific = (
@@ -518,17 +531,18 @@ class LayoutClient:
 
         sy.sleep(0.1)
 
-    def meta_click(self, selector: str | Locator) -> None:
-        """Click an element with platform-appropriate modifier key held.
+    def shift_click(self, selector: str | Locator) -> None:
+        """Click an element with Shift held, which adds it to a schematic selection or
+        removes it.
 
         :param selector: Either a text string to search for, or a Playwright Locator
         """
         if isinstance(selector, str):
             element = self.page.get_by_text(selector, exact=True).first
-            element.click(timeout=5000, modifiers=["ControlOrMeta"])
+            element.click(timeout=5000, modifiers=["Shift"])
         else:
             with self._bring_to_front(selector) as el:
-                el.click(timeout=5000, modifiers=["ControlOrMeta"])
+                el.click(timeout=5000, modifiers=["Shift"])
 
         sy.sleep(0.1)
 
@@ -762,7 +776,6 @@ class LayoutClient:
 
         modality = random.choice(["dblclick", "context_menu"])
 
-        # Ensure focus
         tab.click()
 
         renamed_from_menu = False
@@ -782,7 +795,6 @@ class LayoutClient:
         try:
             editable_text.wait_for(state="visible", timeout=2000)
         except PlaywrightTimeoutError:
-            # Fallback to more general selector
             editable_text = tab.locator(
                 ".lyra-text--editable[contenteditable='true']"
             ).first
@@ -850,22 +862,15 @@ class LayoutClient:
         bottom_drawer.wait_for(state="hidden", timeout=5000)
 
     def get_visualization_toolbar_title(self) -> str:
-        """Get the title from the visualization toolbar header."""
         bottom_drawer = self.page.locator(
             ".console-nav__drawer.lyra--location-bottom.lyra--visible"
         )
-        # Use combined selector to handle different page type structures
+        # Page types hold the title in a breadcrumb or in header text.
         header = bottom_drawer.locator(
             "header .lyra-breadcrumb__segment, header .lyra-header__text"
         ).first
         header.wait_for(state="visible", timeout=5000)
         return header.inner_text().strip()
-
-    # ============================================================
-    # Playwright Wrapper Methods
-    # These methods provide a consistent interface for common Playwright operations,
-    # reducing direct Playwright coupling in client code.
-    # ============================================================
 
     def wait_for_visible(self, locator: Locator) -> None:
         """Wait for a locator to become visible.
@@ -889,15 +894,12 @@ class LayoutClient:
         self.page.keyboard.press(key)
 
     def press_escape(self) -> None:
-        """Press the Escape key."""
         self.page.keyboard.press("Escape")
 
     def press_enter(self) -> None:
-        """Press the Enter key."""
         self.page.keyboard.press("Enter")
 
     def press_delete(self) -> None:
-        """Press the Delete key."""
         self.page.keyboard.press("Delete")
 
     def select_all(self) -> None:
@@ -1112,6 +1114,34 @@ class LayoutClient:
         modal.wait_for(state="visible", timeout=5000)
         click_past(modal.get_by_role("button", name="Delete", exact=True))
         modal.wait_for(state="hidden", timeout=5000)
+
+    def confirm_change(
+        self, verb: str, landed: Callable[[], bool], *, timeout: int = 5000
+    ) -> None:
+        """Press the button of the dialog that a change opens, if one opens.
+
+        A change that plans through the Core applies with no dialog when it touches
+        nothing. A dialog shows when the change touches other records, or when its
+        plan or apply is slow. Its button is enabled only once the dialog waits for the
+        user.
+
+        :param verb: The label of the dialog's button.
+        :param landed: Returns True once the change shows in the Core or the UI.
+        :param timeout: Milliseconds to wait for the dialog or the change.
+        :raises PlaywrightTimeoutError: If neither the dialog nor the change ends.
+        """
+        modal = self.page.locator(self.MODAL_SELECTOR)
+        button = modal.get_by_role("button", name=verb, exact=True)
+        deadline = time.monotonic() + timeout / 1000
+        while time.monotonic() < deadline:
+            if button.count() > 0 and button.is_enabled():
+                click_past(button)
+                modal.wait_for(state="hidden", timeout=timeout)
+                return
+            if landed() and modal.count() == 0:
+                return
+            self.page.wait_for_timeout(100)
+        raise PlaywrightTimeoutError(f"{verb} did not end within the timeout")
 
     def delete_with_confirmation(self, item: Locator) -> None:
         """Delete an item via context menu with confirmation modal."""

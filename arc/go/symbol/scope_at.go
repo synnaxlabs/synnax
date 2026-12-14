@@ -27,9 +27,6 @@ func ScopeAt(root *Symbol, line, col int) *Symbol {
 }
 
 func scopeAt(scope *Symbol, line, col int, deepest **Symbol) {
-	if scope == nil {
-		return
-	}
 	if scope.AST != nil && !scope.Internal {
 		start := scope.AST.GetStart()
 		stop := scope.AST.GetStop()

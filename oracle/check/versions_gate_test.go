@@ -181,6 +181,21 @@ Channel struct {
 		Expect(report.Findings[0].Diff).To(ContainSubstring("@go marshal"))
 	})
 
+	It("Should mark the on-disk lines as removed in a drift diff", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
+		write("schemas/synnax/channel.oracle", "stale\n")
+		p := analyzeLive(liveV0)
+		p.MergedSources = map[string][]byte{
+			"schemas/synnax/channel.oracle": []byte("fresh\n"),
+		}
+		report := check.NewVersionsGate().Run(
+			GinkgoT().Context(), p,
+			check.Env{RepoRoot: root, IncludeDiffs: true},
+		)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		Expect(report.Findings[0].Diff).To(ContainSubstring("\n-stale\n+fresh\n"))
+	})
+
 	It("Should fail drift when the live file is missing on disk", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
 		p := analyzeLive(liveV0)
@@ -461,6 +476,162 @@ Channel struct {
 		}
 		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
 	})
+
+	It(
+		"Should pass a lagging pin that only a declaration off the surface uses",
+		func() {
+			write(
+				"schemas/x/versions/telem/v0.oracle",
+				"TimeStamp = int64\n\nSpan = int64\n",
+			)
+			write(
+				"schemas/x/versions/telem/v1.oracle",
+				"TimeStamp = v0.TimeStamp\n\nSpan = int32\n",
+			)
+			write("schemas/x/telem.oracle", "TimeStamp = int64\n\nSpan = int32\n")
+			write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	created telem.TimeStamp
+
+	@go marshal
+}
+
+Range struct {
+	key uuid @key
+	span telem.Span
+
+	@go marshal
+}
+`)
+			write("schemas/synnax/versions/channel/v1.oracle", `
+Channel = v0.Channel
+
+Range struct {
+	key uuid @key
+
+	@go marshal
+}
+`)
+			report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Channel struct {
+	key uuid @key
+	created int64
+}
+
+Range struct {
+	key uuid @key
+}
+`))
+			for _, f := range report.Findings {
+				Expect(f.Message).ToNot(ContainSubstring("current surface resolves"))
+			}
+		},
+	)
+
+	DescribeTable("Should fail a lagging pin that the surface reaches inside its file",
+		func(v0, v1 string) {
+			write(
+				"schemas/x/versions/telem/v0.oracle",
+				"TimeStamp = int64\n\nSpan = int64\n",
+			)
+			write(
+				"schemas/x/versions/telem/v1.oracle",
+				"TimeStamp = v0.TimeStamp\n\nSpan = int32\n",
+			)
+			write("schemas/x/telem.oracle", "TimeStamp = int64\n\nSpan = int32\n")
+			write("schemas/synnax/versions/channel/v0.oracle", v0)
+			write("schemas/synnax/versions/channel/v1.oracle", v1)
+			findings := run(analyzeLive(liveV0)).Findings
+			messages := make([]string, 0, len(findings))
+			for _, f := range findings {
+				messages = append(messages, f.Message)
+			}
+			Expect(messages).To(ContainElement(
+				"schemas/synnax/channel's current surface resolves telem at v0, but " +
+					"schemas/x/telem's current version is v1",
+			))
+		},
+		Entry("through a same-file type named without a qualifier", `
+import "schemas/x/versions/telem/v0"
+
+Config struct {
+	span telem.Span
+}
+
+Channel struct {
+	key uuid @key
+	created telem.TimeStamp
+	cfg Config
+
+	@go marshal
+}
+`, `
+Config struct {
+	name string
+}
+
+Channel = v0.Channel
+`),
+		Entry("through an inline union variant", `
+import "schemas/x/versions/telem/v0"
+
+Shape union on kind {
+	circle {
+		span telem.Span
+	}
+
+	@go marshal
+}
+
+Channel struct {
+	key uuid @key
+	created telem.TimeStamp
+	shape Shape
+
+	@go marshal
+}
+`, `
+Shape = v0.Shape
+
+Channel = v0.Channel
+`),
+		Entry("through the struct base of a union", `
+import "schemas/x/versions/telem/v0"
+
+Base struct {
+	span telem.Span
+}
+
+Shape union on kind extends Base {
+	circle {
+		radius int32
+	}
+
+	@go marshal
+}
+
+Channel struct {
+	key uuid @key
+	created telem.TimeStamp
+	shape Shape
+
+	@go marshal
+}
+`, `
+Base struct {
+	name string
+}
+
+Shape = v0.Shape
+
+Channel = v0.Channel
+`),
+	)
 
 	It(
 		"Should fail a stored subset whose superset pin lags its current version",
@@ -813,6 +984,47 @@ Channel struct {
 `))
 		for _, f := range report.Findings {
 			Expect(f.FixHint).ToNot(Equal("use an alias: Kept = v0.Kept"))
+		}
+	})
+
+	It("Should pass a redeclaration that drops a field of its base", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Base struct {
+	a int32
+	b int32
+}
+
+Channel struct extends Base {
+	key uuid @key
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Base = v0.Base
+
+Channel struct extends v0.Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+`)
+		report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Base struct {
+	a int32
+	b int32
+}
+
+Channel struct extends Base {
+	-b
+	key uuid @key
+}
+`))
+		for _, f := range report.Findings {
+			Expect(f.FixHint).ToNot(Equal("use an alias: Channel = v0.Channel"))
 		}
 	})
 
@@ -1378,6 +1590,7 @@ Channel struct {
 			},
 			Entry("on a validate rule", "@validate required", "@validate"),
 			Entry("on a default", `@default group "naming"`, "@default"),
+			Entry("on a Go pattern", `@go validate pattern "^a"`, "@go validate"),
 		)
 
 		// channel v1 aliases v0's Entry, which pins label v0, which pins tone v0.

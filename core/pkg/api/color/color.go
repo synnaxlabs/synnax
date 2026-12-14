@@ -14,6 +14,7 @@ package color
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -73,6 +74,42 @@ type CreateResponse struct {
 	Colors []color.Named `json:"colors"`
 }
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Colors, func(e color.Named, _ int) resource.ID {
+		return color.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the named colors of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, color.Key] {
+	return bind.Replay[CreateResponse, color.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []color.Key {
+			return lo.Map(
+				res.Colors,
+				func(e color.Named, _ int) color.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[color.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(color.MatchKeys(rec.Keys...)).
+				Entries(&res.Colors).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create creates the named colors. It returns a validation error when a color is not
 // valid, its group cannot hold a named color, or a named color with its key exists.
 func (s *Service) Create(
@@ -105,7 +142,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Colors))
 	if err != nil {
 		return RetrieveResponse{}, err

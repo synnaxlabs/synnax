@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <functional>
 #include <mutex>
 
 #include "gtest/gtest.h"
@@ -58,20 +60,9 @@ std::shared_ptr<Runtime> create_test_runtime(
     );
 }
 
-/// @brief Creates a Runtime for lifecycle testing with MockLoop and minimal components.
-/// @param loop Unique pointer to the MockLoop (ownership transferred).
-/// @returns Pair of (runtime, raw pointer to loop for inspection).
-std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *>
-create_lifecycle_runtime(std::unique_ptr<testutil::MockLoop> loop) {
-    auto *loop_ptr = loop.get();
-
-    state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
-
-    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
-
-    Config cfg{
+/// @returns the config of a test runtime whose queues hold 256 frames.
+Config runtime_config() {
+    return Config{
         .program = {},
         .breaker = x::breaker::Config{},
         .retrieve_channels = nullptr,
@@ -79,19 +70,44 @@ create_lifecycle_runtime(std::unique_ptr<testutil::MockLoop> loop) {
         .output_queue_capacity = 256,
         .loop = {},
     };
+}
 
-    auto runtime = std::make_shared<Runtime>(
+/// @brief creates a runtime that runs node_impls, the nodes of prog, on loop.
+std::shared_ptr<Runtime> create_runtime(
+    const arc::ir::IR &prog,
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> &node_impls,
+    std::unique_ptr<loop::Loop> loop,
+    const Config &cfg = runtime_config(),
+    arc::runtime::errors::Handler error_handler = arc::runtime::errors::noop_handler
+) {
+    const auto state = ASSERT_NIL_P(
+        state::State::open(state::Config{.ir = prog, .channels = {}})
+    );
+    return std::make_shared<Runtime>(
         cfg,
         testutil::empty_module(),
         state,
-        std::move(scheduler),
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::move(loop),
         make_time_module(),
         std::vector<arc::types::ChannelKey>{},
         std::vector<arc::types::ChannelKey>{},
-        arc::runtime::errors::noop_handler
+        std::move(error_handler)
     );
-    return {runtime, loop_ptr};
+}
+
+/// @brief Creates a Runtime for lifecycle testing with MockLoop and minimal components.
+/// @param loop Unique pointer to the MockLoop (ownership transferred).
+/// @returns Pair of (runtime, raw pointer to loop for inspection).
+std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *> create_lifecycle_runtime(
+    std::unique_ptr<testutil::MockLoop> loop,
+    std::function<bool()> exited = nullptr
+) {
+    auto *loop_ptr = loop.get();
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    auto cfg = runtime_config();
+    cfg.exited = std::move(exited);
+    return {create_runtime(arc::ir::IR{}, node_impls, std::move(loop), cfg), loop_ptr};
 }
 
 /// @brief load should reject a program whose scope activation has no kind.
@@ -330,6 +346,26 @@ TEST(RuntimeLifecycleTest, ReadReturnsFalseAfterStop) {
     EXPECT_FALSE(runtime->read(out)) << "Read should return false when stopped";
 }
 
+/// @brief it should close its queues and end its thread once exited returns true,
+/// and stay running until a stop.
+TEST(RuntimeLifecycleTest, ExitedClosesQueuesWithoutStop) {
+    std::atomic<int> calls = 0;
+    auto [runtime, loop] = create_lifecycle_runtime(
+        std::make_unique<testutil::MockLoop>(),
+        [&calls] {
+            ++calls;
+            return true;
+        }
+    );
+    ASSERT_TRUE(runtime->start());
+    ASSERT_EVENTUALLY_GE(calls.load(), 1);
+    Output out;
+    EXPECT_FALSE(runtime->read(out));
+    EXPECT_TRUE(runtime->running());
+    ASSERT_TRUE(runtime->stop());
+    EXPECT_EQ(calls.load(), 1);
+}
+
 /// @brief Test that double stop returns false on second call.
 TEST(RuntimeLifecycleTest, DoubleStopReturnsFalse) {
     auto [runtime, loop] = create_lifecycle_runtime(
@@ -345,32 +381,14 @@ TEST(RuntimeLifecycleTest, LoopStartFailureCallsErrorHandler) {
     mock->start_error = x::errors::Error("epoll_create failed");
     auto *loop_ptr = mock.get();
 
-    state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
-
     std::atomic<bool> error_called{false};
     x::errors::Error captured_error;
-
-    Config cfg{
-        .program = {},
-        .breaker = x::breaker::Config{},
-        .retrieve_channels = nullptr,
-        .input_queue_capacity = 256,
-        .output_queue_capacity = 256,
-        .loop = {},
-    };
-
-    auto runtime = std::make_shared<Runtime>(
-        cfg,
-        testutil::empty_module(),
-        state,
-        std::move(scheduler),
+    auto runtime = create_runtime(
+        arc::ir::IR{},
+        node_impls,
         std::move(mock),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{},
-        std::vector<arc::types::ChannelKey>{},
+        runtime_config(),
         [&](const x::errors::Error &err) {
             captured_error = err;
             error_called = true;
@@ -487,34 +505,9 @@ struct DeadlineRuntimeFixture {
                         .strata({{"deadline"}})
                         .build();
 
-        state::Config state_cfg{.ir = prog, .channels = {}};
-        const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
-
         std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
         node_impls["deadline"] = std::move(deadline_node);
-
-        auto scheduler = std::make_unique<scheduler::Scheduler>(prog, node_impls);
-
-        Config cfg{
-            .program = {},
-            .breaker = x::breaker::Config{},
-            .retrieve_channels = nullptr,
-            .input_queue_capacity = 256,
-            .output_queue_capacity = 256,
-            .loop = {},
-        };
-
-        auto rt = std::make_shared<Runtime>(
-            cfg,
-            testutil::empty_module(),
-            state,
-            std::move(scheduler),
-            std::move(mock_loop),
-            make_time_module(),
-            std::vector<arc::types::ChannelKey>{},
-            std::vector<arc::types::ChannelKey>{},
-            arc::runtime::errors::noop_handler
-        );
+        auto rt = create_runtime(prog, node_impls, std::move(mock_loop));
 
         return {rt, loop_ptr, node_ptr};
     }
@@ -523,7 +516,7 @@ struct DeadlineRuntimeFixture {
 /// @brief Mock node that reserves three stamps and records its cycle stamp each run.
 struct ReserveNode final : public node::Node {
     std::mutex mu;
-    std::vector<x::telem::TimeStamp> cycle_stamps;
+    std::vector<x::telem::Timestamp> cycle_stamps;
 
     x::errors::Error next(node::Context &ctx) override {
         ctx.mark_self_changed();
@@ -552,33 +545,12 @@ TEST(RuntimeClockTest, ResumesAboveReservedStamps) {
                     .node("reserve")
                     .strata({{"reserve"}})
                     .build();
-    const auto state = ASSERT_NIL_P(
-        state::State::open(state::Config{.ir = prog, .channels = {}})
-    );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     node_impls["reserve"] = std::move(reserve_node);
-    auto scheduler = std::make_unique<scheduler::Scheduler>(prog, node_impls);
-    const auto start = x::telem::TimeStamp(10 * x::telem::SECOND);
-    Config cfg{
-        .program = {},
-        .breaker = x::breaker::Config{},
-        .retrieve_channels = nullptr,
-        .input_queue_capacity = 256,
-        .output_queue_capacity = 256,
-        .loop = {},
-        .now = [start] { return start; },
-    };
-    auto runtime = std::make_shared<Runtime>(
-        cfg,
-        testutil::empty_module(),
-        state,
-        std::move(scheduler),
-        std::move(mock_loop),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{},
-        std::vector<arc::types::ChannelKey>{},
-        arc::runtime::errors::noop_handler
-    );
+    const auto start = x::telem::Timestamp(10 * x::telem::SECOND);
+    auto cfg = runtime_config();
+    cfg.now = [start] { return start; };
+    auto runtime = create_runtime(prog, node_impls, std::move(mock_loop), cfg);
     ASSERT_TRUE(runtime->start());
     x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node_ptr->cycles(), 2);
@@ -733,5 +705,114 @@ TEST(MockLoopTest, WakeReasonIsConfigurable) {
     ASSERT_EQ(loop.wait(breaker), loop::WakeReason::Shutdown);
 
     breaker.stop();
+}
+
+/// @brief Mock node that writes one sample to a channel on each of its first runs.
+struct WriteNode final : public node::Node {
+    state::Node state;
+    /// @brief how many runs write a sample.
+    int writes;
+    /// @brief how many runs call the `spin` function of mod.
+    int spins;
+    std::shared_ptr<wasm::Module> mod;
+    int runs = 0;
+
+    WriteNode(
+        state::Node &&state,
+        const int writes,
+        const int spins,
+        std::shared_ptr<wasm::Module> mod
+    ):
+        state(std::move(state)), writes(writes), spins(spins), mod(std::move(mod)) {}
+
+    x::errors::Error next(node::Context &ctx) override {
+        ctx.mark_self_changed();
+        if (this->runs < this->spins) {
+            auto [spin, err] = this->mod->func("spin");
+            if (err) return err;
+            std::vector<wasm::Module::Function::Result> results;
+            std::ignore = spin.call({}, results);
+        }
+        if (this->runs++ >= this->writes) return x::errors::NIL;
+        return this->state.write_series(
+            1,
+            x::mem::make_local_shared<x::telem::Series>(1.0),
+            x::mem::make_local_shared<x::telem::Series>(ctx.cycle.now)
+        );
+    }
+
+    void reset(node::Context &) override {}
+
+    [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+};
+
+/// @brief a runtime that is never started, with a WriteNode as its only node.
+struct ComputeFixture {
+    std::shared_ptr<Runtime> runtime;
+    WriteNode *node;
+
+    /// @param spins how many runs of the node use the whole loop budget.
+    static ComputeFixture create(const int writes, const int spins = 0) {
+        auto prog = arc::ir::testutil::Builder()
+                        .node("write")
+                        .strata({{"write"}})
+                        .build();
+        auto [state, open_err] = state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels = {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+            }
+        );
+        if (open_err) throw std::runtime_error(open_err.message());
+        auto [node_state, err] = state->node("write");
+        if (err) throw std::runtime_error(err.message());
+        auto mod = spins > 0 ? testutil::spin_module() : testutil::empty_module();
+        auto write_node = std::make_unique<WriteNode>(
+            std::move(node_state),
+            writes,
+            spins,
+            mod
+        );
+        auto *node_ptr = write_node.get();
+        std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+        node_impls["write"] = std::move(write_node);
+        auto rt = std::make_shared<Runtime>(
+            Config{},
+            mod,
+            state,
+            std::make_unique<scheduler::Scheduler>(prog, node_impls),
+            std::make_unique<testutil::MockLoop>(),
+            make_time_module(),
+            std::vector<arc::types::ChannelKey>{},
+            std::vector<arc::types::ChannelKey>{1}
+        );
+        return {rt, node_ptr};
+    }
+};
+
+/// @brief it should run cycles until one writes nothing, and return every write.
+TEST(RuntimeComputeTest, RunsUntilACycleWritesNothing) {
+    auto [runtime, node] = ComputeFixture::create(3);
+    const auto out = runtime->compute(x::telem::Frame{});
+    EXPECT_EQ(out.size(), 3);
+    EXPECT_EQ(node->runs, 4);
+}
+
+/// @brief it should end a computation whose cycle uses its whole loop budget, and run
+/// again on the next call.
+TEST(RuntimeComputeTest, LoopBudgetEndsTheComputation) {
+    auto [runtime, node] = ComputeFixture::create(3, 2);
+    EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
+    EXPECT_EQ(node->runs, 1);
+    EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
+    EXPECT_EQ(node->runs, 2);
+}
+
+/// @brief it should discard the writes of a cycle that uses its whole loop budget.
+TEST(RuntimeComputeTest, LoopBudgetDiscardsWrites) {
+    auto [runtime, node] = ComputeFixture::create(1, 1);
+    EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
+    EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
+    EXPECT_EQ(node->runs, 2);
 }
 }

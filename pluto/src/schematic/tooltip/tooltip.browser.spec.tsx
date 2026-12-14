@@ -90,7 +90,7 @@ class StampFactory implements telem.Factory {
   stamp(key: channel.Key, at: TimeStamp): void {
     this.stamps.set(key, at);
     this.sources.get(key)?.forEach((s) => {
-      s.time = at;
+      s.end = at;
       s.setValue(s.value().data + 1);
     });
   }
@@ -99,7 +99,7 @@ class StampFactory implements telem.Factory {
     if (spec.type !== STREAM_VALUE_TYPE) return null;
     const key = spec.props.channel as channel.Key;
     const source = telemTest.source<number>(1);
-    source.time = this.stamps.get(key);
+    source.end = this.stamps.get(key);
     this.sources.set(key, [...(this.sources.get(key) ?? []), source]);
     return source;
   }

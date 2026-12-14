@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, mqtt, NotFoundError } from "@synnaxlabs/client";
+import { icd, mqtt, NotFoundError, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -19,7 +20,12 @@ import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ICD } from "@/icd";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -43,6 +49,58 @@ describe("ICD queries", () => {
       });
       await waitFor(() => expect(result.current?.key).toEqual(ic.key));
       expect(result.current?.messages).toEqual(ic.messages);
+    });
+  });
+
+  describe("useMultiple", () => {
+    it("should retrieve the ICDs with the keys", async () => {
+      const [a, b] = await Promise.all([createICD(), createICD()]);
+      await expectMultiple(ICD.useMultiple, [a.key, b.key], wrapper);
+    });
+
+    it("should update when one of the ICDs is renamed", async () => {
+      const [a, b] = await Promise.all([createICD(), createICD()]);
+      await expectMultipleRename(
+        ICD.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.icds.rename(key, name),
+        wrapper,
+      );
+    });
+  });
+
+  describe("useResultList", () => {
+    beforeEach(async () => await waitForStreamLive(client.connection));
+
+    it("should list the matched ICDs and the tasks that come to use them", async () => {
+      const ic = await client.icds.create({
+        name: `icd-${id.create()}`,
+        messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+      });
+      const { result } = renderHook(
+        () =>
+          ICD.useResultList({ where: { key: { in: [ic.key] } }, includeUses: true }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.data?.[0]?.uses).toEqual([]));
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const t = await rack.createTask({
+        name: "Setpoints",
+        type: "kafka_write",
+        config: {
+          targets: [
+            {
+              key: "plant",
+              topic: "plant",
+              icd: ic.key,
+              message: { message: ic.messages[0].key },
+            },
+          ],
+        },
+      });
+      await waitFor(() =>
+        expect(result.current.data?.[0]?.uses).toEqual([task.resourceID(t.key)]),
+      );
     });
   });
 
@@ -222,7 +280,7 @@ describe("ICD queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(ICD.formPath.messages[state.key].name, "Mode"));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(send.mock.calls.map(([target]) => target)).toContain("/icd/dispatch");
+      expect(dispatchesTo(send, "/icd/dispatch", ic.key)).not.toHaveLength(0);
       const stored = await createTestClient().icds.retrieve({ key: ic.key });
       expect(stored.messages[0]).toEqual({ ...state, name: "Mode" });
     });

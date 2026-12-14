@@ -18,10 +18,12 @@ import { Access, Status } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/ni/chassis/queries";
 import { ContextMenu } from "@/platform/context-menu";
+import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
 const useDeleteChassis = Tree.createUseDelete({
   type: "NI chassis",
+  icon: "Logo.NI",
   description: "Deleting a chassis also deletes the devices it holds.",
   useUpdate: useDelete,
   convertKey: String,
@@ -41,15 +43,20 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteChassis(props);
-  const rename = useRenameChassis(props);
+  const resources = Tree.useResources(props.state, ids);
+  const rename = useRenameChassis();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          shortcut={ContextMenu.RENAME_COMMAND}
+        />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -83,10 +90,21 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
 };
 
 const TreeItem = Tree.createItem({
+  useRename: useRenameChassis,
   icon: <Icon.Logo.NI />,
   typeName: "NI chassis",
+  children: ({ client, id }) => [
+    Tree.createSource(
+      client.ni.devices,
+      { where: { chassis: { eq: id.key } } },
+      Tree.toResource("ni_device"),
+    ),
+  ],
   Content,
   ContextMenu: TreeContextMenu,
 });
 
 export const TREE_ITEMS = { ni_chassis: TreeItem } satisfies Tree.Items;
+
+/** Lists the records that sit in a group. */
+export const GROUP_MEMBER = Group.createMember("ni_chassis", (c) => c.ni.chassis);

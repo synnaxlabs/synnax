@@ -33,6 +33,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
+        "//x/cpp/json:shape",
         "//x/cpp/mem",
         "//x/cpp/patch",
         "//x/cpp/payload",

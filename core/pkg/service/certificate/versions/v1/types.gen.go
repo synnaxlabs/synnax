@@ -77,8 +77,6 @@ func (s StoredCertificate) Validate() error {
 // FileCertificate is a certificate in files on the computer that uses it.
 type FileCertificate struct {
 	Base
-	// CertificatePath is the path of the certificate on the computer that uses it.
-	CertificatePath string `json:"certificate_path" msgpack:"certificate_path"`
 	// PrivateKeyFile is the name of the private key file in the secrets folder of the
 	// rack, when there is one.
 	PrivateKeyFile *string `json:"private_key_file,omitzero" msgpack:"private_key_file,omitempty"`
@@ -86,6 +84,8 @@ type FileCertificate struct {
 	Details *Details `json:"details,omitzero" msgpack:"details,omitempty"`
 	// Rack is the rack that reads the files.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
+	// Path is the path of the certificate on the computer that uses it.
+	Path string `json:"path" msgpack:"path"`
 }
 
 func (FileCertificate) isCertificateVariant() {}

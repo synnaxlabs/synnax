@@ -10,7 +10,7 @@
 """Checks for pydantic AfterValidator that pydantic's own constraints lack."""
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID
 
 
@@ -22,6 +22,20 @@ def max_bytes(limit: int) -> Callable[[str], str]:
         if len(value.encode("utf-8")) > limit:
             raise ValueError(f"must be at most {limit} bytes long")
         return value
+
+    return check
+
+
+def drop_unknown(members: Any) -> Callable[[Any], Any]:
+    """Returns a check that drops each string of a list that is not a member of the
+    Literal type members, so a newer writer can add a member that this reader does not
+    know. Pydantic then parses the list as usual."""
+    known = set(get_args(members))
+
+    def check(value: Any) -> Any:
+        if not isinstance(value, list):
+            return value
+        return [v for v in value if not isinstance(v, str) or v in known]
 
     return check
 

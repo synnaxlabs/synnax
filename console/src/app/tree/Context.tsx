@@ -10,8 +10,8 @@
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { Arc } from "@/feature/arc";
+import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { Group } from "@/feature/group";
 import { HTTP } from "@/feature/http";
@@ -19,6 +19,7 @@ import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
+import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
@@ -27,10 +28,13 @@ import { Project } from "@/feature/project";
 import { Rack } from "@/feature/rack";
 import { Schematic } from "@/feature/schematic";
 import { Secret } from "@/feature/secret";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
-import { FLAGS } from "@/flags";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
@@ -38,7 +42,20 @@ import { Tree } from "@/platform/tree";
 const GROUP_MEMBERS: Group.Member[] = [
   Channel.GROUP_MEMBER,
   Rack.GROUP_MEMBER,
-  Device.GROUP_MEMBER,
+  NI.Chassis.GROUP_MEMBER,
+  NI.GROUP_MEMBER,
+  EtherCAT.Master.GROUP_MEMBER,
+  OPCUA.GROUP_MEMBER,
+  MQTT.GROUP_MEMBER,
+  Kafka.GROUP_MEMBER,
+  Sift.GROUP_MEMBER,
+  HTTP.GROUP_MEMBER,
+  LabJack.GROUP_MEMBER,
+  Modbus.GROUP_MEMBER,
+  TCP.GROUP_MEMBER,
+  Serial.GROUP_MEMBER,
+  UDP.GROUP_MEMBER,
+  WebSocket.GROUP_MEMBER,
   Project.GROUP_MEMBER,
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,
@@ -50,19 +67,22 @@ const GROUP_MEMBERS: Group.Member[] = [
 const TREE_ITEMS: Tree.Items = {
   ...Arc.TREE_ITEMS,
   ...Channel.TREE_ITEMS,
-  ...Device.TREE_ITEMS,
-  ...(FLAGS.typedNIDevices
-    ? { ...NI.Chassis.TREE_ITEMS, ...NI.Device.TREE_ITEMS }
-    : {}),
-  ...(FLAGS.typedOPCUAServers ? OPCUA.Server.TREE_ITEMS : {}),
-  ...(FLAGS.typedMQTTBrokers ? MQTT.Broker.TREE_ITEMS : {}),
-  ...(FLAGS.typedKafkaClusters ? Kafka.Cluster.TREE_ITEMS : {}),
-  ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
-  ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
-  ...(FLAGS.typedEtherCATDevices
-    ? { ...EtherCAT.Master.TREE_ITEMS, ...EtherCAT.Slave.TREE_ITEMS }
-    : {}),
-  ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
+  ...NI.Chassis.TREE_ITEMS,
+  ...NI.TREE_ITEMS,
+  ...OPCUA.TREE_ITEMS,
+  ...MQTT.TREE_ITEMS,
+  ...Kafka.TREE_ITEMS,
+  ...Sift.TREE_ITEMS,
+  ...HTTP.TREE_ITEMS,
+  ...EtherCAT.Master.TREE_ITEMS,
+  ...EtherCAT.Slave.TREE_ITEMS,
+  ...LabJack.TREE_ITEMS,
+  ...Modbus.TREE_ITEMS,
+  ...TCP.TREE_ITEMS,
+  ...Serial.TREE_ITEMS,
+  ...UDP.TREE_ITEMS,
+  ...WebSocket.TREE_ITEMS,
+  ...CAN.TREE_ITEMS,
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

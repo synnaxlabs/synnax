@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,9 +58,18 @@ var _ = Describe("Batch", func() {
 		refuse := func(context.Context, gorp.Tx, setRequest) (struct{}, error) {
 			return struct{}{}, errRefused
 		}
+		retrievable := func(
+			_ context.Context,
+			_ gorp.Tx,
+			allowed bind.Retrievable,
+			req setRequest,
+		) (bool, error) {
+			return allowed(resource.ID{Type: resource.TypeChannel, Key: req.Key}), nil
+		}
 		svc = batch.NewService(batch.Routes{
-			"/set":    batch.Route(set),
-			"/refuse": batch.Route(refuse),
+			"/set":         batch.Route(set),
+			"/refuse":      batch.Route(refuse),
+			"/retrievable": batch.RouteRetrievable(retrievable),
 		})
 	})
 	decode := func(body string) batch.ExecRequest {
@@ -71,7 +82,9 @@ var _ = Describe("Batch", func() {
 		var res batch.ExecResponse
 		err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			var err error
-			res, err = svc.Exec(ctx, tx, req)
+			res, err = svc.Exec(ctx, tx, func(id resource.ID) bool {
+				return id.Key == "shown"
+			}, req)
 			return err
 		})
 		return res, err
@@ -128,9 +141,28 @@ var _ = Describe("Batch", func() {
 		},
 	)
 
+	It("Should run a retrievable route with what the subject can retrieve", func(
+		ctx SpecContext,
+	) {
+		res := MustSucceed(exec(ctx, decode(`{"requests": [
+			{"endpoint": "/retrievable", "payload": {"key": "shown"}},
+			{"endpoint": "/retrievable", "payload": {"key": "hidden"}}
+		]}`)))
+		Expect(res.Responses).To(Equal([]any{true, false}))
+	})
+
 	It("Should reject a request with no payload", func(ctx SpecContext) {
 		Expect(exec(ctx, decode(`{"requests": [{"endpoint": "/set"}]}`))).
 			Error().To(MatchError("requests.0.payload: required: validation error"))
+	})
+
+	It("Should reject a null payload", func(ctx SpecContext) {
+		Expect(
+			exec(ctx, decode(`{"requests": [{"endpoint": "/set", "payload": null}]}`)),
+		).
+			Error().
+			To(MatchError("requests.0.payload: required: validation error"))
+		Expect(sets).To(BeZero())
 	})
 
 	It("Should reject a payload that does not decode", func(ctx SpecContext) {

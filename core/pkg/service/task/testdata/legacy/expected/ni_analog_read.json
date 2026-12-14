@@ -10,7 +10,7 @@
         "type": "linear",
         "y_intercept": 0.75
       },
-      "device": "fixture-ni-dev-1",
+      "device": "493d336d-3b9c-564c-9af3-57003f53033c",
       "disabled": false,
       "key": "ch-ai-voltage",
       "name": "fixture_ai_voltage",
@@ -35,7 +35,7 @@
         "scaled_units": "accel-custom",
         "type": "map"
       },
-      "device": "fixture-ni-dev-1",
+      "device": "493d336d-3b9c-564c-9af3-57003f53033c",
       "disabled": false,
       "key": "ch-ai-accel",
       "name": "fixture_ai_accel",
@@ -56,7 +56,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-2",
+      "device": "140b05e5-0ac8-5706-8fbc-97534e3ff95e",
       "disabled": true,
       "key": "ch-ai-bridge",
       "name": "fixture_ai_bridge",
@@ -80,7 +80,7 @@
         "scaled_vals": [1.5, 3.5, 7.5],
         "type": "table"
       },
-      "device": "fixture-ni-dev-2",
+      "device": "140b05e5-0ac8-5706-8fbc-97534e3ff95e",
       "disabled": false,
       "ext_shunt_resistor_val": 249.5,
       "key": "ch-ai-current",
@@ -100,7 +100,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-3",
+      "device": "9abf2985-ec11-5cac-993f-f48635f33e8f",
       "disabled": false,
       "electrical_units": "VoltsPerVolt",
       "electrical_vals": [-1.5, 0.5, 2.5],
@@ -129,7 +129,7 @@
         "type": "linear",
         "y_intercept": -0.25
       },
-      "device": "fixture-ni-dev-3",
+      "device": "9abf2985-ec11-5cac-993f-f48635f33e8f",
       "disabled": false,
       "electrical_units": "mVoltsPerVolt",
       "first_electrical_val": -2.5,
@@ -154,7 +154,7 @@
       "channel": 1070,
       "current_excit_source": "External",
       "current_excit_val": 0.00125,
-      "device": "fixture-ni-dev-4",
+      "device": "292091d0-34ad-5bb8-9ac1-223f249d9f59",
       "disabled": false,
       "key": "ch-ai-rtd",
       "name": "fixture_ai_rtd",
@@ -174,7 +174,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-4",
+      "device": "292091d0-34ad-5bb8-9ac1-223f249d9f59",
       "disabled": false,
       "gage_factor": 2.115,
       "initial_bridge_voltage": 0.0155,
@@ -199,7 +199,7 @@
         "source": "const_val",
         "val": 23.45
       },
-      "device": "fixture-ni-dev-5",
+      "device": "e55e6049-46a1-57ea-b736-dd7a26229a17",
       "disabled": false,
       "key": "ch-ai-thermocouple",
       "name": "fixture_ai_thermocouple",
@@ -219,7 +219,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-5",
+      "device": "e55e6049-46a1-57ea-b736-dd7a26229a17",
       "disabled": false,
       "key": "ch-ai-force-iepe",
       "name": "fixture_ai_force_iepe",
@@ -241,7 +241,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-5",
+      "device": "e55e6049-46a1-57ea-b736-dd7a26229a17",
       "disabled": true,
       "key": "ch-ai-microphone",
       "max_snd_press_level": 130.5,
@@ -257,7 +257,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-6",
+      "device": "6900b4b8-c231-5efa-85be-5f59f3c757cf",
       "disabled": false,
       "electrical_units": "mVoltsPerVolt",
       "electrical_vals": [-0.5, 1.5, 3.5],
@@ -282,7 +282,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-6",
+      "device": "6900b4b8-c231-5efa-85be-5f59f3c757cf",
       "disabled": false,
       "electrical_units": "VoltsPerVolt",
       "first_electrical_val": -1.25,
@@ -310,7 +310,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-7",
+      "device": "46bfc42e-5631-5236-9a5d-b9d9434175ae",
       "disabled": false,
       "key": "ch-ai-resistance",
       "name": "fixture_ai_resistance",
@@ -324,7 +324,7 @@
     },
     {
       "channel": 1150,
-      "device": "fixture-ni-dev-7",
+      "device": "46bfc42e-5631-5236-9a5d-b9d9434175ae",
       "disabled": false,
       "key": "ch-ai-temp-builtin",
       "name": "fixture_ai_temp_builtin",
@@ -337,7 +337,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-8",
+      "device": "1372074e-e73e-52e5-bf1d-f748a665312c",
       "disabled": true,
       "electrical_units": "VoltsPerVolt",
       "electrical_vals": [-2.5, 0.25, 2.75],
@@ -362,7 +362,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-8",
+      "device": "1372074e-e73e-52e5-bf1d-f748a665312c",
       "disabled": false,
       "electrical_units": "mVoltsPerVolt",
       "first_electrical_val": -0.75,
@@ -390,7 +390,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-dev-9",
+      "device": "7e811508-1221-599a-b5cc-76b6e0e2e475",
       "disabled": false,
       "key": "ch-ai-velocity-iepe",
       "name": "fixture_ai_velocity_iepe",

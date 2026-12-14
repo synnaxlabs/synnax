@@ -37,6 +37,7 @@
 #include "modbus/modbus.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/modbus/testutil/pseudo_terminal.h"
@@ -92,9 +93,16 @@ class Slave {
     std::vector<int> request_log;
     /// @brief the one-time delay before the next reply to each unit. Guarded by mu.
     std::map<int, std::chrono::milliseconds> stalls;
-    /// @brief whether a request that stall_next delays has arrived. Guarded by mu.
+    /// @brief whether a request that stall_next or hold_next delays has arrived.
+    /// Guarded by mu.
     bool stalled = false;
     std::condition_variable stalled_cv;
+    /// @brief the units whose next reply waits for release. Guarded by mu.
+    std::set<int> holds;
+    /// @brief whether release was called since the last held reply went out. Guarded
+    /// by mu.
+    bool released = false;
+    std::condition_variable released_cv;
     /// @brief the units whose next reply goes out damaged. Guarded by mu.
     std::set<int> damaged;
     /// @brief the frame that goes out in place of the next reply to each unit. Guarded
@@ -136,7 +144,6 @@ class Slave {
 #endif
     }
 
-    // Helper function to find the highest address in a map
     template<typename T>
     int get_max_address(const std::unordered_map<int, T> &map) {
         int max_addr = -1;
@@ -146,7 +153,7 @@ class Slave {
         return max_addr;
     }
 
-    // Create mapping based on configured values
+    /// @returns a mapping that holds the configured values, or nullptr on failure.
     modbus_mapping_t *create_mapping() {
         const int max_coil_addr = get_max_address(this->config.coils);
         const int max_coil = std::max(16, max_coil_addr);
@@ -198,7 +205,6 @@ class Slave {
             return nullptr;
         }
 
-        // Log the configuration being applied
         for (const auto &pair: this->config.coils) {
             if (pair.first < nb_bits) {
                 mb_mapping->tab_bits[pair.first] = pair.second ? 1 : 0;
@@ -264,6 +270,7 @@ class Slave {
         VLOG(1) << "Request length: " << length << ", function code: 0x" << std::hex
                 << static_cast<int>(function_code);
         std::chrono::milliseconds stall{0};
+        bool held = false;
         {
             std::lock_guard lock(mu);
             if (const auto it = stalls.find(unit); it != stalls.end()) {
@@ -271,10 +278,15 @@ class Slave {
                 stalls.erase(it);
                 stalled = true;
             }
+            if (this->holds.erase(unit) > 0) held = stalled = true;
         }
         stalled_cv.notify_all();
         std::this_thread::sleep_for(stall);
         std::unique_lock lock(mu);
+        if (held) {
+            this->released_cv.wait(lock, [this] { return this->released; });
+            this->released = false;
+        }
         requests_by_function[function_code]++;
         requests_by_unit[unit]++;
         request_log.push_back(function_code);
@@ -373,10 +385,10 @@ class Slave {
             }
             rd_set = ref_set;
 
-            // Add timeout to allow checking running flag
+            // The timeout lets the loop check running.
             struct timeval timeout{};
             timeout.tv_sec = 0;
-            timeout.tv_usec = 100000; // 100ms timeout
+            timeout.tv_usec = 100000;
 
             const int ready = select(fd_max + 1, &rd_set, nullptr, nullptr, &timeout);
             if (ready == -1) {
@@ -385,14 +397,12 @@ class Slave {
                 break;
             }
 
-            // Timeout or no events, continue to check running flag
             if (ready == 0) continue;
 
             for (int master_socket = 0; master_socket <= fd_max; master_socket++) {
                 if (!FD_ISSET(master_socket, &rd_set)) { continue; }
 
                 if (master_socket == listen_socket) {
-                    // Handle new connection
                     socklen_t addr_len = 0;
                     struct sockaddr_in client_addr{};
 
@@ -420,7 +430,6 @@ class Slave {
                     add_to_set(new_fd, &ref_set);
                     fd_max = std::max(new_fd, fd_max);
                 } else {
-                    // Handle existing connection
                     modbus_set_socket(ctx, master_socket);
                     const int rc = modbus_receive(ctx, query);
 
@@ -456,7 +465,6 @@ public:
             throw std::runtime_error("Failed to create modbus context");
         }
 
-        // Create initial mapping using existing create_mapping function
         this->mapping = create_mapping();
         if (this->mapping == nullptr) {
             modbus_free(ctx);
@@ -490,6 +498,10 @@ public:
         }
 
         modbus_set_debug(ctx, FALSE);
+        {
+            std::lock_guard lock(mu);
+            this->released = false;
+        }
         running = true;
 
         server_thread = std::thread([this] {
@@ -505,6 +517,7 @@ public:
     void stop() {
         if (!running) return;
 
+        this->release();
         this->drop_connections();
         running = false;
         if (server_thread.joinable()) { server_thread.join(); }
@@ -525,12 +538,13 @@ public:
     /// @returns the path a client opens to reach a serial slave, valid after start.
     std::string serial_port() const { return this->terminal.path(); }
 
-    // Add getters that read directly from the mapping
+    /// @returns the value of the coil at addr.
     uint8_t get_coil(int addr) const {
         std::lock_guard lock(mu);
         return this->mapping->tab_bits[addr];
     }
 
+    /// @returns the value of the holding register at addr.
     uint16_t get_holding_register(int addr) const {
         std::lock_guard lock(mu);
         return this->mapping->tab_registers[addr];
@@ -580,12 +594,28 @@ public:
         stalls[unit] = delay;
     }
 
-    /// @brief waits until a request that stall_next delays arrives, or until the
-    /// timeout.
+    /// @brief waits until a request that stall_next or hold_next delays arrives, or
+    /// until the timeout.
     /// @returns true if one arrived.
     bool wait_for_stall(const std::chrono::milliseconds timeout) {
         std::unique_lock lock(mu);
         return stalled_cv.wait_for(lock, timeout, [this] { return stalled; });
+    }
+
+    /// @brief holds the next reply to the unit until release, blocking the server
+    /// while it holds. wait_for_stall returns once the request arrives.
+    void hold_next(const int unit) {
+        std::lock_guard lock(mu);
+        this->holds.insert(unit);
+    }
+
+    /// @brief sends the reply that hold_next holds.
+    void release() {
+        {
+            std::lock_guard lock(mu);
+            this->released = true;
+        }
+        this->released_cv.notify_all();
     }
 
     /// @brief flips the last CRC byte of the next reply to the unit, as line noise

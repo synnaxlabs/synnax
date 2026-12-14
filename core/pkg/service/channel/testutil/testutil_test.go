@@ -16,11 +16,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+var _ = Describe("Names", func() {
+	It("Should return the names of the given channels in order", func() {
+		channels := []channel.Channel{{Name: "alpha"}, {Name: "beta"}}
+		Expect(Names(channels)).To(Equal([]string{"alpha", "beta"}))
+	})
+})
 
 var _ = Describe("UniqueChannelName", func() {
 	It("Should generate a name with the test channel prefix", func() {
@@ -48,13 +56,11 @@ var _ = Describe("Service helpers", func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
-		svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: NameRules(),
 		}))
+		svc = OpenService(ctx, node, statusSvc, groupSvc)
 	})
 
 	Describe("CreateVirtual", func() {
@@ -68,7 +74,7 @@ var _ = Describe("Service helpers", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(channel.KeysFromChannels(channels)).To(ConsistOf(keys))
 			Expect(channels).To(HaveEach(HaveField("Virtual", BeTrue())))
-			Expect(set.New(channel.Names(channels)...)).To(HaveLen(3))
+			Expect(set.New(Names(channels)...)).To(HaveLen(3))
 		})
 
 		It("Should create no channels for a zero count", func(ctx SpecContext) {
@@ -88,17 +94,17 @@ var _ = Describe("Service helpers", func() {
 		})
 
 		It("Should refuse a built-in channel", func(ctx SpecContext) {
-			builtIn := channel.Channel{
+			builtin := channel.Channel{
 				Name:        UniqueChannelName(),
 				DataType:    telem.TimestampT,
 				IsIndex:     true,
 				Leaseholder: 1,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return Delete(ctx, svc, tx, builtIn.Key())
+				return Delete(ctx, svc, tx, builtin.Key())
 			})).To(MatchError(ContainSubstring("can't delete built-in channel")))
 		})
 

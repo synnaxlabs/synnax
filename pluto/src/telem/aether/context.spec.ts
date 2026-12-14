@@ -44,7 +44,7 @@ describe("MemoizedSource", () => {
         data: 1,
         status: telem.LOADING_STATUS,
         aggregation: "average",
-        time: TimeStamp.seconds(5),
+        end: TimeStamp.seconds(5),
       };
       const wrapped: telem.Source<number> = {
         value: () => result,

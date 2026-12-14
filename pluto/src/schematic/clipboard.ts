@@ -18,6 +18,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { type record, uuid, xy } from "@synnaxlabs/x";
 import type { RefObject } from "react";
 
+import { Group } from "@/schematic/group";
 import { useSingleDispatch } from "@/schematic/queries";
 import { useKey } from "@/schematic/Suspended";
 import { Synnax } from "@/synnax";
@@ -92,38 +93,45 @@ export const useClipboard = ({
           ...edges.map(({ edge }) => edge.config),
         ]);
         const actions: schematic.Action[] = [];
-        // A pasted node keeps its group only when the group was pasted with it.
+        // A pasted node keeps its group only when the group was pasted with it, and
+        // never its lock.
         for (const { node } of nodes) {
           const { parent, ...rest } = node;
           const pastedParent = parent == null ? undefined : remap[parent];
           const config = schematic.nodeConfigZ.parse(drop(rest.config));
+          const pasted = { ...rest, config, locked: false };
           actions.push(
             schematic.setNode({
-              node:
-                pastedParent == null
-                  ? { ...rest, config }
-                  : { ...rest, config, parent: pastedParent },
+              node: pastedParent == null ? pasted : { ...pasted, parent: pastedParent },
             }),
           );
         }
+        const edgeKeys: string[] = [];
         for (const { edge } of edges) {
           const parsed = schematic.edgeConfigZ.parse(drop(edge.config));
           const config = {
             ...parsed,
             bends: parsed.bends.map((b) => xy.translate(b, offset)),
           };
-          actions.push(
-            schematic.addEdge({ edge: { ...edge, config, key: uuid.create() } }),
-          );
+          const edgeKey = uuid.create();
+          edgeKeys.push(edgeKey);
+          actions.push(schematic.addEdge({ edge: { ...edge, config, key: edgeKey } }));
         }
         dispatch(actions);
-        if (actions.length > 0) onPaste?.(Object.values(remap));
+        if (actions.length > 0) onPaste?.([...Object.values(remap), ...edgeKeys]);
       }, "Failed to paste"),
-    remove: ({ nodes, edges }) =>
+    // A cut copies what a lock holds in place but leaves it on the schematic.
+    remove: ({ nodes, edges }) => {
+      const cached = client?.schematics.watch(key).getCached();
+      const pinned = query.isLive(cached)
+        ? Group.pinnedOf(cached.nodes, cached.edges)
+        : new Set<string>();
+      const free = (k: string): boolean => !pinned.has(k);
       dispatch([
-        ...nodes.map((key) => schematic.removeNode({ key })),
-        ...edges.map((key) => schematic.removeEdge({ key })),
-      ]),
+        ...nodes.filter(free).map((key) => schematic.removeNode({ key })),
+        ...edges.filter(free).map((key) => schematic.removeEdge({ key })),
+      ]);
+    },
   };
   return Diagram.useClipboard({ adapter, selected, onCut, container });
 };

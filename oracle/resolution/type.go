@@ -55,6 +55,46 @@ func RetrieveKey(typ Type) (TypeRef, bool) {
 	return TypeRef{Name: name}, true
 }
 
+// RemovedMembers returns the members that `@removed` expressions on the enum typ name,
+// each mapped to the keys of the Core migrations that delete its stored values. A
+// removed member no longer exists, but data that a release stored may still hold it.
+func RemovedMembers(typ Type) map[string][]string {
+	dom, ok := typ.Domains["removed"]
+	if !ok {
+		return nil
+	}
+	removed := make(map[string][]string, len(dom.Expressions))
+	for _, expr := range dom.Expressions {
+		keys := make([]string, len(expr.Values))
+		for i, v := range expr.Values {
+			keys[i] = v.StringValue
+		}
+		removed[expr.Name] = keys
+	}
+	return removed
+}
+
+// DropsUnknown reports whether typ is an enum with `@unknown drop`. A reader of an
+// array of such an enum drops each value that no member has, so a newer writer can add
+// a member that an older reader does not know.
+func DropsUnknown(typ Type) bool {
+	_, ok := typ.Domains["unknown"].Expressions.Find("drop")
+	return ok
+}
+
+// DropUnknownElem returns the element enum of ref when ref is a list written as T[] and
+// the enum drops unknown values.
+func DropUnknownElem(ref TypeRef, table *Table) (Type, bool) {
+	if ref.Name != "Array" || ref.ArraySize != nil || len(ref.TypeArgs) != 1 {
+		return Type{}, false
+	}
+	elem, _, ok := Dealias(ref.TypeArgs[0], table)
+	if !ok || !DropsUnknown(elem) {
+		return Type{}, false
+	}
+	return elem, true
+}
+
 // RetrieveNoun returns the noun that a `@retrieve noun` expression declares on typ.
 // Generated field names and docs use it and its plural in place of the type name.
 func RetrieveNoun(typ Type) (string, bool) {
@@ -638,6 +678,16 @@ func CollectionKind(ref TypeRef, table *Table) (kind string, ok bool) {
 	return collection.Name, ok
 }
 
+// ArrayElement returns the element type of the array that ref ultimately resolves to,
+// as Collection resolves it. ok is false when ref is not an array.
+func ArrayElement(ref TypeRef, table *Table) (TypeRef, bool) {
+	collection, ok := Collection(ref, table)
+	if !ok || collection.Name != "Array" || len(collection.TypeArgs) == 0 {
+		return TypeRef{}, false
+	}
+	return collection.TypeArgs[0], true
+}
+
 // ArraySize returns the size of the fixed-size array that ref ultimately resolves to,
 // as Collection resolves it. ok is false when ref is not a fixed-size array.
 func ArraySize(ref TypeRef, table *Table) (size int64, ok bool) {
@@ -710,8 +760,14 @@ func recordFields(typ Type, args []TypeRef, table *Table) ([]Field, bool) {
 		fields = slices.Clone(UnifiedFields(typ, table))
 	case UnionForm:
 		for _, ext := range form.Extends {
-			if base, _, ok := Dealias(ext, table); ok {
-				fields = append(fields, UnifiedFields(base, table)...)
+			base, ref, ok := Dealias(ext, table)
+			if !ok {
+				continue
+			}
+			baseArgs := TypeArgMap(TypeParams(base.Form), ref.TypeArgs)
+			for _, f := range UnifiedFields(base, table) {
+				f.Type = SubstituteTypeRef(f.Type, baseArgs)
+				fields = append(fields, f)
 			}
 		}
 		// The tag of an unnamed enum has no type to give the field.

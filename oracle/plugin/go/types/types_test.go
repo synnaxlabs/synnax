@@ -1335,7 +1335,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			BeforeEach(func() {
 				loader.Add("schemas/x/color", `
 					@go output "x/go/color"
@@ -1454,7 +1454,6 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					resp := MustSucceed(goPlugin.Generate(req))
 					Expect(resp.Files).To(HaveLen(2))
 
-					// Find the task file
 					var taskContent string
 					for _, f := range resp.Files {
 						if f.Path == "core/task/types.gen.go" {
@@ -1505,7 +1504,6 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 
 					resp := MustSucceed(goPlugin.Generate(req))
 
-					// Find the task file
 					var taskContent string
 					for _, f := range resp.Files {
 						if f.Path == "core/task/types.gen.go" {

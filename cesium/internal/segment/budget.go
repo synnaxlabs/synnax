@@ -20,15 +20,17 @@ import (
 // Budget limits the open file handles of a database, and runs every sync of their files
 // in one pool. To open a handle when the limit is reached, it closes the idle handle
 // that was used least recently, and syncs that handle first when it has unsynced bytes.
-// When every open handle is in use, the open waits for one to become idle. At most
-// width file and directory syncs run at once. A Budget is safe for concurrent use.
+// When every open handle is in use, the open waits for one to become idle. A held
+// handle stays open outside the limit, and a Hold opens past the limit instead of
+// waiting. At most width file and directory syncs run at once. A Budget is safe for
+// concurrent use.
 type Budget struct {
 	limit int
 	exec  func(f func())
 	slots chan struct{}
 	mu    sync.Mutex
 	cond  sync.Cond
-	// open counts the handles that are open, opening, or closing.
+	// open counts the handles that are open, opening, or closing, apart from held ones.
 	open int
 	// idle is the sentinel of a ring of the open handles that no call uses, the most
 	// recently used first.
@@ -56,7 +58,31 @@ func NewBudget(limit, width int, exec func(f func())) (*Budget, error) {
 // first Sync of the handle also syncs the directory of name.
 func (b *Budget) Create(fs xfs.FS, name string) (*Handle, error) {
 	h := &Handle{b: b, fs: fs, name: name, flag: createFlag, fresh: true}
-	if _, err := h.acquire(); err != nil {
+	if _, err := h.acquire(false); err != nil {
+		return nil, err
+	}
+	h.release(false)
+	return h, nil
+}
+
+// CreateHeld creates the file name in fs, which must not exist, and returns its handle,
+// which stays open outside the limit of b until Close. The first Sync of the handle
+// also syncs the directory of name.
+func (b *Budget) CreateHeld(fs xfs.FS, name string) (*Handle, error) {
+	h := &Handle{b: b, fs: fs, name: name, flag: createFlag, fresh: true, held: true}
+	if _, err := h.acquire(false); err != nil {
+		return nil, err
+	}
+	h.release(false)
+	return h, nil
+}
+
+// OpenHeld opens the file name in fs, which exists, and returns its handle, which stays
+// open outside the limit of b until Close. When the file is missing, it returns the
+// error of the file system marked with place.ErrCorrupt.
+func (b *Budget) OpenHeld(fs xfs.FS, name string) (*Handle, error) {
+	h := &Handle{b: b, fs: fs, name: name, flag: openFlag, held: true}
+	if _, err := h.acquire(false); err != nil {
 		return nil, err
 	}
 	h.release(false)
@@ -64,7 +90,8 @@ func (b *Budget) Create(fs xfs.FS, name string) (*Handle, error) {
 }
 
 // Open returns the handle of the file name in fs, which exists. The file opens on the
-// first call that uses it.
+// first call that uses it. When the file is missing, that call returns the error of the
+// file system marked with place.ErrCorrupt.
 func (b *Budget) Open(fs xfs.FS, name string) *Handle {
 	return &Handle{b: b, fs: fs, name: name, flag: openFlag}
 }

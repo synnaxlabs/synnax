@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -47,6 +48,12 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 		Append:   func(e *log.Entry) { l.Append(e) },
 		Executor: exec,
 		OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+		Bounds: state.Bounds{
+			Length:   1 << 30,
+			Pointers: 4096,
+			Span:     7 * telem.Day,
+		},
+		Now: func() telem.TimeStamp { return 0 },
 	}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
 	cp = MustSucceed(checkpoint.New(checkpoint.Config{
 		FS:      fs,
@@ -71,10 +78,11 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 		OnRefused: func(records []log.Record, err error) {
 			errs.add(st.Refused(records, err))
 		},
-		OnSwitched: func(g uint64) { errs.add(st.Switch(g)) },
-		DB:         db,
-		Generation: 1,
-		Sequence:   1,
+		OnSwitched:    func(g uint64) { errs.add(st.Switch(g)) },
+		DB:            db,
+		Generation:    1,
+		Sequence:      1,
+		DeleteReserve: reserve,
 	}))
 	// The owners stop, and the spec waits for them, before the leak check.
 	runOwners(errs, st.Run, l.Run, cp.Run)
@@ -83,15 +91,14 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 	return l, st
 }
 
-// fill appends entries of 10,000 intents to l, of 160 KB each, until they pass three
-// quarters of a log of logSize.
+// fill appends filler entries to l until they pass three quarters of a log of logSize.
 func fill(l *log.Log) chan error {
 	done := make(chan error, 1)
 	go func() {
-		for i := range uint32(logSize/4*3/(16*10_000) + 2) {
+		for i := range uint32(logSize/4*3/(16*intents) + 2) {
 			var e log.Entry
-			for k := range uint32(10_000) {
-				e.Add(&log.Intent{Key: 1_000_000 + i*10_000 + k})
+			for k := range uint32(intents) {
+				e.Add(&log.Intent{Key: 1_000_000 + i*intents + k})
 			}
 			if _, err := l.Append(&e).Wait(); err != nil {
 				done <- err
@@ -170,13 +177,24 @@ var _ = Describe("Switch check", func() {
 		"the next log holds a Seals entry", func() {
 		fs := xfs.NewMem()
 		l, st := owners(fs, func(f func()) { go f() })
-		// An open segment that no writer holds gets a Seal in the next log.
+		// An open segment that no writer holds, whose first stamp is more than 7 days
+		// from the clock, gets a Seal in the next log.
+		at := int64(7*telem.Day) + 1
 		w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
-			Keys: []state.WriterKey{{Key: 5, DataType: 4}}, Clock: 5, Start: 10,
+			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
+			Clock: 5,
+			Start: telem.TimeStamp(at),
 		}))
 		id := MustSucceed(w.NewSegment(5))
+		number := MustSucceed(w.NewAlignment())
+		c := &log.Commit{
+			Samples: 1, Alignment: uint64(number) << 32, First: at, Last: at,
+			Slots: []log.Slot{{Segment: id, Length: 8, TailCRC: 7}},
+		}
+		Expect(w.Commit(c)).To(Succeed())
 		var e log.Entry
 		e.Add(&log.Create{Segment: id, Key: 5, Clock: 5, Version: 1, DataType: 4})
+		e.Add(c)
 		MustSucceed(l.Append(&e).Wait())
 		Expect(w.Close()).To(Succeed())
 		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))

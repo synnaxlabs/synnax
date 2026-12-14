@@ -15,7 +15,6 @@ import (
 
 // Create is a query that creates Entries in the DB.
 type Create[K Key, E Entry[K]] struct {
-	// entries is the set of entries the query will write.
 	entries Entries[K, E]
 	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
@@ -24,6 +23,8 @@ type Create[K Key, E Entry[K]] struct {
 	table *Table[K, E]
 	// exclusive is true when Exec refuses an entry whose key exists.
 	exclusive bool
+	// nilEntries is true when Entries bound a nil slice.
+	nilEntries bool
 }
 
 // NewCreate opens a new Create query. A query that no Table built skips unique checks,
@@ -32,15 +33,17 @@ func NewCreate[K Key, E Entry[K]]() Create[K, E] {
 	return Create[K, E]{}
 }
 
-// Entries sets the Entries to write to the DB.
+// Entries sets the Entries to write to the DB. Exec fails when entries is nil.
 func (c Create[K, E]) Entries(entries *[]E) Create[K, E] {
 	c.entries.bindMultiple(entries)
+	c.nilEntries = entries == nil
 	return c
 }
 
 // Entry sets the entry to write to the DB.
 func (c Create[K, E]) Entry(entry *E) Create[K, E] {
 	c.entries.bindSingle(entry)
+	c.nilEntries = false
 	return c
 }
 
@@ -53,9 +56,14 @@ func (c Create[K, E]) Exclusive() Create[K, E] {
 
 // Exec executes the query against the provided transaction. It returns any errors
 // encountered during execution. An exclusive query returns an error wrapping
-// validate.ErrValidation that names the table and the key of an entry that exists.
+// validate.ErrValidation that names the table and the key of an entry that exists. A
+// query that Entries bound to a nil slice returns an error wrapping
+// validate.ErrValidation.
 func (c Create[K, E]) Exec(ctx context.Context, tx Tx) error {
 	checkForNilTx("Create.Exec", tx)
+	if c.nilEntries {
+		return errNilEntries[E]()
+	}
 	var w Writer[K, E]
 	if c.table != nil {
 		w = c.table.writer(tx, checkAll)
@@ -63,5 +71,8 @@ func (c Create[K, E]) Exec(ctx context.Context, tx Tx) error {
 		w = wrapWriter[K, E](tx, "", c.keyPrefix, nil)
 	}
 	w.exclusive = c.exclusive
+	if c.entries.entry != nil {
+		return w.setEntry(ctx, *c.entries.entry)
+	}
 	return w.Set(ctx, c.entries.All()...)
 }

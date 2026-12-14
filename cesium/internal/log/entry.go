@@ -11,6 +11,8 @@ package log
 
 import (
 	"encoding/binary"
+	"fmt"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
@@ -23,20 +25,29 @@ const entryHeaderSize = 8
 type Entry struct {
 	b       []byte
 	records []Record
-	commit  bool
+	// fenced is true when a record of the entry is not a delete, a Restart, or a Seal
+	// that AddDeleteSeal added, so the entry stops at the delete reserve.
+	fenced bool
 }
 
 // Add appends r to the entry. The entry keeps r, and Log.Append hands it to the
 // OnDurable hook of the log, so r must not change after Add.
 func (e *Entry) Add(r Record) {
+	e.add(r)
+	switch r.(type) {
+	case *Tombstone, *Intent, *Drop, *Restart:
+	default:
+		e.fenced = true
+	}
+}
+
+// add appends r and leaves fenced as it is.
+func (e *Entry) add(r Record) {
 	if len(e.b) == 0 {
 		e.b = append(e.b, 0, 0, 0, 0, 0, 0, 0, 0)
 	}
 	e.b = r.append(e.b)
 	e.records = append(e.records, r)
-	if _, ok := r.(*Commit); ok {
-		e.commit = true
-	}
 }
 
 // Len returns the number of records in the entry.
@@ -52,12 +63,17 @@ func (e *Entry) Bytes() []byte {
 	return e.b
 }
 
+// AddDeleteSeal appends s and leaves the entry free to use the delete reserve. Use it
+// for the Seal of a segment that a Tombstone left with no live pointer, as the delete
+// frees nothing until the segment is sealed.
+func (e *Entry) AddDeleteSeal(s *Seal) { e.add(s) }
+
 // Reset empties the entry and keeps its byte buffer. It does not reuse the slice of
 // records that an Append took.
 func (e *Entry) Reset() {
 	e.b = e.b[:0]
 	e.records = nil
-	e.commit = false
+	e.fenced = false
 }
 
 // Decoder reads the records of entries. It owns one record of each type, so it
@@ -191,4 +207,52 @@ func (d *Decoder) record(t uint16) Record {
 	default:
 		return nil
 	}
+}
+
+// Clone returns a copy of r that shares no memory with it. The records of a Decoder
+// stay valid only until its next call, so a caller that keeps one clones it.
+func Clone(r Record) Record {
+	switch r := r.(type) {
+	case *Reserve:
+		return copyOf(r)
+	case *Create:
+		return copyOf(r)
+	case *Commit:
+		c := copyOf(r)
+		c.Slots = slices.Clone(r.Slots)
+		return c
+	case *Seal:
+		return copyOf(r)
+	case *Tombstone:
+		c := copyOf(r)
+		c.Left, c.Right = nil, nil
+		if r.Left != nil {
+			c.left = *r.Left
+			c.Left = &c.left
+		}
+		if r.Right != nil {
+			c.right = *r.Right
+			c.Right = &c.right
+		}
+		return c
+	case *Replace:
+		c := copyOf(r)
+		c.Pointers = slices.Clone(r.Pointers)
+		return c
+	case *Drop:
+		return copyOf(r)
+	case *Restart:
+		return &Restart{}
+	case *Check:
+		return copyOf(r)
+	case *Intent:
+		return copyOf(r)
+	default:
+		panic(fmt.Sprintf("log: clone of an unknown record %T", r))
+	}
+}
+
+func copyOf[T any](r *T) *T {
+	c := *r
+	return &c
 }

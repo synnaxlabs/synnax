@@ -53,7 +53,8 @@ type Config struct {
 	// leased to another node. Ignored on the open request; see SendOpenAck.
 	AckRequested bool `json:"ack_requested"`
 	// MissedRequested asks for a response with Missed set after the Core drops frames
-	// because the streamer fell behind. Applied at open; ignored on later requests.
+	// because the streamer fell behind, or after the subject's access changes. Applied
+	// at open; ignored on later requests.
 	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
 	// a frame left with no samples. Values below 2 keep every sample.
@@ -120,12 +121,11 @@ func (c Config) distribution() framer.StreamerConfig {
 
 // ServiceConfig is the configuration for opening a new streamer service.
 type ServiceConfig struct {
-	// Calculation is used to update the calculation request manager with the provided
-	// keys.
+	// Calculation updates the calculation request manager with the requested keys.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
-	// Channel is used to retrieve channel information.
+	// Channel retrieves channels.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -177,8 +177,14 @@ var (
 )
 
 const (
-	responseBufferSize = 200
-	requestBufferSize  = 10
+	// ResponseBufferSize is the most responses that each stage of a streamer buffers,
+	// and that a reader of a streamer buffers.
+	ResponseBufferSize = 200
+	// BufferSize is the most responses that a streamer and its reader buffer: one
+	// ResponseBufferSize each for the downsample stage, the throttle stage, and the
+	// reader.
+	BufferSize        = 3 * ResponseBufferSize
+	requestBufferSize = 10
 )
 
 func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
@@ -201,12 +207,12 @@ func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
 	routeOutletFrom := distAddr
 	if cfg.DownsampleFactor > 1 {
 		p.SetSegment(downsampleAddr, newDownsampler(cfg))
-		p.MustConnect[Response](routeOutletFrom, downsampleAddr, responseBufferSize)
+		p.MustConnect[Response](routeOutletFrom, downsampleAddr, ResponseBufferSize)
 		routeOutletFrom = downsampleAddr
 	}
 	if cfg.ThrottleRate > 0 {
 		p.SetSegment(throttleAddr, newThrottle(cfg))
-		p.MustConnect[Response](routeOutletFrom, throttleAddr, responseBufferSize)
+		p.MustConnect[Response](routeOutletFrom, throttleAddr, ResponseBufferSize)
 		routeOutletFrom = throttleAddr
 	}
 	return &plumber.Segment[Request, Response]{

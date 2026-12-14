@@ -9,7 +9,7 @@
 
 import "@/platform/channel/CalculatedModal.css";
 
-import { type channel, DataType, status, TimeSpan } from "@synnaxlabs/client";
+import { channel, DataType, impact, status, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -18,17 +18,19 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Arc, Channel, Code } from "@synnaxlabs/pluto";
+import { Arc, Channel, Code, Synnax } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
+import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = Channel.calculatedFormPath;
 
@@ -55,27 +57,66 @@ const Calculated = ({
   close,
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
+  const resource = primitive.isZero(channelKey)
+    ? undefined
+    : channel.resourceID(channelKey);
   const { capture } = Analytics.use();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const client = Synnax.use();
+  const planRename = Impact.useDialog();
+  const handleError = Status.useErrorHandler();
   const {
     form,
     variant,
     save,
+    saveAsync,
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
     afterSave: ({ reset }) => {
-      if (!isEdit) capture("channel_created", { calculated: true });
-      if (createMore) reset();
-      else close();
+      // handleSave closes the editor of an edit, which can wait for a rename to apply.
+      if (isEdit) return;
+      capture("channel_created", { calculated: true });
+      if (!createMore) {
+        close();
+        return;
+      }
+      reset();
+      // The editor reads its value only on mount. Remounting it drops focus.
+      setResets((n) => n + 1);
+      nameRef.current?.focus();
     },
   });
   Modals.useBusy(variant === "loading");
   const [createMore, setCreateMore] = useState(false);
+  const [resets, setResets] = useState(0);
   const operationType = Form.useFieldValue(path.operations[0].type, {
     optional: true,
     ctx: form,
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
+  // A rename edits the text that names the channel, so it plans first. On Rename, the
+  // other edits save before the rename, so an edit that the Core refuses renames
+  // nothing.
+  const handleSave = () => {
+    if (channelKey == null || !isEdit || client == null) {
+      save();
+      return;
+    }
+    handleError(async () => {
+      const { name: current } = await client.channels.retrieve(channelKey);
+      if (name !== current && (await form.validateAsync())) {
+        const applied = await planRename({
+          change: impact.renameChannel(channelKey, name),
+          names: [current],
+          beforeApply: saveAsync,
+        });
+        if (applied != null) close();
+        return;
+      }
+      if (await saveAsync()) close();
+    }, "Failed to save calculated channel");
+  };
   return (
     <Modal.Frame className={CSS.B("channel", "edit", "calculated")}>
       <Modal.Header icon={<Icon.Channel />}>
@@ -87,17 +128,19 @@ const Calculated = ({
             path={path.name}
             showLabel={false}
             padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
+            inputProps={{ ...NAME_INPUT_PROPS, ref: nameRef }}
           />
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
               <Flex.Box grow className={CSS.B("calculated", "editor")}>
                 <Code.Editor
+                  key={resets}
                   initialValue={value}
                   language={Arc.NAME}
                   onValueChange={onChange}
                   extraMenuItems={EXTRA_MENU_ITEMS}
                   isBlock
+                  resource={resource}
                   bordered
                   rounded
                 />
@@ -151,6 +194,7 @@ const Calculated = ({
               </>
             )}
           </Flex.Box>
+          <DescriptionField />
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>
@@ -158,7 +202,7 @@ const Calculated = ({
           {variant !== "success" && <Status.Summary status={stat} center={false} />}
         </Nav.Bar.Start>
         <Nav.Bar.End align="center" gap="large">
-          {isEdit && (
+          {!isEdit && (
             <Flex.Box x align="center" gap="small">
               <Input.Switch value={createMore} onChange={setCreateMore} />
               <Text.Text color={9}>Create more</Text.Text>
@@ -167,10 +211,10 @@ const Calculated = ({
           <Flex.Box x align="center">
             <Button.Button
               status={status.keepVariants(variant, "loading")}
-              trigger={Triggers.SAVE}
-              triggerIndicator
+              command={Shortcut.SUBMIT_COMMAND}
+              shortcut
               variant="filled"
-              onClick={() => save()}
+              onClick={handleSave}
             >
               {isEdit ? "Save" : "Create"}
             </Button.Button>

@@ -11,10 +11,10 @@ package ni_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -26,15 +26,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Cutover", func() {
@@ -65,13 +66,7 @@ var _ = Describe("Cutover", func() {
 			),
 		}))
 		rackKey = rackSvc.EmbeddedKey
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-		}))
+		channels = channeltestutil.OpenService(ctx, node, stat, groups)
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
@@ -136,11 +131,8 @@ var _ = Describe("Cutover", func() {
 		return d
 	}
 
-	expectQuarantined := func(ctx context.Context, svc *ni.Service, key legacy.Key) {
+	expectDropped := func(ctx context.Context, svc *ni.Service, key legacy.Key) {
 		GinkgoHelper()
-		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(key))
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(devices.NewRetrieve().
 			Where(legacy.MatchKeys(key)).
@@ -195,6 +187,7 @@ var _ = Describe("Cutover", func() {
 					"stateIndex": keys[10],
 					"channels": map[string]any{
 						"1l2": map[string]any{"command": keys[11], "state": keys[9]},
+						"1l4": map[string]any{"command": 0, "state": keys[9]},
 					},
 				},
 			},
@@ -230,8 +223,8 @@ var _ = Describe("Cutover", func() {
 		Expect(d.DigitalOutput).To(Equal(map[uint16]device.DigitalOutputChannels{
 			1: {
 				StateIndex: &keys[10],
-				Lines: map[uint8]device.CommandStatePair{
-					2: {Command: &keys[11], State: &keys[9]},
+				Lines: map[uint8]channel.CommandStatePair{
+					2: {Command: keys[11], State: &keys[9]},
 				},
 			},
 		}))
@@ -268,7 +261,7 @@ var _ = Describe("Cutover", func() {
 		Expect(got.Details.Device).To(Equal(typed.Key))
 	})
 
-	It("Should warn when a device leaves its group", func(ctx SpecContext) {
+	It("Should keep the group of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{
 			Key:        "01BB4F2A",
 			Name:       "Module",
@@ -280,21 +273,10 @@ var _ = Describe("Cutover", func() {
 			return groups.NewWriter(tx).Create(ctx, &g)
 		})
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
+			d.Group = &g.Key
+			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, d)
 		})
-		core, logs := observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
-		MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-			DB:              node.DB,
-			Status:          stat,
-			Legacy:          devices,
-			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
-		}))
-		Expect(logs.FilterMessageSnippet("left its group").
-			FilterField(zap.String("key", d.Key)).
-			Len()).To(Equal(1))
+		Expect(retrieveDevice(ctx, openNI(ctx), d.Key).Group).To(Equal(&g.Key))
 	})
 
 	It("Should take the alias from the location", func(ctx SpecContext) {
@@ -449,7 +431,7 @@ var _ = Describe("Cutover", func() {
 	})
 
 	DescribeTable(
-		"Should quarantine a device that cannot move",
+		"Should drop a device that cannot move",
 		func(ctx SpecContext, props msgpack.EncodedJSON) {
 			createLegacy(ctx, legacy.Device{
 				Key:        "01BB4F2A",
@@ -457,7 +439,7 @@ var _ = Describe("Cutover", func() {
 				Make:       "NI",
 				Properties: props,
 			})
-			expectQuarantined(ctx, openNI(ctx), "01BB4F2A")
+			expectDropped(ctx, openNI(ctx), "01BB4F2A")
 		},
 		Entry("properties that do not decode", msgpack.EncodedJSON{
 			"resource_name": "Dev1",
@@ -691,7 +673,7 @@ var _ = Describe("Cutover", func() {
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(2))
 	})
 
-	It("Should move a module of a quarantined chassis as a standalone device", func(
+	It("Should move a module of a dropped chassis as a standalone device", func(
 		ctx SpecContext,
 	) {
 		createLegacy(ctx, legacy.Device{
@@ -710,10 +692,81 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"resource_name": "cDAQ1Mod1"},
 		})
 		svc := openNI(ctx)
-		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + parent)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(parent))
 		Expect(svc.Chassis.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(retrieveDevice(ctx, svc, "01BB4F2A").Chassis).To(BeNil())
+	})
+
+	It("Should clear the device of a stored config whose device did not move", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		channels := []v2.DOChannel{{Key: "do"}}
+		moved := v2.DigitalWriteConfig{
+			Key:      uuid.New(),
+			Device:   "01BB4F2A",
+			Channels: channels,
+		}
+		gone := v2.DigitalWriteConfig{
+			Key:      uuid.New(),
+			Device:   "MISSING1",
+			Channels: channels,
+		}
+		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
+			uuid.UUID,
+			v2.DigitalWriteConfig,
+		]{DB: node.DB, Name: config.TableName("ni_digital_write")}))
+		Expect(gorp.NewCreate[uuid.UUID, v2.DigitalWriteConfig]().
+			Entries(&[]v2.DigitalWriteConfig{moved, gone}).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(stored.Close()).To(Succeed())
+		svc := openNI(ctx)
+		channelOf := func(key uuid.UUID) map[string]any {
+			cfg := MustSucceed(svc.DigitalWrite.Read(ctx, node.DB, key))
+			chs, ok := cfg["channels"].([]any)
+			Expect(ok).To(BeTrue())
+			ch, ok := chs[0].(map[string]any)
+			Expect(ok).To(BeTrue())
+			return ch
+		}
+		Expect(channelOf(moved.Key)["device"]).
+			To(Equal(legacy.TypedKey("01BB4F2A").String()))
+		Expect(channelOf(gone.Key)["device"]).To(BeNil())
+	})
+
+	It("Should refuse to delete a moved device that a task config uses", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		svc := openNI(ctx)
+		tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+			DB:     node.DB,
+			Status: stat,
+			Rack:   rackSvc,
+			Device: devices,
+			Stores: svc.Stores(),
+		}))
+		key := legacy.TypedKey("01BB4F2A")
+		MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			"channels": []any{map[string]any{
+				"type":   "ai_voltage",
+				"device": key.String(),
+			}},
+		}))
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Devices.NewWriter(tx).Delete(ctx, key)
+		})).To(MatchError(validate.ErrValidation))
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(key)).
+			Exists(ctx, node.DB)).To(BeTrue())
 	})
 })

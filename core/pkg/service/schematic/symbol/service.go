@@ -45,7 +45,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Signals is used to propagate changes to symbols throughout the cluster.
+	// Signals propagates symbol changes through the cluster.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
@@ -101,7 +101,7 @@ type Service struct {
 
 // OpenService instantiates a new symbol service using the provided configurations. Each
 // configuration will be used as an override for the previous configuration in the list.
-// See the Config struct for information on which fields should be set.
+// See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {

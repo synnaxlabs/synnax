@@ -20,6 +20,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -27,6 +28,7 @@ import (
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	net "github.com/synnaxlabs/x/net/versions/v0"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -383,7 +385,7 @@ type PlainRead struct {
 	// Message is the ICD message that the payloads of the topic hold.
 	Message icd.MessageKey `json:"message" msgpack:"message"`
 	// Pointer is the JSON Pointer to the value in the message.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// Index is the index channel of the channel.
 	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
@@ -797,6 +799,8 @@ type Broker struct {
 	EdgeCommands []EdgeCommand `json:"edge_commands" msgpack:"edge_commands"`
 	// Status is the current connection status of the broker.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the broker sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

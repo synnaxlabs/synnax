@@ -18,10 +18,12 @@ import { Access, Status } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/ethercat/master/queries";
 import { ContextMenu } from "@/platform/context-menu";
+import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
 const useDeleteMaster = Tree.createUseDelete({
   type: "EtherCAT master",
+  icon: "Logo.EtherCAT",
   description: "Deleting a master also deletes the slaves on its bus.",
   useUpdate: useDelete,
   convertKey: String,
@@ -41,15 +43,20 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteMaster(props);
-  const rename = useRenameMaster(props);
+  const resources = Tree.useResources(props.state, ids);
+  const rename = useRenameMaster();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          shortcut={ContextMenu.RENAME_COMMAND}
+        />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -83,6 +90,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
 };
 
 const TreeItem = Tree.createItem({
+  useRename: useRenameMaster,
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT master",
   children: ({ client, id }) => [
@@ -97,3 +105,9 @@ const TreeItem = Tree.createItem({
 });
 
 export const TREE_ITEMS = { ethercat_master: TreeItem } satisfies Tree.Items;
+
+/** Lists the records that sit in a group. */
+export const GROUP_MEMBER = Group.createMember(
+  "ethercat_master",
+  (c) => c.ethercat.masters,
+);

@@ -115,7 +115,7 @@ func (codec) Decode(data []byte, value any) error {
 		}
 		if seen.Contains(name) {
 			return errors.Wrapf(
-				validate.ErrValidation, "file name %q repeats an earlier entry", name,
+				validate.ErrValidation, "filename %q repeats an earlier entry", name,
 			)
 		}
 		seen.Add(name)
@@ -188,16 +188,16 @@ func (c codec) DecodeStream(r io.Reader, value any) error {
 // reports the whole file map and drops the reason.
 func validateEntryName(name string) error {
 	if name == "" {
-		return errors.Wrap(validate.ErrValidation, "file name is empty")
+		return errors.Wrap(validate.ErrValidation, "filename is empty")
 	}
 	if strings.Contains(name, `\`) {
 		return errors.Wrapf(
-			validate.ErrValidation, "file name %q holds a backslash", name,
+			validate.ErrValidation, "filename %q holds a backslash", name,
 		)
 	}
 	if name == "." || !fs.ValidPath(name) {
 		return errors.Wrapf(
-			validate.ErrValidation, "file name %q is not a valid relative path", name,
+			validate.ErrValidation, "filename %q is not a valid relative path", name,
 		)
 	}
 	return nil

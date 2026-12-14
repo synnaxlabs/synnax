@@ -525,10 +525,10 @@ func arrayLiteral(
 	data *templateData,
 	next *int,
 ) ([]string, string, bool) {
-	if typeRef.Name != "Array" || len(typeRef.TypeArgs) != 1 {
+	elemRef, ok := resolution.ArrayElement(typeRef, data.table)
+	if !ok {
 		return nil, "", false
 	}
-	elemRef := typeRef.TypeArgs[0]
 	elemType := stripPointer(data.resolver.ResolveTypeRef(elemRef, data.ctx))
 	var setup []string
 	elems := make([]string, 0, len(v.Elements))
@@ -849,13 +849,21 @@ func itemType(
 }
 
 // itemRules returns the type rules of the items of field, or nil when field is not a
-// collection.
+// collection. A Go pattern of the item type stands in for its portable one.
 func itemRules(field resolution.Field, table *resolution.Table) *validation.Rules {
 	item, _, ok := itemType(field, table)
 	if !ok {
 		return nil
 	}
-	return validation.TypeRules(validation.TypeChain(item, table))
+	chain := validation.TypeChain(item, table)
+	rules := validation.TypeRules(chain)
+	if m := validation.TypeMatches(chain, "go"); m != nil {
+		rules.Pattern, rules.PatternMessage = &m.Pattern, nil
+		if m.Message != "" {
+			rules.PatternMessage = &m.Message
+		}
+	}
+	return rules
 }
 
 // itemChecks returns the checks of the type rules of each item of a list, fixed-size
@@ -1053,10 +1061,10 @@ func goLessThanCheck(
 	}, true
 }
 
-// goPattern returns the pattern rule that field sets for Go: its @go validate pattern,
-// or else the @validate pattern of the field and its type chain.
+// goPattern returns the pattern rule that field sets for Go: the @go validate pattern
+// of the field or its type chain, or else their @validate pattern.
 func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
-	if m := validation.Matches(field.Domains, "go"); m != nil {
+	if m := validation.FieldMatches(field, table, "go"); m != nil {
 		return m
 	}
 	rules := validation.FieldRules(field, table)
@@ -1195,7 +1203,6 @@ func goEnumCheck(field resolution.Field, data *templateData) (enumCheckData, boo
 	}, true
 }
 
-// stripPointer removes a leading pointer marker from a resolved Go type.
 func stripPointer(goType string) string { return strings.TrimPrefix(goType, "*") }
 
 // recurseKind describes how a generated Validate method reaches into a field whose type
@@ -1427,12 +1434,22 @@ func hasSliceRecurse(steps []recurseStepData) bool {
 	return false
 }
 
-// hasLoops reports whether a Validate method loops over a slice with an index i.
-func hasLoops(steps []recurseStepData, checks []constraintCheckData) bool {
-	return hasSliceRecurse(steps) ||
-		lo.SomeBy(checks, func(c constraintCheckData) bool {
-			return c.Each == "slice"
-		})
+// loopIndexes returns the index names a Validate method declares: i for a loop over a
+// slice or the index callback of a unique or increasing check, and j for the inner
+// loop over a slice of slices.
+func loopIndexes(steps []recurseStepData, checks []constraintCheckData) []string {
+	var indexes []string
+	if hasSliceRecurse(steps) || lo.SomeBy(checks, func(c constraintCheckData) bool {
+		return c.Each == "slice" || c.Kind == "unique" || c.Kind == "increasing"
+	}) {
+		indexes = append(indexes, "i")
+	}
+	if lo.SomeBy(steps, func(s recurseStepData) bool {
+		return s.Kind == recurseNestedSlice
+	}) {
+		indexes = append(indexes, "j")
+	}
+	return indexes
 }
 
 // addRecurseImports adds the imports that the path segments of steps need: strconv for

@@ -143,6 +143,35 @@ func (r *controlRecorder) batches() []writer.ControlUpdate {
 	return slices.Clone(r.updates)
 }
 
+// virtualRecords resolves the records of virtual channels, which Cesium does not store.
+type virtualRecords map[channel.Key]channel.Channel
+
+func (r virtualRecords) Resolve(
+	_ context.Context,
+	keys channel.Keys,
+) (map[channel.Key]channel.Channel, error) {
+	records := make(map[channel.Key]channel.Channel, len(keys))
+	for _, k := range keys {
+		if ch, ok := r[k]; ok {
+			records[k] = ch
+		}
+	}
+	return records, nil
+}
+
+func newVirtualRecords(keys ...channel.Key) virtualRecords {
+	r := make(virtualRecords, len(keys))
+	for _, k := range keys {
+		r[k] = channel.Channel{
+			Leaseholder: k.Lease(),
+			LocalKey:    k.LocalKey(),
+			DataType:    telem.Int64T,
+			Virtual:     true,
+		}
+	}
+	return r
+}
+
 // parkedOpen is an open of a writer that waits on a park.
 type parkedOpen struct {
 	p    *park
@@ -153,8 +182,9 @@ type parkedOpen struct {
 
 // finish releases the park and returns the result of the open.
 func (o *parkedOpen) finish() (*writer.Writer, error) {
+	GinkgoHelper()
 	o.p.release()
-	<-o.done
+	Eventually(o.done).WithTimeout(5 * time.Second).Should(BeClosed())
 	return o.w, o.err
 }
 
@@ -203,8 +233,6 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			dataChannel(dataA, idxA),
 			indexChannel(idxB),
 			dataChannel(dataB, idxB),
-			virtualChannel(uint32(v)),
-			virtualChannel(uint32(v2)),
 		)).To(Succeed())
 		writes = confluence.NewStream[relay.Response](100)
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
@@ -213,6 +241,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
+		svc.SetChannelResolver(newVirtualRecords(v, v2))
 		rec = &controlRecorder{}
 		DeferCleanup(svc.OnControlUpdate(rec.record))
 		DeferCleanup(parkA.release)
@@ -248,7 +277,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			defer close(o.done)
 			o.w, o.err = svc.Open(context.WithoutCancel(ctx), cfg)
 		}()
-		Eventually(p.entered).Should(Receive())
+		Eventually(ctx, p.entered).Should(Receive())
 		DeferCleanup(func() {
 			if w, err := o.finish(); err == nil {
 				Expect(w.Close()).To(Succeed())
@@ -463,18 +492,18 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				defer GinkgoRecover()
 				closed <- a.Close()
 			}()
-			Eventually(holdA.entered).Should(Receive())
+			Eventually(ctx, holdA.entered).Should(Receive())
 			Expect(delivered()[2:]).To(ConsistOf(
 				"idxA a@2 -> none",
 				"v a@2 -> b@1",
 			))
 			Expect(b.Write(frame.NewUnary(v, telem.NewSeriesV[int64](7)))).To(BeTrue())
-			Eventually(writes.Outlet()).Should(Receive(WithTransform(
+			Eventually(ctx, writes.Outlet()).Should(Receive(WithTransform(
 				func(r relay.Response) int64 { return r.Frame.Get(v).Len() },
 				BeEquivalentTo(1),
 			)))
 			holdA.release()
-			Eventually(closed).Should(Receive(Succeed()))
+			Expect(receive(ctx, closed)).To(Succeed())
 			expectChain()
 		})
 
@@ -493,7 +522,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				defer GinkgoRecover()
 				closed <- a.Close()
 			}()
-			Eventually(holdA.entered).Should(Receive())
+			Eventually(ctx, holdA.entered).Should(Receive())
 			Expect(b.Write(frame.NewMulti(
 				channel.Keys{idxB, dataB},
 				[]telem.Series{
@@ -505,7 +534,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			Expect(authorized).To(BeTrue())
 			Expect(end).ToNot(BeZero())
 			holdA.release()
-			Eventually(closed).Should(Receive(Succeed()))
+			Expect(receive(ctx, closed)).To(Succeed())
 			Expect(b.Close()).To(Succeed())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(dataB)))
 			Expect(fr.Get(uint32(dataB)).Len()).To(BeEquivalentTo(1))
@@ -530,7 +559,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 					}),
 				}
 				var res writer.Response
-				Eventually(responses.Outlet()).Should(Receive(&res))
+				Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 				Expect(res.Command).To(Equal(writer.CommandWrite))
 				Expect(res.Authorized).To(BeFalse())
 				Expect(res.Err).To(MatchError(validate.ErrValidation))
@@ -554,7 +583,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				}
 				for _, req := range later {
 					requests.Inlet() <- req
-					Eventually(responses.Outlet()).Should(Receive(&res))
+					Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 					Expect(res.Command).To(Equal(req.Command))
 					Expect(res.Authorized).To(BeTrue(), "%v", req.Command)
 					Expect(res.End).To(BeZero())
@@ -622,7 +651,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				opened <- open(ctx, config("a", 1, v))
 			}()
 			var a *writer.Writer
-			Eventually(opened).Should(Receive(&a))
+			Eventually(ctx, opened).Should(Receive(&a))
 			Expect(a.Close()).To(Succeed())
 			Expect(seen.Load()).To(BeZero())
 		})
@@ -646,7 +675,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				defer GinkgoRecover()
 				xOpened <- open(ctx, config("x", 1, v))
 			}()
-			Eventually(entered).Should(BeClosed())
+			Eventually(ctx, entered).Should(BeClosed())
 			type returned struct {
 				w     *writer.Writer
 				lines []string
@@ -658,16 +687,11 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				yOpened <- returned{w: w, lines: delivered()}
 			}()
 			var y returned
-			select {
-			case y = <-yOpened:
-			case <-time.After(200 * time.Millisecond):
-				release()
-				Eventually(yOpened).Should(Receive(&y))
-			}
-			release()
+			Eventually(ctx, yOpened).Should(Receive(&y))
 			Expect(y.lines).To(ContainElement("v2 none -> y@1"))
+			release()
 			var x *writer.Writer
-			Eventually(xOpened).Should(Receive(&x))
+			Eventually(ctx, xOpened).Should(Receive(&x))
 			Expect(x.Close()).To(Succeed())
 			Expect(y.w.Close()).To(Succeed())
 		})
@@ -691,13 +715,13 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 					defer GinkgoRecover()
 					xOpened <- open(ctx, config("x", 1, v))
 				}()
-				Eventually(entered).Should(BeClosed())
+				Eventually(ctx, entered).Should(BeClosed())
 				states := make(chan int, 1)
 				go func() { states <- len(svc.ControlStates()) }()
-				Eventually(states).Should(Receive(Equal(1)))
+				Expect(receive(ctx, states)).To(Equal(1))
 				release()
 				var x *writer.Writer
-				Eventually(xOpened).Should(Receive(&x))
+				Eventually(ctx, xOpened).Should(Receive(&x))
 				Expect(x.Close()).To(Succeed())
 			})
 	})

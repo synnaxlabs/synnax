@@ -9,7 +9,7 @@
 
 import { panel, type Synnax as Client } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createPanelProject,
   createTestClient,
   RoleClients,
@@ -17,8 +17,8 @@ import {
 import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -89,26 +89,61 @@ const TabProbeContent: PlatformPanel.Content = () => {
   return <Text.Text>{`tab-content-${tabKey}`}</Text.Text>;
 };
 
-const TRIGGER: Triggers.Trigger = ["F8"];
-const triggerFires: panel.TabKey[] = [];
+const PROBE_COMMAND = "probe";
+const BINDINGS = { [PROBE_COMMAND]: ["F8"] };
+const commandRuns: panel.TabKey[] = [];
 
-// Records every trigger this tab's content actually receives, so a test can assert
-// which tabs the mosaic lets hear a keystroke.
-const TriggerProbeContent: PlatformPanel.Content = () => {
+// Records every key this tab's content actually runs, so a test can assert which tabs
+// the mosaic lets hear a keystroke.
+const KeyProbeContent: PlatformPanel.Content = () => {
   const tabKey = PPanel.useTabKey();
-  Triggers.use({
-    triggers: TRIGGER,
-    callback: ({ stage }: Triggers.UseEvent) => {
-      if (stage === "start") triggerFires.push(tabKey);
-    },
-  });
-  return <Text.Text>{`tab-content-${tabKey}`}</Text.Text>;
+  return (
+    <>
+      <Shortcut.Handler
+        command={PROBE_COMMAND}
+        onRun={() => commandRuns.push(tabKey)}
+      />
+      <Text.Text>{`tab-content-${tabKey}`}</Text.Text>
+    </>
+  );
+};
+
+const cancelRuns: panel.TabKey[] = [];
+
+// Has a use for Escape from the moment it mounts, as a selection on a plot does.
+const CancelProbeContent: PlatformPanel.Content = () => {
+  const tabKey = PPanel.useTabKey();
+  return (
+    <>
+      <Shortcut.Handler
+        command={Shortcut.CANCEL_COMMAND}
+        onRun={() => cancelRuns.push(tabKey)}
+      />
+      <Text.Text>{`tab-content-${tabKey}`}</Text.Text>
+    </>
+  );
 };
 
 const REGISTRY: PlatformPanel.Tabs = {
-  probe: { Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
-  tabProbe: { Content: TabProbeContent, Name: ProbeName, Icon: ProbeIcon },
-  triggerProbe: { Content: TriggerProbeContent, Name: ProbeName, Icon: ProbeIcon },
+  probe: { title: "Probe", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
+  tabProbe: {
+    title: "Probe",
+    Content: TabProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
+  keyProbe: {
+    title: "Probe",
+    Content: KeyProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
+  cancelProbe: {
+    title: "Probe",
+    Content: CancelProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
 };
 
 const noopFileDrop = vi.fn();
@@ -135,14 +170,13 @@ const setup = async (
   const { wrapper: Console, store } = await createConsoleWrapper({
     client: as,
     preloadedState,
+    bindings: BINDINGS,
   });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      <Triggers.Provider>
-        <PlatformPanel.RendererContext value={REGISTRY}>
-          {children}
-        </PlatformPanel.RendererContext>
-      </Triggers.Provider>
+      <PlatformPanel.RendererContext value={REGISTRY}>
+        {children}
+      </PlatformPanel.RendererContext>
     </Console>
   );
   return { wrapper, store };
@@ -411,7 +445,7 @@ describe("Panel.Mosaic overlay", () => {
 
     fireEvent.contextMenu(screen.getAllByText("probe")[0]);
     await screen.findByText("Split horizontally");
-    fireEvent.keyDown(document.body, { code: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
 
     act(() => {
       store.dispatch(
@@ -429,6 +463,64 @@ describe("Panel.Mosaic overlay", () => {
     await screen.findByText("Close");
     expect(screen.queryByText("Split horizontally")).toBeNull();
     expect(screen.queryByText("Split vertically")).toBeNull();
+  });
+
+  it("should end the overlay on Escape", async () => {
+    const tab = tabProbeTab();
+    const pan = await createServerPanel(client, { variant: "leaf", tabs: [tab] });
+    const { wrapper, store } = await setup();
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+    });
+    act(() => {
+      store.dispatch(Session.Panel.select({ key: pan.key }));
+    });
+    await waitFor(() =>
+      expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy(),
+    );
+    act(() => {
+      store.dispatch(
+        Session.Panel.internalSelectTab({
+          key: pan.key,
+          tabKey: tab.key,
+          otherTabKeys: [tab.key],
+        }),
+      );
+      store.dispatch(Session.Panel.startOverlaying({}));
+    });
+    await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByText("Exit focus")).toBeNull());
+  });
+
+  it("should leave Escape to the content while it has a use for it", async () => {
+    cancelRuns.length = 0;
+    const tab: panel.Tab = { variant: "view", key: uuid.create(), type: "cancelProbe" };
+    const pan = await createServerPanel(client, { variant: "leaf", tabs: [tab] });
+    const { wrapper, store } = await setup();
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+    });
+    act(() => {
+      store.dispatch(Session.Panel.select({ key: pan.key }));
+    });
+    await waitFor(() =>
+      expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy(),
+    );
+    act(() => {
+      store.dispatch(
+        Session.Panel.internalSelectTab({
+          key: pan.key,
+          tabKey: tab.key,
+          otherTabKeys: [tab.key],
+        }),
+      );
+      store.dispatch(Session.Panel.startOverlaying({}));
+    });
+    await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    expect(cancelRuns).toEqual([tab.key]);
+    expect(screen.getByText("Exit focus")).toBeTruthy();
   });
 
   it("should carry overlay mode to the newly selected panel on switch", async () => {
@@ -482,25 +574,59 @@ describe("Panel.Mosaic overlay", () => {
   });
 });
 
-describe("Panel.Mosaic trigger scope", () => {
+describe("Panel.Mosaic key area", () => {
   beforeEach(() => {
-    triggerFires.length = 0;
+    commandRuns.length = 0;
   });
 
-  const triggerProbeTab = (): panel.Tab => ({
+  const keyProbeTab = (): panel.Tab => ({
     variant: "view",
     key: uuid.create(),
-    type: "triggerProbe",
+    type: "keyProbe",
   });
 
-  const pressTrigger = (): void => {
-    fireEvent.keyDown(document.body, { code: "F8" });
-    fireEvent.keyUp(document.body, { code: "F8" });
+  const pressF8 = (): void => {
+    fireEvent.keyDown(document.body, { code: "F8", key: "F8" });
+    fireEvent.keyUp(document.body, { code: "F8", key: "F8" });
   };
 
-  it("should only let the focused tab hear a trigger", async () => {
-    const tabA = triggerProbeTab();
-    const tabB = triggerProbeTab();
+  it("should name the area of the focused tab with the title of its tab type", async () => {
+    const tab = keyProbeTab();
+    const pan = await createServerPanel(client, {
+      variant: "leaf",
+      tabs: [tab],
+    });
+    const { wrapper, store } = await setup();
+    const contexts: Shortcut.ContextValue[] = [];
+    const ReadContext = (): null => {
+      contexts.push(Shortcut.useContext());
+      return null;
+    };
+    render(
+      <>
+        <Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />
+        <ReadContext />
+      </>,
+      { wrapper },
+    );
+    act(() => void store.dispatch(Session.Panel.select({ key: pan.key })));
+    expect(await screen.findByText(`tab-content-${tab.key}`)).toBeTruthy();
+    act(
+      () =>
+        void store.dispatch(
+          Session.Panel.internalSelectTab({
+            key: pan.key,
+            tabKey: tab.key,
+            otherTabKeys: [tab.key],
+          }),
+        ),
+    );
+    expect(contexts.at(-1)?.areaOf(PROBE_COMMAND)).toEqual("Probe");
+  });
+
+  it("should only let the focused tab hear a key", async () => {
+    const tabA = keyProbeTab();
+    const tabB = keyProbeTab();
     const pan = await createServerPanel(client, {
       variant: "split",
       direction: "x",
@@ -527,8 +653,8 @@ describe("Panel.Mosaic trigger scope", () => {
           }),
         ),
     );
-    pressTrigger();
-    expect(triggerFires).toEqual([tabA.key]);
+    pressF8();
+    expect(commandRuns).toEqual([tabA.key]);
   });
 });
 
@@ -539,7 +665,7 @@ describe("Panel.Mosaic empty state permissions", () => {
     await screen.findByText("No panels open");
   };
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should withhold the create action from a %s",
     async (role) => {
       await renderEmpty(await roles.get(role));

@@ -26,7 +26,7 @@ from synnax.labjack.device.types_gen import (
     WhereInput,
 )
 from synnax.rack import Key as RackKey
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -37,16 +37,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     devices: list[Device]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -86,7 +76,7 @@ class Client:
         :raises ValidationError: If an action fails, or the result is invalid or
             changes the model.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/labjack/device/dispatch", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -106,7 +96,7 @@ class Client:
         :param keys: The keys of the devices to delete.
         """
         self._client.send(
-            "/labjack/device/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/labjack/device/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     @overload
@@ -219,7 +209,7 @@ class Client:
         :param where: A filter tree that the devices must also match.
         :param keys: Keeps devices with one of these keys.
         :param search_term: Keeps the devices whose names match, closest match first.
-        :param order: Sorts the devices. With no order, they sort by key.
+        :param order: Sorts the devices. With no order, they come in no set order.
         :param limit: The most devices to return.
         :param after: Retrieves the devices strictly past this position in their order.
         :param include_status: Whether to fill the status of each device.

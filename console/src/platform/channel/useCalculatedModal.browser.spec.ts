@@ -7,20 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType } from "@synnaxlabs/client";
+import { type arc, type channel, DataType, query } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { Channel } from "@/platform/channel";
 import {
+  createTestCalculatedChannel,
+  getExpressionEditorURI,
+} from "@/platform/channel/testutil";
+import {
   findButton,
+  findLastButton,
+  getSwitch,
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
@@ -31,14 +39,87 @@ const openModal = async (
   const handle = await renderModalOpener(Channel.useCalculatedModal, [params ?? {}], {
     client,
     analytics,
-    // The expression editor's boundary catches a Monaco that fails to load.
-    onCaughtError: () => {},
   });
   await screen.findByPlaceholderText("Channel name");
+  // The expression editor suspends until Monaco loads. A suspension during the
+  // synchronous act of a later fireEvent fails the test.
+  await waitFor(() => expect(document.querySelector(".pluto-editor")).not.toBeNull(), {
+    timeout: MONACO_TIMEOUT,
+  });
   return handle;
 };
 
-describe("useCalculatedModal", () => {
+const pressSave = async (): Promise<void> => {
+  await act(async () => {
+    fireEvent.click(findButton("Save"));
+  });
+};
+
+/** Presses Rename in the change dialog once the dialog enables it. */
+const pressRename = async (): Promise<void> => {
+  await waitFor(() =>
+    expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+  );
+  fireEvent.click(findLastButton("Rename"));
+};
+
+/** Appends " + 1" to the expression in the open editor. */
+const appendToExpression = async (): Promise<void> => {
+  const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+  if (editor == null) throw new Error("expression editor not found");
+  await userEvent.click(editor);
+  await userEvent.keyboard("{End} + 1");
+};
+
+const programOf = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
+
+const textOf = async (program: arc.Arc): Promise<string> => {
+  const { source } = await client.arcs.retrieve(program.key);
+  if (source.mode !== "text") throw new Error("expected a program written as text");
+  return source.text.raw;
+};
+
+interface Rename {
+  ch: channel.Channel;
+  /** program is the program whose text names the channel. */
+  program: arc.Arc;
+  name: string;
+  next: string;
+  input: HTMLInputElement;
+  /** title is the title of the dialog that plans the rename. */
+  title: string;
+}
+
+/**
+ * Opens the editor of a calculated channel that a program names, types a new name and
+ * an edit of the expression, then presses Save, which opens the dialog of the rename.
+ */
+const openRename = async (): Promise<Rename> => {
+  const name = uniqueName("calc");
+  const ch = await client.channels.create({
+    name,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    expression: "return 2",
+  });
+  const program = await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: { mode: "text", text: { raw: programOf(name) } },
+  });
+  await openModal({ channelKey: ch.key });
+  const input = screen.getByPlaceholderText<HTMLInputElement>("Channel name");
+  await waitFor(() => expect(input.value).toBe(name));
+  const next = uniqueName("calc_renamed");
+  fireEvent.change(input, { target: { value: next } });
+  await appendToExpression();
+  const title = `Rename channel ${name} to ${next}`;
+  await pressSave();
+  await screen.findByText(title);
+  return { ch, program, name, next, input, title };
+};
+
+describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   describe("operation selection", () => {
     it("should hide the window and reset-channel fields for the none operation", async () => {
       await openModal();
@@ -99,13 +180,99 @@ describe("useCalculatedModal", () => {
         .poll(() => findButton("Create").className.includes("disabled"))
         .toBe(false);
       fireEvent.click(findButton("Create"));
-      // expect.poll instead of waitFor: the editor suspends forever without a real
-      // monaco runtime, which starves waitFor's act-wrapped polling.
       await expect.poll(() => screen.queryByText("Name is required")).toBeTruthy();
       expect(
         screen.getByText("Expression must contain a return statement"),
       ).toBeTruthy();
       expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
+    });
+  });
+
+  describe("create more", () => {
+    it("should keep the modal open and reset the form when create more is enabled", async () => {
+      await openModal();
+      const name = uniqueName("calc_more");
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard("return 1");
+      fireEvent.click(getSwitch("Create more"));
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.expression).toBe("return 1");
+      });
+      await waitFor(() =>
+        expect(
+          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
+        ).toBe(""),
+      );
+      expect(document.querySelector(".pluto-editor .view-lines")?.textContent).toBe("");
+    });
+
+    it("should focus the name field after a create from the editor", async () => {
+      await openModal();
+      const name = uniqueName("calc_focus");
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      fireEvent.click(getSwitch("Create more"));
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard("return 1");
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.expression).toBe("return 1");
+      });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByPlaceholderText("Channel name"),
+        ),
+      );
+    });
+
+    it("should not offer create more when editing a channel", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      await openModal({ channelKey: ch.key });
+      await waitFor(() =>
+        expect(
+          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
+        ).toBe(ch.name),
+      );
+      expect(screen.queryByText("Create more")).toBeNull();
+    });
+  });
+
+  describe("expression document", () => {
+    it("should open the expression of an edited channel at the channel", async () => {
+      const ch = await createTestCalculatedChannel(client);
+      await openModal({ channelKey: ch.key });
+      await waitFor(() =>
+        expect(getExpressionEditorURI()).toMatch(
+          new RegExp(`^arc://block/channel:${ch.key}/[^/#]+#`),
+        ),
+      );
+    });
+
+    it("should open the expression of a new channel at no resource", async () => {
+      await openModal();
+      await waitFor(() =>
+        expect(getExpressionEditorURI()).toMatch(/^arc:\/\/block\/[^/#]+#/),
+      );
     });
   });
 
@@ -139,6 +306,109 @@ describe("useCalculatedModal", () => {
       await waitFor(() =>
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
+    });
+
+    it("should plan a rename first, and save the other edits only on Rename", async () => {
+      const { ch, program, name, next, input, title } = await openRename();
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      expect(input.value).toBe(next);
+      const kept = await client.channels.retrieve(ch.key);
+      expect(kept.name).toBe(name);
+      expect(kept.expression).toBe("return 2");
+      expect(await textOf(program)).toBe(programOf(name));
+      await pressSave();
+      await screen.findByText(title);
+      await pressRename();
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
+      );
+      await waitFor(async () => {
+        const saved = await client.channels.retrieve(ch.key);
+        expect(saved.name).toBe(next);
+        expect(saved.expression).toBe("return 2 + 1");
+        expect(await textOf(program)).toBe(programOf(next));
+      });
+    });
+
+    it("should rename nothing and keep the editor open when the save fails on Rename", async () => {
+      const { ch, program, name, next, input, title } = await openRename();
+      const dispatch = vi
+        .spyOn(client.channels, "dispatch")
+        .mockRejectedValueOnce(new Error("save refused"));
+      onTestFinished(() => dispatch.mockRestore());
+      await pressRename();
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      await screen.findAllByText("Failed to update calculated channel");
+      expect(input.value).toBe(next);
+      const kept = await client.channels.retrieve(ch.key);
+      expect(kept.name).toBe(name);
+      expect(kept.expression).toBe("return 2");
+      expect(await textOf(program)).toBe(programOf(name));
+    });
+
+    it("should keep the typed name when the rename fails after the save", async () => {
+      const { ch, name, next, input, title } = await openRename();
+      const apply = vi
+        .spyOn(client.impact, "apply")
+        .mockRejectedValueOnce(new Error("rename refused"));
+      onTestFinished(() => apply.mockRestore());
+      await pressRename();
+      await screen.findByText("Failed to rename channel");
+      // The change that the save made reaches the form before the user cancels.
+      await waitFor(() => {
+        const cached = client.channels.watch({ key: ch.key }).getCached();
+        expect(query.isLive(cached) ? cached.expression : null).toBe("return 2 + 1");
+      });
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      await waitFor(() => expect(input.value).toBe(next));
+      expect((await client.channels.retrieve(ch.key)).name).toBe(name);
+    });
+
+    it("should save an edit that keeps the name with no dialog", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      await openModal({ channelKey: ch.key });
+      const input = screen.getByPlaceholderText<HTMLInputElement>("Channel name");
+      await waitFor(() => expect(input.value).toBe(ch.name));
+      await appendToExpression();
+      await pressSave();
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const saved = await client.channels.retrieve(ch.key);
+      expect(saved.name).toBe(ch.name);
+      expect(saved.expression).toBe("return 2 + 1");
+    });
+
+    it("should save the other edits with a rename that changes nothing else", async () => {
+      const name = uniqueName("calc");
+      const ch = await client.channels.create({
+        name,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      await openModal({ channelKey: ch.key });
+      const input = screen.getByPlaceholderText<HTMLInputElement>("Channel name");
+      await waitFor(() => expect(input.value).toBe(name));
+      const next = uniqueName("calc_renamed");
+      fireEvent.change(input, { target: { value: next } });
+      await appendToExpression();
+      await pressSave();
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const saved = await client.channels.retrieve(ch.key);
+      expect(saved.name).toBe(next);
+      expect(saved.expression).toBe("return 2 + 1");
     });
 
     it("should not report an edited channel as created", async () => {

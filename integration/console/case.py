@@ -69,16 +69,15 @@ class ConsoleCase(TestCase):
     def setup(self) -> None:
         self._launch_browser()
         self._goto_console()
-        self._login()
+        self._log_in()
         self._bootstrap_project()
 
     def _launch_browser(self) -> None:
         headed = param(self.params, "headed", self.options.headed)
         slow_mo = param(self.params, "slow_mo", self.options.slow_mo)
-        default_timeout = param(self.params, "default_timeout", 15000)  # 15s
-        default_nav_timeout = param(self.params, "default_nav_timeout", 15000)  # 15s
+        default_timeout = param(self.params, "default_timeout", 15000)
+        default_nav_timeout = param(self.params, "default_nav_timeout", 15000)
 
-        # Open page
         self.log(f"Opening browser in {'headed' if headed else 'headless'} mode")
         self.playwright = sync_playwright().start()
         browser_engine = self.determine_browser(self.playwright)
@@ -109,9 +108,8 @@ class ConsoleCase(TestCase):
 
         self.page = self.context.new_page()
 
-        # Set timeouts
-        self.page.set_default_timeout(default_timeout)  # 1s
-        self.page.set_default_navigation_timeout(default_nav_timeout)  # 1s
+        self.page.set_default_timeout(default_timeout)
+        self.page.set_default_navigation_timeout(default_nav_timeout)
 
     def _goto_console(self, host: str | None = None, port: int | None = None) -> None:
         """Navigate to the Console, falling back to the dev server when the
@@ -135,7 +133,7 @@ class ConsoleCase(TestCase):
             page=self.page, client=self.client, results_dir=self.results_dir
         )
 
-    def _login(self) -> None:
+    def _log_in(self) -> None:
         username = self.synnax_connection.username
         password = self.synnax_connection.password
 
@@ -171,7 +169,6 @@ class ConsoleCase(TestCase):
         # does not render until one exists.
         self.console.layout.create_panel()
 
-        # Prevent state pollution
         self.console.close_all_tabs()
         self.console.notifications.close_connection()
 
@@ -181,9 +178,6 @@ class ConsoleCase(TestCase):
                 self.console.pages.delete_many(self._cleanup_pages)
             except PlaywrightTimeoutError:
                 pass
-        # Delete the per-test project through the client. Server-side delete is
-        # fast and works regardless of the browser's auth state, which a
-        # UI-driven delete does not (e.g. after a test logs out).
         project = self._project
         if project is not None:
             try:

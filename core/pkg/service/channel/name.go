@@ -13,22 +13,7 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
 )
-
-// nameSpace is the space of the index that keeps channel names unique across the Core.
-const nameSpace = "channel.name"
-
-// newNameIndex returns the index that keeps channel names unique across the Core, by
-// their NFC form. A write that keeps the name its channel holds passes, so channels
-// with one name from before the index stay writable.
-func newNameIndex() *gorp.UniqueIndex[Key, Channel, string] {
-	return gorp.NewUniqueIndex(
-		"unique_name",
-		nameSpace,
-		func(c *Channel) (string, bool) { return normalizeName(c.Name), true },
-	)
-}
 
 // NormalizeWhere returns w with each name that it matches in NFC, the form in which the
 // Core stores names, so a lookup by another normal form finds the channel. A regular
@@ -67,10 +52,10 @@ func normalizePtr(s *string) *string {
 	return &n
 }
 
-// NormalizeNames returns names, each in NFC, the form in which the Core stores names.
+// normalizeNames returns names, each in NFC, the form in which the Core stores names.
 // It returns names itself when every name is in NFC, so the caller must not change the
 // result.
-func NormalizeNames(names []string) []string {
+func normalizeNames(names []string) []string {
 	var out []string
 	for i, n := range names {
 		nfc := normalizeName(n)

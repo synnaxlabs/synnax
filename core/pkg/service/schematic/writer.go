@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -68,6 +69,12 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 		s.Project = proj
 	}
 	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := validateKeys(*s); err != nil {
+		return err
+	}
+	if err := validateNozzles(*s); err != nil {
 		return err
 	}
 	if err := validateParents(*s); err != nil {
@@ -172,6 +179,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err = next.Validate(); err != nil {
 				return Schematic{}, err
 			}
+			if err = validateKeys(next); err != nil {
+				return Schematic{}, err
+			}
+			if err = validateNozzles(next); err != nil {
+				return Schematic{}, err
+			}
 			if err = validateParents(next); err != nil {
 				return Schematic{}, err
 			}
@@ -184,6 +197,55 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil
+}
+
+// validateKeys returns an error wrapping validate.ErrValidation when a node or edge of
+// s has the key of an earlier node or edge of s.
+func validateKeys(s Schematic) error {
+	held := make(set.Set[string], len(s.Nodes)+len(s.Edges))
+	hold := func(list string, i int, key string) error {
+		if held.Contains(key) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"%s.%d.key: %s is the key of another element of the schematic",
+				list,
+				i,
+				key,
+			)
+		}
+		held.Add(key)
+		return nil
+	}
+	for i, n := range s.Nodes {
+		if err := hold("nodes", i, n.Key); err != nil {
+			return err
+		}
+	}
+	for i, e := range s.Edges {
+		if err := hold("edges", i, e.Key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateNozzles returns an error wrapping validate.ErrValidation when a tank of s
+// keys a nozzle by an empty string, which names no handle.
+func validateNozzles(s Schematic) error {
+	for i, n := range s.Nodes {
+		tank, ok := n.Config.Variant.(TankNodeConfig)
+		if !ok {
+			continue
+		}
+		if _, ok = tank.Nozzles[""]; ok {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"nodes.%d.config.nozzles: a nozzle needs a key",
+				i,
+			)
+		}
+	}
+	return nil
 }
 
 // validateParents returns an error wrapping validate.ErrValidation when the parent of a

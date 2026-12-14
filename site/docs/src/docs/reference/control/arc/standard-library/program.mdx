@@ -1,0 +1,85 @@
+---
+title: "`program`"
+description:
+  "Look up program.exit, which stops the task of an Arc automation from inside its
+  program."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Field } from "@/components/field";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+The `program` module controls the task that runs the automation. Import it with
+`import program`.
+
+<Divider.Divider x />
+
+## `exit`
+
+Stops the task that runs the automation, as a stop from the Console does.
+
+<Field.List>
+
+<Field.Item name="message" type="str" id="exit-message">
+
+The message of the final task status. Leave it out to show "Stopped task".
+
+</Field.Item>
+
+<Field.Item name="variant" type="str" id="exit-variant">
+
+The variant of the final task status: `success`, `info`, `warning`, `error`, `loading`,
+or `disabled`. Leave it out to show `success`.
+
+</Field.Item>
+
+</Field.List>
+
+- Trigger -> optional. Any value from `=>` or `->`.
+- Output -> none.
+- Runs -> on each trigger value, in a top-level flow, a stage, or a sequence step. A
+  function body cannot call it.
+
+The writes of the cycle that calls `program.exit` reach readers first. Then the task
+stops, releases control of its channels, and shows the status. The description of the
+status says that the program stopped the task. To run the automation again, start the
+task.
+
+```arc channels="start_cmd, press_vlv_cmd, tank_pt, burn_done"
+import program
+
+sequence main {
+    stage pressurize {
+        1 -> press_vlv_cmd
+        tank_pt > 900 => program.exit(message="Over pressure", variant="error")
+        burn_done == 1 => next
+    }
+    stage vent {
+        0 -> press_vlv_cmd
+        tank_pt < 15 => next
+    }
+    program.exit(message="Burn complete")
+}
+
+start_cmd == 1 => main
+```
+
+As the last step of a sequence, `program.exit` stops the task when the steps before it
+are done.
+
+<Divider.Divider x />
+
+## Use `=>`, not `->`
+
+`=>` passes only a `true` value. A non-boolean value gives warning W2000, so compare it,
+such as `start_cmd == 1`. `->` passes every value, `false` and `0` included. A
+comparison emits on each new value, so `->` stops the task on the first value, true or
+false:
+
+```arc channels="tank_pt"
+import program
+
+tank_pt > 900 => program.exit(message="Over pressure") // stops above 900
+tank_pt > 900 -> program.exit(message="Over pressure") // stops on the first value
+```

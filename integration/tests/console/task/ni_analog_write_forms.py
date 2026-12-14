@@ -35,7 +35,6 @@ class NIAnalogWriteForms(NIRackCase):
         self.log("Creating NI Analog Write Task")
         ni_ao = console.pages.create(AnalogWrite, "AO_Test_task")
 
-        # Check simple functionality
         ni_ao.set_parameters(
             task_name="AO_Test_task",
             state_update_rate=10,
@@ -46,7 +45,6 @@ class NIAnalogWriteForms(NIRackCase):
         self.verify_voltage_inputs(ni_ao, device_name=device_name)
         self.verify_current_inputs(ni_ao, device_name=device_name)
 
-        # Assert the set values with form state
         ch_names = ni_ao.channels_by_name.copy()
         random.shuffle(ch_names)
         total = len(ch_names)

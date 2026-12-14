@@ -12,15 +12,14 @@ package sift
 import (
 	"context"
 	"net"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -30,7 +29,8 @@ import (
 const defaultPort = 443
 
 // environmentConnection returns the connection to the Sift API of e, with the API key
-// and certificates that the Core's rack reads in snap.
+// and certificates that the Core's rack reads in snap. It returns an error when e has
+// no API key.
 func environmentConnection(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -50,11 +50,18 @@ func environmentConnection(
 	default:
 		return connection{}, errors.Newf("unknown transport %T", t)
 	}
-	values, err := cfg.Secret.Reveal(ctx, snap, e.APIKey)
+	if e.APIKey == nil {
+		return connection{}, errors.Newf(
+			"Sift environment %s has no API key. Set an API key on the environment, "+
+				"then try again.",
+			e.Name,
+		)
+	}
+	values, err := cfg.Secret.Reveal(ctx, snap, *e.APIKey)
 	if err != nil {
 		return connection{}, err
 	}
-	c.apiKey = string(values[e.APIKey])
+	c.apiKey = string(values[*e.APIKey])
 	return c, nil
 }
 
@@ -67,8 +74,9 @@ func address(e environment.Environment) string {
 	return net.JoinHostPort(e.Address.Host, strconv.Itoa(int(port)))
 }
 
-// environmentResources returns the Sift environments on rackKey, for a scan task to
-// check.
+// environmentResources returns the Sift environments on rackKey that have an API key,
+// for a scan task to check. The environment writer sets the status of an environment
+// with no API key.
 func environmentResources(
 	environments *environment.Service,
 	rackKey rack.Key,
@@ -88,9 +96,13 @@ func environmentResources(
 				Where(environment.MatchRacks(rackKey)).
 				Entries(&found).
 				Exec(ctx, snap)
-			return found, err
+			return slices.DeleteFunc(found, func(e environment.Environment) bool {
+				return e.APIKey == nil
+			}), err
 		},
-		Owns: func(e environment.Environment) bool { return e.Rack == rackKey },
+		Owns: func(e environment.Environment) bool {
+			return e.Rack == rackKey && e.APIKey != nil
+		},
 		Name: func(e environment.Environment) string { return e.Name },
 		Details: func(
 			e environment.Environment,
@@ -104,33 +116,4 @@ func environmentResources(
 		},
 		Connected: func(d environment.StatusDetails) bool { return d.Connected },
 	}
-}
-
-// environmentScanner pings typed Sift environments.
-type environmentScanner struct{ cfg FactoryConfig }
-
-var _ driver.Scanner[environment.Environment] = environmentScanner{}
-
-// Check implements driver.Scanner.
-func (s environmentScanner) Check(
-	ctx context.Context,
-	e environment.Environment,
-) error {
-	var c connection
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		c, err = environmentConnection(ctx, snap, s.cfg, e)
-		return err
-	}); err != nil {
-		return err
-	}
-	return withConnection(ctx, s.cfg, c, ping)
-}
-
-// Exec implements driver.Scanner. The scan task of typed environments answers no
-// commands yet.
-func (environmentScanner) Exec(
-	context.Context,
-	task.Command,
-) (msgpack.EncodedJSON, error) {
-	return nil, driver.ErrUnsupportedCommand
 }

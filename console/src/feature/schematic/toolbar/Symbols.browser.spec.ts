@@ -80,7 +80,7 @@ const createRemoteSymbolGroup = async (
   return { grp, symbols };
 };
 
-preloadTab();
+await preloadTab();
 
 describe("Schematic toolbar Symbols", () => {
   it("adds a symbol with no built-in spec as its own variant node", async () => {
@@ -137,17 +137,43 @@ describe("Schematic toolbar Symbols", () => {
     expect(await screen.findByText("Tank")).toBeDefined();
   });
 
+  it("should search every symbol while one of the user's groups is selected", async () => {
+    const name = uniqueName("other_sym");
+    const { grp } = await createRemoteSymbolGroup([name]);
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText(grp.name));
+    await screen.findByText(name);
+    fireEvent.change(screen.getByPlaceholderText("Search symbols..."), {
+      target: { value: "tank" },
+    });
+    expect(await screen.findByText("Tank")).toBeDefined();
+  });
+
+  it("should clear the search on a click on the selected group", async () => {
+    const name = uniqueName("other_sym");
+    const { grp } = await createRemoteSymbolGroup([name]);
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText(grp.name));
+    await screen.findByText(name);
+    const search = screen.getByPlaceholderText<HTMLInputElement>("Search symbols...");
+    fireEvent.change(search, { target: { value: "tank" } });
+    await screen.findByText("Tank");
+    fireEvent.click(screen.getByText(grp.name));
+    await waitFor(() => expect(search.value).toBe(""));
+    expect(await screen.findByText(name)).toBeDefined();
+  });
+
   it("adds a built-in symbol as a symbol node", async () => {
     const { key } = await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("Valves"));
-    fireEvent.click(await screen.findByText("Generic"));
+    fireEvent.click(await screen.findByText("Gate"));
     await waitFor(async () => {
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.nodes).toHaveLength(1);
       expect(retrieved.nodes[0].config).toMatchObject({
         variant: "symbol",
-        spec: { type: "builtin", name: "valve" },
-        label: { label: "Valve" },
+        spec: { type: "builtin", name: "gate_valve" },
+        label: { label: "Gate valve" },
       });
     });
   });
@@ -298,7 +324,7 @@ describe("Schematic toolbar Symbols", () => {
     fireEvent.click(within(await openDuplicateTo()).getByText(grp.name));
     const copy = await findCopy(grp.key);
     expect(copy.name).toBe("Ball (copy)");
-    expect(copy.data).toEqual(Schematic.Node.BUILT_INS.get("ball_valve"));
+    expect(copy.data).toEqual(Schematic.Node.BUILTINS.get("ball_valve"));
     await waitFor(() =>
       expect(
         documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.toolbar
@@ -336,6 +362,12 @@ describe("Schematic toolbar Symbols", () => {
     const menu = await screen.findByLabelText("Duplicate to");
     fireEvent.click(within(menu).getByText(grp.name));
     expect((await findCopy(grp.key)).name).toBe("Ball (copy)");
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText<HTMLInputElement>("Search symbols...").value,
+      ).toBe(""),
+    );
+    expect(await screen.findByDisplayValue("Ball (copy)")).toBeDefined();
   });
 
   it("offers the remote symbol menu in search results", async () => {
@@ -421,11 +453,26 @@ describe("Schematic toolbar Symbols drag preview", () => {
   it("should picture a built-in symbol as a built-in drawing", async () => {
     await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
     fireEvent.click(await screen.findByText("Valves"));
-    fireEvent.dragStart(await screen.findByText("Generic"), {
+    fireEvent.dragStart(await screen.findByText("Gate"), {
       dataTransfer: new DataTransfer(),
     });
     expect(layer()?.querySelector(".pluto-symbol__drawing")).toBeInstanceOf(Element);
     expect(layer()?.querySelector(".pluto-custom-drawing")).toBeNull();
+  });
+
+  it("should picture a valve inside the box that its node keeps", async () => {
+    await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
+    fireEvent.click(await screen.findByText("Valves"));
+    fireEvent.dragStart(await screen.findByText("Gate"), {
+      dataTransfer: new DataTransfer(),
+    });
+    const frame = layer()?.querySelector<HTMLElement>(".pluto-custom-drawing__frame");
+    expect(frame).toBeInstanceOf(HTMLElement);
+    const box = frame!.getBoundingClientRect();
+    const svg = frame!.querySelector("svg")!.getBoundingClientRect();
+    // The drawing sits inside the box, at its anchor, as on a dropped node.
+    expect(svg.width).toBeLessThan(box.width);
+    expect(svg.left).toBeGreaterThan(box.left);
   });
 
   it("should paint the looks of a remote symbol in its picture", async () => {
@@ -473,7 +520,7 @@ describe("Schematic toolbar Symbols preview", () => {
   it("should draw a built-in symbol as a symbol node draws it", async () => {
     await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("Valves"));
-    await screen.findByText("Generic");
+    await screen.findByText("Gate");
     expect(
       document.querySelector(".pluto-symbol .pluto-symbol__drawing"),
     ).toBeInstanceOf(Element);
@@ -499,7 +546,7 @@ describe("Schematic toolbar Symbols drag", () => {
       sessionState: { editable: true },
     });
     fireEvent.click(await screen.findByText("Valves"));
-    fireEvent.dragStart(await screen.findByText("Generic"), {
+    fireEvent.dragStart(await screen.findByText("Gate"), {
       dataTransfer: new DataTransfer(),
     });
     expect(store.getState()[Session.Haul.SLICE_NAME].state.items).toMatchObject([
@@ -507,8 +554,8 @@ describe("Schematic toolbar Symbols drag", () => {
         data: {
           config: {
             variant: "symbol",
-            spec: { type: "builtin", name: "valve" },
-            label: { label: "Valve" },
+            spec: { type: "builtin", name: "gate_valve" },
+            label: { label: "Gate valve" },
           },
         },
       },

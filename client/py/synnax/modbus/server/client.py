@@ -23,7 +23,7 @@ from synnax.modbus.server.types_gen import (
     WhereInput,
 )
 from synnax.rack import Key as RackKey
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -34,16 +34,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     servers: list[Server]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -82,7 +72,7 @@ class Client:
         :raises NotFoundError: If no server has the key.
         :raises ValidationError: If an action fails or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/modbus/server/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -91,7 +81,7 @@ class Client:
         :param keys: The keys of the servers to delete.
         """
         self._client.send(
-            "/modbus/server/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/modbus/server/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     @overload
@@ -190,7 +180,9 @@ class Client:
         :param keys: Keeps servers with one of these keys.
         :param search_term: Keeps the servers whose names match, closest match first.
         :param limit: The most servers to return.
-        :param after: Retrieves the servers past this key.
+        :param after: Retrieves the servers past this position in the order: the key of
+            the last one on the page before, and its name when the order sorts by
+            name.
         :param include_status: Whether to fill the status of each server.
         :param one: Returns one server for any filter.
         :returns: One server for a plain ``key`` or ``name`` or when ``one`` is set,

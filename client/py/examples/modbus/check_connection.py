@@ -22,22 +22,21 @@ print("=" * 70)
 print("Modbus Connection Diagnostic")
 print("=" * 70)
 
-# Check if device exists
-dev = client.devices.retrieve(name="Modbus Server", ignore_not_found=True)
+# Check if the server exists
+servers = client.modbus.servers.retrieve(name=["Modbus Server"])
 
-if dev is None:
-    print("✗ Device 'Modbus Server' not found")
-    print("  Run connect_modbus_server.py first")
+if not servers:
+    print("✗ Server 'Modbus Server' not found")
+    print("  Run connect_server.py first")
     sys.exit(1)
 
-print(f"✓ Device found: {dev.name}")
-print(f"  - Key: {dev.key}")
-print(f"  - Location: {dev.location}")
-print(f"  - Make: {dev.make}")
-print(f"  - Properties: {dev.properties}")
+srv = servers[0]
+print(f"✓ Server found: {srv.name}")
+print(f"  - Key: {srv.key}")
+print(f"  - Connection: {srv.connection}")
 print()
 
-# Check if any tasks exist for this device
+# Check if any tasks exist for this server
 print("Checking for tasks...")
 try:
     # Retrieve task by name
@@ -82,5 +81,5 @@ print("Next steps:")
 print("1. Make sure the Modbus server is running:")
 print("   uv run python driver/modbus/dev/server.py")
 print("2. Check the Synnax Console for any error messages")
-print("3. Check the driver logs for connection errors")
+print("3. Check the Driver logs for connection errors")
 print("=" * 70)

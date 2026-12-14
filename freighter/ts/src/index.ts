@@ -9,6 +9,7 @@
 
 export {
   type Connector,
+  defaultConnector,
   type Dial,
   type Fetch,
   type FetchInit,
@@ -16,12 +17,16 @@ export {
   type Socket,
   subprotocols,
   trustCA,
+  viaTLSProxy,
 } from "@/connector";
 export {
   EOF,
   FreighterError,
+  Interrupted,
+  KeyExchangeRefused,
   NoTLS,
   ReceiveOverflow,
+  RequiresTLS,
   StreamClosed,
   Timeout,
   Unreachable,
@@ -31,7 +36,7 @@ export type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/fil
 export { HTTPClient, type HTTPClientConfig } from "@/http";
 export type { Context, Middleware, Next } from "@/middleware";
 export type { Stream, StreamClient } from "@/stream";
-export { type UnaryClient, unaryWithBreaker } from "@/unary";
+export { lost, type Replayable, type UnaryClient, unaryWithBreaker } from "@/unary";
 export type { WebsocketMessage } from "@/websocket";
 export {
   type FlowControl,

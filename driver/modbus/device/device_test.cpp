@@ -921,11 +921,18 @@ TEST(RequestConfigTest, RejectsInvalidFields) {
 }
 
 namespace {
-/// @returns a connection to a unit on the local test slave with a short timeout.
+/// @brief the timeout of a silent unit, which a spec waits out. A unit that answers
+/// gets a longer timeout, because a loaded host can run the slave late.
+const x::telem::TimeSpan SILENT_TIMEOUT = x::telem::MILLISECOND * 50;
+
+/// @brief the timeout of a unit that a spec both waits out and expects to answer.
+const x::telem::TimeSpan TOGGLED_TIMEOUT = x::telem::MILLISECOND * 300;
+
+/// @returns a connection to a unit on the local test slave.
 ConnectionConfig unit(const std::uint16_t port, const std::uint8_t id) {
     ConnectionConfig cfg{"127.0.0.1", port};
     cfg.unit_id = id;
-    cfg.timeout = x::telem::MILLISECOND * 50;
+    cfg.timeout = x::telem::SECOND;
     return cfg;
 }
 }
@@ -939,7 +946,9 @@ TEST(DeviceTest, DemotesSilentUnit) {
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto silent = ASSERT_NIL_P(manager.acquire(unit(1627, 9)));
+    auto silent_cfg = unit(1627, 9);
+    silent_cfg.timeout = SILENT_TIMEOUT;
+    auto silent = ASSERT_NIL_P(manager.acquire(silent_cfg));
     auto healthy = ASSERT_NIL_P(manager.acquire(unit(1627, 1)));
     uint16_t reg = 0;
 
@@ -975,6 +984,7 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     ASSERT_NIL(slave.start());
     Manager manager(x::telem::MILLISECOND * 100);
     auto cfg = unit(1654, 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
@@ -1009,6 +1019,7 @@ TEST(DeviceTest, ReplyResetsTimeouts) {
     ASSERT_NIL(slave.start());
     Manager manager;
     auto cfg = unit(1628, 4);
+    cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
@@ -1040,13 +1051,14 @@ TEST(DeviceTest, DiscardsLateReply) {
     ASSERT_NIL(slave.start());
     Manager manager;
     auto cfg = unit(1629, 1);
+    cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
 
-    slave.stall_next(1, std::chrono::milliseconds(150));
+    slave.stall_next(1, std::chrono::milliseconds(450));
     uint16_t reg = 0;
     ASSERT_OCCURRED_AS(dev->read_registers(HoldingRegister, 0, 1, &reg), UNREACHABLE);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
     ASSERT_NIL(dev->read_registers(HoldingRegister, 1, 1, &reg));
     EXPECT_EQ(reg, 22);
     EXPECT_EQ(slave.connections(), 1);
@@ -1642,45 +1654,62 @@ TEST(DeviceTest, TurnWaitCountsLateReplyOfEarlierRequest) {
     ASSERT_NIL(slave.start());
     Connection conn(modbus_new_tcp_pi("127.0.0.1", "1689"), "127.0.0.1:1689", DEMOTION);
     ConnectionConfig slow{"127.0.0.1", 1689};
-    slow.timeout = x::telem::SECOND * 2;
+    slow.timeout = x::telem::SECOND * 30;
     slow.retries = 0;
-    ConnectionConfig fast{"127.0.0.1", 1689};
-    fast.timeout = x::telem::MILLISECOND * 50;
-    fast.retries = 0;
+    ConnectionConfig cfg{"127.0.0.1", 1689};
+    cfg.timeout = x::telem::SECOND;
+    cfg.retries = 0;
     const auto read = Request::read(MODBUS_FC_READ_HOLDING_REGISTERS, 0, 1);
     const std::atomic<bool> interrupted = false;
-    // The slow request times out at 2 s, and its reply comes at 3.5 s. The fast request
-    // then waits 1.5 s for that reply, past its own limit of 1.15 s.
-    slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(3500));
-    ASSERT_OCCURRED_AS_P(
-        conn.exec(slow, x::telem::TimeSpan(0), false, read, std::nullopt, interrupted),
-        UNREACHABLE
-    );
-    std::promise<void> held;
+    // The slow request gives up when interrupted, and its reply comes only when the
+    // spec releases it, well within the 30 s that the next request waits for it.
+    slave.hold_next(MODBUS_TCP_SLAVE);
+    std::atomic<bool> slow_interrupted = false;
+    auto slow_reply = std::async(std::launch::async, [&] {
+        return conn.exec(
+            slow,
+            x::telem::TimeSpan(0),
+            false,
+            read,
+            std::nullopt,
+            slow_interrupted
+        );
+    });
+    ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
+    slow_interrupted = true;
+    ASSERT_OCCURRED_AS_P(slow_reply.get(), INTERRUPTED);
+    std::promise<Connection::Clock::time_point> held;
     std::thread holding([&] {
         ASSERT_NIL(conn.sequence(
-            fast,
+            cfg,
             x::telem::TimeSpan(0),
             false,
             [&](const auto &send) {
-                held.set_value();
+                held.set_value(Connection::Clock::now());
                 return send(read).second;
             },
             std::nullopt,
             interrupted
         ));
     });
-    held.get_future().wait();
-    const auto reply = conn.exec(
-        fast,
-        x::telem::TimeSpan(0),
-        false,
-        read,
-        std::nullopt,
-        interrupted
+    const auto held_at = held.get_future().get();
+    std::promise<void> calling;
+    auto reply = std::async(std::launch::async, [&] {
+        calling.set_value();
+        return conn
+            .exec(cfg, x::telem::TimeSpan(0), false, read, std::nullopt, interrupted);
+    });
+    calling.get_future().wait();
+    // Without the late reply, the turn of the holder ends 3 timeouts plus ATTEMPT_SLACK
+    // after it sends. A later wake-up only makes the check stricter.
+    std::this_thread::sleep_until(
+        held_at +
+        (cfg.timeout * 3 + ATTEMPT_SLACK + x::telem::MILLISECOND * 500).chrono()
     );
+    EXPECT_EQ(reply.wait_for(std::chrono::seconds(0)), std::future_status::timeout);
+    slave.release();
     holding.join();
-    ASSERT_NIL_P(reply);
+    ASSERT_NIL_P(reply.get());
     slave.stop();
 }
 

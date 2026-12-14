@@ -13,7 +13,7 @@ import { deep, id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
 import { Value } from "@/vis/value";

@@ -19,7 +19,7 @@ import (
 )
 
 // ErrCorrupt is the error of bytes that fail their checksum, or that pass it and break
-// the format of their file.
+// the format of their file, and of a file that the database names but cannot find.
 var ErrCorrupt = errors.New("corrupt")
 
 const (
@@ -28,6 +28,7 @@ const (
 	kindLog     uint8 = 3
 	kindHead    uint8 = 4
 	kindPart    uint8 = 5
+	kindChannel uint8 = 6
 )
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
@@ -96,6 +97,11 @@ func Part(db, file, offset uint64, version uint16) Place {
 	return Place{db: db, file: file, offset: offset, kind: kindPart, version: version}
 }
 
+// Channel returns the place of the channel file of key.
+func Channel(db uint64, key uint32) Place {
+	return Place{db: db, file: uint64(key), kind: kindChannel, version: 1}
+}
+
 // Start returns the CRC state after p, from which Update continues over the covered
 // bytes. It allocates nothing.
 func (p Place) Start() uint32 {
@@ -112,7 +118,7 @@ func (p Place) Start() uint32 {
 // It avoids crc32.Update, whose argument escapes to the heap.
 func fold(crc uint32, v uint64, n int) uint32 {
 	for range n {
-		crc = castagnoli[byte(crc)^byte(v)] ^ crc>>8
+		crc = castagnoli[(crc^uint32(v))&0xff] ^ crc>>8
 		v >>= 8
 	}
 	return crc

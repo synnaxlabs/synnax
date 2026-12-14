@@ -10,11 +10,11 @@
 import { auth } from "@synnaxlabs/client";
 import { binary, errors } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
-import { z } from "zod";
+import * as z from "zod";
 
 import { writeToken } from "@/platform/core/token";
 import { Runtime } from "@/platform/runtime";
-import type { Session } from "@/session";
+import { Session } from "@/session";
 
 /** The scopes a login asks the provider for: the ID token, with the `name` claim. */
 const SCOPES = "openid profile";
@@ -134,12 +134,13 @@ export const authorizeDesktop = async (
  * @throws {Error} when the person does not finish within five minutes, the provider
  * returns another error, or the Core rejects the code.
  */
-export const loginDesktop = async (
-  core: Pick<Session.Core.Core, "key" | "host" | "port" | "secure">,
+export const logInDesktop = async (
+  core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
   login: auth.OIDCLogin,
 ): Promise<void> => {
   const credentials = await authorizeDesktop(login);
-  const { token } = await auth.createSession(auth.createTokenlessClient(core), {
+  const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
+  const { token } = await auth.createSession(client, {
     method: "oidc",
     ...credentials,
   });

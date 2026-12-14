@@ -37,6 +37,8 @@ class Radius(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _expand(cls, v: object) -> object:
+        if isinstance(v, spatial.XY):
+            v = v.model_dump()
         if isinstance(v, dict) and "x" in v:
             return dict.fromkeys(_CORNERS, v)
         if isinstance(v, dict):

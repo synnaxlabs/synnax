@@ -139,9 +139,10 @@ var _ = Describe("Dispatch", Ordered, func() {
 					key := uuid.New().String()
 					Expect(setStatus(ctx, &status.Status[any]{
 						Key: key, Name: "by_key_orig", Variant: status.VariantInfo,
-						Message: "old", Time: telem.Now(),
+						Message: "old", Time: telem.Now().Add(-telem.Second),
 					})).To(Succeed())
 
+					before := telem.Now()
 					gotKey, multi := MustSucceed2(
 						svc.SetByKeyOrName(
 							ctx,
@@ -162,7 +163,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 					).To(Succeed())
 					Expect(s.Variant).To(Equal(status.VariantWarning))
 					Expect(s.Message).To(Equal("new"))
-					Expect(s.Time).ToNot(BeZero())
+					Expect(s.Time).To(BeNumerically(">=", before))
 				},
 			)
 

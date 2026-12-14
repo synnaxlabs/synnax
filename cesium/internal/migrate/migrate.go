@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package migrate moves the metadata of a channel from an older format version to the
+// current one when Cesium opens it.
 package migrate
 
 import (
@@ -17,8 +19,8 @@ import (
 // DBState is metadata about a single-channel database that can be migrated. This data
 // structure is passed into migration functions on bootup.
 type DBState struct {
-	// FS is the file-system for that channel in the DB. This is not the
-	// top level Cesium directory, but the channel-specific directory itself.
+	// FS is the file system of the channel's own directory, not the top-level Cesium
+	// directory.
 	FS fs.FS
 	// Channel is the channel specification for the DB.
 	Channel channel.Channel

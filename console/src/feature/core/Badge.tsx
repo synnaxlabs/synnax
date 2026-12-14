@@ -27,6 +27,7 @@ import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
 import { User } from "@/platform/user";
+import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
 interface SummaryProps {
@@ -59,7 +60,7 @@ const Content = (): ReactElement => {
   const core = Session.Core.useSelectSelected();
   const copy = Clipboard.useCopy();
   const openConnect = Core.useConnectModal();
-  const handleLogout = Core.useLogout();
+  const handleLogout = Core.useLogOut();
   const { close } = Dialog.useContext();
   const degraded =
     variant === "loading" || variant === "warning" || variant === "error";
@@ -132,7 +133,7 @@ const Content = (): ReactElement => {
         {degraded && <Connection.RetrySchedule details={details} />}
         {details.nodeVersion != null && (
           <Text.Text level="small" color={9}>
-            {`Core v${details.nodeVersion}`}
+            {`Core ${Version.format(details.nodeVersion)}`}
           </Text.Text>
         )}
         {details.nodeVersion != null && <License.Summary />}
@@ -172,6 +173,16 @@ const Content = (): ReactElement => {
   );
 };
 
+/**
+ * The Core menu: the connected Core, the logged-in user, and Log out. Render it inside
+ * a Dialog.Frame, whose trigger opens it.
+ */
+export const Menu = (): ReactElement => (
+  <Dialog.Dialog bordered borderColor={7} className={CSS.BE("core-badge", "dialog")}>
+    <Content />
+  </Dialog.Dialog>
+);
+
 export const Badge = (): ReactElement => {
   const status = Synnax.useConnectionStatus();
   const { variant } = status;
@@ -200,13 +211,7 @@ export const Badge = (): ReactElement => {
           <Connection.Indicator />
         </Dialog.Trigger>
       </Tooltip.Dialog>
-      <Dialog.Dialog
-        bordered
-        borderColor={7}
-        className={CSS.BE("core-badge", "dialog")}
-      >
-        <Content />
-      </Dialog.Dialog>
+      <Menu />
     </Dialog.Frame>
   );
 };

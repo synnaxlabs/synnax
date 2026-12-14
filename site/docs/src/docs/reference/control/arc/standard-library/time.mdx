@@ -32,9 +32,9 @@ sequence fire {
 true => fire
 ```
 
-A literal of 0 or less gives `invalid argument value: period must be positive, got 0s`.
-A variable that becomes 0 or less stops the timer and shows a warning. The automation
-keeps running.
+A literal of 0 or less gives `invalid argument value: period must be positive, got 0s`,
+or `duration must be positive` for `time.wait`. A variable that becomes 0 or less stops
+the timer and shows a warning. The automation keeps running.
 
 <Divider.Divider x />
 

@@ -64,8 +64,7 @@ const (
 	devEndpoint = "localhost:14318"
 )
 
-// newTracer returns a Tracer that exports to the dev collector. It registers a Ginkgo
-// DeferCleanup that shuts the exporter down when the enclosing node finishes.
+// newTracer returns a Tracer that exports to the dev collector.
 func newTracer(serviceName string) *alamos.Tracer {
 	ginkgo.GinkgoHelper()
 	commit := testutil.MustSucceed(exec.Command("git", "rev-parse", "HEAD").Output())
@@ -83,8 +82,7 @@ func newTracer(serviceName string) *alamos.Tracer {
 			attribute.String("service.version", strings.TrimSpace(string(commit))),
 		)),
 	)
-	// The dev collector does not run during tests, so the final flush fails. The
-	// provider still stops, which is all this cleanup needs.
+	// The dev collector does not run during tests, so the final flush fails.
 	ginkgo.DeferCleanup(func(ctx context.Context) {
 		if err := provider.Shutdown(ctx); err != nil {
 			ginkgo.GinkgoWriter.Printf("failed to flush telemetry: %v\n", err)

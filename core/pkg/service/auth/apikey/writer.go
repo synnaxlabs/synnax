@@ -30,8 +30,8 @@ type Writer struct {
 
 // Create stores a new API key for subject and returns it with the full key, which is
 // the only copy of its secret. A zero expires becomes [telem.TimeStampMax], which
-// never expires. It returns a validation error when subject is invalid or expires is
-// not in the future.
+// never expires. It returns a validation error when name is empty, subject is invalid,
+// or expires is not in the future.
 func (w Writer) Create(
 	ctx context.Context,
 	subject resource.ID,
@@ -73,7 +73,8 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
 }
 
-// Delete removes the API keys with the given keys. Unknown keys are ignored.
+// Delete removes the API keys with the given keys, and the sealed tokens that a keyed
+// create of each stored to replay it. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[Key, APIKey](keys...)).

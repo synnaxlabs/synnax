@@ -78,8 +78,8 @@ type ServiceConfig struct {
 var (
 	_ config.Config[ServiceConfig] = ServiceConfig{}
 	// DefaultServiceConfig is the default configuration for opening a rack service.
-	// Note that this configuration is not valid. See the Config documentation for more
-	// details on which fields must be set.
+	// This configuration is not valid on its own. See ServiceConfig for the fields that
+	// must be set.
 	DefaultServiceConfig = ServiceConfig{
 		HealthCheckInterval: 5 * telem.Second,
 		Now:                 telem.Now,
@@ -187,6 +187,9 @@ func OpenService(
 	}
 	return s, nil
 }
+
+// Idempotency returns the idempotency index of racks.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // Changes returns the changes that c made to racks.
 func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Rack] {

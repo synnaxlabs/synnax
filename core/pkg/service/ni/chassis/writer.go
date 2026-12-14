@@ -15,6 +15,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -66,6 +68,9 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
+	if err := w.checkGroup(ctx, *c); err != nil {
+		return err
+	}
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -78,11 +83,10 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 
 // Apply applies the actions to the chassis stored under key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
-// action edits only its path, so concurrent edits to different fields both survive. The
-// scanner writes only the identity paths (rack, serial, resource_name, and model), and
-// users write the name. Apply returns an error wrapping validate.ErrValidation when an
-// action is a create or the result is invalid, and an error wrapping query.ErrNotFound
-// when no chassis is stored under key.
+// action edits only its path, so concurrent edits to different fields both survive.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid, and an error wrapping query.ErrNotFound when no chassis is
+// stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.Update(ctx, key, func(c Chassis) (Chassis, error) {
 		return Reduce(c, acts...)
@@ -104,6 +108,7 @@ func (w Writer) Update(
 	change func(Chassis) (Chassis, error),
 ) error {
 	var prev, next Chassis
+	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Chassis](key)).
 		ChangeErr(func(_ gorp.Context, c Chassis) (Chassis, error) {
@@ -111,6 +116,14 @@ func (w Writer) Update(
 			updated, err := change(c)
 			if err != nil {
 				return Chassis{}, err
+			}
+			if group.KeptOnMove(
+				c.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				c.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
@@ -120,6 +133,12 @@ func (w Writer) Update(
 			return updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -134,4 +153,24 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Chassis](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, c Chassis) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		c.Group,
+		resource.TypeNIChassis,
+		new(c.Rack.ResourceID()),
+	)
 }

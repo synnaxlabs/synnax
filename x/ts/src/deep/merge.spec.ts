@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { deep } from "@/deep";
 
@@ -97,83 +97,26 @@ describe("deepMerge", () => {
         b: 2,
       });
     });
-    it("should merge deeply nested objects", () => {
-      const base = {
-        a: 1,
-        b: {
-          c: 2,
-        },
-      };
-      const override = {
-        a: 3,
-        b: {
-          c: 4,
-        },
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.object({
-          c: z.number(),
-        }),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: {
-          c: 4,
-        },
-      });
-    });
-    it("should ignore invalid nested objects", () => {
-      const base = {
-        a: 1,
-        b: {
-          c: 2,
-        },
-      };
-      const override = {
-        a: 3,
-        b: {
-          c: "4",
-        },
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.object({
-          c: z.number(),
-        }),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: {
-          c: 2,
-        },
-      });
-    });
-    it("should ignore nested objects that don't exist in the schema", () => {
-      const base = {
-        a: 1,
-        b: {
-          c: 2,
-        },
-      };
-      const override = {
-        a: 3,
-        f: {
-          d: 4,
-        },
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.object({
-          c: z.number(),
-        }),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: {
-          c: 2,
-        },
-      });
+    it.each([
+      {
+        name: "should merge deeply nested objects",
+        override: { a: 3, b: { c: 4 } },
+        expected: { a: 3, b: { c: 4 } },
+      },
+      {
+        name: "should ignore invalid nested objects",
+        override: { a: 3, b: { c: "4" } },
+        expected: { a: 3, b: { c: 2 } },
+      },
+      {
+        name: "should ignore nested objects that don't exist in the schema",
+        override: { a: 3, f: { d: 4 } },
+        expected: { a: 3, b: { c: 2 } },
+      },
+    ])("$name", ({ override, expected }) => {
+      const base = { a: 1, b: { c: 2 } };
+      const schema = z.object({ a: z.number(), b: z.object({ c: z.number() }) });
+      expect(deep.overrideValidItems(base, override, schema)).toEqual(expected);
     });
   });
   it("should work correctly with refinements", () => {

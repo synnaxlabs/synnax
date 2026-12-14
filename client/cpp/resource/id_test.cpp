@@ -212,7 +212,8 @@ TEST(ResourceID, testProtoRoundTripTypedDevices) {
           TYPE_SIFT_ENVIRONMENT,
           TYPE_TCP_SERVER,
           TYPE_UDP_SOCKET,
-          TYPE_SERIAL_PORT}) {
+          TYPE_SERIAL_PORT,
+          TYPE_CAN_BUS}) {
         const ID original{.type = type, .key = "key"};
         const auto pb = ASSERT_NIL_P(original.to_proto());
         const auto parsed = ASSERT_NIL_P(ID::from_proto(pb));

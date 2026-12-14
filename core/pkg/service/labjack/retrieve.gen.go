@@ -13,12 +13,13 @@ package labjack
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 )
 
 // readConfigReferences returns the references of ReadConfig.
@@ -26,19 +27,19 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 	return []gorp.Reference[uuid.UUID, ReadConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "labjack_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *ReadConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
 			Detach: func(e *ReadConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
@@ -47,8 +48,10 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				e *ReadConfig,
 				to map[device.Key]device.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -128,6 +131,25 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case DigitalReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case ThermocoupleReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -164,19 +186,19 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 	return []gorp.Reference[uuid.UUID, WriteConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "labjack_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *WriteConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
 			Detach: func(e *WriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
@@ -185,8 +207,10 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				e *WriteConfig,
 				to map[device.Key]device.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -249,6 +273,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogWriteChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					case DigitalWriteChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -331,6 +370,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogWriteChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					case DigitalWriteChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,

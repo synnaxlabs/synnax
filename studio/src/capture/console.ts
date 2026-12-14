@@ -25,15 +25,21 @@ export const PROJECT = "Synnax";
  */
 export const PARK = { x: 900, y: 24 };
 
+/**
+ * NAV_PARK is a point on the empty part of the main nav, where the cursor shows no
+ * hover state.
+ */
+export const NAV_PARK = { x: 26, y: 600 };
+
 /** MODAL selects an open modal dialog, such as a create form. */
 export const MODAL = ".lyra-dialog__dialog.lyra--modal";
 
 /**
- * login fills the Console login form, passes the projects screen (selecting or
+ * logIn fills the Console login form, passes the projects screen (selecting or
  * creating `project`), and waits for the workspace shell. Runs before recording
  * starts, so it fills fields directly instead of typing.
  */
-export const login = async (
+export const logIn = async (
   session: CaptureSession,
   project = PROJECT,
 ): Promise<void> => {

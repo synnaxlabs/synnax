@@ -10,8 +10,10 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 
 #include "driver/http/processor/processor.h"
+#include "driver/secret/secret.h"
 #include "driver/task/task.h"
 
 namespace driver::http {
@@ -23,12 +25,14 @@ const std::string INTEGRATION_NAME = "http";
 class Factory final : public task::Factory {
     /// @brief shared processor that drives all HTTP I/O through a single event loop.
     std::shared_ptr<Processor> processor;
+    /// @brief reads the secrets and certificates of HTTP servers.
+    std::shared_ptr<secret::Reader> reader;
 
 public:
-    Factory(): processor(std::make_shared<Processor>()) {}
+    explicit Factory(std::shared_ptr<secret::Reader> reader):
+        processor(std::make_shared<Processor>()), reader(std::move(reader)) {}
 
     /// @brief returns the integration name.
-    /// @returns the integration name.
     std::string name() override { return INTEGRATION_NAME; }
 
     /// @brief configures a task from a Synnax task definition.

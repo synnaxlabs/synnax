@@ -236,7 +236,7 @@ func Clean(fs xfs.FS, live uint64) error {
 	return errors.Join(append(errs, fs.SyncDir(""))...)
 }
 
-// generationOf returns the generation of a file name of 16 hex digits and suffix.
+// generationOf returns the generation of a filename of 16 hex digits and suffix.
 func generationOf(name, suffix string) (uint64, bool) {
 	hex, ok := strings.CutSuffix(name, suffix)
 	if !ok || len(hex) != 16 {

@@ -23,6 +23,8 @@ from review import (
     Review,
     Target,
     authority,
+    comments,
+    dismissals,
     gh as call_gh,
     outside_findings,
     parse,
@@ -82,7 +84,8 @@ def record(
 
 
 def lines(items: list[dict[str, Any]]) -> str:
-    return "".join(json.dumps(i) + "\n" for i in items)
+    """The items one per line, with non-ASCII text left raw as `gh --jq` leaves it."""
+    return "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items)
 
 
 class FakeGH:
@@ -107,12 +110,15 @@ class FakeGH:
         self.status = "ahead"
         """How the head of the pull request now compares to the reviewed head."""
         self.mutations: list[tuple[str, ...]] = []
+        self.reads: list[tuple[str, ...]] = []
+        """The arguments of each call that is not a write."""
 
     def __call__(self, *args: str, stdin: str | None = None) -> str:
         if args[:2] == ("api", "-X"):
             assert stdin is not None
             self.writes.append((args[2], args[3], json.loads(stdin)))
             return ""
+        self.reads.append(args)
         path = args[2] if args[1] == "--paginate" else args[1]
         if path == f"repos/{REPO}/compare/main...head":
             return lines(self.files)
@@ -140,10 +146,16 @@ class FakeGH:
         if path == f"repos/{REPO}/commits/head":
             return MESSAGE + "\n"
         if path == f"repos/{REPO}/pulls/7":
+            if ".head.sha, .base.ref" in args:
+                return f"{self.head}\nmain\n"
             if ".base.ref" in args:
                 return "main\n"
             return (self.head if ".head.sha" in args else self.body) + "\n"
         raise AssertionError(f"unexpected gh call: {args}")
+
+    def read(self, path: str) -> int:
+        """Returns how many reads asked for path."""
+        return sum(1 for a in self.reads if path in a)
 
     def written(self, method: str, path: str) -> list[dict[str, Any]]:
         return [
@@ -265,6 +277,13 @@ class TestInlineFindings:
         self, gh: FakeGH
     ) -> None:
         gh.threads = [thread("sedosaur")]
+        post(record(finding()), target=TARGET, gh=gh)
+        assert gh.written("POST", "pulls/7/reviews") == []
+
+    def test_should_read_a_thread_with_a_unicode_line_separator(
+        self, gh: FakeGH
+    ) -> None:
+        gh.threads = [thread("sedosaur", "Text such as `1\u2028h` fails.")]
         post(record(finding()), target=TARGET, gh=gh)
         assert gh.written("POST", "pulls/7/reviews") == []
 
@@ -595,8 +614,19 @@ class TestSummary:
         run, body = f"repos/{REPO}/check-runs/55", f"repos/{REPO}/pulls/7"
         assert [at for at, _ in patches] == [run, body, run]
         assert list(patches[0][1]) == ["output"]
-        assert patches[2][1] == {"status": "completed", "conclusion": "success"}
         assert gh.writes[0][:2] == ("PATCH", run)
+
+    def test_should_keep_the_text_when_it_completes_the_check_run(
+        self, gh: FakeGH
+    ) -> None:
+        post(record(finding()), target=TARGET, gh=gh)
+        [recorded, done] = gh.written("PATCH", "check-runs/55")
+        assert done == {
+            "status": "completed",
+            "conclusion": "success",
+            "output": recorded["output"],
+        }
+        assert render.RULES in done["output"]["text"]
 
 
 class TestListing:
@@ -676,6 +706,31 @@ class TestReplies:
             agent,
         ]
         assert replies(TARGET, gh, authority(TARGET, gh)) == [member, agent]
+
+
+class TestReads:
+    """Tests that one post reads each record once where nothing can change it."""
+
+    def test_should_read_the_head_and_the_base_once(self, gh: FakeGH) -> None:
+        post(record(), target=TARGET, gh=gh)
+        # One read of the head and the base, and one of the body before its write.
+        assert gh.read(f"repos/{REPO}/pulls/7") == 2
+
+    def test_should_read_the_comments_once_without_a_finding(self, gh: FakeGH) -> None:
+        post(record(), target=TARGET, gh=gh)
+        assert gh.read(f"repos/{REPO}/issues/7/comments") == 1
+
+    def test_should_take_the_comments_a_caller_read(self, gh: FakeGH) -> None:
+        """Should give the same answers from comments read once, as the review does."""
+        gh.comments = [conversation(1, "@sedosaur `b.go:3` checks it.", "member")]
+        can = authority(TARGET, gh)
+        said = comments(TARGET, gh)
+        assert replies(TARGET, gh, can, said=said) == replies(TARGET, gh, can)
+        assert outside_findings(TARGET, gh, said=said) == outside_findings(TARGET, gh)
+        assert dismissals(TARGET, gh, [], can, said=said) == dismissals(
+            TARGET, gh, [], can
+        )
+        assert gh.read(f"repos/{REPO}/issues/7/comments") == 4
 
 
 class TestGH:

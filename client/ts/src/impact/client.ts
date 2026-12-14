@@ -12,18 +12,27 @@ import { caseconv } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import { type PlanChangedError, ValidationError } from "@/errors";
+import type { group } from "@/group";
 import {
   applyRequestZ,
   type Change,
+  type DeleteChange,
+  type DeleteGroupsChange,
   type Effect,
+  type ImportChange,
+  type MoveChannelsChange,
+  type MoveGroupsChange,
   type Plan,
   planRequestZ,
   planZ,
+  type RenameChannelChange,
+  type RenameGroupChange,
   responseZ,
+  type UngroupGroupsChange,
 } from "@/impact/types.gen";
 import { resource } from "@/resource";
 
-/** A pick for the record of a visible entry of a plan. */
+/** A pick for the record of an entry of a plan. */
 export interface Pick {
   /** record is the record of the entry. */
   record: resource.ID;
@@ -35,8 +44,6 @@ export interface Pick {
 export interface PlanOptions {
   /** picks has at most one pick for each record. */
   picks?: Pick[];
-  /** hidden is the pick for every hidden entry that stops the change. */
-  hidden?: Effect;
 }
 
 /** The token and picks of {@link Client.apply}. A missing token skips the check. */
@@ -63,7 +70,10 @@ export interface ClientConfig {
   unaryNoRetry: UnaryClient;
 }
 
-/** Lists every record that a delete of records touches, and carries the delete out. */
+/**
+ * Lists every record that a change to records touches, such as a delete, a move, or a
+ * rename, and carries the change out.
+ */
 export class Client {
   private readonly unary: UnaryClient;
   private readonly unaryNoRetry: UnaryClient;
@@ -75,15 +85,15 @@ export class Client {
 
   /**
    * Returns the plan of every record that change touches with the picks of options: an
-   * entry for each record that the caller can see, a count of the others, and the
-   * token that {@link Client.apply} checks. A delete pick on a channel adds the records
-   * that hold it. Writes nothing. Throws a {@link ValidationError} when two picks name
-   * one record.
+   * entry for each record, and the token that {@link Client.apply} checks. A delete
+   * pick on a channel adds the records that hold it. Writes nothing. Throws a
+   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
+   * that names no record when the plan holds a record that the caller cannot retrieve.
    */
-  async plan(change: Change, { picks, hidden }: PlanOptions = {}): Promise<Plan> {
+  async plan(change: Change, { picks }: PlanOptions = {}): Promise<Plan> {
     const res = await this.unary.send(
       "/impact/plan",
-      { change, picks: wirePicks(picks), hidden },
+      { change, picks: wirePicks(picks) },
       planRequestZ,
       responseZ,
     );
@@ -95,15 +105,14 @@ export class Client {
    * that it applied. With a token, it throws a {@link PlanChangedError} before any
    * write when the plan is no longer the one that the token names. It makes one
    * attempt, so a caller waits for at most one request. Throws a
-   * {@link ValidationError} when two picks name one record.
+   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
+   * that names no record, and writes nothing, when the plan holds a record that the
+   * caller cannot retrieve.
    */
-  async apply(
-    change: Change,
-    { token, picks, hidden }: ApplyOptions = {},
-  ): Promise<Plan> {
+  async apply(change: Change, { token, picks }: ApplyOptions = {}): Promise<Plan> {
     const res = await this.unaryNoRetry.send(
       "/impact/apply",
-      { change, token, picks: wirePicks(picks), hidden },
+      { change, token, picks: wirePicks(picks) },
       applyRequestZ,
       responseZ,
     );
@@ -112,10 +121,96 @@ export class Client {
 }
 
 /** Returns the change that deletes the channels with keys. */
-export const deleteChannels = (keys: channel.Key[]): Change => ({
+export const deleteChannels = (keys: channel.Key[]): DeleteChange => ({
   type: "delete",
   records: keys.map((key) => channel.resourceID(key)),
 });
+
+/**
+ * Returns the change that deletes the channel folders with keys and the tombstones in
+ * them.
+ */
+export const deleteGroups = (keys: group.Key[]): DeleteGroupsChange => ({
+  type: "delete_groups",
+  groups: keys,
+});
+
+/**
+ * Returns the change that moves the channels, folders, and tombstones in the channel
+ * folders with keys to their parents, then deletes the folders.
+ */
+export const ungroupGroups = (keys: group.Key[]): UngroupGroupsChange => ({
+  type: "ungroup_groups",
+  groups: keys,
+});
+
+/**
+ * Returns the change that moves the channels with keys to the channel folder to, or out
+ * of any folder when to is absent, and heals each tombstone at a new path.
+ */
+export const moveChannels = (
+  keys: channel.Key[],
+  to?: group.Key,
+): MoveChannelsChange => ({
+  type: "move_channels",
+  channels: keys,
+  group: to,
+});
+
+/**
+ * Returns the change that renames the channel with key to name, and heals the tombstone
+ * at its new path.
+ */
+export const renameChannel = (key: channel.Key, name: string): RenameChannelChange => ({
+  type: "rename_channel",
+  channel: key,
+  name,
+});
+
+/** Returns the change that renames the channel folder with key to name. */
+export const renameGroup = (key: group.Key, name: string): RenameGroupChange => ({
+  type: "rename_group",
+  group: key,
+  name,
+});
+
+/**
+ * Returns the change that moves the channel folders with keys into the channel folder
+ * parent, or to the top when parent is absent.
+ */
+export const moveGroups = (
+  keys: group.Key[],
+  parent?: group.Key,
+): MoveGroupsChange => ({
+  type: "move_groups",
+  groups: keys,
+  parent,
+});
+
+/** The options of {@link importFile}. */
+export interface ImportFileOptions {
+  /**
+   * filename is the name of the file, which names the imported record when the file
+   * holds no name.
+   */
+  filename: string;
+  /** parent is the record to create the imported record under. */
+  parent?: resource.ID;
+  /** group is the group to put the imported record in. */
+  group?: group.Key;
+}
+
+/**
+ * Returns the change that imports the file whose text is file, as `client.imex.import`
+ * does. Its plan holds one entry for each raw channel key in the file: the entry of a
+ * live channel keeps the link, or drops it when the file's type can drop a link, and
+ * shows the path of the channel; the entry of a key of no channel drops the link, or
+ * detaches it for a task.
+ */
+export const importFile = (
+  file: string,
+  { filename, parent, group }: ImportFileOptions,
+): ImportChange => ({ type: "import", file, filename, parent, group });
 
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>

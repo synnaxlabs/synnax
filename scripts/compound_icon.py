@@ -13,7 +13,7 @@ Usage: uv run --project scripts scripts/compound_icon.py <base> <modifier>
     [--cut box|circle|outline] [--width <units>] [--line-width <units>]
 
 <base> and <modifier> are SVG path data on the 24-unit icon grid. Give the result to
-Icon.createFromPath. The rules are in docs/agents/ux-components.md, "Compound icons".
+Icon.createFromPath. The rules are in docs/agents/ux/foundations.md, "Compound icons".
 """
 
 import argparse

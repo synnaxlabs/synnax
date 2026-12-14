@@ -35,7 +35,7 @@ client = sy.Synnax()
 
 # Retrieve the LabJack device from Synnax
 # Update this with the name you gave the device in the Synnax Console
-dev = client.devices.retrieve(name="My LabJack T7")
+dev = client.labjack.devices.retrieve(name="My LabJack T7")
 
 # Create an index channel for state feedback timestamps. Each command channel gets
 # its own index below, so a writer can command one channel at a time.
@@ -132,7 +132,7 @@ try:
     with tsk.run():
         # Open a writer to send commands
         with client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=[
                 dac0_cmd_time.key,
                 dac0_cmd.key,
@@ -156,7 +156,7 @@ try:
                 )
 
                 # Write all commands with timestamp
-                now = sy.TimeStamp.now()
+                now = sy.Timestamp.now()
                 writer.write(
                     {
                         dac0_cmd_time.key: now,

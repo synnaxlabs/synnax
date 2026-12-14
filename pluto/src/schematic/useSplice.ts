@@ -39,6 +39,9 @@ interface Landing {
   paths: Edge.Lines.Line[];
   /** turned is the axis the gesture turned the symbol to, or null before a turn. */
   turned: "x" | "y" | null;
+  /** gesture opens when the gesture starts. The splice gathers it, so one undo takes
+   * back the move or drop that put the symbol down with the splice. */
+  gesture: actions.Transaction<schematic.Action>;
   /** tx holds a turn until its splice lands, so undo takes back both as one step. */
   tx: actions.Transaction<schematic.Action> | null;
 }
@@ -70,14 +73,7 @@ export const useSplice = (
     const inlineOf = (node: InternalNode): tee.Inline => ({
       key: node.id,
       position: node.position,
-      ports: [
-        ...(node.internals.handleBounds?.source ?? []),
-        ...(node.internals.handleBounds?.target ?? []),
-      ].flatMap((h) => {
-        const param = h.id ?? "";
-        const end = Base.resolveEndpoint(node.internals, param);
-        return end == null ? [] : [{ param, ...end }];
-      }),
+      ports: Base.portsOf(node.internals),
     });
 
     const tapAt = (l: Landing, cursor: xy.XY, reach: number): tee.Tap | null =>
@@ -116,8 +112,8 @@ export const useSplice = (
         const tx = l.tx ?? beginTransaction({ key });
         l.tx = null;
         tx.add(spliced);
-        // One undo takes back the splice and the move or drop that put the symbol down.
-        void tx.commit({ follows: true });
+        void tx.commit();
+        void l.gesture.commit({ gathers: true });
         return true;
       }
       const config = configs.current.get(node.id);
@@ -147,6 +143,7 @@ export const useSplice = (
     const drop = (): void => {
       cancelAnimationFrame(frame);
       landing?.tx?.abort();
+      landing?.gesture.abort();
       landing = null;
     };
 
@@ -164,17 +161,27 @@ export const useSplice = (
       });
     };
 
-    let pressed: { key: string; from: xy.XY; paths: Edge.Lines.Line[] } | null = null;
+    let pressed: Pick<Landing, "key" | "from" | "paths" | "gesture"> | null = null;
+
+    const release = (): void => {
+      pressed?.gesture.abort();
+      pressed = null;
+    };
 
     const onPointerDown = (e: PointerEvent): void => {
       drop();
-      pressed = null;
+      release();
       if (e.button !== 0 || !inside(e) || !(e.target instanceof Element)) return;
       if (e.target.closest(".react-flow__handle") != null) return;
-      const key = e.target.closest(".react-flow__node")?.getAttribute("data-id");
-      const node = key == null ? undefined : nodes().get(key);
-      if (key != null && node != null)
-        pressed = { key, from: node.position, paths: lines.get() };
+      const id = e.target.closest(".react-flow__node")?.getAttribute("data-id");
+      const node = id == null ? undefined : nodes().get(id);
+      if (id != null && node != null)
+        pressed = {
+          key: id,
+          from: node.position,
+          paths: lines.get(),
+          gesture: beginTransaction({ key }),
+        };
     };
 
     const onPointerUp = (): void => {
@@ -182,14 +189,11 @@ export const useSplice = (
       pressed = null;
       if (p == null) return;
       const selected = [...nodes().values()].filter((n) => n.selected === true);
-      if (selected.some((n) => n.id !== p.key)) return;
-      watch({
-        ...p,
-        probe: null,
-        known: new Set(),
-        turned: null,
-        tx: null,
-      });
+      if (selected.some((n) => n.id !== p.key)) {
+        p.gesture.abort();
+        return;
+      }
+      watch({ ...p, probe: null, known: new Set(), turned: null, tx: null });
     };
 
     const onDrop = (e: DragEvent): void => {
@@ -201,6 +205,7 @@ export const useSplice = (
         known: new Set(nodes().keys()),
         paths: lines.get(),
         turned: null,
+        gesture: beginTransaction({ key }),
         tx: null,
       });
     };
@@ -213,6 +218,7 @@ export const useSplice = (
     return () => {
       unsubscribe();
       drop();
+      release();
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointerup", onPointerUp, true);
       window.removeEventListener("drop", onDrop, true);

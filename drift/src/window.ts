@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { dimensions, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
-/** Represents the state of a window in it's lifecycle  */
+/** Represents the stage of a window in its lifecycle. */
 export const windowStageZ = z.enum([
   "creating",
   "created",
@@ -25,7 +25,7 @@ export const PRERENDER_WINDOW = "prerender";
 
 /** The properties to provide when creating a window. */
 export const windowPropsZ = z.object({
-  /** A unique key for the window. If not provided, a unique key will be created. */
+  /** A unique key for the window. */
   key: z.string(),
   /** The url to load in the window. */
   url: z.string().optional(),
@@ -55,7 +55,7 @@ export const windowPropsZ = z.object({
   minimized: z.boolean().optional(),
   /** Decorations. Runtime specific. */
   decorations: z.boolean().optional(),
-  /** Whether to add the window to the task bar or not. Runtime specific. */
+  /** Whether the window stays off the task bar. Runtime specific. */
   skipTaskbar: z.boolean().optional(),
   /** Whether to enable file drop. Runtime specific. */
   fileDropEnabled: z.boolean().optional(),
@@ -71,22 +71,19 @@ const windowStateExtensionPropsZ = z.object({
   /** Lifecycle stage */
   stage: windowStageZ,
   /**
-   * Whether the window has been reserved for use. If this value is false,
-   * the window is a pre-forked window that is not currently in use.
+   * Whether the window has been reserved for use. If false, the window is a pre-forked
+   * window that is not in use.
    */
   reserved: z.boolean(),
-  /**
-   * If something went wrong while making changes to the window, the error
-   * will be stored here.
-   */
+  /** The error from a failed change to the window, if any. */
   error: z.string().optional(),
   /** Incremented to focus the window */
   focusCount: z.number(),
   /** Incremented to center the window */
   centerCount: z.number(),
   /**
-   * Creation ordinal, assigned once when the window is reserved and never
-   * reused. The main window is 1; pre-render windows have none until claimed.
+   * Creation ordinal, assigned once when the window is reserved and never reused. The
+   * main window is 1; pre-render windows have none until claimed.
    */
   ordinal: z.number().optional(),
 });

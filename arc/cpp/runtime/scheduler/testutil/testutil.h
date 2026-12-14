@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <initializer_list>
 #include <memory>
@@ -39,7 +40,7 @@ struct MockNode final : public node::Node {
     int reset_called = 0;
     std::vector<x::telem::TimeSpan> elapsed_values;
     /// @brief the cycle stamp each reset ran with, in call order.
-    std::vector<x::telem::TimeStamp> reset_now;
+    std::vector<x::telem::Timestamp> reset_now;
 
     /// @brief output_truthy[i] reports whether output ordinal i is
     /// truthy. Drives is_output_truthy and (unless suppress_auto_mark
@@ -93,6 +94,22 @@ inline std::function<void(node::Context &)> mark_on_next(const size_t ordinal) {
     return [ordinal](node::Context &ctx) { ctx.mark_changed(ordinal); };
 }
 
+/// @brief makes trigger run on every cycle and mark its output ordinal 0 only on the
+/// given cycles, counted from 1.
+inline void fire_on_cycles(MockNode &trigger, std::vector<int> cycles) {
+    trigger.suppress_auto_mark = true;
+    trigger.on_next = [&trigger, cycles = std::move(cycles)](node::Context &ctx) {
+        ctx.mark_self_changed();
+        if (std::ranges::find(cycles, trigger.next_called) != cycles.end())
+            ctx.mark_changed(0);
+    };
+}
+
+/// @brief returns a timer tick cycle that has run for elapsed.
+inline node::Cycle tick(const x::telem::TimeSpan elapsed) {
+    return {.elapsed = elapsed, .reason = node::RunReason::TimerTick};
+}
+
 /// @brief collects scheduler-reported errors, and the keys of the nodes that raised
 /// them, for assertion.
 struct MockErrorHandler {
@@ -119,6 +136,11 @@ inline ir::Scope parallel_scope(std::string key, std::vector<ir::Members> strata
     s.liveness = ir::Liveness::Gated;
     s.strata = std::move(strata);
     return s;
+}
+
+/// @brief builds a gated parallel scope with the given key that runs only node_key.
+inline ir::Scope node_scope(std::string key, const std::string &node_key) {
+    return parallel_scope(std::move(key), {stratum_of({ir::node_member(node_key)})});
 }
 
 inline ir::Scope always_scope(std::string key, std::vector<ir::Members> strata) {
@@ -220,6 +242,15 @@ inline ir::Transition done_transition(const std::string &node_key, ir::Target ta
     return t;
 }
 
+/// @brief builds a transition to target on the output of node_key.
+inline ir::Transition
+output_transition(const std::string &node_key, ir::Target target) {
+    ir::Transition t;
+    t.on = ir::Handle{node_key, "output"};
+    t.target = std::move(target);
+    return t;
+}
+
 /// @brief builds an IR program from the given nodes, edges, and root
 /// scope. Output names are declared per node via ir_node — the
 /// scheduler reads them exclusively from ir::Node::outputs.
@@ -235,6 +266,73 @@ inline ir::IR program_of(
         ir.edges.push_back(e);
     ir.root = std::move(root);
     return ir;
+}
+
+/// @brief builds a program of node A, with one output, in the first stratum and node B
+/// in the second, which edge joins.
+inline ir::IR two_strata_program(const ir::Edge &edge) {
+    return program_of(
+        {ir_node("A", {"output"}), ir_node("B")},
+        {edge},
+        root_with_strata(
+            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
+        )
+    );
+}
+
+/// @brief builds an IR program whose root runs the node trigger and the scope main, and
+/// in which the output of trigger activates main. nodes holds each node but trigger.
+inline ir::IR triggered_program(std::initializer_list<ir::Node> nodes, ir::Scope main) {
+    main.activations = {
+        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
+    };
+    ir::IR ir;
+    ir.nodes.push_back(ir_node("trigger", {"output"}));
+    for (const auto &n: nodes)
+        ir.nodes.push_back(n);
+    ir.root = root_scope(
+        {ir::node_member("trigger"), ir::scope_member(std::move(main))}
+    );
+    return ir;
+}
+
+/// @brief builds a sequence of one step that runs only_node, a node without outputs,
+/// and exits once only_node is done.
+inline ir::IR terminal_step_program() {
+    return triggered_program(
+        {reader_node("only_node")},
+        sequential_scope(
+            "main",
+            {ir::scope_member(node_scope("only", "only_node"))},
+            {done_transition("only_node", exit_target())}
+        )
+    );
+}
+
+/// @brief builds a sequence that steps from first_node to second_node once first_node
+/// is done.
+inline ir::IR two_step_program() {
+    return triggered_program(
+        {ir_node("first_node"), ir_node("second_node")},
+        sequential_scope(
+            "main",
+            {ir::scope_member(node_scope("first", "first_node")),
+             ir::scope_member(node_scope("second", "second_node"))},
+            {done_transition("first_node", step_key_target("second"))}
+        )
+    );
+}
+
+/// @brief builds a top-level stage of stage_node that trigger's output activates with
+/// the given kind.
+inline ir::IR gated_stage(const ir::EdgeKind kind = ir::EdgeKind::Conditional) {
+    auto gated = node_scope("stage", "stage_node");
+    gated.activations = {{.on = ir::Handle{"trigger", "output"}, .kind = kind}};
+    return program_of(
+        {ir_node("trigger", {"output"}), ir_node("stage_node")},
+        {},
+        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
+    );
 }
 
 class SchedulerTest : public ::testing::Test {
@@ -282,9 +380,7 @@ public:
             {},
             root_scope({ir::node_member("A"), ir::node_member("B")})
         ));
-        s->next(
-            {.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-        );
+        s->next(tick(x::telem::MILLISECOND));
         return s->next_deadline();
     }
 };

@@ -9,17 +9,12 @@
 
 // @vitest-environment node
 
-import type { Element, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import Reference from "@/layouts/Reference.astro";
 import { createContainer } from "@/testutil/container";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
+import { elements } from "@/testutil/hast";
 
 const ROUTE = "/reference/channels/create";
 

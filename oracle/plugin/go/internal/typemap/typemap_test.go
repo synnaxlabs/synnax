@@ -841,4 +841,23 @@ var _ = Describe("ResolveGoSliceElemType", func() {
 		)
 		Expect(result).To(Equal("[]string"))
 	})
+
+	It("should keep the name of a distinct type over an array", func() {
+		table := resolution.NewTable()
+		Expect(table.Add(resolution.Type{
+			Name:          "Stratum",
+			QualifiedName: "test.Stratum",
+			Form: resolution.DistinctForm{
+				Base: resolution.TypeRef{
+					Name:     "Array",
+					TypeArgs: []resolution.TypeRef{{Name: "string"}},
+				},
+			},
+		})).To(Succeed())
+		Expect(typemap.ResolveGoSliceElemType(
+			resolution.TypeRef{Name: "test.Stratum"},
+			table,
+			goTypeName,
+		)).To(Equal("Stratum"))
+	})
 })

@@ -12,8 +12,6 @@ package device_test
 import (
 	"context"
 	"fmt"
-	"sync"
-	"sync/atomic"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -71,12 +69,6 @@ var _ = Describe("Device", func() {
 			DB:     db,
 			Status: stat,
 			Rack:   rackSvc,
-			Properties: map[string]func(msgpack.EncodedJSON) error{
-				checkedMake: device.CheckProperties[checkedProperties](),
-				unreservedMake: device.CheckProperties(
-					checkedProperties.CheckUnreserved,
-				),
-			},
 		}))
 		tx = DeferClose(db.OpenTx())
 		w = svc.NewWriter(tx)
@@ -278,97 +270,6 @@ var _ = Describe("Device", func() {
 			},
 		)
 
-		DescribeTable(
-			"Should keep the live status when an apply renames or moves the device",
-			func(
-				ctx SpecContext,
-				change func(context.Context, device.Device) []device.Action,
-			) {
-				d := device.Device{
-					Key:      "keep-status-device",
-					Rack:     rackSvc.EmbeddedKey,
-					Location: "keep-loc",
-					Name:     "Keep Device",
-					Make:     "Test Make",
-					Model:    "Test Model",
-				}
-				Expect(w.Create(ctx, &d)).To(Succeed())
-				live := device.Status{
-					Owner:   new(d.ResourceID()),
-					Name:    d.Name,
-					Time:    telem.Now(),
-					Variant: status.VariantSuccess,
-					Message: "Device is connected",
-					Details: device.StatusDetails{Rack: d.Rack},
-				}
-				Expect(stat.NewWriter(tx).Set(ctx, &live)).To(Succeed())
-				Expect(w.Apply(ctx, d.Key, change(ctx, d)...)).To(Succeed())
-				var updated device.Device
-				Expect(svc.NewRetrieve().
-					Where(device.MatchKeys(d.Key)).
-					Entry(&updated).
-					Exec(ctx, tx)).To(Succeed())
-				var stored device.Status
-				Expect(stat.NewRetrieve[device.StatusDetails]().
-					Where(status.MatchOwners[device.StatusDetails](d.ResourceID())).
-					Entry(&stored).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(stored.Variant).To(Equal(status.VariantSuccess))
-				Expect(stored.Message).To(Equal("Device is connected"))
-				Expect(stored.Time).To(Equal(live.Time))
-				Expect(stored.Name).To(Equal(updated.Name))
-				Expect(stored.Details.Rack).To(Equal(updated.Rack))
-			},
-			Entry(
-				"renamed",
-				func(context.Context, device.Device) []device.Action {
-					return []device.Action{device.NewSetAction(device.SetPayload{
-						Path:  []string{"name"},
-						Value: "Renamed Device",
-					})}
-				},
-			),
-			Entry(
-				"moved under another device",
-				func(ctx context.Context, d device.Device) []device.Action {
-					GinkgoHelper()
-					return []device.Action{device.NewSetRackAction(
-						device.SetRackPayload{
-							Rack:   d.Rack,
-							Parent: createChassis(ctx, w, d.Rack),
-						},
-					)}
-				},
-			),
-			Entry(
-				"renamed and moved under another device",
-				func(ctx context.Context, d device.Device) []device.Action {
-					GinkgoHelper()
-					return []device.Action{
-						device.NewSetAction(device.SetPayload{
-							Path:  []string{"name"},
-							Value: "Renamed Device",
-						}),
-						device.NewSetRackAction(device.SetRackPayload{
-							Rack:   d.Rack,
-							Parent: createChassis(ctx, w, d.Rack),
-						}),
-					}
-				},
-			),
-			Entry(
-				"moved to another rack",
-				func(ctx context.Context, _ device.Device) []device.Action {
-					GinkgoHelper()
-					r := rack.Rack{Name: "Destination Rack"}
-					Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
-					return []device.Action{
-						device.NewSetRackAction(device.SetRackPayload{Rack: r.Key}),
-					}
-				},
-			),
-		)
-
 		It(
 			"Should refuse a status whose device does not exist",
 			func(ctx SpecContext) {
@@ -418,131 +319,6 @@ var _ = Describe("Device", func() {
 				Expect(*module.Parent).To(Equal(chassisID))
 			},
 		)
-	})
-	Describe("Properties", func() {
-		newDevice := func(deviceMake string, props msgpack.EncodedJSON) device.Device {
-			return device.Device{
-				Key:        "checked",
-				Rack:       rackSvc.EmbeddedKey,
-				Location:   "checked",
-				Name:       "checked",
-				Make:       deviceMake,
-				Model:      "checked",
-				Properties: props,
-			}
-		}
-
-		It("Should create a device whose properties pass the check of its make", func(
-			ctx SpecContext,
-		) {
-			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 502})
-			Expect(w.Create(ctx, &d)).To(Succeed())
-		})
-
-		It("Should refuse a device whose properties fail the check of its make", func(
-			ctx SpecContext,
-		) {
-			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 0})
-			err := w.Create(ctx, &d)
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(
-				ContainSubstring("properties.port: must be greater than 0"),
-			))
-		})
-
-		It("Should refuse a device whose properties do not decode", func(
-			ctx SpecContext,
-		) {
-			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": "modbus"})
-			err := w.Create(ctx, &d)
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(ContainSubstring("properties: ")))
-		})
-
-		It("Should create a device whose properties pass each check of its make", func(
-			ctx SpecContext,
-		) {
-			d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 5020})
-			Expect(w.Create(ctx, &d)).To(Succeed())
-		})
-
-		It(
-			"Should refuse a device whose properties fail a check after validation",
-			func(
-				ctx SpecContext,
-			) {
-				d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 502})
-				err := w.Create(ctx, &d)
-				Expect(err).To(MatchError(validate.ErrValidation))
-				Expect(err).To(MatchError(
-					ContainSubstring("properties.port: must not be reserved"),
-				))
-			},
-		)
-
-		It("Should not run the checks of a make when validation fails", func(
-			ctx SpecContext,
-		) {
-			d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 0})
-			err := w.Create(ctx, &d)
-			Expect(err).To(MatchError(
-				ContainSubstring("properties.port: must be greater than 0"),
-			))
-			Expect(err).ToNot(MatchError(ContainSubstring("must not be reserved")))
-		})
-
-		It("Should store any properties on a device of a make with no check", func(
-			ctx SpecContext,
-		) {
-			d := newDevice("unchecked", msgpack.EncodedJSON{"port": "modbus"})
-			Expect(w.Create(ctx, &d)).To(Succeed())
-		})
-
-		It("Should refuse an edit that breaks the properties of a device", func(
-			ctx SpecContext,
-		) {
-			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 502})
-			Expect(w.Create(ctx, &d)).To(Succeed())
-			err := w.Apply(ctx, d.Key, device.NewSetAction(device.SetPayload{
-				Path:  []string{"properties", "port"},
-				Value: 0,
-			}))
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(
-				ContainSubstring("properties.port: must be greater than 0"),
-			))
-		})
-	})
-
-	Describe("CreateMany", func() {
-		It("Should create multiple devices", func(ctx SpecContext) {
-			devices := []device.Device{
-				{
-					Key:      "device-many-1",
-					Rack:     rackSvc.EmbeddedKey,
-					Location: "loc-1",
-					Name:     "Device 1",
-					Make:     "Test Make",
-					Model:    "Test Model",
-				},
-				{
-					Key:      "device-many-2",
-					Rack:     rackSvc.EmbeddedKey,
-					Location: "loc-2",
-					Name:     "Device 2",
-					Make:     "Test Make",
-					Model:    "Test Model",
-				},
-			}
-			Expect(w.CreateMany(ctx, &devices)).To(Succeed())
-
-			var retrieved []device.Device
-			Expect(svc.NewRetrieve().Where(device.MatchKeys(
-				devices[0].Key,
-				devices[1].Key,
-			)).Entries(&retrieved).Exec(ctx, tx)).To(Succeed())
-			Expect(retrieved).To(HaveLen(2))
-		})
 	})
 	Describe("Parent", func() {
 		It("Should find the devices that a device holds", func(ctx SpecContext) {
@@ -600,63 +376,6 @@ var _ = Describe("Device", func() {
 			Expect(top[0].Key).To(Equal(*chassis))
 		})
 
-		It("Should move a device to another parent", func(ctx SpecContext) {
-			chassisA := createChassis(ctx, w, rackSvc.EmbeddedKey)
-			chassisB := createChassis(ctx, w, rackSvc.EmbeddedKey)
-			module := device.Device{
-				Key:      "pd-moving-module",
-				Rack:     rackSvc.EmbeddedKey,
-				Location: "slot-1",
-				Name:     "Moving Module",
-				Make:     "Test Make",
-				Model:    "Test Model",
-				Parent:   chassisA,
-			}
-			Expect(w.Create(ctx, &module)).To(Succeed())
-			Expect(w.Apply(
-				ctx,
-				module.Key,
-				device.NewSetRackAction(device.SetRackPayload{
-					Rack:   module.Rack,
-					Parent: chassisB,
-				}),
-			)).To(Succeed())
-			Expect(svc.NewRetrieve().
-				Where(device.MatchParents(*chassisA)).
-				Exists(ctx, tx)).To(BeFalse())
-			Expect(svc.NewRetrieve().
-				Where(device.MatchParents(*chassisB)).
-				Exists(ctx, tx)).To(BeTrue())
-		})
-
-		It(
-			"Should clear the parent of a device moved without one",
-			func(ctx SpecContext) {
-				chassis := createChassis(ctx, w, rackSvc.EmbeddedKey)
-				module := device.Device{
-					Key:      "pd-cleared-module",
-					Rack:     rackSvc.EmbeddedKey,
-					Location: "slot-1",
-					Name:     "Cleared Module",
-					Make:     "Test Make",
-					Model:    "Test Model",
-					Parent:   chassis,
-				}
-				Expect(w.Create(ctx, &module)).To(Succeed())
-				Expect(w.Apply(
-					ctx,
-					module.Key,
-					device.NewSetRackAction(device.SetRackPayload{Rack: module.Rack}),
-				)).To(Succeed())
-				var res device.Device
-				Expect(svc.NewRetrieve().
-					Where(device.MatchKeys(module.Key)).
-					Entry(&res).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(res.Parent).To(BeNil())
-			},
-		)
-
 		It("Should refuse a parent that does not exist", func(ctx SpecContext) {
 			missing := device.Key("pd-missing-chassis")
 			module := device.Device{
@@ -672,31 +391,6 @@ var _ = Describe("Device", func() {
 				To(MatchError(
 					"parent: device pd-missing-chassis does not exist: validation error",
 				))
-		})
-
-		It("Should refuse a device that holds itself", func(ctx SpecContext) {
-			chassis := createChassis(ctx, w, rackSvc.EmbeddedKey)
-			module := device.Device{
-				Key:      "pd-loop-module",
-				Rack:     rackSvc.EmbeddedKey,
-				Location: "slot-1",
-				Name:     "Loop Module",
-				Make:     "Test Make",
-				Model:    "Test Model",
-				Parent:   chassis,
-			}
-			Expect(w.Create(ctx, &module)).To(Succeed())
-			Expect(w.Apply(
-				ctx,
-				*chassis,
-				device.NewSetRackAction(device.SetRackPayload{
-					Rack:   rackSvc.EmbeddedKey,
-					Parent: &module.Key,
-				}),
-			)).To(MatchError(fmt.Sprintf(
-				"parent: device %s would form a cycle: validation error",
-				*chassis,
-			)))
 		})
 
 		It("Should delete the devices a deleted device holds", func(ctx SpecContext) {
@@ -739,57 +433,6 @@ var _ = Describe("Device", func() {
 			}
 			Expect(w.Create(ctx, &d)).To(Succeed())
 		})
-		retrieve := func(ctx context.Context) device.Device {
-			GinkgoHelper()
-			var res device.Device
-			Expect(svc.NewRetrieve().
-				Where(device.MatchKeys(d.Key)).
-				Entry(&res).
-				Exec(ctx, tx)).To(Succeed())
-			return res
-		}
-
-		It("Should move a device into a group under its rack", func(ctx SpecContext) {
-			g := createGroup(ctx, d.Rack)
-			Expect(w.SetGroup(ctx, &g, d.Key)).To(Succeed())
-			Expect(retrieve(ctx).Group).To(Equal(&g))
-		})
-
-		It("Should refuse a group under another rack", func(ctx SpecContext) {
-			g := createGroup(ctx, rackSvc.EmbeddedKey)
-			Expect(w.SetGroup(ctx, &g, d.Key)).
-				To(MatchError(ContainSubstring("does not sit under rack")))
-			Expect(retrieve(ctx).Group).To(BeNil())
-		})
-
-		It("Should keep the group of a renamed device", func(ctx SpecContext) {
-			g := createGroup(ctx, d.Rack)
-			Expect(w.SetGroup(ctx, &g, d.Key)).To(Succeed())
-			Expect(w.Rename(ctx, d.Key, "Renamed Device")).To(Succeed())
-			Expect(retrieve(ctx).Group).To(Equal(&g))
-		})
-
-		It(
-			"Should refuse to move a device with a parent into a group",
-			func(ctx SpecContext) {
-				g := createGroup(ctx, d.Rack)
-				d.Parent = createChassis(ctx, w, d.Rack)
-				Expect(w.Apply(
-					ctx,
-					d.Key,
-					device.NewSetRackAction(device.SetRackPayload{
-						Rack:   d.Rack,
-						Parent: d.Parent,
-					}),
-				)).To(Succeed())
-				Expect(w.SetGroup(ctx, &g, d.Key)).To(MatchError(fmt.Sprintf(
-					"group: a device held by device %s cannot sit in a group: "+
-						"validation error",
-					*d.Parent,
-				)))
-				Expect(retrieve(ctx).Group).To(BeNil())
-			},
-		)
 
 		It(
 			"Should refuse a new device with a parent and a group",
@@ -990,97 +633,6 @@ var _ = Describe("Device", func() {
 			Expect(res).To(ConsistOf(d2a))
 		})
 	})
-	Describe("Rename", func() {
-		It(
-			"Should rename a device and its status, keeping every other field",
-			func(ctx SpecContext) {
-				d := device.Device{
-					Key:        "rename-device",
-					Rack:       rackSvc.EmbeddedKey,
-					Location:   "dev-rename",
-					Name:       "Before",
-					Make:       "Test Make",
-					Model:      "Test Model",
-					Configured: true,
-					Properties: msgpack.EncodedJSON{"host": "10.0.0.1"},
-					Status: &device.Status{
-						Variant: status.VariantSuccess,
-						Message: "Connected",
-						Time:    telem.Now(),
-					},
-				}
-				Expect(w.Create(ctx, &d)).To(Succeed())
-				Expect(w.Rename(ctx, d.Key, "After")).To(Succeed())
-				var res device.Device
-				Expect(svc.NewRetrieve().
-					Where(device.MatchKeys(d.Key)).
-					Entry(&res).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(res.Name).To(Equal("After"))
-				Expect(res.Location).To(Equal(d.Location))
-				Expect(res.Make).To(Equal(d.Make))
-				Expect(res.Model).To(Equal(d.Model))
-				Expect(res.Rack).To(Equal(d.Rack))
-				Expect(res.Configured).To(BeTrue())
-				Expect(res.Properties).To(Equal(d.Properties))
-				var renamed device.Status
-				Expect(stat.NewRetrieve[device.StatusDetails]().
-					Where(status.MatchOwners[device.StatusDetails](d.ResourceID())).
-					Entry(&renamed).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(renamed.Name).To(Equal("After"))
-				Expect(renamed.Variant).To(Equal(status.VariantSuccess))
-				Expect(renamed.Message).To(Equal("Connected"))
-				Expect(renamed.Owner).To(HaveValue(Equal(d.ResourceID())))
-			},
-		)
-		It("Should return a validation error for an empty name", func(ctx SpecContext) {
-			d := device.Device{
-				Key:      "rename-device-empty",
-				Rack:     rackSvc.EmbeddedKey,
-				Location: "dev-rename-empty",
-				Name:     "Before",
-				Make:     "Test Make",
-				Model:    "Test Model",
-			}
-			Expect(w.Create(ctx, &d)).To(Succeed())
-			Expect(w.Rename(ctx, d.Key, "")).
-				To(MatchError(ContainSubstring("name: required")))
-		})
-		It(
-			"Should return a not found error for a missing device",
-			func(ctx SpecContext) {
-				Expect(w.Rename(ctx, "missing-device", "After")).
-					To(MatchError(query.ErrNotFound))
-			},
-		)
-		It("Should write the default status when the device has none", func(
-			ctx SpecContext,
-		) {
-			d := device.Device{
-				Key:      "rename-device-no-status",
-				Rack:     rackSvc.EmbeddedKey,
-				Location: "dev-rename-no-status",
-				Name:     "Before",
-				Make:     "Test Make",
-				Model:    "Test Model",
-			}
-			Expect(w.Create(ctx, &d)).To(Succeed())
-			sw := stat.NewWriter(tx)
-			Expect(sw.DeleteOwned(ctx, d.ResourceID())).
-				To(Succeed())
-			Expect(w.Rename(ctx, d.Key, "After")).To(Succeed())
-			var s device.Status
-			Expect(stat.NewRetrieve[device.StatusDetails]().
-				Where(status.MatchOwners[device.StatusDetails](d.ResourceID())).
-				Entry(&s).
-				Exec(ctx, tx)).To(Succeed())
-			Expect(s.Name).To(Equal("After"))
-			Expect(s.Variant).To(Equal(status.VariantDisabled))
-			Expect(s.Message).To(Equal("Device status unknown"))
-			Expect(s.Details.Rack).To(Equal(rackSvc.EmbeddedKey))
-		})
-	})
 	Describe("Group", func() {
 		var underRack group.Group
 		BeforeEach(func(ctx SpecContext) {
@@ -1110,31 +662,6 @@ var _ = Describe("Device", func() {
 				Exec(ctx, tx)).To(Succeed())
 			return d.Group
 		}
-
-		It(
-			"Should move a device into a group under its rack and back out",
-			func(ctx SpecContext) {
-				Expect(createDevice(ctx, "grouped", nil)).To(Succeed())
-				Expect(w.SetGroup(ctx, &underRack.Key, "grouped")).To(Succeed())
-				Expect(retrieveGroup(ctx, "grouped")).To(Equal(&underRack.Key))
-				Expect(w.SetGroup(ctx, nil, "grouped")).To(Succeed())
-				Expect(retrieveGroup(ctx, "grouped")).To(BeNil())
-			},
-		)
-
-		It(
-			"Should reject a group that does not sit under the device's rack",
-			func(ctx SpecContext) {
-				top := group.Group{Name: "Top", Scope: resource.TypeDevice}
-				Expect(groupSvc.NewWriter(tx).Create(ctx, &top)).To(Succeed())
-				Expect(createDevice(ctx, "elsewhere", nil)).To(Succeed())
-				Expect(w.SetGroup(ctx, &top.Key, "elsewhere")).To(MatchError(
-					"group: group Top does not sit under rack " +
-						rackSvc.EmbeddedKey.ResourceID().Key + ": validation error",
-				))
-				Expect(retrieveGroup(ctx, "elsewhere")).To(BeNil())
-			},
-		)
 
 		It("Should create a device in a group under its rack", func(ctx SpecContext) {
 			Expect(createDevice(ctx, "created", &underRack.Key)).To(Succeed())
@@ -1180,57 +707,6 @@ var _ = Describe("Device", func() {
 					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 			},
 		)
-	})
-	Describe("Observe", func() {
-		It("Should notify when a device is created", func(ctx SpecContext) {
-			db := DeferClose(gorp.Wrap(memkv.New()))
-			StartRun(db.Run)
-			MustOpen(label.OpenService(ctx, label.ServiceConfig{
-				DB: db,
-			}))
-			stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-				DB: db,
-			}))
-			roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
-				DB: db,
-			}))
-			rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-				DB:      db,
-				HostKey: 1,
-				Status:  stat,
-				DriverRole: MustSucceed(
-					racktestutil.CreateDriverRole(ctx, db, roleSvc),
-				),
-			}))
-			svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
-				DB:     db,
-				Status: stat,
-				Rack:   rackSvc,
-			}))
-			var created atomic.Value
-			disconnect := svc.Observe().OnChange(
-				func(ctx context.Context, r gorp.TxReader[device.Key, device.Device]) {
-					for change := range r {
-						if change.Kind != gorp.ChangeDelete {
-							created.Store(change.Value.Name)
-						}
-					}
-				},
-			)
-			defer disconnect()
-			d := device.Device{
-				Key:      "observed",
-				Rack:     rackSvc.EmbeddedKey,
-				Location: "dev1",
-				Name:     "Observed",
-				Make:     "Test Make",
-				Model:    "Test Model",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &d)
-			})).To(Succeed())
-			Eventually(created.Load).Should(Equal("Observed"))
-		})
 	})
 	Describe("Suspect Rack", func() {
 		It(
@@ -1307,7 +783,7 @@ var _ = Describe("Device", func() {
 				Location: "bay7",
 			}
 			Expect(w.Create(ctx, &d)).To(Succeed())
-			return device.ResourceID(d.Key)
+			return d.ResourceID()
 		}
 
 		It(
@@ -1376,8 +852,12 @@ var _ = Describe("Device", func() {
 			Expect(svc.Resources().Retrieve(
 				ctx,
 				tx,
-				[]resource.ID{device.ResourceID("missing-device"), d.ResourceID()},
-			)).To(Equal([]resource.Resource{{ID: d.ResourceID(), Name: d.Name}}))
+				[]resource.ID{
+					device.Device{Key: "missing-device"}.ResourceID(),
+					d.ResourceID(),
+				},
+			),
+			).To(Equal([]resource.Resource{{ID: d.ResourceID(), Name: d.Name}}))
 		})
 
 		It("Should list each device by its name", func(ctx SpecContext) {
@@ -1411,96 +891,6 @@ func createChassis(ctx context.Context, w device.Writer, rackKey rack.Key) *devi
 	Expect(w.Create(ctx, &d)).To(Succeed())
 	return &d.Key
 }
-
-var _ = Describe("Writer in concurrent transactions", func() {
-	It(
-		"Should keep the group that a move writes during concurrent applies",
-		func(ctx SpecContext) {
-			db := DeferClose(gorp.Wrap(memkv.New()))
-			StartRun(db.Run)
-			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: channeltestutil.NameRules(),
-				DB:        db,
-			}))
-			stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-				DB: db,
-			}))
-			roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
-				DB: db,
-			}))
-			rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-				DB:      db,
-				HostKey: 1,
-				Status:  stat,
-				DriverRole: MustSucceed(
-					racktestutil.CreateDriverRole(ctx, db, roleSvc),
-				),
-			}))
-			svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
-				DB:     db,
-				Status: stat,
-				Rack:   rackSvc,
-			}))
-			groups := make([]group.Group, 50)
-			for i := range groups {
-				groups[i] = group.Group{
-					Name:   fmt.Sprintf("Concurrent %d", i),
-					Parent: new(rackSvc.EmbeddedKey.ResourceID()),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &groups[i])
-				})).To(Succeed())
-			}
-			d := device.Device{
-				Key:      "concurrent",
-				Rack:     rackSvc.EmbeddedKey,
-				Location: "concurrent",
-				Name:     "concurrent",
-				Make:     "Test Make",
-				Model:    "Test Model",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &d)
-			})).To(Succeed())
-			retrieveGroup := func() *group.Key {
-				GinkgoHelper()
-				var stored device.Device
-				Expect(svc.NewRetrieve().
-					Where(device.MatchKeys(d.Key)).
-					Entry(&stored).
-					Exec(ctx, db)).To(Succeed())
-				return stored.Group
-			}
-			var (
-				wg    sync.WaitGroup
-				moved atomic.Bool
-			)
-			for range 4 {
-				wg.Go(func() {
-					defer GinkgoRecover()
-					for !moved.Load() {
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).Rename(ctx, d.Key, "renamed")
-						})).To(Succeed())
-					}
-				})
-			}
-			wg.Go(func() {
-				defer GinkgoRecover()
-				defer moved.Store(true)
-				for _, g := range groups {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
-					})).
-						To(Succeed())
-					Expect(retrieveGroup()).To(Equal(&g.Key))
-				}
-			})
-			wg.Wait()
-			Expect(retrieveGroup()).To(Equal(&groups[len(groups)-1].Key))
-		},
-	)
-})
 
 var _ = Describe("References", func() {
 	var (
@@ -1588,30 +978,4 @@ var _ = Describe("References", func() {
 	})
 })
 
-// checkedMake is the make whose devices the specs check with checkedProperties.
-const checkedMake = "checked"
-
-// checkedProperties is the properties of a device of checkedMake.
-type checkedProperties struct {
-	Port int `json:"port"`
-}
-
-func (p checkedProperties) Validate() error {
-	v := validate.New("properties")
-	v.GreaterThan("port", p.Port, 0)
-	return v.Error()
-}
-
-// unreservedMake is the make whose devices the specs check with checkedProperties and
-// then CheckUnreserved.
-const unreservedMake = "unreserved"
-
-// CheckUnreserved refuses a port below 1024.
-func (p checkedProperties) CheckUnreserved() error {
-	v := validate.New("properties")
-	v.Ternary("port", p.Port < 1024, "must not be reserved")
-	return v.Error()
-}
-
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

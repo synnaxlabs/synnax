@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -189,12 +190,12 @@ var _ = Describe("ScanTask", func() {
 
 	open := func(interval time.Duration) *driver.ScanTask {
 		GinkgoHelper()
-		st := MustSucceed(driver.NewScanTask(driver.DeviceScanTaskConfig{
+		st := MustSucceed(driver.NewScanTask(deviceScanTaskConfig{
 			Channel:            channelSvc,
 			Scanner:            scanner,
 			DB:                 db,
 			Status:             statusSvc,
-			Resources:          driver.DeviceResources(deviceSvc, deviceMake, rackKey),
+			Resources:          newDeviceResources(db, deviceSvc, deviceMake, rackKey),
 			ReachableMessage:   "Broker connected",
 			UnreachableMessage: "Failed to reach broker",
 			Task:               t,
@@ -213,6 +214,13 @@ var _ = Describe("ScanTask", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return write(deviceSvc.NewWriter(tx))
 		})).To(Succeed())
+	}
+
+	// setDevice stores dev with no change to its status.
+	setDevice := func(ctx context.Context, dev device.Device) {
+		GinkgoHelper()
+		Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+			To(Succeed())
 	}
 
 	createDevice := func(ctx context.Context, deviceMake string) device.Device {
@@ -247,9 +255,9 @@ var _ = Describe("ScanTask", func() {
 		]
 		DescribeTable("Should reject a configuration with a missing resource function",
 			func(field string, unset func(*deviceResources)) {
-				res := driver.DeviceResources(deviceSvc, deviceMake, rackKey)
+				res := newDeviceResources(db, deviceSvc, deviceMake, rackKey)
 				unset(&res)
-				Expect(driver.NewScanTask(driver.DeviceScanTaskConfig{
+				Expect(driver.NewScanTask(deviceScanTaskConfig{
 					Channel:            channelSvc,
 					Scanner:            scanner,
 					DB:                 db,
@@ -397,9 +405,8 @@ var _ = Describe("ScanTask", func() {
 			st := open(time.Hour)
 			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 			Eventually(scanner.started).Should(Receive())
-			writeDevices(ctx, func(w device.Writer) error {
-				return w.Rename(ctx, dev.Key, "Renamed broker")
-			})
+			dev.Name = "Renamed broker"
+			setDevice(ctx, dev)
 			Eventually(func(g Gomega) {
 				g.Expect(deviceStatus(ctx, dev).Message).To(Equal("Broker connected"))
 			}).Should(Succeed())
@@ -418,17 +425,13 @@ var _ = Describe("ScanTask", func() {
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(scanner.started).Should(Receive())
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Apply(ctx, dev.Key, device.NewSetRackAction(
-						device.SetRackPayload{Rack: other.Key},
-					))
-				})
+				dev.Rack = other.Key
+				setDevice(ctx, dev)
 				Eventually(func() int { return scanner.checkCount(dev.Key) }).
 					Should(BeNumerically(">", 0))
 				Consistently(func(g Gomega) {
 					stat := deviceStatus(ctx, dev)
 					g.Expect(stat.Message).To(Equal("Device status unknown"))
-					g.Expect(stat.Details.Rack).To(Equal(other.Key))
 				}, 100*time.Millisecond).Should(Succeed())
 			},
 		)
@@ -664,3 +667,75 @@ var _ = Describe("ScanTask", func() {
 		})
 	})
 })
+
+type deviceScanTaskConfig = driver.ScanTaskConfig[
+	device.Key,
+	device.Device,
+	device.StatusDetails,
+]
+
+// observeDevices notifies its caller of the device changes of each commit to db.
+func observeDevices(
+	db *gorp.DB,
+) observe.Observable[gorp.TxReader[device.Key, device.Device]] {
+	return observe.Translator[gorp.Commit, gorp.TxReader[device.Key, device.Device]]{
+		Observable: db.Observe(),
+		Translate: func(
+			_ context.Context,
+			c gorp.Commit,
+		) (gorp.TxReader[device.Key, device.Device], bool) {
+			r := func(yield func(gorp.EntryChange[device.Key, device.Device]) bool) {
+				defer GinkgoRecover()
+				for _, ch := range c.Changes {
+					if ch.Record.Table != "device" {
+						continue
+					}
+					change := gorp.EntryChange[device.Key, device.Device]{
+						Key:  ch.Record.Key,
+						Kind: ch.Kind,
+					}
+					if ch.Kind != gorp.ChangeDelete {
+						Expect(db.Decode(ch.Value, &change.Value)).To(Succeed())
+					}
+					if !yield(change) {
+						return
+					}
+				}
+			}
+			for range r {
+				return r, true
+			}
+			return nil, false
+		},
+	}
+}
+
+func newDeviceResources(
+	db *gorp.DB,
+	devices *device.Service,
+	deviceMake string,
+	rackKey rack.Key,
+) driver.Resources[device.Key, device.Device, device.StatusDetails] {
+	return driver.Resources[device.Key, device.Device, device.StatusDetails]{
+		Observe: observeDevices(db),
+		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]device.Device, error) {
+			var devs []device.Device
+			err := devices.NewRetrieve().
+				Where(device.And(
+					device.MatchMakes(deviceMake),
+					device.MatchRacks(rackKey),
+				)).
+				Entries(&devs).
+				Exec(ctx, snap)
+			return devs, err
+		},
+		Owns: func(d device.Device) bool {
+			return d.Make == deviceMake && d.Rack == rackKey
+		},
+		Name: func(d device.Device) string { return d.Name },
+		Details: func(d device.Device, connected bool) device.StatusDetails {
+			return device.StatusDetails{Rack: d.Rack, Connected: connected}
+		},
+		Connected: func(d device.StatusDetails) bool { return d.Connected },
+	}
+}

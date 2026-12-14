@@ -8,20 +8,29 @@
 // included in the file licenses/APL.txt.
 
 import { CSS as PCSS } from "@synnaxlabs/lyra/css";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { array, direction, type location, xy } from "@synnaxlabs/x";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import {
+  array,
+  direction,
+  type location,
+  TimeSpan,
+  TimeStamp,
+  xy,
+} from "@synnaxlabs/x";
 import { type MouseEvent as ReactMouseEvent, type ReactElement, useRef } from "react";
 
 import { CSS } from "@/platform/css";
-import { type Toolbar, useVisibleKeys } from "@/platform/nav/toolbar";
+import { toggleCommand, type Toolbar, useVisibleKeys } from "@/platform/nav/toolbar";
+
+// A press of the toggle within this window of the last press pins the drawer.
+const DOUBLE_PRESS = TimeSpan.milliseconds(300);
 
 export interface UseItemProps {
-  trigger?: Triggers.Trigger;
+  /** The command that toggles the drawer, from {@link toggleCommand}. */
+  command: string;
   /** Edge the hosting bar sits on; orients the hover-dismiss axis. */
   bar?: location.Outer;
-  visible?: boolean;
   onStartHover: () => void;
   onStopHover: () => void;
   onToggle: () => void;
@@ -35,16 +44,15 @@ export interface UseItemReturn {
 }
 
 /**
- * Implements the interaction mechanics of a toolbar item that opens a drawer:
- * dwelling on the item starts a hover preview, moving along the bar dismisses it,
- * the trigger toggles the drawer, and a double-tap trigger pins it. Returns handlers
- * to spread onto the item element; onClick only cancels a pending hover preview, so
- * compose it with the item's own select handler.
+ * Implements the interaction mechanics of a toolbar item that opens a drawer: dwelling
+ * on the item starts a hover preview, moving along the bar dismisses it, the command
+ * toggles the drawer, and each press within 300 ms of the last pins it. Returns
+ * handlers to spread onto the item element; onClick only cancels a pending hover
+ * preview, so compose it with the item's own select handler.
  */
 export const useItem = ({
-  trigger,
+  command,
   bar = "left",
-  visible = true,
   onStartHover,
   onStopHover,
   onToggle,
@@ -52,25 +60,13 @@ export const useItem = ({
 }: UseItemProps): UseItemReturn => {
   const positionRef = useRef<xy.XY>({ ...xy.ZERO });
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const visibleRef = useSyncedRef(visible);
+  const lastPress = useRef<TimeStamp | null>(null);
 
-  const triggers =
-    trigger == null || trigger.length === 0 ? [] : [trigger, [trigger[0], trigger[0]]];
-
-  Triggers.use({
-    triggers,
-    loose: false,
-    callback: (e: Triggers.UseEvent) => {
-      if (
-        !visibleRef.current ||
-        e.stage !== "start" ||
-        (e.prevTriggers.length > 0 && e.prevTriggers[0].length > 1)
-      )
-        return;
-      const isDouble = e.triggers.some((t) => t.length === 2);
-      if (isDouble) onPin();
-      else onToggle();
-    },
+  Shortcut.useCommand(command, () => {
+    const prev = lastPress.current;
+    lastPress.current = TimeStamp.now();
+    if (prev != null && TimeStamp.since(prev).lessThan(DOUBLE_PRESS)) onPin();
+    else onToggle();
   });
 
   const cancelPending = () => {
@@ -114,27 +110,24 @@ interface MenuItemProps {
   onPin: (key: string) => void;
 }
 
-const MenuItem = ({
+// Mounts only while visible, so a hidden toolbar's key does nothing.
+const VisibleMenuItem = ({
   item,
-  visible,
   selected,
   onStartHover,
   onStopHover,
   onToggle,
   onPin,
-}: MenuItemProps): ReactElement | null => {
-  const { key, icon, tooltip, trigger } = item;
+}: Omit<MenuItemProps, "visible">): ReactElement => {
+  const { key, icon, tooltip } = item;
+  const command = toggleCommand(item);
   const itemProps = useItem({
-    trigger,
-    visible,
+    command,
     onStartHover: () => onStartHover(key),
     onStopHover,
     onToggle: () => onToggle(key),
     onPin: () => onPin(key),
   });
-
-  if (!visible) return null;
-
   return (
     <PMenu.Item
       key={key}
@@ -142,15 +135,18 @@ const MenuItem = ({
       {...itemProps}
       itemKey={key}
       size="medium"
-      triggerIndicator={trigger}
-      // The visible content is an icon plus a trigger-key hint, neither of
-      // which names the item, so the tooltip doubles as the accessible name.
+      shortcut={command}
+      // The visible content is an icon plus a key hint, neither of which names the
+      // item, so the tooltip doubles as the accessible name.
       aria-label={tooltip}
     >
       {icon}
     </PMenu.Item>
   );
 };
+
+const MenuItem = ({ visible, ...rest }: MenuItemProps): ReactElement | null =>
+  visible ? <VisibleMenuItem {...rest} /> : null;
 
 export interface MenuProps
   extends

@@ -87,7 +87,7 @@ class CoreRestart(TestCase):
             log_path=self.results_dir / "driver.log",
         )
         self._scratch = connection.create_client()
-        self._rack = self._wait_for_driver(since=sy.TimeStamp(0))
+        self._rack = self._wait_for_driver(since=sy.Timestamp(0))
         create_virtual_channels(
             self._scratch,
             [
@@ -98,7 +98,7 @@ class CoreRestart(TestCase):
             ],
         )
 
-    def _wait_for_driver(self, since: sy.TimeStamp) -> sy.Rack:
+    def _wait_for_driver(self, since: sy.Timestamp) -> sy.Rack:
         """Return the rack of the standalone Driver once it reports itself running
         after since."""
 
@@ -123,7 +123,7 @@ class CoreRestart(TestCase):
     def _status_of(self, key: sy.task.Key) -> sy.task.Status | None:
         return self._scratch.tasks.retrieve(key, include_status=True).status
 
-    def _expect_running(self, key: sy.task.Key, since: sy.TimeStamp) -> None:
+    def _expect_running(self, key: sy.task.Key, since: sy.Timestamp) -> None:
         """Fail unless a running status for the task is written after since. The
         Core keeps the status from before its restart, so an older one proves
         nothing, and can write a stopped one of its own before the Driver's."""
@@ -165,7 +165,7 @@ class CoreRestart(TestCase):
         self.log("Entering the hold stage with the pressure high")
         with self._scratch.open_streamer([HELD, VENTED]) as streamer:
             with self._scratch.open_writer(
-                start=sy.TimeStamp.now(),
+                start=sy.Timestamp.now(),
                 channels=[START, PRESSURE],
                 enable_auto_commit=True,
             ) as w:
@@ -176,9 +176,9 @@ class CoreRestart(TestCase):
                 self._read_until(streamer, HELD, STATUS_TIMEOUT)
 
         self.log("Restarting the Core")
-        stopped = sy.TimeStamp.now()
+        stopped = sy.Timestamp.now()
         self._core.restart()
-        restarted = sy.TimeStamp.now()
+        restarted = sy.Timestamp.now()
         self._scratch = self._core.core.connection.create_client()
         self._wait_for_driver(since=restarted)
         self.log("The Driver reconnected")
@@ -187,7 +187,7 @@ class CoreRestart(TestCase):
         self.log("Dropping the pressure, which only the hold stage reads")
         with self._scratch.open_streamer([HELD, VENTED]) as streamer:
             with self._scratch.open_writer(
-                start=sy.TimeStamp.now(),
+                start=sy.Timestamp.now(),
                 channels=[PRESSURE],
                 enable_auto_commit=True,
             ) as w:

@@ -33,6 +33,8 @@ message StatusDetails {
   uint32 rack = 1;
   // slave is the key of the slave.
   string slave = 2;
+  // connected is true when the Driver found the slave on the bus in its last scan.
+  bool connected = 3;
 }
 
 // OpMode is a synchronization mode that a slave lists in its SII.
@@ -162,6 +164,151 @@ message WriteBinding {
   optional uint32 state = 4;
 }
 
+// Address is the address of a CoE object of a slave.
+message Address {
+  // index is the CoE object dictionary index of the object.
+  uint32 index = 1;
+  // sub_index is the CoE object dictionary sub-index of the object.
+  uint32 sub_index = 2;
+}
+message Float64List {
+  repeated double values = 1;
+}
+
+// Condition is a test of the value of a setting.
+message Condition {
+  // index is the CoE object dictionary index of the object.
+  uint32 index = 1;
+  // sub_index is the CoE object dictionary sub-index of the object.
+  uint32 sub_index = 2;
+  // values holds when the object holds one of these values.
+  Float64List values = 3;
+  // above holds when the object holds a value above this one.
+  optional double above = 4;
+}
+
+// Option is a value that a setting takes.
+message Option {
+  // value is the value of the option.
+  double value = 1;
+  // name is the name of the option, for display.
+  string name = 2;
+}
+message OptionList {
+  repeated Option values = 1;
+}
+
+// Setting is a CoE object of a slave that the user sets by name.
+message Setting {
+  // index is the CoE object dictionary index of the object.
+  uint32 index = 1;
+  // sub_index is the CoE object dictionary sub-index of the object.
+  uint32 sub_index = 2;
+  // name is the name of the setting, for display.
+  string name = 3;
+  // data_type is the data type of the object.
+  string data_type = 4;
+  // default is the value the slave holds by default.
+  double default = 5;
+  // value is the value the slave held at the scan.
+  optional double value = 6;
+  // unit is the unit of the value, for display.
+  string unit = 7;
+  // options are the values the setting takes. Absent allows any value.
+  OptionList options = 8;
+  // min is the least value of the setting.
+  optional double min = 9;
+  // max is the greatest value of the setting.
+  optional double max = 10;
+  // visible_when shows the setting only when each condition holds.
+  repeated Condition visible_when = 11;
+}
+
+// Requirement is a rule that rejects a set of setting values.
+message Requirement {
+  // when are the conditions that make the rule apply.
+  repeated Condition when = 1;
+  // then must hold when each condition in when holds.
+  Condition then = 2;
+  // message tells the user why the rule rejects a value.
+  string message = 3;
+}
+
+// Calibration is how the Driver turns the raw counts of an entry into physical values.
+message Calibration {
+  // data_type is the data type of the gain and offset.
+  string data_type = 1;
+  // index is the CoE object dictionary index of the gain and offset.
+  uint32 index = 2;
+  // gain_sub_index is the CoE object dictionary sub-index of the gain.
+  uint32 gain_sub_index = 3;
+  // offset_sub_index is the CoE object dictionary sub-index of the offset.
+  uint32 offset_sub_index = 4;
+  // divisor divides the gain.
+  double divisor = 5;
+  // raw_offset is true when the offset adds to raw counts, before the gain.
+  bool raw_offset = 6;
+}
+
+// CatalogEntry is an input entry that the catalog of a slave describes.
+message CatalogEntry {
+  // index is the CoE object dictionary index of the object.
+  uint32 index = 1;
+  // sub_index is the CoE object dictionary sub-index of the object.
+  uint32 sub_index = 2;
+  // only_read_by is the one program that reads the entry, if any.
+  optional string only_read_by = 3;
+  // calibration is the calibration of the entry, if any.
+  optional Calibration calibration = 4;
+}
+
+// CatalogInput is an input of a slave and its settings.
+message CatalogInput {
+  // entries are the entries that read the input, in every PDO layout.
+  repeated CatalogEntry entries = 1;
+  // settings are the settings of the input.
+  repeated Setting settings = 2;
+  // requires are the rules on the settings of the input.
+  repeated Requirement requires = 3;
+}
+
+// CatalogMode is the mode of a slave at the scan, as its catalog describes it.
+message CatalogMode {
+  // index is the CoE object dictionary index of the object.
+  uint32 index = 1;
+  // sub_index is the CoE object dictionary sub-index of the object.
+  uint32 sub_index = 2;
+  // value is the value the slave held at the scan.
+  double value = 3;
+  // unlisted is true when the catalog lists no mode for the value.
+  bool unlisted = 4;
+  // shared is true when other software also sets up the slave.
+  bool shared = 5;
+  // shared_with is the software that sets up the slave while Synnax reads it.
+  optional string shared_with = 6;
+  // only_read_by is the software that sets up the slave and alone reads it.
+  optional string only_read_by = 7;
+  // bus is the EtherCAT bus of the slave that Synnax is on.
+  optional uint32 bus = 8;
+  // op_mode is the synchronization mode that the mode needs.
+  optional OpModeChoice op_mode = 9;
+  // unlisted_assign_activate is the AssignActivate of a needed mode that op_modes does
+  // not list.
+  optional uint32 unlisted_assign_activate = 10;
+  // switch are the writes that make the slave standalone. Empty when it is.
+  repeated StartupParameter switch = 11;
+}
+
+// Settings are the settings that the catalog of a slave describes.
+message Settings {
+  // device are the settings of the whole slave.
+  repeated Setting device = 1;
+  // channels are the inputs of the slave and their settings.
+  repeated CatalogInput channels = 2;
+  // mode is the mode of the slave, if its catalog describes one.
+  optional CatalogMode mode = 3;
+}
+
 // Slave is an EtherCAT slave: one module on the bus of a master.
 message Slave {
   // key uniquely identifies the slave.
@@ -170,8 +317,9 @@ message Slave {
   uint32 rack = 2;
   // name is a human-readable name for the slave.
   string name = 3;
-  // serial is the serial number of the slave. 0 when the slave reports none.
-  uint32 serial = 4;
+  // serial is the serial number of the slave. 0 when the slave reports none. At most
+  // 2^53 - 1, so that TypeScript reads it exactly.
+  uint64 serial = 4;
   // vendor_id is the EtherCAT vendor ID of the slave.
   uint32 vendor_id = 5;
   // product_code is the product code of the slave.
@@ -187,27 +335,29 @@ message Slave {
   // switched_at is when the Driver last switched the slave to Synnax only. Absent when
   // it never has.
   optional int64 switched_at = 11;
+  // settings are the settings that the catalog describes, read at the last scan.
+  optional Settings settings = 12;
   // identifier is the prefix of the slave's channel names. The slave is unconfigured
   // while it is empty.
-  string identifier = 12;
+  string identifier = 13;
   // disabled is whether the Driver leaves the slave out of the tasks it runs.
-  bool disabled = 13;
+  bool disabled = 14;
   // op_mode is the synchronization mode the Driver sets up. Absent lets the Driver pick
   // it.
-  optional OpModeChoice op_mode = 14;
+  optional OpModeChoice op_mode = 15;
   // startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.
-  repeated StartupParameter startup_parameters = 15;
+  repeated StartupParameter startup_parameters = 16;
   // read_index is the index channel of the channels that the slave reads into.
-  optional uint32 read_index = 16;
+  optional uint32 read_index = 17;
   // write_state_index is the index channel of the state channels of the slave's
   // outputs.
-  optional uint32 write_state_index = 17;
+  optional uint32 write_state_index = 18;
   // read_bindings are the channels of the input entries.
-  repeated ReadBinding read_bindings = 18;
+  repeated ReadBinding read_bindings = 19;
   // write_bindings are the channels of the output entries.
-  repeated WriteBinding write_bindings = 19;
+  repeated WriteBinding write_bindings = 20;
   // status is the current operational status of the slave.
-  optional .service.status.pb.Status status = 20;
+  optional .service.status.pb.Status status = 21;
 }
 message WhereList {
   repeated Where values = 1;
@@ -223,6 +373,26 @@ message UuidSet {
   optional string eq = 1;
   // in matches a value equal to an element of in.
   UuidList in = 2;
+}
+message Uint64List {
+  repeated uint64 values = 1;
+}
+
+// Uint64Ordered selects numbers and times. A value must match every operator that is
+// set.
+message Uint64Ordered {
+  // eq matches a value equal to eq.
+  optional uint64 eq = 1;
+  // in matches a value equal to an element of in.
+  Uint64List in = 2;
+  // gt matches a value greater than gt.
+  optional uint64 gt = 3;
+  // gte matches a value greater than or equal to gte.
+  optional uint64 gte = 4;
+  // lt matches a value less than lt.
+  optional uint64 lt = 5;
+  // lte matches a value less than or equal to lte.
+  optional uint64 lte = 6;
 }
 message Uint32List {
   repeated uint32 values = 1;
@@ -270,7 +440,7 @@ message Where {
   // name selects by name.
   optional .x.filter.pb.String name = 5;
   // serial selects by serial.
-  optional Uint32Ordered serial = 6;
+  optional Uint64Ordered serial = 6;
   // vendor_id selects by vendor_id.
   optional Uint32Ordered vendor_id = 7;
   // product_code selects by product_code.
@@ -286,7 +456,7 @@ message Identity {
   // rack is the key of the rack the slave is connected to.
   uint32 rack = 1;
   // serial is the serial number of the slave. 0 when the slave reports none.
-  uint32 serial = 2;
+  uint64 serial = 2;
   // vendor_id is the EtherCAT vendor ID of the slave.
   uint32 vendor_id = 3;
   // product_code is the product code of the slave.
@@ -299,34 +469,11 @@ message Identity {
   PDOs pdos = 7;
   // op_modes are the synchronization modes that the slave lists in its SII.
   repeated OpMode op_modes = 8;
+  // settings are the settings that the catalog describes, read at the scan.
+  optional Settings settings = 9;
   // switched_at is when the Driver last switched the slave to Synnax only. Absent when
   // it never has.
-  optional int64 switched_at = 9;
-}
-
-// Configuration holds the slave fields that the user owns.
-message Configuration {
-  // name is a human-readable name for the slave.
-  string name = 1;
-  // identifier is the prefix of the slave's channel names. The slave is unconfigured
-  // while it is empty.
-  string identifier = 2;
-  // disabled is whether the Driver leaves the slave out of the tasks it runs.
-  bool disabled = 3;
-  // op_mode is the synchronization mode the Driver sets up. Absent lets the Driver pick
-  // it.
-  optional OpModeChoice op_mode = 4;
-  // startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.
-  repeated StartupParameter startup_parameters = 5;
-  // read_index is the index channel of the channels that the slave reads into.
-  optional uint32 read_index = 6;
-  // write_state_index is the index channel of the state channels of the slave's
-  // outputs.
-  optional uint32 write_state_index = 7;
-  // read_bindings are the channels of the input entries.
-  repeated ReadBinding read_bindings = 8;
-  // write_bindings are the channels of the output entries.
-  repeated WriteBinding write_bindings = 9;
+  optional int64 switched_at = 10;
 }
 message StartupParameterInt8Payload {
   // value is the value written to the object.
@@ -385,13 +532,5 @@ message StartupParameter {
     StartupParameterUint64Payload uint64 = 9;
     StartupParameterFloat32Payload float32 = 10;
     StartupParameterFloat64Payload float64 = 11;
-  }
-}
-
-// Update is a write to one field group of a slave.
-message Update {
-  oneof variant {
-    Identity identity = 1;
-    Configuration configuration = 2;
   }
 }

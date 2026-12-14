@@ -10,6 +10,7 @@
 """Tree navigation utilities for Console UI automation."""
 
 import time
+from collections.abc import Callable
 from typing import Protocol
 
 from playwright.sync_api import Locator, Page, TimeoutError as PlaywrightTimeoutError
@@ -75,6 +76,8 @@ class Layout(Protocol):
     def type_text(self, text: str) -> None: ...
 
     def drag(self, source: Locator, target: Locator) -> None: ...
+
+    def confirm_change(self, verb: str, landed: Callable[[], bool]) -> None: ...
 
 
 class Tree:
@@ -257,7 +260,6 @@ class Tree:
         :param item: The Locator for the tree item.
         :returns: The text content.
         """
-        # Try editable text element first (common in resource tree items)
         text_element = item.locator("p.lyra-text--editable")
         if text_element.count() > 0:
             return text_element.inner_text().strip()
@@ -332,14 +334,8 @@ class Tree:
 
         :param item: The Locator for the tree item to expand.
         """
-        if self.is_expanded(item):
-            return
-        expand_icon = item.locator("svg.lyra-tree__expansion-indicator").first
-        if expand_icon.count() > 0:
-            expand_icon.click()
-        else:
-            item.click()
-        self.page.wait_for_timeout(300)
+        if not self.is_expanded(item):
+            self._toggle(item)
 
     def collapse(self, item: Locator) -> None:
         """Collapse a tree node to hide its children.
@@ -348,8 +344,10 @@ class Tree:
 
         :param item: The Locator for the tree item to collapse.
         """
-        if not self.is_expanded(item):
-            return
+        if self.is_expanded(item):
+            self._toggle(item)
+
+    def _toggle(self, item: Locator) -> None:
         expand_icon = item.locator("svg.lyra-tree__expansion-indicator").first
         if expand_icon.count() > 0:
             expand_icon.click()
@@ -391,14 +389,16 @@ class Tree:
         item = self.get_group(old_name)
         self.rename(item, new_name)
 
-    def group(self, items: list[Locator], group_name: str) -> None:
+    def group(self, items: list[Locator], group_name: str) -> str:
         """Group multiple tree items into a new group via multi-select and context menu.
 
         :param items: List of Locators for the tree items to group.
         :param group_name: Name for the new group.
+        :returns: The key of the new group.
+        :raises ValueError: If items is empty.
         """
         if not items:
-            return
+            raise ValueError("At least 1 item is required to create a group")
         items[0].click()
         for item in items[1:]:
             item.click(modifiers=["ControlOrMeta"])
@@ -408,17 +408,32 @@ class Tree:
         # The newly created group gets the "selected" class.
         new_group = self.page.locator("div.lyra--selected[id^='group:']").first
         new_group.wait_for(state="visible", timeout=5000)
+        key = self.key_of(new_group)
         new_group.locator("p.lyra-text--editable").dblclick()
         self.layout.press_key("ControlOrMeta+a")
         self.layout.type_text(group_name)
         self.layout.press_enter()
+        return key
+
+    def key_of(self, item: Locator) -> str:
+        """Get the key of the resource that a tree item shows.
+
+        :param item: The Locator for the tree item.
+        :returns: The key, the part of the item's ID after its type.
+        :raises ValueError: If the item has no ID of the form type:key.
+        """
+        item_id = item.get_attribute("id")
+        if item_id is None or ":" not in item_id:
+            raise ValueError(f"Tree item has no resource ID: {item_id}")
+        return item_id.split(":", 1)[1]
 
     def delete_group(self, item: Locator | str, *, only_if_empty: bool = False) -> None:
         """Delete/ungroup a group via context menu.
 
-        Accepts either a Locator or a group name string. Groups are deleted
-        immediately without a confirmation dialog. The context menu shows
-        "Delete" for empty groups and "Ungroup" for non-empty groups.
+        Accepts either a Locator or a group name string. The context menu shows
+        "Delete" for empty groups and "Ungroup" for non-empty groups. A channel group
+        that holds deleted channels opens a dialog that lists them, and the helper
+        presses its button. Any other group changes with no dialog.
 
         :param item: The Locator for the group, or the group name as a string.
         :param only_if_empty: If True, only delete the group when the context
@@ -432,23 +447,30 @@ class Tree:
             self.collapse(item)
         self.ctx_menu.open_on(item)
         if self.ctx_menu.has_option("Delete"):
-            self.ctx_menu.click_option("Delete")
+            verb = "Delete"
         elif not only_if_empty and self.ctx_menu.has_option("Ungroup"):
-            self.ctx_menu.click_option("Ungroup")
+            verb = "Ungroup"
         else:
             self.ctx_menu.close()
+            return
+        self.ctx_menu.click_option(verb)
+        self.layout.confirm_change(verb, lambda: item.count() == 0)
 
-    def move_to_group(self, source: Locator, group_name: str) -> None:
+    def move_to_group(self, source: Locator, group_name: str) -> str:
         """Move a tree item into a group via drag-and-drop.
 
         :param source: Locator for the item to move.
         :param group_name: Name of the target group.
+        :returns: The key of the target group.
+        :raises ValueError: If no group with that name shows in the tree.
         """
         target = self.find_by_name("group:", group_name)
         if target is None:
             raise ValueError(f"Group '{group_name}' not found")
+        key = self.key_of(target)
         self.layout.drag(source, target)
         self.page.wait_for_timeout(300)
+        return key
 
     def get_group(self, name: str) -> Locator:
         """Get a group Locator by name, waiting for it to appear and scrolling into

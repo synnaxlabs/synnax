@@ -88,21 +88,45 @@ Operation struct {
             sample. If 0, no reset channel is used.
         """
     }
-    duration      telem.TimeSpan = 0 {
+    duration      telem.TimeSpan = 0s {
         @doc value """
             is the interval at which the aggregation resets. If 0, the aggregation is
             not reset on a timer.
         """
     }
 
-    @doc value  """
+    @doc value """
         defines an aggregation operation applied to channel data. Operations calculate
         min, max, average, or derivative values over a time duration or triggered by a
         reset channel.
     """
+    @go output "core/pkg/service/channel"
+    @pb
+}
+
+Tombstone struct {
+    key   Key        {
+        @doc value "is the key of the deleted channel."
+        @key
+    }
+    name  Name       {
+        @doc value "is the name of the deleted channel."
+    }
+    group group.Key? {
+        @doc value "is the group of the deleted channel, if any."
+    }
+
+    @cpp omit
+    @doc value  """
+        keeps the path of a deleted channel that a display still holds, so a channel
+        made at the path later can take its place.
+    """
+    @go entry   "channel_tombstone"
     @go marshal
     @go output  "core/pkg/service/channel"
-    @pb
+    @pb omit
+    @py omit
+    @ts omit
 }
 
 Channel struct {
@@ -146,15 +170,6 @@ Channel struct {
             channels can have a policy of shared concurrency.
         """
     }
-    operations  Operation[]         {
-        @doc value "contains aggregation operations applied to this channel's data."
-    }
-    expression  string              {
-        @doc value """
-            is an Arc expression for calculated channels. If set, the channel is
-            automatically configured as virtual.
-        """
-    }
     group       group.Key?          {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
@@ -162,9 +177,14 @@ Channel struct {
         @ref kind         place
         @ref on_delete    detach
     }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @search secondary
+        @validate max_length 1024
+    }
 
     action Create {
-        channel Channel
+        channel Created
 
         @doc value """
             replaces the channel with the given created state. Emitted by the Core when
@@ -203,6 +223,47 @@ Channel struct {
     @retrieve custom
     @retrieve key    "Key"
     @ts hand
+}
+
+Created struct extends Channel {
+    expression string      {
+        @doc value """
+            is empty. A set after the create carries the expression to each subject who
+            reads the calculation that writes the channel.
+        """
+    }
+    operations Operation[] {
+        @doc value "are empty. A set after the create carries them, as the expression."
+    }
+
+    @cpp omit
+    @doc value """
+        is a channel that a create action carries. It holds no field that a retrieve
+        hides, so its expression and operations are empty.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+CommandStatePair struct {
+    command Key  {
+        @doc value     "is the channel that commands the port."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    state   Key? {
+        @doc value     "is the channel that holds the state of the port."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is the pair of channels that writes to one port."
+    @go marshal
+    @go output  "core/pkg/service/channel"
 }
 
 Status = status.Status<nil> {
@@ -251,7 +312,7 @@ APIChannel struct {
             used for streaming purposes.
         """
     }
-    built_in    bool = false {
+    builtin     bool = false {
         @doc value "is true for a channel that a Core service makes for its own work."
         @output
     }
@@ -299,6 +360,25 @@ APIChannel struct {
         """
         @include
     }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
+    }
+    calculated  bool = false {
+        @cpp omit
+        @doc value """
+            is true if a calculation writes the channel, whether or not the caller can
+            retrieve the calculation.
+        """
+    }
+    calculation uuid?               {
+        @cpp omit
+        @doc value """
+            is the key of the calculation that writes the channel. It is set only when
+            the caller can retrieve the calculation.
+        """
+        @py omit
+    }
 
     @cpp name      "Channel"
     @create
@@ -318,7 +398,7 @@ APIChannel struct {
 New struct extends APIChannel {
     -status
     -uses
-    -built_in
+    -builtin
     -path
     data_type? {
         @doc value """
@@ -383,14 +463,16 @@ Where filter Channel {
     name
     leaseholder
     data_type
-    is_index
-    built_in    filter.Bool        {
+    is_index    {
+        @doc value "matches the index channels, or every other channel when false."
+    }
+    builtin     filter.Bool        {
         @doc value "matches the built-in channels, or every other channel when false."
     }
     virtual     bool               {
         @doc value """
-            matches virtual channels that are not calculated, or every other channel
-            when false.
+            matches virtual channels, or every other channel when false. The channel API
+            counts the output of a calculation as not virtual.
         """
     }
     path        filter.Set<string> {
@@ -404,13 +486,56 @@ Where filter Channel {
         @cpp omit
         @doc value "matches the channels in any of the given groups."
     }
+    within      group.Key[]        {
+        @cpp omit
+        @doc value """
+            matches the channels in any of the given groups or in any group under them.
+        """
+        @go match  "MatchWithin"
+    }
     grouped     bool               {
         @cpp omit
         @doc value "matches the channels in a group, or in no group when false."
     }
 
     @doc value         "is a filter that selects channels."
+    @go marshal
     @go output         "core/pkg/service/channel"
     @go request_output "core/pkg/api/channel"
+    @request strict    """
+        looks up each key, name, and path of the where as the Core does: a name is the
+        channel of that name at the top level, and a missing one fails as not found. A
+        strict where holds only key, name, and path matches, at the top level or as the
+        branches of one or. A strict retrieve takes no search term, order, cursor, or
+        limit.
+    """
     @response type     APIChannel
+}
+
+PendingDrop struct {
+    key  uuid  {
+        @doc value "is the key of the pending drop, made by the delete."
+        @key
+    }
+    keys Key[] {
+        @doc value """
+            are the channels whose records the delete removed and whose storage it
+            drops.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        is a channel delete whose storage drop has not finished. The delete saves it in
+        the transaction that removes the records, and the drop clears it once the
+        storage is gone. Each start drops the storage of every pending drop left, then
+        clears it.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @go output  "core/pkg/service/channel"
+    @pb omit
+    @py omit
+    @ts omit
 }

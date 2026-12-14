@@ -20,11 +20,17 @@ import (
 	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
+const minLogFileSize = 8 * log.DeleteReserve
 
 func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
 	GinkgoHelper()
@@ -33,6 +39,7 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 		append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithInstrumentation(PanicLogger()),
+			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...,
 	))
 }
@@ -44,15 +51,35 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	return db
 }
 
+// createWithIndex creates an index channel with key index and a data channel with key
+// data and type dt on it.
+func createWithIndex(
+	ctx context.Context,
+	db *cesium.DB,
+	index, data cesium.ChannelKey,
+	dt telem.DataType,
+) {
+	GinkgoHelper()
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: data, Index: index, DataType: dt},
+	)).To(Succeed())
+}
+
+// skipping returns a filter that skips keys, or nil when keys is empty.
+func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
+	if len(keys) == 0 {
+		return nil
+	}
+	return set.New(keys...).Contains
+}
+
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 
-// virtualChannel returns a virtual channel with the given key.
-func virtualChannel(key cesium.ChannelKey) cesium.Channel {
-	return cesium.Channel{
-		Key:      key,
-		DataType: telem.Int64T,
-		Virtual:  true,
-	}
+// beMarked matches an error that ref marks.
+func beMarked(ref error) types.GomegaMatcher {
+	return Satisfy(func(err error) bool { return errors.Is(err, ref) })
 }
 
 // matchHeld matches the refusal of an open or a delete on the channel with key, for the
@@ -73,6 +100,7 @@ func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
 
 func TestCesium(t *testing.T) {
 	RegisterFailHandler(Fail)
+	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
 	RunSpecs(t, "Cesium Suite", SuiteConfig())
 }
 

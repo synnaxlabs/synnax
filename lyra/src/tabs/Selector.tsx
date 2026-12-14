@@ -27,7 +27,6 @@ import { Haul } from "@/haul";
 import { useCombinedRefs, useResize, useWheelScrollX } from "@/hooks";
 import { Select } from "@/select";
 import { KEY_ATTRIBUTE, KEY_SELECTOR } from "@/tabs/Frame";
-import { Triggers } from "@/triggers";
 
 /**
  * The visual variant of a tab selector.
@@ -110,7 +109,6 @@ const getInsertionIndex = (selector: Element, cursor: xy.Crude): number => {
   return tabs.length;
 };
 
-/** findTab returns the tab element in root carrying the given key, or null for none. */
 const findTab = (root: ParentNode, key: string): HTMLElement | null => {
   for (const tab of root.querySelectorAll<HTMLElement>(KEY_SELECTOR))
     if (tab.getAttribute(KEY_ATTRIBUTE) === key) return tab;
@@ -503,10 +501,10 @@ export const Selector = ({
     onKeyDown?.(e);
     const el = internalRef.current;
     if (el == null || e.defaultPrevented) return;
-    const key = Triggers.eventKey(e);
+    const { key } = e;
     const next = horizontal ? "ArrowRight" : "ArrowDown";
     const prev = horizontal ? "ArrowLeft" : "ArrowUp";
-    if (key == null || ![next, prev, "Home", "End"].includes(key)) return;
+    if (![next, prev, "Home", "End"].includes(key)) return;
     // Only hover when a tab itself is focused: arrow keys pressed inside a tab's
     // children (an editable name, a close button) must keep their own meaning.
     if (!(e.target instanceof HTMLElement) || e.target.getAttribute("role") !== "tab")

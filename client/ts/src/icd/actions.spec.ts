@@ -77,9 +77,14 @@ describe("icd.reduceAll", () => {
   });
 
   it("should replace the ICD on a create", () => {
+    const start: icd.ICD = {
+      ...createICD(),
+      framing: { type: "delimited", delimiter: "\n" },
+    };
     const created = { ...createICD(), name: "Created", messages: [] };
-    const { next } = icd.reduceAll(createICD(), [icd.create({ icd: created })]);
+    const { next } = icd.reduceAll(start, [icd.create({ icd: created })]);
     expect(next).toEqual(created);
+    expect(next.framing).toBeUndefined();
   });
 });
 

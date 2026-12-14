@@ -25,9 +25,12 @@ export interface At {
   value: number;
 }
 
-/** @returns the values of the states at `at`. Every other state reads its default. */
-export const stateValues = (at: At): Schematic.Node.Custom.StateValues =>
-  new Map([[at.state, at.value]]);
+/**
+ * @returns the values of the states at `at`. Every other state reads its default with
+ * no source. With no `at`, no state has a source, as on a node with none.
+ */
+export const stateValues = (at?: At): Schematic.Node.Custom.StateValues =>
+  at == null ? new Map() : new Map([[at.state, at.value]]);
 
 /**
  * @returns state when it is the key of an enumeration state of states, else the key of
@@ -122,7 +125,8 @@ const withActive = (states: Spec["states"]): Spec["states"] =>
 /**
  * @returns the look that gives target its field at `at` after the looks apply in order,
  * or at every value when `at` is undefined. A look on another state counts at the
- * default of that state, and looks of the whole drawing count for a part.
+ * default of that state, and looks of the whole drawing count for a part. A part moves
+ * and blinks apart from the drawing, so its own motion or blink wins.
  */
 export const source = (
   spec: Pick<Spec, "looks" | "states">,
@@ -131,7 +135,12 @@ export const source = (
   at?: At,
 ): Look | undefined => {
   const states = byKey(spec.states);
-  return spec.looks.findLast((l) => reaches(l, target, states, at) && l[field] != null);
+  const sets = (l: Look): boolean => reaches(l, target, states, at) && l[field] != null;
+  const own =
+    target != null && (field === "motion" || field === "blink")
+      ? spec.looks.findLast((l) => l.part === target && sets(l))
+      : undefined;
+  return own ?? spec.looks.findLast(sets);
 };
 
 /** @returns the field that the look from `source` gives target. */

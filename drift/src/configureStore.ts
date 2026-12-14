@@ -39,7 +39,6 @@ export type Enhancers = readonly StoreEnhancer[];
 
 /**
  * Extends the default configureStore options to add a runtime argument.
- * See configureStore for more details.
  */
 export interface ConfigureStoreOptions<
   S extends StoreState,
@@ -54,9 +53,7 @@ export interface ConfigureStoreOptions<
   defaultWindowProps?: Omit<WindowProps, "key">;
 }
 
-/*
- * The internal function. We export with a strict type annotation so TS doesn't complain
- */
+// configureStore exports this function with an explicit type, so that TS accepts it.
 const configureStoreInternal = async <
   S extends StoreState,
   A extends BaseAction = UnknownAction,
@@ -72,8 +69,7 @@ const configureStoreInternal = async <
   ...opts
 }: ConfigureStoreOptions<S, A, M, E>): Promise<EnhancedStore<S, A | Action>> => {
   await runtime.configure();
-  // This needs to remain as a `let` definition, because we need to be able to return
-  // the dynamically assigned store instance within the receivePreloadedStateAndListen.
+  // A let, because receivePreloadedStateAndListen reads the store through getStore.
   let store: EnhancedStore<S, A | Action> | undefined;
   // eslint-disable-next-line prefer-const
   store = base<S, A, M, E>({
@@ -132,17 +128,8 @@ const receivePreloadedStateAndListen = async <
     return resetInitialState<S>(defaultWindowProps, debug, preloadedState);
   }
 
-  // If we're in a non-main window, we need to request the initial state from the main
-  // window. We need to create a new promise to resolve the initial state because
-  // there's a two promise process happening here.
-  //
-  // Promise 1: (statePromise) This promise will be resolved when the main window
-  // sends the initial state to this window. This is the condition we're ultimate
-  // waiting on.
-  // Promise 2: (startListening) This coroutine will call subscribe and **then**
-  // emit a message to the main window requesting the initial state. This coroutine
-  // maintains the subscribe then emit order, so we don't accidentally miss the
-  // initial state message from the main window.
+  // A non-main window asks the main window for its state. It subscribes before it asks,
+  // so the reply cannot arrive before the listener.
   const statePromise = await new Promise<S | undefined>((resolve, reject) => {
     const startListening = async () => {
       try {
@@ -161,8 +148,6 @@ const receivePreloadedStateAndListen = async <
         reject(errors.fromUnknown(e));
       }
     };
-    // We're safe to void here because we're catching and rejecting the error in
-    // the state promise.
     void startListening();
   });
   return statePromise;
@@ -170,22 +155,21 @@ const receivePreloadedStateAndListen = async <
 
 /**
  * configureStore replaces the standard Redux Toolkit configureStore function with one
- * that enables Drift to synchronize state between windows. The API is identical to the
- * standard configureStore function, except for two important differences.
+ * that enables Drift to synchronize state between windows. It takes a runtime, and it
+ * returns a promise of the store.
  * @param options.runtime - The main runtime of the application. This should be chosen
  * based on the platform you are running on (Tauri, etc.).
  * @param options.debug - If true, Drift will log debug information to the console.
  * @default false
- * @param props.enablePrerender - If true, Drift will create an invisible, pre-rendered
- * window before it is needed. While it adds an additional process to your application,
- * it also dramatically reduces the time it takes to open a new window. @default true
- * @param props.defaultWindowProps - A partial set of window props to merge with the
+ * @param options.enablePrerender - If true, Drift will create an invisible,
+ * pre-rendered window before it is needed. While it adds an additional process to your
+ * application, it also dramatically reduces the time it takes to open a new window.
+ * @default true
+ * @param options.defaultWindowProps - A partial set of window props to merge with the
  * props passed to drift.createWindow. This is useful for setting default window
  * properties, especially with prerendering. @default {}
- * @returns A !PROMISE! that resolves to a Redux store. This is necessary because the
- * store must receive it's initial state from the main window, which is an asynchronous
- * operation. The promise will resolve when the store is configured and the window is
- * ready for use.
+ * @returns a promise that resolves to a Redux store once the store receives its initial
+ * state from the main window and the window is ready for use.
  */
 export const configureStore: <
   S extends StoreState,

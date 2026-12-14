@@ -17,6 +17,8 @@ import type { Diagram } from "@/vis/diagram";
 export interface EdgeProps extends Diagram.EdgeProps {
   onChange: (p: Partial<schematic.EdgeConfig>) => void;
   config: schematic.EdgeConfig;
+  /** Whether the schematic outlines the line, as for a hover on its layer. */
+  highlighted?: boolean;
 }
 
 export type Edge = FC<EdgeProps>;

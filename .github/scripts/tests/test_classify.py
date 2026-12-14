@@ -24,6 +24,7 @@ from classify import (
     Raise,
     Surface,
     fence,
+    gh_lines,
     needs_human,
     plan_labels,
     read_raise,
@@ -66,24 +67,30 @@ class TestReadSurfaces:
         )
 
     def test_treats_a_missing_report_as_an_error(self, tmp_path: Path) -> None:
-        (tmp_path / "jobs").write_text("Compare core\n")
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
         assert surfaces["core"].status == "error"
 
     def test_skips_a_surface_the_run_has_no_job_for(self, tmp_path: Path) -> None:
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
+        surfaces = {s.name: s for s in read_surfaces(tmp_path)}
+        assert surfaces["core-windows"].status == "skipped"
+
+    def test_reads_the_job_names_of_an_older_run(self, tmp_path: Path) -> None:
         (tmp_path / "jobs").write_text("Compare core\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
+        assert surfaces["core"].status == "error"
         assert surfaces["core-windows"].status == "skipped"
 
     def test_treats_a_run_with_no_surface_jobs_as_an_error(
         self, tmp_path: Path
     ) -> None:
-        (tmp_path / "jobs").write_text("Compare ${{ matrix.surface }}\n")
+        (tmp_path / "jobs").write_text("Compare ${{ matrix.title }}\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
         assert surfaces["core"].status == "error"
 
     def test_reads_a_skipped_report(self, tmp_path: Path) -> None:
-        (tmp_path / "jobs").write_text("Compare core\n")
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
         d = tmp_path / "surface-core"
         d.mkdir()
         (d / "status").write_text("skipped\n")
@@ -269,6 +276,8 @@ APP = "classifier-app"
 HUMAN_ADDED = {"event": "labeled", "label": {"name": HUMAN}}
 LABELS = f"repos/{REPO}/issues/5/labels"
 COMMENTS = f"repos/{REPO}/issues/5/comments"
+TIMELINE = f"repos/{REPO}/issues/5/timeline"
+FILES = f"repos/{REPO}/pulls/5/files"
 
 
 class FakeGH:
@@ -282,8 +291,11 @@ class FakeGH:
         self.comments: list[dict[str, Any]] = []
         self.timeline: list[dict[str, Any]] = []
         self.writes: list[tuple[tuple[str, ...], str | None]] = []
+        self.reads: list[str] = []
 
     def __call__(self, *args: str, stdin: str | None = None) -> str:
+        if args[:2] == ("api", "--paginate"):
+            self.reads.append(args[2])
         if args == ("api", f"repos/{REPO}/pulls/5"):
             same = {"repo": {"full_name": REPO}}
             head = {**same, "sha": self.heads.pop(0)}
@@ -292,21 +304,33 @@ class FakeGH:
             return json.dumps(
                 {"head": head, "base": same, "labels": labels, "user": user}
             )
-        if f"repos/{REPO}/issues/5/timeline" in args:
+        if args[:3] == ("api", "--paginate", f"{TIMELINE}?per_page=100"):
             jq = args[args.index("--jq") + 1]
             return subprocess.run(
-                ["jq", "-r", jq],
+                ["jq", "-rc", jq],
                 input=json.dumps(self.timeline),
                 capture_output=True,
                 text=True,
                 check=True,
             ).stdout
-        if f"repos/{REPO}/pulls/5/files" in args:
+        if args[:3] == ("api", "--paginate", f"{FILES}?per_page=100"):
             return "".join(json.dumps(file(name)) + "\n" for name in self.files)
-        if args[:3] == ("api", "--paginate", COMMENTS):
+        if args[:3] == ("api", "--paginate", f"{COMMENTS}?per_page=100"):
             return "".join(json.dumps(c) + "\n" for c in self.comments)
         self.writes.append((args, stdin))
         return ""
+
+
+class TestGHLines:
+    """Tests reading one JSON value per line of `gh --jq` output."""
+
+    def test_reads_a_value_with_a_unicode_line_separator(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        rows = [{"body": "a\u2028b\u2029c"}, {"body": "d"}]
+        out = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+        monkeypatch.setattr(classify, "gh", lambda *_: out)
+        assert gh_lines("api") == rows
 
 
 class TestMain:
@@ -318,7 +342,7 @@ class TestMain:
             d = tmp_path / f"surface-{name}"
             d.mkdir()
             (d / "status").write_text("same\n")
-        jobs = "".join(f"Compare {name}\n" for name in classify.SURFACES)
+        jobs = "".join(f"Compare {title}\n" for title in classify.SURFACES.values())
         (tmp_path / "jobs").write_text(jobs)
         fake = FakeGH()
         monkeypatch.setattr(classify, "gh", fake)
@@ -430,6 +454,23 @@ class TestMain:
         monkeypatch.setenv("REVIEWER", "someone")
         classify.main()
         assert any("requested_reviewers" in str(args) for args, _ in gh.writes)
+
+    def test_reads_the_timeline_once_when_it_asks_for_a_reviewer(
+        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gh.author = "Bot"
+        gh.labels = [HUMAN]
+        gh.timeline = [HUMAN_ADDED]
+        monkeypatch.setenv("REVIEWER", "someone")
+        classify.main()
+        assert gh.reads.count(f"{TIMELINE}?per_page=100") == 1
+        assert any("requested_reviewers" in str(args) for args, _ in gh.writes)
+
+    def test_reads_each_list_in_pages_of_100(self, gh: FakeGH) -> None:
+        classify.main()
+        assert sorted(gh.reads) == sorted(
+            f"{path}?per_page=100" for path in (FILES, COMMENTS, TIMELINE)
+        )
 
     def test_requests_no_reviewer_for_a_bot_tier(
         self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch

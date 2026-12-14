@@ -10,7 +10,9 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -21,6 +23,23 @@
 #include "driver/pipeline/control.h"
 
 namespace driver::pipeline::testutil {
+/// @brief the channels of each set_channels() call on a mock Streamer.
+class ChannelSets {
+    std::mutex mu;
+    std::vector<std::vector<synnax::channel::Key>> calls;
+
+public:
+    void push(const std::vector<synnax::channel::Key> &channels) {
+        std::lock_guard lock(this->mu);
+        this->calls.push_back(channels);
+    }
+
+    std::vector<std::vector<synnax::channel::Key>> snapshot() {
+        std::lock_guard lock(this->mu);
+        return this->calls;
+    }
+};
+
 // Configuration for a mock Streamer that allows controlling its behavior in tests.
 struct StreamerConfig {
     // A sequence of frames that the Streamer will return on each read() call.
@@ -35,6 +54,12 @@ struct StreamerConfig {
 
     // Error to return when close() is called on the Streamer.
     x::errors::Error close_err;
+
+    // Records each set_channels() call if not nullptr.
+    std::shared_ptr<ChannelSets> channel_sets;
+
+    // Error to return when set_channels() is called on the Streamer.
+    x::errors::Error set_channels_err;
 };
 
 // Mock implementation of pipeline::Streamer for testing.
@@ -80,6 +105,13 @@ public:
         this->config.read_errors->push_back(freighter::STREAM_CLOSED);
     }
 
+    x::errors::Error
+    set_channels(const std::vector<synnax::channel::Key> &channels) override {
+        if (this->config.channel_sets != nullptr)
+            this->config.channel_sets->push(channels);
+        return this->config.set_channels_err;
+    }
+
 private:
     // Guards config.read_errors, which close_send() changes while read() runs.
     std::mutex read_errors_mu;
@@ -102,6 +134,9 @@ public:
     // When valid, open_streamer blocks until it is ready.
     std::shared_future<void> open_gate;
 
+    // Counts calls to open_streamer, including those still waiting on open_gate.
+    std::atomic<size_t> open_calls{0};
+
     // Counts how many times open_streamer has been called.
     // Atomic with release semantics so that readers who observe the incremented
     // value are guaranteed to see the config assignment that precedes it.
@@ -113,8 +148,22 @@ public:
     ):
         open_errors(std::move(open_errors)), configs(std::move(configs)) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(const synnax::framer::StreamerConfig config) override {
+    /// @brief a factory whose streamers take configs in order, and whose opens return
+    /// open_errors in order.
+    explicit StreamerFactory(
+        std::vector<StreamerConfig> configs,
+        std::vector<x::errors::Error> open_errors = {}
+    ):
+        StreamerFactory(
+            std::move(open_errors),
+            std::make_shared<std::vector<StreamerConfig>>(std::move(configs))
+        ) {}
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        const synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        this->open_calls.fetch_add(1);
         if (this->open_gate.valid()) this->open_gate.wait();
         this->config = config;
         this->streamer_opens.fetch_add(1, std::memory_order_release);
@@ -136,21 +185,27 @@ inline std::shared_ptr<StreamerFactory> simple_streamer_factory(
     const std::vector<synnax::channel::Key> &keys,
     const std::shared_ptr<std::vector<x::telem::Frame>> &reads
 ) {
-    const auto cfg = synnax::framer::StreamerConfig{.channels = keys};
-    const auto factory = std::make_shared<StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<StreamerConfig>>(
-            std::vector{StreamerConfig{reads, {}, x::errors::NIL}}
-        )
+    return std::make_shared<StreamerFactory>(
+        std::vector{StreamerConfig{reads, {}, x::errors::NIL}}
     );
-    return factory;
 }
 
 enum class OpType { Write, SetAuthority };
 
+/// @brief the stream of a mock writer, which a test can end as the Core would.
+struct WriterStream {
+    std::mutex mu;
+    std::condition_variable cv;
+    x::errors::Error err;
+    bool closed = false;
+};
+
 // Mock implementation of pipeline::Writer for testing.
 class Writer final : public pipeline::Writer {
 public:
+    /// Ended by close, or by WriterFactory::end_stream.
+    std::shared_ptr<WriterStream> stream = std::make_shared<WriterStream>();
+
     /// Stores all frames written through this writer.
     std::shared_ptr<x::sync::List<x::telem::Frame>> writes;
 
@@ -166,8 +221,8 @@ public:
     /// Error to return when set_authority() is called.
     x::errors::Error set_authority_err;
 
-    /// Index at which write() should return false to simulate failure.
-    /// -1 means never return false.
+    /// @brief the index of the write that returns x::errors::VALIDATION to simulate
+    /// a failure. -1 means no write fails.
     int return_false_ok_on;
 
     explicit Writer(
@@ -202,10 +257,31 @@ public:
         return this->set_authority_err;
     }
 
-    x::errors::Error close() override { return this->close_err; }
+    /// Returns the error that ended the stream, if any, like a Core writer.
+    x::errors::Error close() override {
+        x::errors::Error err;
+        {
+            std::lock_guard lock(this->stream->mu);
+            this->stream->closed = true;
+            err = this->stream->err;
+        }
+        this->stream->cv.notify_all();
+        return err ? err : this->close_err;
+    }
+
+    bool wait() override {
+        std::unique_lock lock(this->stream->mu);
+        this->stream->cv.wait(lock, [this] {
+            return this->stream->closed || this->stream->err;
+        });
+        return true;
+    }
 };
 
 class WriterFactory final : public pipeline::WriterFactory {
+    std::mutex mu;
+    std::shared_ptr<WriterStream> last_stream;
+
 public:
     /// Stores all frames written through this factory's writers.
     std::shared_ptr<x::sync::List<x::telem::Frame>> writes;
@@ -257,9 +333,13 @@ public:
         config(),
         writer_opens(0) {}
 
-    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &config) override {
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         if (this->open_gate.valid()) this->open_gate.wait();
+        // The forwarders of two writers can open at once.
+        std::lock_guard lock(this->mu);
         this->config = config;
         this->writer_opens.fetch_add(1, std::memory_order_release);
         auto err = this->open_errors.empty() ? x::errors::NIL
@@ -288,7 +368,23 @@ public:
             this->ops,
             set_auth_err
         );
+        if (!err) this->last_stream = writer->stream;
         return {std::move(writer), err};
+    }
+
+    /// @brief ends the stream of the writer that opened last with err, as the Core does
+    /// when its connection drops.
+    void end_stream(const x::errors::Error &err) {
+        std::shared_ptr<WriterStream> stream;
+        {
+            std::lock_guard lock(this->mu);
+            stream = this->last_stream;
+        }
+        {
+            std::lock_guard lock(stream->mu);
+            stream->err = err;
+        }
+        stream->cv.notify_all();
     }
 };
 
@@ -303,9 +399,11 @@ public:
     explicit CoreWriterFactory(std::shared_ptr<synnax::Synnax> client):
         internal(std::move(client)) {}
 
-    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &config) override {
-        auto res = this->internal.open_writer(config);
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        auto res = this->internal.open_writer(config, canceler);
         if (!res.second) this->writers_open.fetch_add(1, std::memory_order_release);
         return res;
     }
@@ -318,12 +416,12 @@ inline double measured_rate(
     const x::sync::List<x::telem::Frame> &writes,
     const synnax::channel::Key index_key
 ) {
-    std::vector<x::telem::TimeStamp> stamps;
+    std::vector<x::telem::Timestamp> stamps;
     for (const auto &fr: writes.snapshot()) {
         if (!fr.contains(index_key)) continue;
         for (size_t i = 0; i < fr.length(); i++)
             stamps.push_back(
-                fr.at<x::telem::TimeStamp>(index_key, static_cast<int>(i))
+                fr.at<x::telem::Timestamp>(index_key, static_cast<int>(i))
             );
     }
     if (stamps.size() < 2) return 0;
@@ -349,6 +447,12 @@ public:
 
     // Counts how many times the pipeline reported missed commands.
     std::atomic<int> misses{0};
+
+    // Counts how many times the pipeline reported a wait for the Core.
+    std::atomic<int> core_waits{0};
+
+    // Counts how many times the pipeline reported a reopened Core half.
+    std::atomic<int> core_reopens{0};
 
     Sink():
         writes(std::make_shared<x::sync::List<x::telem::Frame>>()),
@@ -377,6 +481,12 @@ public:
     }
 
     void opened() override { this->opens.fetch_add(1); }
+
+    void waiting_for_core(const x::errors::Error &err) override {
+        this->core_waits.fetch_add(1);
+    }
+
+    void core_reopened() override { this->core_reopens.fetch_add(1); }
 };
 
 // Mock implementation of pipeline::Source for testing.
@@ -436,7 +546,6 @@ public:
     }
 };
 
-// Helper function to create a simple Source with predefined frames
 inline std::shared_ptr<Source>
 simple_source(const std::shared_ptr<std::vector<x::telem::Frame>> &reads) {
     return std::make_shared<Source>(reads);

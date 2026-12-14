@@ -15,23 +15,16 @@ import type { ReactElement } from "react";
 import { Symbol } from "@/feature/schematic/symbol";
 import { Session } from "@/session";
 
-// Group boxes come only from grouping, and a locked group shields its members.
+// Group boxes come only from grouping, so a change of symbol skips them.
 export const useChangeableSymbols = (
   selected: string[],
 ): Map<string, Schematic.Node.Config> => {
   const configs = Schematic.useConfigs({ keys: selected });
-  const parentOf = Schematic.useParentOf();
-  const shielded = Schematic.Group.shielded(
-    [...configs.keys()],
-    parentOf,
-    Object.fromEntries(configs),
-  );
   const out = new Map<string, Schematic.Node.Config>();
   configs.forEach((config, key) => {
     if (
       Schematic.Node.isConfig(config) &&
-      config.variant !== Schematic.Node.GroupBox.VARIANT &&
-      !shielded.has(key)
+      config.variant !== Schematic.Node.GroupBox.VARIANT
     )
       out.set(key, config);
   });
@@ -58,7 +51,7 @@ export const useSymbolName = (
   const symbol = Schematic.Node.symbolKey(shared);
   if (specKey != null) return { symbol, custom: specKey, name: custom?.name ?? "" };
   if (ref != null) {
-    const name = ref.type === "builtin" ? Schematic.Node.builtInLabel(ref.name) : null;
+    const name = ref.type === "builtin" ? Schematic.Node.builtinLabel(ref.name) : null;
     return { symbol, name: name ?? "Missing symbol" };
   }
   const spec = Schematic.Node.resolveSpec(symbol);
@@ -66,15 +59,15 @@ export const useSymbolName = (
 };
 
 /**
- * The canvas menu items for the selected symbols: Change symbol, and Edit symbol when
- * they all draw one symbol that the user made. Renders nothing when no selected node
- * can change its symbol.
+ * The canvas menu items for one symbol in edit mode: Change symbol, and Edit symbol
+ * when it draws a symbol that the user made. Renders nothing for other targets, or when
+ * the symbol cannot change.
  */
 export const SymbolMenuItems = (): ReactElement | null => {
   const key = Schematic.useKey();
   const dispatch = Session.useDispatch();
-  const selected = Session.Schematic.useSelectSelected();
-  const changeable = useChangeableSymbols(selected);
+  const { editable, target, keys } = Schematic.Menu.useContext();
+  const changeable = useChangeableSymbols(editable && target === "symbol" ? keys : []);
   const { custom } = useSymbolName(changeable);
   const openEditor = Symbol.Edit.useModal();
   if (changeable.size === 0) return null;
@@ -97,7 +90,6 @@ export const SymbolMenuItems = (): ReactElement | null => {
           Edit symbol
         </Menu.Item>
       )}
-      <Menu.Divider />
     </>
   );
 };

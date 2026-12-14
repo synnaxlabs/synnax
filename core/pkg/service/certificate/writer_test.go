@@ -78,6 +78,17 @@ var _ = Describe("Writer", func() {
 			Expect(s.Pem).To(Equal(leaf + ca))
 			Expect(s.Details.Subject).To(Equal("CN=leaf"))
 		})
+		It(
+			"Should read the leaf of a PEM after a byte order mark",
+			func(ctx SpecContext) {
+				leaf := newCertificate(newKey(), "leaf", time.Hour)
+				ca := newCertificate(newKey(), "ca", time.Hour)
+				c := e.create(ctx, stored("Plant", "\uFEFF"+leaf+ca), nil)
+				s := storedOf(e.retrieve(ctx, c.Base().Key))
+				Expect(s.Pem).To(Equal(leaf + ca))
+				Expect(s.Details.Subject).To(Equal("CN=leaf"))
+			},
+		)
 		It("Should save a matching private key as a secret", func(ctx SpecContext) {
 			key := newKey()
 			c := e.create(
@@ -95,6 +106,19 @@ var _ = Describe("Writer", func() {
 			Expect(s.Base().Name).To(Equal("Plant private key"))
 			Expect(e.resolveKey(ctx, c)).To(Equal(encodeKey(key)))
 		})
+		It(
+			"Should save a private key PEM after a byte order mark without the mark",
+			func(ctx SpecContext) {
+				key := newKey()
+				bom := append([]byte("\uFEFF"), encodeKey(key)...)
+				c := e.create(
+					ctx,
+					stored("Plant", newCertificate(key, "a", time.Hour)),
+					bom,
+				)
+				Expect(e.resolveKey(ctx, c)).To(Equal(encodeKey(key)))
+			},
+		)
 		DescribeTable("Should accept each PEM private key form",
 			func(ctx SpecContext, encode func(*ecdsa.PrivateKey) []byte) {
 				key := newKey()
@@ -286,17 +310,17 @@ var _ = Describe("Writer", func() {
 				msg string,
 			) {
 				c := certificate.Certificate{Variant: certificate.FileCertificate{
-					Base:            certificate.Base{Name: "Plant"},
-					CertificatePath: path,
-					Rack:            coreRack,
-					PrivateKeyFile:  keyFile,
+					Base:           certificate.Base{Name: "Plant"},
+					Path:           path,
+					Rack:           coreRack,
+					PrivateKeyFile: keyFile,
 				}}
 				Expect(e.write(ctx, func(w certificate.Writer) error {
 					return w.Create(ctx, &c, privateKey)
 				})).
 					To(MatchError(ContainSubstring(msg)))
 			},
-			Entry("no path", "", nil, nil, "certificate_path: required"),
+			Entry("no path", "", nil, nil, "path: required"),
 			Entry(
 				"a private key",
 				"/c.pem",
@@ -316,7 +340,7 @@ var _ = Describe("Writer", func() {
 				"/c.pem",
 				new("/etc/ssl/private/other.key"),
 				nil,
-				"private_key_file: must be a file name, not a path",
+				"private_key_file: must be a filename, not a path",
 			),
 		)
 	})

@@ -68,13 +68,18 @@ message Channel {
   // concurrency sets the policy for concurrent writes to the channel's data. Only
   // virtual channels can have a policy of shared concurrency.
   .x.control.pb.Concurrency concurrency = 8;
-  // operations contains aggregation operations applied to this channel's data.
-  repeated Operation operations = 9;
-  // expression is an Arc expression for calculated channels. If set, the channel is
-  // automatically configured as virtual.
-  string expression = 10;
   // group is the group the channel sits in, if any.
-  optional string group = 11;
+  optional string group = 9;
+  // description is free text that says what the channel holds.
+  string description = 10;
+}
+
+// CommandStatePair is the pair of channels that writes to one port.
+message CommandStatePair {
+  // command is the channel that commands the port.
+  uint32 command = 1;
+  // state is the channel that holds the state of the port.
+  optional uint32 state = 2;
 }
 message WhereList {
   repeated Where values = 1;
@@ -147,18 +152,20 @@ message Where {
   optional NodeKeySet leaseholder = 6;
   // data_type selects by data_type.
   optional TelemDataTypeSet data_type = 7;
-  // is_index selects by is_index.
+  // is_index matches the index channels, or every other channel when false.
   optional .x.filter.pb.Bool is_index = 8;
-  // built_in matches the built-in channels, or every other channel when false.
-  optional .x.filter.pb.Bool built_in = 9;
-  // virtual matches virtual channels that are not calculated, or every other channel
-  // when false.
+  // builtin matches the built-in channels, or every other channel when false.
+  optional .x.filter.pb.Bool builtin = 9;
+  // virtual matches virtual channels, or every other channel when false. The channel
+  // API counts the output of a calculation as not virtual.
   optional bool virtual = 10;
   // path matches the channels at full paths: the names of the folders from the top,
   // then the channel's name, joined by '.'.
   optional StringSet path = 11;
   // groups matches the channels in any of the given groups.
   GroupKeyList groups = 12;
+  // within matches the channels in any of the given groups or in any group under them.
+  GroupKeyList within = 13;
   // grouped matches the channels in a group, or in no group when false.
-  optional bool grouped = 13;
+  optional bool grouped = 14;
 }

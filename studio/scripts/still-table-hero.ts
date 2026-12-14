@@ -187,7 +187,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       project: tpc.key,
     });
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Operations", { exact: true }).first());
     await session.waitFor(page.locator(".pluto-diagram:visible").first());
     await session.settle(1500);
@@ -202,8 +202,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       await session.settle(300);
     }
 
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     // Starts the Ox Coldflow sequence, as the schematic's Start Sequence button does.
     const writer = await client.openWriter({
       start: TimeStamp.now(),

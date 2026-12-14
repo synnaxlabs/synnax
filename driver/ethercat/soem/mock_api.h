@@ -27,6 +27,7 @@
 
 #include "x/cpp/binary/binary.h"
 #include "x/cpp/loop/loop.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/ethercat/soem/api.h"

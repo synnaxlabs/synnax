@@ -39,8 +39,7 @@ type UnaryClient[RQ, RQT, RS, RST freighter.Payload] struct {
 	ResponseTranslator Translator[RS, RST]
 	// Pool is the pool of gRPC connections the transport will use to make requests.
 	Pool *Pool
-	// ServiceDesc is the gRPC service description that the transport will use to bind
-	// to a gRPC service registrar.
+	// ServiceDesc names the gRPC service that requests target.
 	ServiceDesc *grpc.ServiceDesc
 	// Exec is a function that executes the gRPC request.
 	Exec func(context.Context, grpc.ClientConnInterface, RQT) (RST, error)
@@ -59,8 +58,7 @@ type UnaryServer[RQ, RQT, RS, RST freighter.Payload] struct {
 	// ServiceDesc is the gRPC service description that the transport will use to bind
 	// to a gRPC service registrar.
 	ServiceDesc *grpc.ServiceDesc
-	// handler is the handler that will be called when a request is received.
-	handler func(context.Context, RQ) (RS, error)
+	handler     func(context.Context, RQ) (RS, error)
 	// Errors encodes the errors that the handler returns.
 	Errors *errors.Codec
 	freighter.MiddlewareCollector
@@ -83,7 +81,7 @@ func (u *UnaryServer[RQ, RQT, RS, RST]) BindTo(reg grpc.ServiceRegistrar) {
 	reg.RegisterService(u.ServiceDesc, u)
 }
 
-// Send implements the freighter.Transport interface.
+// Send implements freighter.UnaryClient.
 func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 	ctx context.Context,
 	target address.Address,

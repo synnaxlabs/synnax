@@ -11,7 +11,7 @@ import {
   disposable,
   scheduler,
   type Size,
-  type TimeRange,
+  TimeRange,
   TimeStamp,
   unique,
 } from "@synnaxlabs/x";
@@ -38,13 +38,16 @@ export interface RemoteLatestReader {
 // The channel the Core publishes history changes on.
 const HISTORY_CHANGE_CHANNEL = "sy_history_change";
 
-interface LatestQuery {
+// A read of the newest count samples of the channels in a time range, or of the oldest
+// when earliest is true.
+interface SampleQuery {
   keys: channel.Key[];
   count: number;
   tr: TimeRange;
+  earliest: boolean;
 }
 
-type LatestEntry = scheduler.BatcherEntry<LatestQuery, Frame>;
+type SampleEntry = scheduler.BatcherEntry<SampleQuery, Frame>;
 
 /** Props for {@link Feed}, including the transport it reads and streams through. */
 export interface FeedProps
@@ -57,8 +60,8 @@ export interface FeedProps
     > {
   openStreamer: StreamOpener;
   readLatest: RemoteLatestReader;
-  /** Reads the first stored sample of each channel. */
-  readFirst: (keys: channel.Key[]) => Promise<Frame>;
+  /** Reads the oldest count stored samples of each channel in the time range. */
+  readEarliest: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
   /**
    * The key of the Core node the client connects to, once known. History signals keep
    * the blocks of only the channels stored on it.
@@ -82,7 +85,7 @@ export interface FeedOptions extends Omit<
   | "retrieveChannels"
   | "openStreamer"
   | "readLatest"
-  | "readFirst"
+  | "readEarliest"
   | "onRetry"
   | "node"
 > {}
@@ -104,7 +107,7 @@ export class Feed {
   private readonly store: store.Store;
   private readonly joins: join.Joins;
   private readonly joiner: join.Joiner;
-  private readonly latest: scheduler.Batcher<LatestQuery, Frame>;
+  private readonly samples: scheduler.Batcher<SampleQuery, Frame>;
   private readonly props: FeedProps;
   private readonly handles = new Set<Handle>();
   // listening is true once a subscription asked for the history changes, and signals
@@ -181,27 +184,31 @@ export class Feed {
       now: this.now,
       breaker,
     });
-    this.latest = new scheduler.Batcher({
+    this.samples = new scheduler.Batcher({
       interval: batchDebounce ?? reader.DEFAULT_BATCH_DEBOUNCE,
       exec: async (entries) => {
-        // Requests of one count and range share one read.
+        // Requests of one end, count, and range share one read.
         const groups = Map.groupBy(
           entries,
-          ({ req }) => `${req.count}/${req.tr.toString()}`,
+          ({ req: { earliest, count, tr } }) =>
+            `${earliest}/${count}/${tr.start.valueOf()}/${tr.end.valueOf()}`,
         );
         await Promise.all(
-          [...groups.values()].map(async (group) => await this.fetchLatest(group)),
+          [...groups.values()].map(async (group) => await this.fetchSamples(group)),
         );
       },
     });
   }
 
-  // Never throws: every outcome settles the entries, which share a count and range.
-  private async fetchLatest(entries: LatestEntry[]): Promise<void> {
-    const { count, tr } = entries[0].req;
+  // Never throws: every outcome settles the entries, which share an end, a count, and a
+  // range.
+  private async fetchSamples(entries: SampleEntry[]): Promise<void> {
+    const { earliest, count, tr } = entries[0].req;
     try {
       const keys = unique.unique(entries.flatMap(({ req }) => req.keys));
-      const frame = await this.props.readLatest(keys, count, tr);
+      const frame = earliest
+        ? await this.props.readEarliest(keys, count, tr)
+        : await this.props.readLatest(keys, count, tr);
       entries.forEach(({ resolve }) => resolve(frame));
     } catch (e) {
       const byKeys = Map.groupBy(entries, ({ req }) => req.keys.join());
@@ -209,7 +216,7 @@ export class Feed {
       // and gets its own result.
       if (byKeys.size > 1 && !isConnectionError(e))
         await Promise.all(
-          [...byKeys.values()].map(async (group) => await this.fetchLatest(group)),
+          [...byKeys.values()].map(async (group) => await this.fetchSamples(group)),
         );
       else entries.forEach(({ reject }) => reject(e));
     }
@@ -226,7 +233,7 @@ export class Feed {
    * @throws {AccessDeniedError} if the caller may not retrieve a channel.
    */
   async firstTime(keys: channel.Key[]): Promise<TimeStamp | null> {
-    const frame = await this.props.readFirst(keys);
+    const frame = await this.props.readEarliest(keys, 1, TimeRange.MAX);
     const firsts = keys.flatMap((key) => {
       const series = frame.get(key);
       return series.series.length === 0 ? [] : [series.timeRange.start];
@@ -254,7 +261,9 @@ export class Feed {
         joiner: this.joiner,
         retrieveChannels: this.props.retrieveChannels,
         readLatest: async (keys, count, tr) =>
-          await this.latest.enqueue({ keys, count, tr }),
+          await this.samples.enqueue({ keys, count, tr, earliest: false }),
+        readEarliest: async (keys, count, tr) =>
+          await this.samples.enqueue({ keys, count, tr, earliest: true }),
         now: this.now,
         breaker: this.props.breaker,
         onClose: () => this.handles.delete(handle),
@@ -274,8 +283,6 @@ export class Feed {
     this.listening = true;
     try {
       const [payload] = await retrieveChannels([HISTORY_CHANGE_CHANNEL]);
-      if (payload == null)
-        throw new UnexpectedError(`${HISTORY_CHANGE_CHANNEL} not found`);
       if (this.closed) return;
       this.store.setSignalKey(payload.key);
       this.signals = this.streamer.demand([payload.key], (frame) => {
@@ -302,7 +309,7 @@ export class Feed {
     if (this.closed) return;
     this.closed = true;
     this.handles.forEach((h) => h.close());
-    this.latest.close(new UnexpectedError("telemetry feed is closed"));
+    this.samples.close(new UnexpectedError("telemetry feed is closed"));
     this.joiner.close();
     this.signals?.close();
     this.signals = null;

@@ -27,12 +27,24 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var _ = Describe("AddFlags", func() {
+	It("Should add the idempotency TTL flag with its default", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagIdempotencyTTL)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.DefValue).To(Equal(telem.TimeSpan(idempotency.DefaultTTL).String()))
+	})
+})
 
 var _ = Describe("GetCoreConfigFromViper", func() {
 	BeforeEach(func() {
@@ -119,6 +131,59 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Key exchange", func() {
+		It("Should reject a mode other than any with insecure", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set("key-exchange", "cnsa2")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).To(MatchError(
+				ContainSubstring("must be any with insecure"),
+			))
+		})
+
+		It("Should reject an unknown mode", func() {
+			viper.Set(start.FlagInsecure, false)
+			viper.Set("key-exchange", "quantum")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).To(MatchError(ContainSubstring(
+				`key_exchange: unknown mode "quantum", must be any, hybrid, or cnsa2`,
+			)))
+		})
+
+		DescribeTable("Should accept a known mode", func(mode string) {
+			viper.Set(start.FlagInsecure, false)
+			viper.Set(start.FlagNoDriver, true)
+			viper.Set("key-exchange", mode)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).ToNot(MatchError(ContainSubstring("key_exchange")))
+		},
+			Entry("any", "any"),
+			Entry("hybrid", "hybrid"),
+			Entry("cnsa2", "cnsa2"),
+		)
+
+		DescribeTable("Should accept a mode while the embedded Driver is on",
+			func(mode string) {
+				viper.Set(start.FlagInsecure, false)
+				viper.Set("key-exchange", mode)
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+				)
+				Expect(cfg.Validate()).
+					ToNot(MatchError(ContainSubstring("key_exchange")))
+			},
+			Entry("hybrid", "hybrid"),
+			Entry("cnsa2", "cnsa2"),
+		)
+
+		It("Should use any when the flag is unset", func() {
+			viper.Set(start.FlagInsecure, true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("key_exchange")))
+		})
+	})
+
 	Describe("Session idle timeout", func() {
 		It("Should fill the default when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
@@ -127,12 +192,49 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				ToNot(MatchError(ContainSubstring("session_idle_timeout")))
 		})
 
+		It("Should read a timeout as text", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagSessionIdleTimeout, "1h 30m")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("session_idle_timeout")))
+		})
+
 		It("Should reject a negative timeout", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagSessionIdleTimeout, -time.Second)
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+				To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(start.FlagSessionIdleTimeout)),
+				))
+		})
+	})
+
+	Describe("Idempotency TTL", func() {
+		It("Should fill the default when the flag is unset", func() {
+			viper.Set(start.FlagInsecure, true)
 			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
 			Expect(cfg.Validate()).
-				To(MatchError(ContainSubstring("session_idle_timeout")))
+				ToNot(MatchError(ContainSubstring("idempotency_ttl")))
+		})
+
+		It("Should read a TTL as text", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagIdempotencyTTL, "2h")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("idempotency_ttl")))
+		})
+
+		It("Should reject a negative TTL", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagIdempotencyTTL, "-1000000000")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("idempotency_ttl")),
+			))
 		})
 	})
 
@@ -150,6 +252,30 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
 			Expect(cfg.Validate()).
 				To(MatchError(ContainSubstring("stream_part_size")))
+		})
+	})
+
+	Describe("API key maximum lifetime", func() {
+		It("Should accept no limit when the flag is unset", func() {
+			viper.Set(start.FlagInsecure, true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("api_key_max_lifetime")))
+		})
+
+		It("Should reject a negative lifetime", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagKeyMaxLifetime, "-1h")
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+				To(MatchError(ContainSubstring("--api-key-max-lifetime")))
+		})
+
+		It("Should reject a negative lifetime in nanoseconds", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagKeyMaxLifetime, "-3600000000000")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				To(MatchError(ContainSubstring("api_key_max_lifetime")))
 		})
 	})
 

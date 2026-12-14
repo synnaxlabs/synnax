@@ -44,8 +44,11 @@ import {
   nodeIdentity,
   type ScannedNode,
 } from "@/feature/opcua/device/scan";
-import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
-import type { Device } from "@/feature/opcua/device/types";
+import {
+  type ScanTarget,
+  sendScanCommand,
+  targetParams,
+} from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 import { Section } from "@/platform/section";
 
@@ -59,7 +62,8 @@ const nodeKey = (node: ScannedNode, parent?: ScannedNode): string =>
   `${nodeIdentity(node)}---${parent == null ? "" : nodeIdentity(parent)}`;
 
 export interface BrowserProps {
-  device: Device;
+  /** The server to browse. */
+  target: ScanTarget;
 }
 
 const NodeItem = (props: Tree.ItemRenderProps<string>) => {
@@ -111,16 +115,14 @@ interface Browse extends BrowseResponse {
 
 const browseNodes = async (
   client: Client,
-  device: Device,
+  target: ScanTarget,
   parent?: ScannedNode,
 ): Promise<Browse> => {
-  const res = await sendScanCommand(client, device.rack, {
+  const { args, ...grant } = await targetParams(client, target);
+  const res = await sendScanCommand(client, target.rack, {
     type: BROWSE_COMMAND_TYPE,
-    args: {
-      device: device.key,
-      node_id: parent?.nodeId ?? "",
-      field: parent?.field ?? "",
-    },
+    args: { ...args, node_id: parent?.nodeId ?? "", field: parent?.field ?? "" },
+    ...grant,
   });
   if (res.variant === "error") throw status.toError(res);
   const warning = res.variant === "warning" ? res.description : undefined;
@@ -152,7 +154,7 @@ interface Selection {
   name?: string;
 }
 
-export const Browser = ({ device }: BrowserProps) => {
+export const Browser = ({ target }: BrowserProps) => {
   const [treeNodes, setTreeNodes, treeNodesRef] = useCombinedStateAndRef<Tree.Node[]>(
     [],
   );
@@ -175,7 +177,7 @@ export const Browser = ({ device }: BrowserProps) => {
       let warning: string | undefined;
       let failure: status.Status | null = null;
       try {
-        ({ channels, truncated, warning } = await browseNodes(client, device, parent));
+        ({ channels, truncated, warning } = await browseNodes(client, target, parent));
       } catch (e) {
         failure = status.fromException(e, "Failed to browse OPC UA nodes");
       }
@@ -189,7 +191,7 @@ export const Browser = ({ device }: BrowserProps) => {
       if (truncated)
         addStatus({
           variant: "warning",
-          name: parent?.name ?? device.name,
+          name: parent?.name ?? target.name,
           message: `Showing the first ${channels.length.toLocaleString()} nodes`,
           description:
             "The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown.",
@@ -343,7 +345,7 @@ export const Browser = ({ device }: BrowserProps) => {
       {content}
       {selection != null && (
         <Details
-          device={device}
+          target={target}
           {...selection}
           collapsed={detailsCollapsed}
           onCollapsedChange={setDetailsCollapsed}

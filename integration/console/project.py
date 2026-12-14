@@ -17,7 +17,6 @@ from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError,
 
 from console.base import ResourceClient
 from console.layout import LayoutClient
-from console.notifications import click_past
 
 
 class ProjectClient(ResourceClient):
@@ -120,10 +119,11 @@ class ProjectClient(ResourceClient):
         self.layout.show_resource_toolbar("Projects")
         project_item = self.get_item(name)
         project_item.wait_for(state="visible", timeout=5000)
-        with self.layout.page.expect_download(timeout=10000) as download_info:
-            self.ctx_menu.action(project_item, "Export")
-        zip_path = str(self.layout.results_dir / f"{name}_export.zip")
-        download_info.value.save_as(zip_path)
+        zip_path = self.layout.download(
+            lambda: self.ctx_menu.action(project_item, "Export"),
+            f"{name}_export.zip",
+            timeout=10000,
+        )
 
         if not self.notifications.wait_for("Downloaded file", name=name):
             raise AssertionError(
@@ -163,15 +163,7 @@ class ProjectClient(ResourceClient):
                 has_text="New project"
             ).click(timeout=5000)
 
-        name_input = self.layout.page.locator(
-            ".lyra-modal input[placeholder='Project name']"
-        )
-        name_input.wait_for(state="visible", timeout=5000)
-        name_input.fill(name)
-        self.layout.page.get_by_role("button", name="Create", exact=True).click(
-            timeout=5000
-        )
-        name_input.wait_for(state="hidden", timeout=5000)
+        self._submit_create_modal(name)
         self.layout.show_resource_toolbar("Projects")
         self.get_item(name).wait_for(state="visible", timeout=5000)
         self.layout.close_left_toolbar()
@@ -263,11 +255,7 @@ class ProjectClient(ResourceClient):
 
         project = self.get_item(name)
         project.wait_for(state="visible", timeout=5000)
-        self.ctx_menu.action(project, "Delete")
-
-        delete_btn = self.layout.page.get_by_role("button", name="Delete", exact=True)
-        delete_btn.wait_for(state="visible", timeout=5000)
-        click_past(delete_btn)
+        self.layout.delete_with_confirmation(project)
         self.wait_for_removed(name)
         if self._active_project == name:
             self._active_project = None
@@ -355,11 +343,9 @@ class ProjectClient(ResourceClient):
         self._active_project = name
         return True
 
-    def _create_from_splash(self, name: str) -> None:
-        """Create ``name`` via the Splash New Project action."""
-        self.layout.page.locator(
-            ".console-project-splash button.lyra-create-list-item"
-        ).click(timeout=5000)
+    def _submit_create_modal(self, name: str) -> None:
+        """Enter name in the open create project modal, submit it, and wait for the
+        modal to close."""
         name_input = self.layout.page.locator(
             ".lyra-modal input[placeholder='Project name']"
         )
@@ -369,4 +355,11 @@ class ProjectClient(ResourceClient):
             timeout=5000
         )
         name_input.wait_for(state="hidden", timeout=5000)
+
+    def _create_from_splash(self, name: str) -> None:
+        """Create ``name`` via the Splash New Project action."""
+        self.layout.page.locator(
+            ".console-project-splash button.lyra-create-list-item"
+        ).click(timeout=5000)
+        self._submit_create_modal(name)
         self._active_project = name

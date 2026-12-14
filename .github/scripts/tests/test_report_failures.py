@@ -26,8 +26,10 @@ SELF_REPORTING = {
 REQUEUED = {
     "Agent - Bug hunt",
     "Agent - Console QA",
+    "Agent - Flake",
     "Agent - Lint",
     "Agent - Nightly",
+    "Agent - Recording triage",
     "Agent - Shepherd",
     "Agent - Task",
     "Dismiss - Sedosaur",

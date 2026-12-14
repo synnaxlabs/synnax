@@ -583,6 +583,16 @@ var _ = Describe("Series", func() {
 				Expect(downsampled.Alignment).To(Equal(original.Alignment))
 			})
 
+			It("Should space the kept samples by the factor", func() {
+				original := telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7)
+				downsampled := original.Downsample(2)
+				Expect(downsampled.AlignmentMultiple).To(Equal(uint32(2)))
+				Expect(downsampled.AlignmentBounds()).To(Equal(telem.AlignmentBounds{
+					Lower: telem.NewAlignment(0, 0),
+					Upper: telem.NewAlignment(0, 8),
+				}))
+			})
+
 			It("Should correctly downsample a series with a factor of 3", func() {
 				original := telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8, 9)
 				downsampled := original.Downsample(3)
@@ -916,6 +926,15 @@ var _ = Describe("Series", func() {
 				s1.Alignment = telem.NewAlignment(0, 0)
 				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
 				s2.Alignment = telem.NewAlignment(0, 3)
+				ms := telem.NewMultiSeriesV(s2, s1)
+				Expect(ms.Series[0].Alignment).To(Equal(s1.Alignment))
+				Expect(ms.Series[1].Alignment).To(Equal(s2.Alignment))
+			})
+			It("Should sort series whose alignments are far apart", func() {
+				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
+				s1.Alignment = telem.NewAlignment(0, 0)
+				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
+				s2.Alignment = telem.NewAlignment(telem.LeadingDomain+1, 0)
 				ms := telem.NewMultiSeriesV(s2, s1)
 				Expect(ms.Series[0].Alignment).To(Equal(s1.Alignment))
 				Expect(ms.Series[1].Alignment).To(Equal(s2.Alignment))

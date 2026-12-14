@@ -9,10 +9,12 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
+import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
-import { useReactFlowStoreApi, useUpdateNodeInternals } from "@xyflow/react";
+import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -20,13 +22,21 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { CSS } from "@/css";
+import { DragScope } from "@/schematic/DragScope";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import {
+  createHighlightStore,
+  HighlightContext,
+  useHighlighted,
+} from "@/schematic/highlight";
 import { Keepout } from "@/schematic/keepout";
+import { useLock } from "@/schematic/lock";
 import { Node } from "@/schematic/node";
 import {
   inheritedColor,
@@ -34,6 +44,8 @@ import {
   useAllNodes,
   useConfigs,
   useElementConfig,
+  useEnds,
+  useLocked,
   useParentOf,
   useSingleDispatch,
 } from "@/schematic/queries";
@@ -60,6 +72,47 @@ const useConfig = <T extends ElementConfig>(
   return [config as T | undefined, handleChange];
 };
 
+const [LockedContext, useLockedContext] = context.create<ReadonlySet<string>>({
+  defaultValue: new Set(),
+  displayName: "Schematic.LockedContext",
+});
+
+// handlesKeyOf names what places a node's handles: its symbol, its turn, and its flip.
+const handlesKeyOf = (config: Node.Config | undefined): string | null => {
+  if (config == null) return null;
+  const orientation = "orientation" in config ? config.orientation : "";
+  const mirrored = "mirrored" in config && config.mirrored;
+  return `${Node.symbolKey(config)}:${orientation}:${mirrored}`;
+};
+
+const [ParentOfContext, useParentOfContext] = context.create<Map<string, string>>({
+  defaultValue: new Map(),
+  displayName: "Schematic.ParentOfContext",
+});
+
+// The group that a person is inside, after a double-click on one of its members.
+const [FocusContext, useFocusContext] = context.create<string | null>({
+  defaultValue: null,
+  displayName: "Schematic.FocusContext",
+});
+
+export { FocusContext };
+
+// How drags snap, so the pen snaps a nozzle on a tank's wall as they do.
+const [SnapContext, useSnapContext] = context.create<Base.snap.State | undefined>({
+  defaultValue: undefined,
+  displayName: "Schematic.SnapContext",
+});
+
+export { SnapContext };
+
+// Whether one of the groups is selected. A selected item that a selected group holds
+// leaves its outline and edit controls to the group.
+const useAnySelected = (groups: readonly string[], selected: boolean): boolean =>
+  useNodesStore(
+    (s) => selected && groups.some((g) => s.nodeLookup.get(g)?.selected === true),
+  );
+
 const NodeRenderer = ({
   position,
   nodeKey,
@@ -67,59 +120,157 @@ const NodeRenderer = ({
   draggable,
 }: Base.NodeProps): ReactElement | null => {
   const [config, handleChange] = useConfig<Node.Config>(nodeKey);
-  // React Flow re-measures handles only on a resize. A symbol change may not resize.
-  const updateNodeInternals = useUpdateNodeInternals();
-  const symbolKey = config == null ? null : Node.symbolKey(config);
-  const prevSymbolKey = useRef(symbolKey);
-  useEffect(() => {
-    if (prevSymbolKey.current === symbolKey) return;
-    prevSymbolKey.current = symbolKey;
-    updateNodeInternals(nodeKey);
-  }, [symbolKey, nodeKey, updateNodeInternals]);
+  const locked = useLockedContext().has(nodeKey);
+  const parent = useParentOfContext().get(nodeKey);
+  const covered = useAnySelected(parent == null ? [] : [parent], selected);
+  const focused = useFocusContext() === nodeKey;
+  const highlighted = useHighlighted(nodeKey);
+  const lock = useLock();
+  const handleLockChange = (next: boolean) => lock.set([nodeKey], next);
+  // React Flow re-measures handles only on a resize, and a symbol change, a turn, or a
+  // flip may not resize. Its own hook waits a frame, so the lines would draw one frame
+  // to the old handles. This measures before paint.
+  const { optionsStore } = useReactFlowStoreApi();
+  const handlesKey = handlesKeyOf(config);
+  const prevHandlesKey = useRef(handlesKey);
+  useLayoutEffect(() => {
+    if (prevHandlesKey.current === handlesKey) return;
+    prevHandlesKey.current = handlesKey;
+    const { domNode, updateNodeInternals } = optionsStore.getState();
+    const nodeElement = domNode?.querySelector<HTMLDivElement>(
+      `.react-flow__node[data-id="${nodeKey}"]`,
+    );
+    if (nodeElement == null) return;
+    updateNodeInternals(
+      new Map([[nodeKey, { id: nodeKey, nodeElement, force: true }]]),
+      {
+        triggerFitView: false,
+      },
+    );
+  }, [handlesKey, nodeKey, optionsStore]);
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
+  let content: ReactElement;
   if (Node.isJunction(config))
-    return (
+    content = (
       <>
         <Node.Junction config={config} />
         <Tee nodeKey={nodeKey} />
       </>
     );
-  // Most symbols take no position, so a move draws them again only when they do.
-  const Spec = Node.resolveSpec(config.variant);
+  else {
+    // Most symbols take no position, so a move draws them again only when they do.
+    const Spec = Node.resolveSpec(config.variant);
+    content = (
+      <Spec.Node
+        config={config}
+        onConfigChange={handleChange}
+        position={Spec.needsPosition === true ? position : undefined}
+        nodeKey={nodeKey}
+        selected={selected && !covered}
+        draggable={draggable}
+        locked={locked}
+        onLockChange={handleLockChange}
+      />
+    );
+  }
+  // The marks style the node of React Flow around this element, which shows nothing.
   return (
-    <Spec.Node
-      config={config}
-      onConfigChange={handleChange}
-      position={Spec.needsPosition === true ? position : undefined}
-      nodeKey={nodeKey}
-      selected={selected}
-      draggable={draggable}
-    />
+    <div
+      className={CSS.cls(
+        CSS.BE("schematic", "node"),
+        covered && CSS.BEM("schematic", "node", "covered"),
+        focused && CSS.BEM("schematic", "node", "focused"),
+        highlighted && CSS.BEM("schematic", "node", "highlighted"),
+      )}
+    >
+      {content}
+    </div>
   );
+};
+
+/** TeePen is how a tee shows while a person draws or pulls a line. Every tee shows, the
+ * tee the line will end on is forming, and a tee that goes away on release heals. */
+type TeePen = "shown" | "forming" | "heals";
+
+const teePenOf = (draft: Edge.Lines.Draft | null, key: string): TeePen | null => {
+  if (draft == null) return null;
+  if (draft.heals === key) return "heals";
+  return draft.target?.node === key ? "forming" : "shown";
 };
 
 /**
  * Tee is the grip of a junction, drawn where its lines meet. A drag on it moves the
- * junction, and a click selects it.
+ * junction, and a click selects it. A hover on it marks the lines that follow it.
  */
 const Tee = ({ nodeKey }: { nodeKey: string }): ReactElement => {
   const meet = Edge.Lines.useMeet(nodeKey) ?? xy.ZERO;
+  const lines = Edge.Lines.useStore("Schematic.Tee");
+  const pen = useSyncExternalStore(lines.subscribeInput, () =>
+    teePenOf(lines.draft(), nodeKey),
+  );
+  // A tee that goes away under the pointer gets no pointer leave, so the tee holds the
+  // hot key only while it is both hovered and mounted.
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    if (!hovered) return;
+    lines.setHot(nodeKey);
+    return () => lines.setHot(null);
+  }, [hovered, lines, nodeKey]);
   return (
     <div
-      className={CSS.cls(CSS.B("tee"), Node.Grid.DRAG_HANDLE_CLASS)}
+      className={CSS.cls(
+        CSS.B("tee"),
+        Node.Grid.DRAG_HANDLE_CLASS,
+        pen != null && CSS.BM("tee", pen),
+      )}
       style={{ left: `calc(50% + ${meet.x}px)`, top: `calc(50% + ${meet.y}px)` }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
     />
   );
 };
 
+/** FormingTees draws a filled tee grip where each new tee forms when the person lets
+ * go of the line they draw. */
+const FormingTees = (): ReactElement | null => {
+  const lines = Edge.Lines.useStore("Schematic.FormingTees");
+  const tees = useSyncExternalStore(lines.subscribeInput, () => lines.draft()?.tees);
+  if (tees == null || tees.length === 0) return null;
+  return (
+    <EdgeLabelRenderer>
+      {tees.map((at, i) => (
+        <div
+          key={i}
+          className={CSS.cls(CSS.B("tee"), CSS.BM("tee", "forming"))}
+          style={{ left: at.x, top: at.y }}
+        />
+      ))}
+    </EdgeLabelRenderer>
+  );
+};
+
 const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
-  const [config, handleChange] = useConfig(props.edgeKey);
+  const { edgeKey, sourceNode, targetNode, selected } = props;
+  const [config, handleChange] = useConfig(edgeKey);
+  const holders = Group.holdersOf(
+    { key: edgeKey, source: { node: sourceNode }, target: { node: targetNode } },
+    useParentOfContext(),
+  );
+  // A line that a selected group holds keeps its selected stroke, but no grips.
+  const covered = useAnySelected(holders, selected);
+  const highlighted = useHighlighted(edgeKey);
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   const Spec = Edge.resolveSpec(config.variant);
   return (
-    <Spec.Edge config={config as Edge.Config} onChange={handleChange} {...props} />
+    <Spec.Edge
+      config={config as Edge.Config}
+      onChange={handleChange}
+      {...props}
+      selected={selected && !covered}
+      highlighted={highlighted}
+    />
   );
 };
 
@@ -137,24 +288,44 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const nodes = useAllNodes({ key });
   const configs = useConfigs({ key, keys: edges.map((e) => e.key) });
   const nodeConfigs = useConfigs({ key, keys: nodes.map((n) => n.key) });
+  const ends = useEnds({ key });
   const { nodesStore } = useReactFlowStoreApi();
   const [lines] = useState(Edge.Lines.createStore);
   const [keepouts] = useState(Keepout.createStore);
+  const [starts] = useState(Node.Handle.createStarts);
   const [cache] = useState(Edge.Route.createCache);
   const theme = Theming.use();
   const full = edges.flatMap((e): schematic.Edge[] => {
     const config = configs.get(e.key) as Edge.Config | undefined;
     return config == null ? [] : [{ ...e, config }];
   });
-  const occupied = Node.Handle.occupiedOf(edges);
+  // Every symbol reads what its ports hold. Bends change on each frame of a drag, so
+  // the held lines keep their identity until an end or a tube changes.
+  const held = useMemoDeepEqual(
+    edges.map(({ key, source, target }): Node.Handle.HeldLine => {
+      const config = configs.get(key) as Edge.Config | undefined;
+      if (config == null) return { key, source, target };
+      const spec = Edge.resolveSpec(config.variant);
+      if (!Edge.tubular(spec.draw)) return { key, source, target };
+      const width = spec.renderedWidth(config.strokeWidth);
+      const wall = Edge.Lines.joints.WALL;
+      if (spec.draw !== "jacketed")
+        return { key, source, target, tube: { width, wall } };
+      const inner = Edge.Lines.tubeWidth(config.strokeWidth);
+      return { key, source, target, tube: { width, wall, inner } };
+    }),
+  );
+  const occupied = Node.Handle.occupiedOf(held);
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
-  usePen(lines, fullRef);
+  const snapRef = useSyncedRef(useSnapContext());
+  usePen(lines, fullRef, nodeConfigsRef, snapRef);
   useSplice(lines, fullRef, nodeConfigsRef);
 
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();
     const reported = keepouts.get();
+    const started = starts.get();
     const bodies = new Map<string, Edge.Lines.Body>();
     for (const node of nodeLookup.values()) {
       const config = nodeConfigs.get(node.id) as Node.Config | undefined;
@@ -165,6 +336,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         box: Base.internalNodeBox(node),
         routing: Node.routingOf(config),
         keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
+        fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
       });
     }
     // Corners of a path between two symbols that move together move with them.
@@ -176,10 +348,39 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         deltas.set(node.id, xy.sub(node.position, at));
     }
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
+    // A pipe draws the ends look of the symbol it meets at a handle. A line part takes
+    // the pipe to its center and draws its own look, and a tee's look draws on its
+    // arms. Where the symbol draws the faces of its flanges, a flanged pipe draws only
+    // its own ring. A tank draws the neck of its nozzle and the flange on its face in
+    // its own color, and the pipe and any other look begin at the face, which the tank
+    // reports. A jacketed pipe's inner tube runs on into the tank, so it still draws
+    // from its handle.
+    const fittingOf = (
+      node: string,
+      port: string,
+      draw: Edge.Draw,
+    ): Pick<Edge.Lines.End, "fitting" | "start" | "face"> => {
+      const config = nodeConfigs.get(node) as Node.Config | undefined;
+      if (config?.variant === "tank") {
+        const start = started.get(node)?.get(port);
+        const at = nodeLookup.get(node)?.internals.positionAbsolute;
+        if (start == null || at == null) return {};
+        const point = xy.translate(at, start);
+        const face = draw === "jacketed" ? {} : { face: point };
+        const look = config.nozzles?.[port]?.ends ?? config.ends ?? ends;
+        if (look == null || look === "plain" || look === "flanged") return face;
+        return { ...face, fitting: look, start: point };
+      }
+      if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
+        return {};
+      const look = config.ends ?? ends;
+      const { spec } = config;
+      const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);
+      return { fitting: look === "flanged" && faced ? "mate" : look };
+    };
     const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
     for (const edge of full) {
-      if (edge.key === draft?.replaces) continue;
       const { config } = edge;
       const sourceNode = nodeLookup.get(edge.source.node);
       const targetNode = nodeLookup.get(edge.target.node);
@@ -192,15 +393,25 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       const size = theme.typography[level].size * theme.sizes.base;
       pipes.push({
         key: edge.key,
-        source: { node: edge.source.node, handle: source },
-        target: { node: edge.target.node, handle: target },
+        source: {
+          node: edge.source.node,
+          handle: source,
+          ...fittingOf(edge.source.node, edge.source.param, spec.draw),
+        },
+        target: {
+          node: edge.target.node,
+          handle: target,
+          ...fittingOf(edge.target.node, edge.target.param, spec.draw),
+        },
         variant: config.variant,
         bends: lines.dragged(edge.key) ?? carried.get(edge.key) ?? config.bends,
+        replaced: edge.key === draft?.replaces,
         segments: config.segments,
         strokeWidth: config.strokeWidth,
         color: config.strokeColor,
         tubular: Edge.tubular(spec.draw),
         width: spec.renderedWidth(config.strokeWidth),
+        rank: edge.zIndex,
         label:
           text.trim() === ""
             ? undefined
@@ -266,11 +477,25 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         [pipe.target, points[points.length - 1]],
       ] as const) {
         const body = bodies.get(end.node);
-        if (body?.routing === "center")
+        if (body?.routing === "center" || body?.routing === "under")
           meets.set(end.node, xy.sub(at, box.center(body.box)));
       }
     }
-    lines.commit(laid, meets);
+    // A pipe whose symbols both have bodies drops out of layout only when no path
+    // reaches it.
+    const unrouted = new Set(
+      pipes
+        .filter(
+          (p) =>
+            p.unfinished !== true &&
+            p.replaced !== true &&
+            bodies.has(p.source.node) &&
+            bodies.has(p.target.node) &&
+            !byKey.has(p.key),
+        )
+        .map((p) => p.key),
+    );
+    lines.commit(laid, meets, unrouted);
   };
   const recomputeRef = useSyncedRef(recompute);
   const scheduleRef = useRef<((force: boolean) => void) | null>(null);
@@ -309,6 +534,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const unsubscribers = [
       nodesStore.subscribe(onGeometry),
       keepouts.subscribe(onInput),
+      starts.subscribe(onInput),
       lines.subscribeInput(onInput),
     ];
     return () => {
@@ -316,21 +542,26 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       unsubscribers.forEach((u) => u());
       if (frame != null) cancelAnimationFrame(frame);
     };
-  }, [nodesStore, keepouts, lines, recomputeRef, cache]);
+  }, [nodesStore, keepouts, starts, lines, recomputeRef, cache]);
   // A change to a line or a symbol lays lines out before paint, within the frame
   // budget, and the scheduler routes the lines the pass left owed. A drag of joined
   // symbols changes pipe configs on each frame, so this pass needs the budget too.
   useLayoutEffect(() => {
     recomputeRef.current(FRAME_BUDGET);
     if (Edge.Route.owes(cache)) scheduleRef.current?.(false);
-  }, [edges, configs, nodeConfigs, theme, recomputeRef, cache]);
+  }, [edges, configs, nodeConfigs, ends, theme, recomputeRef, cache]);
 
   return (
     <Keepout.Context value={keepouts}>
       <Edge.Lines.Context value={lines}>
         <Node.Handle.OccupiedProvider value={occupied}>
-          <Edge.Lines.Layer drawOf={drawOf} />
-          {children}
+          <Node.Handle.EndsProvider value={ends}>
+            <Node.Handle.StartsProvider value={starts}>
+              <Edge.Lines.Layer drawOf={drawOf} />
+              <FormingTees />
+              {children}
+            </Node.Handle.StartsProvider>
+          </Node.Handle.EndsProvider>
         </Node.Handle.OccupiedProvider>
       </Edge.Lines.Context>
     </Keepout.Context>
@@ -342,9 +573,19 @@ const drawOf = (variant: string): Edge.Draw => Edge.resolveSpec(variant).draw;
 const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const parentOf = useParentOf();
   const members = Group.childrenOf(parentOf);
+  const locked = useLocked();
+  const [highlight] = useState(createHighlightStore);
   return (
     <Node.GroupBox.MembersProvider value={members}>
-      <LinesProvider>{children}</LinesProvider>
+      <ParentOfContext value={parentOf}>
+        <LockedContext value={locked}>
+          <HighlightContext value={highlight}>
+            <DragScope>
+              <LinesProvider>{children}</LinesProvider>
+            </DragScope>
+          </HighlightContext>
+        </LockedContext>
+      </ParentOfContext>
     </Node.GroupBox.MembersProvider>
   );
 };

@@ -40,7 +40,7 @@ if command -v docker > /dev/null; then
 fi
 
 cd /home/ubuntu/actions-runner
-if [[ -f .runner ]] && ((listed > 0)); then
+if [[ -f .runner || -f .runner_migrated ]] && ((listed > 0)); then
     # Sets the pool's labels in place, which a new registration would do but would
     # strand a job GitHub bound to this one. GitHub sets the default labels itself.
     id=$(grep -o '"id": *[0-9]*' <<< "$listing" | sed -n '1s/[^0-9]//gp')
@@ -55,10 +55,13 @@ token=$(curl -fsS -X POST "${github[@]}" "$api/registration-token" \
     | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
 : "${token:?no registration token in the GitHub response}"
 # Without a registration on GitHub, remove skips the server and deletes the local
-# config. When remove fails, the local config goes so that --replace can register.
-if [[ -f .runner ]]; then
+# config. When remove fails, the local config goes so that --replace can register. A
+# runner update copies each config file to a _migrated file, which also counts as
+# configured.
+if [[ -f .runner || -f .runner_migrated ]]; then
     ./config.sh remove --token "$token" \
-        || rm -f .runner .credentials .credentials_rsaparams
+        || rm -f .runner .credentials .credentials_rsaparams .runner_migrated \
+            .credentials_migrated .credentials_rsaparams_migrated
 fi
 ./config.sh --url "https://github.com/$repo" \
     --token "$token" \

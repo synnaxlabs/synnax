@@ -13,87 +13,14 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (a Auth) EncodeOrc(w *orc.Writer) error {
-	switch v := a.Variant.(type) {
-	case NoneAuth:
-		w.String("none")
-	case BearerAuth:
-		w.String("bearer")
-		w.Write(v.Token[:])
-	case BasicAuth:
-		w.String("basic")
-		w.String(v.Username)
-		w.Write(v.Password[:])
-	case APIKeyHeaderAuth:
-		w.String("api_key_header")
-		w.Write(v.Key[:])
-		w.String(v.Header)
-	case APIKeyQueryParamAuth:
-		w.String("api_key_query_param")
-		w.Write(v.Key[:])
-		w.String(v.Parameter)
-	default:
-		return errors.Newf("Auth: nil or unknown variant %T", a.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (a *Auth) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "none":
-		var v NoneAuth
-		a.Variant = v
-	case "bearer":
-		var v BearerAuth
-		if _, err := r.Read(v.Token[:]); err != nil {
-			return err
-		}
-		a.Variant = v
-	case "basic":
-		var v BasicAuth
-		if v.Username, err = r.String(); err != nil {
-			return err
-		}
-		if _, err := r.Read(v.Password[:]); err != nil {
-			return err
-		}
-		a.Variant = v
-	case "api_key_header":
-		var v APIKeyHeaderAuth
-		if _, err := r.Read(v.Key[:]); err != nil {
-			return err
-		}
-		if v.Header, err = r.String(); err != nil {
-			return err
-		}
-		a.Variant = v
-	case "api_key_query_param":
-		var v APIKeyQueryParamAuth
-		if _, err := r.Read(v.Key[:]); err != nil {
-			return err
-		}
-		if v.Parameter, err = r.String(); err != nil {
-			return err
-		}
-		a.Variant = v
-	default:
-		return errors.Newf("Auth: unknown variant %q", tag)
-	}
-	return nil
-}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (br BaseResponse) EncodeOrc(w *orc.Writer) error {
@@ -469,6 +396,12 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	if s.Group != nil {
+		w.Bool(true)
+		w.Write((*s.Group)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -549,6 +482,19 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Group = &hv
+		}
+	}
 	return nil
 }
 
@@ -559,6 +505,12 @@ func (wv Write) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Uint32(uint32(wv.Channel))
+	if wv.Field != nil {
+		w.Bool(true)
+		w.Write((*wv.Field)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -577,6 +529,19 @@ func (wv *Write) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		wv.Channel = channel.Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv icd.FieldKey
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			wv.Field = &hv
+		}
 	}
 	return nil
 }

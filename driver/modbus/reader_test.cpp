@@ -259,6 +259,28 @@ TEST(RegisterReader, SplitsAtMaxRegisters) {
     slave.stop();
 }
 
+/// @brief it should split bits into requests of at most the device's maximum.
+TEST(BitReader, SplitsAtMaxReadBits) {
+    testutil::SlaveConfig cfg;
+    cfg.port = 1638;
+    cfg.coils[2] = 1;
+    testutil::Slave slave(cfg);
+    ASSERT_NIL(slave.start());
+    auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", 1638}));
+
+    device::RequestConfig requests;
+    requests.max_read_bits = 2;
+    BitReader reader(
+        device::Coil,
+        {coil(1, 0, "a"), coil(2, 1, "b"), coil(3, 2, "c")},
+        requests
+    );
+    const auto fr = ASSERT_NIL_P(read_once(reader, dev));
+    EXPECT_EQ(fr.at<uint8_t>(3, 0), 1);
+    EXPECT_EQ(slave.requests(MODBUS_FC_READ_COILS), 2);
+    slave.stop();
+}
+
 /// @brief it should split bits at a gap wider than the device's maximum gap.
 TEST(BitReader, SplitsAtMaxGap) {
     testutil::SlaveConfig cfg;

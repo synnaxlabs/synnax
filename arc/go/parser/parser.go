@@ -35,6 +35,9 @@
 package parser
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -59,18 +62,21 @@ func ConfigOf(cfgs ...Config) Config {
 	return cfgs[len(cfgs)-1]
 }
 
-// dashAwareStream carries per-parse dashed-name configuration to the lexer predicate
-// without a package-level global.
-type dashAwareStream struct {
+// configuredStream carries the configuration of one parse to the lexer predicate and to
+// Name.Before without a package-level global.
+type configuredStream struct {
 	antlr.CharStream
 	allowDashedNames bool
+	// bodyStart is the index where the source of the caller starts, after the wrapper
+	// of WrapBlock.
+	bodyStart int
 }
 
 // dashJoinsIdentifier reports whether the lexer should absorb the '-' it just matched
 // into the current IDENTIFIER token. Invoked from the generated IDENTIFIER predicate.
 func (l *ArcLexer) dashJoinsIdentifier() bool {
 	in := l.GetInputStream()
-	s, ok := in.(*dashAwareStream)
+	s, ok := in.(*configuredStream)
 	if !ok || !s.allowDashedNames {
 		return false
 	}
@@ -78,10 +84,16 @@ func (l *ArcLexer) dashJoinsIdentifier() bool {
 }
 
 // NewLexer constructs an ArcLexer over source configured with cfg.
-func NewLexer(source string, cfg Config) *ArcLexer {
+func NewLexer(source string, cfg Config) *ArcLexer { return newLexer(source, cfg, 0) }
+
+func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
 	var input antlr.CharStream = antlr.NewInputStream(source)
-	if cfg.AllowDashedNames {
-		input = &dashAwareStream{CharStream: input, allowDashedNames: true}
+	if cfg.AllowDashedNames || bodyStart > 0 {
+		input = &configuredStream{
+			CharStream:       input,
+			allowDashedNames: cfg.AllowDashedNames,
+			bodyStart:        bodyStart,
+		}
 	}
 	return NewArcLexer(input)
 }
@@ -100,7 +112,7 @@ func NewLexer(source string, cfg Config) *ArcLexer {
 //	    }
 //	`)
 func Parse(source string, cfgs ...Config) (IProgramContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Program)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Program)
 }
 
 // ParseExpression parses a single Arc expression.
@@ -116,7 +128,7 @@ func ParseExpression(
 	source string,
 	cfgs ...Config,
 ) (IExpressionContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Expression)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Expression)
 }
 
 // Position maps the index of a rune in a source to its 1-based line and its column in
@@ -134,15 +146,16 @@ func ParseExpressionAt(
 		source,
 		ConfigOf(cfgs...),
 		position,
+		0,
 		(*ArcParser).Expression,
 	)
 }
 
 // ParseStatement parses a single Arc statement.
 //
-// Useful for line-by-line parsing in interactive environments. Note that
-// some statements (like function declarations) are only valid at the top level
-// of a program and will fail when parsed as standalone statements.
+// Useful for line-by-line parsing in interactive environments. Some statements (like
+// function declarations) are only valid at the top level of a program and fail when
+// parsed as standalone statements.
 //
 // Example:
 //
@@ -151,7 +164,7 @@ func ParseStatement(
 	source string,
 	cfgs ...Config,
 ) (IStatementContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Statement)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Statement)
 }
 
 // ParseBlock parses an Arc block (sequence of statements enclosed in braces).
@@ -166,7 +179,85 @@ func ParseBlock(
 	source string,
 	cfgs ...Config,
 ) (IBlockContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Block)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Block)
+}
+
+// ParseBody parses body, the statements of a block with no braces, as ParseBlock parses
+// WrapBlock(body). Positions are those in WrapBlock(body). Name.Before of a name in the
+// result reads only body.
+func ParseBody(body string, cfgs ...Config) (IBlockContext, *diagnostics.Diagnostics) {
+	return parseWithContext(
+		WrapBlock(body),
+		ConfigOf(cfgs...),
+		nil,
+		len(blockOpen),
+		(*ArcParser).Block,
+	)
+}
+
+// blockOpen is the text that WrapBlock puts before a body.
+const blockOpen = "{"
+
+// WrapBlock returns body, the statements of a block with no braces, as a block that
+// ParseBlock parses. The closing brace goes on a line of its own, so a comment on the
+// last line of body does not hide it. UnwrapPosition and UnwrapDiagnostics map
+// positions in the result back to body.
+func WrapBlock(body string) string { return blockOpen + body + "\n}" }
+
+// UnwrapPosition moves pos, a position in WrapBlock(body), to its place in body. A
+// position on the line of the closing brace, which is past the end of body, moves to
+// the end of body.
+func UnwrapPosition(pos protocol.Position, body string) protocol.Position {
+	return unwrapPosition(pos, endOf(body))
+}
+
+// UnwrapDiagnostics moves each position in diags, from a parse or an analysis of
+// WrapBlock(body), to its place in body as UnwrapPosition does. It changes diags in
+// place and returns it.
+func UnwrapDiagnostics(
+	diags *diagnostics.Diagnostics,
+	body string,
+) *diagnostics.Diagnostics {
+	end := endOf(body)
+	for i := range *diags {
+		d := &(*diags)[i]
+		d.Range = unwrapRange(d.Range, end)
+		for j := range d.Notes {
+			d.Notes[j].Location.Range = unwrapRange(d.Notes[j].Location.Range, end)
+		}
+		for _, fix := range d.Fixes {
+			for k := range fix.Edits {
+				fix.Edits[k].Range = unwrapRange(fix.Edits[k].Range, end)
+			}
+		}
+	}
+	return diags
+}
+
+func endOf(body string) protocol.Position {
+	return protocol.Position{
+		Line: uint32(strings.Count(body, "\n")),
+		Character: uint32(
+			utf8.RuneCountInString(body[strings.LastIndexByte(body, '\n')+1:]),
+		),
+	}
+}
+
+func unwrapPosition(pos, end protocol.Position) protocol.Position {
+	if pos.Line > end.Line {
+		return end
+	}
+	if pos.Line == 0 && pos.Character > 0 {
+		pos.Character--
+	}
+	return pos
+}
+
+func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
+	return protocol.Range{
+		Start: unwrapPosition(r.Start, end),
+		End:   unwrapPosition(r.End, end),
+	}
 }
 
 // parseWithContext executes the parsing with proper error handling.
@@ -176,6 +267,7 @@ func parseWithContext[T any](
 	source string,
 	cfg Config,
 	position Position,
+	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
 	var zeroT T
@@ -185,9 +277,9 @@ func parseWithContext[T any](
 		return zeroT, diag
 	}
 	var (
-		lexer              = NewLexer(source, cfg)
+		lexer              = newLexer(source, cfg, bodyStart)
 		tokens antlr.Lexer = lexer
-		errLis             = &errorListener{Diagnostics: diag}
+		errLis             = &errorListener{Diagnostics: diag, cfg: cfg}
 		lexLis             = errLis
 	)
 	if position != nil {
@@ -197,18 +289,43 @@ func parseWithContext[T any](
 			position:    lexerPosition([]rune(source), position),
 		}
 	}
-	var (
-		stream = antlr.NewCommonTokenStream(tokens, 0)
-		parser = NewArcParser(stream)
-		sllErr = &syntaxErrorFlag{}
-		limit  = &depthLimit{}
-	)
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(lexLis)
+	stream := antlr.NewCommonTokenStream(tokens, 0)
+	stream.Fill()
+	if exceeded := checkNesting(stream); exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
+	limit := &depthLimit{}
+	result, exceeded, ok := parseFast(stream, limit, parseFn)
+	if !ok {
+		stream.Seek(0)
+		result, exceeded = parseExact(stream, limit, errLis, parseFn)
+	}
+	if exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
+	if !diag.Ok() {
+		return zeroT, diag
+	}
+	return result, nil
+}
+
+// parseExact parses stream with SLL prediction. SLL prediction is much faster than LL,
+// and when it reports no syntax error it returns the tree LL would. Only source that
+// fails SLL is parsed again with LL, which reports its syntax errors to errLis.
+func parseExact[T any](
+	stream *antlr.CommonTokenStream,
+	limit *depthLimit,
+	errLis antlr.ErrorListener,
+	parseFn func(*ArcParser) T,
+) (T, *depthExceeded) {
+	var (
+		parser = NewArcParser(stream)
+		sllErr = &syntaxErrorFlag{}
+	)
 	parser.RemoveErrorListeners()
 	parser.AddParseListener(limit)
-	// SLL prediction is much faster than LL, and when it reports no syntax error it
-	// returns the tree LL would. Only source that fails SLL is parsed again with LL.
 	parser.AddErrorListener(sllErr)
 	parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeSLL)
 	result, exceeded := parseWithinLimit(parser, limit, parseFn)
@@ -220,13 +337,7 @@ func parseWithContext[T any](
 		parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		result, exceeded = parseWithinLimit(parser, limit, parseFn)
 	}
-	if exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
-	}
-	if !diag.Ok() {
-		return zeroT, diag
-	}
-	return result, nil
+	return result, exceeded
 }
 
 // parseWithinLimit runs parseFn, returning the depth limit's panic as exceeded.
@@ -274,6 +385,7 @@ type errorListener struct {
 	// position, when set, maps a line and column the lexer counts to the enclosing
 	// source.
 	position func(line, column int) (int, int)
+	cfg      Config
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -315,8 +427,8 @@ func lexerPosition(source []rune, position Position) func(line, column int) (int
 // SyntaxError is called by ANTLR when a syntax error is encountered.
 // It records the error along with its position in the source code.
 func (e *errorListener) SyntaxError(
-	_ antlr.Recognizer,
-	_ any,
+	recognizer antlr.Recognizer,
+	offending any,
 	line,
 	column int,
 	msg string,
@@ -325,10 +437,63 @@ func (e *errorListener) SyntaxError(
 	if e.position != nil {
 		line, column = e.position(line, column)
 	}
-	e.Add(codes.Syntax.Atf(nil, "%s", msg).WithRange(
+	d := codes.Syntax.Atf(nil, "%s", msg).WithRange(
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column + 1)},
-	))
+	)
+	if hint := e.pathHint(recognizer, offending); hint != "" {
+		d = d.WithNote(hint)
+	}
+	e.Add(d)
+}
+
+// pathHint returns the rename hint for the dotted name around the offending token when
+// Arc cannot read one of its segments, such as a folder named a keyword.
+func (e *errorListener) pathHint(recognizer antlr.Recognizer, offending any) string {
+	p, isParser := recognizer.(antlr.Parser)
+	t, isToken := offending.(antlr.Token)
+	if !isParser || !isToken {
+		return ""
+	}
+	stream := p.GetTokenStream()
+	first, last := t.GetTokenIndex(), t.GetTokenIndex()
+	for first > 0 && continuesPath(stream.Get(first-1), stream.Get(first)) {
+		first--
+	}
+	for last+1 < stream.Size() && continuesPath(stream.Get(last), stream.Get(last+1)) {
+		last++
+	}
+	var name strings.Builder
+	for i := first; i <= last; i++ {
+		name.WriteString(stream.Get(i).GetText())
+	}
+	path := strings.Trim(name.String(), ".")
+	if !strings.Contains(path, ".") {
+		return ""
+	}
+	hint, _ := UnreadableHint(path, e.cfg)
+	return hint
+}
+
+// continuesPath reports whether next continues a dotted name at prev: a word and a dot
+// in turn, with no space between them.
+func continuesPath(prev, next antlr.Token) bool {
+	if prev.GetStop()+1 != next.GetStart() {
+		return false
+	}
+	return (prev.GetText() == "." && isWord(next.GetText())) ||
+		(isWord(prev.GetText()) && next.GetText() == ".")
+}
+
+// isWord reports whether text has the form of an identifier, as a keyword does.
+func isWord(text string) bool {
+	for i, r := range text {
+		letter := r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
+		if !letter && (i == 0 || r < '0' || r > '9') {
+			return false
+		}
+	}
+	return text != ""
 }
 
 // TokensAdjacent returns true if two tokens are adjacent with no whitespace between

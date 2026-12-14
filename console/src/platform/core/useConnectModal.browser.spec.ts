@@ -8,10 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { expectNarrowPort } from "@/platform/address/testutil";
 import { Core } from "@/platform/core";
-import { connectNameInput, fillConnectForm } from "@/platform/core/testutil";
+import {
+  connectHostInput,
+  connectNameInput,
+  connectPortInput,
+  fillConnectForm,
+} from "@/platform/core/testutil";
 import {
   findButton,
   type ModalOpenerHandle,
@@ -19,7 +25,23 @@ import {
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import type { ConsolePreloadedState } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  findDialogTriggerByText,
+  TLS_PROXY,
+} from "@/testutil";
+
+const mocks = vi.hoisted(
+  (): { engine: "web" | "tauri"; coreSelectable: boolean; tlsProxy?: string } => ({
+    engine: "web",
+    coreSelectable: true,
+  }),
+);
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
 
 const openConnect = async (
   args: [] | [Core.ConnectModalParams],
@@ -28,9 +50,31 @@ const openConnect = async (
   const handle = await renderModalOpener(Core.useConnectModal, args, {
     preloadedState,
   });
-  await waitFor(() => expect(screen.getByPlaceholderText("Synnax Core")).toBeTruthy());
+  await waitFor(() => expect(connectNameInput()).toBeTruthy());
   return handle;
 };
+
+// Picks a value of the Security select, which shows shown.
+const pickSecurity = async (shown: string, value: string): Promise<void> => {
+  fireEvent.click(await findDialogTriggerByText(shown));
+  fireEvent.click(await screen.findByRole("option", { name: value }));
+  await findDialogTriggerByText(value);
+};
+
+// Opens the Security select, which shows shown, and returns the names of its values.
+const securityValues = async (shown: string): Promise<string[]> => {
+  fireEvent.click(await findDialogTriggerByText(shown));
+  const options = await screen.findAllByRole("option");
+  return options.map((o) => o.textContent);
+};
+
+const savedCore = (
+  store: ModalOpenerHandle<void>["store"],
+  name: string,
+): Session.Core.Core | undefined =>
+  Object.values(store.getState()[Session.Core.SLICE_NAME].cores).find(
+    (c) => c.name === name,
+  );
 
 describe("useConnectModal", () => {
   describe("edit mode", () => {
@@ -38,10 +82,22 @@ describe("useConnectModal", () => {
       const alpha = createCore("Alpha", { host: "alpha.host" });
       await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
       expect(connectNameInput().value).toEqual("Alpha");
-      expect(screen.getByPlaceholderText<HTMLInputElement>("localhost").value).toEqual(
-        "alpha.host",
-      );
+      expect(connectHostInput().value).toEqual("alpha.host");
       expect(findButton("Save")).toBeTruthy();
+    });
+
+    it.each([
+      [true, false, "None"],
+      [false, false, "TLS"],
+      [false, true, "TLS (CNSA 2.0)"],
+    ])("should show insecure %s and cnsa2 %s as %s", async (insecure, cnsa2, shown) => {
+      mocks.engine = "tauri";
+      onTestFinished(() => {
+        mocks.engine = "web";
+      });
+      const alpha = createCore("Alpha", { insecure, cnsa2 });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      expect(await findDialogTriggerByText(shown)).toBeTruthy();
     });
   });
 
@@ -51,7 +107,7 @@ describe("useConnectModal", () => {
       fireEvent.click(findButton("Connect"));
       await waitFor(() => expect(screen.getByText("Host is required")).toBeTruthy());
       expect(screen.getByText("Name is required")).toBeTruthy();
-      expect(screen.getByPlaceholderText("Synnax Core")).toBeTruthy();
+      expect(connectNameInput()).toBeTruthy();
       expect(
         Object.values(store.getState()[Session.Core.SLICE_NAME].cores),
       ).toHaveLength(0);
@@ -73,6 +129,72 @@ describe("useConnectModal", () => {
     });
   });
 
+  describe("port", () => {
+    it("should hold a typed port to the TCP port range", async () => {
+      const { store } = await openConnect([]);
+      fillConnectForm("PortTest", "localhost", "70000");
+      fireEvent.click(findButton("Connect"));
+      await waitFor(() => expect(savedCore(store, "PortTest")?.port).toEqual(65535));
+    });
+
+    it("should be only as wide as the top port", async () => {
+      await openConnect([]);
+      fillConnectForm("PortTest", "localhost", "65535");
+      const input = connectPortInput();
+      await waitFor(() => expect(input.value).toEqual("65535"));
+      expectNarrowPort(input);
+    });
+  });
+
+  describe("CNSA 2.0", () => {
+    afterEach(() => {
+      mocks.engine = "web";
+      mocks.tlsProxy = undefined;
+    });
+
+    it("should not offer CNSA 2.0 in a browser", async () => {
+      await openConnect([]);
+      expect(await securityValues("None")).toEqual(["None", "TLS"]);
+    });
+
+    it("should offer CNSA 2.0 on desktop", async () => {
+      mocks.engine = "tauri";
+      mocks.tlsProxy = TLS_PROXY;
+      await openConnect([]);
+      expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
+    });
+
+    it("should not offer CNSA 2.0 on desktop when the proxy did not start", async () => {
+      mocks.engine = "tauri";
+      await openConnect([]);
+      expect(await securityValues("None")).toEqual(["None", "TLS"]);
+    });
+
+    it("should let the user pick CNSA 2.0 again for an edited CNSA 2.0 Core", async () => {
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha]),
+      );
+      await pickSecurity("TLS (CNSA 2.0)", "TLS");
+      expect(await securityValues("TLS")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
+      fireEvent.click(await screen.findByRole("option", { name: "TLS (CNSA 2.0)" }));
+      await findDialogTriggerByText("TLS (CNSA 2.0)");
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => expect(savedCore(store, "Alpha")?.cnsa2).toBe(true));
+    });
+
+    it("should keep CNSA 2.0 for an edited CNSA 2.0 Core in a browser", async () => {
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha]),
+      );
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => expect(savedCore(store, "Alpha")?.cnsa2).toBe(true));
+    });
+  });
+
   describe("submission", () => {
     it("should add the Core and close the modal after connecting", async () => {
       const { store } = await openConnect([]);
@@ -86,8 +208,37 @@ describe("useConnectModal", () => {
         expect(created?.host).toEqual("localhost");
         expect(created?.port).toEqual(9091);
       });
+      await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
+    });
+
+    it("should save None as insecure by default", async () => {
+      const { store } = await openConnect([]);
+      fillConnectForm("TLSTest", "localhost", "9092");
+      fireEvent.click(findButton("Connect"));
       await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Synnax Core")).toBeNull(),
+        expect(savedCore(store, "TLSTest")).toMatchObject({
+          insecure: true,
+          cnsa2: false,
+        }),
+      );
+    });
+
+    it.each([
+      ["TLS", false],
+      ["TLS (CNSA 2.0)", true],
+    ])("should save %s as TLS with cnsa2 %s", async (value, cnsa2) => {
+      mocks.engine = "tauri";
+      mocks.tlsProxy = TLS_PROXY;
+      onTestFinished(() => {
+        mocks.engine = "web";
+        mocks.tlsProxy = undefined;
+      });
+      const { store } = await openConnect([]);
+      fillConnectForm("TLSTest", "localhost", "9092");
+      await pickSecurity("None", value);
+      fireEvent.click(findButton("Connect"));
+      await waitFor(() =>
+        expect(savedCore(store, "TLSTest")).toMatchObject({ insecure: false, cnsa2 }),
       );
     });
 
@@ -113,8 +264,42 @@ describe("useConnectModal", () => {
         // a new lastLogin would give the Core a new client
         expect(edited?.lastLogin).toEqual(1234);
       });
+      await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
+    });
+
+    it("should keep the CNSA 2.0 setting of the edited Core", async () => {
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      fireEvent.change(connectNameInput(), { target: { value: "Alpha_Edited" } });
+      fireEvent.click(findButton("Save"));
       await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Synnax Core")).toBeNull(),
+        expect(Session.Core.selectState(store.getState(), alpha.key)).toMatchObject({
+          name: "Alpha_Edited",
+          cnsa2: true,
+        }),
+      );
+    });
+
+    it("should save the Security that the user picks for an edited Core", async () => {
+      mocks.tlsProxy = TLS_PROXY;
+      onTestFinished(() => {
+        mocks.tlsProxy = undefined;
+      });
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      await pickSecurity("TLS (CNSA 2.0)", "TLS");
+      fireEvent.click(findButton("Save"));
+      await waitFor(() =>
+        expect(Session.Core.selectState(store.getState(), alpha.key)).toMatchObject({
+          insecure: false,
+          cnsa2: false,
+        }),
       );
     });
   });

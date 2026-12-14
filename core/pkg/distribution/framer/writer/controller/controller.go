@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package controller controls write access to a channel over discrete time regions.
 package controller
 
 import (
@@ -113,6 +114,10 @@ type GateConfig struct {
 	//
 	// [REQUIRED]
 	Authority control.Authority
+	// Flight is the flight that the writes through the gate mark.
+	//
+	// [OPTIONAL] A gate with no flight marks no writes.
+	Flight *Flight
 }
 
 var _ config.Config[GateConfig] = GateConfig{}
@@ -146,6 +151,7 @@ func (c GateConfig) Override(other GateConfig) GateConfig {
 		c.ErrOnUnauthorizedOpen,
 		other.ErrOnUnauthorizedOpen,
 	)
+	c.Flight = override.Nil(c.Flight, other.Flight)
 	return c
 }
 

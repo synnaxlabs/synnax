@@ -122,13 +122,21 @@ class HTTPClient(MiddlewareCollector):
             proxy, proxy_headers=proxy_headers, ssl_context=ssl_context, **kwargs
         )
 
-    def send(self, target: str, req: RQ, res_t: type[RS]) -> RS:
+    def send(
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> RS:
         """Implements the UnaryClient protocol — typed request, typed response."""
         return self._typed_response_request(
             target=target,
             body=self._codec.encode(req),
             content_type=self._codec.content_type(),
             res_t=res_t,
+            ctx_params=params,
         )
 
     def upload(
@@ -241,9 +249,12 @@ class HTTPClient(MiddlewareCollector):
         res_t: type[RS],
         retries: Retry | None = None,
         params: dict[str, str] | None = None,
+        ctx_params: dict[str, str] | None = None,
     ) -> RS:
         url = self._build_url(target, params)
         in_ctx = Context(protocol=self._endpoint.protocol, target=url, role="client")
+        if ctx_params is not None:
+            in_ctx.params.update(ctx_params)
         res_container: list[RS | None] = [None]
 
         def finalizer(ctx: Context) -> Context:

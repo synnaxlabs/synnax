@@ -69,7 +69,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await layout.resize(await parent("OX Pressures"), 0.56);
     await layout.resize(await parent("Operator"), 0.66);
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     const diagram = page.locator(".pluto-diagram:visible").first();
 
     await openOperator(session);
@@ -86,8 +86,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     // From just before pressurization, so both range labels fit.
     await zoomPressures(session, 0.35);
 
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     // Canvas content draws on wall time, which virtual ticks outrun.
     await session.settleWall(1500);
     await session.settle(1200);

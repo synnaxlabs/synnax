@@ -9,28 +9,53 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { BUILT_INS } from "@/schematic/node/builtIns";
+import { BUILTINS, FRAMED, PARTS } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
+import { Region } from "@/schematic/node/common/region";
 import { Symbol } from "@/schematic/symbol";
 
 /** The symbol that a node draws, before the node's bindings apply. */
 export interface Resolved {
   spec?: schematic.symbol.Spec;
-  builtIn: boolean;
+  /** frame is the box the symbol keeps when its spec drew for its pipe at another
+   * size. */
+  frame?: Custom.Frame;
+  builtin: boolean;
   missing: boolean;
   failed: boolean;
   invalid: boolean;
 }
 
-/** Resolves a symbol reference to its spec, reading a custom symbol from the Core. */
-export const useResolved = (ref: schematic.symbol.Ref): Resolved => {
+/**
+ * Resolves a symbol reference to its spec, reading a custom symbol from the Core.
+ * tubes holds the outer width of the pipe on each handle. A line part draws for the
+ * widest of them, and a valve or a pump for them at the scale of its node.
+ */
+export const useResolved = (
+  ref: schematic.symbol.Ref,
+  tubes?: Custom.Tubes,
+  scale?: number,
+): Resolved => {
   const custom = Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   switch (ref.type) {
     case "builtin": {
-      const spec = BUILT_INS.get(ref.name);
+      const framed = FRAMED.get(ref.name);
+      const base = BUILTINS.get(ref.name);
+      const tube = Custom.widest(tubes);
+      const sized = tube == null ? undefined : PARTS.get(ref.name);
+      let spec = sized == null || tube == null ? base : sized(tube);
+      let frame: Custom.Frame | undefined;
+      if (framed != null) {
+        spec = framed.draw(tubes, scale);
+        frame = framed.frame;
+      } else if (spec !== base && base != null) {
+        const dimensions = Region.measure(base.drawing.markup);
+        if (dimensions != null) frame = { dimensions };
+      }
       return {
         spec,
-        builtIn: true,
+        ...(frame == null ? {} : { frame }),
+        builtin: true,
         missing: spec == null,
         failed: false,
         invalid: false,
@@ -41,9 +66,9 @@ export const useResolved = (ref: schematic.symbol.Ref): Resolved => {
       // The check parses the markup, so it runs here, where it is cached on the spec.
       const invalid = spec != null && !Custom.isValidSVG(spec.drawing.markup);
       const { missing, failed } = custom;
-      return { spec, builtIn: false, missing, failed, invalid };
+      return { spec, builtin: false, missing, failed, invalid };
     }
     case "missing":
-      return { builtIn: false, missing: true, failed: false, invalid: false };
+      return { builtin: false, missing: true, failed: false, invalid: false };
   }
 };

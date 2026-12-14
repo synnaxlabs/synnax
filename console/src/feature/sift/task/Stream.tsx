@@ -36,12 +36,16 @@ import { Task } from "@/platform/task";
 const path = deep.path<Task.Values<StreamSchemas>>();
 
 const Properties = () => (
-  <Asset.Destination path={path.config.asset} devicePath={path.config.device} grow />
+  <Asset.Destination
+    path={path.config.asset}
+    environmentPath={path.config.device}
+    grow
+  />
 );
 
 // Sift stores only persisted data channels. The Core sends each index on its own.
 const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { virtual: false, isIndex: { eq: false }, builtIn: { eq: false } },
+  where: { virtual: false, isIndex: { eq: false }, builtin: { eq: false } },
 };
 
 // The query keeps calculated channels, which the Core does not store.
@@ -111,8 +115,9 @@ const onConfigure: Task.OnConfigure<StreamSchemas["config"]> = async (
   client: Client,
   config,
 ) => {
-  const dev = await client.devices.retrieve({ key: config.device });
-  return [config, dev.rack];
+  if (config.device == null) throw new Error("Select an environment for the task");
+  const env = await client.sift.environments.retrieve({ key: config.device });
+  return [config, env.rack];
 };
 
 export const Stream = Task.wrapForm({

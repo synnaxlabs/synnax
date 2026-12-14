@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 )
@@ -45,6 +46,9 @@ func redirectToListener(ctx BranchContext) (http.Handler, error) {
 			}
 		}
 		target := "https://" + net.JoinHostPort(host, port) + r.URL.RequestURI()
+		// Lets a browser page see the redirect, so a client without TLS can tell
+		// that the Core uses TLS when the browser does not trust its certificate.
+		w.Header().Set("Access-Control-Allow-Origin", "*")
 		http.Redirect(w, r, target, http.StatusMovedPermanently)
 	}), nil
 }
@@ -59,13 +63,13 @@ func reachable(host string) bool {
 	return ip == nil || (!ip.IsLoopback() && !ip.IsUnspecified())
 }
 
-// splitRequestHost returns the host and port of the Host header of r. The port is empty
-// when the header has none.
+// splitRequestHost returns the host and port of the Host header of r, with no brackets
+// around an IPv6 host. The port is empty when the header has none.
 func splitRequestHost(r *http.Request) (host, port string) {
 	if host, port, err := net.SplitHostPort(r.Host); err == nil {
 		return host, port
 	}
-	return r.Host, ""
+	return strings.TrimSuffix(strings.TrimPrefix(r.Host, "["), "]"), ""
 }
 
 func certCovers(cfg *tls.Config, host string) bool {

@@ -110,12 +110,9 @@ class Plot(ConsolePage):
         download_button = self.page.get_by_role("button", name="Download").last
         download_button.wait_for(state="visible", timeout=5000)
 
-        with self.page.expect_download(timeout=20000) as download_info:
-            download_button.click()
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{self.page_name}.csv")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            download_button.click, f"{self.page_name}.csv", timeout=20000
+        )
         with open(save_path, encoding="utf-8") as f:
             return f.read()
 
@@ -218,9 +215,6 @@ class Plot(ConsolePage):
         # DOM before it can be dragged.
         channel_item = channels.tree.wait_for_name("channel:", channel_name)
 
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
-
         self.layout.drag(channel_item, self.pane_locator)
         channels.hide_channels()
 
@@ -297,8 +291,6 @@ class Plot(ConsolePage):
 
         :returns: The center of the selection, in page pixels.
         """
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         box = self.pane_locator.bounding_box()
         if not box:
             raise RuntimeError("Could not get plot bounding box")
@@ -334,8 +326,6 @@ class Plot(ConsolePage):
         The button only exists in the DOM when at least one range intersects
         the current plot viewport.
         """
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         return self.pane_locator.locator(
             ".console-controls button:has(.lyra-icon--range)"
         )
@@ -345,7 +335,6 @@ class Plot(ConsolePage):
         self.get_annotation_toggle().wait_for(state="visible", timeout=timeout)
 
     def toggle_annotation_visibility(self) -> None:
-        """Click the annotation visibility toggle."""
         self.get_annotation_toggle().click(timeout=5000)
 
     def expect_annotations_visible(
@@ -367,8 +356,6 @@ class Plot(ConsolePage):
 
         The button only exists while the plot has a break, shown or hidden.
         """
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         return self.pane_locator.locator(
             ".console-controls button:has(.lyra-icon--split-x)"
         )
@@ -393,8 +380,6 @@ class Plot(ConsolePage):
     def _open_menu(self) -> None:
         """Open the plot menu over the left quarter of the plot, clear of the seam
         between two ranges of equal length."""
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         box = self.pane_locator.bounding_box()
         if box is None:
             raise RuntimeError("Could not get plot bounding box")
@@ -422,14 +407,10 @@ class Plot(ConsolePage):
         """Reload the Console from the plot menu and wait for the plot to show."""
         with self.page.expect_navigation(wait_until="load", timeout=30000):
             self.select_menu_option("Reload Console")
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         self.pane_locator.wait_for(state="visible", timeout=10000)
 
     def get_range_strip(self) -> Locator:
         """Return the strip above the plot that shows the plot's ranges."""
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         return self.pane_locator.locator(".pluto-lineplot-range-provider")
 
     def click_range(self, *, button: Literal["left", "right"] = "left") -> None:
@@ -450,8 +431,6 @@ class Plot(ConsolePage):
 
     def get_pause_toggle(self) -> Locator:
         """Return the button that pauses and resumes live plotting."""
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         return self.pane_locator.locator(
             ".console-controls button:has(.lyra-icon--pause), "
             ".console-controls button:has(.lyra-icon--play)"
@@ -478,8 +457,7 @@ class Plot(ConsolePage):
 
     def focus(self) -> None:
         """Bring focus onto the plot pane so keyboard triggers fire on it."""
-        if self.pane_locator is not None:
-            self.pane_locator.click()
+        self.pane_locator.click()
 
     def undo(self) -> None:
         """Cmd/Ctrl + Z — pop the last entry off the undo stack."""

@@ -60,6 +60,48 @@ describe("Custom.applies", () => {
   it("should not apply a look on a state that the symbol lacks", () => {
     expect(Custom.applies(onFault(2), new Map(), 2)).toBe(false);
   });
+
+  describe("driven valve", () => {
+    const VALVE = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
+    const NORMALLY_OPEN = "18dd0627-e014-4c38-9fc8-cd077bdf3888";
+    const statesOf = (enumeration: string) =>
+      new Map<string, schematic.symbol.State>([
+        [
+          "valve",
+          {
+            type: "enumeration",
+            key: "valve",
+            name: "Valve",
+            enumeration,
+            match: { type: "exact" },
+            default: 0,
+          },
+        ],
+      ]);
+    const on = (value: number): schematic.symbol.Look => ({
+      key: "look",
+      when: { type: "equals", state: "valve", values: [value] },
+    });
+    const noData = new Map([["valve", NaN]]);
+
+    it.each([
+      ["a valve", VALVE, 0],
+      ["a normally open valve", NORMALLY_OPEN, 1],
+    ])(
+      "should apply only the shut look of %s whose channel has no data",
+      (_, enumeration, shut) => {
+        const states = statesOf(enumeration);
+        expect(Custom.applies(on(shut), states, noData)).toBe(true);
+        expect(Custom.applies(on(1 - shut), states, noData)).toBe(false);
+      },
+    );
+
+    it("should apply the default look of a valve state with no source", () => {
+      const states = statesOf(NORMALLY_OPEN);
+      expect(Custom.applies(on(0), states, new Map())).toBe(true);
+      expect(Custom.applies(on(1), states, new Map())).toBe(false);
+    });
+  });
 });
 
 describe("Custom.usePaints state values", () => {
@@ -377,7 +419,7 @@ describe("Custom.usePaints", () => {
       });
 
     it("should band an entry fill on a built-in drawing", async () => {
-      expect(await renderPaints(createEntryFillSpec(), 1, { builtIn: true })).toEqual([
+      expect(await renderPaints(createEntryFillSpec(), 1, { builtin: true })).toEqual([
         {
           selectors: [".body"],
           stroke: BANDED_WHITE,
@@ -417,14 +459,14 @@ describe("Custom.usePaints", () => {
       });
 
     it("should draw the node color for an entry with no color on a built-in drawing", async () => {
-      const options = { builtIn: true, nodeColor: NODE };
+      const options = { builtin: true, nodeColor: NODE };
       expect(await renderPaints(createNoColorSpec(), 0, options)).toEqual([
         { selectors: [".body"], fill: BANDED_NODE },
       ]);
     });
 
     it("should draw the theme gray for an entry with no color on a built-in drawing", async () => {
-      expect(await renderPaints(createNoColorSpec(), 0, { builtIn: true })).toEqual([
+      expect(await renderPaints(createNoColorSpec(), 0, { builtin: true })).toEqual([
         { selectors: [".body"], fill: theme.legible(LIGHT.colors.gray.l11, LIGHT) },
       ]);
     });
@@ -446,11 +488,11 @@ describe("Custom.usePaints", () => {
       [false, color.construct(NODE)],
     ])(
       "should band a node fill only on a built-in drawing: %s",
-      async (builtIn, fill) => {
+      async (builtin, fill) => {
         const spec = createSpec({
           looks: [{ key: "fill", part: "body", fill: { type: "node" } }],
         });
-        expect(await renderPaints(spec, 0, { builtIn, nodeColor: NODE })).toEqual([
+        expect(await renderPaints(spec, 0, { builtin, nodeColor: NODE })).toEqual([
           { selectors: [".body"], fill },
         ]);
       },
@@ -467,7 +509,7 @@ describe("Custom.usePaints", () => {
           },
         ],
       });
-      const options = { builtIn: true, nodeColor: "#ffffff" };
+      const options = { builtin: true, nodeColor: "#ffffff" };
       expect(await renderPaints(spec, 0, options)).toEqual([
         { selectors: [".body"], stroke: color.construct("#ffffffe6") },
       ]);

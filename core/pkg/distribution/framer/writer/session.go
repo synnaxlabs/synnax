@@ -11,6 +11,7 @@ package writer
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/synnaxlabs/cesium"
@@ -19,28 +20,38 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// session runs the Cesium writer of a writer's stored channels behind the writer's
-// request and response streams. The first error ends the work of the session: every
-// later request gets it as authorized. A refusal for no control is not an error. A
-// refused write makes the next commit unauthorized, and a refused commit or end of
-// domain is unauthorized.
+// session writes a writer's stored channels through one handle per clock, behind the
+// writer's request and response streams. It also gates and relays the writer's leased
+// virtual channels, so that each command makes one control update. A refusal for no
+// control is not an error. A refused write makes the next commit unauthorized, and a
+// refused commit or end of domain is unauthorized.
 type session struct {
-	confluence.UnarySink[Request]
-	confluence.AbstractUnarySource[Response]
-	w *cesium.Writer
+	branch
+	ws []*clockWriter
+	ts *cesium.DB
 	// gates gate the writes of the session on its control of each channel.
 	gates    *gates
 	controls *controls
+	// leased holds the leased virtual channels of the writer.
+	leased set.Set[channel.Key]
+	// aligner aligns the series of the leased virtual channels.
+	aligner *aligner
+	// release releases the hold of the writer on its leased virtual channels. It is nil
+	// when the writer has none.
+	release func()
+	// releaseStored releases the hold of the session on its stored channels against a
+	// delete.
+	releaseStored func()
 	// lacks reports whether the session lacks control of a channel. Cesium calls it
 	// under the channel's claim lock.
-	lacks   func(cesium.ChannelKey) bool
-	stamper *unindexedStamper[cesium.ChannelKey]
+	lacks func(cesium.ChannelKey) bool
 	// autoIndex is nil when the writer does not stamp its indexes.
 	autoIndex *indexStamper
 	// autoCommit is true when the session commits after each write.
@@ -57,32 +68,29 @@ type session struct {
 	relayStopped <-chan struct{}
 	mode         Mode
 	group        uint32
-	// timeRange is the time range of the session, which a refused write or commit
-	// names.
-	timeRange telem.TimeRange
-	// err is the first error of a command.
-	err     error
-	errSent bool
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
-	// synchronous is true when every write gets a response.
-	synchronous bool
 }
 
 func (s *Service) newSession(
-	w *cesium.Writer,
+	ws []*clockWriter,
 	cfg Config,
-	virtual []cesium.ChannelKey,
 	autoIndex *indexStamper,
 	g *gates,
+	leased leasedChannels,
+	releaseStored func(),
 ) *session {
 	return &session{
-		w:               w,
+		ws:              ws,
+		ts:              s.cfg.TS,
 		gates:           g,
 		controls:        s.controls,
+		leased:          set.New(leased.keys...),
+		aligner:         leased.aligner,
+		release:         leased.release,
+		releaseStored:   releaseStored,
 		lacks:           g.lacks,
-		stamper:         newUnindexedStamper(virtual),
 		autoIndex:       autoIndex,
 		writes:          s.cfg.Writes,
 		relayStopped:    s.cfg.RelayStopped,
@@ -92,8 +100,7 @@ func (s *Service) newSession(
 		lastSync:        s.cfg.Clock.Now(),
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
-		timeRange:       cfg.Start.Range(telem.TimeStampMax),
-		synchronous:     *cfg.Sync,
+		sync:            *cfg.Sync,
 	}
 }
 
@@ -103,51 +110,58 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o.AttachClosables(s.Out)
 	sCtx.Go(func(ctx context.Context) (err error) {
 		// A panic in run that the caller recovers still closes the writer.
-		defer func() { err = s.close(err) }()
-		return s.run(ctx)
+		defer func() { err = s.close(context.WithoutCancel(ctx), err) }()
+		return s.run(ctx, s.exec)
 	}, o.Signal...)
 }
 
-// run serves requests until the inlet closes or ctx ends.
-func (s *session) run(ctx context.Context) error {
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case req, ok := <-s.In.Outlet():
-			if !ok {
-				return nil
-			}
-			end, authorized, err := s.exec(ctx, req)
-			if s.err == nil {
-				s.err = err
-			}
-			if err = s.respond(ctx, req, end, authorized, err); err != nil {
-				return err
-			}
-		}
+// close releases the control of the session, leaves its shared clocks, and releases its
+// hold on the leased virtual channels, then closes its own Cesium writers, and then
+// releases its holds on the clocks and on the stored channels. Of the other sessions,
+// only one that locks the entry of a clock that an own writer writes waits on the
+// persist of the close. It returns the first error of the session or of its Cesium
+// writers, and otherwise cause.
+func (s *session) close(ctx context.Context, cause error) error {
+	unlock := lockEntries(s.ws)
+	lost := s.lost()
+	transfers := s.gates.release()
+	err := leaveClocks(ctx, s.ws)
+	followAll(ctx, s.ts, s.ws)
+	unlock()
+	s.controls.notify(transfers)
+	if s.release != nil {
+		s.release()
 	}
-}
-
-// close releases the control of the session, then the Cesium writer, so that no other
-// session waits on the persist of the close for control. It returns the first error of
-// the session or of the Cesium writer, and otherwise cause.
-func (s *session) close(cause error) error {
-	s.controls.notify(s.gates.release())
-	err := errors.Combine(s.err, s.w.Close())
+	err = errors.Combine(s.err, errors.Join(err, closeOwn(s.ws, lost)))
+	// The clock holds outlast closeOwn, so a session that opens on a clock meanwhile
+	// joins its entry, and its sync of the clock waits for these writers to close.
+	s.controls.releaseClocks(s.ws)
+	s.releaseStored()
 	if err != nil {
 		return err
 	}
 	return cause
 }
 
+// lost returns, at the position of each handle of the session, every key of the handle
+// that the session lacks control of: the keys whose control moved off the session, and
+// the keys that it never controlled. The caller calls it before the gates release.
+func (s *session) lost() [][]cesium.ChannelKey {
+	lost := make([][]cesium.ChannelKey, len(s.ws))
+	for i, c := range s.ws {
+		for _, key := range c.member.keys {
+			if s.lacks(key) {
+				lost[i] = append(lost[i], key)
+			}
+		}
+	}
+	return lost
+}
+
 func (s *session) exec(
 	ctx context.Context,
 	req Request,
 ) (end telem.TimeStamp, authorized bool, err error) {
-	if s.err != nil {
-		return 0, true, s.err
-	}
 	switch req.Command {
 	case CommandWrite:
 		authorized, err = s.write(ctx, req.Frame)
@@ -163,7 +177,12 @@ func (s *session) exec(
 		return end, !writeRefused, nil
 	case CommandSetAuthority:
 		var transfers []transfer
-		if transfers, err = s.gates.setAuthority(req.Config); err != nil {
+		unlock := lockEntries(s.ws)
+		if transfers, err = s.gates.setAuthority(req.Config); err == nil {
+			followAll(ctx, s.ts, s.ws)
+		}
+		unlock()
+		if err != nil {
 			return 0, false, err
 		}
 		s.controls.notify(transfers)
@@ -172,7 +191,7 @@ func (s *session) exec(
 		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
 			return 0, false, err
 		}
-		if err = s.maybeSync(); err != nil {
+		if err = s.maybeSync(ctx); err != nil {
 			return 0, false, err
 		}
 		return 0, authorized, nil
@@ -188,72 +207,167 @@ func (s *session) exec(
 }
 
 // write writes fr except the channels the session does not control, and relays the
-// frame that the Cesium writer returns. A refusal for no control is not an error: write
-// returns authorized false.
+// frame that the Cesium writers return with the series of the leased virtual channels.
+// A refusal for no control is not an error: write returns authorized false.
 func (s *session) write(
 	ctx context.Context,
 	fr frame.Frame,
 ) (authorized bool, err error) {
+	defer s.gates.end()
+	fr, leased := s.split(fr)
+	leased, leasedRefused := s.gates.exclude(leased)
 	st := fr.ToStorage()
-	s.stamper.stamp(st)
 	if s.autoIndex != nil {
 		st = s.autoIndex.stamp(st)
 	}
-	// The Cesium writer of an auto commit session commits each index group after
-	// its write.
-	written, refused, err := s.w.Write(ctx, st, s.lacks)
-	if err != nil {
-		return false, s.fail(err)
+	var refused bool
+	// Each Cesium writer writes only the channels of its clock, and returns the frame
+	// without the channels it skipped, so the next writer gets that frame. In an auto
+	// commit session, an own writer commits in its write, and a shared one here.
+	for _, w := range s.ws {
+		var clockRefused bool
+		if w.deferred != nil && holdsSamples(st, w.clock) {
+			st, clockRefused, err = s.switchClock(ctx, w, st)
+		} else {
+			st, clockRefused, err = w.Write(ctx, st, s.gates.skipWrite, s.gates.drain)
+		}
+		if err != nil {
+			return false, s.fail(err)
+		}
+		if s.autoCommit && w.shares {
+			_, commitRefused, err := w.Commit(ctx, s.lacks)
+			if err != nil {
+				return false, s.fail(err)
+			}
+			clockRefused = clockRefused || commitRefused
+		}
+		refused = refused || clockRefused
 	}
 	if s.autoCommit {
-		if err = s.maybeSync(); err != nil {
+		if err = s.maybeSync(ctx); err != nil {
 			return false, err
 		}
 	}
+	// The writes that lost control to this one send first. The leased virtual channels
+	// wait here, and each clock waited before its call.
+	if _, err = s.gates.drain(ctx, nil); err != nil {
+		return false, err
+	}
+	refused = refused || leasedRefused || len(s.gates.dropped) > 0
 	s.writeRefused = s.writeRefused || refused
-	return !refused, s.relay(ctx, written)
+	return !refused, s.relay(ctx, st, leased)
 }
 
-// commit commits the channels the session controls, then syncs the Cesium writer when
-// the persist rule asks, also after a commit refused for no control. It returns true
-// when the session lacked control of a channel with samples to commit.
-func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
-	end, refused, err := s.w.Commit(ctx, s.lacks)
-	if err != nil {
-		return 0, false, s.fail(err)
-	}
-	if syncErr := s.maybeSync(); syncErr != nil {
-		return 0, false, syncErr
-	}
-	return end, refused, nil
-}
-
-// endDomain commits and ends the domains of the indexes the session may end, and
-// commits the channels it controls in the groups of the others. It returns false when
-// it refuses an index, or when an index keeps its domain because the session lacks
-// control of a channel of its group.
-func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, error) {
-	ended, refused := s.gates.endDomain(indexes)
-	if len(refused) > 0 {
-		if _, _, err := s.w.Commit(ctx, s.lacks, refused...); err != nil {
-			return false, s.fail(err)
+// switchClock writes fr, which holds samples of the clock of c, through the own writer
+// of the session, which writes data against the clock's stamps and then takes the clock
+// too. At the first such write, the session enters the control of the clock at the
+// highest authority of its data channels on it. While the session does not lead the
+// clock, or lacked control of it when the write read control, the write is refused,
+// nothing frees the clock, and the session reads control again at its next write of the
+// clock. When it leads, the writer of the clock commits the samples of its owner and
+// closes, and the own writer takes the clock, as one event under the lock of the
+// clock's entry, so no other session writes or opens the clock between them. A session
+// that only persists syncs the writers of the clock instead, and does not close them. A
+// switch that fails fails the session, whose close gives the clock to its next leader.
+func (s *session) switchClock(
+	ctx context.Context,
+	c *clockWriter,
+	fr cesium.Frame,
+) (cesium.Frame, bool, error) {
+	e := c.entry
+	if !s.gates.group(channel.Key(c.clock)).written {
+		e.mu.Lock()
+		transfers, err := s.gates.join(*c.deferred, nil)
+		if err == nil {
+			c.member.keys = append(c.member.keys, c.clock)
+			e.follow(ctx, s.ts)
+		}
+		e.mu.Unlock()
+		s.controls.notify(transfers)
+		if err != nil {
+			return fr, false, err
 		}
 	}
-	kept, err := s.w.EndDomain(ctx, s.lacks, ended...)
+	skip, err := c.readWrite(ctx, s.gates.skipWrite, s.gates.drain)
 	if err != nil {
-		return false, s.fail(err)
+		return fr, false, err
 	}
-	return len(refused) == 0 && !kept, nil
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return c.takeClock(ctx, s.mode, fr, skip)
+}
+
+// split returns the series of fr that Cesium stores and those of the leased virtual
+// channels.
+func (s *session) split(fr frame.Frame) (stored, leased frame.Frame) {
+	if len(s.leased) == 0 {
+		return fr, leased
+	}
+	for key, series := range fr.Entries() {
+		if s.leased.Contains(key) {
+			leased = leased.Append(key, series)
+		} else {
+			stored = stored.Append(key, series)
+		}
+	}
+	return stored, leased
+}
+
+// commit commits the channels the session controls, then syncs the Cesium writers when
+// the persist rule asks, also after a commit refused for no control. It returns the
+// latest end of the clocks, and true with a zero end when the session lacked control of
+// a channel with samples to commit.
+func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
+	var (
+		end     = telem.TimeStampMin
+		refused bool
+	)
+	for _, w := range s.ws {
+		clockEnd, clockRefused, err := w.Commit(ctx, s.lacks)
+		if err != nil {
+			return 0, false, s.fail(err)
+		}
+		refused = refused || clockRefused
+		end = max(end, clockEnd)
+	}
+	if syncErr := s.maybeSync(ctx); syncErr != nil {
+		return 0, false, syncErr
+	}
+	if refused {
+		return 0, true, nil
+	}
+	return end, false, nil
+}
+
+// endDomain commits and ends the domains of the clocks the session may end, and commits
+// the channels it controls on the clocks it refuses. It returns false when it refuses a
+// clock, or when a clock keeps its domain because the session lacks control of one of
+// its channels.
+func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, error) {
+	authorized := true
+	for _, w := range s.ws {
+		if !slices.Contains(indexes, channel.Key(w.clock)) {
+			continue
+		}
+		ended, err := w.EndDomain(ctx, s.mode, s.lacks, s.gates.endsDomain)
+		if err != nil {
+			return false, s.fail(err)
+		}
+		authorized = authorized && ended
+	}
+	return authorized, nil
 }
 
 // fail names the holder in a refusal of err for a time range that another writer holds.
 func (s *session) fail(err error) error {
-	return s.controls.nameHolder(err, s.timeRange)
+	return s.controls.nameHolder(err)
 }
 
-// maybeSync syncs the Cesium writer on every commit when the session does not auto
-// commit, and otherwise once persistInterval has passed since the last sync.
-func (s *session) maybeSync() error {
+// maybeSync syncs the Cesium writers on every commit when the session does not auto
+// commit, and otherwise once persistInterval has passed since the last sync. A sync of
+// a writer of data against stored stamps ends with the error of ctx when ctx ends
+// first.
+func (s *session) maybeSync(ctx context.Context) error {
 	if s.autoCommit && s.persistInterval > 0 {
 		now := s.clock.Now()
 		if now.Sub(s.lastSync) < s.persistInterval.Duration() {
@@ -261,40 +375,32 @@ func (s *session) maybeSync() error {
 		}
 		s.lastSync = now
 	}
-	return s.w.Sync()
-}
-
-// relay sends fr to the relay when the writer streams.
-func (s *session) relay(ctx context.Context, fr cesium.Frame) error {
-	if !s.mode.Stream() {
-		return nil
+	for _, w := range s.ws {
+		if err := w.Sync(ctx); err != nil {
+			return err
+		}
 	}
-	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
-		Frame: frame.NewFromStorage(fr),
-		Group: s.group,
-	})
+	return nil
 }
 
-// respond sends the response to req. A write gets a response only when the writer is
-// sync, or with its first error.
-func (s *session) respond(
+// relay sends written and leased to the relay as one frame when the writer streams.
+func (s *session) relay(
 	ctx context.Context,
-	req Request,
-	end telem.TimeStamp,
-	authorized bool,
-	err error,
+	written cesium.Frame,
+	leased frame.Frame,
 ) error {
-	if req.Command == CommandWrite && !s.synchronous && (err == nil || s.errSent) {
+	if !s.mode.stream() {
 		return nil
 	}
-	if err != nil {
-		s.errSent = true
+	fr := frame.NewFromStorage(written)
+	if len(s.leased) > 0 {
+		for key, series := range s.aligner.align(leased).Entries() {
+			fr = fr.Append(key, series)
+		}
 	}
-	return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
-		Command:    req.Command,
-		SeqNum:     req.SeqNum,
-		End:        end,
-		Authorized: authorized,
-		Err:        err,
+	fr = s.gates.discard(fr)
+	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
+		Frame: fr,
+		Group: s.group,
 	})
 }

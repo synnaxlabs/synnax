@@ -46,14 +46,14 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/pb plugin.
 type Options struct {
-	// TranslatorFileNamePattern is the filename pattern for translator files.
-	TranslatorFileNamePattern string
+	// TranslatorFilenamePattern is the filename pattern for translator files.
+	TranslatorFilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		TranslatorFileNamePattern: "translator.gen.go",
+		TranslatorFilenamePattern: "translator.gen.go",
 	}
 }
 
@@ -107,7 +107,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 				Path: fmt.Sprintf(
 					"%s/%s",
 					outputPath,
-					p.Options.TranslatorFileNamePattern,
+					p.Options.TranslatorFilenamePattern,
 				),
 				Content: content,
 			})
@@ -292,11 +292,9 @@ func (p *Plugin) isStructWrappingTypedef(
 	if !ok {
 		return false
 	}
-	// Direct struct
 	if _, isStruct := resolved.Form.(resolution.StructForm); isStruct {
 		return true
 	}
-	// Alias to struct
 	if aliasForm, isAlias := resolved.Form.(resolution.AliasForm); isAlias {
 		return p.isStructWrappingTypedef(aliasForm.Target, table)
 	}
@@ -376,7 +374,6 @@ func (p *Plugin) addStructTranslators(structs []resolution.Type, data *templateD
 			continue
 		}
 		if form.IsGeneric() {
-			// Generate generic translator with type parameters
 			genericTranslator := p.processGenericStructForTranslation(s, form, data)
 			if genericTranslator != nil {
 				data.GenericTranslators = append(
@@ -463,7 +460,8 @@ func (p *Plugin) addEnumTranslators(
 ) {
 	for i := range enums {
 		e := enums[i]
-		if omit.IsSkipped(e, "pb") || omit.IsType(e, "go") {
+		if omit.IsSkipped(e, "pb") || omit.IsType(e, "go") ||
+			resolution.DropsUnknown(e) {
 			continue
 		}
 		enumPBPath := output.GetPBPath(e)
@@ -537,7 +535,6 @@ type unionBaseTranslatorData struct {
 	FromPB string
 }
 
-// unionVariantTranslatorData holds data for one variant of a union translator.
 type unionVariantTranslatorData struct {
 	// GoVariantType is the qualified Go variant struct (e.g.
 	// "schematic.NodeConfigCap").
@@ -897,9 +894,7 @@ func (p *Plugin) buildMapValueConversion(
 		return mvc
 	}
 	keyType := primitiveToProtoType(keyName)
-	goKeyType := p.goTypeName(resolution.Type{
-		Name: keyName, Form: resolution.PrimitiveForm{},
-	}, data)
+	goKeyType := p.primitiveGoType(keyName, data)
 	mvc = directMapConversion(mvc, keyType, typeRef, data)
 	if mvc == nil {
 		return nil
@@ -974,11 +969,11 @@ func isStringEnum(ref resolution.TypeRef, data *templateData) bool {
 	return isEnum && !form.IsIntEnum
 }
 
-// narrowPrimitive reports whether a primitive is narrower than its proto type and fills
-// the whole range of its Go type, so that a range check on the Go type is exact.
+// narrowPrimitive reports whether the Go type of a primitive is narrower than its proto
+// type, so that a cast from proto can drop bits.
 func narrowPrimitive(name string) bool {
 	switch name {
-	case "int8", "int16", "uint8", "uint16":
+	case "int8", "int16", "uint8", "uint12", "uint16":
 		return true
 	}
 	return false
@@ -1122,7 +1117,11 @@ func (p *Plugin) primitiveMapElementConversion(
 	}
 	fwd, bwd, _, bwdErr := p.generatePrimitiveConversion(valName, "v", "v", data)
 	return &mapValueConversionData{
-		GoMapType: fmt.Sprintf("map[%s]%s", keyType, valName),
+		GoMapType: fmt.Sprintf(
+			"map[%s]%s",
+			keyType,
+			p.primitiveGoType(valName, data),
+		),
 		PBMapType: fmt.Sprintf(
 			"map[%s]%s",
 			keyType,
@@ -1256,6 +1255,8 @@ func (p *Plugin) processGenericFieldForTranslation(
 		data,
 		parentStruct,
 	)
+	isOptionalStruct := isOptional &&
+		(isStructType(typeRef, data.table) || isUnionType(typeRef, data.table))
 
 	fd := fieldTranslatorData{
 		GoName:           goName,
@@ -1264,7 +1265,7 @@ func (p *Plugin) processGenericFieldForTranslation(
 		BackwardExpr:     backwardExpr,
 		BackwardCast:     backwardCast,
 		IsOptional:       isOptional,
-		IsOptionalStruct: isOptional && isStructType(typeRef, data.table),
+		IsOptionalStruct: isOptionalStruct,
 		IsOptionalEnum:   isOptional && isEnumType(typeRef, data.table),
 		HasError:         hasError,
 		HasBackwardError: hasBackwardError,
@@ -1603,7 +1604,8 @@ func (p *Plugin) generatePrimitiveConversion(
 ) (forward, backward string, hasError, hasBackwardError bool) {
 	if narrowPrimitive(primitive) {
 		return fmt.Sprintf("%s(%s)", primitiveToProtoType(primitive), goField),
-			narrowBackward(primitive, pbField, data), false, true
+			narrowBackward(p.primitiveGoType(primitive, data), pbField, data),
+			false, true
 	}
 	if cast, ok := primitiveCasts[primitive]; ok {
 		if cast.pkg != "" {
@@ -1704,7 +1706,6 @@ func (p *Plugin) generateStructConversion(
 	return forward, backward, "", true
 }
 
-// addInstance adds the translators of inst to the file once.
 // instanceGoType returns the Go type of a generic use, such as filter.Set[uuid.UUID].
 func (p *Plugin) instanceGoType(inst instance.Instance, data *templateData) string {
 	return lo.Must(typemap.GoTypeRefName(
@@ -1714,6 +1715,7 @@ func (p *Plugin) instanceGoType(inst instance.Instance, data *templateData) stri
 	))
 }
 
+// addInstance adds the translators of inst to the file once.
 func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 	if data.instances.Contains(inst.Name) {
 		return
@@ -1740,6 +1742,15 @@ func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 		}
 	}
 	data.Translators = append(data.Translators, translator)
+}
+
+// primitiveGoType names the Go type of the primitive name as the file's Go code refers
+// to it.
+func (p *Plugin) primitiveGoType(name string, data *templateData) string {
+	return p.goTypeName(
+		resolution.Type{Name: name, Form: resolution.PrimitiveForm{}},
+		data,
+	)
 }
 
 // goTypeName names typ as the file's Go code refers to it.
@@ -1916,6 +1927,27 @@ func (p *Plugin) generateEnumArrayConversion(
 	return forward, backward, true
 }
 
+// dropUnknownArrayConversion translates a slice of an enum with @unknown drop, which
+// protobuf holds as strings. The backward conversion drops each value that no member
+// has.
+func (p *Plugin) dropUnknownArrayConversion(
+	resolved resolution.Type,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string, ok bool) {
+	goName, ok := p.qualifiedDistinctGoName(resolved, data)
+	if !ok {
+		return "", "", false
+	}
+	data.AddExternal("github.com/samber/lo")
+	data.AddInternal("xpb", "github.com/synnaxlabs/x/pb")
+	forward = fmt.Sprintf(
+		"lo.Map(%s, func(v %s, _ int) string { return string(v) })",
+		goField, goName,
+	)
+	return forward, fmt.Sprintf("xpb.KnownEnums[%s](%s)", goName, pbField), true
+}
+
 // generateTypeDefConversion converts a distinct type over a primitive. A Go distinct
 // type is a defined type, which has none of its base's methods, so it converts to and
 // from its base around the base's own conversion.
@@ -2014,6 +2046,11 @@ func (p *Plugin) elementArrayConversion(
 	elemResolved, ok := elemType.Resolve(data.table)
 	// An alias element converts as the type it stands for.
 	elem, elemRef, dealiased := resolution.Dealias(elemType, data.table)
+	if dealiased && resolution.DropsUnknown(elem) {
+		if f, b, ok := p.dropUnknownArrayConversion(elem, data, goField, pbField); ok {
+			return f, b, false, false
+		}
+	}
 	if dealiased {
 		if f, b, converted := p.namedArrayConversion(
 			elem,
@@ -2059,11 +2096,12 @@ func (p *Plugin) elementArrayConversion(
 	if name := dealiasPrimitive(elemType, data.table).Name; narrowPrimitive(name) {
 		data.AddExternal("github.com/samber/lo")
 		protoType := primitiveToProtoType(name)
+		goType := p.primitiveGoType(name, data)
 		return fmt.Sprintf(
 				"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
-				goField, name, protoType, protoType,
+				goField, goType, protoType, protoType,
 			),
-			narrowArrayBackward(name, pbField, data), false, true
+			narrowArrayBackward(goType, pbField, data), false, true
 	}
 
 	// A primitive that protobuf retypes converts element by element.
@@ -2265,11 +2303,9 @@ func (p *Plugin) generateNestedArrayConversion(
 ) (forward, backward string, hasError bool) {
 	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
 
-	// Delegate per-element conversion to the inner slice's existing XYZToPB / XYZFromPB
-	// helpers. This preserves type safety and error propagation for nested named-slice
-	// fields (e.g., Strata []Members). Falls back to the earlier broken lo.Map form
-	// only for [][]primitive, which has no struct helper to call — that path was not
-	// used by any schema at the time this fix landed.
+	// Delegate per-element conversion to the inner slice's XYZToPB / XYZFromPB helpers,
+	// which keep each element's error (e.g., Strata []Members). A [][]primitive has no
+	// such helper and falls back to lo.Map.
 	if f, b, ok := p.generateStructNestedArrayConversion(
 		typeRef,
 		data,
@@ -2398,13 +2434,7 @@ func (p *Plugin) generateEnumTranslator(
 
 		goValue := fmt.Sprintf("%s.%s%s", goAlias, goName, valueName)
 
-		enumPrefix := toScreamingSnake(enumRef.Name) + "_"
-		pbValueName := fmt.Sprintf(
-			"%s_%s%s",
-			enumRef.Name,
-			enumPrefix,
-			toScreamingSnake(v.Name),
-		)
+		pbValueName := enumRef.Name + "_" + enum.PBValueName(enumRef.Name, v.Name)
 
 		values = append(values, enumValueTranslatorData{
 			GoValue: goValue,
@@ -2597,10 +2627,6 @@ func primitiveNeedsConversion(primitive string) bool {
 	return primitiveToProtoType(primitive) != primitive
 }
 
-func toScreamingSnake(s string) string {
-	return strings.ToUpper(lo.SnakeCase(s))
-}
-
 // dealiasPrimitive returns the primitive ref stands for through aliases, or ref itself
 // when ref is not an alias of a primitive. A Go alias is the same type as its target,
 // so an alias of a primitive converts as the primitive does.
@@ -2687,7 +2713,6 @@ type templateData struct {
 	NeedsRecordArrayHelpers bool
 }
 
-// translatorData holds data for a single type's translators.
 type translatorData struct {
 	Name        string
 	SliceName   string
@@ -2704,7 +2729,6 @@ type translatorData struct {
 	Defaults bool
 }
 
-// fieldTranslatorData holds data for a single field translation.
 type fieldTranslatorData struct {
 	// IsMessage marks a required struct or union field, which proto holds as a
 	// message that is nil when the sender omits it.
@@ -2766,7 +2790,6 @@ type mapValueConversionData struct {
 	BackwardHasError bool
 }
 
-// enumTranslatorData holds data for enum translator functions.
 type enumTranslatorData struct {
 	Name      string
 	GoType    string

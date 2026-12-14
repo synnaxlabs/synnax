@@ -12,6 +12,7 @@ import pluginReact from "@eslint-react/eslint-plugin";
 import stylistic from "@stylistic/eslint-plugin";
 import type { ESLint, Linter, Rule } from "eslint";
 import { includeIgnoreFile } from "eslint/config";
+import baseline from "eslint-plugin-baseline-js";
 import jsdoc from "eslint-plugin-jsdoc";
 import reactHooks from "eslint-plugin-react-hooks";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
@@ -19,6 +20,7 @@ import globals from "globals";
 import path from "path";
 import tseslint from "typescript-eslint";
 
+import { BASELINE_YEAR, NEWER_SUPPORTED_FEATURES } from "./browsers";
 import { isWorker } from "./compiler";
 import { aliasImports } from "./rules/aliasImports";
 import { barrelImports } from "./rules/barrelImports";
@@ -26,6 +28,7 @@ import { jsxFilenameExtension } from "./rules/jsxFilenameExtension";
 import { namedHookCallers } from "./rules/namedHookCallers";
 import { namedHookValues } from "./rules/namedHookValues";
 import { reactCompiler } from "./rules/reactCompiler";
+import { zodImports } from "./rules/zodImports";
 
 // ESLint matches files only by glob, so a rule skips Aether worker code itself.
 const skipWorkers = (rule: Rule.RuleModule): Rule.RuleModule => ({
@@ -41,6 +44,7 @@ const synnax: ESLint.Plugin = {
     "named-hook-callers": skipWorkers(namedHookCallers),
     "named-hook-values": skipWorkers(namedHookValues),
     "react-compiler": skipWorkers(reactCompiler),
+    "zod-imports": zodImports,
   },
 };
 
@@ -130,6 +134,33 @@ export const reactCompiled: Linter.Config = {
   },
 };
 
+/** Checks that a published package uses only APIs that the minimum browsers have. */
+export const published: Linter.Config = {
+  ignores: ["**/*.spec.ts", "**/*.spec.tsx", "**/*.bench.ts"],
+  // The plugin's configs are functions, which ESLint.Plugin does not allow.
+  plugins: { "baseline-js": { meta: baseline.meta, rules: baseline.rules } },
+  rules: {
+    "baseline-js/use-baseline": [
+      "error",
+      {
+        available: BASELINE_YEAR,
+        ignoreFeatures: [
+          ...NEWER_SUPPORTED_FEATURES,
+          // Before Chrome 124, it aborts with an AbortError, not a TimeoutError.
+          // Freighter reads only signal.aborted.
+          "abortsignal-timeout",
+          // The packages name the dispose symbols in types only, and X reads them and
+          // Temporal only after it checks that they exist.
+          "explicit-resource-management",
+          "temporal",
+        ],
+        includeWebApis: { preset: "type-aware" },
+        includeJsBuiltins: { preset: "type-aware" },
+      },
+    ],
+  },
+};
+
 const gitignorePath = path.join(import.meta.dirname, "../../.gitignore");
 
 const reactPreset = pluginReact.configs["recommended-type-checked"];
@@ -174,6 +205,7 @@ const config: Linter.Config[] = [
       "synnax/alias-imports": "error",
       "synnax/barrel-imports": "error",
       "synnax/jsx-filename-extension": "error",
+      "synnax/zod-imports": "error",
       "new-cap": ["error", { capIsNew: false }],
       "no-constant-condition": ["error", { checkLoops: false }],
       "no-duplicate-imports": "error",

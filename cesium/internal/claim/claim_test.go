@@ -10,6 +10,8 @@
 package claim_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -310,8 +312,13 @@ var _ = Describe("Claim", func() {
 	})
 
 	Describe("HeldError", func() {
-		// heldBy matches a HeldError of a region or hold on tr with the given holders.
-		heldBy := func(tr telem.TimeRange, holders ...any) types.GomegaMatcher {
+		// heldBy matches a HeldError of a region or hold on tr that the refused call
+		// reached in reached, with the given holders.
+		heldBy := func(
+			tr telem.TimeRange,
+			reached telem.TimeRange,
+			holders ...any,
+		) types.GomegaMatcher {
 			return SatisfyAll(
 				MatchError(claim.ErrHeld),
 				WithTransform(func(err error) claim.HeldError {
@@ -319,6 +326,7 @@ var _ = Describe("Claim", func() {
 					return held
 				}, SatisfyAll(
 					HaveField("TimeRange", tr),
+					HaveField("Reached", reached),
 					HaveField("Holders", ConsistOf(holders...)),
 				)),
 			)
@@ -328,34 +336,75 @@ var _ = Describe("Claim", func() {
 			return cfg
 		}
 
+		DescribeTable("Should build the refusal of a time range that a claim reaches",
+			func(resize bool) {
+				tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
+				refused := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
+				reached := (15 * telem.SecondTS).Range(20 * telem.SecondTS)
+				err := claim.NewHeldError(tr, refused, []any{"a"}, resize)
+				Expect(err).To(heldBy(tr, reached, "a"))
+				if resize {
+					Expect(err).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(fmt.Sprintf(
+							"time range %v: held by another writer: validation error",
+							reached,
+						)),
+					))
+				} else {
+					Expect(err).To(SatisfyAll(
+						Not(MatchError(validate.ErrValidation)),
+						MatchError(fmt.Sprintf(
+							"time range %v: held by another writer",
+							reached,
+						)),
+					))
+				}
+			},
+			Entry("for an open or a hold", false),
+			Entry("for a resize", true),
+		)
+
 		It("Should carry the time range and each holder of a region", func() {
 			MustSucceed(s.Open(withHolder(live(10*telem.SecondTS), "a")))
 			MustSucceed(s.Open(withHolder(live(20*telem.SecondTS), "b")))
 			region := (10 * telem.SecondTS).Range(telem.TimeStampMax)
 			Expect(
 				s.Hold((5 * telem.SecondTS).Range(15 * telem.SecondTS)),
-			).Error().To(heldBy(region, "a", "b"))
+			).Error().To(heldBy(
+				region,
+				(10 * telem.SecondTS).Range(15*telem.SecondTS),
+				"a",
+				"b",
+			))
 		})
 
 		It("Should carry the holder of a bounded claim that an open reaches", func() {
 			MustSucceed(s.Open(withHolder(bounded(10*telem.SecondTS), "a")))
 			Expect(
 				s.Open(withHolder(bounded(10*telem.SecondTS), "b")),
-			).Error().To(heldBy((10 * telem.SecondTS).SpanRange(1), "a"))
+			).Error().To(heldBy(
+				(10 * telem.SecondTS).SpanRange(1),
+				(10 * telem.SecondTS).SpanRange(1),
+				"a",
+			))
 		})
 
 		It("Should carry the holder of the region that a resize reaches", func() {
 			MustSucceed(s.Open(withHolder(bounded(10*telem.SecondTS), "a")))
 			c := MustSucceed(s.Open(withHolder(bounded(1*telem.SecondTS), "b")))
-			Expect(c.Reach(20 * telem.SecondTS)).
-				To(heldBy((10 * telem.SecondTS).SpanRange(1), "a"))
+			Expect(c.Reach(20 * telem.SecondTS)).To(heldBy(
+				(10 * telem.SecondTS).SpanRange(1),
+				(10 * telem.SecondTS).SpanRange(1),
+				"a",
+			))
 		})
 
 		It("Should carry no holder for a hold that a resize reaches", func() {
 			tr := (5 * telem.SecondTS).Range(15 * telem.SecondTS)
 			release := MustSucceed(s.Hold(tr))
 			c := MustSucceed(s.Open(withHolder(bounded(1*telem.SecondTS), "a")))
-			Expect(c.Reach(20 * telem.SecondTS)).To(heldBy(tr))
+			Expect(c.Reach(20 * telem.SecondTS)).To(heldBy(tr, tr))
 			release()
 		})
 	})
@@ -510,16 +559,103 @@ var _ = Describe("Claim", func() {
 	})
 
 	Describe("Release", func() {
-		It("Should report the last claim of a region", func() {
+		It("Should close the resource only at the release of the last claim of its "+
+			"region", func() {
 			a := MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			b := MustSucceed(s.Open(live(20 * telem.SecondTS)))
-			res, last := a.Release()
-			Expect(last).To(BeFalse())
-			Expect(res).To(BeIdenticalTo(b.Resource()))
-			res, last = b.Release()
-			Expect(last).To(BeTrue())
-			Expect(res).To(HaveValue(Equal(1)))
+			var closed []*int
+			closeLast := func(r *int) error {
+				closed = append(closed, r)
+				return nil
+			}
+			Expect(a.Release(closeLast)).To(Succeed())
+			Expect(closed).To(BeEmpty())
+			Expect(b.Release(closeLast)).To(Succeed())
+			Expect(closed).To(HaveExactElements(HaveValue(Equal(1))))
 			Expect(s.ResourceAt((15 * telem.SecondTS).SpanRange(1))).To(BeNil())
+		})
+
+		It("Should return the error of the close and remove the region", func() {
+			a := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+			failure := errors.New("close failed")
+			Expect(a.Release(func(*int) error { return failure })).
+				To(MatchError(failure))
+			Expect(s.ResourceAt((15 * telem.SecondTS).SpanRange(1))).To(BeNil())
+		})
+
+		DescribeTable(
+			"Should keep a caller off the range of a region until its last claim "+
+				"closes the resource",
+			func(reach func(telem.TimeRange)) {
+				a := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+				var (
+					entered = make(chan struct{})
+					release = make(chan struct{})
+					closed  = make(chan struct{})
+					reached = make(chan struct{})
+				)
+				go func() {
+					defer GinkgoRecover()
+					Expect(a.Release(func(*int) error {
+						close(entered)
+						<-release
+						return nil
+					})).To(Succeed())
+					close(closed)
+				}()
+				Eventually(entered).Should(BeClosed())
+				go func() {
+					defer GinkgoRecover()
+					reach((15 * telem.SecondTS).SpanRange(1))
+					close(reached)
+				}()
+				Consistently(reached).ShouldNot(BeClosed())
+				close(release)
+				Eventually(closed).Should(BeClosed())
+				Eventually(reached).Should(BeClosed())
+			},
+			Entry("Open", func(tr telem.TimeRange) {
+				c := MustSucceed(s.Open(claim.Config[*int]{Open: open, TimeRange: tr}))
+				Expect(c.Resource()).To(HaveValue(Equal(2)))
+				Expect(c.Release(func(*int) error { return nil })).To(Succeed())
+			}),
+			Entry("Hold", func(tr telem.TimeRange) {
+				MustSucceed(s.Hold(tr))()
+			}),
+			Entry("ResourceAt", func(tr telem.TimeRange) {
+				Expect(s.ResourceAt(tr)).To(BeNil())
+			}),
+		)
+
+		It("Should keep a caller off the time range that the last claim reaches while "+
+			"it closes the resource", func() {
+			c := MustSucceed(s.Open(bounded(10 * telem.SecondTS)))
+			var (
+				grown   = make(chan struct{})
+				release = make(chan struct{})
+				closed  = make(chan struct{})
+				held    = make(chan struct{})
+			)
+			go func() {
+				defer GinkgoRecover()
+				Expect(c.Release(func(*int) error {
+					Expect(c.Reach(20 * telem.SecondTS)).To(Succeed())
+					close(grown)
+					<-release
+					return nil
+				})).To(Succeed())
+				close(closed)
+			}()
+			Eventually(grown).Should(BeClosed())
+			go func() {
+				defer GinkgoRecover()
+				MustSucceed(s.Hold((15 * telem.SecondTS).SpanRange(1)))()
+				close(held)
+			}()
+			Consistently(held).ShouldNot(BeClosed())
+			close(release)
+			Eventually(closed).Should(BeClosed())
+			Eventually(held).Should(BeClosed())
 		})
 	})
 

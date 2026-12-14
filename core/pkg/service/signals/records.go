@@ -24,19 +24,30 @@ import (
 // describes. It returns an error when the sample does not hold a key.
 type RecordOf func(sample []byte) (resource.ID, error)
 
+// check reports whether a subject may receive a sample, given whether the subject can
+// retrieve each resource.
+type check = func(allowed func(resource.ID) bool) bool
+
 // Record finds the records that the samples of a change channel describe.
 type Record struct {
 	// Of returns the record of one sample.
 	Of RecordOf
+	// Check returns the check of one sample. A streamer sends the sample only to a
+	// subject that passes it, in place of a check of the record that Of returns, and
+	// checks that record when the check is nil. It returns false when the check of
+	// the sample is gone because the stream lags, and the streamer then drops the
+	// sample. Nil for a channel that checks only that record.
+	Check func(sample []byte) (check, bool)
 	// Deleted is true when each sample describes a record that was deleted.
 	Deleted bool
 }
 
-// Records returns the Record of each channel that PublishTable and PublishActions
-// created. The caller must not modify the map.
+// Records returns the Record of each channel that PublishTable, PublishActions, and
+// PublishReferenceChanges created. The caller must not modify the map.
 func (p *Provider) Records() map[channel.Key]Record { return p.records }
 
-// Publishes reports whether PublishTable or PublishActions created the channel.
+// Publishes reports whether PublishTable, PublishActions, or PublishReferenceChanges
+// created the channel.
 func (p *Provider) Publishes(key channel.Key) bool {
 	_, ok := p.records[key]
 	return ok

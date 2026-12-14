@@ -7,10 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, channel, DataType, query } from "@synnaxlabs/client";
+// Declarations of the exports below name the status schema types of the client.
+import {
+  actions,
+  channel,
+  DataType,
+  query,
+  type status as _status,
+} from "@synnaxlabs/client";
 import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   PLURAL_RESOURCE_NAME,
@@ -25,10 +32,20 @@ import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
+/**
+ * The description of a channel without its outer whitespace, checked by the rule the
+ * Core stores it under.
+ */
+export const descriptionZ = z
+  .string()
+  .trim()
+  .pipe(channel.payloadZ.shape.description.unwrap());
+
 export const formSchema = channel.payloadZ
   .required({ expression: true })
   .extend({
     name: channel.nameZ,
+    description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
   })
@@ -79,13 +96,15 @@ export const ZERO_FORM_VALUES: z.infer<
   name: "",
   index: 0,
   dataType: DataType.FLOAT32.toString(),
-  builtIn: false,
+  builtin: false,
   isIndex: false,
   leaseholder: 0,
   virtual: false,
   expression: "",
+  calculated: false,
   concurrency: control.Concurrency.exclusive,
   operations: [ZERO_OPERATION],
+  description: "",
 };
 
 export const { use, useResult, useEnsure, createSelector, createResultSelector } =
@@ -116,10 +135,10 @@ export const useResultDataType = createResultSelector(
 export const useResultKind = createResultSelector(
   (ch) => ({
     icon: resolveIcon(ch.payload),
-    builtIn: ch.builtIn,
+    builtin: ch.builtin,
     virtual: ch.virtual,
   }),
-  (a, b) => a.icon === b.icon && a.builtIn === b.builtIn && a.virtual === b.virtual,
+  (a, b) => a.icon === b.icon && a.builtin === b.builtin && a.virtual === b.virtual,
 );
 
 export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
@@ -184,6 +203,7 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
+  values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const ch = await client.channels.create(values);
     set(formPath.key, ch.key);
@@ -192,9 +212,8 @@ const updateForm = async ({
   const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
     "expression",
     "operations",
+    "description",
   ]);
-  if (stored?.name !== values.name)
-    edits.unshift(channel.rename({ name: values.name }));
   if (edits.length > 0) await client.channels.dispatch(values.key, edits);
 };
 
@@ -208,6 +227,10 @@ const formMountListeners: Flux.CreateFormParams<
     if (query.isLive(result)) reset(channelToFormValues(result));
   });
 
+/**
+ * A form that creates a channel or edits one. The save of an edit leaves the name, so
+ * the caller can show what a rename changes before it renames the channel.
+ */
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
@@ -220,6 +243,10 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   mountListeners: formMountListeners,
 });
 
+/**
+ * A form that creates a calculated channel or edits one. The save of an edit leaves the
+ * name, so the caller can show what a rename changes before it renames the channel.
+ */
 export const useCalculatedForm = Flux.createForm<
   FormQuery,
   typeof calculatedFormSchema
@@ -238,23 +265,49 @@ export type ListQuery = channel.RetrieveMultipleParams;
 
 const normalizeListQuery = <Q extends ListQuery>(query: Q): Q => ({
   ...query,
-  where: { builtIn: { eq: false }, ...query.where },
+  where: { builtin: { eq: false }, ...query.where },
 });
 
-/** Lists the channels that are not built-in, unless the query sets `where.builtIn`. */
+export interface UseListReturn extends Flux.UseListReturn<
+  channel.Key,
+  channel.Channel
+> {
+  /**
+   * Returns whether the list's query and filter take the channel, read from the cache
+   * with no network. Null when the cache holds no channel of key, or only the Core can
+   * match the query. The filter gets the cached channel without its status or path.
+   */
+  matches: (key: channel.Key) => boolean | null;
+}
+
+/** Lists the channels that are not built-in, unless the query sets `where.builtin`. */
 export const useList = ({
-  query,
+  query: base,
+  filter,
   ...rest
 }: Omit<
   Flux.UseListParams<ListQuery, channel.Channel>,
   "itemQuery" | "name"
-> = {}): Flux.UseListReturn<channel.Key, channel.Channel> =>
-  Flux.useList((client) => client.channels, {
+> = {}): UseListReturn => {
+  const client = Synnax.use();
+  const listQuery = base === null ? null : normalizeListQuery(base ?? {});
+  const list = Flux.useList((c) => c.channels, {
     ...rest,
+    filter,
     name: PLURAL_RESOURCE_NAME,
-    query: query === null ? null : normalizeListQuery(query ?? {}),
+    query: listQuery,
     itemQuery: (key) => ({ key }),
   });
+  const matches = (key: channel.Key): boolean | null => {
+    if (listQuery == null) return false;
+    if (client == null) return null;
+    const ch = client.channels.store.get(key);
+    if (ch == null) return null;
+    if (filter != null && !filter(ch)) return false;
+    return client.channels.watch(listQuery).matches(key);
+  };
+  return { ...list, matches };
+};
 
 export const { useResult: useResultList } = Flux.createRetrieve<
   ListQuery,
@@ -279,15 +332,24 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
-export type DeleteParams = channel.Key | channel.Key[];
+export interface SetDescriptionParams {
+  key: channel.Key;
+  /** The description of the channel. An empty one removes it. */
+  description: string;
+}
 
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data, onOptimisticComplete }) => {
-    await client.channels.delete(data, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
-    return data;
+export const { useUpdate: useSetDescription } = Flux.createUpdate<SetDescriptionParams>(
+  {
+    name: RESOURCE_NAME,
+    verbs: verbs.UPDATE,
+    update: async ({ client, data }) => {
+      const { key } = data;
+      const value = descriptionZ.parse(data.description);
+      await client.channels.dispatch(
+        key,
+        channel.set({ path: ["description"], value }),
+      );
+      return data;
+    },
   },
-});
+);

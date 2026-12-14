@@ -9,7 +9,7 @@
 
 import type { enumeration, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import {
   act,
@@ -44,11 +44,9 @@ describe("Enumeration.Picker", () => {
     const Base = await createAsyncSynnaxWrapper({ client: as });
     return ({ children }) => (
       <Base>
-        <Triggers.Provider>
-          <Enumeration.CreatePromptProvider value={(params) => prompt(params)}>
-            {children}
-          </Enumeration.CreatePromptProvider>
-        </Triggers.Provider>
+        <Enumeration.CreatePromptProvider value={(params) => prompt(params)}>
+          {children}
+        </Enumeration.CreatePromptProvider>
       </Base>
     );
   };
@@ -120,7 +118,7 @@ describe("Enumeration.Picker", () => {
   // finds the option as it acts.
   const pick = async (c: Rendered, e: enumeration.Enumeration): Promise<void> => {
     await openPicker(c, e.name);
-    await page.getByRole("option", { name: e.name, exact: true }).click();
+    await clickInPage(page.getByRole("option", { name: e.name, exact: true }));
   };
 
   describe("create", () => {

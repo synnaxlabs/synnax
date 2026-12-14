@@ -210,7 +210,8 @@ struct Change {
 
 /// @brief Order is a sort of arcs.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -231,9 +232,17 @@ struct Base {
     /// @brief name is a human-readable name for the module.
     std::string name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
-    Source source = TextSource{};
+    Source source = Source{std::in_place_type<TextSource>};
     /// @brief directory is the key of the directory that holds the Arc.
     std::optional<x::uuid::UUID> directory;
+    /// @brief reads are the channels that the Arc reads, as the last compile of its
+    /// source that succeeded found them. A graph holds only the channels its functions
+    /// read, since each node config holds its own.
+    std::vector<::synnax::channel::Key> reads = {};
+    /// @brief writes are the channels that the Arc writes, as the last compile of its
+    /// source that succeeded found them. A graph holds only the channels its functions
+    /// write, since each node config holds its own.
+    std::vector<::synnax::channel::Key> writes = {};
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -249,7 +258,7 @@ struct Base {
 struct RetrieveOptions {
     /// @brief search_term keeps the arcs that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the arcs. An absent order sorts them by key.
+    /// @brief order sorts the arcs. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the arcs strictly past this position in their order.
     std::optional<Cursor> after;
@@ -269,7 +278,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the arcs that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the arcs. An absent order sorts them by key.
+    /// @brief order sorts the arcs. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the arcs strictly past this position in their order.
     std::optional<Cursor> after;
@@ -364,6 +373,9 @@ std::pair<Arc, x::errors::Error> arc_from_proto(const ::service::arc::pb::Arc &p
 struct RetrieveResponse {
     /// @brief arcs are the arcs the request selects.
     std::vector<Arc> arcs;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

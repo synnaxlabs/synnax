@@ -25,6 +25,17 @@ const MOTION_RULES =
 
 const MOTION_ATTRIBUTE = "data-styletest-motion";
 
+const PARKED_KEY = "__styletestPointerParked";
+
+interface Position {
+  x: number;
+  y: number;
+}
+
+interface PointerPage extends Window {
+  [PARKED_KEY]?: Position;
+}
+
 /**
  * Prepares the document for style specs. Call it once from a Vitest browser setup file.
  */
@@ -37,10 +48,27 @@ export const setupBrowser = (): void => {
   document.head.append(host, motion);
   // The pointer stays where a spec left it, so the next spec's element would render
   // hovered. WebKit answers a hover only after its next frame and can draw none for
-  // seconds, so the pointer moves only when a spec moved it.
-  let pointerMoved = true;
+  // seconds, so the pointer moves only when a spec moved it. The pointer also stays
+  // between spec files, and the top window, which outlives the frame of each file,
+  // tells the next file where it is parked. A hover waits on the Vitest server, which a
+  // cold module load of another page can hold for longer than the hook timeout. When
+  // the element under the parked pointer changes, WebKit sends a pointerout from the
+  // parked position, so an event there does not count as a move.
+  const page: PointerPage = window.top ?? window;
+  let pointerMoved = page[PARKED_KEY] == null;
+  let pointerAt: Position | undefined;
   const onPointer = (e: Event): void => {
-    if (e.isTrusted) pointerMoved = true;
+    if (!e.isTrusted || !(e instanceof PointerEvent)) return;
+    pointerAt = { x: e.clientX, y: e.clientY };
+    const parkedAt = page[PARKED_KEY];
+    // Browsers can round the coordinates of a pointer event to whole pixels.
+    const atParked =
+      parkedAt != null &&
+      Math.abs(parkedAt.x - pointerAt.x) <= 1 &&
+      Math.abs(parkedAt.y - pointerAt.y) <= 1;
+    if (pointerMoved || atParked) return;
+    pointerMoved = true;
+    page[PARKED_KEY] = undefined;
   };
   for (const type of ["pointermove", "pointerdown", "pointerout"])
     window.addEventListener(type, onPointer, { capture: true });
@@ -51,12 +79,14 @@ export const setupBrowser = (): void => {
   afterEach(async () => {
     if (!pointerMoved) return;
     const parked = spec;
+    pointerAt = undefined;
     const corner = document.createElement("div");
     // The id keeps the selector of the hover unique while a late render adds elements.
     corner.id = "styletest-corner";
     corner.style.cssText =
       "position: fixed; right: 0; bottom: 0; width: 1px; height: 1px";
     document.body.appendChild(corner);
+    const box = corner.getBoundingClientRect();
     try {
       await userEvent.hover(corner, { force: true });
     } finally {
@@ -66,7 +96,14 @@ export const setupBrowser = (): void => {
     // hover does not wait for them. The next spec then waits on a frame that is late.
     await scheduler.nextFrame();
     // A park that outlives its hook timeout ends during a later spec.
-    if (spec === parked) pointerMoved = false;
+    if (spec !== parked) return;
+    pointerMoved = false;
+    // A hover to where the pointer already is can send no event. The hover then goes
+    // to the center of the corner.
+    page[PARKED_KEY] = pointerAt ?? {
+      x: box.left + box.width / 2,
+      y: box.top + box.height / 2,
+    };
   });
 };
 
@@ -120,19 +157,39 @@ export const treatment = (el: Element): Treatment => {
 /** @returns the rendered height of the element in pixels. */
 export const height = (el: Element): number => el.getBoundingClientRect().height;
 
+const motionSheet = (): CSSStyleSheet => {
+  const sheet = document.head.querySelector<HTMLStyleElement>(
+    `style[${MOTION_ATTRIBUTE}]`,
+  )?.sheet;
+  if (sheet == null) throw new Error("setupBrowser has not run");
+  return sheet;
+};
+
 /**
  * Runs fn with transitions and animations on, so that it can read the motion an element
  * declares.
  * @throws {Error} if {@link setupBrowser} has not run.
  */
 export const withMotion = <T,>(fn: () => T): T => {
-  const sheet = document.head.querySelector<HTMLStyleElement>(
-    `style[${MOTION_ATTRIBUTE}]`,
-  )?.sheet;
-  if (sheet == null) throw new Error("setupBrowser has not run");
+  const sheet = motionSheet();
   sheet.disabled = true;
   try {
     return fn();
+  } finally {
+    sheet.disabled = false;
+  }
+};
+
+/**
+ * Runs fn with transitions and animations on until the promise it returns settles, so
+ * that it can read motion across frames.
+ * @throws {Error} if {@link setupBrowser} has not run.
+ */
+export const withMotionAsync = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const sheet = motionSheet();
+  sheet.disabled = true;
+  try {
+    return await fn();
   } finally {
     sheet.disabled = false;
   }

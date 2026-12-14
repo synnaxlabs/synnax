@@ -15,6 +15,7 @@ from freighter import Empty, UnaryClient
 from synnax import resource
 from synnax.auth.password.actions_gen import Action
 from synnax.auth.password.types_gen import Key, Password
+from synnax.util import DispatchRequest
 
 
 class _CreateRequest(BaseModel):
@@ -30,12 +31,6 @@ class _RetrieveRequest(BaseModel):
 
 class _RetrieveResponse(BaseModel):
     passwords: list[Password] = []
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[Action]
 
 
 _CREATE_ENDPOINT = "/auth/password/create"
@@ -107,7 +102,7 @@ class Client:
         """
         self._client.send(
             _DISPATCH_ENDPOINT,
-            _DispatchRequest(key=key, actions=list(actions)),
+            DispatchRequest[Key, Action](key=key, actions=list(actions)),
             Empty,
         )
         for action in actions:
