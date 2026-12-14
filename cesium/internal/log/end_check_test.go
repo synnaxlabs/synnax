@@ -73,11 +73,12 @@ var _ = Describe("Log end check", func() {
 				Eventually(func() int { return len(walk(fileBytes(fs))) }).
 					Should(Equal(2))
 			} else {
-				Expect(err).To(MatchError(fmt.Sprintf(
+				// The error of the next log follows when it came before the entry.
+				Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
 					"an entry of %d bytes does not fit in log %d: log file is full",
 					8+16*n,
 					generation,
-				)))
+				))))
 			}
 			Expect(l.Close()).To(Succeed())
 			Eventually(ran).Should(Receive(BeNil()))
