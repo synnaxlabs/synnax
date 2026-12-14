@@ -14,8 +14,8 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import {
-  drawRows,
   drawDragTime,
+  drawRows,
   drawScrollbar,
   drawSelection,
   inkOffsetY,
