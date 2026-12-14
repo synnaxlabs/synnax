@@ -163,7 +163,7 @@ describe("Window in the main window", () => {
 
     it("should go back to the base title when the project closes", async () => {
       const { store } = await renderConnected("web");
-      act(() => {
+      await act(async () => {
         store.dispatch(Session.Project.clearSelected());
       });
       expect(document.title).toBe(BASE_TITLE);
@@ -254,9 +254,9 @@ describe("Window in the main window", () => {
       await waitFor(() => expect(enabled("Import components")).toBe(true));
       expect(enabled("Open settings")).toBe(true);
       expect(enabled("Change color theme")).toBe(true);
-      act(() => item(created(), "Open settings").click?.());
+      await act(async () => item(created(), "Open settings").click?.());
       expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
-      act(() => press("U"));
+      await act(async () => press("U"));
       expect(await screen.findByText("Color theme")).toBeTruthy();
     });
 
@@ -296,8 +296,11 @@ describe("Window in the main window", () => {
         { wrapper },
       );
       expect(await screen.findByText("No panels open")).toBeTruthy();
-      act(toggleSheet);
-      fireEvent.click(await screen.findByText("Change keys"));
+      // A render against a live Core can suspend on a query that is still in flight,
+      // and only an awaited act lets it suspend.
+      await act(async () => toggleSheet());
+      const changeKeys = await screen.findByText("Change keys");
+      await act(async () => fireEvent.click(changeKeys));
       expect(
         await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
       ).toBeTruthy();
