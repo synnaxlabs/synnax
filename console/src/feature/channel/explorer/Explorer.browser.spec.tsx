@@ -15,6 +15,7 @@ import {
   holdRequests,
   holdResponses,
 } from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -219,7 +220,7 @@ describe("channel explorer", () => {
       const shown = await createView("list", { within: [inner.key] });
       const viewer = createTestClient();
       await viewer.connect();
-      failRequests(viewer, "/group/retrieve", new Error("the Core is unreachable"));
+      failRequests(viewer, "/group/retrieve", new Unreachable());
       await renderExplorer(shown, { viewer });
       expect(await screen.findByText("Unavailable group")).toBeTruthy();
       expect(screen.queryByText("Deleted group")).toBeNull();
