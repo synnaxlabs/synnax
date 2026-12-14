@@ -183,6 +183,14 @@ struct Drops {
 /// forwarder thread, and from a writing thread while the queue is full.
 using SegmentHeader = std::function<std::pair<spool::Header, x::errors::Error>()>;
 
+/// @brief reads the time range of the stored data of channels that holds time.
+/// @returns none when no stored data holds time, or an error when the read fails.
+using ReadStored = std::function<
+    std::pair<std::optional<x::telem::TimeRange>, x::errors::Error>(
+        const std::vector<std::uint32_t> &channels,
+        x::telem::Timestamp time
+    )>;
+
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
     /// @brief the bytes that queued frames and authority changes hold, overhead
@@ -247,6 +255,10 @@ struct ForwarderConfig {
     /// writer then starts at the first frame after the segment, so the drainer can
     /// write the segment in the gap.
     size_t read_attempts = 3;
+    /// @brief reads the stored range of a replayed frame that the Core refused, so the
+    /// replay skips and counts the spooled frames in that range with one reopen. Null,
+    /// or a failed read, skips one frame per reopen.
+    ReadStored read_stored;
     /// @brief keeps the channels of a frame that the forwarder may write, before the
     /// frame goes to the spool, and before a write queues it while the Core is
     /// unreachable. Null keeps all of them.
@@ -385,6 +397,7 @@ class Forwarder {
     const SegmentHeader segment_header;
     const size_t spill_size;
     const size_t read_attempts;
+    const ReadStored read_stored;
     const Filter filter;
     /// @brief orders the frames of an outage on each channel across the forwarders
     /// and the drainer of the spool. Null without a spool.
@@ -1555,37 +1568,135 @@ class Forwarder {
         return err.matches(x::errors::VALIDATION) && !err.matches(x::errors::OVERLAP);
     }
 
+    /// @returns the index group of channel in header: its index, or the channel itself
+    /// when it has none.
+    [[nodiscard]] static std::uint32_t
+    group_of(const spool::Header &header, const std::uint32_t channel) {
+        for (size_t i = 0; i < header.channels.size(); i++)
+            if (header.channels[i] == channel && header.indexes[i] != 0)
+                return header.indexes[i];
+        return channel;
+    }
+
+    /// @returns the index groups of the channels of fr, in the order of fr.
+    [[nodiscard]] static std::vector<std::uint32_t>
+    groups_of(const spool::Header &header, const x::telem::Frame &fr) {
+        std::vector<std::uint32_t> groups;
+        for (size_t i = 0; i < fr.size(); i++) {
+            const auto group = group_of(header, fr.channels->at(i));
+            if (std::ranges::find(groups, group) == groups.end())
+                groups.push_back(group);
+        }
+        return groups;
+    }
+
+    /// @returns the series of fr on the channels of group.
+    [[nodiscard]] static x::telem::Frame group_frame(
+        const spool::Header &header,
+        const x::telem::Frame &fr,
+        const std::uint32_t group
+    ) {
+        x::telem::Frame part;
+        for (size_t i = 0; i < fr.size(); i++)
+            if (group_of(header, fr.channels->at(i)) == group)
+                part.emplace(fr.channels->at(i), fr.series->at(i).deep_copy());
+        return part;
+    }
+
+    /// @brief a replayed frame of several index groups that the Core refused. The next
+    /// writers send it one group at a time, each with its own commit, so the Core
+    /// refuses only the groups that are not valid.
+    struct Split {
+        /// @brief the segment of the frame.
+        std::uint64_t key;
+        /// @brief the read offset after the frame.
+        std::uint64_t end;
+        /// @brief the groups that the Core took, refused, or holds.
+        std::set<std::uint32_t> done;
+    };
+    std::optional<Split> split;
+
+    /// @brief records err as the last refusal of a replay, so the task status shows
+    /// it, and counts frames refused drops.
+    void note_refused(const x::errors::Error &err, const size_t frames) {
+        this->refused_err = err;
+        this->refused_at = std::chrono::steady_clock::now();
+        this->refused_live = false;
+        std::lock_guard lock(this->mu);
+        this->drops.refused += frames;
+        this->dropped_total = this->drops.total();
+    }
+
+    /// @brief skips the frames after fr, a frame of reader that the Core refused, that
+    /// are in the stored range of its index group that holds its time, and moves the
+    /// read offset to the first frame after them. Without read_stored, or when the read
+    /// fails or no stored data holds the time, it moves the read offset past fr only.
+    /// @returns the frames it skipped, and the error of the read offset store.
+    std::pair<size_t, x::errors::Error>
+    skip_stored(spool::Reader &reader, const x::telem::Frame &fr) {
+        const auto groups = groups_of(reader.header, fr);
+        const auto time = spool::first_timestamp(reader.header, fr);
+        if (this->read_stored == nullptr || groups.size() != 1 || !time)
+            return {0, reader.commit()};
+        const auto [range, err] = this->read_stored(groups, *time);
+        if (err)
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " failed to read the stored data of a refused frame: "
+                         << err;
+        const auto holds = [&range](const x::telem::Timestamp t) {
+            return t >= range->start && t < range->end;
+        };
+        if (err || !range || !holds(*time)) return {0, reader.commit()};
+        size_t skipped = 0;
+        while (true) {
+            const auto before = reader.offset();
+            const auto [next, r_err] = reader.read();
+            if (r_err || !next) return {skipped, reader.commit(before)};
+            const auto t = spool::first_timestamp(reader.header, *next);
+            if (!t || !holds(*t) || groups_of(reader.header, *next) != groups)
+                return {skipped, reader.commit(before)};
+            skipped++;
+        }
+    }
+
     /// @brief handles a refusal at err of the frames that reader sent since its last
     /// commit. It marks them as sent, so the next writer commits each of them alone and
-    /// the Core takes the valid ones in order. When reader sent one marked frame, the
-    /// Core refused that frame, so it moves the read offset past it and counts it as
-    /// dropped. The task status shows the refusal.
+    /// the Core takes the valid ones in order. When reader sent one marked frame fr,
+    /// the Core refused that frame. A frame of several index groups then goes to the
+    /// next writer one group at a time. Otherwise it moves the read offset past fr and
+    /// the frames after it in the same stored range, and counts them as dropped. The
+    /// task status shows the refusal.
     /// @returns SPILL_STORED, so the forwarder opens a new Core writer at once, or
     /// SPILL_UNREAD when the read offset fails to store.
     x::errors::Error refuse(
         std::unique_ptr<spool::Reader> &reader,
         const bool marked,
         const std::uint64_t key,
-        const x::errors::Error &err
+        const x::errors::Error &err,
+        const x::telem::Frame *fr = nullptr
     ) {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " sends spool segment " << key
                      << " again frame by frame, since the Core refused it: " << err;
-        this->refused_err = err;
-        this->refused_at = std::chrono::steady_clock::now();
-        this->refused_live = false;
         const auto message = "segment " + std::to_string(key) + ": " + err.message();
         if (!marked) {
+            this->note_refused(err, 0);
             reader->mark_sent();
             reader.reset();
             return x::errors::Error(SPILL_STORED, message);
         }
-        {
-            std::lock_guard lock(this->mu);
-            this->drops.refused++;
-            this->dropped_total = this->drops.total();
+        if (fr != nullptr && groups_of(reader->header, *fr).size() > 1) {
+            this->note_refused(err, 0);
+            this->split = Split{.key = key, .end = reader->offset(), .done = {}};
+            reader.reset();
+            return x::errors::Error(SPILL_STORED, message);
         }
-        const auto o_err = reader->commit();
+        auto [skipped, o_err] = fr != nullptr ? this->skip_stored(*reader, *fr)
+                                              : std::pair<size_t, x::errors::Error>{
+                                                    0,
+                                                    reader->commit()
+                                                };
+        this->note_refused(err, 1 + skipped);
         reader.reset();
         if (o_err)
             // A backoff keeps a failing disk from a reopen loop.
@@ -1594,6 +1705,56 @@ class Forwarder {
                 message + ": failed to store the read offset: " + o_err.message()
             );
         return x::errors::Error(SPILL_STORED, message);
+    }
+
+    /// @brief sends fr, the frame of the split, one index group at a time with a
+    /// commit after each, and moves the read offset of reader past fr once each group
+    /// is done.
+    /// @returns SPILL_STORED once the Core refuses or holds a group, so the next writer
+    /// sends the rest, or the Core error that ends the replay.
+    x::errors::Error send_split(
+        ::driver::pipeline::Writer &writer,
+        std::unique_ptr<spool::Reader> &reader,
+        const x::telem::Frame &fr,
+        const std::uint64_t key
+    ) {
+        if (!this->split) return x::errors::NIL;
+        auto &done = this->split->done;
+        for (const auto group: groups_of(reader->header, fr)) {
+            if (done.contains(group)) continue;
+            auto err = writer.write(group_frame(reader->header, fr, group));
+            if (!err) err = writer.commit();
+            if (!err) {
+                done.insert(group);
+                continue;
+            }
+            if (err.matches(x::errors::UNAUTHORIZED)) {
+                done.insert(group);
+                std::lock_guard lock(this->mu);
+                this->drops.uncontrolled++;
+                this->dropped_total = this->drops.total();
+                continue;
+            }
+            const auto message = "segment " + std::to_string(key) + ": " +
+                                 err.message();
+            if (refused(err) || err.matches(x::errors::OVERLAP)) {
+                // The Core holds a group that it refuses as an overlap.
+                done.insert(group);
+                if (refused(err)) this->note_refused(err, 1);
+                reader.reset();
+                return x::errors::Error(SPILL_STORED, message);
+            }
+            reader.reset();
+            return err;
+        }
+        this->split.reset();
+        if (const auto o_err = reader->commit()) {
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " failed to store the read offset of spill segment " << key
+                         << ": " << o_err;
+            reader->mark_sent();
+        }
+        return x::errors::NIL;
     }
 
     /// @brief opens a spool writer with the segment header of this forwarder.
@@ -2199,6 +2360,15 @@ class Forwarder {
                             ": the wait for its turn ended"
                     );
                 }
+                if (fr && marked && this->split && this->split->key == key &&
+                    this->split->end == reader->offset()) {
+                    if (unconfirmed > 0)
+                        if (const auto c_err = confirm(before)) return c_err;
+                    if (const auto s_err = this->send_split(writer, reader, *fr, key))
+                        return s_err;
+                    sent.clear();
+                    continue;
+                }
                 if (fr) {
                     if (const auto w_err = writer.write(*fr)) {
                         // With auto-commit, the Core reports an overlap at a write.
@@ -2216,7 +2386,7 @@ class Forwarder {
                             );
                         }
                         if (refused(w_err))
-                            return this->refuse(reader, marked, key, w_err);
+                            return this->refuse(reader, marked, key, w_err, &*fr);
                         reader->mark_sent();
                         reader.reset();
                         return w_err;
@@ -2243,7 +2413,13 @@ class Forwarder {
                         );
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
                         if (refused(c_err))
-                            return this->refuse(reader, marked, key, c_err);
+                            return this->refuse(
+                                reader,
+                                marked,
+                                key,
+                                c_err,
+                                fr ? &*fr : nullptr
+                            );
                         reader->mark_sent();
                         reader.reset();
                         return c_err;
@@ -2771,6 +2947,7 @@ public:
         segment_header(cfg.segment_header),
         spill_size(cfg.spill_size),
         read_attempts(cfg.read_attempts),
+        read_stored(cfg.read_stored),
         filter(cfg.filter),
         order(cfg.spool != nullptr ? &cfg.spool->order() : nullptr),
         owner(this->order != nullptr ? this->order->owner() : spool::Order::DRAINER),
