@@ -79,4 +79,13 @@ describe("HTTP.Server.Select", () => {
     await waitFor(() => expect(screen.getByText(`rack:${server.rack}`)).toBeTruthy());
     expect((await findDialogTrigger()).textContent).toContain(server.name);
   });
+
+  it("should bracket an IPv6 host before the port", async () => {
+    const server = await createHTTPServer(client, {
+      address: { host: "fe80::1", port: 8080 },
+    });
+    await renderSelect();
+    const option = await search(server.name);
+    expect(option.textContent).toContain("[fe80::1]:8080");
+  });
 });
