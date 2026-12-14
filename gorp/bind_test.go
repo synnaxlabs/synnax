@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -181,6 +182,50 @@ var _ = Describe("Decoding into the caller's values", func() {
 				}
 				Expect(optional.Get(ctx, loaded, "set")).To(ConsistOf(odd))
 				Expect(optional.Get(ctx, loaded, "")).To(ConsistOf(even))
+			},
+		)
+
+		It(
+			"Should not carry a field of one value entry into the next",
+			func(ctx SpecContext) {
+				loaded := DeferClose(OpenGorpMsgpackDB())
+				StartRun(loaded.Run)
+				Expect(gorp.NewCreate[int32, optionalEntry]().
+					Entries(&stored).
+					Exec(ctx, loaded)).To(Succeed())
+				optional := gorp.NewLookupIndex(
+					"optional",
+					func(e *optionalEntry) string { return e.Optional },
+				)
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, optionalEntry]{
+					DB:      loaded,
+					Indexes: []gorp.Index[int32, optionalEntry]{optional},
+				}))
+				Expect(optional.Get(ctx, loaded, "")).To(HaveLen(20))
+				Expect(optional.Get(ctx, loaded, "set")).To(HaveLen(20))
+			},
+		)
+
+		It(
+			"Should fail the index when an entry does not decode",
+			func(ctx SpecContext) {
+				loaded := DeferClose(OpenGorpMsgpackDB())
+				StartRun(loaded.Run)
+				Expect(loaded.Set(
+					ctx,
+					append([]byte("gorp."+types.Name[optionalEntry]()), 0, 0, 0, 1),
+					[]byte{0xc1},
+				)).To(Succeed())
+				optional := gorp.NewLookupIndex(
+					"optional",
+					func(e **optionalEntry) string { return (*e).Optional },
+				)
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *optionalEntry]{
+					DB:      loaded,
+					Indexes: []gorp.Index[int32, *optionalEntry]{optional},
+				}))
+				Expect(optional.Get(ctx, loaded, "")).Error().
+					To(MatchError(gorp.ErrIndexInvalid))
 			},
 		)
 	})
