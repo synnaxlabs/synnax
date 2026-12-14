@@ -23,6 +23,14 @@ export interface Deployment {
   version: string | null;
 }
 
+/** Vercel's rate limit stopped a request. */
+export class RateLimitError extends Error {
+  constructor(method: string, path: string) {
+    super(`Vercel returned 429 for ${method} ${path}`);
+    this.name = "RateLimitError";
+  }
+}
+
 export interface Vercel {
   /** Returns every ready production deployment of the project. */
   deployments: () => Promise<Deployment[]>;
@@ -48,6 +56,8 @@ export interface PruneOptions {
  * host can roll back. A deploy in progress serves no domain yet, so `keep` must be
  * longer than a deploy takes. It reads what the domains serve again every
  * `RECHECK_EVERY` removals, so a rollback during a run does not lose its deployment.
+ * When Vercel's rate limit stops a request after the first read, it returns what it
+ * removed and leaves the rest to the next run.
  */
 export const prune = async (
   vercel: Vercel,
@@ -71,11 +81,15 @@ export const prune = async (
     .sort((a, b) => a.created - b.created)
     .slice(0, limit);
   const removed: string[] = [];
-  for (const [i, { id }] of stale.entries()) {
-    if (i > 0 && i % RECHECK_EVERY === 0) served = await vercel.served();
-    if (served.has(id)) continue;
-    await vercel.remove(id);
-    removed.push(id);
+  try {
+    for (const [i, { id }] of stale.entries()) {
+      if (i > 0 && i % RECHECK_EVERY === 0) served = await vercel.served();
+      if (served.has(id)) continue;
+      await vercel.remove(id);
+      removed.push(id);
+    }
+  } catch (e) {
+    if (!(e instanceof RateLimitError)) throw e as Error;
   }
   return removed;
 };
@@ -108,12 +122,17 @@ export const createVercel = ({
   project,
   fetch: fetcher = globalThis.fetch,
 }: VercelOptions): Vercel => {
-  const call = async (path: string, method = "GET"): Promise<Response> => {
+  const send = async (path: string, method: string): Promise<Response> => {
     const separator = path.includes("?") ? "&" : "?";
     return await fetcher(`${VERCEL_URL}${path}${separator}teamId=${team}`, {
       method,
       headers: { Authorization: `Bearer ${token}` },
     });
+  };
+  const call = async (path: string, method = "GET"): Promise<Response> => {
+    const response = await send(path, method);
+    if (response.status === 429) throw new RateLimitError(method, path);
+    return response;
   };
   const request = async (path: string, method = "GET"): Promise<Response> => {
     const response = await call(path, method);

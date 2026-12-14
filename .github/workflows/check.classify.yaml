@@ -114,10 +114,11 @@ jobs:
           Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
           Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
 
-      # Two Core builds take about 25 GB of scratch and cache.
+      # A change to a package that all of the Core imports makes two cold Core builds,
+      # and their scratch and cache filled a build bot that had 44 GB free.
       - name: Free disk space
         if: runner.environment == 'self-hosted'
-        run: integration/scripts/clean_build_caches.sh 40
+        run: integration/scripts/clean_build_caches.sh 60
 
       - name: Set up Go
         if: matrix.go
