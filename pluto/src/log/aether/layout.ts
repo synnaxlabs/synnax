@@ -460,7 +460,11 @@ export const layoutScrollbar = (
   const shown = stored == null ? null : timeShare(entries, stored, rows);
   // A view that spans the stored times can still hide lines, which only line counts
   // can place.
-  if (shown != null && shown.bottom - shown.top < SCROLLBAR_RENDER_THRESHOLD) {
+  if (
+    stored != null &&
+    shown != null &&
+    shown.bottom - shown.top < SCROLLBAR_RENDER_THRESHOLD
+  ) {
     const span = shown.bottom - shown.top;
     const height = Math.min(
       Math.max(span * regHeight, SCROLLBAR_MIN_HEIGHT),

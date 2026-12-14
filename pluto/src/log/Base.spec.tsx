@@ -440,7 +440,12 @@ describe("log/Base", () => {
     });
 
     it("should select lines when a live log is pressed at its right edge", () => {
-      const { setState, state, seekProgress } = setupAether({
+      const {
+        setState,
+        state,
+        press: pressWorker,
+        seekProgress,
+      } = setupAether({
         empty: false,
         scrolling: false,
         region: REGION,
@@ -450,15 +455,11 @@ describe("log/Base", () => {
       press(container, 396, 450);
       fireEvent.mouseUp(window);
       expect(seekProgress).not.toHaveBeenCalled();
-      const next = setState.mock.calls.map(
-        ([updater]) =>
-          (typeof updater === "function" ? updater(state) : updater) as Record<
-            string,
-            unknown
-          >,
+      expect(pressWorker).toHaveBeenCalledOnce();
+      const next = setState.mock.calls.map(([updater]) =>
+        typeof updater === "function" ? updater(state) : updater,
       );
       expect(next.every((s) => s.dragProgress === -1)).toBe(true);
-      expect(next.some((s) => s.selectionStart !== -1)).toBe(true);
     });
 
     const dragging = () => {

@@ -1800,10 +1800,10 @@ describe("log/aether/Log", () => {
       const { leaf: log, recorder } = paused();
       log.seekProgress(0.5);
       const progress = drawnProgress(log, recorder);
-      const rows = log.state.rowEntries;
+      const rows = rowEntries(log);
       log.seekProgress(progress);
       log.render();
-      expect(log.state.rowEntries).toEqual(rows);
+      expect(rowEntries(log)).toEqual(rows);
     });
 
     it("should resume live for a drop at the end of the track", () => {
@@ -1828,7 +1828,7 @@ describe("log/aether/Log", () => {
       log.render();
       log.seekProgress(0);
       log.render();
-      expect(log.state.rowEntries[0]).toBe(0);
+      expect(rowEntries(log)[0]).toBe(0);
     });
 
     it("should not seek a log that went live", () => {
@@ -1864,7 +1864,7 @@ describe("log/aether/Log", () => {
         assert(log.state.thumb != null);
         log.seekProgress(0);
         log.render();
-        expect(log.state.rowEntries[0]).toBe(0);
+        expect(rowEntries(log)[0]).toBe(0);
         expect(source.seeks).toEqual([]);
       });
 
@@ -1877,7 +1877,7 @@ describe("log/aether/Log", () => {
         log.seekProgress(0);
         expect(source.seeks).toHaveLength(1);
         log.render();
-        expect(log.state.rowEntries[0]).toBe(0);
+        expect(rowEntries(log)[0]).toBe(0);
       });
 
       it("should show the time of the line under a dragged thumb", () => {
