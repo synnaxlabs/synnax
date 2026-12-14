@@ -410,8 +410,8 @@ func benchOrcIndexReads(b *testing.B, t *orcTable) {
 // resets its table with the timer stopped.
 const orcWindow = 10_000
 
-// orcWarmWindows is the number of windows that a create benchmark writes before the
-// timer starts.
+// orcWarmWindows is the number of windows that a create or delete benchmark writes
+// before the timer starts.
 const orcWarmWindows = 8
 
 // createOrc creates entries in t, through Entry when there is one.
@@ -440,33 +440,24 @@ func benchOrcWrites(b *testing.B, description int) {
 		b.Run(fmt.Sprintf("create/n=%d", n), func(b *testing.B) {
 			db, store := openOrcStore(b, 0, description)
 			t := openOrcTable(b, db)
-			reset := func(ctx context.Context) error {
-				if err := deleteOrc(ctx, t, windowKeys); err != nil {
-					return err
-				}
-				return settleOrcStore(ctx, store)
-			}
-			// Pebble grows the memtable over the first windows. Until it is larger
-			// than a window, a window fills it and flushes while the timer runs.
-			for range orcWarmWindows {
-				if err := createOrc(b.Context(), t, window); err != nil {
-					b.Fatal(err)
-				}
-				if err := reset(b.Context()); err != nil {
-					b.Fatal(err)
-				}
-			}
-			benchOrcWindow(b, n, func(ctx context.Context, c int) error {
+			benchOrcWindow(b, store, n, func(ctx context.Context, c int) error {
 				return createOrc(ctx, t, window[c*n:(c+1)*n])
-			}, reset)
+			}, func(ctx context.Context) error {
+				return createOrc(ctx, t, window)
+			}, func(ctx context.Context) error {
+				return deleteOrc(ctx, t, windowKeys)
+			})
 		})
 		b.Run(fmt.Sprintf("update/n=%d", n), func(b *testing.B) {
 			benchOrcUpdate(b, windowKeys[:n], description)
 		})
 		b.Run(fmt.Sprintf("delete/n=%d", n), func(b *testing.B) {
-			t := openOrcTable(b, openOrcDB(b, orcWindow, description))
-			benchOrcWindow(b, n, func(ctx context.Context, c int) error {
+			db, store := openOrcStore(b, orcWindow, description)
+			t := openOrcTable(b, db)
+			benchOrcWindow(b, store, n, func(ctx context.Context, c int) error {
 				return deleteOrc(ctx, t, windowKeys[c*n:(c+1)*n])
+			}, func(ctx context.Context) error {
+				return deleteOrc(ctx, t, windowKeys)
 			}, func(ctx context.Context) error {
 				return createOrc(ctx, t, window)
 			})
@@ -474,22 +465,44 @@ func benchOrcWrites(b *testing.B, description int) {
 	}
 }
 
-// benchOrcWindow runs write on chunk c of n entries of the window in each op, and runs
-// reset with the timer stopped each time the ops reach the end of the window.
+// benchOrcWindow runs write on chunk c of n entries of the window in each op. Each time
+// the ops reach the end of the window, it stops the timer, runs reset, and settles
+// store. Before the timer starts, it runs fill, which writes the whole window, and then
+// reset, orcWarmWindows times: Pebble grows the memtable over the first windows, and
+// until it is larger than a window, a window fills it and flushes while the timer runs.
 func benchOrcWindow(
 	b *testing.B,
+	store *pebble.DB,
 	n int,
 	write func(ctx context.Context, c int) error,
+	fill func(ctx context.Context) error,
 	reset func(ctx context.Context) error,
 ) {
 	b.Helper()
+	settle := func(ctx context.Context) error {
+		if err := reset(ctx); err != nil {
+			return err
+		}
+		return settleOrcStore(ctx, store)
+	}
+	if err := settleOrcStore(b.Context(), store); err != nil {
+		b.Fatal(err)
+	}
+	for range orcWarmWindows {
+		if err := fill(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+		if err := settle(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+	}
 	chunks := orcWindow / n
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
 		c := i % chunks
 		if c == 0 && i > 0 {
 			b.StopTimer()
-			if err := reset(b.Context()); err != nil {
+			if err := settle(b.Context()); err != nil {
 				b.Fatal(err)
 			}
 			b.StartTimer()
