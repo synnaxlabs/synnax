@@ -1286,7 +1286,7 @@ var _ = Describe("Writer", func() {
 			Expect(data.WaitStamps(ctx, c)).
 				To(SatisfyAll(MatchError(context.DeadlineExceeded), undurable))
 			Expect(data.StampsDurable(c)).
-				To(SatisfyAll(MatchError(index.ErrDiscontinuous), undurable))
+				To(SatisfyAll(MatchError(state.ErrStampsNotDurable), undurable))
 			durable(create(clockID, 5, 5), clockStamp)
 			Expect(data.WaitStamps(context.Background(), c)).To(Succeed())
 			Expect(data.StampsDurable(c)).To(Succeed())
@@ -1314,12 +1314,15 @@ var _ = Describe("Writer", func() {
 			Expect(segments(s.Channel(6))).To(ContainElement(
 				HaveField("Pointers", WithTransform(pointerList, BeEmpty())),
 			))
-			Eventually(waited).Should(Receive(SatisfyAll(
+			tookBack := SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
+				Not(MatchError(state.ErrStampsNotDurable)),
 				MatchError(
 					ContainSubstring("clock 5 took back the stamps from 110 to 110"),
 				),
-			)))
+			)
+			Eventually(waited).Should(Receive(tookBack))
+			Expect(data.StampsDurable(c)).To(tookBack)
 		})
 
 		It("Should return as taken the visible data whose stamps the clock takes "+
@@ -1801,6 +1804,103 @@ var _ = Describe("Writer", func() {
 			return nextFrom(first, first)
 		}
 
+		Describe("Ended", func() {
+			// endedWith returns what Ended gives a writer of data against clock 5 for
+			// the stretch with alignment number n and gap.
+			endedWith := func(n uint32, gap telem.TimeRange) bool {
+				GinkgoHelper()
+				w := open(state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 1000,
+					Drops: s.Drops(),
+				})
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				return MustSucceed(w.Ended(n, gap))
+			}
+			ended := func(n uint32) bool {
+				GinkgoHelper()
+				return endedWith(n, telem.TimeRangeZero)
+			}
+			// free is a gap that no writer claims.
+			free := telem.TimeRange{Start: 50, End: 60}
+			// session opens a writer of clock 5 at first, and returns it with whether
+			// its Continue at first went on with the kept stretch.
+			session := func(first int64) (*state.Writer, bool) {
+				GinkgoHelper()
+				cfg := clockWriter(first, false, 5)
+				cfg.Drops = s.Drops()
+				w := open(cfg)
+				_, ok := MustSucceed2(w.Continue(telem.TimeStamp(first)))
+				return w, ok
+			}
+
+			It("Should report a stretch that the clock keeps as not ended", func() {
+				keep(kept)
+				Expect(ended(kept.Number)).To(BeFalse())
+				Expect(endedWith(kept.Number, free)).To(BeFalse())
+			})
+
+			It("Should report a stretch as not ended while a session that went on "+
+				"with it is open, before its first commit", func() {
+				keep(kept)
+				w, ok := session(130)
+				Expect(ok).To(BeTrue())
+				Expect(ended(kept.Number)).To(BeFalse())
+				Expect(endedWith(kept.Number, free)).To(BeFalse())
+				Expect(w.Close()).To(Succeed())
+				Expect(ended(kept.Number)).To(BeTrue())
+			})
+
+			It("Should report the kept stretch as ended once the next session starts "+
+				"another, and the new one as not ended while that session is open",
+				func() {
+					keep(kept)
+					w, ok := session(200)
+					Expect(ok).To(BeFalse())
+					number := MustSucceed(w.NewAlignment())
+					Expect(ended(kept.Number)).To(BeTrue())
+					Expect(ended(number)).To(BeFalse())
+					Expect(w.Close()).To(Succeed())
+					Expect(ended(number)).To(BeTrue())
+				},
+			)
+
+			DescribeTable(
+				"Should report an ended stretch as not ended only while an "+
+					"open writer of the clock claims a time in the gap",
+				func(start int64, bounded, expected bool) {
+					keep(kept)
+					w, ok := session(200)
+					Expect(ok).To(BeFalse())
+					Expect(w.Close()).To(Succeed())
+					cfg := clockWriter(start, bounded, 5)
+					cfg.Drops = s.Drops()
+					w = open(cfg)
+					gap := telem.TimeRange{Start: 121, End: 200}
+					Expect(endedWith(kept.Number, gap)).To(Equal(expected))
+					Expect(ended(kept.Number)).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+					Expect(endedWith(kept.Number, gap)).To(BeTrue())
+				},
+				Entry("a writer that starts in the gap", int64(130), false, false),
+				Entry(
+					"a bounded writer that starts in the gap",
+					int64(130),
+					true,
+					false,
+				),
+				Entry("a writer at the last time of the gap", int64(199), false, false),
+				Entry(
+					"a writer that starts at the end of the gap",
+					int64(200),
+					false,
+					true,
+				),
+				Entry("a bounded writer before the gap", int64(50), true, true),
+			)
+		})
+
 		It("Should give no stretch to the first session of a clock", func() {
 			st, ok := next(100)
 			Expect(st).To(BeZero())
@@ -1953,6 +2053,20 @@ var _ = Describe("Writer", func() {
 				Expect(w.Close()).To(Succeed())
 			}),
 		)
+
+		It("Should go on with the kept stretch while a writer of data pins the clock "+
+			"over the gap", func() {
+			keep(kept)
+			data := open(state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 125,
+			})
+			st, ok := next(150)
+			Expect(st).To(Equal(kept))
+			Expect(ok).To(BeTrue())
+			Expect(data.Close()).To(Succeed())
+		})
 
 		It("Should move the claims of a writer that goes on back to right after the "+
 			"last stamp of the kept stretch", func() {
@@ -2193,6 +2307,8 @@ var _ = Describe("Writer", func() {
 			Expect(s.Snapshot()).Error().To(MatchError(s.Err()))
 			Expect(w.Held(5)).Error().To(MatchError(s.Err()))
 			Expect(w.Continue(0)).Error().To(MatchError(s.Err()))
+			Expect(w.Ended(1, telem.TimeRangeZero)).Error().To(MatchError(s.Err()))
+			Expect(w.StampsDurable(&log.Commit{})).To(MatchError(s.Err()))
 			Expect(w.CloseKeeping(state.Stretch{})).To(MatchError(s.Err()))
 		})
 	})

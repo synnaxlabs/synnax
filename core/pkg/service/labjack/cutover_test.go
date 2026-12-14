@@ -366,7 +366,8 @@ var _ = Describe("Cutover", func() {
 			return groups.NewWriter(tx).Create(ctx, &g)
 		})
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
+			d.Group = &g.Key
+			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, d)
 		})
 		Expect(retrieve(ctx, openLabJack(ctx), d.Key).Group).To(Equal(&g.Key))
 	})
