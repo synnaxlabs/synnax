@@ -180,4 +180,24 @@ describe("Tooltip.Overflow", () => {
     expect(tips).toHaveLength(1);
     expect(tips[0].textContent).toBe("Own tooltip");
   });
+  it("should open an element's tooltip at once after a cut label's tooltip", () => {
+    const c = render(
+      <>
+        <Text.Text overflow="fade">{LONG_NAME}</Text.Text>
+        <Tooltip.Dialog>
+          Own tooltip
+          <button>Go</button>
+        </Tooltip.Dialog>
+      </>,
+      { wrapper: Wrapper },
+    );
+    const label = c.getByText(LONG_NAME);
+    mockWidth(label, 300);
+    const button = c.getByText("Go");
+    button.getBoundingClientRect = () => LABEL_RECT;
+    fireEvent.pointerOver(label);
+    advance(PAST_DELAY);
+    fireEvent.pointerOver(button);
+    expect(getTooltips().map((t) => t.textContent)).toEqual(["Own tooltip"]);
+  });
 });

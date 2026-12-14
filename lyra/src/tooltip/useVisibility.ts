@@ -105,7 +105,7 @@ export const useVisibility = ({
   const hover = (next: HTMLElement): void => {
     clearOpenTimeout();
     anchorRef.current = next;
-    if (visibleRef.current || isWarm()) return show();
+    if (visibleRef.current || isOpen() || isWarm()) return show();
     openTimeoutRef.current = setTimeout(
       show,
       new TimeSpan(delayRef.current).milliseconds,
