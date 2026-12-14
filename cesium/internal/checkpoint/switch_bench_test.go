@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
@@ -56,57 +57,78 @@ func switchState(keys int) *state.Snapshot {
 // BenchmarkSwitch measures one switch of the checkpointer at a steady state: the diff
 // against the parts of the last head, the head, and the clean, which reads and checks
 // the older head because its log exists, as at every switch of a running database. The
-// first switch, which writes the parts of a state past the part size, runs before the
-// timer, and so does the file of each log.
+// first switch runs before the timer, and so does the file of each log. At the default
+// part size, only the state of 100,000 keys has sealed records past it, so only that
+// first switch writes parts. At a part size of 1, the first switch of every state moves
+// its sealed records to parts.
 func BenchmarkSwitch(b *testing.B) {
-	for _, keys := range []int{1_000, 10_000, 100_000} {
-		b.Run(fmt.Sprintf("keys=%d", keys), func(b *testing.B) {
-			stepped := make(chan struct{}, 1)
-			fs := xfs.NewMem()
-			c, err := checkpoint.New(checkpoint.Config{
-				FS:         fs,
-				DB:         1,
-				LogSize:    1 << 20,
-				OnPrepared: func(uint64, error) {},
-				OnFailed: func(generation uint64, err error) {
-					b.Errorf("head %d: %v", generation, err)
-				},
-				Executor: func(f func()) {
-					f()
-					stepped <- struct{}{}
-				},
-			})
-			if err != nil {
-				b.Fatal(err)
-			}
-			ran := make(chan error, 1)
-			go func() { ran <- c.Run(b.Context()) }()
-			b.Cleanup(func() {
-				c.Close()
-				if err := <-ran; err != nil && !errors.Is(err, context.Canceled) {
-					b.Error(err)
-				}
-			})
-			s, generation := switchState(keys), uint64(1)
-			step := func() {
-				b.StopTimer()
-				f, err := fs.Open(log.Name(generation), os.O_CREATE|os.O_RDWR)
-				if err == nil {
-					err = f.Close()
-				}
-				if err != nil {
-					b.Fatal(err)
-				}
-				b.StartTimer()
-				c.Head(generation, s)
-				<-stepped
-			}
-			step()
-			b.ReportAllocs()
-			for b.Loop() {
-				generation++
-				step()
-			}
-		})
+	for _, partSize := range []int{0, 1} {
+		for _, keys := range []int{1_000, 10_000, 100_000} {
+			name := fmt.Sprintf("part=%d/keys=%d", partSize, keys)
+			b.Run(name, func(b *testing.B) { benchSwitch(b, keys, partSize) })
+		}
 	}
+}
+
+// benchSwitch runs BenchmarkSwitch for a state of keys clocks and a part size of
+// partSize, or the default when it is 0.
+func benchSwitch(b *testing.B, keys, partSize int) {
+	stepped := make(chan struct{}, 1)
+	fs := xfs.NewMem()
+	c, err := checkpoint.New(checkpoint.Config{
+		FS:         fs,
+		DB:         1,
+		LogSize:    1 << 20,
+		PartSize:   partSize,
+		OnPrepared: func(uint64, error) {},
+		OnFailed: func(generation uint64, err error) {
+			b.Errorf("head %d: %v", generation, err)
+		},
+		Executor: func(f func()) {
+			f()
+			stepped <- struct{}{}
+		},
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	ran := make(chan error, 1)
+	go func() { ran <- c.Run(b.Context()) }()
+	b.Cleanup(func() {
+		c.Close()
+		if err := <-ran; err != nil && !errors.Is(err, context.Canceled) {
+			b.Error(err)
+		}
+	})
+	s, generation := switchState(keys), uint64(1)
+	step := func() {
+		b.StopTimer()
+		f, err := fs.Open(log.Name(generation), os.O_CREATE|os.O_RDWR)
+		if err == nil {
+			err = f.Close()
+		}
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+		c.Head(generation, s)
+		<-stepped
+	}
+	step()
+	b.ReportAllocs()
+	for b.Loop() {
+		generation++
+		step()
+	}
+	infos, err := fs.List("")
+	if err != nil {
+		b.Fatal(err)
+	}
+	parts := 0
+	for _, info := range infos {
+		if strings.HasSuffix(info.Name(), ".part") {
+			parts++
+		}
+	}
+	b.ReportMetric(float64(parts), "parts")
 }
