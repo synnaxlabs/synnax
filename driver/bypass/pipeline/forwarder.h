@@ -472,6 +472,9 @@ class Forwarder {
     x::telem::Timestamp backlog_end{0};
     /// @brief true while the backlog waits for earlier frames of another writer.
     bool turn_blocked = false;
+    /// @brief the channels and time of the frame that the backlog waits to send.
+    std::vector<std::uint32_t> turn_channels;
+    x::telem::Timestamp turn_time{0};
     /// @brief true once the forwarder claimed the segments of its task.
     bool claimed = false;
     /// @brief the segment header that the claim used.
@@ -1523,6 +1526,13 @@ class Forwarder {
                 done.insert(group);
                 continue;
             }
+            // Another writer holds the range of the group, so it waits as a held
+            // backlog does, and the group goes again once the hold ends.
+            if (err.matches(HELD)) {
+                this->held_frames = 1;
+                reader.reset();
+                return err;
+            }
             if (err.matches(x::errors::UNAUTHORIZED)) {
                 done.insert(group);
                 std::lock_guard lock(this->mu);
@@ -2094,8 +2104,11 @@ class Forwarder {
                     this->order->blocked(this->owner, *fr->channels, *time)) {
                     if (unconfirmed > 0)
                         if (const auto c_err = confirm(before)) return c_err;
+                    this->order->advance(key, *time);
                     this->order->set_waiting(this->owner, *time);
                     this->turn_blocked = true;
+                    this->turn_channels = *fr->channels;
+                    this->turn_time = *time;
                     reader.reset();
                     return SPILL_YIELD;
                 }
@@ -2440,6 +2453,12 @@ class Forwarder {
         if (this->backlog == nullptr) return x::errors::NIL;
         const auto now = std::chrono::steady_clock::now();
         if (now < this->backlog_at) return x::errors::NIL;
+        // The backlog opens no writer until its turn comes.
+        if (this->turn_blocked &&
+            this->order->blocked(this->owner, this->turn_channels, this->turn_time)) {
+            this->backlog_at = now + ORDER_POLL;
+            return x::errors::NIL;
+        }
         this->end_turn_wait();
         if (this->backlog_writer == nullptr) {
             if (const auto err = this->open_backlog()) return this->backlog_failed(err);
@@ -2454,6 +2473,9 @@ class Forwarder {
             true
         );
         if (this->turn_blocked) {
+            // The other writer sends in the gap, which the claim of this writer would
+            // reach, so the next turn opens a new writer.
+            this->close_backlog();
             this->backlog_at = now + ORDER_POLL;
             this->report();
         }

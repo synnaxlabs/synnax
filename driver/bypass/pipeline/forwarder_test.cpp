@@ -96,7 +96,10 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             if (this->closed) return;
             this->closed = true;
             std::lock_guard lock(this->factory.mu);
-            if (!this->bounded) this->factory.open_writers--;
+            if (!this->bounded)
+                this->factory.open_writers--;
+            else
+                this->factory.open_backlogs--;
         }
 
     public:
@@ -260,6 +263,8 @@ public:
         { std::lock_guard lock(this->mu); }
         this->cv.notify_all();
     }
+    /// @brief the synnax::framer::PersistOnly writers that are open.
+    std::atomic<size_t> open_backlogs = 0;
     /// @brief the opens that failed once the Core was lost.
     std::atomic<size_t> failed_opens = 0;
 
@@ -407,7 +412,10 @@ public:
             this->opened_starts.push_back(config.start);
             this->opened_authorities.push_back(config.authorities);
         }
-        if (!bounded) this->open_writers++;
+        if (!bounded)
+            this->open_writers++;
+        else
+            this->open_backlogs++;
         return {std::make_unique<Writer>(*this, bounded), x::errors::NIL};
     }
 };
@@ -5318,14 +5326,20 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
     class Writer final : public ::driver::pipeline::Writer {
         OrderedCore &core;
         bool wrote = false;
+        /// @brief true while the frames since the last commit hold no channel 1.
+        bool others_only = true;
         /// @brief the values and the last time at the last commit. A refused commit
         /// drops the values after it.
         size_t committed_size;
         x::telem::Timestamp committed_last;
+        size_t committed_others;
 
     public:
         explicit Writer(OrderedCore &core):
-            core(core), committed_size(core.values.size()), committed_last(core.last) {}
+            core(core),
+            committed_size(core.values.size()),
+            committed_last(core.last),
+            committed_others(core.others.size()) {}
 
         x::errors::Error write(const x::telem::Frame &fr) override {
             if (this->core.down) return freighter::UNREACHABLE;
@@ -5340,6 +5354,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
                     this->core.others.push_back(series.at<float>(0));
                     continue;
                 }
+                this->others_only = false;
                 if (series.time_range.start < this->core.last)
                     return x::errors::Error(
                         x::errors::VALIDATION,
@@ -5362,6 +5377,12 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
             if (this->core.down) return freighter::UNREACHABLE;
             if (!std::exchange(this->wrote, false)) return x::errors::NIL;
             std::lock_guard lock(this->core.mu);
+            const bool others_only = std::exchange(this->others_only, true);
+            if (others_only && this->core.held_other_commits > 0) {
+                --this->core.held_other_commits;
+                this->core.others.resize(this->committed_others);
+                return x::errors::Error(x::errors::HELD_WRITE, "held");
+            }
             if (this->core.refuse_commits > 0) {
                 --this->core.refuse_commits;
                 this->core.values.resize(this->committed_size);
@@ -5370,6 +5391,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
             }
             this->committed_size = this->core.values.size();
             this->committed_last = this->core.last;
+            this->committed_others = this->core.others.size();
             return x::errors::NIL;
         }
 
@@ -5381,6 +5403,8 @@ public:
     std::atomic<bool> down = true;
     /// @brief the next commits after a write that fail as not valid.
     std::atomic<int> refuse_commits = 0;
+    /// @brief the next commits of frames without channel 1 that another writer holds.
+    std::atomic<int> held_other_commits = 0;
     /// @brief the writes the Core takes before it goes down. Negative means no limit.
     std::atomic<int> writes_left = -1;
     /// @brief the writers that opened.
@@ -5546,10 +5570,17 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
     server->restore();
     ASSERT_TRUE(low.retry());
     ASSERT_EVENTUALLY_TRUE(warned(*low_warnings, TURN_WARNING));
+    // The backlog writer closes while it waits, so its claim does not grow over the
+    // frames of the other writer.
+    ASSERT_EVENTUALLY_EQ(server->open_backlogs.load(), 0);
     ASSERT_NIL(low.write(at(20, x::telem::Timestamp::now())));
     ASSERT_EVENTUALLY_EQ(server->written_values().size(), 1);
     ASSERT_EQ(server->written_values(), std::vector<float>{20});
     ASSERT_TRUE(server->persisted_values().empty());
+    // The wait lasts several polls, and it opens no backlog writer while it lasts.
+    const auto waited = x::telem::Timestamp::now() + x::telem::MILLISECOND * 300;
+    ASSERT_EVENTUALLY_TRUE(x::telem::Timestamp::now() >= waited);
+    ASSERT_EQ(server->persisted_starts().size(), 1);
     ASSERT_TRUE(high.retry());
     ASSERT_EVENTUALLY_EQ(server->persisted_values().size(), 6);
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 6, 7, 8}));
@@ -5802,6 +5833,36 @@ TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
     ASSERT_EQ(forwarder.dropped().refused, 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should wait for an index group of a refused frame that another writer
+/// holds, and send it once the hold ends, instead of dropping it as refused.
+TEST_F(ForwarderSpoolTest, WaitsForAHeldIndexGroupOfARefusedFrame) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    Forwarder forwarder(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "task", .name = "task"}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(forwarder.write(
+            at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
+        ));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->hold(base + x::telem::MILLISECOND * 2);
+    core->held_other_commits = 1;
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 2);
+    ASSERT_EVENTUALLY_EQ(core->held_other_commits.load(), 0);
+    ASSERT_EVENTUALLY_EQ(core->taken_others().size(), 3);
+    ASSERT_EQ(core->taken_others(), (std::vector<float>{1, 2, 3}));
+    ASSERT_EQ(core->taken(), (std::vector<float>{2, 3}));
+    ASSERT_EQ(forwarder.dropped().refused, 1);
+    ASSERT_NIL(forwarder.close());
 }
 
 /// @brief it should keep the marks of a replayed segment at its first frame that the
