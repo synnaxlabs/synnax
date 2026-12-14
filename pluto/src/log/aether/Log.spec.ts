@@ -2758,6 +2758,11 @@ describe("log/aether/Log", () => {
       expect(hitAt(["a".repeat(25)], 1, 2.2)).toEqual({ entry: 0, char: 22 });
     });
 
+    it("should hit the first character of a wrapped row from its indent", () => {
+      const names = { timestampsHidden: true, channelNamesHidden: false };
+      expect(hitAt(["a".repeat(40)], 1, 1.2, names)).toEqual({ entry: 0, char: 20 });
+    });
+
     it("should hit a digit after the sign of a negative number", () => {
       expect(hitAt(["-123"], 0, 0.2)).toEqual({ entry: 0, char: 1 });
     });
