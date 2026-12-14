@@ -195,6 +195,17 @@ func findOrphans(
 			owned.Contains(strings.TrimSuffix(path, ".pb.go")+".proto") {
 			continue
 		}
+		info, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, errors.Wrapf(err, "stat %s", path)
+		}
+		// A submodule is a directory that git lists as one path.
+		if !info.Mode().IsRegular() {
+			continue
+		}
 		generated, err := hasGeneratedHeader(path)
 		if err != nil {
 			return nil, err
@@ -213,13 +224,10 @@ func findOrphans(
 }
 
 // hasGeneratedHeader reports whether one of the first lines of the file at path is an
-// Oracle header. A file that git lists but that is gone from disk has none.
+// Oracle header.
 func hasGeneratedHeader(path string) (generated bool, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
 		return false, errors.Wrapf(err, "open %s", path)
 	}
 	defer func() {
