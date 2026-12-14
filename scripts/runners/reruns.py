@@ -25,6 +25,8 @@ CHECK_INTERVAL = sy.TimeSpan.MINUTE
 # instance running, less this slack for the clocks of GitHub and the controller.
 SLACK = 10 * sy.TimeSpan.SECOND
 STATE_FILE = Path(__file__).with_name("reruns.json")
+# Refusals that a later try can get past.
+TRANSIENT = (401, 429)
 
 
 def outside(
@@ -136,10 +138,19 @@ class Reruns:
             self.github.rerun_failed(run)
         except Exception as e:
             self.log.error(f"rerun of run {run}", e)
-            # GitHub refuses the same way again, such as without the permission.
-            return isinstance(e, urllib.error.HTTPError) and 400 <= e.code < 500
+            return refused(e)
         self.log(f"reran the failed jobs of run {run}")
         return True
+
+
+def refused(e: Exception) -> bool:
+    """Whether GitHub would refuse a rerun the same way again, such as without the
+    permission. A revoked token (401) and a rate limit (429) pass."""
+    return (
+        isinstance(e, urllib.error.HTTPError)
+        and 400 <= e.code < 500
+        and e.code not in TRANSIENT
+    )
 
 
 def read(path: Path) -> list[int]:

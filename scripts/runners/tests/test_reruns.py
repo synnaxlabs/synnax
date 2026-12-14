@@ -208,22 +208,24 @@ class TestReruns:
         step(reruns, now=NOW + 30 * sy.TimeSpan.SECOND)
         assert run_reads(server) == 1
 
+    @pytest.mark.parametrize("code", [401, 429, 502])
     def test_should_rerun_again_after_a_failed_rerun(
-        self, reruns: Reruns, server: Server
+        self, reruns: Reruns, server: Server, code: int
     ) -> None:
         server.runs[RUN] = run()
-        server.failures[RERUN] = 502
+        server.failures[RERUN] = code
         step(reruns)
         assert server.reruns == []
         step(reruns, now=NOW + CHECK_INTERVAL)
         step(reruns, now=NOW + 2 * CHECK_INTERVAL)
         assert server.reruns == [RUN]
 
+    @pytest.mark.parametrize("code", [403, 404, 422])
     def test_should_not_rerun_again_after_a_refused_rerun(
-        self, reruns: Reruns, server: Server
+        self, reruns: Reruns, server: Server, code: int
     ) -> None:
         server.runs[RUN] = run()
-        server.failures[RERUN] = 403
+        server.failures[RERUN] = code
         step(reruns)
         step(reruns, now=NOW + CHECK_INTERVAL)
         assert server.reruns == []
