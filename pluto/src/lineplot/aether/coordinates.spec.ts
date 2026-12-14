@@ -154,6 +154,19 @@ describe("lineplot.spans", () => {
       expect(empty?.lower).toEqual(empty?.upper);
     });
 
+    it("should give a window of one sample the time after an earlier window", () => {
+      const s = lineplot.spans([trace("1", 0, 100), trace("2", 200, 200)], "time");
+      expect(s.get("1")).toEqual({ lower: -Infinity, upper: 150 });
+      expect(s.get("2")).toEqual({ lower: 150, upper: Infinity });
+    });
+
+    it("should give no time to a window of one sample that an earlier window holds", () => {
+      const s = lineplot.spans([trace("1", 0, 100), trace("2", 100, 100)], "time");
+      expect(s.get("1")).toEqual(bounds.INFINITE);
+      const empty = s.get("2");
+      expect(empty?.lower).toEqual(empty?.upper);
+    });
+
     it("should give a rolling window the time of a fixed window inside it", () => {
       const s = lineplot.spans(
         [trace("fixed", 40, 60), trace("live", 0, 100, { edge: "rolling" })],
