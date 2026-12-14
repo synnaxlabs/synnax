@@ -24,7 +24,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -572,30 +572,6 @@ describe("Auth login", () => {
       expect(await screen.findByText("Log in with company-sso")).toBeTruthy();
       expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
       expect(screen.queryByText("Log in")).toBeNull();
-    });
-
-    it("should move to the Core of an invite that arrives while it shows", async () => {
-      const { server } = await serveInvites();
-      const beta = { ...BETA, ...server.address };
-      onTestFinished(() => sessionStorage.clear());
-      const { store } = await renderLogin(ALPHA, undefined, beta);
-      fireEvent.click(await screen.findByText(ALPHA.name));
-      await screen.findByLabelText(USERNAME_LABEL);
-      act(() => {
-        store.dispatch(
-          Session.Link.receiveInvite({ core: beta.key, code: INVITE_CODE }),
-        );
-      });
-      expect(await screen.findByLabelText(INVITE_LABEL)).toHaveProperty(
-        "value",
-        INVITE_CODE,
-      );
-      fireEvent.click(await screen.findByText("Log in with company-sso"));
-      await vi.waitFor(() =>
-        expect(
-          JSON.parse(sessionStorage.getItem("synnax-oidc-login") ?? "{}"),
-        ).toMatchObject({ purpose: "invite", invite: INVITE_CODE, core: beta.key }),
-      );
     });
 
     it("should keep the person on its Core", async () => {

@@ -15,9 +15,6 @@ import type { Session } from "@/session";
 
 type Address = Pick<ConnectionParams, "host" | "port" | "insecure">;
 
-/** The start of a link that opens the desktop Console on a Core with an invite. */
-export const DESKTOP_INVITE_PREFIX = "synnax://invite";
-
 const FRAGMENT_KEY = "invite";
 
 const fragment = (code: string): string =>
@@ -50,27 +47,6 @@ export const createInviteLink = (
 const parseInviteFragment = (hash: string): string | undefined => {
   const code = new URLSearchParams(hash.replace(/^#/, "")).get(FRAGMENT_KEY)?.trim();
   return code == null || code === "" ? undefined : code;
-};
-
-/** A desktop invite link, read. */
-export interface DesktopInvite extends Address {
-  code: string;
-}
-
-/**
- * Reads a desktop invite link:
- * `synnax://invite?host=<host>&port=<port>[&insecure=true]#invite=<code>`.
- * @throws {Error} when the link has no Core address or no invite code.
- */
-export const parseDesktopInvite = (link: string): DesktopInvite => {
-  const url = new URL(link);
-  const host = url.searchParams.get("host");
-  const port = Number(url.searchParams.get("port"));
-  const code = parseInviteFragment(url.hash);
-  if (host == null || host === "" || !Number.isInteger(port) || port <= 0)
-    throw new Error("The invite link has no Core address.");
-  if (code == null) throw new Error("The invite link has no invite code.");
-  return { host, port, insecure: url.searchParams.get("insecure") === "true", code };
 };
 
 /**
