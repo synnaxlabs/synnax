@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -219,8 +218,7 @@ class ViewLifecycle(ConsoleCase):
 
         # The list shows the filter of the chips at once, and the Console saves it to
         # the Core after a short wait.
-        deadline = time.monotonic() + 5
-        while True:
+        def label_saved() -> bool | None:
             saved = [
                 v
                 for v in self.client.views.retrieve(search_term=view_b)
@@ -233,11 +231,12 @@ class ViewLifecycle(ConsoleCase):
             # Each chip saves its condition as one node under a top-level and.
             nodes = where.and_ if where is not None else None
             if nodes is not None and any(node.labels for node in nodes):
-                break
-            assert time.monotonic() < deadline, (
-                f"'{view_b}' should be saved to the server with its label filter"
-            )
-            self.page.wait_for_timeout(100)
+                return True
+            return None
+
+        assert sy.poll(label_saved, timeout=5, interval=0.1), (
+            f"'{view_b}' should be saved to the server with its label filter"
+        )
 
     def test_switch_between_views(
         self, explorer: _Explorer, *, view_a: str, view_b: str
