@@ -171,6 +171,7 @@ var _ = Describe("Service", func() {
 					)
 				},
 				Group: func(ctx context.Context, key master.Key) *group.Key {
+					GinkgoHelper()
 					var m master.Master
 					Expect(svc.NewRetrieve().
 						Where(master.MatchKeys(key)).
