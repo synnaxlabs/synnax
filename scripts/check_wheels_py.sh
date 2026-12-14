@@ -13,9 +13,10 @@
 #
 # Builds the Python packages into <directory>/dist as the release does. For each
 # <python>, it installs the wheels in a new virtual environment in <directory>, with no
-# workspace on the path. There it imports every module, checks that a client with no
-# Core fails as unreachable, runs `sy --help`, and runs mypy in strict mode on a script
-# that uses the public API of the installed synnax. It runs on Linux, macOS, and
+# workspace on the path. There it imports every module, checks that `import synnax`
+# leaves pandas unloaded on Python 3.15 and prints its import time, checks that a client
+# with no Core fails as unreachable, runs `sy --help`, and runs mypy in strict mode on a
+# script that uses the public API of the installed synnax. It runs on Linux, macOS, and
 # Windows.
 
 set -euo pipefail
@@ -100,6 +101,18 @@ from importlib.metadata import version
 if (got := importlib.import_module("synnax").__version__) != version("synnax"):
     sys.exit(f"synnax.__version__ is {got}, not the version of the wheel")
 '
+    # On Python 3.15, pandas loads only when a script makes a DataFrame. The import
+    # time is only printed, as the runners are too noisy for a budget on it.
+    "$python_exe" -I -c '
+import sys
+import synnax
+if sys.version_info >= (3, 15) and "pandas" in sys.modules:
+    sys.exit("import synnax loads pandas")
+'
+    "$python_exe" -I -X importtime -c 'import synnax' 2>&1 > /dev/null \
+        | awk -F '|' -v python="$python" \
+            '$3 ~ /^ *synnax *$/ { us = $2 }
+            END { printf "import synnax on Python %s: %.1f ms\n", python, us / 1000 }'
     # Nothing listens on the port. The fail backend makes any keyring read raise.
     SYNNAX_CLIENT_HOST=localhost SYNNAX_CLIENT_PORT=9090 SYNNAX_CLIENT_API_KEY=key \
         PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \

@@ -71,6 +71,17 @@ cc_binary(
     ],
 )
 
+cc_binary(
+    name = "spill_bench",
+    srcs = ["spill_bench.cpp"],
+    deps = [
+        ":pipeline",
+        "//driver/spool",
+        "//x/cpp/uuid",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
 cc_test(
     name = "bypass_test",
     srcs = [
@@ -87,6 +98,7 @@ cc_test(
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/defer",
+        "//x/cpp/fs:file",
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/uuid",

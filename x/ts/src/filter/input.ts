@@ -12,7 +12,26 @@ import * as z from "zod";
 import { boolZ, containsZ, orderedZ, setZ, stringZ } from "@/filter/types.gen";
 
 // Value arms come first, so a value of the wrong type reports the type of the line.
-const shorthandZ = <O extends z.ZodType, T extends z.ZodType>(op: O, t: T) =>
+/**
+ * ShorthandZ reads a line written as a value of T, a list of values of T, or the
+ * operator O. Declarations name it, so they do not write out its full type at each
+ * field.
+ */
+export interface ShorthandZ<
+  O extends z.ZodType,
+  T extends z.ZodType,
+> extends z.ZodUnion<
+  readonly [
+    z.ZodPipe<T, z.ZodTransform<{ eq: z.output<T> }, z.output<T>>>,
+    z.ZodPipe<z.ZodArray<T>, z.ZodTransform<{ in: z.output<T>[] }, z.output<T>[]>>,
+    O,
+  ]
+> {}
+
+const shorthandZ = <O extends z.ZodType, T extends z.ZodType>(
+  op: O,
+  t: T,
+): ShorthandZ<O, T> =>
   z.union([
     t.transform((value) => ({ eq: value })),
     t.array().transform((values) => ({ in: values })),
@@ -20,15 +39,22 @@ const shorthandZ = <O extends z.ZodType, T extends z.ZodType>(op: O, t: T) =>
   ]);
 
 /** Reads a set line written as a value, a list of values, or a set operator. */
-export const setInputZ = <T extends z.ZodType>(t: T) => shorthandZ(setZ(t), t);
+export const setInputZ = <T extends z.ZodType>(
+  t: T,
+): ShorthandZ<ReturnType<typeof setZ<T>>, T> => shorthandZ(setZ(t), t);
 
 /**
  * Reads an ordered line written as a value, a list of values, or an ordered operator.
  */
-export const orderedInputZ = <T extends z.ZodType>(t: T) => shorthandZ(orderedZ(t), t);
+export const orderedInputZ = <T extends z.ZodType>(
+  t: T,
+): ShorthandZ<ReturnType<typeof orderedZ<T>>, T> => shorthandZ(orderedZ(t), t);
 
 /** Reads a string line written as a value, a list of values, or a string operator. */
-export const stringInputZ = shorthandZ(stringZ, z.string());
+export const stringInputZ: ShorthandZ<typeof stringZ, z.ZodString> = shorthandZ(
+  stringZ,
+  z.string(),
+);
 
 /** Reads a bool line written as a value or a bool operator. */
 export const boolInputZ = z.union([

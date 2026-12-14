@@ -244,6 +244,161 @@ var _ = Describe("Decoding into the caller's values", func() {
 		})
 	})
 
+	Describe("BindValue", func() {
+		It("Should decode a one-key read into the value", func(ctx SpecContext) {
+			out := optionalEntry{ID: 7, Optional: "before"}
+			Expect(gorp.BindValue(
+				pointers.NewRetrieve().Where(keys(2)),
+				&out,
+			).Exec(ctx, db)).To(Succeed())
+			Expect(out).To(Equal(stored[1]))
+		})
+
+		It("Should leave the value as it was on a one-key miss", func(ctx SpecContext) {
+			out := optionalEntry{ID: 7, Optional: "before"}
+			Expect(gorp.BindValue(
+				pointers.NewRetrieve().Where(keys(99)),
+				&out,
+			).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+			Expect(out).To(Equal(optionalEntry{ID: 7, Optional: "before"}))
+		})
+
+		It(
+			"Should leave the value as it was when a filter rejects every entry",
+			func(ctx SpecContext) {
+				out := optionalEntry{ID: 7, Optional: "before"}
+				Expect(gorp.BindValue(
+					pointers.NewRetrieve().
+						Where(keys(1, 3)).
+						Where(gorp.Match(evenID[*optionalEntry])),
+					&out,
+				).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+				Expect(out).To(Equal(optionalEntry{ID: 7, Optional: "before"}))
+				Expect(gorp.BindValue(
+					pointers.NewRetrieve().Where(gorp.Match(
+						func(gorp.Context, **optionalEntry) (bool, error) {
+							return false, nil
+						},
+					)),
+					&out,
+				).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+				Expect(out).To(Equal(optionalEntry{ID: 7, Optional: "before"}))
+			},
+		)
+
+		It(
+			"Should keep the last match of a filtered read by keys",
+			func(ctx SpecContext) {
+				out := optionalEntry{Optional: "before"}
+				Expect(gorp.BindValue(
+					pointers.NewRetrieve().
+						Where(keys(2, 3, 4, 5)).
+						Where(gorp.Match(pointerHasNoOptional)),
+					&out,
+				).Exec(ctx, db)).To(Succeed())
+				Expect(out).To(Equal(stored[3]))
+			},
+		)
+
+		It("Should keep the last match of a scan", func(ctx SpecContext) {
+			var out optionalEntry
+			Expect(gorp.BindValue(
+				pointers.NewRetrieve().Where(gorp.Match(evenID[*optionalEntry])),
+				&out,
+			).Exec(ctx, db)).To(Succeed())
+			Expect(out).To(Equal(stored[39]))
+		})
+
+		It("Should keep the first entry of a read with a limit", func(ctx SpecContext) {
+			var out optionalEntry
+			Expect(gorp.BindValue(
+				pointers.NewRetrieve().Where(keys(1, 2)).Limit(1),
+				&out,
+			).Exec(ctx, db)).To(Succeed())
+			Expect(out).To(Equal(stored[0]))
+		})
+
+		It("Should keep the first entry of an ordered read", func(ctx SpecContext) {
+			var out optionalEntry
+			Expect(gorp.BindValue(
+				pointers.NewRetrieve().OrderBy(score.Ordered(gorp.DirectionDesc)),
+				&out,
+			).Exec(ctx, db)).To(Succeed())
+			Expect(out).To(Equal(stored[0]))
+		})
+
+		It(
+			"Should return an error for an ordered read with no match",
+			func(ctx SpecContext) {
+				out := optionalEntry{ID: 7}
+				Expect(gorp.BindValue(
+					pointers.NewRetrieve().
+						Where(keys(1, 3)).
+						Where(gorp.Match(evenID[*optionalEntry])).
+						OrderBy(score.Ordered(gorp.DirectionDesc)),
+					&out,
+				).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+				Expect(out).To(Equal(optionalEntry{ID: 7}))
+			},
+		)
+
+		It("Should replace an earlier binding", func(ctx SpecContext) {
+			var (
+				out     optionalEntry
+				ignored []optionalEntry
+			)
+			Expect(gorp.BindValue(
+				gorp.BindValues(pointers.NewRetrieve().Where(keys(2)), &ignored),
+				&out,
+			).Exec(ctx, db)).To(Succeed())
+			Expect(out).To(Equal(stored[1]))
+			Expect(ignored).To(BeEmpty())
+		})
+
+		It("Should replace an earlier nil slice binding", func(ctx SpecContext) {
+			var out optionalEntry
+			Expect(gorp.BindValue(
+				pointers.NewRetrieve().Where(keys(2)).Entries(nil),
+				&out,
+			).Exec(ctx, db)).To(Succeed())
+			Expect(out).To(Equal(stored[1]))
+		})
+
+		It("Should be replaced by a later binding", func(ctx SpecContext) {
+			var (
+				ignored optionalEntry
+				out     []optionalEntry
+			)
+			Expect(gorp.BindValues(
+				gorp.BindValue(pointers.NewRetrieve().Where(keys(2)), &ignored),
+				&out,
+			).Exec(ctx, db)).To(Succeed())
+			Expect(out).To(HaveExactElements(stored[1]))
+			Expect(ignored).To(BeZero())
+		})
+
+		It("Should give the bound value to the entries binding", func() {
+			out := stored[1]
+			r := gorp.BindValue(pointers.NewRetrieve(), &out)
+			Expect(r.GetEntries().Bound()).To(BeTrue())
+			Expect(r.GetEntries().IsMultiple()).To(BeFalse())
+			Expect(r.GetEntries().All()).To(HaveExactElements(&out))
+			Expect(r.GetEntries().MapInPlace(
+				func(e *optionalEntry) (*optionalEntry, bool, error) {
+					return &optionalEntry{ID: e.ID * 10}, true, nil
+				},
+			)).To(Succeed())
+			Expect(out).To(Equal(optionalEntry{ID: 20}))
+			Expect(r.GetEntries().MapInPlace(
+				func(e *optionalEntry) (*optionalEntry, bool, error) {
+					return e, false, nil
+				},
+			)).To(Succeed())
+			Expect(r.GetEntries().Bound()).To(BeFalse())
+			Expect(r.GetEntries().All()).To(BeEmpty())
+		})
+	})
+
 	Describe("Count and exists with a filter", func() {
 		It("Should count by keys", func(ctx SpecContext) {
 			Expect(gorp.NewRetrieve[int32, optionalEntry]().

@@ -164,6 +164,21 @@ class TestSummarize:
         assert s["screenshots"] is False
         assert s["blockers"] == ["screenshots"]
 
+    @pytest.mark.parametrize(
+        ("path", "ui"),
+        [
+            ("pluto/src/telem/aether/remote.bench.ts", False),
+            ("console/src/schematic/Schematic.spec.tsx", False),
+            ("lyra/src/testutil/render.tsx", False),
+            ("console/src/app/settings/testutil.tsx", False),
+            ("pluto/src/button/Button.tsx", True),
+        ],
+    )
+    def test_only_a_file_that_ships_to_a_user_is_ui(self, path: str, ui: bool) -> None:
+        pr = raw()[4335]
+        pr["files"]["nodes"] = [{"path": path}]
+        assert pr_board.summarize(pr)["ui"] is ui
+
     def test_a_score_of_an_older_commit_is_not_on_the_head(self) -> None:
         pr = raw()[10758]
         pr["headRefOid"] = "f" * 40
