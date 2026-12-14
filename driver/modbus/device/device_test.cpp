@@ -951,6 +951,7 @@ TEST(DeviceTest, DemotesSilentUnit) {
     auto silent = ASSERT_NIL_P(manager.acquire(silent_cfg));
     auto healthy = ASSERT_NIL_P(manager.acquire(unit(1627, 1)));
     uint16_t reg = 0;
+    ASSERT_NIL(healthy->read_registers(HoldingRegister, 0, 1, &reg));
 
     ASSERT_OCCURRED_AS(
         silent->read_registers(HoldingRegister, 0, 1, &reg),
@@ -987,7 +988,9 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const auto other = ASSERT_NIL_P(manager.acquire(unit(1654, 7)));
     uint16_t reg = 0;
+    ASSERT_NIL(other->read_registers(HoldingRegister, 0, 1, &reg));
 
     slave.set_silent(6, true);
     for (int i = 0; i < 2; i++)
@@ -1008,6 +1011,32 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     EXPECT_EQ(slave.unit_requests(6), 4);
+    slave.stop();
+}
+
+/// @brief it should keep sending requests to a silent unit that is alone on its
+/// connection, so a command reaches it as soon as it answers again.
+TEST(DeviceTest, KeepsTryingALoneUnit) {
+    testutil::SlaveConfig slave_config;
+    slave_config.port = 1793;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(1793, 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    for (std::size_t i = 0; i <= DEMOTE_AFTER; i++) {
+        const auto err = dev->write_registers(0, 1, &reg);
+        ASSERT_OCCURRED_AS(err, UNREACHABLE);
+        EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    }
+    slave.set_silent(6, false);
+    ASSERT_NIL(dev->write_registers(0, 1, &reg));
+    EXPECT_EQ(slave.unit_requests(6), DEMOTE_AFTER + 2);
     slave.stop();
 }
 

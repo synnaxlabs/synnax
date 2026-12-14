@@ -952,12 +952,13 @@ private:
     }
 
     /// @brief records a timed-out attempt and demotes the unit after DEMOTE_AFTER in a
-    /// row.
+    /// row. A demotion protects the other units on the connection, so a unit that is
+    /// alone on it is never demoted.
     /// @returns true if the unit is now demoted.
     bool timed_out(const std::uint8_t unit_id) {
         std::lock_guard lock(this->mu);
         auto &unit = this->units[unit_id];
-        if (++unit.timeouts < DEMOTE_AFTER) return false;
+        if (++unit.timeouts < DEMOTE_AFTER || this->units.size() < 2) return false;
         unit.timeouts = 0;
         unit.demoted_until = Clock::now() + this->demotion.chrono();
         return true;
@@ -1040,8 +1041,9 @@ public:
     /// attempt first discards any late bytes. On TCP, that attempt first waits for the
     /// late reply, up to one more timeout, and holds the connection while it waits. A
     /// reply later than that loses sync. Any other lost connection closes the socket or
-    /// port. A unit with DEMOTE_AFTER timed-out attempts in a row is demoted. A serial
-    /// port whose link moved to another file reopens first.
+    /// port. A unit with DEMOTE_AFTER timed-out attempts in a row is demoted when the
+    /// connection serves another unit. A serial port whose link moved to another file
+    /// reopens first.
     /// @param cfg the unit, timeout, and retries of the request.
     /// @param delay the wait after the previous request on the connection. A serial
     /// connection waits at least its frame gap.
