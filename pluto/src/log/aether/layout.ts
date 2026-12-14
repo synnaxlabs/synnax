@@ -282,6 +282,10 @@ const layoutEntry = (lines: Lines, entry: number): EntryLayout => {
   };
 };
 
+/** @returns the count of rows the entry takes, less its day row. */
+export const rowsOf = (lines: Lines, entry: number): number =>
+  layoutEntry(lines, entry).rows;
+
 const rowOf = (layout: EntryLayout, row: number): Row => {
   const { entry, prefix, value, channelKey, indent, columns, lead, starts } = layout;
   const at = (row - lead) * columns;

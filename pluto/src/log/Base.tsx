@@ -22,7 +22,7 @@ import { box, strings, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
-import type { log } from "@/log/aether";
+import { type log, search } from "@/log/aether";
 import { use, type UseProps } from "@/log/use";
 import { Canvas } from "@/vis/canvas";
 
@@ -56,6 +56,20 @@ const toHTMLBlob = (lines: log.Line[]): Blob => {
   return new Blob([html], { type: "text/html" });
 };
 
+export interface JumpContextValue {
+  /** Pauses the log and moves its view to the next match in direction. */
+  jump: (direction: log.Direction) => void;
+  status: log.JumpStatus;
+}
+
+const [JumpContext, useJumpContext] = context.create<JumpContextValue>({
+  displayName: "Log.JumpContext",
+  providerName: "Log.Base",
+});
+
+/** Returns how to jump between the search matches of the surrounding log. */
+export const useJump = (): JumpContextValue => useJumpContext("Log.useJump");
+
 const PARTIAL_DESCRIPTION =
   "The copy holds only the lines the log keeps in memory, not every stored value.";
 
@@ -85,7 +99,7 @@ export const Base = ({
   timestampPrecision,
   timeZone,
   channels,
-  search,
+  search: query,
   emptyContent = EMPTY_CONTENT,
   color,
   telem,
@@ -107,7 +121,7 @@ export const Base = ({
     timestampPrecision,
     timeZone,
     channels,
-    search,
+    search: query,
     color,
     telem,
     hold,
@@ -125,7 +139,14 @@ export const Base = ({
     selectionEnd,
     newLines,
     searchedTo,
+    jumpStatus,
   } = state;
+
+  // A search with no pattern has no match to jump to, so the log stays as it is.
+  const jump = (direction: log.Direction): void => {
+    const { text = "", mode = "text" } = query ?? {};
+    if (search.compile({ text, mode }) != null) methods.jump(direction);
+  };
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -300,7 +321,7 @@ export const Base = ({
         )}
         <NewLinesContext value={newLines}>
           {empty && emptyContent}
-          {children}
+          <JumpContext value={{ jump, status: jumpStatus }}>{children}</JumpContext>
         </NewLinesContext>
       </div>
     </Menu.ContextMenu>

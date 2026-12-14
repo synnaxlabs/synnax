@@ -544,6 +544,33 @@ describe("log/Base", () => {
     });
   });
 
+  describe("jump", () => {
+    const Jumper = (): ReactElement => {
+      const { jump, status } = Log.useJump();
+      return <button onClick={() => jump("previous")}>{`Jump ${status}`}</button>;
+    };
+
+    it("should send the jump to the worker", () => {
+      const { jump } = setupAether({ empty: false });
+      renderLog({ children: <Jumper />, search: { text: "err" } });
+      fireEvent.click(screen.getByRole("button", { name: "Jump" }));
+      expect(jump).toHaveBeenCalledWith("previous");
+    });
+
+    it("should not jump for a search with no pattern", () => {
+      const { jump } = setupAether({ empty: false });
+      renderLog({ children: <Jumper />, search: { text: "(", mode: "regex" } });
+      fireEvent.click(screen.getByRole("button", { name: "Jump" }));
+      expect(jump).not.toHaveBeenCalled();
+    });
+
+    it("should give children the status of the jump", () => {
+      setupAether({ empty: false, jumpStatus: "none" });
+      renderLog({ children: <Jumper /> });
+      expect(screen.getByText("Jump none")).toBeDefined();
+    });
+  });
+
   describe("wheel events", () => {
     it("should send each wheel to the worker", () => {
       const { wheel } = setupAether({ empty: false });

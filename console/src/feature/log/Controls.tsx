@@ -17,8 +17,8 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Log as Base } from "@synnaxlabs/pluto";
-import { location } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { location, TimeSpan } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
@@ -27,11 +27,38 @@ import { Session } from "@/session";
 // Keeps a press or a copy in the search box from reaching the log around it.
 const stopPropagation = (e: React.SyntheticEvent): void => e.stopPropagation();
 
+const NEXT_BINDING = Shortcut.parse("Enter");
+const PREVIOUS_BINDING = Shortcut.parse("Shift+Enter");
+
+// A read shows only once it lasts this long, and then stays for at least MIN_SHOWN,
+// so a fast read does not flash.
+const SHOW_DELAY = TimeSpan.milliseconds(200);
+const MIN_SHOWN = TimeSpan.milliseconds(300);
+
+const useShownAfterDelay = (active: boolean): boolean => {
+  const [shown, setShown] = useState(false);
+  const shownAt = useRef(0);
+  useEffect(() => {
+    if (active === shown) return;
+    const wait = active
+      ? SHOW_DELAY.milliseconds
+      : Math.max(0, MIN_SHOWN.milliseconds - (performance.now() - shownAt.current));
+    const timeout = setTimeout(() => {
+      if (active) shownAt.current = performance.now();
+      setShown(active);
+    }, wait);
+    return () => clearTimeout(timeout);
+  }, [active, shown]);
+  return shown;
+};
+
 // A button that opens a box to find and filter the lines of a log.
 const Search = (): ReactElement => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
   const search = Session.Log.useSelectSearch();
+  const { jump, status } = Base.useJump();
+  const reading = useShownAfterDelay(status === "reading");
   // A stored search shows, so the lines it hides are never a surprise.
   const [open, setOpen] = useState(search.text !== "");
   const set = (change: Partial<Session.Log.SearchState>): void => {
@@ -76,8 +103,38 @@ const Search = (): ReactElement => {
           status={invalid ? "error" : undefined}
           onKeyDown={(e) => {
             if (e.key === "Escape") close();
+            else if (e.key === "Enter" && !e.nativeEvent.isComposing)
+              jump(e.shiftKey ? "previous" : "next");
           }}
         />
+        <Button.Button
+          size="small"
+          variant="text"
+          onClick={() => jump("previous")}
+          tooltip={
+            <Text.Text level="small" color={11}>
+              Previous match
+              <Shortcut.Text binding={PREVIOUS_BINDING} level="small" />
+            </Text.Text>
+          }
+          aria-label="Previous match"
+        >
+          <Icon.Caret.Up />
+        </Button.Button>
+        <Button.Button
+          size="small"
+          variant="text"
+          onClick={() => jump("next")}
+          tooltip={
+            <Text.Text level="small" color={11}>
+              Next match
+              <Shortcut.Text binding={NEXT_BINDING} level="small" />
+            </Text.Text>
+          }
+          aria-label="Next match"
+        >
+          <Icon.Caret.Down />
+        </Button.Button>
         <Button.Toggle
           value={search.mode === "regex"}
           onChange={(regex) => set({ mode: regex ? "regex" : "text" })}
@@ -112,6 +169,8 @@ const Search = (): ReactElement => {
         </Button.Button>
       </Flex.Box>
       {invalid && <Input.HelpText variant="error">Invalid regex</Input.HelpText>}
+      {reading && <Input.HelpText>Reading stored lines</Input.HelpText>}
+      {status === "none" && <Input.HelpText>No more matches</Input.HelpText>}
     </Flex.Box>
   );
 };
