@@ -174,9 +174,8 @@ jobs:
       # The agents open their own PRs, so the run finds them by the run ID each PR body
       # ends with. The plan and progress of the run show the units left for the next
       # run, apart from the jobs that failed. When the plan or progress cannot be
-      # downloaded, the post says so. Each post
-      # records the review/human PRs it listed, and a later attempt of the run links
-      # the open ones on one line.
+      # downloaded, the post says so. Each post records the review/human PRs it listed,
+      # and a later attempt of the run links the open ones on one line.
       - name: Post the PRs the run opened
         id: post
         if: env.SLACK_WEBHOOK_URL != '' && steps.last.outputs.last == 'true'
