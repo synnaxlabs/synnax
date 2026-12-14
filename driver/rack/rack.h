@@ -229,9 +229,8 @@ inline std::vector<std::string> built_integrations() {
 }
 
 /// @brief checks the integrations that field of parser names. A value that is no
-/// integration is a typo, so it binds an error that lists the valid ones. A known
-/// integration that this build does not run gets a warning. Returns the values that
-/// this build runs.
+/// integration, or an integration that this build does not run, binds an error that
+/// lists the valid values. Returns values.
 template<typename Parser>
 std::vector<std::string> check_integrations(
     Parser &parser,
@@ -239,23 +238,26 @@ std::vector<std::string> check_integrations(
     const std::vector<std::string> &values
 ) {
     const auto built = built_integrations();
-    std::vector<std::string> runs;
-    for (const auto &v: values) {
-        if (!::synnax::rack::INTEGRATION_VALUES.contains(v)) {
-            std::string valid;
-            for (const auto &i: ::synnax::rack::INTEGRATION_VALUES)
-                valid += (valid.empty() ? "" : ", ") + i;
+    const auto join = [](const auto &list) {
+        std::string joined;
+        for (const auto &i: list)
+            joined += (joined.empty() ? "" : ", ") + i;
+        return joined;
+    };
+    for (const auto &v: values)
+        if (!::synnax::rack::INTEGRATION_VALUES.contains(v))
             parser.field_err(
                 field,
-                "\"" + v + "\" is not an integration. Valid: " + valid
+                "\"" + v + "\" is not an integration. Valid: " +
+                    join(::synnax::rack::INTEGRATION_VALUES)
             );
-        } else if (std::ranges::find(built, v) == built.end())
-            LOG(WARNING) << "[driver] ignoring the " << v << " integration in " << field
-                         << ", which this Driver does not run";
-        else
-            runs.push_back(v);
-    }
-    return runs;
+        else if (std::ranges::find(built, v) == built.end())
+            parser.field_err(
+                field,
+                "this Driver does not support the \"" + v +
+                    "\" integration. Supported: " + join(built)
+            );
+    return values;
 }
 
 /// @brief the configuration information necessary for running the driver. See

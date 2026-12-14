@@ -94,7 +94,7 @@ class TestStart:
             log = processes[0].core.log_path.read_text()
             assert f"-l localhost:{first_port + 1}" in log
             assert "--username synnax --password seldon" in log
-            assert "--disable-integrations ni" in log
+            assert ("--disable-integrations ni" in log) == (sys.platform != "darwin")
             secrets = processes[0]._data / "secrets"
             assert secrets.is_dir()
             assert f"--secrets-dir {secrets}" in log

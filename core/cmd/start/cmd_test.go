@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -132,6 +133,23 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					field + `: unknown integration "nope", must be one of arc, can, ` +
 						`ethercat, file, http, kafka, labjack, modbus, mqtt, ni, opc, ` +
 						`pagerduty, serial, sift, tcp, udp, websocket`,
+				)))
+			},
+			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),
+			Entry("disabled", start.FlagDisableIntegrations, "disable_integrations"),
+		)
+
+		DescribeTable(
+			"Should reject an integration that the embedded Driver does not run",
+			func(flag, field string) {
+				viper.Set(start.FlagInsecure, true)
+				viper.Set(flag, []string{"kafka"})
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+				)
+				Expect(cfg.Validate()).To(MatchError(ContainSubstring(
+					field + `: the embedded Driver does not support the "kafka" ` +
+						"integration on " + runtime.GOOS + ", must be one of arc, ",
 				)))
 			},
 			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),
