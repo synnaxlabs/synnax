@@ -22,6 +22,7 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { line } from "@/vis/line/aether";
 import { reduce } from "@/vis/line/aether/reduce";
+import { render } from "@/vis/render";
 
 // Reduces the full-resolution samples of a live line 1000 pixels wide that shows the
 // last 10 minutes of a 1 kHz channel, as the line does once per frame.
@@ -76,9 +77,9 @@ let ops = read();
 const size = reduce.groupSize(ops, view(), GROUPS_PER_COLUMN, "min_max", 1);
 
 const cold = (aggregation: Aggregation) => (): void =>
-  void new reduce.Reducer().reduce(ops, aggregation, size);
+  void new reduce.Reducer(new render.GLData()).reduce(ops, aggregation, size);
 
-const warm = new reduce.Reducer();
+const warm = new reduce.Reducer(new render.GLData());
 
 test("reduce a 10 minute live window of 1 kHz samples", async ({ bench }) => {
   await bench.compare(

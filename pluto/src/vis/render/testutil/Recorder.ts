@@ -7,14 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type border,
-  box,
-  type destructor,
-  type GLBufferController,
-  scale,
-  xy,
-} from "@synnaxlabs/x";
+import { type border, box, type destructor, scale, xy } from "@synnaxlabs/x";
 
 import { text } from "@/text/aether";
 import { draw2d } from "@/vis/draw2d";
@@ -241,17 +234,10 @@ export class Recorder {
     if (inside.length > 0) req.args[0].render(inside);
   }
 
-  /**
-   * Buffers series data on {@link gl}, and counts each buffer in {@link stats}. Each
-   * read wraps the current gl, so a spec can replace gl.
-   */
-  get buffers(): GLBufferController {
-    return render.createBufferController(
-      this.stats,
-      this.gl as unknown as WebGL2RenderingContext,
-      () => this.generation,
-    );
-  }
+  /** The GL data of each series. */
+  readonly glData = new render.GLData();
+  /** Buffers series data on {@link gl}, and counts each buffer in {@link stats}. */
+  readonly buffers: render.Buffers;
 
   /** The recorder as a render context, for code that runs outside an Aether tree. */
   get context(): render.Context {
@@ -262,6 +248,11 @@ export class Recorder {
     this.upper2d = new RecordingCanvas(this.text);
     this.lower2d = new RecordingCanvas(this.text);
     this.gl = recordContext();
+    this.buffers = new render.Buffers(
+      render.createCountedGL(this.stats, this.gl as unknown as WebGL2RenderingContext),
+      () => this.generation,
+      this.glData,
+    );
   }
 
   onRestore(f: () => void): destructor.Destructor {

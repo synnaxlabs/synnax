@@ -519,7 +519,7 @@ describe("render.Context", () => {
     it("should count a series upload as one create, one upload, and its bytes", () => {
       const m = mount();
       m.renderCtx.enableStats(true);
-      new Series(new Float32Array([1, 2, 3])).updateGLBuffer(m.renderCtx.buffers);
+      m.renderCtx.buffers.update(new Series(new Float32Array([1, 2, 3])));
       expect(m.renderCtx.stats.read().outside).toMatchObject({
         created: 1,
         uploads: 1,
@@ -531,13 +531,13 @@ describe("render.Context", () => {
       const m = mount();
       m.renderCtx.enableStats(true);
       const s = new Series(new Float32Array([1, 2, 3]));
-      s.updateGLBuffer(m.renderCtx.buffers);
+      m.renderCtx.buffers.update(s);
       m.lose();
       m.restore();
-      expect(m.renderCtx.buffers.generation).toBe(1);
+      expect(m.renderCtx.generation).toBe(1);
       // Drop the counts of the programs that a restore builds again.
       m.renderCtx.stats.read(true);
-      s.updateGLBuffer(m.renderCtx.buffers);
+      m.renderCtx.buffers.update(s);
       expect(m.renderCtx.stats.read().outside).toMatchObject({
         created: 1,
         uploads: 1,
@@ -549,14 +549,15 @@ describe("render.Context", () => {
       const m = mount();
       m.renderCtx.enableStats(true);
       const s = new Series(new Float32Array([1, 2, 3]));
-      s.acquire(m.renderCtx.buffers);
+      s.acquire();
+      m.renderCtx.buffers.update(s);
       s.release();
       expect(m.renderCtx.stats.read().outside.deleted).toBe(1);
     });
 
     it("should count nothing while stats are off", () => {
       const m = mount();
-      new Series(new Float32Array([1, 2, 3])).updateGLBuffer(m.renderCtx.buffers);
+      m.renderCtx.buffers.update(new Series(new Float32Array([1, 2, 3])));
       m.renderCtx.upper2d.fillText("a", 0, 0);
       expect(m.renderCtx.stats.read().outside).toMatchObject({
         created: 0,
