@@ -113,21 +113,17 @@ export class Client extends actions.Retriever<
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
-    super(
-      cache,
-      {
-        name: "table",
-        table: store,
-        request: {
-          list: { cursor, compare: compareCursors },
-          schema: retrieveMultiParamsZ,
-          fetch: async (req) => await this.execRetrieve(req),
-          matches: (table, req) => matches(LINES, table, req.where),
-          serverComputed: (req) => serverComputed(LINES, req.where),
-        },
+    super(cache, dispatcher, {
+      name: "table",
+      table: store,
+      request: {
+        list: { cursor, compare: compareCursors },
+        schema: retrieveMultiParamsZ,
+        fetch: async (req) => await this.execRetrieve(req),
+        matches: (table, req) => matches(LINES, table, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
       },
-      dispatcher,
-    );
+    });
     this.cfg = cfg;
     this.store = store;
     const build: group.EntryBuilder<Key> = (key, acts) =>

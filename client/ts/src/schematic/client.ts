@@ -124,21 +124,17 @@ export class Client extends actions.Retriever<
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
-    super(
-      cache,
-      {
-        name: "schematic",
-        table: store,
-        request: {
-          list: { cursor, compare: compareCursors },
-          schema: retrieveMultiParamsZ,
-          fetch: async (req) => await this.execRetrieve(req),
-          matches: (schematic, req) => matches(LINES, schematic, req.where),
-          serverComputed: (req) => serverComputed(LINES, req.where),
-        },
+    super(cache, dispatcher, {
+      name: "schematic",
+      table: store,
+      request: {
+        list: { cursor, compare: compareCursors },
+        schema: retrieveMultiParamsZ,
+        fetch: async (req) => await this.execRetrieve(req),
+        matches: (schematic, req) => matches(LINES, schematic, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
       },
-      dispatcher,
-    );
+    });
     this.cfg = cfg;
     this.symbols = new symbol.Client(cfg);
     this.store = store;

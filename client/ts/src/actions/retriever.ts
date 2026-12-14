@@ -32,8 +32,8 @@ export abstract class Retriever<
 
   constructor(
     cache: query.Cache,
-    params: query.RetrieverParams<Z, K, V, V, SingleInput, SingleQuery>,
     dispatcher: Controller<K, V, A>,
+    params: query.RetrieverParams<Z, K, V, V, SingleInput, SingleQuery>,
   ) {
     super(cache, params);
     this.dispatcher = dispatcher;
