@@ -177,9 +177,27 @@ func memberGoPath(
 				return p, true, nil
 			}
 		}
-		return "", false, nil
+		break
 	}
-	return "", false, nil
+	return tombstoneGoPath(req, livePath, chain)
+}
+
+// tombstoneGoPath returns the @go output path an ended chain's tombstone names. It
+// locates the frozen packages of a chain whose live schema is gone.
+func tombstoneGoPath(
+	req *plugin.Request,
+	livePath string,
+	chain versions.Chain,
+) (string, bool, error) {
+	ended, err := req.Versions.Ended(livePath)
+	if err != nil || !ended {
+		return "", false, err
+	}
+	f, err := req.Versions.File(livePath, chain.Current())
+	if err != nil {
+		return "", false, err
+	}
+	return f.GoOutput, f.GoOutput != "", nil
 }
 
 // chainFrozenFiles regenerates every frozen version package of every chain: for each
