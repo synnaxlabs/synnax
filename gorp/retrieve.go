@@ -626,7 +626,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	snapshot := batch == 0
 	// A walk with a limit keeps its matches in walk order, so it decodes them straight
 	// into the values that BindValues bound.
-	direct := !snapshot && r.entries.values != nil
+	direct := !snapshot && r.entries.values != nil && r.entries.values.multiple()
 	if direct {
 		r.entries.ensureCap(min(r.limit, minWalkBatch))
 		s.bind(&r.entries, false)

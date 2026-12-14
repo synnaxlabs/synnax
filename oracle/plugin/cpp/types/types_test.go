@@ -99,6 +99,30 @@ var _ = Describe("C++ Types Plugin", func() {
 				ToNotContain("x::mem::indirect<std::vector<Where>>")
 		})
 
+		It("Should list the values of an enum that drops unknown values", func() {
+			source := `
+				@cpp output "client/cpp/thing"
+
+				Tag enum {
+					alpha = "alpha"
+					beta  = "beta"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					tags Tag[]
+					more Tag[]?
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, cppPlugin)
+			ExpectContent(resp, "thing/types.gen.h").ToContain(
+				"#include <set>",
+				"inline const std::set<std::string> TAG_VALUES = {\n"+
+					"    TAG_ALPHA,\n    TAG_BETA,\n};",
+			)
+		})
+
 		It("Should type filter lines to take plain values", func() {
 			AddFilterSchema(loader)
 			source := `

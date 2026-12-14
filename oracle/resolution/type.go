@@ -74,6 +74,27 @@ func RemovedMembers(typ Type) map[string][]string {
 	return removed
 }
 
+// DropsUnknown reports whether typ is an enum with `@unknown drop`. A reader of an
+// array of such an enum drops each value that no member has, so a newer writer can add
+// a member that an older reader does not know.
+func DropsUnknown(typ Type) bool {
+	_, ok := typ.Domains["unknown"].Expressions.Find("drop")
+	return ok
+}
+
+// DropUnknownElem returns the element enum of ref when ref is a list written as T[] and
+// the enum drops unknown values.
+func DropUnknownElem(ref TypeRef, table *Table) (Type, bool) {
+	if ref.Name != "Array" || ref.ArraySize != nil || len(ref.TypeArgs) != 1 {
+		return Type{}, false
+	}
+	elem, _, ok := Dealias(ref.TypeArgs[0], table)
+	if !ok || !DropsUnknown(elem) {
+		return Type{}, false
+	}
+	return elem, true
+}
+
 // RetrieveNoun returns the noun that a `@retrieve noun` expression declares on typ.
 // Generated field names and docs use it and its plural in place of the type name.
 func RetrieveNoun(typ Type) (string, bool) {
