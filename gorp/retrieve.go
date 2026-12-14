@@ -601,19 +601,28 @@ const minWalkBatch = 128
 func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	var (
 		reader  = wrapReader[K, E](snap, r.keyPrefix)
-		matched = make([]E, 0, min(r.limit, minWalkBatch))
+		matched []E
 		counted = set.New[K]()
 		moved   = make(map[K]E)
 		gorpCtx = newContext(ctx, snap)
 		batch   int
+		s       sink[K, E]
 	)
 	if r.limit > 0 {
 		batch = max(r.limit, minWalkBatch)
 	}
-	var s sink[K, E]
-	s.bind(&Entries[K, E]{entries: &matched, isMultiple: true}, false)
 	// A walk with no limit keeps every match and sorts them into place at the end.
 	snapshot := batch == 0
+	// A walk with a limit keeps its matches in walk order, so it decodes them straight
+	// into the values that BindValues bound.
+	direct := !snapshot && r.entries.values != nil
+	if direct {
+		r.entries.ensureCap(r.limit)
+		s.bind(&r.entries, false)
+	} else {
+		matched = make([]E, 0, min(r.limit, minWalkBatch))
+		s.bind(&Entries[K, E]{entries: &matched, isMultiple: true}, false)
+	}
 	for k, holds := range r.orderBy.walk(r.filter.keys, batch) {
 		// A commit between two batches can move a counted key ahead of the walk.
 		if counted.Contains(k) {
@@ -647,6 +656,13 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		}
 	}
 	s.flush()
+	switch {
+	case direct && len(moved) == 0:
+		r.entries.changes += s.kept
+		return nil
+	case direct:
+		matched = r.entries.values.all()
+	}
 	if snapshot || len(moved) > 0 {
 		matched = r.orderBy.sort(append(matched, slices.Collect(maps.Values(moved))...))
 	}

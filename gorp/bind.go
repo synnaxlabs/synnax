@@ -37,7 +37,8 @@ type valueBind[E any] interface {
 	keep()
 	// reset empties the slice and makes room for n elements.
 	reset(n int)
-	// replace sets the slice to the values that entries point to.
+	// replace sets the slice to a new slice of the values that entries point to, so
+	// entries may point into the slice.
 	replace(entries []E)
 	// all returns a pointer to each element of the slice.
 	all() []E
@@ -56,9 +57,9 @@ func (v valueSlice[T, E]) keep() { keepIn(v.values) }
 func (v valueSlice[T, E]) reset(n int) { resetIn(v.values, n) }
 
 func (v valueSlice[T, E]) replace(entries []E) {
-	values := (*v.values)[:0]
-	for _, e := range entries {
-		values = append(values, *e)
+	values := make([]T, len(entries))
+	for i, e := range entries {
+		values[i] = *e
 	}
 	*v.values = values
 }
@@ -112,8 +113,19 @@ func resetIn[T any](s *[]T, n int) {
 	*s = (*s)[:0]
 }
 
-// blockSize is the most pointer entries that a read allocates at once.
+// blockSize is the most pointer entries that a read allocates at once, unless the query
+// that owns the read keeps no entry after it ends.
 const blockSize = 32
+
+// newBlock returns an addressable array of n values of typ. An array of at most
+// blockSize values has no slice header, so it is one allocation, and its type stays in
+// the cache of reflect. A larger block is a slice, so that its size adds no type.
+func newBlock(typ reflect.Type, n int) reflect.Value {
+	if n <= blockSize {
+		return reflect.New(reflect.ArrayOf(n, typ)).Elem()
+	}
+	return reflect.MakeSlice(reflect.SliceOf(typ), n, n)
+}
 
 // sink decodes the candidates of one read into the values that the read returns, so
 // that a kept candidate needs no copy and a rejected one reuses its value. It holds
@@ -146,6 +158,9 @@ type sink[K Key, E Entry[K]] struct {
 	left int
 	// kept is the number of candidates kept.
 	kept int
+	// owned is true when the query that owns the read keeps no entry after it ends, so
+	// one block can hold every candidate that the read can keep.
+	owned bool
 	// pointer is true when E is a pointer.
 	pointer bool
 	// direct is true when the candidate decodes straight into the bound entry.
@@ -162,6 +177,7 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 		s.values = entries.values
 	case entries.isMultiple:
 		s.entries = entries.entries
+		s.owned = entries.owned
 		if s.entries != nil {
 			s.buf = *s.entries
 		}
@@ -247,11 +263,11 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 		n := 1
 		if s.entries != nil {
 			n = blockSize
-			if s.left > 0 {
-				n = min(n, s.left)
+			if s.left > 0 && (s.owned || s.left < n) {
+				n = s.left
 			}
 		}
-		s.block = reflect.MakeSlice(reflect.SliceOf(reflect.TypeFor[E]().Elem()), n, n)
+		s.block = newBlock(reflect.TypeFor[E]().Elem(), n)
 		s.used = 0
 	}
 	s.used++
@@ -291,8 +307,19 @@ func (s *sink[K, E]) flush() {
 	}
 }
 
-// detach returns the last candidate, which the read holds outside the binding.
+// detach returns the last candidate, which the read holds outside the binding. For a
+// BindValues binding it returns a copy, since the next candidate decodes into the same
+// element.
 func (s *sink[K, E]) detach() E {
 	s.slot = reflect.Value{}
-	return *s.cur
+	if s.values == nil {
+		return *s.cur
+	}
+	c := reflect.New(reflect.TypeFor[E]().Elem())
+	c.Elem().Set(reflect.ValueOf(*s.cur).Elem())
+	e, ok := reflect.TypeAssert[E](c)
+	if !ok {
+		panic("gorp: a copy holds a value of a type that E does not point to")
+	}
+	return e
 }

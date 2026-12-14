@@ -48,6 +48,8 @@ type Entries[K Key, E Entry[K]] struct {
 	changes int
 	// isMultiple is true when the query was bound via bindMultiple.
 	isMultiple bool
+	// owned is true when the query that binds the slice keeps no entry after it ends.
+	owned bool
 }
 
 func (e *Entries[K, E]) replace(entries []E) {
@@ -142,6 +144,7 @@ func (e *Entries[K, E]) bindMultiple(entries *[]E) {
 	e.entry = nil
 	e.values = nil
 	e.isMultiple = true
+	e.owned = false
 	e.changes = 0
 }
 

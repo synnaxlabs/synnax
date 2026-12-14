@@ -157,6 +157,86 @@ var _ = Describe("Decoding into the caller's values", func() {
 		})
 	})
 
+	Describe("Index loads", func() {
+		It(
+			"Should not carry a field of one entry into the next",
+			func(ctx SpecContext) {
+				loaded := DeferClose(OpenGorpMsgpackDB())
+				StartRun(loaded.Run)
+				Expect(gorp.NewCreate[int32, optionalEntry]().
+					Entries(&stored).
+					Exec(ctx, loaded)).To(Succeed())
+				optional := gorp.NewLookupIndex(
+					"optional",
+					func(e **optionalEntry) string { return (*e).Optional },
+				)
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *optionalEntry]{
+					DB:      loaded,
+					Indexes: []gorp.Index[int32, *optionalEntry]{optional},
+				}))
+				var odd, even []int32
+				for i := int32(1); i <= 40; i += 2 {
+					odd = append(odd, i)
+					even = append(even, i+1)
+				}
+				Expect(optional.Get(ctx, loaded, "set")).To(ConsistOf(odd))
+				Expect(optional.Get(ctx, loaded, "")).To(ConsistOf(even))
+			},
+		)
+	})
+
+	Describe("Updates and deletes", func() {
+		var all []int32
+		BeforeEach(func() {
+			all = make([]int32, 40)
+			for i := range all {
+				all[i] = int32(i + 1)
+			}
+		})
+
+		It(
+			"Should update more entries than one block holds",
+			func(ctx SpecContext) {
+				Expect(pointers.NewUpdate().
+					Where(keys(all...)).
+					Change(func(_ gorp.Context, e *optionalEntry) *optionalEntry {
+						e.Score = int64(e.ID) * 100
+						return e
+					}).
+					Exec(ctx, db)).To(Succeed())
+				Expect(pointers.NewUpdate().
+					Where(gorp.Match(evenID[*optionalEntry])).
+					Change(func(_ gorp.Context, e *optionalEntry) *optionalEntry {
+						e.Score++
+						return e
+					}).
+					Exec(ctx, db)).To(Succeed())
+				var out []optionalEntry
+				Expect(gorp.BindValues(pointers.NewRetrieve(), &out).
+					Exec(ctx, db)).To(Succeed())
+				Expect(out).To(HaveLen(40))
+				for _, e := range out {
+					want := int64(e.ID) * 100
+					if e.ID%2 == 0 {
+						want++
+					}
+					Expect(e.Score).To(Equal(want))
+					Expect(e.Optional).To(Equal(stored[e.ID-1].Optional))
+				}
+			},
+		)
+
+		It(
+			"Should delete more entries than one block holds",
+			func(ctx SpecContext) {
+				Expect(pointers.NewDelete().
+					Where(keys(append(all, 99)...)).
+					Exec(ctx, db)).To(Succeed())
+				Expect(pointers.NewRetrieve().Count(ctx, db)).To(BeZero())
+			},
+		)
+	})
+
 	Describe("Pointer binds", func() {
 		It(
 			"Should decode each kept entry into its own value",
