@@ -360,7 +360,8 @@ wrote and delivers it when the link returns:
 
 - **Modbus**: A write with no reply closes its connection and discards the request, so
   none arrives late.
-- **OPC UA**: The one write that was on the wire can still arrive.
+- **OPC UA and HTTP**: A write that was on the wire when the link went silent can still
+  arrive.
 - **TCP and WebSocket**: No reply tells the Driver that the link is silent. Each command
   arrives late until the system or the ping closes the connection. This is open work.
 
