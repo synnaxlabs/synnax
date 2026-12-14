@@ -7715,6 +7715,21 @@ Doc struct {
 			"whose one form is @unknown drop"),
 	)
 
+	DescribeTable("Should refuse a @validate rule on a list of the enum",
+		func(rule string) {
+			Expect(
+				analyze(tag + "\nDoc struct {\n    tags Tag[] {\n        @validate " +
+					rule + "\n    }\n}").Error(),
+			).To(ContainSubstring(
+				"field tags of Doc is a list of enum Tag, which has @unknown drop; " +
+					"it cannot have @validate rules",
+			))
+		},
+		Entry("required", "required"),
+		Entry("min_length", "min_length 1"),
+		Entry("max_length", "max_length 2"),
+	)
+
 	It("Should refuse a union that borrows the enum", func() {
 		Expect(analyze(tag + `
 A struct {
