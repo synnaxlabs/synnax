@@ -220,8 +220,9 @@ describe("channel explorer", () => {
       const shown = await createView("list", { within: [inner.key] });
       const viewer = createTestClient();
       await viewer.connect();
-      // The viewer also reads the groups that other specs create, and drops a read
-      // that fails only because the Core is unreachable.
+      // A late frame of a write to a group makes the viewer read it again in the
+      // background, and the viewer drops a read that fails because the Core is
+      // unreachable.
       failRequests(viewer, "/group/retrieve", new Unreachable());
       await renderExplorer(shown, { viewer });
       expect(await screen.findByText("Unavailable group")).toBeTruthy();
