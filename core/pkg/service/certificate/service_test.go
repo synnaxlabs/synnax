@@ -723,7 +723,10 @@ var _ = Describe("Service", func() {
 				kinds := make(map[certificate.Key]gorp.ChangeKind, len(changes))
 				names := make(map[certificate.Key]string, len(changes))
 				for _, ch := range changes {
-					kinds[ch.Key], names[ch.Key] = ch.Kind, ch.Value.Base().Name
+					kinds[ch.Key] = ch.Kind
+					if ch.Kind != gorp.ChangeDelete {
+						names[ch.Key] = ch.Value.Base().Name
+					}
 				}
 				Expect(kinds).To(Equal(map[certificate.Key]gorp.ChangeKind{
 					created.Base().Key: gorp.ChangeCreate,
