@@ -34,7 +34,8 @@ console.log(BROWSERS);
 echo "Checking the syntax for $browsers"
 pnpm --dir "$repo" exec es-check checkBrowser --module --browserslistQuery="$browsers" \
     "$work/node_modules/@synnaxlabs/*/dist/**/*.js"
-cp "$smoke/smoke.mjs" "$smoke/index.html" "$smoke/importmap.html" .
+cp "$smoke/smoke.mjs" "$smoke/index.html" "$smoke/importmap.html" \
+    "$smoke/worker.mjs" "$smoke/worker.html" .
 require='require("@synnaxlabs/client")'
 echo "Node.js $(node --version)"
 node smoke.mjs

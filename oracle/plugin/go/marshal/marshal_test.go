@@ -255,6 +255,29 @@ var _ = Describe("Go Marshal Plugin", func() {
 		})
 
 		Context("optional field", func() {
+			It("Should drop unknown values of an enum list on decode", func() {
+				source := `
+					@go output "core/pkg/test"
+
+					Tag enum {
+						a = "a"
+
+						@unknown drop
+					}
+
+					Test struct {
+						tags Tag[]
+
+						@go marshal
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").ToContain(
+					"w.String(string(t.Tags[i]))",
+					"t.Tags = slices.DeleteFunc(t.Tags, func(v Tag) bool { return !v.IsValid() })",
+				)
+			})
+
 			It("Should generate presence flag for pointer-based optional", func() {
 				source := `
 					@go output "core/pkg/test"

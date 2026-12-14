@@ -72,10 +72,11 @@ var (
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
 	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
-	// directory whose metadata is missing or invalid, or whose index Open could not
-	// load. It also marks the error of a retrieve, read, write, or time range delete
-	// that names the key of a skipped directory, and of a create of a channel with that
-	// key as its index.
+	// directory whose metadata is missing or invalid, or, on the old layout, whose
+	// index Open could not load. It also marks the error of a retrieve, read, write, or
+	// time range delete that names the key of a skipped directory, and of a create of a
+	// channel with that key as its index. On the pointer log layout, the samples of a
+	// data channel whose index Open skipped stay readable and deletable.
 	ErrMetaInvalid = meta.ErrInvalid
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.

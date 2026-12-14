@@ -88,6 +88,13 @@ export class Unreachable extends /* @__PURE__ */ FreighterError.sub("unreachable
 export class UntrustedCertificate
   extends /* @__PURE__ */ FreighterError.sub("untrusted_certificate") {}
 
+/**
+ * Thrown when the target refuses every TLS key exchange group that the runtime offers,
+ * as a Core in cnsa2 mode does for a runtime without ML-KEM-1024.
+ */
+export class KeyExchangeRefused
+  extends /* @__PURE__ */ FreighterError.sub("key_exchange_refused") {}
+
 /** Thrown when a client that uses TLS reaches a target that does not. */
 export class NoTLS extends /* @__PURE__ */ FreighterError.sub("no_tls") {}
 
@@ -114,6 +121,13 @@ const NO_TLS_CODES = new Set([
   "ERR_SSL_PACKET_LENGTH_TOO_LONG",
 ]);
 
+// The handshake failure alert. OpenSSL 3.0 and 3.1 name it SSLV3, later releases
+// SSL/TLS.
+const HANDSHAKE_FAILURE_CODES = new Set([
+  "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE",
+  "ERR_SSL_SSL/TLS_ALERT_HANDSHAKE_FAILURE",
+]);
+
 const causedBy = (err: unknown, matches: (err: object) => boolean): boolean => {
   if (typeof err !== "object" || err === null) return false;
   return matches(err) || ("cause" in err && causedBy(err.cause, matches));
@@ -128,20 +142,28 @@ const isUntrusted = (err: object): boolean =>
 const isNoTLS = (err: object): boolean =>
   "code" in err && typeof err.code === "string" && NO_TLS_CODES.has(err.code);
 
+const isHandshakeFailure = (err: object): boolean =>
+  "code" in err &&
+  typeof err.code === "string" &&
+  HANDSHAKE_FAILURE_CODES.has(err.code);
+
 /**
- * @returns an UntrustedCertificate for the target when the error, or a cause of it, is
- * a certificate that the runtime does not trust, or a NoTLS when it is a target that
- * does not use TLS. A certificate error for a target without TLS is a RequiresTLS
- * caused by an UntrustedCertificate, because only a redirect to HTTPS can cause it.
- * Otherwise null.
  * @param proxied - True when a proxy can open the connection, so a certificate error
  * can be the proxy's.
+ * @param missingGroups - Why the client offers none of the groups of a Core in cnsa2
+ * mode, if it does not.
+ * @returns an UntrustedCertificate for the target when the error, or a cause of it, is
+ * a certificate that the runtime does not trust, a NoTLS when it is a target that does
+ * not use TLS, or a KeyExchangeRefused when it is a refused handshake and missingGroups
+ * is set. A certificate error for a target without TLS is a RequiresTLS caused by an
+ * UntrustedCertificate, because only a redirect to HTTPS can cause it. Otherwise null.
  */
 export const asTLSFailure = (
   err: unknown,
   target: url.URL,
   proxied: boolean = false,
-): UntrustedCertificate | NoTLS | RequiresTLS | null => {
+  missingGroups?: string,
+): UntrustedCertificate | NoTLS | RequiresTLS | KeyExchangeRefused | null => {
   if (causedBy(err, isUntrusted)) {
     // A WebSocket does not follow redirects, so only an http target was redirected.
     // Through a proxy, the certificate can be the proxy's.
@@ -156,6 +178,12 @@ export const asTLSFailure = (
   }
   if (causedBy(err, isNoTLS))
     return new NoTLS(`${target.toString()} does not use TLS`, { cause: err });
+  if (missingGroups != null && causedBy(err, isHandshakeFailure))
+    return new KeyExchangeRefused(
+      `${target.toString()} refused the TLS key exchange. The Core may accept only ` +
+        `the CNSA 2.0 groups SecP384r1MLKEM1024 and MLKEM1024. ${missingGroups}`,
+      { cause: err },
+    );
   return null;
 };
 
@@ -169,6 +197,8 @@ const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
   if (UntrustedCertificate.matches(error))
     return { type: UntrustedCertificate.TYPE, data: error.message };
   if (NoTLS.matches(error)) return { type: NoTLS.TYPE, data: error.message };
+  if (KeyExchangeRefused.matches(error))
+    return { type: KeyExchangeRefused.TYPE, data: error.message };
   if (RequiresTLS.matches(error))
     return { type: RequiresTLS.TYPE, data: error.message };
   if (ReceiveOverflow.matches(error))
@@ -192,6 +222,8 @@ const freighterErrorDecoder: errors.Decoder = (encoded: errors.Payload) => {
       return new UntrustedCertificate(encoded.data);
     case NoTLS.TYPE:
       return new NoTLS(encoded.data);
+    case KeyExchangeRefused.TYPE:
+      return new KeyExchangeRefused(encoded.data);
     case RequiresTLS.TYPE:
       return new RequiresTLS(encoded.data);
     case ReceiveOverflow.TYPE:
