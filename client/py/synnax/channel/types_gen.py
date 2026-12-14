@@ -118,13 +118,15 @@ class Where(BaseModel):
         name: Selects by name.
         leaseholder: Selects by leaseholder.
         data_type: Selects by data_type.
-        is_index: Selects by is_index.
+        is_index: Matches the index channels, or every other channel when false.
         builtin: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels, or every other channel when false. The
             channel API counts the output of a calculation as not virtual.
         path: Matches the channels at full paths: the names of the folders from the top,
             then the channel's name, joined by '.'.
         groups: Matches the channels in any of the given groups.
+        within: Matches the channels in any of the given groups or in any group under
+            them.
         grouped: Matches the channels in a group, or in no group when false.
     """
 
@@ -142,9 +144,10 @@ class Where(BaseModel):
     virtual: bool | None = None
     path: filter.Set[str] | None = None
     groups: list[group_.Key] | None = None
+    within: list[group_.Key] | None = None
     grouped: bool | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "within", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -167,6 +170,7 @@ WhereInput = TypedDict(
         "virtual": bool,
         "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
+        "within": group_.Key | list[group_.Key],
         "grouped": bool,
     },
     total=False,

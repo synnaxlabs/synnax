@@ -20,10 +20,12 @@ import {
   type FetchResponse,
   HTTPClient,
   NoTLS,
+  RequiresTLS,
   Timeout,
   unaryWithBreaker,
   Unreachable,
   UntrustedCertificate,
+  viaTLSProxy,
 } from "@/index";
 
 const ENDPOINT = new url.URL({
@@ -133,6 +135,32 @@ describe("http", () => {
       },
     );
 
+    test("throws RequiresTLS for a certificate error without TLS", async () => {
+      const cause = Object.assign(new Error("self-signed certificate"), {
+        code: "DEPTH_ZERO_SELF_SIGNED_CERT",
+      });
+      const err = await new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector: {
+          fetch: async () => {
+            throw new TypeError("fetch failed", { cause });
+          },
+          dial: async () => {
+            throw new Error("unused");
+          },
+        },
+      })
+        .send("/echo", {}, messageZ, messageZ)
+        .catch((e: unknown) => e);
+      expect(RequiresTLS.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        "http://127.0.0.1:8080/unary/echo uses TLS",
+      );
+      expect(UntrustedCertificate.matches((err as Error).cause)).toBe(true);
+    });
+
     test.each(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"])(
       "throws unreachable for %s",
       async (code) => {
@@ -188,6 +216,7 @@ describe("http", () => {
       new HTTPClient({
         endpoint: ENDPOINT,
         codec: new binary.JSONCodec(),
+        secure: cause.includes("https://"),
         connector: {
           fetch: async () => {
             throw new TypeError("fetch failed", { cause: new Error(cause) });
@@ -238,8 +267,10 @@ describe("http", () => {
   describe("browser fetch failures", () => {
     const browserFailure = (): TypeError => new TypeError("Failed to fetch");
 
+    const PLAIN = "Unreachable. The server may be down, or it may use TLS";
+
     const sendWith = (
-      fetch: () => Promise<FetchResponse>,
+      fetch: Connector["fetch"],
       secure: boolean,
       host: string = ENDPOINT.host,
     ): Promise<unknown> =>
@@ -257,12 +288,16 @@ describe("http", () => {
         .send("/echo", {}, messageZ, messageZ)
         .catch((e: unknown) => e);
 
-    test("name a possible certificate problem with TLS", async () => {
+    test("name a certificate and a target without TLS as causes with TLS", async () => {
       const err = await sendWith(async () => {
         throw browserFailure();
       }, true);
       expect(Unreachable.matches(err)).toBe(true);
-      expect(err).toHaveProperty("message", expect.stringContaining("certificate"));
+      expect(err).toHaveProperty(
+        "message",
+        "Unreachable. The server may be down, may not use TLS, or the browser may not " +
+          "trust its certificate",
+      );
     });
 
     test("mark the request as possibly delivered", async () => {
@@ -272,12 +307,171 @@ describe("http", () => {
       expect(err).toHaveProperty("delivered", true);
     });
 
-    test("do not name a certificate without TLS", async () => {
+    test("name a target with TLS as a cause without TLS", async () => {
       const err = await sendWith(async () => {
         throw browserFailure();
       }, false);
       expect(Unreachable.matches(err)).toBe(true);
-      expect(err).toHaveProperty("message", "Unreachable");
+      expect(err).toHaveProperty("message", PLAIN);
+    });
+
+    describe("when probes find the TLS setting of the target", () => {
+      const CERTIFICATE =
+        "Unreachable. The server may be down, may not use TLS, or the browser may " +
+        "not trust its certificate";
+
+      const respond = (type: string, status: number): FetchResponse => ({
+        ok: status === 200,
+        status,
+        statusText: "",
+        type,
+        body: null,
+        arrayBuffer: async () => new ArrayBuffer(0),
+      });
+
+      interface Core {
+        // The Core uses TLS, so it redirects a request without TLS.
+        tls: boolean;
+        // The browser trusts the certificate of the Core.
+        trusted?: boolean;
+        // The redirect has a CORS header, as from a Core with this change.
+        corsRedirect?: boolean;
+        // The status that a Core without TLS, or a TLS front end, gives plain HTTP.
+        plainStatus?: number;
+        // The probe with TLS times out instead of failing at once.
+        slow?: boolean;
+      }
+
+      let probes: string[] = [];
+      beforeEach(() => {
+        probes = [];
+      });
+
+      // Fails the request, as a browser does, and answers each probe as a browser that
+      // talks to the Core would.
+      const browserTo =
+        ({
+          tls,
+          trusted = false,
+          corsRedirect = true,
+          plainStatus = 200,
+          slow = false,
+        }: Core): Connector["fetch"] =>
+        async (target, init) => {
+          if (init.method !== "GET") throw browserFailure();
+          probes.push(`${target} ${init.mode ?? "cors"} ${init.redirect ?? "follow"}`);
+          const secure = target.startsWith("https");
+          if (secure && slow)
+            throw new DOMException("signal timed out", "TimeoutError");
+          if (secure && tls && trusted) return respond("opaque", 0);
+          if (secure) throw browserFailure();
+          if (!tls) return respond("cors", plainStatus);
+          if (corsRedirect) return respond("opaqueredirect", 0);
+          throw browserFailure();
+        };
+
+      test("throw RequiresTLS without TLS for a Core with a trusted certificate", async () => {
+        const err = await sendWith(browserTo({ tls: true, trusted: true }), false);
+        expect(RequiresTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "http://127.0.0.1:8080/unary/echo uses TLS",
+        );
+        expect(err).toHaveProperty("cause", browserFailure());
+        expect(probes).toEqual([
+          "http://127.0.0.1:8080 cors manual",
+          "https://127.0.0.1:8080 no-cors follow",
+        ]);
+      });
+
+      test("throw RequiresTLS caused by an untrusted certificate without TLS", async () => {
+        const err = await sendWith(browserTo({ tls: true }), false);
+        expect(RequiresTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "http://127.0.0.1:8080/unary/echo uses TLS",
+        );
+        expect(UntrustedCertificate.matches((err as Error).cause)).toBe(true);
+        expect(err).toHaveProperty(
+          "cause.message",
+          "The certificate of https://127.0.0.1:8080/unary/echo is not trusted",
+        );
+      });
+
+      test("name TLS as a cause when a redirect has no CORS header", async () => {
+        const err = await sendWith(
+          browserTo({ tls: true, corsRedirect: false }),
+          false,
+        );
+        expect(err).toHaveProperty("message", PLAIN);
+      });
+
+      test("throw NoTLS with TLS for a Core without TLS", async () => {
+        const err = await sendWith(browserTo({ tls: false }), true);
+        expect(NoTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "https://127.0.0.1:8080/unary/echo does not use TLS",
+        );
+        expect(probes).toEqual([
+          "http://127.0.0.1:8080 cors manual",
+          "https://127.0.0.1:8080 no-cors follow",
+        ]);
+      });
+
+      test("throw UntrustedCertificate with TLS for an untrusted certificate", async () => {
+        const err = await sendWith(browserTo({ tls: true }), true);
+        expect(UntrustedCertificate.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "The certificate of https://127.0.0.1:8080/unary/echo is not trusted",
+        );
+      });
+
+      test("name all causes with TLS for a trusted Core that failed once", async () => {
+        const err = await sendWith(browserTo({ tls: true, trusted: true }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("name all causes with TLS for a plain HTTP error", async () => {
+        const err = await sendWith(browserTo({ tls: false, plainStatus: 400 }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("name all causes with TLS when the probe with TLS times out", async () => {
+        const err = await sendWith(browserTo({ tls: true, slow: true }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("not name the certificate without TLS when the probe with TLS times out", async () => {
+        const err = await sendWith(browserTo({ tls: true, slow: true }), false);
+        expect(RequiresTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty("cause", browserFailure());
+      });
+
+      test("name all causes with TLS when a redirect has no CORS header", async () => {
+        const err = await sendWith(browserTo({ tls: true, corsRedirect: false }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("send no probe through a TLS proxy", async () => {
+        const fetch = browserTo({ tls: false });
+        const err = await new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          secure: true,
+          connector: viaTLSProxy("http://127.0.0.1:5000/secret", {
+            fetch,
+            dial: async () => {
+              throw new Error("unused");
+            },
+          }),
+        })
+          .send("/echo", {}, messageZ, messageZ)
+          .catch((e: unknown) => e);
+        expect(Unreachable.matches(err)).toBe(true);
+        expect(probes).toEqual([]);
+      });
     });
 
     describe("from a page over HTTPS", () => {
@@ -302,7 +496,7 @@ describe("http", () => {
         "do not name mixed content for the loopback host %s",
         async (host) => {
           const err = await sendWith(reject, false, host);
-          expect(err).toHaveProperty("message", "Unreachable");
+          expect(err).toHaveProperty("message", PLAIN);
         },
       );
 
@@ -322,13 +516,14 @@ describe("http", () => {
           false,
           "core.example.com",
         );
-        expect(err).toHaveProperty("message", "Unreachable");
+        expect(err).toHaveProperty("message", PLAIN);
       } finally {
         vi.unstubAllGlobals();
       }
     });
 
     test("do not name a certificate while the body is read", async () => {
+      let sends = 0;
       const err = await sendWith(
         async () => ({
           ok: true,
@@ -336,6 +531,7 @@ describe("http", () => {
           statusText: "OK",
           body: null,
           arrayBuffer: async () => {
+            sends++;
             throw browserFailure();
           },
         }),
@@ -343,6 +539,7 @@ describe("http", () => {
       );
       expect(Unreachable.matches(err)).toBe(true);
       expect(err).toHaveProperty("message", "Unreachable");
+      expect(sends).toBe(1);
     });
   });
 

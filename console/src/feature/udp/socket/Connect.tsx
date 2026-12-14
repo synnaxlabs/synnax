@@ -22,6 +22,7 @@ import {
   useForm,
 } from "@/feature/udp/socket/form";
 import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
+import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -51,9 +52,17 @@ const RemoteFields = () => {
             label="Host"
             padHelpText={false}
             required
+            grow
             inputProps={HOST_INPUT_PROPS}
           />
-          <Form.NumericField path={shownRemote.port} label="Port" padHelpText={false} />
+          <Form.Field<number>
+            path={shownRemote.port}
+            label="Port"
+            padHelpText={false}
+            required
+          >
+            {(p) => <Address.PortInput {...p} emptyValue={0} />}
+          </Form.Field>
         </Flex.Box>
       )}
     </>
@@ -105,13 +114,16 @@ export const Connect = ({
                   path={formPath.localAddress}
                   label="Address"
                   padHelpText={false}
+                  grow
                   inputProps={LOCAL_ADDRESS_INPUT_PROPS}
                 />
-                <Form.NumericField
+                <Form.Field<number>
                   path={formPath.localPort}
                   label="Port"
                   padHelpText={false}
-                />
+                >
+                  {(p) => <Address.PortInput {...p} any placeholder="Any" />}
+                </Form.Field>
               </Flex.Box>
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>

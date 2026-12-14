@@ -684,12 +684,11 @@ jobs:
         if: inputs.warm
         shell: bash
         env:
-          GRAPH:
-            ${{ inputs.actiongraph && format('-debug-actiongraph={0}/actiongraph.json',
-            runner.temp) || '' }}
+          GRAPH: ${{ inputs.actiongraph && runner.temp || '' }}
+          RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
         run: |
-          read -ra graph <<< "$GRAPH"
-          go list ${{ runner.os != 'macOS' && '-race' || '' }} "${graph[@]}" \
+          go list ${RACE:+"$RACE"} \
+            ${GRAPH:+"-debug-actiongraph=$GRAPH/actiongraph-0.json"} \
             -test -deps -export ./... > /dev/null
         working-directory: ${{ inputs.directory }}
 
@@ -714,9 +713,9 @@ jobs:
         if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
         shell: bash
         env:
-          GRAPH: ${{ runner.temp }}/actiongraph.json
+          GRAPH: ${{ runner.temp }}
         run: |
-          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH" \
+          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH"/actiongraph-*.json \
             >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the action graph
@@ -724,7 +723,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: actiongraph-${{ runner.os }}
-          path: ${{ runner.temp }}/actiongraph.json
+          path: ${{ runner.temp }}/actiongraph-*.json
 
       # A run that restores the warm cache takes a run of suites in path order, split by
       # build weight, so suites that import the same changed packages share one build of
@@ -733,7 +732,9 @@ jobs:
       # others import. On Linux and Windows, one link per CPU of a --race --cover Core
       # suite runs the runner out of memory. The suites build before Ginkgo runs them,
       # so its timeout does not count a slow build. ginkgo run strips the symbols of
-      # the binaries it builds, but ginkgo build keeps them unless told.
+      # the binaries it builds, but ginkgo build keeps them unless told. On Linux, a
+      # script runs the same go test -c builds as ginkgo build and records the time of
+      # each, so the shards can later split by measured build time.
       - name: Build the Ginkgo suites
         id: build
         if: ${{ !inputs.warm }}
@@ -745,6 +746,7 @@ jobs:
             --race' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
+          TIMES: ${{ runner.temp }}/build-times/${{ matrix.shard }}.tsv
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
         run: |
           if [[ $WARMED == true ]]; then
@@ -757,8 +759,27 @@ jobs:
           echo "suites=${suites//$'\n'/ }" >> "$GITHUB_OUTPUT"
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
-          go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
+          if [[ $RUNNER_OS == Linux ]]; then
+            python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_build_suites.py" \
+              --jobs=2 --times="$TIMES" --flag=-cover --flag=-race \
+              '--flag=-ldflags=-s -w' "${suites[@]}"
+          else
+            go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
+          fi
         working-directory: ${{ inputs.directory }}
+
+      # A run on main or in the merge queue builds the code that main holds, so only
+      # those runs keep the times.
+      - name: Upload the build times
+        if: >-
+          ${{ !cancelled() && runner.os == 'Linux' && steps.build.outputs.suites != ''
+          && (github.ref == 'refs/heads/main' || github.event_name == 'merge_group') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: build-times-${{ inputs.coverage_flag }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/build-times
+          if-no-files-found: ignore
+          retention-days: 30
 
       # A suite that fails to build fails the job, and the suites that built still run.
       - name: Test
