@@ -302,8 +302,12 @@ func (db *DB) releaseAndFree(free func()) {
 	free()
 }
 
-// Release frees the files of a DB that MarkClosed marked closed.
-func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
+// Release frees the files of a DB that MarkClosed marked closed. It first rewrites the
+// index file when a failed write, such as that of a delete or a garbage collection,
+// left it behind the data files.
+func (db *DB) Release() error {
+	return errors.Join(db.idx.repair(), db.fc.close(), db.idx.close())
+}
 
 // Persist writes the index of db to disk, so that a reopen sees every commit made
 // before the call. It needs no writer, and is safe to call concurrently with the

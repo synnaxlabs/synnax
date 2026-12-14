@@ -1308,6 +1308,25 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Entry("renaming the file", WithFailRename("2.domain")),
 				)
 
+				It(
+					"Should keep the offsets of a collection whose index write failed "+
+						"once the DB closes",
+					func(ctx SpecContext) {
+						faulty.SetOptions(WithFailWrite("index.domain.tmp"))
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              faulty,
+							FileSize:        9 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{10, 11, 12, 17, 18, 19}))
+					},
+				)
+
 				It("Should surface a failed rejuvenation", func(ctx SpecContext) {
 					faulty.SetOptions(
 						WithFailStat("1.domain"),
