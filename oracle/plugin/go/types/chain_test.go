@@ -2432,7 +2432,9 @@ Other struct {
 		Expect(withoutLive).ToNot(HaveKey("core/thing/types.gen.go"))
 	})
 
-	It("Should fail a pin into an ended chain that names no Go root", func() {
+	DescribeTable("Should fail a pin into a chain that names no Go root", func(
+		last string,
+	) {
 		root := GinkgoT().TempDir()
 		write := func(rel, content string) {
 			GinkgoHelper()
@@ -2444,7 +2446,7 @@ Other struct {
 			"schemas/synnax/versions/thing/v0.oracle",
 			"Thing struct {\n\tkey uuid @key\n}\n",
 		)
-		write("schemas/synnax/versions/thing/v1.oracle", "// gone\n")
+		write("schemas/synnax/versions/thing/v1.oracle", last)
 		write("schemas/synnax/versions/other/v0.oracle", `
 import "schemas/synnax/versions/thing/v0"
 
@@ -2476,5 +2478,11 @@ Other struct {
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		Expect(gotypes.New(gotypes.DefaultOptions()).Generate(req)).Error().
 			To(MatchError(ContainSubstring("has no versioned Go output")))
-	})
+	},
+		Entry("an ended chain with no @go output", "// gone\n"),
+		Entry(
+			"a live chain with no live schema",
+			"Thing struct {\n\tkey uuid @key\n\tname string\n}\n",
+		),
+	)
 })
