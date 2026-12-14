@@ -265,6 +265,19 @@ Remove `poll` from the entry.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"a CAN device sends frames on its own, so remove the start request"}>
+<Problem.Cause>
+
+An entry has a start request.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Remove `start_request` from the entry.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"Dropped frames"}>
 <Problem.Cause>
 

@@ -564,8 +564,8 @@ func taskNames(
 	}
 }
 
-// retiredChannelNames are the internal channels the Core announced ontology and range
-// alias changes on.
+// retiredChannelNames are the internal channels the Core announced ontology, range
+// alias, and legacy device changes on.
 var retiredChannelNames = []string{
 	"sy_ontology_resource_set",
 	"sy_ontology_resource_delete",
@@ -574,6 +574,7 @@ var retiredChannelNames = []string{
 	"sy_range_alias_set",
 	"sy_range_alias_delete",
 	"sy_range_alias_action_set",
+	"sy_device_action_set",
 }
 
 // deleteRetiredChannels deletes the retired channels an upgraded store still holds. It

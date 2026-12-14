@@ -425,6 +425,35 @@ TEST_F(SpoolTest, HoldsSegmentsUntilShared) {
     ASSERT_EQ(this->open_spool()->segments().size(), 3);
 }
 
+/// @brief it should sync a held writer at sync_bytes unless it is buffered, which
+/// syncs only when its segment ends.
+TEST_F(SpoolTest, SyncsAHeldWriterUnlessBuffered) {
+    auto syncs = std::make_shared<int>(0);
+    const auto spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .sync_bytes = 1,
+            .on_sync = [syncs](const x::errors::Error &err) {
+                ++*syncs;
+                return err;
+            },
+        })
+    );
+    // The first write opens the segment file, which syncs it.
+    const auto held = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    ASSERT_NIL(held->write(frame_of(0)));
+    *syncs = 0;
+    for (int i = 1; i < 4; i++)
+        ASSERT_NIL(held->write(frame_of(static_cast<float>(i))));
+    EXPECT_EQ(*syncs, 3);
+    const auto buffered = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    ASSERT_NIL(buffered->write(frame_of(0)));
+    *syncs = 0;
+    for (int i = 1; i < 4; i++)
+        ASSERT_NIL(buffered->write(frame_of(static_cast<float>(i))));
+    EXPECT_EQ(*syncs, 0);
+}
+
 /// @brief it should reject a header with a data type it does not know.
 TEST_F(SpoolTest, RejectsUnknownDataType) {
     const auto spool = this->open_spool();
@@ -832,6 +861,71 @@ TEST_F(SpoolTest, MarksSentFramesUntilRemove) {
     ASSERT_FALSE(next->sent(0));
 }
 
+/// @brief it should hold the shared segments whose header matches and that no reader
+/// has open.
+TEST_F(SpoolTest, ClaimsTheSegmentsThatMatch) {
+    const auto spool = this->open_spool();
+    const auto mine = header_of(1);
+    this->write_frames(*spool, mine, 1);
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, mine, 1);
+    this->write_frames(*spool, mine, 1);
+    const auto open = ASSERT_NIL_P(spool->open_reader(3));
+    const auto keys = spool->claim([&](const Header &h) {
+        return h.task == mine.task;
+    });
+    ASSERT_EQ(keys, (std::vector<std::uint64_t>{0, 2}));
+    ASSERT_EQ(spool->segments(), (std::vector<std::uint64_t>{1, 3}));
+    ASSERT_TRUE(spool->claim([](const Header &) { return true; }).size() == 1);
+}
+
+/// @brief it should refuse a shared reader on a claimed segment, and never claim a
+/// segment that a shared reader has open.
+TEST_F(SpoolTest, KeepsClaimsAndSharedReadersApart) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, header_of(1), 1);
+    const auto all = [](const Header &) { return true; };
+    {
+        const auto reader = ASSERT_NIL_P(spool->open_shared_reader(1));
+        ASSERT_EQ(spool->claim(all), (std::vector<std::uint64_t>{0}));
+    }
+    ASSERT_OCCURRED_AS_P(spool->open_shared_reader(0), HELD);
+    ASSERT_NIL_P(spool->open_reader(0));
+    spool->share(0);
+    ASSERT_NIL_P(spool->open_shared_reader(0));
+}
+
+/// @brief it should return NOT_FOUND for a reader of a removed segment.
+TEST_F(SpoolTest, RejectsReaderOfRemovedSegment) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 1);
+    ASSERT_NIL(spool->remove(0));
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
+    ASSERT_OCCURRED_AS_P(spool->open_shared_reader(0), NOT_FOUND);
+}
+
+/// @brief it should let a claim take its segment while another claim reads the header
+/// of that segment.
+TEST_F(SpoolTest, KeepsConcurrentClaimsApart) {
+    const auto spool = this->open_spool();
+    const auto a = header_of(1);
+    const auto b = header_of(1);
+    this->write_frames(*spool, a, 1);
+    this->write_frames(*spool, b, 1);
+    std::vector<std::uint64_t> claimed_by_b;
+    const auto claimed_by_a = spool->claim([&](const Header &h) {
+        if (h.task == b.task)
+            claimed_by_b = spool->claim([&](const Header &inner) {
+                return inner.task == b.task;
+            });
+        return h.task == a.task;
+    });
+    ASSERT_EQ(claimed_by_a, (std::vector<std::uint64_t>{0}));
+    ASSERT_EQ(claimed_by_b, (std::vector<std::uint64_t>{1}));
+    ASSERT_TRUE(spool->segments().empty());
+}
+
 /// @brief it should leave no read offset when a commit races the remove of its segment.
 TEST_F(SpoolTest, LeavesNoOffsetWhenCommitRacesRemove) {
     const auto spool = this->open_spool();
@@ -940,7 +1034,7 @@ TEST_F(SpoolTest, KeepsLastCommitOfTwoReaders) {
 /// the write of the buffer fails, and remove the segment when no frame is left.
 TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
     const auto spool = this->open_spool();
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
     const x::telem::Frame frame{1, x::telem::Series(std::vector<float>(25000, 1.5f))};
     int written = 0;
     x::errors::Error err;
@@ -1054,7 +1148,7 @@ TEST_F(SpoolTest, KeepsTheFramesOfAFailedCloseSync) {
             }
         )
     );
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
     ASSERT_NIL(writer->write(frame_of(1)));
     ASSERT_NIL(writer->write(frame_of(2)));
     ASSERT_OCCURRED_AS(writer->close(), x::errors::Error("test.disk", ""));
@@ -1080,7 +1174,7 @@ TEST_F(SpoolTest, LosesOnlyTheBufferedFramesOfTheCurrentSegment) {
     const auto spool = ASSERT_NIL_P(
         Spool::open(Config{.dir = this->dir, .segment_bytes = two})
     );
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
     // The third frame starts a new segment.
     for (int i = 1; i <= 3; i++)
         ASSERT_NIL(writer->write(frame_of(i)));
@@ -1101,7 +1195,7 @@ TEST_F(SpoolTest, LosesOnlyTheBufferedFramesOfTheCurrentSegment) {
 /// the segment, when the write of the buffer at its close fails.
 TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
     const auto spool = this->open_spool();
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
     ASSERT_NIL(writer->write(frame_of(1)));
     ASSERT_NIL(writer->write(frame_of(2)));
     x::errors::Error err;
@@ -1932,5 +2026,27 @@ TEST_F(SpoolTest, SetsAsideUnknownMagic) {
         ASSERT_NIL(writer->close());
     }
     this->expect_set_aside("0.seg", journal::UNKNOWN_MAGIC);
+}
+
+/// @brief it should find the first timestamp of a frame in its index channels, or in
+/// the time ranges of its series without one.
+TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
+    const Header header{
+        .channels = {1, 2},
+        .indexes = {1, 1},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    };
+    x::telem::Frame indexed;
+    indexed.emplace(1, x::telem::Series(x::telem::Timestamp(30)));
+    indexed.emplace(2, x::telem::Series(1.5f));
+    ASSERT_EQ(first_timestamp(header, indexed), x::telem::Timestamp(30));
+    x::telem::Frame unindexed;
+    auto series = x::telem::Series(1.5f);
+    series.time_range.start = x::telem::Timestamp(20);
+    unindexed.emplace(2, std::move(series));
+    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::Timestamp(20));
+    x::telem::Frame bare;
+    bare.emplace(2, x::telem::Series(1.5f));
+    ASSERT_FALSE(first_timestamp(header, bare).has_value());
 }
 }
