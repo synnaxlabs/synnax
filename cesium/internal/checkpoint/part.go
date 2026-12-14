@@ -24,7 +24,7 @@ func partName(id uint64) string { return fmt.Sprintf("%016x.part", id) }
 // encodePart returns the bytes of the part id that the switch of generation writes in
 // database db, which holds channels, and the record of it that a head holds.
 func encodePart(db, id, generation uint64, channels []channel) ([]byte, part) {
-	b := partFormat.encode(db, body{file: id, second: generation, channels: channels})
+	b := partFormat.encode(db, body{file: id, sequence: generation, channels: channels})
 	p := part{
 		ID:         id,
 		Generation: generation,

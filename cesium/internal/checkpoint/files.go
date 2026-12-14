@@ -111,7 +111,7 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 	}
 	h.parts = bd.parts
 	return h, &state.Snapshot{
-		Sequence: bd.second,
+		Sequence: bd.sequence,
 		Limits:   bd.limits,
 		Channels: stateChannels(bd.channels),
 		Intents:  bd.intents,

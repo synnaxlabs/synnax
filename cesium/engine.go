@@ -85,8 +85,6 @@ type engine struct {
 		sync.RWMutex
 		m map[ChannelKey]map[uint64]*segmentHandles
 	}
-	// head is the generation of the head that recovery used.
-	head uint64
 	// switched is the generation of a log that recovery made live, whose head the
 	// checkpointer writes once it runs, or zero.
 	switched uint64
@@ -155,7 +153,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 			return nil, nil, err
 		}
 	}
-	e.db, e.head = r.db, r.head.Generation
+	e.db = r.db
 	e.stored = set.New[ChannelKey]()
 	for _, ch := range snapshot.Channels {
 		e.stored.Add(ch.Key)

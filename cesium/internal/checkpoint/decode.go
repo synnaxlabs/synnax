@@ -193,8 +193,8 @@ func (f *format) sectionsOf(b []byte, h Header) ([sectionCount + 1]section, erro
 
 func (f *format) parse(b []byte, h Header) (body, error) {
 	bd := body{
-		file:   h.Generation,
-		second: h.sequence,
+		file:     h.Generation,
+		sequence: h.sequence,
 		limits: state.Limits{
 			Segments:   binary.LittleEndian.Uint64(b[40:]),
 			Alignments: binary.LittleEndian.Uint64(b[48:]),

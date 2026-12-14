@@ -113,7 +113,7 @@ func encodeHead(
 ) []byte {
 	return headFormat.encode(db, body{
 		file:     generation,
-		second:   s.Sequence,
+		sequence: s.Sequence,
 		limits:   s.Limits,
 		channels: channels,
 		intents:  s.Intents,
@@ -160,13 +160,13 @@ func stateChannels(channels []channel) []*state.Channel {
 
 // body is what a checkpoint file holds.
 type body struct {
-	// file is the generation of a head or the identity of a part, and second the log
+	// file is the generation of a head or the identity of a part, and sequence the log
 	// sequence of a head or the generation of the switch that wrote a part.
-	file, second uint64
-	limits       state.Limits
-	channels     []channel
-	intents      []uint32
-	parts        []part
+	file, sequence uint64
+	limits         state.Limits
+	channels       []channel
+	intents        []uint32
+	parts          []part
 }
 
 func (f *format) encode(db uint64, bd body) []byte {
@@ -287,7 +287,7 @@ func (f *format) putSector(b []byte, l *layout, db uint64, bd body) {
 	copy(h, magic)
 	binary.LittleEndian.PutUint16(h[8:], formatVersion)
 	h[10] = f.kind
-	putLE64(h[16:], db, bd.file, bd.second)
+	putLE64(h[16:], db, bd.file, bd.sequence)
 	putLE64(h[40:], bd.limits.Segments, bd.limits.Alignments, bd.limits.Parts)
 	putLE64(h[64:], l.length, l.table)
 	binary.LittleEndian.PutUint32(h[80:], uint32(len(f.sections)))

@@ -138,7 +138,7 @@ func (f *flat) part(at []int) {
 	}
 }
 
-// channels returns the segments at, with the key of each in keys, as channels.
+// channelsAt returns the segments at, with the key of each in keys, as channels.
 func (f *flat) channelsAt(at []int, keys []uint32) []channel {
 	var out []channel
 	for i, j := range at {

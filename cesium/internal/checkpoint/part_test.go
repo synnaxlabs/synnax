@@ -148,6 +148,29 @@ var _ = Describe("Parts", func() {
 		Expect(load(2).Channels).To(Equal(whole.Channels))
 	})
 
+	It("Should keep the parts of a loaded head at the next switch of a new owner",
+		func() {
+			whole := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+			switchTo(2, whole, partFile)
+			h, s := MustSucceed2(checkpoint.Read(fs, 2))
+			parts := MustSucceed(checkpoint.LoadParts(fs, h, s))
+			c = MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:         fs,
+				DB:         db,
+				LogSize:    logSize,
+				OnPrepared: func(uint64, error) {},
+				OnFailed:   noFailure,
+				Executor:   goExec,
+				PartSize:   1,
+				Parts:      parts,
+				Live:       2,
+			}))
+			start(c)
+			switchTo(3, s, partFile)
+			Expect(field(3, 0, 0)).To(Equal(uint64(1)))
+			Expect(load(3).Channels).To(Equal(whole.Channels))
+		})
+
 	It("Should set the bit of a dead part segment", func() {
 		switchTo(
 			2,

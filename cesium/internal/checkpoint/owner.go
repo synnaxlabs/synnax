@@ -297,8 +297,8 @@ func cleanFailed(err error, generation uint64) error {
 }
 
 // write writes the parts that the switch of h needs, then the head, then cleans the
-// root. Its error names the step that failed. On a failed write, the head of the
-// attempt is gone and the root synced, and write removes the parts of the attempt and
+// root. Its error names the step that failed. When a failed write leaves no head of the
+// attempt, write removes the parts of the attempt and syncs the root. A failed write
 // keeps the index of the last head.
 func (o *Owner) write(h head) error {
 	pl := o.plan(h.snapshot)
