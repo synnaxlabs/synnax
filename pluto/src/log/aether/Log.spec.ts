@@ -13,6 +13,7 @@ import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { log, type LogEntry } from "@/log/aether";
+import { LINE_END } from "@/log/aether/input";
 import { logTest } from "@/log/aether/testutil";
 import { telem } from "@/telem/aether";
 import { type Handle, renderAether } from "@/testutil/internal";
@@ -1193,6 +1194,7 @@ describe("log/aether/Log", () => {
       expect(leaf.state.selectionStart).toBe(89);
       leaf.drag(ABOVE);
       expect(leaf.state.selectionEnd).toBe(rowEntries(leaf)[0]);
+      expect(leaf.state.selectionEndChar).toBe(0);
     });
 
     it("should keep the end of a drag above the view on its top row", () => {
@@ -1225,6 +1227,7 @@ describe("log/aether/Log", () => {
       leaf.press({ x: 20, y: rowY(leaf, 0) }, false);
       leaf.drag(BELOW);
       expect(leaf.state.selectionEnd).toBe(99);
+      expect(leaf.state.selectionEndChar).toBe(LINE_END);
       expect(leaf.state.scrolling).toBe(false);
     });
 
@@ -2958,27 +2961,54 @@ describe("log/aether/Log", () => {
       expect(cut).toEqual([whole[0].slice(0, -1)]);
     });
 
-    it("should draw a selection box behind the selected characters", () => {
-      const { leaf, recorder } = setup(valued("abcdef", "ghij", "klmnop"), NARROW, {
+    // Renders a selection over the values, and returns the x and width of each box.
+    const boxesOf = (values: string[], selection: Record<string, number>) => {
+      const { leaf, recorder } = setup(valued(...values), NARROW, {
         ...BARE,
-        selectionStart: 0,
-        selectionStartChar: 2,
-        selectionEnd: 2,
-        selectionEndChar: 3,
+        ...selection,
       });
       recorder.clear();
       leaf.render();
-      const boxes = recorder.lower2d.calls
+      return recorder.lower2d.calls
         .filter(({ op }) => op === "rect")
         .map(({ args }) => {
           const [x, , width] = args as number[];
           return [x, width];
         });
+    };
+
+    it("should draw a selection box behind the selected characters", () => {
+      const boxes = boxesOf(["abcdef", "ghij", "klmnop"], {
+        selectionStart: 0,
+        selectionStartChar: 2,
+        selectionEnd: 2,
+        selectionEndChar: 3,
+      });
       expect(boxes).toEqual([
         [PADDING + 2 * CHAR, 4 * CHAR],
         [0, box.width(NARROW)],
         [PADDING, 3 * CHAR],
       ]);
+    });
+
+    it("should give a wide character two columns of a selection box", () => {
+      const boxes = boxesOf(["日本ab"], {
+        selectionStart: 0,
+        selectionStartChar: 1,
+        selectionEnd: 0,
+        selectionEndChar: 3,
+      });
+      expect(boxes).toEqual([[PADDING + 2 * CHAR, 3 * CHAR]]);
+    });
+
+    it("should place a selection box after the sign of a negative number", () => {
+      const boxes = boxesOf(["-123"], {
+        selectionStart: 0,
+        selectionStartChar: 1,
+        selectionEnd: 0,
+        selectionEndChar: 3,
+      });
+      expect(boxes).toEqual([[PADDING, 2 * CHAR]]);
     });
   });
 
