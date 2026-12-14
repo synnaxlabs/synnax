@@ -2150,8 +2150,8 @@ TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithASpoolRefusal) {
     ASSERT_EVENTUALLY_TRUE([&] {
         const auto shown = warnings->snapshot();
         return !shown.empty() && shown.back().first == "Failed to spool frames" &&
-               shown.back().second.find("Free disk space") != std::string::npos &&
-               shown.back().second.find("Dropped 3 frames") != std::string::npos;
+               shown.back().second.contains("Free disk space") &&
+               shown.back().second.contains("Dropped 3 frames");
     }());
     static_cast<void>(forwarder.close());
 }
