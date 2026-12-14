@@ -179,7 +179,6 @@ public:
         cfg(std::move(cfg)),
         devs(devs) {}
 
-    /// @brief clears ports_buf and values_buf, and reserves alloc entries in each.
     void reset_buffer(const size_t alloc) {
         this->ports_buf.clear();
         this->values_buf.clear();
