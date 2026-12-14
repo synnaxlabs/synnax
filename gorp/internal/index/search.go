@@ -114,7 +114,6 @@ func (s *Search[S, K]) setCommitted(key K, text search.Text) {
 	s.committed.SetText(key, text)
 }
 
-// deleteCommitted removes key from committed state.
 func (s *Search[S, K]) deleteCommitted(key K) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -124,21 +124,32 @@ func pace(
 
 var _ = Describe("Join", func() {
 	Describe("Next", func() {
-		It("Should start a new run when the alignments of the primary jump", func() {
-			j := newJoin(2, 0, 0)
-			Expect(j.Push(1, values(10, 20, 30), stamps(0, 1, 2, 3))).To(Succeed())
-			Expect(j.Push(0, values(1, 2), stamps(0, 1, 2))).To(Succeed())
-			Expect(j.Push(0, values(3), stamps(100, 3))).To(Succeed())
-			var out join.Output
-			j.Next(telem.TimeStampMax, &out)
-			got, runs := samples(out)
-			Expect(got).To(Equal([]sample{
-				{1, 0, []float64{1, 10}},
-				{2, 1, []float64{2, 20}},
-				{3, 100, []float64{3, 30}},
-			}))
-			Expect(runs).To(Equal([]int{0, 0, 1}))
-		})
+		DescribeTable(
+			"Should start a new run when the alignments of the primary jump",
+			func(before int) {
+				j := newJoin(2, 0, 0)
+				ss := every(1, float64(before+1), 1)
+				want := make([]sample, len(ss))
+				tens := make([]float64, len(ss))
+				for i, s := range ss {
+					want[i] = sample{s, telem.Alignment(i), []float64{s, 10 * s}}
+					tens[i] = 10 * s
+				}
+				want[before].alignment = 1000
+				Expect(j.Push(1, values(tens...), stamps(0, ss...))).To(Succeed())
+				Expect(j.Push(0, values(ss[:before]...), stamps(0, ss[:before]...))).
+					To(Succeed())
+				Expect(j.Push(0, values(ss[before]), stamps(1000, ss[before]))).
+					To(Succeed())
+				var out join.Output
+				j.Next(telem.TimeStampMax, &out)
+				got, runs := samples(out)
+				Expect(got).To(Equal(want))
+				Expect(runs).To(Equal(append(make([]int, before), 1)))
+			},
+			Entry("after 2 stamps", 2),
+			Entry("after 100 stamps", 100),
+		)
 
 		It("Should give the run at the last stamp a time range that ends after it "+
 			"starts",

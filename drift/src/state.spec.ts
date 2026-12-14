@@ -252,8 +252,7 @@ const withPrerender = async () => {
 
 describe("assignLabel", () => {
   // Any window may open another one, and the one that dispatches is the one that
-  // names it. Waiting for the main window to do the naming left the dispatching
-  // window applying a create the reducer rejects.
+  // names it.
   it("should mint labels for a create dispatched outside the main window", async () => {
     const runtime = new MockRuntime<StoreState>(false, { key: "secondary" });
     const configured = configureMockStore(runtime);

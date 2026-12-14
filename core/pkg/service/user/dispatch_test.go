@@ -62,7 +62,13 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(ctx, u.Key, acts...)).To(Succeed())
 		frames := rec.Snapshot()
 		Expect(frames).To(Equal([]frame{
-			{Key: u.Key, DispatchKey: "dk", Seq: frames[0].Seq, Actions: acts},
+			{
+				Key:         u.Key,
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions:     acts,
+			},
 		}))
 	})
 
@@ -137,6 +143,7 @@ var _ = Describe("Dispatch", func() {
 				{
 					Key:     u.Key,
 					Seq:     frames[0].Seq,
+					ID:      frames[0].ID,
 					Actions: []user.Action{set("role", owner)},
 				},
 			}))

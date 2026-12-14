@@ -47,6 +47,12 @@ describe("Notifier", () => {
     await expect(notifier.wait(TimeSpan.milliseconds(5))).resolves.toBeUndefined();
   });
 
+  it("should hold a waiter for a span longer than setTimeout can hold", async () => {
+    const notifier = new sync.Notifier();
+    expect(await settled(notifier.wait(TimeSpan.days(30)))).toBe(false);
+    notifier.notify();
+  });
+
   it("should wait indefinitely on a null span", async () => {
     const notifier = new sync.Notifier();
     expect(await settled(notifier.wait(null))).toBe(false);

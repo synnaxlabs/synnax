@@ -17,6 +17,21 @@ export const client = createTestClient();
 /** A CSV import that holds one message, Engine, with one field, Rpm. */
 export const ENGINE_CSV = "message,field,start_bit,bit_length\nEngine,Rpm,0,16";
 
+/** An XTCE import that holds one message, Housekeeping, with one field, Mode. */
+export const SPACECRAFT_XTCE = `<SpaceSystem name="Spacecraft">
+  <TelemetryMetaData>
+    <ParameterTypeSet>
+      <IntegerParameterType name="U8"><IntegerDataEncoding/></IntegerParameterType>
+    </ParameterTypeSet>
+    <ParameterSet><Parameter name="Mode" parameterTypeRef="U8"/></ParameterSet>
+    <ContainerSet>
+      <SequenceContainer name="Housekeeping">
+        <EntryList><ParameterRefEntry parameterRef="Mode"/></EntryList>
+      </SequenceContainer>
+    </ContainerSet>
+  </TelemetryMetaData>
+</SpaceSystem>`;
+
 /** Creates an ICD on the Core with a unique name and the given messages. */
 export const createICD = async (
   messages: icd.Message[] = [],

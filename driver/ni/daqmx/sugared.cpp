@@ -34,6 +34,8 @@ static x::errors::Error lateness_error(const Status status) {
             return MISSED_SAMPLE_CLOCK;
         case -DAQmxErrorWaitForNextSampleClockOrReadDetected3OrMoreMissedSampClks:
             return MISSED_SAMPLE_CLOCKS;
+        case -DAQmxErrorMultipleWritesBetweenSampClks:
+            return MULTIPLE_WRITES_PER_CLOCK;
         default:
             return x::errors::NIL;
     }

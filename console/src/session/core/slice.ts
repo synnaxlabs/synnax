@@ -16,6 +16,11 @@ import * as z from "zod";
 // has no business storing, and a new one must not reach the disk by default.
 export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
   insecure: z.boolean(),
+  /**
+   * Whether the Console reaches the Core through its CNSA 2.0 proxy, which offers only
+   * ML-KEM-1024 and AES-256-GCM. Records from older releases have none.
+   */
+  cnsa2: z.boolean().default(false),
   // A record holds no credentials until its first login, so the stored shape
   // accepts them empty where the login form does not.
   username: z.string(),
@@ -91,6 +96,7 @@ const LOCAL: Core = {
   username: "synnax",
   password: "seldon",
   insecure: true,
+  cnsa2: false,
 };
 
 // Releases through 0.61 shipped a default Core for a public demo deployment that no
@@ -132,9 +138,13 @@ export interface StoreState {
   [SLICE_NAME]: SliceState;
 }
 
-export interface SetPayload extends Omit<Core, "key" | "clusterKey" | "user"> {
+export interface SetPayload extends Omit<
+  Core,
+  "key" | "clusterKey" | "user" | "cnsa2"
+> {
   /** The key to store under. A Core the user has just added gets a generated one. */
   key?: string;
+  cnsa2?: boolean;
 }
 
 export type SelectPayload = string;
@@ -179,8 +189,8 @@ const { actions, reducer } = createSlice({
   initialState: ZERO_SLICE_STATE,
   reducers: {
     set: {
-      prepare: ({ key, ...core }: SetPayload) => ({
-        payload: { ...core, key: key ?? uuid.create() },
+      prepare: ({ key, cnsa2 = false, ...core }: SetPayload) => ({
+        payload: { ...core, cnsa2, key: key ?? uuid.create() },
       }),
       reducer: (state, { payload }: PayloadAction<Core>) => {
         // The cached cluster and user are the last ones this record reached, not a

@@ -174,17 +174,17 @@ In the **Authentication** section, select the **Type**.
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
 keys, not plain text. `username` is plain text.
 
-| Console option     | Python type                        | Fields                 |
-| ------------------ | ---------------------------------- | ---------------------- |
-| None               | `http.server.NoneAuth`             |                        |
-| Bearer token       | `http.server.BearerAuth`           | `token`                |
-| API key, header    | `http.server.APIKeyHeaderAuth`     | `key`, `header`        |
-| API key, parameter | `http.server.APIKeyQueryParamAuth` | `key`, `parameter`     |
-| Basic              | `http.server.BasicAuth`            | `username`, `password` |
+| Console option     | Python type                      | Fields                 |
+| ------------------ | -------------------------------- | ---------------------- |
+| None               | `http.auth.NoneAuth`             |                        |
+| Bearer token       | `http.auth.BearerAuth`           | `token`                |
+| API key, header    | `http.auth.APIKeyHeaderAuth`     | `key`, `header`        |
+| API key, parameter | `http.auth.APIKeyQueryParamAuth` | `key`, `parameter`     |
+| Basic              | `http.auth.BasicAuth`            | `username`, `password` |
 
 ```python
 token = client.secrets.create(name="Weather station token", value="<token>")
-auth = http.server.BearerAuth(token=token.key)
+auth = http.auth.BearerAuth(token=token.key)
 ```
 
 Then pass `auth=auth` to `http.server.Server`. In TypeScript, `auth` is an object with a

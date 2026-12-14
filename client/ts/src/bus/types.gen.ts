@@ -35,7 +35,7 @@ export const pollZ = z.object({
    * query is the request that the device must receive before it answers. The task
    * frames it with the framing of the ICD.
    */
-  query: binary.bytesZ.check(zod.minBytes(1)),
+  query: binary.bytesZ.check(zod.minBytes(1, { label: "Query" })),
   /** rate is how often the task sends the query, in Hertz. */
   rate: z.number().gt(0).max(1000000000).default(1),
 });
@@ -72,6 +72,12 @@ export const readEntryZ = z.object({
    * match rule it meets.
    */
   messages: icd.readMessageZ.array().default(() => []),
+  /**
+   * startRequest is the request that the device must receive once each time the
+   * connection opens, before it sends, such as a subscribe message. The task frames it
+   * with the framing of the ICD. Empty when the device needs none.
+   */
+  startRequest: binary.bytesZ.default(() => new Uint8Array()),
   /**
    * poll is the query that asks the device to send. Absent when the device sends on its
    * own.

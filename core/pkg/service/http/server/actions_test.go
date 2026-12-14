@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
@@ -36,7 +37,7 @@ var _ = Describe("Actions", func() {
 			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
-			Auth:                  server.Auth{Variant: server.NoneAuth{}},
+			Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 		}
 	})
 	set := func(path []string, value any) server.Action {
@@ -79,7 +80,7 @@ var _ = Describe("Actions", func() {
 			[]string{"auth"},
 			map[string]any{"type": "bearer", "token": token.String()},
 		)))
-		Expect(res.Auth.Variant).To(Equal(server.BearerAuth{Token: token}))
+		Expect(res.Auth.Variant).To(Equal(auth.BearerAuth{Token: token}))
 	})
 
 	It("Should ignore a set guarded for another transport", func() {

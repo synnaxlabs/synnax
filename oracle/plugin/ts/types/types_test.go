@@ -74,6 +74,27 @@ var _ = Describe("TS Types Plugin", func() {
 				ToNotContain("z.number().array()")
 		})
 
+		It("Should drop unknown values of an enum list", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Tag enum {
+					a = "a"
+
+					@unknown drop
+				}
+
+				Doc struct {
+					tags Tag[] = []
+					more Tag[]?
+				}
+			`, "doc", loader, typesPlugin)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"tags: zod.dropUnknown(tagZ).default(() => [])",
+				"more: zod.nullToUndefined(zod.dropUnknown(tagZ))",
+			)
+		})
+
 		It("Should generate the recursive Where of a filter", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
@@ -522,15 +543,7 @@ var _ = Describe("TS Types Plugin", func() {
 					tags string[]?
 				}
 			`
-			table, diag := Analyze(source, "ranger", loader)
-			Expect(diag.Ok()).To(BeTrue())
-
-			req := &plugin.Request{
-				Resolutions: table,
-			}
-
-			resp := MustSucceed(typesPlugin.Generate(req))
-
+			resp := MustGenerate(source, "ranger", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			// Required arrays default a missing array to [] (the server omits a nil
 			// array) while still validating a present array.
@@ -560,19 +573,11 @@ var _ = Describe("TS Types Plugin", func() {
 					}
 				}
 			`
-			table, diag := Analyze(source, "user", loader)
-			Expect(diag.Ok()).To(BeTrue())
-
-			req := &plugin.Request{
-				Resolutions: table,
-			}
-
-			resp := MustSucceed(typesPlugin.Generate(req))
-
+			resp := MustGenerate(source, "user", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			Expect(
 				content,
-			).To(ContainSubstring(`name: z.string().min(1).check(zod.maxLength(255))`))
+			).To(ContainSubstring(`name: z.string().min(1, "Name is required").check(zod.maxLength(255, { label: "Name", when: zod.filled }))`))
 			Expect(content).To(ContainSubstring(`email: z.string()`))
 			Expect(content).To(ContainSubstring(`age: z.int32().min(0).max(150)`))
 		})
@@ -792,15 +797,7 @@ var _ = Describe("TS Types Plugin", func() {
 					state TaskState
 				}
 			`
-			table, diag := Analyze(source, "task", loader)
-			Expect(diag.Ok()).To(BeTrue())
-
-			req := &plugin.Request{
-				Resolutions: table,
-			}
-
-			resp := MustSucceed(typesPlugin.Generate(req))
-
+			resp := MustGenerate(source, "task", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			// Int enums generate a TypeScript enum and z.enum(EnumName)
 			Expect(content).To(ContainSubstring(`export enum TaskState`))
@@ -851,15 +848,7 @@ var _ = Describe("TS Types Plugin", func() {
 					data_type DataType
 				}
 			`
-			table, diag := Analyze(source, "telem", loader)
-			Expect(diag.Ok()).To(BeTrue())
-
-			req := &plugin.Request{
-				Resolutions: table,
-			}
-
-			resp := MustSucceed(typesPlugin.Generate(req))
-
+			resp := MustGenerate(source, "telem", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			// String enums generate a const array and z.enum(ARRAY)
 			Expect(
@@ -1032,6 +1021,19 @@ var _ = Describe("TS Types Plugin", func() {
 				ExpectContent(resp, "types.gen.ts").
 					ToContain(`import { binary } from "@synnaxlabs/x";`)
 			})
+
+			It("Should default a bytes field to a new empty Uint8Array", func() {
+				source := `
+					@ts output "out"
+
+					Test struct {
+						field bytes = ""
+					}
+				`
+				resp := MustGenerate(source, "test", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain("field: binary.bytesZ.default(() => new Uint8Array())")
+			})
 		})
 
 		Context("@ts to_number directive", func() {
@@ -1082,15 +1084,7 @@ var _ = Describe("TS Types Plugin", func() {
 					my_long_field_name string
 				}
 			`
-				table, diag := Analyze(source, "ranger", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "ranger", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring(`createdAt:`))
 				Expect(content).To(ContainSubstring(`timeRange:`))
@@ -1112,20 +1106,14 @@ var _ = Describe("TS Types Plugin", func() {
 					last_name string?
 				}
 			`
-				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "user", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring(`export const newZ = z.object({`))
 				Expect(content).To(ContainSubstring(`key: z.uuid().optional()`))
 				Expect(content).To(ContainSubstring(`username: z.string()`))
-				Expect(content).To(ContainSubstring(`password: z.string().min(1)`))
+				Expect(
+					content,
+				).To(ContainSubstring(`password: z.string().min(1, "Password is required")`))
 				Expect(content).To(ContainSubstring(`firstName: z.string().optional()`))
 				Expect(content).To(ContainSubstring(`lastName: z.string().optional()`))
 				Expect(
@@ -1144,15 +1132,7 @@ var _ = Describe("TS Types Plugin", func() {
 					status string?
 				}
 			`
-			table, diag := Analyze(source, "device", loader)
-			Expect(diag.Ok()).To(BeTrue())
-
-			req := &plugin.Request{
-				Resolutions: table,
-			}
-
-			resp := MustSucceed(typesPlugin.Generate(req))
-
+			resp := MustGenerate(source, "device", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			// An optional (?) field uses .optional() in TypeScript
 			Expect(content).To(ContainSubstring(`status: z.string().optional()`))
@@ -1170,15 +1150,7 @@ var _ = Describe("TS Types Plugin", func() {
 					actions string[]
 				}
 			`
-				table, diag := Analyze(source, "policy", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "policy", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Required arrays default a missing array to [] without double-wrapping
 				// z.array.
@@ -1202,15 +1174,7 @@ var _ = Describe("TS Types Plugin", func() {
 					operations string[]?
 				}
 			`
-				table, diag := Analyze(source, "channel", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "channel", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Optional arrays use nullToUndefined with array schema
 				Expect(
@@ -1230,15 +1194,7 @@ var _ = Describe("TS Types Plugin", func() {
 					layout record
 				}
 			`
-				table, diag := Analyze(source, "workspace", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "workspace", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Required record fields default a missing record to {} (the server
 				// omits a nil record).
@@ -1259,15 +1215,7 @@ var _ = Describe("TS Types Plugin", func() {
 					layout record?
 				}
 			`
-				table, diag := Analyze(source, "workspace", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "workspace", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Optional record fields use zod.nullToUndefined to convert null ->
 				// undefined
@@ -1288,15 +1236,7 @@ var _ = Describe("TS Types Plugin", func() {
 					layout record?
 				}
 			`
-				table, diag := Analyze(source, "workspace", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "workspace", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Optional record fields also use zod.nullToUndefined
 				Expect(
@@ -1318,15 +1258,7 @@ var _ = Describe("TS Types Plugin", func() {
 					}
 				}
 			`
-				table, diag := Analyze(source, "workspace", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "workspace", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Required record fields with preserve_case wrap with
 				// caseconv.preserveCase
@@ -1350,15 +1282,7 @@ var _ = Describe("TS Types Plugin", func() {
 					}
 				}
 			`
-				table, diag := Analyze(source, "workspace", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "workspace", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Optional record fields with preserve_case wrap with
 				// caseconv.preserveCase
@@ -1382,15 +1306,7 @@ var _ = Describe("TS Types Plugin", func() {
 					}
 				}
 			`
-				table, diag := Analyze(source, "task", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "task", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// A caller's schema carries its own case markers.
 				Expect(
@@ -1443,15 +1359,7 @@ var _ = Describe("TS Types Plugin", func() {
 					}
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Parent should have preserve_case
 				Expect(content).To(ContainSubstring(`export const parentZ`))
@@ -1474,15 +1382,7 @@ var _ = Describe("TS Types Plugin", func() {
 					first_name string @validate required
 				}
 			`
-				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "user", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -1505,15 +1405,7 @@ var _ = Describe("TS Types Plugin", func() {
 					@ts use_input
 				}
 			`
-			table, diag := Analyze(source, "workspace", loader)
-			Expect(diag.Ok()).To(BeTrue())
-
-			req := &plugin.Request{
-				Resolutions: table,
-			}
-
-			resp := MustSucceed(typesPlugin.Generate(req))
-
+			resp := MustGenerate(source, "workspace", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			Expect(
 				content,
@@ -1539,15 +1431,7 @@ var _ = Describe("TS Types Plugin", func() {
 					@ts use_input
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Type should use z.input
 				Expect(content).To(ContainSubstring(`z.input<`))
@@ -1563,15 +1447,7 @@ var _ = Describe("TS Types Plugin", func() {
 					name string
 				}
 			`
-			table, diag := Analyze(source, "workspace", loader)
-			Expect(diag.Ok()).To(BeTrue())
-
-			req := &plugin.Request{
-				Resolutions: table,
-			}
-
-			resp := MustSucceed(typesPlugin.Generate(req))
-
+			resp := MustGenerate(source, "workspace", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			Expect(
 				content,
@@ -1594,15 +1470,7 @@ var _ = Describe("TS Types Plugin", func() {
 					elem Type?
 				}
 			`
-				table, diag := Analyze(source, "arc", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "arc", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring(`export type Type = {`))
 				Expect(
@@ -1625,15 +1493,7 @@ var _ = Describe("TS Types Plugin", func() {
 					children Node[]?
 				}
 			`
-				table, diag := Analyze(source, "tree", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "tree", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring(`export type Node = {`))
 				Expect(
@@ -1718,15 +1578,7 @@ var _ = Describe("TS Types Plugin", func() {
 					last MosaicNode?
 				}
 			`
-				table, diag := Analyze(source, "mosaic", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "mosaic", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring(`export type MosaicNode = {`))
 				Expect(
@@ -1758,15 +1610,7 @@ var _ = Describe("TS Types Plugin", func() {
 					type Type
 				}
 			`
-				table, diag := Analyze(source, "arc", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "arc", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -1796,15 +1640,7 @@ var _ = Describe("TS Types Plugin", func() {
 					group Group
 				}
 			`
-				table, diag := Analyze(source, "mosaic", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "mosaic", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(content).ToNot(ContainSubstring(`groupZ: z.ZodType`))
 			},
@@ -1821,15 +1657,7 @@ var _ = Describe("TS Types Plugin", func() {
 					children TreeNode<K>[]?
 				}
 			`
-				table, diag := Analyze(source, "tree", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "tree", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -1854,15 +1682,7 @@ var _ = Describe("TS Types Plugin", func() {
 					children MapNode<K, V>[]?
 				}
 			`
-				table, diag := Analyze(source, "tree", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "tree", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -1917,15 +1737,7 @@ var _ = Describe("TS Types Plugin", func() {
 					name string
 				}
 			`
-				table, diag := Analyze(source, "simple", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "simple", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -1954,15 +1766,7 @@ var _ = Describe("TS Types Plugin", func() {
 					config Config
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// The 'type' field should use: type ?? z.string() since Type extends
 				// string
@@ -1999,15 +1803,7 @@ var _ = Describe("TS Types Plugin", func() {
 					value string
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -2037,15 +1833,7 @@ var _ = Describe("TS Types Plugin", func() {
 					upper T
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -2084,15 +1872,7 @@ var _ = Describe("TS Types Plugin", func() {
 					}
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Even with concrete_types, fields using type params should have the
 				// fallback pattern
@@ -2135,15 +1915,7 @@ var _ = Describe("TS Types Plugin", func() {
 					}
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// The parent Task should still have the fallback pattern
 				Expect(
@@ -2167,15 +1939,7 @@ var _ = Describe("TS Types Plugin", func() {
 					config Config
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -2200,15 +1964,7 @@ var _ = Describe("TS Types Plugin", func() {
 					data    Data
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -2234,15 +1990,7 @@ var _ = Describe("TS Types Plugin", func() {
 					statusData StatusData
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
@@ -2274,15 +2022,7 @@ var _ = Describe("TS Types Plugin", func() {
 					email string
 				}
 			`
-				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
-
-				req := &plugin.Request{
-					Resolutions: table,
-				}
-
-				resp := MustSucceed(typesPlugin.Generate(req))
-
+				resp := MustGenerate(source, "test", loader, typesPlugin)
 				content := string(resp.Files[0].Content)
 				// Parent should be a regular z.object
 				Expect(
@@ -2313,15 +2053,7 @@ var _ = Describe("TS Types Plugin", func() {
 					email string
 				}
 			`
-			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
-
-			req := &plugin.Request{
-				Resolutions: table,
-			}
-
-			resp := MustSucceed(typesPlugin.Generate(req))
-
+			resp := MustGenerate(source, "test", loader, typesPlugin)
 			content := string(resp.Files[0].Content)
 			// Child should use .omit() then .extend()
 			Expect(content).To(ContainSubstring(`export const childZ = parentZ`))

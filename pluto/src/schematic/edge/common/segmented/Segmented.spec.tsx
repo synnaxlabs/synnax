@@ -130,7 +130,6 @@ const drag = async (
   fireEvent.pointerUp(window, { ...POINTER, clientX: to.x, clientY: to.y });
 };
 
-// One copy of the label "LOX", 30 percent along LINE.
 const LOX_COPY: Lines.Label = {
   text: "LOX",
   size: 10,

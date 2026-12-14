@@ -85,6 +85,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Devices, func(e device.Device, _ int) resource.ID {
+		return device.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the NI devices of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
+	return bind.Replay[CreateResponse, device.Key]{
+		Index: s.cfg.Device.Idempotency(),
+		Keys: func(res CreateResponse) []device.Key {
+			return lo.Map(
+				res.Devices,
+				func(e device.Device, _ int) device.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[device.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Device.NewRetrieve().
+				Where(device.MatchKeys(rec.Keys...)).
+				Entries(&res.Devices).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Devices {
+				res.Devices[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given devices.
 func (s *Service) Create(
 	ctx context.Context,

@@ -159,6 +159,12 @@ var _ = Describe("Provision", func() {
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
+			"Driver calculations",
+			"Driver Calculation View Access",
+			resource.TypeCalculation,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
 			"Driver certificates",
 			"Driver Certificate Access",
 			resource.TypeCertificate,

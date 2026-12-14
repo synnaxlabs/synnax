@@ -92,7 +92,10 @@ var _ = Describe("Folders that hold a built-in name", func() {
 		return kept
 	}
 
-	DescribeTable("Should move a top-level folder and a channel that hold the name",
+	// Names are unique in a folder, so Declare moves only the top-level holders of a
+	// built-in's name.
+	DescribeTable("Should move a top-level folder that holds the name, and keep the "+
+		"name of a channel in a folder",
 		func(ctx SpecContext, inside bool) {
 			name := UniqueChannelName()
 			top := createFolder(ctx, name, nil)
@@ -113,12 +116,12 @@ var _ = Describe("Folders that hold a built-in name", func() {
 			Expect(declare(ctx, &ch)).To(Succeed())
 			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(ch.Group).To(BeNil())
-			moved := retrieve(ctx, held.Key())
-			Expect(moved.Name).ToNot(Equal(name))
-			Expect(moved.Group).To(HaveValue(Equal(parent)))
+			kept := retrieve(ctx, held.Key())
+			Expect(kept.Name).To(Equal(name))
+			Expect(kept.Group).To(HaveValue(Equal(parent)))
 			renamed := folderName(ctx, top.Key)
 			Expect(renamed).ToNot(Equal(name))
-			Expect(warnings(ctx, "Renamed channel", moved.Name)).To(HaveLen(1))
+			Expect(warnings(ctx, "Renamed channel", name)).To(BeEmpty())
 			Expect(warnings(ctx, "Renamed folder", renamed)).To(HaveLen(1))
 		},
 		Entry("when the channel is in the folder", true),

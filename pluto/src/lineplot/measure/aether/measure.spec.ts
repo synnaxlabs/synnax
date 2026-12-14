@@ -49,15 +49,11 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
 const arcs = (recorder: canvasTest.Recorder): number =>
   recorder.upper2d.calls.filter((c) => c.op === "arc").length;
 
-// The pointer over the measure, over another component, or off the canvas.
-type Pointer = "measure" | "other" | null;
+// HOVER is a pointer over the plot, near the first point.
+const HOVER = { x: 300, y: 150 };
 
-const mount = (
-  relative: boolean,
-  broken = false,
-  pointer: Pointer = null,
-  recorder: canvasTest.Recorder = canvasTest.record(),
-) => {
+// create mounts a measure with two clicks, on a relative x axis when relative is true.
+const create = (relative: boolean, recorder: canvasTest.Recorder): measure.Measure => {
   const h = renderAether(Requestor, {
     state: {},
     theming: { theme: theme.themeZ.parse(theme.SYNNAX_DARK), fontURLs: [] },
@@ -74,22 +70,28 @@ const mount = (
       },
     },
   });
-  if (pointer === "measure") h.point({ x: 300, y: 150 });
-  else if (pointer === "other")
-    h.providers.render?.pointer.set({
-      position: { x: 300, y: 150 },
-      target: ["other"],
-    });
+  return h.child<measure.Measure>(MEASURE_KEY);
+};
+
+const mount = (
+  relative: boolean,
+  broken = false,
+  pointer: xy.XY | null = null,
+  recorder: canvasTest.Recorder = canvasTest.record(),
+) => {
+  const m = create(relative, recorder);
   const one = point(
     { x: 0.75, y: 0.75 },
     { x: Number(TimeSpan.seconds(10).valueOf()), y: 0 },
   );
   const two = point({ x: 0.25, y: 0.25 }, { x: 0, y: 10 });
-  h.child<measure.Measure>(MEASURE_KEY).render({
+  canvasTest.frame(m, {
     findByXDecimal: (x) => [x > 0.5 ? one : two],
     findByXValue: (x) => [x > 0 ? one : two],
     closedBetween: () => broken,
     region: REGION,
+    canvases: ["upper2d"],
+    pointer,
   });
   const lines = recorder.upper2d.calls.filter((c) => c.op === "lineTo").length;
   return { texts: texts(recorder), lines, recorder };
@@ -126,15 +128,42 @@ describe("Measure", () => {
     expect(mount(true).texts).toContain("T+10.000 s");
   });
 
-  describe("hover", () => {
-    it("should circle the point nearest the pointer over the plot", () => {
-      expect(arcs(mount(false, false, "measure").recorder)).toBeGreaterThan(
-        arcs(mount(false).recorder),
-      );
+  describe("layout", () => {
+    it("should lay out the value nearest the pointer, and none with no pointer", () => {
+      const m = create(false, canvasTest.record());
+      const ctx = {
+        findByXDecimal: () => [point({ x: 0.75, y: 0.75 }, { x: 1, y: 0 })],
+        findByXValue: () => [],
+        closedBetween: () => false,
+        region: REGION,
+        canvases: ["upper2d" as const],
+      };
+      expect(m.layout({ ...ctx, pointer: HOVER }).hover?.key).toEqual("line");
+      expect(m.layout({ ...ctx, pointer: null }).hover).toBeNull();
     });
 
-    it("should circle no point for a pointer over another component", () => {
-      expect(arcs(mount(false, false, "other").recorder)).toBe(
+    it("should skip a line with no value at the pointer", () => {
+      const m = create(false, canvasTest.record());
+      // A hidden line, or one with no sample at the pointer, reports no value.
+      const missing = { ...point({ x: 0, y: 0 }, { x: NaN, y: NaN }), key: "missing" };
+      const found = point({ x: 0.75, y: 0.75 }, { x: 1, y: 0 });
+      const ctx = {
+        findByXValue: () => [],
+        closedBetween: () => false,
+        region: REGION,
+        canvases: ["upper2d" as const],
+        pointer: { x: 10, y: 190 },
+      };
+      expect(
+        m.layout({ ...ctx, findByXDecimal: () => [missing, found] }).hover?.key,
+      ).toEqual("line");
+      expect(m.layout({ ...ctx, findByXDecimal: () => [missing] }).hover).toBeNull();
+    });
+  });
+
+  describe("hover", () => {
+    it("should circle the point nearest the pointer over the plot", () => {
+      expect(arcs(mount(false, false, HOVER).recorder)).toBeGreaterThan(
         arcs(mount(false).recorder),
       );
     });

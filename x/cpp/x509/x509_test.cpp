@@ -133,6 +133,7 @@ TEST(CertificateTest, ParsePem) {
         cert.sha256(),
         "7b42752d0bb377f9c35ac660d491fa8fa46e5b8885fd41a2650f19f8bd52309e"
     );
+    ASSERT_EQ(cert.key_bits(), 256);
 }
 
 /// @brief it should give the subject and issuer as Go's pkix.Name.String() does.

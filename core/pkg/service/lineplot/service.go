@@ -180,6 +180,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Idempotency returns the idempotency index of line plots.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a new query builder for retrieving line plots from Synnax.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

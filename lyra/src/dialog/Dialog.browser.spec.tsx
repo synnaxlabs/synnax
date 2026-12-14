@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
 // The pure entry leaves the act environment of the browser specs alone.
 import { act, cleanup, fireEvent, render } from "@testing-library/react/pure";
 import {
@@ -621,6 +622,18 @@ describe("Dialog", () => {
         expect(document.activeElement).toBe(button("Add"));
       });
 
+      it("should skip a control that visibility hides", async () => {
+        await openDropdown(
+          <>
+            {SEARCH}
+            <button style={{ visibility: "hidden" }}>Hidden</button>
+            <button>Add</button>
+          </>,
+        );
+        await userEvent.tab();
+        expect(document.activeElement).toBe(button("Add"));
+      });
+
       it("should close and pass the trigger on Tab from its last field", async () => {
         await openDropdown(SEARCH);
         await userEvent.tab();
@@ -839,6 +852,21 @@ describe("Dialog", () => {
         expect(document.activeElement).toBe(button("Save"));
       });
 
+      it("should skip a control that visibility hides", async () => {
+        await openModal(
+          <>
+            <input aria-label="First" />
+            <div style={{ visibility: "hidden" }}>
+              <button>Hidden</button>
+            </div>
+            <button>Save</button>
+          </>,
+        );
+        field("First").focus();
+        await userEvent.tab();
+        expect(document.activeElement).toBe(button("Save"));
+      });
+
       it("should leave a Tab that a field handles to that field", async () => {
         await openModal(
           <>
@@ -968,31 +996,35 @@ describe("Dialog", () => {
     });
 
     describe("position", () => {
-      it("should place a modal that grows in the frame that it grows", async () => {
-        const { dialog } = await openModal(<GrowingBody />);
-        const surface = surfaceOf(dialog);
-        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
-        // This observer comes after the frame's, so it reads the class that the frame
-        // set for the same size, before the browser paints it.
-        const seen: boolean[] = [];
-        const observer = new ResizeObserver(() =>
-          seen.push(surface.classList.contains(shifted)),
-        );
-        observer.observe(surface);
-        onTestFinished(() => observer.disconnect());
-        await expect.poll(() => seen).toEqual([false]);
-        await userEvent.click(button("Grow"));
-        await expect.element(surface).toHaveClass(shifted);
-        expect(seen).toEqual([false, true]);
-      });
-
-      it("should not commit other updates as it moves a modal that grows", async () => {
+      /** @returns the ResizeObserver loop errors that the window reports. */
+      const watchLoops = (): string[] => {
         const loops: string[] = [];
         const handleError = ({ message }: ErrorEvent): void => {
           if (message.startsWith("ResizeObserver loop")) loops.push(message);
         };
         window.addEventListener("error", handleError);
         onTestFinished(() => window.removeEventListener("error", handleError));
+        return loops;
+      };
+
+      it("should not loop the observer when a move changes the size of a modal", async () => {
+        const loops = watchLoops();
+        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
+        // As WebKit does when a restyle lays out a scrollbar of the body again.
+        const grow = document.createElement("style");
+        grow.textContent = `.${shifted}::after { content: ""; height: 6px; }`;
+        document.head.appendChild(grow);
+        onTestFinished(() => grow.remove());
+        const { dialog } = await openModal(<GrowingBody />);
+        const surface = surfaceOf(dialog);
+        await userEvent.click(button("Grow"));
+        await expect.element(surface).toHaveClass(shifted);
+        await scheduler.nextFrame();
+        expect(loops).toEqual([]);
+      });
+
+      it("should not commit other updates as it moves a modal that grows", async () => {
+        const loops = watchLoops();
         const { dialog } = await openModal(<TwiceGrowingBody />);
         const surface = surfaceOf(dialog);
         await userEvent.click(button("Grow"));
@@ -1003,6 +1035,64 @@ describe("Dialog", () => {
           .element(surface)
           .toHaveClass(CSS.BM("dialog", "modal", "position", "shifted"));
         expect(loops).toEqual([]);
+      });
+    });
+
+    describe("pending", () => {
+      /** Opens a pending modal, and returns a function that ends its pending state. */
+      const openPending = async (onVisibleChange = vi.fn()) => {
+        let settle = (): void => {};
+        const Pending = (): ReactElement => {
+          const [pending, setPending] = useState(true);
+          settle = () => setPending(false);
+          return (
+            <Dialog.Frame
+              variant="modal"
+              visible
+              pending={pending}
+              onVisibleChange={onVisibleChange}
+            >
+              <Dialog.Dialog aria-label="Pending">
+                <p>Content</p>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          );
+        };
+        await renderThemed(
+          <Shortcut.Provider>
+            <Pending />
+          </Shortcut.Provider>,
+        );
+        const dialog = document.querySelector("dialog");
+        assert(dialog instanceof HTMLDialogElement);
+        return { dialog, settle: () => act(settle), onVisibleChange };
+      };
+
+      it("should hold the page but draw nothing that the eye or a screen reader finds", async () => {
+        const { dialog } = await openPending();
+        expect(dialog.matches(":modal")).toBe(true);
+        expect(getComputedStyle(dialog).visibility).toBe("hidden");
+        expect(page.getByRole("dialog").query()).toBeNull();
+        expect(page.getByText("Content").query()).not.toBeNull();
+      });
+
+      it("should draw and take the focus once pending ends", async () => {
+        const { dialog, settle } = await openPending();
+        settle();
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        expect(document.activeElement).toBe(dialog);
+      });
+
+      it("should close on Escape while pending", async () => {
+        const { onVisibleChange } = await openPending();
+        await userEvent.keyboard("{Escape}");
+        expect(onVisibleChange).toHaveBeenCalledWith(false);
+      });
+
+      it("should close on a click on the page while pending", async () => {
+        const { onVisibleChange } = await openPending();
+        await userEvent.click(document.body, { force: true });
+        expect(onVisibleChange).toHaveBeenCalledWith(false);
       });
     });
 

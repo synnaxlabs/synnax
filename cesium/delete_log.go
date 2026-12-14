@@ -33,7 +33,8 @@ import (
 // deleteLog deletes keys as Delete does on the pointer log layout. It logs a delete
 // intent for each key in one entry, and returns once the entry is durable. Run then
 // removes their files. A key that already has a live intent gets no new intent, and Run
-// tries its removal again. The caller holds db.mu.
+// tries its removal again. It returns ErrDBClosed when the stop of Run closed the log
+// first. The caller holds db.mu.
 func (db *DB) deleteLog(keys []ChannelKey) error {
 	asked := lo.Uniq(keys)
 	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
@@ -51,6 +52,9 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 		entry.Add(&log.Intent{Key: key})
 	}
 	if _, err := db.engine.log.Append(&entry).Wait(); err != nil {
+		if errors.Is(err, log.ErrClosed) {
+			err = errors.Join(err, ErrDBClosed)
+		}
 		return err
 	}
 	for _, key := range keys {
@@ -306,7 +310,7 @@ func (db *DB) readRangeDelete(
 	for _, k := range lo.Uniq(keys) {
 		ch, ok := db.mu.channels[k]
 		if !ok || ch.Virtual {
-			return nil, 0, nil, channel.Wrap(k, channel.ErrNotFound)
+			return nil, 0, nil, db.noChannelError(k)
 		}
 		if ch.IsIndex {
 			indexes = append(indexes, ch.Channel)
@@ -325,12 +329,16 @@ func (db *DB) readRangeDelete(
 // entry in the order of chs, and returns their keys. drops is the count of Drops when
 // the caller read chs. A claim of the state keeps commits out of tr from the cuts to
 // the end of the delete. It returns an error that wraps channel.ErrNotFound when a Drop
-// after drops took one of chs.
+// after drops took one of chs, and ErrDBClosed once the engine starts to close.
 func (e *engine) deleteRange(
 	chs []Channel,
 	drops uint64,
 	tr telem.TimeRange,
 ) ([]ChannelKey, error) {
+	if !e.appends.enter() {
+		return nil, ErrDBClosed
+	}
+	defer e.appends.exit()
 	keys := make([]uint32, len(chs))
 	byKey := make(map[ChannelKey]Channel, len(chs))
 	var buf []byte
@@ -417,7 +425,7 @@ func (e *engine) cutPointer(
 	left bool,
 ) (*log.Cut, error) {
 	p := edge.Pointer
-	c := e.openStamps(rd, ch.Clock(), edge)
+	c := e.openStamps(rd, edge.Segment.Clock, edge)
 	k, stamp, err := c.search(at, left)
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err
@@ -551,7 +559,6 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 	return telem.TimeStamp(stamp), err
 }
 
-// close closes the handle of the segment that r reads.
 func (r *stampReader) close() error {
 	if r.h == nil {
 		return nil

@@ -44,9 +44,7 @@ var _ = Describe("Stream", Ordered, func() {
 			StreamWriteDeadline: testutil.WriteDeadline,
 		}))
 		server = router.NewStreamServer[testutil.Request, testutil.Response]("/")
-		client = MustSucceed(fhttp.NewStreamClient[testutil.Request, testutil.Response](
-			fhttp.StreamClientConfig{Codec: json.Codec, Errors: errorCodec()},
-		))
+		client = &plainStreamClient{}
 		addr = serveRouter(router)
 	})
 
@@ -56,14 +54,6 @@ var _ = Describe("Stream", Ordered, func() {
 		address.Address,
 	) {
 		return server, client, addr
-	})
-
-	Describe("NewStreamClient", func() {
-		It("Should reject a config without an error codec", func() {
-			Expect(fhttp.NewStreamClient[testutil.Request, testutil.Response](
-				fhttp.StreamClientConfig{Codec: json.Codec},
-			)).Error().To(MatchError(ContainSubstring("errors: must be non-nil")))
-		})
 	})
 
 	Describe("Report", func() {
@@ -196,6 +186,103 @@ var _ = Describe("Stream", Ordered, func() {
 			ownAddr := serveRouter(router)
 			stream := MustSucceed(client.Stream(ctx, ownAddr))
 			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		})
+	})
+
+	Describe("Server receive after the client closes", func() {
+		It("Should return the same error on every call", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			errs := make(chan error, 2)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				_, err := stream.Receive()
+				errs <- err
+				_, err = stream.Receive()
+				errs <- err
+				return nil
+			})
+			ownAddr := serveRouter(router)
+			stream := MustSucceed((&plainStreamClient{}).Stream(ctx, ownAddr))
+			Expect(stream.CloseSend()).To(Succeed())
+			Eventually(errs).Should(Receive(MatchError(io.EOF)))
+			Eventually(errs).Should(Receive(MatchError(io.EOF)))
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		})
+	})
+
+	Describe("Handler that returns while a Receive blocks", func() {
+		It("Should not read the connection from two goroutines", func(
+			ctx SpecContext,
+		) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			DeferCleanup(router.Stop)
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			received := make(chan error, 1)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				started := make(chan struct{})
+				go func() {
+					close(started)
+					_, err := stream.Receive()
+					received <- err
+				}()
+				<-started
+				return nil
+			})
+			served := make(chan any, 1)
+			_, ownAddr := serve(http.HandlerFunc(func(
+				w http.ResponseWriter,
+				r *http.Request,
+			) {
+				defer func() { served <- recover() }()
+				router.ServeHTTP(w, r)
+			}), true)
+			stream := MustSucceed(client.Stream(ctx, ownAddr))
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Eventually(received).Should(Receive())
+			Eventually(served).Should(Receive(BeNil()))
+		})
+	})
+
+	Describe("Negative write deadline", func() {
+		It("Should send with no write deadline", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: -1,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				req, err := stream.Receive()
+				if err != nil {
+					return err
+				}
+				return stream.Send(testutil.Response(req))
+			})
+			ownAddr := serveRouter(router)
+			stream := MustSucceed((&plainStreamClient{}).Stream(ctx, ownAddr))
+			Expect(stream.Send(testutil.Request{ID: 3})).To(Succeed())
+			Expect(MustSucceed(stream.Receive()).ID).To(Equal(3))
 			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
 		})
 	})

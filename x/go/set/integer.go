@@ -57,8 +57,8 @@ func (s *Integer[T]) Insert(nums ...T) {
 	s.insert(r)
 }
 
-// Remove removes all integers in nums from s. Remove is idempotent, so you can call
-// remove from a set s even if some or all integers in nums do not exist in s.
+// Remove removes all integers in nums from s. Integers in nums that s does not hold are
+// ignored.
 func (s *Integer[T]) Remove(nums ...T) {
 	if len(nums) == 0 {
 		return
@@ -115,7 +115,6 @@ func (s Integer[T]) Contains(num T) bool {
 	return true
 }
 
-// delete removes the element s[i] from s.
 func (s *Integer[T]) delete(i int) {
 	*s = slices.Delete(*s, i, i+1)
 }
@@ -129,7 +128,7 @@ func (s *Integer[T]) insert(r intRange[T]) {
 		return
 	}
 
-	// c[i] is the first intRange in s whose start is later than r.start.
+	// s[i] is the first intRange in s whose start is later than r.start.
 	i, _ := slices.BinarySearchFunc(*s, r, func(a, b intRange[T]) int {
 		if a.start > b.start {
 			return 1

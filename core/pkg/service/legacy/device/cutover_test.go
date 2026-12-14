@@ -10,15 +10,14 @@
 package device_test
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"math"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -29,6 +28,8 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -76,57 +77,61 @@ var _ = Describe("Cutover", func() {
 		Expect(svc.NewWriter(tx).Create(ctx, &dev)).To(Succeed())
 	})
 
-	Describe("Quarantine", func() {
-		It("Should stage the device as JSON and leave it in place", func(
+	Describe("Drop", func() {
+		It("Should log a warning that names the device and leave it in place", func(
 			ctx SpecContext,
 		) {
-			Expect(device.Quarantine(
-				ctx, tx, alamos.Instrumentation{}, dev, "bad properties",
-			)).To(Succeed())
-			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			var staged device.Device
-			Expect(json.Unmarshal(b, &staged)).To(Succeed())
-			Expect(staged.Key).To(Equal(dev.Key))
-			Expect(staged.Properties).To(HaveKeyWithValue("identifier", "dev1"))
+			core, logs := observer.New(zap.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			device.Drop(
+				alamos.New("drop", alamos.WithLogger(logger)),
+				dev,
+				"bad properties",
+			)
+			entries := logs.FilterMessage(
+				"dropped a legacy device that cannot move to its typed table",
+			).All()
+			Expect(entries).To(HaveLen(1))
+			Expect(entries[0].ContextMap()).To(Equal(map[string]any{
+				"key":    dev.Key,
+				"name":   dev.Name,
+				"make":   dev.Make,
+				"reason": "bad properties",
+			}))
+			Expect(tx.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
+				To(MatchError(query.ErrNotFound))
 			Expect(svc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, tx)).To(BeTrue())
 		})
 	})
 
-	Describe("Quarantine with properties that JSON cannot encode", func() {
-		It("Should keep a string that is not valid UTF-8", func(ctx SpecContext) {
-			dev.Properties = msgpack.EncodedJSON{"serial": "\xff\xfe"}
-			Expect(device.Quarantine(
-				ctx, tx, alamos.Instrumentation{}, dev, "bad serial",
-			)).To(Succeed())
-			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(`"serial"`))
+	Describe("KeepGroup", func() {
+		keep := func(ctx SpecContext, g *group.Group) *group.Key {
+			GinkgoHelper()
+			g.Key, g.Scope = uuid.New(), resource.TypeDevice
+			Expect(gorp.NewCreate[group.Key, group.Group]().Entry(g).Exec(ctx, tx)).
+				To(Succeed())
+			dev.Group = &g.Key
+			return MustSucceed(device.KeepGroup(
+				ctx,
+				tx,
+				alamos.Instrumentation{},
+				dev,
+				resource.TypeModbusServer,
+				dev.Rack.ResourceID(),
+			))
+		}
+
+		It("Should keep a group under the rack of the record", func(ctx SpecContext) {
+			g := group.Group{Name: "Pumps", Parent: new(dev.Rack.ResourceID())}
+			Expect(keep(ctx, &g)).To(Equal(&g.Key))
 		})
 
-		It("Should stage non-finite floats as strings and keep the rest", func(
-			ctx SpecContext,
-		) {
-			dev.Properties = msgpack.EncodedJSON{
-				"rate":   math.NaN(),
-				"limits": []any{math.Inf(1), math.Inf(-1), 2.5},
-				"nested": map[string]any{"gain": math.NaN(), "name": "\xff"},
-			}
-			Expect(device.Quarantine(
-				ctx, tx, alamos.Instrumentation{}, dev, "bad rate",
-			)).To(Succeed())
-			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			var staged map[string]any
-			Expect(json.Unmarshal(b, &staged, jsontext.AllowInvalidUTF8(true))).
-				To(Succeed())
-			Expect(staged["properties"]).To(Equal(map[string]any{
-				"rate":   "NaN",
-				"limits": []any{"+Inf", "-Inf", 2.5},
-				"nested": map[string]any{"gain": "NaN", "name": "\ufffd"},
-			}))
+		It("Should drop a group that the record cannot sit in", func(ctx SpecContext) {
+			Expect(keep(ctx, &group.Group{Name: "Top"})).To(BeNil())
 		})
 	})
 

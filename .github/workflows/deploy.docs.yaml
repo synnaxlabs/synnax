@@ -251,3 +251,35 @@ jobs:
           DOCS_ALGOLIA_APP_ID: ${{ secrets.DOCS_ALGOLIA_APP_ID }}
           DOCS_ALGOLIA_WRITE_API_KEY: ${{ secrets.DOCS_ALGOLIA_WRITE_API_KEY }}
         run: pnpm algolia
+
+  # The project keeps production deployments forever, because a retention policy could
+  # remove an old version's site. This job removes the ones no version host serves. A
+  # failure here does not fail the deploy, and the next run removes the rest.
+  prune:
+    name: Prune deployments
+    needs: deploy
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    concurrency:
+      group: prune-docs
+      cancel-in-progress: false
+      queue: max
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+        with:
+          install: "false"
+
+      - name: Remove the deployments that no host serves
+        env:
+          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
+          VERCEL_PROJECT_ID: prj_G9x2ZoIrsFQym5DqbqZIM8jUsSer
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: node site/docs/src/util/deploy/pruneMain.ts

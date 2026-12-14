@@ -34,7 +34,7 @@ export const labelZ = z.object({
   /** key is the unique identifier for this label. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the label. */
-  name: z.string().min(1),
+  name: z.string().min(1, "Name is required"),
   /**
    * color is the display color for visual identification of the label, a named color or
    * a fixed color.

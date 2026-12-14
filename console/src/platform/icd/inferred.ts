@@ -84,22 +84,52 @@ export const createReadField = (inferred: Labeled, name: string): ReadField => {
   };
 };
 
+const NUMBER_KINDS: ReadonlySet<payload.Kind> = new Set([
+  "integer",
+  "unsigned",
+  "float",
+]);
+
+const SCALAR_KINDS: ReadonlySet<payload.Kind> = new Set([
+  ...NUMBER_KINDS,
+  "boolean",
+  "string",
+]);
+
+/**
+ * @returns the kind that holds the values of each kind. A string kind gives string.
+ * Else number kinds give one kind, or float for number kinds that differ, and a
+ * boolean kind with them adds nothing. Integer and unsigned widen to float too, which
+ * rounds unsigned values above 2^53, since a shape does not tell whether its integers
+ * are negative. Other kinds, such as timestamp, keep the first kind.
+ */
+const widenKind = (kinds: payload.Kind[]): payload.Kind => {
+  const [first] = kinds;
+  if (kinds.every((k) => k === first)) return first;
+  if (!kinds.every((k) => SCALAR_KINDS.has(k))) return first;
+  if (kinds.includes("string")) return "string";
+  const numbers = new Set(kinds.filter((k) => NUMBER_KINDS.has(k)));
+  return numbers.size === 1 ? [...numbers][0] : "float";
+};
+
 /**
  * @returns one inferred field for each pointer of fields, in the order of the first
  * field at that pointer. It is that first field with the sorted labels of every field
- * at the pointer, or with no labels when one of them has none.
+ * at the pointer, or with no labels when one of them has none. Kinds that differ
+ * widen as widenKind gives.
  */
 export const mergeFields = <
-  F extends Pick<json.InferredField, "pointer" | "enumLabels">,
+  F extends Pick<json.InferredField, "pointer" | "kind" | "enumLabels">,
 >(
   fields: F[],
 ): F[] => {
   const byPointer = new Map<string, F[]>();
   for (const f of fields) map.getOrInsert(byPointer, f.pointer, () => []).push(f);
   return [...byPointer.values()].map((same) => {
+    const kind = widenKind(same.map((f) => f.kind));
     const labels = same.map(({ enumLabels: l }) => l);
-    if (labels.some((l) => l.length === 0)) return { ...same[0], enumLabels: [] };
-    return { ...same[0], enumLabels: [...new Set(labels.flat())].sort() };
+    if (labels.some((l) => l.length === 0)) return { ...same[0], kind, enumLabels: [] };
+    return { ...same[0], kind, enumLabels: [...new Set(labels.flat())].sort() };
   });
 };
 

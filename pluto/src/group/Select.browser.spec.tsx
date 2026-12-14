@@ -9,6 +9,7 @@
 
 import { group } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -43,7 +44,7 @@ describe("Group select", () => {
       <Group.SelectSingle value={undefined} onChange={vi.fn()} query={query} />,
       { wrapper: Wrapper },
     );
-    await c.getByRole("button").click();
+    await clickInPage(c.getByRole("button"));
     await expect
       .poll(shownParents)
       .toEqual([outer.name, `${outer.name}.${middle.name}`].sort());
@@ -60,7 +61,7 @@ describe("Group select", () => {
       />,
       { wrapper: Wrapper },
     );
-    await c.getByRole("button").click();
+    await clickInPage(c.getByRole("button"));
     const option = c.getByRole("option");
     await expect
       .poll(() => option.element().querySelector(`.${PARENTS_CLASS}`))

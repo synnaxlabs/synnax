@@ -78,10 +78,12 @@ func (db *DB) resolveByteOffset(
 		domain.IterRange(domainStart.SpanRange(telem.TimeSpanMax)),
 	)
 	defer func() { err = errors.Combine(err, iter.Close()) }()
+	deletes := db.domain.Deletes()
 	if !iter.SeekGE(ctx, domainStart) {
 		return 0, errors.Newf("cannot find domain starting at %s", domainStart)
 	}
-	return db.resolver.byteOffset(ctx, &iter, sampleOffset)
+	at := deleteCount{n: deletes, known: db.domain.Deletes() == deletes}
+	return db.resolver.byteOffset(ctx, &iter, at, sampleOffset)
 }
 
 // openNonWriteOp holds tr for an operation that does not write. It returns
@@ -133,8 +135,8 @@ func (db *DB) openNonWriteOp(tr telem.TimeRange) (release func(), err error) {
 //     case, we would use the lower distance approximation instead. For example:
 //     if the index is 11 13 15 17 19, but the domain starts at 9 * Second + 1,
 //     the start of the domain is inexact. With a target of 17, we would use the
-//     lower offset 3 as the delete offset, and use the lower timestamp approximation
-//     of 15 * Second + 1.
+//     lower offset 3 as the delete offset, and use the timestamp of the previous
+//     sample plus one: 15 * Second + 1.
 //
 //   - Case 4: Start of domain is inexact, target is inexact
 //     Again use the example of 11 13 15 17 19 with the domain starting at
@@ -219,7 +221,7 @@ func (db *DB) snapStart(
 		if err != nil {
 			return 0, 0, err
 		}
-		return sampleOffset, approxStamp.Lower + 1, nil
+		return sampleOffset, approxStamp.Upper + 1, nil
 	default:
 		sampleOffset := approxDist.Upper
 		approxStamp, err := db.index().Stamp(
@@ -294,7 +296,7 @@ func (db *DB) snapEnd(
 		if err != nil {
 			return 0, 0, err
 		}
-		return sampleOffset, approxStamp.Lower, nil
+		return sampleOffset, approxStamp.Upper, nil
 	case !approxDist.StartExact:
 		// If start is inexact, we must use the lower approximation. The start is only
 		// inexact because of domain cutoff.

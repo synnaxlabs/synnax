@@ -272,6 +272,7 @@ var _ = Describe("Apply", func() {
 				Key:         ic.Key,
 				DispatchKey: "dk-create",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []icd.Action{
 					icd.NewCreateAction(icd.CreatePayload{ICD: ic}),
 				},
@@ -294,6 +295,7 @@ var _ = Describe("Apply", func() {
 				Key:         bus.Key,
 				DispatchKey: "dk-import",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []icd.Action{
 					icd.NewCreateAction(icd.CreatePayload{ICD: res}),
 				},

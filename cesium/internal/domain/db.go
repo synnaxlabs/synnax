@@ -80,14 +80,12 @@ type Config struct {
 	FileSize telem.Size
 	// MaxDescriptors is the maximum number of file descriptors that the DB will use for
 	// domain files. An open waits for a descriptor when the DB is at this limit. A
-	// higher value allows more concurrent reads and writes. The exact performance
-	// impact of changing this value is not yet measured.
+	// higher value allows more concurrent reads and writes.
 	//
 	// [OPTIONAL] Default: 100
 	MaxDescriptors int
 	// GCThreshold is the minimum tombstone proportion of the FileSize to trigger a GC.
-	// Must be in (0, 1]. A value of 0 has no effect, because 0 selects the default. For
-	// a very low threshold, use a small number greater than 0.
+	// Must be in (0, 1]. Zero takes the default, so set a small positive value instead.
 	//
 	// [OPTIONAL] Default: 0.2
 	GCThreshold float32

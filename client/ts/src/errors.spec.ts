@@ -7,9 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, Timeout, Unreachable } from "@synnaxlabs/freighter";
-import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
-import { describe, expect, test } from "vitest";
+import {
+  FreighterError,
+  KeyExchangeRefused,
+  type Middleware,
+  NoTLS,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
+import { errors, id, runtime, TimeSpan, url, uuid } from "@synnaxlabs/x";
+import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import {
   AccessDeniedError,
@@ -18,7 +27,10 @@ import {
   AuthError,
   ContiguityError,
   ControlError,
+  DisconnectedError,
   ExpiredLicenseError,
+  InProgressError,
+  InternalError,
   InvalidLicenseError,
   InvalidTokenError,
   isConnectionError,
@@ -37,10 +49,71 @@ import {
   RouteError,
   UnauthorizedError,
   UnexpectedError,
+  UnsupportedRuntimeError,
   ValidationError,
 } from "@/index";
 import { status } from "@/status";
 import { createTestClient } from "@/testutil";
+import { Transport } from "@/transport";
+
+// A transport registers the decoders of every error the Core sends.
+beforeAll(
+  () =>
+    new Transport({ url: new url.URL({ host: "localhost", port: 1 }), insecure: true }),
+);
+
+// The client raises these, and Freighter's base type is never sent alone.
+const NOT_SENT = new Set([
+  ContiguityError.TYPE,
+  DisconnectedError.TYPE,
+  FreighterError.TYPE,
+  UnsupportedRuntimeError.TYPE,
+]);
+
+// The Core sends sy.internal for a panic. InternalError holds the client's own failure
+// kinds, so the client decodes the Core's payload as an UnexpectedError.
+const DECODED_AS = new Map([[InternalError.TYPE, UnexpectedError]]);
+
+const isTypedClass = (value: unknown): value is errors.TypedClass =>
+  typeof value === "function" &&
+  "TYPE" in value &&
+  typeof value.TYPE === "string" &&
+  "matchExact" in value;
+
+const payloadData = (type: string): string =>
+  type === PathError.TYPE
+    ? JSON.stringify({
+        path: ["a"],
+        error: errors.encode(new ValidationError("message")),
+      })
+    : "message";
+
+describe("decode", () => {
+  test("decodes every error type the Core sends to its own class", async () => {
+    const classes = [
+      ...Object.values(await import("@/index")),
+      ...Object.values(await import("@synnaxlabs/freighter")),
+    ].filter(isTypedClass);
+    const types = classes.map((c) => c.TYPE);
+    expect(types).toContain(NotFoundError.TYPE);
+    expect(types).toContain(Unreachable.TYPE);
+    for (const errorClass of classes) {
+      if (NOT_SENT.has(errorClass.TYPE)) continue;
+      const decoded = errors.decode({
+        type: errorClass.TYPE,
+        data: payloadData(errorClass.TYPE),
+      });
+      const expected = DECODED_AS.get(errorClass.TYPE);
+      if (expected != null) {
+        expect(decoded, errorClass.TYPE).toBeInstanceOf(expected);
+        expect(expected.matchExact(decoded), errorClass.TYPE).toBe(true);
+        continue;
+      }
+      expect(decoded, errorClass.TYPE).toBeInstanceOf(errorClass);
+      expect(errorClass.matchExact(decoded), errorClass.TYPE).toBe(true);
+    }
+  });
+});
 
 describe("error", () => {
   describe("type matching", () => {
@@ -102,6 +175,17 @@ describe("error", () => {
     test("round trips a synnax error through the registry", () => {
       const decoded = errors.decode(errors.encode(new NotFoundError("nope")));
       expect(NotFoundError.matches(decoded)).toBe(true);
+    });
+
+    test("decodes a keyed create that is still in progress", () => {
+      const decoded = errors.decode({
+        type: "sy.idempotency.in_progress",
+        data: "a request with this idempotency key is in progress",
+      });
+      expect(decoded?.constructor).toBe(InProgressError);
+      expect(decoded?.message).toEqual(
+        "a request with this idempotency key is in progress",
+      );
     });
 
     test("decodes a unique violation of the Core as a plain query error", () => {
@@ -203,9 +287,114 @@ describe("unreachable Core", () => {
   });
 });
 
+describe("TLS mismatch", () => {
+  const failWith = async (err: Error): Promise<unknown> => {
+    const mismatch: Middleware = async (ctx, next) => {
+      if (ctx.target.endsWith("/channel/retrieve")) throw err;
+      return await next(ctx);
+    };
+    const client = createTestClient({
+      cache: false,
+      middleware: [mismatch],
+      retry: { baseInterval: TimeSpan.milliseconds(5), scale: 1, maxRetries: 0 },
+    });
+    try {
+      return await client.channels
+        .retrieve(["no-such-channel"])
+        .catch((e: unknown) => e);
+    } finally {
+      await client.close();
+    }
+  };
+  const node = runtime.usesNodeNetwork();
+
+  test("should name a Core with TLS", async () => {
+    const cause = new RequiresTLS("http://core.example.com:9090/ uses TLS");
+    const err = await failWith(cause);
+    expect(RequiresTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        node
+          ? / uses TLS\. Set insecure: false or SYNNAX_CLIENT_INSECURE=false\.$/
+          : / uses TLS\. Connect with TLS\.$/,
+      ),
+    );
+    expect(err).toHaveProperty("cause", cause);
+  });
+
+  test.runIf(runtime.RUNTIME === "node")(
+    "should give the browser text in a page that also reports Node",
+    async () => {
+      vi.stubGlobal("document", {});
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const err = await failWith(new RequiresTLS("uses TLS"));
+      expect(err).toHaveProperty(
+        "message",
+        expect.stringMatching(/ Connect with TLS\.$/),
+      );
+    },
+  );
+
+  test("should name a Core with TLS and a certificate that is not trusted", async () => {
+    const untrusted = new UntrustedCertificate("not trusted");
+    const err = await failWith(new RequiresTLS("uses TLS", { cause: untrusted }));
+    expect(RequiresTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringContaining(
+        node
+          ? " uses TLS. Set insecure: false or SYNNAX_CLIENT_INSECURE=false. Set " +
+              "caCert or SYNNAX_CLIENT_CA_CERT to the CA certificate that signed it."
+          : " uses TLS, but this computer does not trust its certificate. Install " +
+              "the Core's CA certificate, then connect with TLS. See " +
+              "https://docs.synnaxlabs.com/reference/enterprise/certificates" +
+              "#install-the-certificate.",
+      ),
+    );
+  });
+
+  test("should name a certificate that is not trusted", async () => {
+    const err = await failWith(new UntrustedCertificate("not trusted"));
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        node
+          ? /^The certificate of the Core at .+ is not trusted\. Set caCert/
+          : /^This computer does not trust the certificate of the Core at .+\. Install the Core's CA certificate\. See https:/,
+      ),
+    );
+  });
+
+  test("should name a Core without TLS", async () => {
+    const err = await failWith(new NoTLS("no TLS"));
+    expect(NoTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        node
+          ? / does not use TLS\. If it runs with --insecure, set insecure: true or /
+          : / does not use TLS\. Connect without TLS\.$/,
+      ),
+    );
+  });
+});
+
 describe("isConnectionError", () => {
   test("matches a send that timed out", () => {
     expect(isConnectionError(new Timeout("no response"))).toBe(true);
+  });
+
+  test.each([
+    new NoTLS("no TLS"),
+    new RequiresTLS("uses TLS"),
+    new UntrustedCertificate("not trusted"),
+    new KeyExchangeRefused("refused"),
+  ])("matches a TLS mismatch: %s", (err) => {
+    expect(isConnectionError(err)).toBe(true);
   });
 });
 

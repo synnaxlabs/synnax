@@ -69,7 +69,8 @@ Checker::Checker(
     const x::telem::TimeSpan poll_freq,
     std::shared_ptr<Versions> versions,
     std::string name,
-    const x::telem::TimeSpan clock_skew_threshold
+    const x::telem::TimeSpan clock_skew_threshold,
+    std::shared_ptr<Replayable> replayable
 ):
     client(std::move(client)),
     poll_freq(poll_freq),
@@ -77,11 +78,16 @@ Checker::Checker(
     client_version(this->versions->client_version()),
     name(std::move(name)),
     clock_skew_threshold(clock_skew_threshold.abs()),
+    replayable(std::move(replayable)),
     running(true) {
     this->current_state.client_version = this->client_version;
     this->current_state.clock_skew_threshold = this->clock_skew_threshold;
     this->check();
     this->poll_thread = std::thread([this] { this->run(); });
+}
+
+std::shared_ptr<Replayable> Checker::routes() const {
+    return this->replayable;
 }
 
 Checker::~Checker() {
@@ -108,7 +114,8 @@ State Checker::check() {
 
     x::telem::ClockSkewCalculator skew_calc;
     skew_calc.start();
-    google::protobuf::Empty req;
+    grpc::connectivity::CheckRequest req;
+    req.set_replayable_hash(this->replayable->hash());
     auto [res, err] = this->client->send("/connectivity/check", req);
 
     State snapshot;
@@ -120,6 +127,7 @@ State Checker::check() {
             this->current_state.error = err;
             this->current_state.message = err.message();
         } else {
+            this->replayable->update(res);
             skew_calc.end(x::telem::Timestamp(res.node_time()));
             this->current_state.clock_skew = skew_calc.skew();
             this->current_state.clock_skew_exceeded = skew_calc.exceeds(

@@ -357,6 +357,27 @@ describe("ICD.Write.useTree", () => {
     });
   });
 
+  it("should bind a copy of a field on each target that sends its message", async () => {
+    const { retrieveTargets, retrieveFields } = await renderTargets(["a", "b"]);
+    const [setpoint] = await screen.findAllByRole("treeitem", { name: /^setpoint/ });
+    fireEvent.contextMenu(setpoint);
+    fireEvent.click(await screen.findByText("Duplicate"));
+    await waitFor(async () => {
+      const fields = await retrieveFields();
+      const targets = await retrieveTargets();
+      expect(targets.map((t) => bindingsOf(t, fields))).toEqual([
+        [
+          ["setpoint", 0],
+          ["setpoint_2", 0],
+        ],
+        [
+          ["setpoint", 0],
+          ["setpoint_2", 0],
+        ],
+      ]);
+    });
+  });
+
   it("should offer no Duplicate on a field at the whole document", async () => {
     const value = icd.jsonFieldZ.parse({ name: "value", pointer: "", type: "float" });
     await renderTargets(["a"], [value]);

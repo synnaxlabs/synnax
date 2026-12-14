@@ -9,6 +9,7 @@
 
 export * from "@/actions/actions";
 export {
+  cacheHooks,
   type CommitOptions,
   Controller,
   type ControllerParams,

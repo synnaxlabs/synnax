@@ -30,7 +30,11 @@ import { HandleInspector } from "@/feature/schematic/symbol/edit/HandleInspector
 import { Inspector } from "@/feature/schematic/symbol/edit/Inspector";
 import { Layers, type Tab } from "@/feature/schematic/symbol/edit/Layers";
 import { type Click, Preview } from "@/feature/schematic/symbol/edit/Preview";
-import { resolveScope, type Scope } from "@/feature/schematic/symbol/edit/scope";
+import {
+  resolveScope,
+  type Scope,
+  scopeAt,
+} from "@/feature/schematic/symbol/edit/scope";
 import {
   MenuItems,
   type Selection,
@@ -201,11 +205,6 @@ const Editor = ({
   const parts = Form.useFieldValue(path.data.parts, { ctx: form });
   const handles = Form.useFieldValue(path.data.handles, { ctx: form });
   const scope = resolveScope(states, scopeState);
-  const scopeDefault =
-    states.find(
-      (s): s is schematic.symbol.EnumerationState =>
-        s.type === "enumeration" && s.key === scope.state,
-    )?.default ?? 0;
   const itemsOf: Record<Exclude<Selection["type"], "drawing">, { key: string }[]> = {
     state: states,
     command: commands,
@@ -319,10 +318,7 @@ const Editor = ({
             >
               {({ onChange }) => (
                 <Preview
-                  value={Spec.stateValues({
-                    state: scope.state,
-                    value: scope.value ?? scopeDefault,
-                  })}
+                  value={Spec.stateValues(scopeAt(scope))}
                   unscoped={scope.value == null}
                   selectedHandle={shown.type === "handle" ? shown.key : undefined}
                   selected={selectedShapes}

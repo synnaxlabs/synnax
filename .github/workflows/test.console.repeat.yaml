@@ -127,7 +127,9 @@ jobs:
           SYNNAX_TEST_CACHE_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           read -ra specs <<< "$SPECS"
-          args=(--run --project "$PROJECT" --repeats "$REPEATS")
+          # Two pages, as in the CI browser runs. A glob of Chromium and WebKit
+          # projects needs one count for both.
+          args=(--run --project "$PROJECT" --repeats "$REPEATS" --maxWorkers 2)
           if [ -n "$FILTER" ]; then args+=(-t "$FILTER"); fi
           mkdir -p "$RUNNER_TEMP/diagnostics"
           set -o pipefail
@@ -136,10 +138,11 @@ jobs:
 
       - name: Collect the diagnostics
         if: always()
+        timeout-minutes: 5
         run: |
           mkdir -p "$RUNNER_TEMP/diagnostics"
-          if docker inspect synnax &> /dev/null; then
-            docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log"
+          if timeout 30 docker inspect synnax &> /dev/null; then
+            timeout 60 docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log" || true
           fi
           if [ -d console/.vitest/attachments ]; then
             cp -R console/.vitest/attachments "$RUNNER_TEMP/diagnostics/attachments"

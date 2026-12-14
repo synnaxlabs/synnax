@@ -39,7 +39,6 @@ class TaskClient(ResourceClient):
         return self.layout.page.locator(self.ITEM_SELECTOR).filter(has=title).first
 
     def _select(self, names: list[str]) -> Locator:
-        """Multi-select tasks via Ctrl+Click, return the last item."""
         self.show_toolbar()
         return self.layout.ctrl_select_items(names, get_item_fn=self.get_item)
 
@@ -52,7 +51,6 @@ class TaskClient(ResourceClient):
         self.get_item(name).wait_for(state="visible", timeout=30000)
 
     def _is_running(self, item: Locator) -> bool:
-        """Check if a task item is currently running by its icon."""
         return item.locator("button:has(.lyra-icon--stop)").is_visible()
 
     def wait_for_state(self, name: str, state: Literal["running", "stopped"]) -> None:

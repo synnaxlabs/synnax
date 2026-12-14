@@ -12,14 +12,15 @@ package log
 import "github.com/synnaxlabs/x/errors"
 
 // Prepared reports that the file of the log of generation next is ready, or the error
-// that kept it from being made. The log switches to a ready file before a frame would
-// pass three quarters of the live log, or at once for a Switch that waits for it. After
-// an error, it asks for the file again on the first such frame at least PrepareRetry
-// later.
+// that kept it from being made. The log switches to a ready file before a frame that
+// would pass three quarters of the live log or that follows a Commit that did not fit,
+// or at once for a Switch that waits for it. After an error, it asks for the file again
+// on the first such frame at least PrepareRetry later.
 func (l *Log) Prepared(next uint64, err error) {
 	l.mu.Lock()
 	l.mu.asked = false
 	if err != nil {
+		l.mu.prepared = min(l.mu.prepared, next-1)
 		l.mu.prepareErr = errors.Wrapf(err, "the file of log %d is not ready", next)
 		l.mu.failedAt = l.cfg.Clock.Now()
 	} else {
@@ -43,7 +44,7 @@ func (l *Log) Switch() {
 }
 
 // switchIfAsked switches to the next log when a Switch waits, the live log holds an
-// entry, and the file of the next log is ready. A failed switch fails the log.
+// entry, and the file of the next log is ready.
 func (l *Log) switchIfAsked() {
 	l.mu.Lock()
 	asked := l.mu.switchAsked
@@ -54,9 +55,7 @@ func (l *Log) switchIfAsked() {
 	if ready, err := l.nextReady(); err != nil || !ready {
 		return
 	}
-	if err := l.advance(); err != nil {
-		l.fail(err)
-	}
+	l.advance()
 }
 
 // nextReady reports whether the file of the next log is ready, and asks for it again
@@ -81,39 +80,60 @@ func (l *Log) nextReady() (bool, error) {
 }
 
 // switchIfReady flushes the batch with flush and switches to the next log when its file
-// is ready, so a batch past three quarters goes on while it is not. It reports whether
-// it switched, and returns the error of a failed log, after a flush.
-func (l *Log) switchIfReady(flush func()) (bool, error) {
+// is ready, so a batch past three quarters goes on while it is not. It returns the
+// error of a failed log, after a flush.
+func (l *Log) switchIfReady(flush func()) error {
 	if ready, err := l.nextReady(); err == nil && !ready {
-		return false, nil
+		return nil
 	}
 	flush()
 	// The flush can fail the log, which then must not switch.
 	if err := l.failure(); err != nil {
-		return false, err
+		return err
 	}
-	return true, l.advance()
+	l.advance()
+	return l.failure()
 }
 
 // advance switches to the next log, whose file is ready: it writes and syncs both
-// header copies of it, reports the switch, and asks for the log after it. It returns
-// the error of a failed log.
-func (l *Log) advance() error {
+// header copies of it, reports the switch, and asks for the log after it. When the
+// header does not reach the file, as on a full disk, the live log goes on. Any other
+// error fails the log.
+func (l *Log) advance() {
 	next := l.gen + 1
 	old := l.file
 	if err := l.open(next); err != nil {
-		l.fail(err)
-		return l.failure()
+		l.discardNext(err)
+		return
 	}
-	l.fencedFull = false
 	l.mu.Lock()
 	l.mu.switchAsked = false
 	l.mu.Unlock()
 	if err := old.Close(); err != nil {
 		l.fail(err)
-		return l.failure()
+		return
 	}
 	l.cfg.OnSwitched(next)
 	l.cfg.Prepare(next + 1)
-	return nil
+}
+
+// discardNext removes the file of the next log, whose open failed with err, so the log
+// asks for it again as after a failed Prepare. Recovery refuses a live log that went on
+// past the frame that a later header links to, so the removal must be durable before
+// the next frame. A failed sync, or a removal that is not durable, fails the log.
+func (l *Log) discardNext(err error) {
+	if errors.Is(err, ErrSyncFailed) {
+		l.fail(err)
+		return
+	}
+	next := l.gen + 1
+	rmErr := l.cfg.FS.Remove(Name(next))
+	if rmErr == nil {
+		rmErr = l.cfg.FS.SyncDir("")
+	}
+	if rmErr != nil {
+		l.fail(errors.Join(ErrSyncFailed, rmErr, err))
+		return
+	}
+	l.Prepared(next, err)
 }

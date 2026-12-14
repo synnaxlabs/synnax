@@ -43,7 +43,7 @@ func IsArray(typeRef resolution.TypeRef, table *resolution.Table) bool {
 }
 
 // ElementType returns the array's element reference, through aliases and
-// distinct bases.
+// distinct bases. A generic alias or distinct type passes its type arguments on.
 func ElementType(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
@@ -62,12 +62,24 @@ func ElementType(
 		}
 		return resolution.TypeRef{}, false
 	case resolution.AliasForm:
-		return ElementType(form.Target, table)
+		return ElementType(substitute(form.Target, form.TypeParams, typeRef), table)
 	case resolution.DistinctForm:
-		return ElementType(form.Base, table)
+		return ElementType(substitute(form.Base, form.TypeParams, typeRef), table)
 	default:
 		return resolution.TypeRef{}, false
 	}
+}
+
+// substitute replaces the type parameters in target with the type arguments of ref.
+func substitute(
+	target resolution.TypeRef,
+	params []resolution.TypeParam,
+	ref resolution.TypeRef,
+) resolution.TypeRef {
+	return resolution.SubstituteTypeRef(
+		target,
+		resolution.TypeArgMap(params, ref.TypeArgs),
+	)
 }
 
 // Size returns the declared fixed size, or nil for a dynamic array.

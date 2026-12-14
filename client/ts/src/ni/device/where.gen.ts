@@ -11,6 +11,8 @@
 import { compare, filter } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { group } from "@/group";
+import { niChassis } from "@/ni/chassis";
 import {
   type Cursor,
   type Device,
@@ -20,10 +22,17 @@ import {
 } from "@/ni/device/types.gen";
 import { rack } from "@/rack";
 
+/**
+ * Lines checks the typed lines of a Where against a record. A null entry marks a line
+ * that only the Core can check.
+ */
+export type Lines = filter.Lines<Device, Where, "nested" | "groups" | "grouped">;
+
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Device,
   Where,
-  "key" | "name" | "serial" | "resourceName" | "alias" | "model" | "rack"
+  "key" | "name" | "serial" | "resourceName" | "alias" | "model" | "rack" | "chassis",
+  keyof Lines
 >({
   key: filter.matchesSet,
   name: filter.matchesString,
@@ -32,20 +41,22 @@ const matcher = /* @__PURE__ */ filter.createMatcher<
   alias: filter.matchesString,
   model: filter.matchesString,
   rack: filter.matchesSet,
+  chassis: filter.matchesSet,
 });
 
 /**
  * @returns whether the record matches where. An absent where matches every record.
+ * @throws {Error} if where is server-computed, since only the Core can check it.
  */
-export const matches = (record: Device, where?: Where): boolean =>
-  matcher.matches({}, record, where);
+export const matches: (lines: Lines, record: Device, where?: Where) => boolean =
+  matcher.matches;
 
 /**
- * @returns whether only the Core can check where, because it holds a regex. An absent
- * where is not server-computed.
+ * @returns whether only the Core can check where, because it holds a regex or a line
+ * whose entry in lines is null. An absent where is not server-computed.
  */
-export const serverComputed = (where?: Where): boolean =>
-  matcher.serverComputed({}, where);
+export const serverComputed: (lines: Lines, where?: Where) => boolean =
+  matcher.serverComputed;
 
 const inputs = {
   /** key selects by key. */
@@ -62,6 +73,14 @@ const inputs = {
   model: filter.stringInputZ.exactOptional(),
   /** rack selects by rack. */
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
+  /** chassis selects by chassis. */
+  chassis: filter.setInputZ(niChassis.keyZ).exactOptional(),
+  /** nested matches the devices in a chassis, or standalone devices when false. */
+  nested: z.boolean().exactOptional(),
+  /** groups matches the devices in any of the given groups. */
+  groups: filter.listInputZ(group.keyZ).exactOptional(),
+  /** grouped matches the devices in a group, or in no group when false. */
+  grouped: z.boolean().exactOptional(),
 };
 
 /** WhereInput is a Where that takes a value or a list in place of an operator. */
@@ -96,6 +115,10 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "alias",
         "model",
         "rack",
+        "chassis",
+        "nested",
+        "groups",
+        "grouped",
       ]),
     );
 
@@ -109,6 +132,7 @@ export const LIST_FIELDS: readonly string[] = [
   "alias",
   "model",
   "chassis",
+  "group",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

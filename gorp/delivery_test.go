@@ -72,12 +72,12 @@ func (t holdingTx) Commit(ctx context.Context, opts ...any) error {
 var _ = Describe("Delivery", func() {
 	var (
 		db      *gorp.DB
-		records *gorp.Table[int32, entry]
+		records *gorp.Table[int32, *entry]
 		create  = func(ctx context.Context, keys ...int32) func(gorp.Tx) error {
 			return func(tx gorp.Tx) error {
-				entries := make([]entry, len(keys))
+				entries := make([]*entry, len(keys))
 				for i, key := range keys {
-					entries[i] = entry{ID: key, Data: "data"}
+					entries[i] = &entry{ID: key, Data: "data"}
 				}
 				return records.NewCreate().Entries(&entries).Exec(ctx, tx)
 			}
@@ -88,7 +88,7 @@ var _ = Describe("Delivery", func() {
 				Record: gorp.NewTarget("record", key),
 				Kind:   gorp.ChangeCreate,
 				Value: MustSucceed(msgpack.Codec.Encode(
-					entry{ID: key, Data: "data"},
+					&entry{ID: key, Data: "data"},
 				)),
 			}
 		}
@@ -102,7 +102,7 @@ var _ = Describe("Delivery", func() {
 		open = func(ctx context.Context, store kv.DB) {
 			GinkgoHelper()
 			db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
-			records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB:   db,
 				Name: "record",
 			}))
@@ -181,7 +181,7 @@ var _ = Describe("Delivery", func() {
 					return err
 				}
 				return records.NewDelete().
-					Where(gorp.MatchKeys[int32, entry](3)).
+					Where(gorp.MatchKeys[int32, *entry](3)).
 					Exec(ctx, tx)
 			},
 		),
@@ -298,7 +298,7 @@ var _ = Describe("Delivery", func() {
 		go func() { second <- create(ctx, 2)(db) }()
 		Eventually(func(ctx SpecContext) bool {
 			return MustSucceed(records.NewRetrieve().
-				Where(gorp.MatchKeys[int32, entry](2)).
+				Where(gorp.MatchKeys[int32, *entry](2)).
 				Exists(ctx, db))
 		}).WithContext(ctx).Should(BeTrue())
 		close(release)
