@@ -876,6 +876,15 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.seals()).To(HaveExactElements(seal))
 		})
 
+		It("Should not go to the log at a switch while its key has a live delete "+
+			"intent", func() {
+			sealRefused()
+			Expect(s.Durable(10, []log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(BeEmpty())
+		})
+
 		It("Should go to the log at once when a delete emptied its segment while a "+
 			"writer held it, and wait for the next log when the log refuses it again",
 			func() {
