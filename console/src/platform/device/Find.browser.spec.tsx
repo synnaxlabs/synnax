@@ -185,6 +185,17 @@ describe("Device.useFindModal", () => {
       expect(screen.getByText("No Test devices connected.")).toBeTruthy();
     });
 
+    it("should show code in the description of a failed scan as code", async () => {
+      const scanner = await renderScan(1, 0);
+      await screen.findByText("Scan complete");
+      await scan(scanner, {
+        variant: "error",
+        message: "Failed to scan",
+        description: "Run `nmcli` to check the network.",
+      });
+      expect((await screen.findByText("nmcli")).tagName).toBe("CODE");
+    });
+
     it("should clear the result of a scan when a later scan fails", async () => {
       const scanner = await renderScan(1, 0);
       await screen.findByText("Scan complete");
