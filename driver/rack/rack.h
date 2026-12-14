@@ -229,13 +229,16 @@ inline std::vector<std::string> built_integrations() {
 }
 
 /// @brief checks the integrations that field of parser names. A value that is no
-/// integration, or an integration that this build does not run, binds an error that
-/// lists the valid values. Returns values.
+/// integration binds an error that lists the valid values. An integration that this
+/// build does not run binds an error that lists the supported ones, unless
+/// ignore_unbuilt is true: then it gets a warning and is left out. Returns the values
+/// that this build runs.
 template<typename Parser>
 std::vector<std::string> check_integrations(
     Parser &parser,
     const std::string &field,
-    const std::vector<std::string> &values
+    const std::vector<std::string> &values,
+    const bool ignore_unbuilt = false
 ) {
     const auto built = built_integrations();
     const auto join = [](const auto &list) {
@@ -244,6 +247,7 @@ std::vector<std::string> check_integrations(
             joined += (joined.empty() ? "" : ", ") + i;
         return joined;
     };
+    std::vector<std::string> runs;
     for (const auto &v: values)
         if (!::synnax::rack::INTEGRATION_VALUES.contains(v))
             parser.field_err(
@@ -251,13 +255,18 @@ std::vector<std::string> check_integrations(
                 "\"" + v + "\" is not an integration. Valid: " +
                     join(::synnax::rack::INTEGRATION_VALUES)
             );
-        else if (std::ranges::find(built, v) == built.end())
+        else if (std::ranges::find(built, v) != built.end())
+            runs.push_back(v);
+        else if (ignore_unbuilt)
+            LOG(WARNING) << "[driver] ignoring the " << v << " integration in " << field
+                         << ", which this Driver does not support";
+        else
             parser.field_err(
                 field,
                 "this Driver does not support the \"" + v +
                     "\" integration. Supported: " + join(built)
             );
-    return values;
+    return runs;
 }
 
 /// @brief the configuration information necessary for running the driver. See

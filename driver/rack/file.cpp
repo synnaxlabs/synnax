@@ -43,7 +43,8 @@ Config::load_config_file(x::args::Parser &args, x::breaker::Breaker &breaker) {
     this->integrations = check_integrations(
         p,
         "integrations",
-        p.field("integrations", this->integrations)
+        p.field("integrations", this->integrations),
+        true
     );
     if (const auto dir = p.field<std::string>("secrets_dir", ""); !dir.empty())
         this->secrets_dir = x::path::resolve_relative(dir);
