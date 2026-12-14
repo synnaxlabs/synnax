@@ -163,7 +163,8 @@ func (r *recovery) logEmpty(generation uint64) (bool, error) {
 
 // identity returns the identity of the database whose heads and logs r lists, and the
 // name of the file it read it from: the newest head that passes its checks, else the
-// newest log whose header passes. It returns 0 and no name when none passes.
+// newest log whose header passes. A file of a format that only a newer version reads
+// does not pass. It returns 0 and no name when none passes.
 func (r *recovery) identity() (uint64, string, error) {
 	for _, g := range slices.Backward(r.heads) {
 		h, _, err := checkpoint.Read(r.fs, g)
@@ -171,6 +172,7 @@ func (r *recovery) identity() (uint64, string, error) {
 			return h.DB, checkpoint.Name(g), nil
 		}
 		if !errors.Is(err, checkpoint.ErrIncomplete) &&
+			!errors.Is(err, checkpoint.ErrUnknown) &&
 			!errors.Is(err, place.ErrCorrupt) {
 			return 0, "", err
 		}

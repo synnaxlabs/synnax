@@ -4,6 +4,11 @@
       "module": "x.validate",
       "name": "increasing",
       "caller": "https://github.com/synnaxlabs/synnax/pull/8684"
+    },
+    {
+      "module": "x.validate",
+      "name": "drop_unknown",
+      "caller": "https://linear.app/synnax/issue/SY-7746"
     }
   ]
 }

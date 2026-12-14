@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  KeyExchangeRefused,
   type Middleware,
   NoTLS,
   RequiresTLS,
@@ -170,6 +171,7 @@ export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) ||
   NoTLS.matches(err) ||
   RequiresTLS.matches(err) ||
+  KeyExchangeRefused.matches(err) ||
   UntrustedCertificate.matches(err) ||
   Timeout.matches(err) ||
   DisconnectedError.matches(err);
@@ -432,7 +434,7 @@ export const createErrorsMiddleware =
       }
       const core = `${address.host}:${address.port}`;
       // A browser has no insecure or caCert setting to name.
-      const browser = runtime.usesBrowserNetwork();
+      const browser = !runtime.usesNodeNetwork();
       const trust = caCertUnsupported
         ? "Start Deno with --cert, or set DENO_CERT,"
         : "Set caCert or SYNNAX_CLIENT_CA_CERT";

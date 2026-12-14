@@ -37,7 +37,6 @@ from synnax.task.types_gen import (
     TableScale,
     Where,
     WhereInput,
-    WriteConfig,
     resource_id,
 )
 
@@ -68,7 +67,6 @@ __all__ = [
     "Task",
     "Where",
     "WhereInput",
-    "WriteConfig",
     "assign_keys",
     "resource_id",
 ]
