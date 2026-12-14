@@ -647,7 +647,7 @@ describe("Auth login", () => {
       );
     });
 
-    it("should drop a refusal once the person goes back to log in", async () => {
+    it("should drop a refusal once the person goes back to login", async () => {
       const { core } = await serveInvites({
         methods: ["password", "oidc"],
         providers: [],
