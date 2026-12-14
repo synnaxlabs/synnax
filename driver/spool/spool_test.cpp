@@ -12,6 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -335,7 +336,7 @@ TEST_F(SpoolTest, RejectsFrameWithUnknownChannel) {
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(
         writer->write({7, x::telem::Series(std::vector<float>{1})}),
-        BASE_ERROR
+        MISMATCH
     );
     ASSERT_NIL(writer->write(frame_of(1)));
 }
@@ -346,7 +347,7 @@ TEST_F(SpoolTest, RejectsFrameWithWrongDataType) {
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(
         writer->write({1, x::telem::Series(std::vector<double>{1})}),
-        BASE_ERROR
+        MISMATCH
     );
 }
 
@@ -439,6 +440,7 @@ TEST_F(SpoolTest, RefusesFrameLargerThanCap) {
     const auto err = writer->write(large);
     ASSERT_MATCHES(err, TOO_LARGE);
     ASSERT_FALSE(err.matches(FULL));
+    ASSERT_FALSE(writer->kept_last());
     ASSERT_MATCHES(writer->write(frame_of(1)), TOO_LARGE);
     ASSERT_EQ(spool->refused(), 2);
     ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(header_of(1)))->write(frame_of(1)));
@@ -571,6 +573,7 @@ TEST_F(SpoolTest, RefusesFramesBelowMinFree) {
     );
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(writer->write(frame_of(1)), FULL);
+    ASSERT_FALSE(writer->kept_last());
     ASSERT_MATCHES(writer->write(frame_of(2)), FULL);
     ASSERT_EQ(spool->refused(), 2);
     ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
@@ -684,6 +687,25 @@ TEST_F(SpoolTest, CallsOnCreate) {
     EXPECT_EQ(created->at(0), "LOCK");
     EXPECT_TRUE(created->at(1).starts_with("0.seg"));
     EXPECT_TRUE(created->at(2).starts_with("0.offset"));
+}
+
+/// @brief it should move the offset after each read, and start a later reader at an
+/// offset that it commits.
+TEST_F(SpoolTest, StartsALaterReaderAtACommittedOffset) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 3);
+    {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        const auto start = reader->offset();
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        const auto first = reader->offset();
+        EXPECT_GT(first, start);
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        EXPECT_GT(reader->offset(), first);
+        ASSERT_NIL(reader->commit(first));
+    }
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 1.0f);
 }
 
 /// @brief it should refuse a writer whose header is larger than max_payload.
@@ -1421,9 +1443,12 @@ TEST_F(SpoolTest, KeepsFrameWhenSyncFails) {
     {
         const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
         ASSERT_NIL(writer->write(frame_of(0)));
+        ASSERT_TRUE(writer->kept_last());
         *failing = true;
         ASSERT_MATCHES(writer->write(frame_of(1)), journal::BASE_ERROR);
+        ASSERT_TRUE(writer->kept_last());
         ASSERT_MATCHES(writer->write(frame_of(2)), journal::BASE_ERROR);
+        ASSERT_FALSE(writer->kept_last());
     }
     ASSERT_EQ(spool->refused(), 1);
     const auto reader = ASSERT_NIL_P(spool->open_reader(0));
@@ -1433,6 +1458,59 @@ TEST_F(SpoolTest, KeepsFrameWhenSyncFails) {
     }
     ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
     ASSERT_NIL(spool->remove(0));
+}
+
+/// @brief it should sync a segment at once when no sync is due, and do nothing before
+/// the first write.
+TEST_F(SpoolTest, SyncsAtOnceWhenNoSyncIsDue) {
+    auto syncs = std::make_shared<int>(0);
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .sync_interval = x::telem::HOUR,
+                .sync_bytes = std::numeric_limits<std::uint64_t>::max(),
+                .on_sync = [syncs](const x::errors::Error &err) {
+                    ++*syncs;
+                    return err;
+                },
+            }
+        )
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_EQ(writer->sync_interval(), x::telem::HOUR);
+    ASSERT_NIL(writer->sync());
+    ASSERT_EQ(*syncs, 0);
+    ASSERT_NIL(writer->write(frame_of(0)));
+    const auto before = *syncs;
+    ASSERT_NIL(writer->sync());
+    ASSERT_EQ(*syncs, before + 1);
+}
+
+/// @brief it should keep the error of a failed sync, and return it from every later
+/// write and sync of the segment.
+TEST_F(SpoolTest, KeepsTheErrorOfAFailedSync) {
+    auto failing = std::make_shared<bool>(false);
+    const auto sync_err = x::errors::Error(journal::BASE_ERROR, "disk failed");
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .sync_interval = x::telem::HOUR,
+                .sync_bytes = std::numeric_limits<std::uint64_t>::max(),
+                .on_sync = [failing, sync_err](const x::errors::Error &err) {
+                    return *failing ? sync_err : err;
+                },
+            }
+        )
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_NIL(writer->write(frame_of(0)));
+    *failing = true;
+    ASSERT_MATCHES(writer->sync(), journal::BASE_ERROR);
+    *failing = false;
+    ASSERT_MATCHES(writer->write(frame_of(1)), journal::BASE_ERROR);
+    ASSERT_MATCHES(writer->sync(), journal::BASE_ERROR);
 }
 
 /// @brief it should return the sync error of a segment end that a new segment starts
