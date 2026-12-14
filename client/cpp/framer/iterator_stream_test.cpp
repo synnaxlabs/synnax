@@ -58,6 +58,13 @@ public:
         return {res, x::errors::NIL};
     }
 
+    bool read(grpc::framer::IteratorResponse &res) override {
+        if (this->script->responses.empty()) return false;
+        res = this->script->responses.front();
+        this->script->responses.pop_front();
+        return true;
+    }
+
     x::errors::Error send(grpc::framer::IteratorRequest &) const override {
         this->script->sent++;
         return x::errors::NIL;
