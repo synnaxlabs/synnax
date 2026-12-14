@@ -81,7 +81,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
  */
 export const formSchema = sift.environment.environmentZ.extend({
   key: z.union([sift.environment.keyZ, z.literal("")]),
-  apiKey: secret.keyZ,
+  apiKey: secret.keyZ.min(1, "API key is required"),
 });
 
 export type FormValues = z.infer<typeof formSchema>;
