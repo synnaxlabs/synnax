@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Protocol, override
 
 from pydantic import BaseModel
 
@@ -46,8 +46,8 @@ class _Keyed(Protocol):
 class _ReadTask[C: BaseModel, Ch: _Keyed](
     task.StarterStopperMixin, task.JSONConfigMixin[C], task.Protocol
 ):
-    """The base of an NI read task. A subclass sets ``TYPE`` and ``_config_t``, its
-    config type, and documents the parameters.
+    """The base of an NI read task. A subclass sets ``TYPE``, ``_config_t``, its
+    config type, and ``_channels``, and documents the parameters.
     """
 
     _config_t: type[C]
@@ -68,22 +68,25 @@ class _ReadTask[C: BaseModel, Ch: _Keyed](
         if self._wrap(internal, name, self._config_t):
             return
         _refuse_task_device(device)
-        channel_list = list(channels) if channels is not None else []
         self.config = self._config_t(
             sample_rate=Rate(sample_rate),
             stream_rate=Rate(stream_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
-            channels=channel_list,
+            channels=list(channels) if channels is not None else [],
         )
-        task.assign_keys(channel_list)
+        task.assign_keys(self._channels())
+
+    def _channels(self) -> Sequence[Ch]:
+        """Returns the channels of the validated config."""
+        raise NotImplementedError
 
 
 class _WriteTask[C: BaseModel, Ch: _Keyed](
     task.StarterStopperMixin, task.JSONConfigMixin[C], task.Protocol
 ):
-    """The base of an NI write task. A subclass sets ``TYPE`` and ``_config_t``, its
-    config type, and documents the parameters.
+    """The base of an NI write task. A subclass sets ``TYPE``, ``_config_t``, its
+    config type, and ``_channels``, and documents the parameters.
     """
 
     _config_t: type[C]
@@ -104,15 +107,18 @@ class _WriteTask[C: BaseModel, Ch: _Keyed](
         if self._wrap(internal, name, self._config_t):
             return
         _refuse_task_device(device)
-        channel_list = list(channels) if channels is not None else []
         self.config = self._config_t(
             state_rate=Rate(state_rate),
             execution_rate=Rate(execution_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
-            channels=channel_list,
+            channels=list(channels) if channels is not None else [],
         )
-        task.assign_keys(channel_list)
+        task.assign_keys(self._channels())
+
+    def _channels(self) -> Sequence[Ch]:
+        """Returns the channels of the validated config."""
+        raise NotImplementedError
 
 
 class AnalogReadTask(_ReadTask[AnalogReadConfig, AIChannel]):
@@ -135,6 +141,10 @@ class AnalogReadTask(_ReadTask[AnalogReadConfig, AIChannel]):
     TYPE = "ni_analog_read"
     _config_t = AnalogReadConfig
 
+    @override
+    def _channels(self) -> list[AIChannel]:
+        return self.config.channels
+
 
 class AnalogWriteTask(_WriteTask[AnalogWriteConfig, AOChannel]):
     """A task for writing analog output data to NI devices. For detailed information
@@ -155,6 +165,10 @@ class AnalogWriteTask(_WriteTask[AnalogWriteConfig, AOChannel]):
 
     TYPE = "ni_analog_write"
     _config_t = AnalogWriteConfig
+
+    @override
+    def _channels(self) -> list[AOChannel]:
+        return self.config.channels
 
 
 class CounterReadTask(_ReadTask[CounterReadConfig, CIChannel]):
@@ -177,6 +191,10 @@ class CounterReadTask(_ReadTask[CounterReadConfig, CIChannel]):
     TYPE = "ni_counter_read"
     _config_t = CounterReadConfig
 
+    @override
+    def _channels(self) -> list[CIChannel]:
+        return self.config.channels
+
 
 class DigitalReadTask(_ReadTask[DigitalReadConfig, DIChannel]):
     """A task for reading digital data from NI devices and writing them to a Synnax
@@ -196,6 +214,10 @@ class DigitalReadTask(_ReadTask[DigitalReadConfig, DIChannel]):
 
     TYPE = "ni_digital_read"
     _config_t = DigitalReadConfig
+
+    @override
+    def _channels(self) -> list[DIChannel]:
+        return self.config.channels
 
 
 class DigitalWriteTask(_WriteTask[DigitalWriteConfig, DOChannel]):
@@ -217,3 +239,7 @@ class DigitalWriteTask(_WriteTask[DigitalWriteConfig, DOChannel]):
 
     TYPE = "ni_digital_write"
     _config_t = DigitalWriteConfig
+
+    @override
+    def _channels(self) -> list[DOChannel]:
+        return self.config.channels
