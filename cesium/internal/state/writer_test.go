@@ -1749,6 +1749,8 @@ var _ = Describe("Writer", func() {
 				GinkgoHelper()
 				return endedWith(n, telem.TimeRangeZero)
 			}
+			// free is a gap that no writer claims.
+			free := telem.TimeRange{Start: 50, End: 60}
 			// session opens a writer of clock 5 at first, and returns it with whether
 			// its Continue at first went on with the kept stretch.
 			session := func(first int64) (*state.Writer, bool) {
@@ -1763,6 +1765,7 @@ var _ = Describe("Writer", func() {
 			It("Should report a stretch that the clock keeps as not ended", func() {
 				keep(kept)
 				Expect(ended(kept.Number)).To(BeFalse())
+				Expect(endedWith(kept.Number, free)).To(BeFalse())
 			})
 
 			It("Should report a stretch as not ended while a session that went on "+
@@ -1771,6 +1774,7 @@ var _ = Describe("Writer", func() {
 				w, ok := session(130)
 				Expect(ok).To(BeTrue())
 				Expect(ended(kept.Number)).To(BeFalse())
+				Expect(endedWith(kept.Number, free)).To(BeFalse())
 				Expect(w.Close()).To(Succeed())
 				Expect(ended(kept.Number)).To(BeTrue())
 			})
@@ -1792,11 +1796,7 @@ var _ = Describe("Writer", func() {
 			DescribeTable(
 				"Should report an ended stretch as not ended only while an "+
 					"open writer of the clock claims a time in the gap",
-				func(
-					start int64,
-					bounded bool,
-					expected bool,
-				) {
+				func(start int64, bounded, expected bool) {
 					keep(kept)
 					w, ok := session(200)
 					Expect(ok).To(BeFalse())

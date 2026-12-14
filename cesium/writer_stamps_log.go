@@ -34,8 +34,9 @@ func refOf(r state.Range) state.Ref {
 
 // placer places the samples of a writer that does not write its clock on the stored
 // stamps of the clock, one per sample, from the stamp that equals start on. Samples
-// that reach the end of a run of stamps go on in the next run in time. A stored writer
-// places the samples past the visible stamps where the writer of the clock stamps next.
+// that reach the end of a run of stamps go on in the next run in time. Those of a
+// stored writer do so only once the clock can stamp nothing between the runs, and until
+// then go on where the writer of the clock stamps next.
 type placer struct {
 	e     *engine
 	clock ChannelKey
@@ -56,8 +57,7 @@ type placer struct {
 	ahead bool
 	// anchor is the alignment of the first sample when it took the next alignment of
 	// the writer of the clock, until a write or a commit finds start there. misplaced
-	// is
-	// true once one found another stamp there, so no sample of the writer stores.
+	// is true once one found another stamp there, so no sample of the writer stores.
 	anchor    telem.Alignment
 	misplaced bool
 	// unplaced counts the samples of a stored writer that it wrote before its first
@@ -91,19 +91,13 @@ type piece struct {
 func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 	p.pieces = p.pieces[:0]
 	if !p.started && !p.stopped {
-		if err := p.locate(ctx); err != nil {
+		if err := p.begin(ctx); err != nil {
 			return nil, err
 		}
-		if !p.started {
-			if !p.stopped {
-				p.unplaced += n
-			}
-			return p.pieces, nil
-		}
-		if err := p.fill(p.unplaced); err != nil {
-			return nil, err
-		}
-		p.pieces = p.pieces[:0]
+	}
+	if !p.started && !p.stopped {
+		p.unplaced += n
+		return p.pieces, nil
 	}
 	if err := p.rejoin(); err != nil {
 		return nil, err
@@ -114,6 +108,17 @@ func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 	return p.pieces, nil
 }
 
+// begin locates start, and then moves next past the samples of earlier calls, which get
+// no piece.
+func (p *placer) begin(ctx context.Context) error {
+	if err := p.locate(ctx); err != nil || !p.started {
+		return err
+	}
+	err := p.fill(p.unplaced)
+	p.pieces = p.pieces[:0]
+	return err
+}
+
 // rejoin moves cur to the last visible pointer of the stretch of samples that are
 // ahead. Once the stamp of the last sample is visible, the samples are no longer ahead,
 // and the next one can go on in the next stretch of the clock.
@@ -121,22 +126,22 @@ func (p *placer) rejoin() error {
 	if !p.ahead {
 		return nil
 	}
-	if anchored, err := p.anchored(); err != nil || !anchored {
-		return err
-	}
 	ch := p.e.state.Channel(p.clock)
 	if ch == nil {
 		return nil
 	}
-	for i := ch.SearchGE(p.from); p.ahead; i++ {
+	for i := ch.SearchGE(p.from); ; i++ {
 		r, ok := ch.At(i)
 		if !ok || r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
-			break
+			return nil
 		}
 		p.cur, p.from = refOf(r), r.Pointer.First
-		p.ahead = !holds(r.Pointer, p.next-1)
+		if holds(r.Pointer, p.next-1) {
+			anchored, err := p.anchored()
+			p.ahead = !anchored
+			return err
+		}
 	}
-	return nil
 }
 
 // fill places n samples from next on.
@@ -211,14 +216,17 @@ func (p *placer) advance() error {
 			p.ahead = true
 			return nil
 		}
-		// The clock can have stamped next before it ended the stretch.
+		// The clock can stamp next and end the stretch between the read of r and the
+		// answer of Ended. Without this second read, the sample at next would go to a
+		// later stamp, with no error.
 		r, ok = p.following()
 	}
 	switch {
-	case ok && holds(r.Pointer, p.next):
-		p.cur = refOf(r)
 	case ok:
-		p.cur, p.next, p.from = refOf(r), r.Pointer.Alignment, r.Pointer.First
+		p.cur, p.from = refOf(r), r.Pointer.First
+		if !holds(r.Pointer, p.next) {
+			p.next = r.Pointer.Alignment
+		}
 	case p.stored:
 		p.ahead = true
 	default:

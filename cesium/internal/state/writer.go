@@ -1331,11 +1331,11 @@ func (r *endedRequest) run(s *State) {
 }
 
 // Ended returns true when no writer of the clock of w can stamp the stretch with
-// alignment number n again, or a time in gap. No open writer of the clock then took n
-// last or claims a time in gap, and the clock keeps no stretch n for its next session.
-// A zero gap holds no time. A writer that ends its stretch counts as a writer of n
-// until it takes another number, so Ended can return false for a stretch that has
-// ended, but never true for one that has not.
+// alignment number n again, and no open one can stamp a time in gap: no open writer of
+// the clock took n last or claims a time in gap, and the clock keeps no stretch n for
+// its next session. A zero gap holds no time. A writer that ends its stretch counts as
+// a writer of n until it takes another number, so Ended can return false for a stretch
+// that has ended, but never true for one that has not.
 func (w *Writer) Ended(n uint32, gap telem.TimeRange) (bool, error) {
 	w.ended = endedRequest{w: w, number: n, gap: gap}
 	if err := w.call(&w.ended); err != nil {

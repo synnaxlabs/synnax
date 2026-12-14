@@ -642,12 +642,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		commit func(second telem.TimeStamp)
 	}
 	const week telem.TimeStamp = 7 * 24 * 60 * 60
-	for _, open := range []bool{false, true} {
-		DescribeTable(fmt.Sprintf(
-			"Should store each sample at its own stamp, and drop the others with one "+
-				"report, while a stretch of a later time has stamps and its writer is "+
-				"open: %t", open,
-		), func(
+	DescribeTableSubtree("Before a later stretch that has stamps", func(live bool) {
+		DescribeTable("Should store each sample at its own stamp, and drop the others "+
+			"with one report", func(
 			ctx SpecContext,
 			steps func(session),
 			drops int,
@@ -660,7 +657,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 					Channels: []cesium.ChannelKey{idx},
 					Start:    second * telem.SecondTS,
 					// Only a bounded writer opens before another open one.
-					Bounded: open,
+					Bounded: live,
 				}))
 			}
 			stampTo := func(w *cesium.Writer, seconds ...telem.TimeStamp) {
@@ -673,7 +670,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			}
 			later := openClock(10 * week)
 			stampTo(later, 10*week, 10*week+1)
-			if open {
+			if live {
 				Expect(later.Sync(ctx)).To(Succeed())
 			} else {
 				Expect(later.Close()).To(Succeed())
@@ -700,7 +697,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 					Expect(clock.Close()).To(Succeed())
 					clock = nil
 				},
-				open: func(second telem.TimeStamp) { clock = openClock(second) },
+				open: func(second telem.TimeStamp) {
+					GinkgoHelper()
+					clock = openClock(second)
+				},
 				write: func(seconds ...telem.TimeStamp) {
 					GinkgoHelper()
 					v := make([]int64, len(seconds))
@@ -719,7 +719,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				Expect(clock.Close()).To(Succeed())
 			}
 			Expect(w.Close()).To(Succeed())
-			if open {
+			if live {
 				Expect(later.Close()).To(Succeed())
 			}
 			if drops > 0 {
@@ -891,7 +891,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 					s.commit(11)
 				}, 1, []int64{10, 11}),
 		)
-	}
+	},
+		Entry("whose writer is closed", false),
+		Entry("whose writer is open", true),
+	)
 
 	It(
 		"Should go on in the next stretch of the clock when the first sample came before "+
@@ -913,6 +916,29 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				MatchSeriesDataV[int64](11),
 				MatchSeriesDataV[int64](20, 21),
 			))
+		},
+	)
+
+	It(
+		"Should stream no sample on the next stretch of the clock once the clock stamped "+
+			"another time at the start, as no commit stores it there",
+		func(ctx SpecContext) {
+			clock, stamp := liveClock(ctx)
+			stamp(10)
+			w := openData(ctx, 12*telem.SecondTS)
+			written, _ := MustSucceed2(w.Write(ctx, values(12, 13), nil))
+			first := written.Get(data).Series[0].Alignment
+			stamp(11, 13)
+			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
+			stamp(20)
+			written, _ = MustSucceed2(w.Write(ctx, values(20), nil))
+			Expect(written.Get(data).Series[0].Alignment).To(Equal(first.AddSamples(2)))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12 * telem.SecondTS))
+			Expect(clock.Close()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			Expect(reports).To(Receive(dropped(3)))
+			Expect(reports).ToNot(Receive())
+			Expect(read(ctx, data)).To(BeEmpty())
 		},
 	)
 
