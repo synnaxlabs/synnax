@@ -32,53 +32,27 @@ describe("invite links", () => {
   );
 
   it("should put the code in the fragment of the Core's own page", () => {
-    const { browser } = Core.createInviteLinks(ADDRESS, CODE);
-    expect(browser).toBe(`https://core.example.com:9090/#invite=${CODE}`);
-    const url = new URL(browser);
+    const link = Core.createInviteLink(ADDRESS, CODE);
+    expect(link).toBe(`https://core.example.com:9090/#invite=${CODE}`);
+    const url = new URL(link);
     expect(url.pathname + url.search).not.toContain(CODE);
     open(`/${url.hash}`);
     expect(Core.takeBrowserInvite()?.code).toBe(CODE);
   });
 
+  it("should link over HTTP to a Core without TLS", () => {
+    const link = Core.createInviteLink({ ...ADDRESS, insecure: true }, CODE);
+    expect(link).toBe(`http://core.example.com:9090/#invite=${CODE}`);
+  });
+
   it("should put an IPv6 host in brackets", () => {
-    const { browser } = Core.createInviteLinks({ ...ADDRESS, host: "::1" }, CODE);
-    expect(new URL(browser).hostname).toBe("[::1]");
-  });
-
-  it("should use http for an insecure Core", () => {
-    const { browser } = Core.createInviteLinks({ ...ADDRESS, insecure: true }, CODE);
-    expect(browser.startsWith("http://core.example.com:9090/#")).toBe(true);
-  });
-
-  it("should carry the Core's address and the code in a desktop link", () => {
-    const { desktop } = Core.createInviteLinks(ADDRESS, CODE);
-    expect(desktop.startsWith(Core.DESKTOP_INVITE_PREFIX)).toBe(true);
-    expect(Core.parseDesktopInvite(desktop)).toEqual({ ...ADDRESS, code: CODE });
-  });
-
-  it("should read an insecure Core from a desktop link", () => {
-    const { desktop } = Core.createInviteLinks({ ...ADDRESS, insecure: true }, CODE);
-    expect(Core.parseDesktopInvite(desktop).insecure).toBe(true);
+    const link = Core.createInviteLink({ ...ADDRESS, host: "::1" }, CODE);
+    expect(new URL(link).hostname).toBe("[::1]");
   });
 
   it("should take no code from a fragment with a blank one", () => {
     open("/#invite=%20");
     expect(Core.takeBrowserInvite()).toBeNull();
-  });
-
-  it("should refuse a desktop link without a code", () => {
-    expect(() =>
-      Core.parseDesktopInvite("synnax://invite?host=core.example.com&port=9090"),
-    ).toThrow("The invite link has no invite code.");
-  });
-
-  it("should refuse a desktop link without an address", () => {
-    expect(() =>
-      Core.parseDesktopInvite(`synnax://invite?port=9090#invite=${CODE}`),
-    ).toThrow("The invite link has no Core address.");
-    expect(() =>
-      Core.parseDesktopInvite(`synnax://invite?host=a&port=x#invite=${CODE}`),
-    ).toThrow("The invite link has no Core address.");
   });
 
   describe("takeBrowserInvite", () => {

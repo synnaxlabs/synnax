@@ -622,38 +622,6 @@ describe("auth guard", () => {
     }
   });
 
-  it.each([
-    ["main", false],
-    ["panel", true],
-  ])(
-    "should give the %s desktop window's session to an invite: %s",
-    async (label, kept) => {
-      mocks.engine = "tauri";
-      mockWindows(label);
-      mockIPC((cmd) => (cmd === "plugin:app|version" ? "0.0.0" : undefined));
-      onTestFinished(clearMocks);
-      await renderWithConsole(
-        <Auth.Guard>
-          <span>authenticated content</span>
-        </Auth.Guard>,
-        {
-          preloadedState: {
-            [Session.Core.SLICE_NAME]: { ...CoreState(), selected: CORE_KEY },
-            [Session.Link.SLICE_NAME]: {
-              ...Session.Link.ZERO_SLICE_STATE,
-              invite: { core: CORE_KEY, code: "syi_code" },
-            },
-          },
-        },
-      );
-      if (kept) expect(await screen.findByText("authenticated content")).toBeTruthy();
-      else {
-        expect(await screen.findByLabelText("Invite code")).toBeTruthy();
-        expect(screen.queryByText("authenticated content")).toBeNull();
-      }
-    },
-  );
-
   it("should render the login screen when no Core is selected", async () => {
     await renderGuard();
     expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
