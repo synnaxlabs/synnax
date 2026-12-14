@@ -572,7 +572,7 @@ func (w *logWriter) stretch(
 		if err != nil {
 			return false, err
 		}
-		w.follow(kept, continues)
+		w.follow(kept, continues, first)
 		if continues && uint64(kept.Next)+uint64(n) <= math.MaxUint32 {
 			w.number, w.next, w.since = kept.Number, kept.Next, kept.Last+1
 			return false, nil
@@ -584,10 +584,11 @@ func (w *logWriter) stretch(
 }
 
 // follow takes the last stamp and step of kept, the stretch that the clock kept, when
-// it has one. A gap that the step of kept judged a break, when continues is false,
-// never becomes a step.
-func (w *logWriter) follow(kept state.Stretch, continues bool) {
-	if kept.Number == 0 {
+// it has one and first, the first stamp of the session, comes after its last stamp. A
+// gap that the step of kept judged a break, when continues is false, never becomes a
+// step.
+func (w *logWriter) follow(kept state.Stretch, continues bool, first telem.TimeStamp) {
+	if kept.Number == 0 || first <= kept.Last {
 		return
 	}
 	w.last, w.step, w.known = kept.Last, kept.Step, true
