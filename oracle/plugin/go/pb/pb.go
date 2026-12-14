@@ -1690,6 +1690,12 @@ func (p *Plugin) generateStructConversion(
 	if isOptional {
 		deref = "*"
 	}
+	// Hand-written translators return no error.
+	hasError = true
+	if pbStruct, _ := findStructWithPB(actualStruct, data.table); pbStruct != nil &&
+		omit.IsHand(*pbStruct, "pb") {
+		hasError = false
+	}
 	forward = fmt.Sprintf(
 		"%s%sToPB(%s%s)",
 		translatorPrefix,
@@ -1703,7 +1709,7 @@ func (p *Plugin) generateStructConversion(
 		translatorStructName,
 		pbField,
 	)
-	return forward, backward, "", true
+	return forward, backward, "", hasError
 }
 
 // instanceGoType returns the Go type of a generic use, such as filter.Set[uuid.UUID].

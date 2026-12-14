@@ -1632,6 +1632,38 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 
 			It(
+				"Should call a hand-written translator without an error",
+				func() {
+					loader.Add("schemas/x/color", `
+					@go output "x/go/color"
+					@pb
+
+					Color struct {
+						r uint8
+						@pb hand
+					}
+				`)
+					loader.Add("schemas/synnax/color", `
+					@go output "core/pkg/service/color"
+					@pb
+
+					Fixed struct {
+						value color.Color
+						optional color.Color?
+					}
+				`)
+					resp := MustGenerateMulti(loader, pbPlugin)
+
+					ExpectContent(resp, "core/pkg/service/color/pb/translator.gen.go").
+						ToContain(
+							"Value: colorpb.ColorToPB(r.Value)",
+							"r.Value = colorpb.ColorFromPB(pb.Value)",
+						).
+						ToNotContain("valueVal, err := colorpb.ColorToPB")
+				},
+			)
+
+			It(
 				"Should name an ancestor's slice translators by the ancestor's output",
 				func() {
 					loader.Add("schemas/base", `
