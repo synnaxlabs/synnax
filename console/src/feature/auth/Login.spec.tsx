@@ -496,6 +496,8 @@ describe("Auth login", () => {
     const { statuses } = await renderLogin(await serveAuth(["oidc"], null));
     fireEvent.click(await screen.findByText(ALPHA.name));
     expect(await screen.findByText(PROVIDERS_FAILED)).toBeTruthy();
+    const reason = screen.getByText(/HTTP 404 from .*\/auth\/methods/);
+    expect(reason.closest(ERROR)).toBe(getBySelector(document.body, ERROR));
     expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
     expect(screen.queryByText("No way to log in")).toBeNull();
     expect(statuses()).toEqual([]);
@@ -514,11 +516,15 @@ describe("Auth login", () => {
   });
 
   it("should show a failed providers request under the password form", async () => {
-    await renderLogin(await serveAuth(["password", "oidc"], null));
+    const { container } = await renderLogin(
+      await serveAuth(["password", "oidc"], null),
+    );
     fireEvent.click(await screen.findByText(ALPHA.name));
     expect(await screen.findByText(PROVIDERS_FAILED)).toBeTruthy();
+    expect(screen.getByText(/HTTP 404 from .*\/auth\/methods/)).toBeTruthy();
     expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
     expect(screen.getByLabelText(USERNAME_LABEL)).toBeTruthy();
+    expect(container.querySelector(".console-login.console--tall")).not.toBeNull();
   });
 
   it("should offer no retry of the providers under a login error", async () => {

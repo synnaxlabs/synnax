@@ -32,7 +32,6 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
 import { deep, errors } from "@synnaxlabs/x";
 import {
@@ -474,15 +473,12 @@ export const Login = (): ReactElement => {
       gap="small"
       className={CSS.cls(CSS.BE("login", "error"), message == null && CSS.M("ghost"))}
     >
-      {/* the raw reason sits in a tooltip, so the note keeps one line */}
-      {providersFailed ? (
-        <Tooltip.Dialog>
-          {providersError?.message}
-          <Text.Text level="small">{message}</Text.Text>
-        </Tooltip.Dialog>
-      ) : (
+      <Flex.Box y gap="tiny">
         <Text.Text level="small">{message ?? "\u00a0"}</Text.Text>
-      )}
+        {providersFailed && (
+          <Text.Text level="small">{providersError?.message}</Text.Text>
+        )}
+      </Flex.Box>
       {providersFailed && (
         <Button.Button
           onClick={retryProviders}
@@ -502,7 +498,7 @@ export const Login = (): ReactElement => {
         CSS.M(`step-${step}`),
         step === "login" &&
           passwordAccepted &&
-          (providersShown || inviteRevealed) &&
+          (providersShown || inviteRevealed || providersFailed) &&
           CSS.M("tall"),
       )}
       connection={step === "login" ? target : undefined}
