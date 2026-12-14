@@ -365,9 +365,7 @@ func fileGoOutput(ast parser.ISchemaContext) string {
 			values[0].STRING_LIT() == nil {
 			continue
 		}
-		if p, err := strconv.Unquote(values[0].STRING_LIT().GetText()); err == nil {
-			return p
-		}
+		return strings.Trim(values[0].STRING_LIT().GetText(), `"`)
 	}
 	return ""
 }

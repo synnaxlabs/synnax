@@ -189,12 +189,8 @@ func tombstoneGoPath(
 	livePath string,
 	chain versions.Chain,
 ) (string, bool, error) {
-	ended, err := req.Versions.Ended(livePath)
-	if err != nil || !ended {
-		return "", false, err
-	}
 	f, err := req.Versions.File(livePath, chain.Current())
-	if err != nil {
+	if err != nil || !f.Tombstone() {
 		return "", false, err
 	}
 	return f.GoOutput, f.GoOutput != "", nil
