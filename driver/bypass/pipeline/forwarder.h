@@ -1679,11 +1679,13 @@ class Forwarder {
     /// stopped it. run keeps the unsent segments then. The spool marks the unconfirmed
     /// frames as sent, or, after an overlap at a marked frame, stores the read offset
     /// past it.
+    /// @param alone commits each frame alone, so a refusal of a commit names one frame.
     x::errors::Error replay(
         ::driver::pipeline::Writer &writer,
         Spill &run,
         const std::chrono::steady_clock::time_point deadline =
-            std::chrono::steady_clock::time_point::max()
+            std::chrono::steady_clock::time_point::max(),
+        const bool alone = false
     ) {
         this->end_spill(run);
         // A commit reports each write that the Core refused since the last commit, so
@@ -1751,10 +1753,7 @@ class Forwarder {
                     unconfirmed += frame_bytes(*fr);
                     frames++;
                     const auto now = std::chrono::steady_clock::now();
-                    // After a hold expires, each commit finds whether the Core holds
-                    // its frame.
-                    if (!marked && !this->held_expired &&
-                        frames < this->commit_frames &&
+                    if (!marked && !alone && frames < this->commit_frames &&
                         now - committed_at < this->commit_interval && now < deadline)
                         continue;
                 }
@@ -2040,10 +2039,12 @@ class Forwarder {
             if (const auto err = this->open_backlog()) return this->backlog_failed(err);
             if (this->backlog == nullptr) return x::errors::NIL;
         }
+        // After a hold expires, each commit finds whether the Core holds its frame.
         auto err = this->replay(
             *this->backlog_writer,
             *this->backlog,
-            now + this->backlog_slice
+            now + this->backlog_slice,
+            this->held_expired
         );
         if (!err || err.matches(SPILL_YIELD)) {
             // Frames before the held range commit too, so only a commit after a drop

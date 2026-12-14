@@ -155,6 +155,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         [[nodiscard]] x::errors::Error commit() override {
             std::lock_guard lock(this->factory.mu);
             this->factory.commits++;
+            if (!this->bounded) this->factory.live_commits++;
             if (this->factory.unreachable) return this->factory.loss;
             const auto &since = this->factory.values;
             const auto held_value = std::any_of(
@@ -240,6 +241,12 @@ public:
     std::atomic<std::int64_t> persist_delay = 0;
     /// @brief the commits of all writers.
     std::atomic<size_t> commits = 0;
+    /// @brief makes each open of a synnax::framer::PersistOnly writer fail as held.
+    std::atomic<bool> held_opens = false;
+    /// @brief the opens that failed for held_opens.
+    std::atomic<size_t> held_open_count = 0;
+    /// @brief the commits of writers that are not synnax::framer::PersistOnly.
+    std::atomic<size_t> live_commits = 0;
     /// @brief fails each open at authority 0 as unreachable.
     std::atomic<bool> fail_checks = false;
     /// @brief makes each check open wait until its canceler ends it.
@@ -384,6 +391,10 @@ public:
             config.authorities == std::vector<x::control::Authority>{0})
             return {nullptr, freighter::UNREACHABLE};
         const bool bounded = config.mode == synnax::framer::PersistOnly;
+        if (bounded && this->held_opens) {
+            this->held_open_count++;
+            return {nullptr, x::errors::Error(x::errors::HELD, "")};
+        }
         if ((bounded || this->open_writers == 0) &&
             config.start != x::telem::Timestamp(0) &&
             config.start >= this->held_start && config.start <= this->held_end) {
@@ -2515,6 +2526,46 @@ TEST_F(ForwarderSpoolTest, DropsOnlyTheHeldFramesOfAnOutage) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1, 4, 5}));
     ASSERT_EQ(forwarder.dropped().uncontrolled, 2);
+}
+
+/// @brief it should send a spill of the live writer in batches while an expired hold
+/// makes the backlog writer commit each frame alone.
+TEST_F(ForwarderSpoolTest, SendsALiveSpillInBatchesDuringAnExpiredHold) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    const auto clock = std::make_shared<TestClock>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .drop_report_interval = x::telem::HOUR,
+         .held_wait = x::telem::MINUTE,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .clock = [clock] { return clock->now(); }}
+    );
+    x::defer::defer release([&server] { server->allow(100000); });
+    constexpr int outage = 1000;
+    for (int i = 0; i < outage; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    server->held_opens = true;
+    server->restore();
+    static_cast<void>(forwarder.retry());
+    ASSERT_EVENTUALLY_GE(server->held_open_count.load(), 1);
+    clock->advance(std::chrono::minutes(2));
+    ASSERT_EVENTUALLY_GE(forwarder.dropped().uncontrolled, 1);
+    // The first live write waits for a credit, so the next ones spill.
+    constexpr int live = 50;
+    for (int i = 0; i < live; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(1000 + i))));
+    const auto commits = server->live_commits.load();
+    server->allow(100000);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), static_cast<size_t>(live));
+    ASSERT_LE(server->live_commits.load() - commits, 5);
+    ASSERT_LT(forwarder.dropped().uncontrolled, static_cast<size_t>(outage));
+    ASSERT_NIL(forwarder.close());
 }
 
 /// @brief it should wait held_wait again for a hold of a later outage, after an
