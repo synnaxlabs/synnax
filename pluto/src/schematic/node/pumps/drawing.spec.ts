@@ -9,20 +9,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { type KindName, sized } from "@/schematic/node/pumps/drawing";
-
-const KINDS: KindName[] = [
-  "centrifugal",
-  "axial",
-  "turbo",
-  "vane",
-  "liquidRing",
-  "screw",
-  "cavity",
-  "diaphragm",
-  "piston",
-  "ejector",
-];
+import { Pumps } from "@/schematic/node/pumps";
 
 // Each host rounds an exact 1 or 0 the same, so nudge moves only the other values.
 const nudge = (v: number): number => {
@@ -32,23 +19,29 @@ const nudge = (v: number): number => {
   return new Float64Array(bits.buffer)[0];
 };
 
-const drawAll = (kind: KindName): string =>
-  JSON.stringify([1, 2].map((scale) => sized(kind, 64).draw(undefined, scale)));
+// A new import of the module gets new pumps, so no draw comes from an earlier draw.
+const drawAll = async (name: string): Promise<string> => {
+  vi.resetModules();
+  const { Pumps: fresh } = await import("@/schematic/node/pumps");
+  return JSON.stringify(
+    [1, 2].map((scale) => fresh.SIZED[name].draw(undefined, scale)),
+  );
+};
 
-describe("sized", () => {
+describe("Pumps", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   // Math.sin and Math.cos can differ in their last bit from one host to the next.
-  it.each(KINDS)(
+  it.each(Object.keys(Pumps.SIZED))(
     "should draw %s the same when sine and cosine are one bit off",
-    (kind) => {
-      const exact = drawAll(kind);
+    async (name) => {
+      const exact = await drawAll(name);
       const [sin, cos] = [Math.sin, Math.cos];
       vi.spyOn(Math, "sin").mockImplementation((a) => nudge(sin(a)));
       vi.spyOn(Math, "cos").mockImplementation((a) => nudge(cos(a)));
-      expect(drawAll(kind)).toEqual(exact);
+      expect(await drawAll(name)).toEqual(exact);
     },
   );
 });
