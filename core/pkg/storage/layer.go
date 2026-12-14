@@ -530,7 +530,13 @@ func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Update, error) {
 	}
 	// Without its metadata, all the data would look new, or like data that no channel
 	// names.
-	if err = backups.checkKV(); err != nil {
+	if err = backups.checkKV(); errors.Is(err, errNoData) {
+		return nil, errors.Newf(
+			"%w. To start with no data, move the data directory away",
+			err,
+		)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if *cfg.UpdateDisabled {

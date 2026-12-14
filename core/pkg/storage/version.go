@@ -144,12 +144,14 @@ func (b *Backups) openStore(name string) (xfs.FS, error) {
 	return dir, err
 }
 
-// noDataError is the error for a store whose disk is not mounted. An open can get past
+// errNoData marks the error for a store whose disk is not mounted. An open can get past
 // it once the disk is back.
+var errNoData = errors.New("no data")
+
 func (b *Backups) noDataError(name string) error {
 	return errors.Newf(
-		"no data at %s: mount its disk, or put the directory back. To start with no "+
-			"data, move the data directory away",
+		"%w at %s: mount its disk, or put the directory back",
+		errNoData,
 		filepath.Join(b.cfg.Dirname, name),
 	)
 }

@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
@@ -166,7 +167,12 @@ var _ = Describe("Restore", func() {
 
 	DescribeTable(
 		"Should change nothing while the disk of a store is missing, then restore",
-		func(ctx SpecContext, store, other string, mountPoint bool) {
+		func(
+			ctx SpecContext,
+			store, other string,
+			mountPoint bool,
+			wayOn types.GomegaMatcher,
+		) {
 			openAt(ctx, dir, "0.59.0")
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
@@ -178,9 +184,10 @@ var _ = Describe("Restore", func() {
 				Expect(os.Mkdir(target, 0o700)).To(Succeed())
 			}
 			names, data := entries(dir), files(filepath.Join(dir, other))
-			Expect(newBackups(dir).Restore(name)).Error().To(MatchError(
+			Expect(newBackups(dir).Restore(name)).Error().To(MatchError(SatisfyAll(
 				ContainSubstring("no data at %s: mount", filepath.Join(dir, store)),
-			))
+				wayOn,
+			)))
 			Expect(entries(dir)).To(Equal(names))
 			Expect(files(filepath.Join(dir, other))).To(Equal(data))
 			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
@@ -189,9 +196,18 @@ var _ = Describe("Restore", func() {
 			MustSucceed(newBackups(dir).Restore(name))
 			openAt(ctx, dir, "0.59.0")
 		},
-		Entry("the key-value store, with no mount point", "kv", "cesium", false),
-		Entry("the key-value store, with an empty mount point", "kv", "cesium", true),
-		Entry("the time-series engine, with no mount point", "cesium", "kv", false),
+		Entry(
+			"the key-value store, with no mount point",
+			"kv", "cesium", false, ContainSubstring("from the backup, move"),
+		),
+		Entry(
+			"the key-value store, with an empty mount point",
+			"kv", "cesium", true, ContainSubstring("from the backup, move"),
+		),
+		Entry(
+			"the time-series engine, with no mount point",
+			"cesium", "kv", false, Not(ContainSubstring("from the backup, move")),
+		),
 	)
 
 	It("Should restore over a store in a format that this Core cannot open", func(

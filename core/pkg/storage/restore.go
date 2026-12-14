@@ -212,7 +212,14 @@ func (b *Backups) checkStores() error {
 	if err != nil || !slices.Contains(entries, kvDir) {
 		return err
 	}
-	return b.checkKV()
+	if err = b.checkKV(); errors.Is(err, errNoData) {
+		return errors.Newf(
+			"%w. To make the store again from the backup, move %s away",
+			err,
+			filepath.Join(b.cfg.Dirname, kvDir),
+		)
+	}
+	return err
 }
 
 // extractedDir returns the directory that extract unpacks the named backup into.
