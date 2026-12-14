@@ -527,6 +527,18 @@ export const Login = (): ReactElement => {
     dispatch(Session.Link.clearInvite());
   };
 
+  // An invite goes back to the login. The login goes back to the Core list, and ends a
+  // provider login still waiting, so it cannot open a session the person left.
+  const handleBack = (): void => {
+    if (inviteShown) {
+      handleCancelInvite();
+      return;
+    }
+    endProviderLogin();
+    setLeft(true);
+    setStep("cores");
+  };
+
   const errorNote = (
     <Note.Note
       variant="error"
@@ -565,16 +577,13 @@ export const Login = (): ReactElement => {
         />
       ) : (
         <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
-          {/* an invite has its own way back */}
-          {servingCore == null && !inviteShown && (
+          {/* a Core that serves the page has no Core list to go back to */}
+          {(servingCore == null || inviteShown) && (
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
               disabled={redeeming}
-              onClick={() => {
-                setLeft(true);
-                setStep("cores");
-              }}
+              onClick={handleBack}
             >
               <Icon.Arrow.Left />
             </Button.Button>
@@ -713,29 +722,17 @@ export const Login = (): ReactElement => {
                     </Icon.Colored>
                   </Flex.Box>
                 )}
-                {inviteOffered &&
-                  (inviteRevealed ? (
-                    <Button.Button
-                      variant="text"
-                      size="large"
-                      full="x"
-                      justify="center"
-                      disabled={redeeming}
-                      onClick={handleCancelInvite}
-                    >
-                      Back to login
-                    </Button.Button>
-                  ) : (
-                    <Button.Button
-                      variant="text"
-                      size="large"
-                      full="x"
-                      justify="center"
-                      onClick={() => setInviteRevealed(true)}
-                    >
-                      I have an invite code
-                    </Button.Button>
-                  ))}
+                {inviteOffered && !inviteRevealed && (
+                  <Button.Button
+                    variant="text"
+                    size="large"
+                    full="x"
+                    justify="center"
+                    onClick={() => setInviteRevealed(true)}
+                  >
+                    I have an invite code
+                  </Button.Button>
+                )}
                 {passwordAccepted && providersFailure != null
                   ? providersFailure
                   : errorNote}
