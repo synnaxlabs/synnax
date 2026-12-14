@@ -515,6 +515,28 @@ TEST_F(SpoolTest, RefusesAndCountsFramesPastCap) {
     ASSERT_EQ(spool->refused(), 2);
 }
 
+/// @brief it should give the latest end of the frames that it kept, and leave out a
+/// refused frame.
+TEST_F(SpoolTest, GivesTheEndOfTheFramesItKept) {
+    const auto spool = this->open_spool(300);
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_FALSE(writer->end().has_value());
+    const auto ranged = [](const float value, const std::int64_t end) {
+        auto series = x::telem::Series(value);
+        series.time_range = {x::telem::Timestamp(end - 1), x::telem::Timestamp(end)};
+        return x::telem::Frame(1, std::move(series));
+    };
+    ASSERT_NIL(writer->write(ranged(1, 30)));
+    ASSERT_NIL(writer->write(ranged(2, 20)));
+    ASSERT_EQ(writer->end(), x::telem::Timestamp(30));
+    x::errors::Error err;
+    while (!err)
+        err = writer->write(ranged(3, 50));
+    ASSERT_MATCHES(err, FULL);
+    ASSERT_MATCHES(writer->write(ranged(4, 90)), FULL);
+    ASSERT_EQ(writer->end(), x::telem::Timestamp(50));
+}
+
 /// @brief it should refuse a frame larger than the cap as too large, not as full.
 TEST_F(SpoolTest, RefusesFrameLargerThanCap) {
     const auto spool = this->open_spool(300);
@@ -2109,5 +2131,30 @@ TEST_F(SpoolTest, MarksTheChannelsOfItsSegments) {
     ASSERT_EQ(keys.size(), 1);
     ASSERT_NIL(spool->set_aside(keys.front(), x::errors::Error(CORRUPT, "test")));
     ASSERT_TRUE(order.empty());
+}
+
+/// @brief it should find one past the last timestamp of a frame in its index channels,
+/// or the end of the time ranges of its series without one.
+TEST(EndTimestampTest, ReadsTheIndexOrTheTimeRange) {
+    const Header header{
+        .channels = {1, 2},
+        .indexes = {1, 1},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    };
+    x::telem::Frame indexed;
+    indexed.emplace(
+        1,
+        x::telem::Series(std::vector{x::telem::Timestamp(30), x::telem::Timestamp(40)})
+    );
+    indexed.emplace(2, x::telem::Series(std::vector{1.5f, 2.5f}));
+    ASSERT_EQ(end_timestamp(header, indexed), x::telem::Timestamp(41));
+    x::telem::Frame unindexed;
+    auto series = x::telem::Series(1.5f);
+    series.time_range = {x::telem::Timestamp(20), x::telem::Timestamp(25)};
+    unindexed.emplace(2, std::move(series));
+    ASSERT_EQ(end_timestamp(header, unindexed), x::telem::Timestamp(25));
+    x::telem::Frame bare;
+    bare.emplace(2, x::telem::Series(1.5f));
+    ASSERT_FALSE(end_timestamp(header, bare).has_value());
 }
 }

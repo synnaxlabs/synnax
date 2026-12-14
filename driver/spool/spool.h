@@ -143,6 +143,12 @@ struct Header {
 std::optional<x::telem::Timestamp>
 first_timestamp(const Header &header, const x::telem::Frame &fr);
 
+/// @returns one past the latest sample of an index channel in fr, or the latest time
+/// range end of its series when it holds no index sample, or std::nullopt when it has
+/// neither.
+std::optional<x::telem::Timestamp>
+end_timestamp(const Header &header, const x::telem::Frame &fr);
+
 /// @brief a segment file that the spool set aside because it failed its checks.
 struct BadSegment {
     /// @brief the path of the file after the spool renamed it.
@@ -181,6 +187,8 @@ class Writer {
     bool closed = false;
     /// @brief true when the last write put its frame in the segment.
     bool kept = false;
+    /// @brief the end_timestamp of the newest frame that a write kept.
+    std::optional<x::telem::Timestamp> newest_end;
     x::errors::Error failed;
     /// @brief the error of the last segment end, which close returns.
     x::errors::Error end_err;
@@ -197,6 +205,8 @@ class Writer {
     x::errors::Error end_segment();
     /// @brief marks the channels of frame that the segment does not mark yet.
     void mark(const x::telem::Frame &frame);
+
+    x::errors::Error put(const x::telem::Frame &frame);
     x::errors::Error
     fail(const x::errors::Error &err, std::uint64_t reserved, std::uint64_t marker);
     x::errors::Error synced(const x::errors::Error &err);
@@ -227,6 +237,12 @@ public:
     /// @returns true when the last write put its frame in the segment, also when it
     /// returned the error of the sync after the frame.
     [[nodiscard]] bool kept_last() const { return this->kept; }
+
+    /// @returns the largest end_timestamp of the frames that the writer kept, or
+    /// std::nullopt when no kept frame has one.
+    [[nodiscard]] std::optional<x::telem::Timestamp> end() const {
+        return this->newest_end;
+    }
 
     /// @brief syncs the segment when a sync is due. Call it at least once per
     /// sync_interval() when no frames come, so the last frames reach the disk in time.
