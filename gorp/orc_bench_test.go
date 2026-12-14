@@ -256,6 +256,43 @@ func benchOrcReads(b *testing.B, description int) {
 	t := openOrcTable(b, openOrcDB(b, orcTableSize, description))
 	benchOrcKeyReads(b, t, small)
 	benchOrcIndexReads(b, t)
+	benchOrcValueReads(b, t.db)
+}
+
+// benchOrcValueReads measures reads of one entry of a pointer table into a value, as a
+// generated Entry reads them.
+func benchOrcValueReads(b *testing.B, db *gorp.DB) {
+	b.Helper()
+	name := gorp.NewLookupIndex(
+		"name", func(e **orcEntry) string { return (*e).Name },
+	)
+	table, err := gorp.OpenTable(b.Context(), gorp.TableConfig[int32, *orcEntry]{
+		DB:      db,
+		Indexes: []gorp.Index[int32, *orcEntry]{name},
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := table.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	middle := orcTableSize / 2
+	benchOrc(b, "value/keys=1", func(ctx context.Context) error {
+		var e orcEntry
+		return gorp.BindValue(
+			table.NewRetrieve().Where(gorp.MatchKeys[int32, *orcEntry](int32(middle))),
+			&e,
+		).Exec(ctx, db)
+	})
+	benchOrc(b, "value/lookup", func(ctx context.Context) error {
+		var e orcEntry
+		return gorp.BindValue(
+			table.NewRetrieve().Where(name.Filter(orcName(middle))),
+			&e,
+		).Exec(ctx, db)
+	})
 }
 
 // benchOrcKeyReads measures reads by key and scans of t and small.
