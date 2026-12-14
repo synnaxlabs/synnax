@@ -98,13 +98,14 @@ const GUARDED = (
 // null providers fail that second request, and null methods fail both, as a Core older
 // than the methods endpoint does. A token opens a session for any code, and without one
 // the server rejects every code. A held promise delays the answer to the providers
-// request until it resolves, and a function gives the providers of each request.
+// request until it resolves. A function gives the providers or the hold of each
+// request.
 const serveAuth = async (
   methods: string[] | null,
   providersOf: auth.OIDCLogin[] | null | (() => auth.OIDCLogin[] | null) = [],
   onServed?: () => void,
   token?: string,
-  held?: Promise<void>,
+  held?: Promise<void> | (() => Promise<void>),
 ): Promise<Session.Core.Core> => {
   // the local auth server answers outside any act
   disableActEnvironment();
@@ -131,7 +132,8 @@ const serveAuth = async (
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify({ methods, providers: providers ?? [] }), onServed);
       };
-      if (providersRequest && held != null) void held.then(answer);
+      if (providersRequest && held != null)
+        void (typeof held === "function" ? held() : held).then(answer);
       else answer();
     });
   });
@@ -509,6 +511,60 @@ describe("Auth login", () => {
     expect(await screen.findByText(`Log in with ${PROVIDER.provider}`)).toBeTruthy();
     expect(screen.queryByText(PROVIDERS_FAILED)).toBeNull();
     expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+  });
+
+  it("should show a failed providers request under the password form", async () => {
+    await renderLogin(await serveAuth(["password", "oidc"], null));
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    expect(await screen.findByText(PROVIDERS_FAILED)).toBeTruthy();
+    expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
+    expect(screen.getByLabelText(USERNAME_LABEL)).toBeTruthy();
+  });
+
+  it("should offer no retry of the providers under a login error", async () => {
+    let served = 0;
+    const core = await serveAuth(["password", "oidc"], null, () => (served += 1));
+    await renderWithStatus(GUARDED, {
+      client,
+      status: rejected(new InvalidCredentialsError("invalid credentials")),
+      preloadedState: {
+        [Session.Core.SLICE_NAME]: {
+          ...Session.Core.ZERO_SLICE_STATE,
+          cores: { [core.key]: core },
+          order: [core.key],
+          selected: core.key,
+        },
+      },
+    });
+    const note = () => getBySelector(document.body, ERROR);
+    await vi.waitFor(() => expect(served).toBeGreaterThanOrEqual(2));
+    await expectAlways(() => {
+      expect(note().textContent).toBe("Incorrect username or password.");
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+    });
+  });
+
+  it("should keep the error and the focused retry while a retry runs", async () => {
+    let release = (): void => {};
+    let gate = Promise.resolve();
+    await renderLogin(
+      await serveAuth(["oidc"], null, undefined, undefined, () => gate),
+    );
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    const retry = await screen.findByRole("button", { name: TRY_AGAIN });
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    retry.focus();
+    fireEvent.click(retry);
+    await vi.waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
+    expect(retry.isConnected).toBe(true);
+    expect(document.activeElement).toBe(retry);
+    expect(screen.getByText(PROVIDERS_FAILED)).toBeTruthy();
+    expect(screen.queryByText(INVITE_CONTROL)).toBeNull();
+    release();
+    await vi.waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
+    expect(document.activeElement).toBe(retry);
   });
 
   it("should offer no invite code once the providers fail to load", async () => {

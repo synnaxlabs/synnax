@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { waitFor } from "@testing-library/react";
+import type { auth } from "@synnaxlabs/client";
+import { act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
@@ -25,6 +26,13 @@ import { fetchURLsOf, renderHookWithConsole, TLS_PROXY } from "@/testutil";
 
 // a dead port: only the stubbed methods request is answered
 const CORE = { host: "127.0.0.1", port: 9098, insecure: false };
+
+const PROVIDER: auth.OIDCLogin = {
+  provider: "company-sso",
+  issuer: "https://sso.example.com",
+  authorizationEndpoint: "https://sso.example.com/authorize",
+  clientId: "synnax",
+};
 
 describe("useProviders", () => {
   beforeEach(() => {
@@ -63,5 +71,21 @@ describe("useProviders", () => {
     expect(fetchURLsOf(answered)).toEqual([
       "https://127.0.0.1:9098/api/v1/auth/methods",
     ]);
+  });
+
+  it("should keep a failed read's error until a retry reads the providers", async () => {
+    const { result } = await renderHookWithConsole(() =>
+      Core.useProviders({ ...CORE, cnsa2: false }, true),
+    );
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(Error));
+    expect(result.current.providers).toBeUndefined();
+    expect(result.current.pending).toBe(false);
+    answerMethods(["oidc"], [PROVIDER]);
+    act(() => result.current.retry());
+    expect(result.current.pending).toBe(true);
+    expect(result.current.error).toBeInstanceOf(Error);
+    await waitFor(() => expect(result.current.providers).toEqual([PROVIDER]));
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.pending).toBe(false);
   });
 });

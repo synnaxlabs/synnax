@@ -21,8 +21,10 @@ type Target = auth.TokenlessParams & { cnsa2?: boolean };
 export interface Providers {
   /** The providers, undefined while they load or after their read fails. */
   providers?: auth.OIDCLogin[];
-  /** Why the last read failed, undefined until a read fails. */
+  /** Why the last read failed. A retry keeps it until its own read ends. */
   error?: Error;
+  /** Whether a read is still running. */
+  pending: boolean;
   /** Reads the providers again. */
   retry: () => void;
 }
@@ -42,9 +44,10 @@ export const useProviders = (core: Target | undefined, enabled: boolean): Provid
   const key =
     !enabled || host == null || port == null
       ? null
-      : `${host}:${port}:${insecure}:${tlsProxy}:${attempt}`;
+      : `${host}:${port}:${insecure}:${tlsProxy}`;
   const [found, setFound] = useState<{
     key: string;
+    attempt: number;
     providers?: auth.OIDCLogin[];
     error?: Error;
   }>();
@@ -54,15 +57,16 @@ export const useProviders = (core: Target | undefined, enabled: boolean): Provid
       const tokenless = auth.createTokenlessClient({ host, port, insecure, tlsProxy });
       try {
         const providers = await auth.retrieveProviders(tokenless);
-        if (!signal.aborted) setFound({ key, providers });
+        if (!signal.aborted) setFound({ key, attempt, providers });
       } catch (e) {
-        if (!signal.aborted) setFound({ key, error: errors.fromUnknown(e) });
+        if (!signal.aborted) setFound({ key, attempt, error: errors.fromUnknown(e) });
       }
     },
-    [key],
+    [key, attempt],
   );
   const retry = (): void => setAttempt((a) => a + 1);
-  if (key == null) return { providers: [], retry };
-  if (found?.key !== key) return { retry };
-  return { providers: found.providers, error: found.error, retry };
+  if (key == null) return { providers: [], pending: false, retry };
+  if (found?.key !== key) return { pending: true, retry };
+  const { providers, error } = found;
+  return { providers, error, pending: found.attempt !== attempt, retry };
 };

@@ -246,6 +246,17 @@ describe("OIDC section", () => {
     );
   });
 
+  it("should report a failed read of the providers", async () => {
+    const { client } = await open({ methodsFailed: true });
+    let statuses: Status.NotificationSpec[] = [];
+    await renderLocal(client, LOCAL_SUBJECT, (s) => (statuses = s));
+    await waitFor(() =>
+      expect(statuses.map((s) => s.message)).toContain(
+        "Failed to retrieve the login providers",
+      ),
+    );
+  });
+
   describe("invites", () => {
     const CREATE = "Create invite";
     const REPLACE = "Replace invite";

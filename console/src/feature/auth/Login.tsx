@@ -32,6 +32,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
 import { deep, errors } from "@synnaxlabs/x";
 import {
@@ -264,13 +265,14 @@ export const Login = (): ReactElement => {
   const {
     providers: loadedProviders,
     error: providersError,
+    pending: providersPending,
     retry: retryProviders,
   } = Core.useProviders(target, oidcAccepted);
   const loginMessage = redeemRefusal ?? (left ? undefined : errorMessage(status));
+  const providersFailed = loginMessage == null && providersError != null;
   const message =
     loginMessage ??
-    (providersError == null ? undefined : "Failed to retrieve the login providers.");
-  const description = loginMessage == null ? providersError?.message : undefined;
+    (providersFailed ? "Failed to retrieve the login providers." : undefined);
   const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
@@ -466,12 +468,31 @@ export const Login = (): ReactElement => {
     <Note.Note
       variant="error"
       full="x"
-      y
-      gap="tiny"
+      x
+      align="center"
+      justify="between"
+      gap="small"
       className={CSS.cls(CSS.BE("login", "error"), message == null && CSS.M("ghost"))}
     >
-      <Text.Text level="small">{message ?? "\u00a0"}</Text.Text>
-      {description != null && <Text.Text level="small">{description}</Text.Text>}
+      {/* the raw reason sits in a tooltip, so the note keeps one line */}
+      {providersFailed ? (
+        <Tooltip.Dialog>
+          {providersError?.message}
+          <Text.Text level="small">{message}</Text.Text>
+        </Tooltip.Dialog>
+      ) : (
+        <Text.Text level="small">{message ?? "\u00a0"}</Text.Text>
+      )}
+      {providersFailed && (
+        <Button.Button
+          onClick={retryProviders}
+          status={providersPending ? "loading" : undefined}
+          variant="text"
+          size="tiny"
+        >
+          Try again
+        </Button.Button>
+      )}
     </Note.Note>
   );
   return (
@@ -663,17 +684,6 @@ export const Login = (): ReactElement => {
                     </Button.Button>
                   ))}
                 {errorNote}
-                {providersError != null && (
-                  <Button.Button
-                    onClick={retryProviders}
-                    variant="outlined"
-                    size="large"
-                    full="x"
-                    justify="center"
-                  >
-                    Try again
-                  </Button.Button>
-                )}
               </Flex.Box>
             </Flex.Box>
           </Form.Form>

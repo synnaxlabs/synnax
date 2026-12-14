@@ -52,6 +52,11 @@
     -webkit-user-select: text;
     user-select: text;
 
+    /* the height of the Try again button, so the note never grows when it shows */
+    & > .lyra-text {
+        min-height: var(--pluto-height-tiny);
+    }
+
     /* keeps its space while empty, so the form never moves when an error shows */
     &.console--ghost {
         visibility: hidden;
