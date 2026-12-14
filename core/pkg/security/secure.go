@@ -214,6 +214,9 @@ const classicalMsg = "a TLS client connected with a classical key exchange group
 // group, and an ML-KEM group at the debug level.
 func (p *secureProvider) logHandshake(conn net.Conn, state tls.ConnectionState) {
 	if !isClassical(state.CurveID) {
+		if p.L == nil || !p.L.Zap().Core().Enabled(zap.DebugLevel) {
+			return
+		}
 		p.L.Debug(
 			"a TLS client connected",
 			zap.String("remote_host", remoteHost(conn)),
