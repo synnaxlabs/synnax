@@ -453,10 +453,14 @@ that do not rise through the end of the file is a crash tail: the pass logs a To
 whose left cut is the first sample of that run, by alignment, for the clock and for each
 key that it times at or past that position. Any other sample whose stamp is not above
 the last kept stamp is cut alone, for the clock and for each key that it times at that
-position, by a split of the pointer around it. In a file of a variable type, it also
-walks the length prefixes of each pointer, since a damaged old index can give a pointer
-more samples than its bytes hold (§9). Samples past the last whole one are cut, by
-position, for that key only. A warning names the channel and the time range of each cut.
+position, by a split of the pointer around it. A clock that ran back leaves a pointer
+whose stored last stamp is below an earlier one, at any segment version. So the part
+before a cut ends at its last kept stamp, and the state takes a last stamp that rises
+while it stays below the first stamp of each later pointer that the entry leaves. In a
+file of a variable type, it also walks the length prefixes of each pointer, since a
+damaged old index can give a pointer more samples than its bytes hold (§9). Samples past
+the last whole one are cut, by position, for that key only. A warning names the channel
+and the time range of each cut.
 
 | Offset | Size | Type     | Check file of a version 0 segment of length `len`, from `f`, the block of its first pointer when the pass writes the file, with `n = ceil(len / 65,536) - f` |
 | ------ | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -611,12 +615,18 @@ not know. Without the bit, that binary refuses to open.
 ### 5.3 Checkpoint
 
 A head and a part use one container. A file is created, set to its exact size with
-`Truncate`, written from byte 4,096 on, and synced. Bytes 0 to 511 are the header
-sector, zero until the file is complete and written last. Bytes 512 to 4,095 are zero.
-Sections of fixed-size records follow, each on an 8-byte boundary, then the section
-table, 24 bytes per section: kind and record version (`uint16` each), record size
-(`uint32`), offset and record count (`uint64` each). The chunk table ends the file: one
-`uint32` CRC per 65,536 bytes from 4,096 to its own start, the section table included.
+`Truncate`, written from byte 512 on, and synced. Bytes 0 to 511 are the header sector,
+zero until the file is complete and written last. Bytes 512 to 4,095 hold a copy of the
+first 896 checksums of the chunk table, then zeros. Sections of fixed-size records
+follow from byte 4,096 on, each on an 8-byte boundary, then the section table, 24 bytes
+per section: kind and record version (`uint16` each), record size (`uint32`), offset and
+record count (`uint64` each). The chunk table ends the file: one `uint32` CRC per 65,536
+bytes from 4,096 to its own start, the section table included. Both tables end the file
+side by side, so one bad disk sector can take both, and no byte of the body can be used
+without them. So the front of the file holds a copy of each. Only the repair of a part
+reads them, when the tables at the end fail (§6.0 step 1). A copied checksum needs no
+check of its own, since a chunk that matches it proves both. In a file of more than 56
+MiB, the chunks past the copy have the table at the end only.
 
 | Offset | Size | Type          | Header sector                                                                                  |
 | ------ | ---- | ------------- | ---------------------------------------------------------------------------------------------- |
@@ -633,7 +643,7 @@ table, 24 bytes per section: kind and record version (`uint16` each), record siz
 | 80     | 8    | `uint32` each | Section count, then zero                                                                       |
 | 88     | 8    | `uint64`      | Offset of the chunk table                                                                      |
 | 96     | 4    | `uint32`      | CRC of the chunk table. Place offset: the offset of the table                                  |
-| 100    | 408  | zero          |                                                                                                |
+| 100    | 408  | bytes         | A copy of the section table, then zeros                                                        |
 | 508    | 4    | `uint32`      | CRC of bytes 0 to 507. Place offset: 0                                                         |
 
 Record order is fixed (keys rising, then identities, then offsets), so the bytes of a
@@ -669,9 +679,9 @@ file depend on the state alone. A count is the index of the next record minus it
   of that key from the part's generation on. They still hide its records at each read
   and outlive a restart, and each later delete or rewrite of such a key adds 24 bytes to
   the head. Each later switch tries that fold again, the Core raises a status that names
-  the part, and `synnax repair` writes the part again (§6.0 step 1). A delete over old
-  history loads its cut segments' records from their parts, puts them back in the head,
-  and cuts them there; they stay in memory until the next switch.
+  the part, and `synnax repair` puts back the records that it can read (§6.0 step 1). A
+  delete over old history loads its cut segments' records from their parts, puts them
+  back in the head, and cuts them there; they stay in memory until the next switch.
 - **Lazy history**: The engine holds only the state of the head in memory. Reads, the
   claim check of a writer on old time, deletes, and compaction load part chunks through
   a cache. The state keeps the last stamp of each channel in parts, from its record in
@@ -822,20 +832,26 @@ to a writer, and the Core and its other writers go on.
    sector or a chunk fails on two reads, take the head before it. A head whose database
    identity is not the one the Core passed refuses the open (§9.0).
 2. A head whose header sector reads as zeros twice is not complete. Remove it only when
-   an older head passes or, for head 1, when log 1 holds no frame. If not, refuse to
-   open with `ErrCorrupt`.
-3. When no head passes and a head name exists, refuse to open with `ErrCorrupt`. With no
-   head name and a `<key>/meta.json`, run the conversion (§9). An empty root is new.
+   an older head passes, or in a root that step 3 takes as new. If not, refuse to open
+   with `ErrCorrupt`.
+3. When no head passes, the root is new only when it holds no more heads and logs than
+   an incomplete head 1 and a log 1 of zeros. A first start that a crash cut short
+   leaves no more than that: log 1 gets its header after head 1 is complete, and only a
+   running log makes the file of log 2. With a `<key>/meta.json`, such a root runs the
+   conversion (§9). Every other root refuses to open with `ErrCorrupt`, and the open
+   changes no file. If not, one lost head file would cost the logs and then, through the
+   orphan pass, every segment.
 4. Check that each part that the head names exists with its length, and read no part
    byte. A part that is missing or has another length is a bad part (§6, row 5c): the
    open goes on. Then check the logs after the head. Both header copies of a log are
    synced before its head or the next log exists. So the log of each generation from the
    head in use to the newest head in the root must be there with a header that passes,
    and so must each log below the newest log. The newest log can be a file of zeros that
-   no switch used yet. Log 1 needs no header while it holds no frame and no switch used
-   log 2: it lost nothing. If a needed log is not there, synced entries are lost: refuse
-   to open with `ErrCorrupt`. Step 2 removes a head only after this check, since that
-   head can be all that shows the lost log.
+   no switch used yet. Log 1 needs no header while each byte after its two headers is
+   zero and no later head or log is there: it never started, so it lost nothing. If a
+   needed log is not there, synced entries are lost: refuse to open with `ErrCorrupt`.
+   Step 2 removes a head only after this check, since that head can be all that shows
+   the lost log.
 5. Replay the logs from the generation of the head, in order. A header copy must pass
    and hold the generation, the next sequence, and the `crc` of the last valid frame
    before it. A frame is valid when its magic, bounds, sequence, link, and `crc` pass. A
@@ -943,7 +959,9 @@ to a writer, and the Core and its other writers go on.
   keeps the mark, so the segment can go to a part and is never tried again. A pass does
   the rewrites that free space first, then one try at a time, and looks for new space to
   free between two tries. So a delete on a full disk does not wait while the compactor
-  encodes old segments, such as each clock segment that the conversion wrote.
+  encodes old segments, such as each clock segment that the conversion wrote. The tries
+  go on after the last segment that the pass before tried, and wrap around, so a clock
+  that deletes keep changing holds up no other.
 
 ### 5.7 Alignment
 
@@ -1197,15 +1215,19 @@ entries, every later `Sync` returns the error until the next start, `Close` retu
 and releases its claims (§4.2), and the Core raises a status that says storage is
 failing and that a restart after the disk is fixed resumes writes. `Run` goes on, and
 reads and other work go on. A failed header sync of a switch log is a sync error on `g`:
-the log owner removes that file and sends no switch request. At the next start, a frame
-whose sync failed is replayed when it is valid on disk, as `main` keeps a write whose
-fsync failed; no later frame was written, so the log stays a prefix of entry order. A
-crash in that time loses the commits since the last durable entry. At start, the Core
-gets past damage by itself: when `Open` returns `ErrCorrupt`, the Core runs
-`cesium.Repair` (§6.0) with a confirm that accepts, raises a warning status that lists
-what repair could not save, and opens again. A repair that fails fails the start. The
-identity refusal (§9.0) is its own error, and the Core never repairs past it. Cesium
-does not panic.
+the log owner sends no switch request. The file stays, and the next start reads it as
+any newest log (§5.5). At the next start, a frame whose sync failed is replayed when it
+is valid on disk, as `main` keeps a write whose fsync failed; no later frame was
+written, so the log stays a prefix of entry order. A crash in that time loses the
+commits since the last durable entry. At start, the Core gets past damage by itself. It
+first undoes an update that did not commit (RFC 0102). When `Open` then returns
+`ErrCorrupt`, the Core runs `cesium.Repair` (§6.0) once, with a confirm that accepts,
+raises a warning status that names what repair could not save, and opens again. A
+converting update whose metadata store held no identity before the open served nothing
+from the new layout, so it runs `--convert` (§9.0) in place of the repair. A repair that
+fails fails the start, unless it failed only in a rename after its commit point: the
+Core reports that error and opens. The identity refusal (§9.0) is its own error, and the
+Core never repairs past it. Cesium does not panic.
 
 | Fault                                                                                         | What the engine sees                                                                                              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1215,7 +1237,7 @@ does not panic.
 | 4 Lost directory entry                                                                        | A named file is never lost: `SyncDir` comes before the record. A removed file can come back                       | The orphan pass removes it, unless it is an old file (§5.1). A log that a head names and that is missing is damage of that head, which the Core repairs at start. A missing part is as a bad part (row 5c). A missing segment fails its reads with `ErrCorrupt`                                                                                                                                                                                                               |
 | 5a One-time read fault                                                                        | The second read passes                                                                                            | No loss and no refusal                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 5b Lasting corruption before the confirmed offset of the log, or of a head                    | A bad frame with a valid frame or a linked header after it, or a bad chunk of a head                              | Log: `Open` returns `ErrCorrupt` and drops nothing, and the Core repairs (§6.0) and opens. Newest head: opens from the head before it and replays its logs. Both heads: as a bad log                                                                                                                                                                                                                                                                                          |
-| 5c Lasting corruption of a data block, a part, or a check file                                | A check that fails on two reads                                                                                   | That read returns `ErrCorrupt` with key, segment, and offset, as does a backfill or a delete that reaches the records of a bad part. The orphan pass removes no file of a channel that the bad part can hold. The engine opens and goes on, and the Core raises a status. `synnax repair` writes a bad part again (§6.0 step 1)                                                                                                                                               |
+| 5c Lasting corruption of a data block, a part, or a check file                                | A check that fails on two reads                                                                                   | That read returns `ErrCorrupt` with key, segment, and offset, as does a backfill or a delete that reaches the records of a bad part. The orphan pass removes no file of a channel that the bad part can hold. The engine opens and goes on, and the Core raises a status. `synnax repair` puts back what it can read of a bad part (§6.0 step 1). A part that the disk cannot read is the same to the engine, and a repair leaves it as it is                                 |
 | 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                   |
 | 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again |
@@ -1262,63 +1284,79 @@ and it removes none. It also lists each old file that no segment names after the
 since a lost record can be all that named it.
 
 1. Find the damage as recovery does (§5.5 steps 1 to 7). When an open would pass, say so
-   and stop, unless a part that the head names fails its checks. Repair then writes that
-   part again, under a new identity, from the records that it can read. It sets aside
-   each segment whose record it cannot read. A person runs this, since the Core starts
-   with such a part (§6, row 5c). Only when a Tombstone of the log needs the part (§5.5
-   step 5) does the Core run it, at start.
+   and stop, unless a part that the head names fails its checks. Every repair settles
+   each such part, also a repair of a log: only then does it know which segment files no
+   record names. It takes the part out of the index and puts each record that it can
+   read, and that the head does not hide, back in the state as a sealed segment that no
+   part holds. The head of step 5 then holds them, or a new part does, as at a switch
+   (§5.3). A record reads when its chunk, that of the record after it, and those of its
+   pointers pass. Each segment whose record does not read is set aside, and the list
+   names each channel that can then lack samples, with the time range of the part. A
+   part that gives a read error, not a failed check, stays as it is, since the disk can
+   give its bytes later: repair lists the error, sets aside no file of a channel that
+   the part can hold, and goes on. Only when a Tombstone of the log needs that part does
+   repair return the error and change nothing. The Core starts with a bad part (§6, row
+   5c), so a person runs this, unless a Tombstone needs the part (§5.5 step 5) or the
+   log is bad too.
 2. Build the base state. Log damage: the head in use, every frame before the bad frame,
    and every valid frame after it. Lost logs in a row (§5.5 step 4), that of the head in
    use included, count as one bad frame: repair lists them and goes on in the next log
-   whose header passes. Both heads bad: every part whose header sector and chunks pass
-   (a segment in two parts takes the record of the newer switch), then each log from the
-   oldest generation whose header passes, with the same rule for its bad frames. Before
-   it applies the frames after the damage, repair raises the segment identity limit
-   above every identity that those frames and the files use, and the alignment count
-   limit by 2^20 past the last durable one, more than 1,024 lost Reserves hold, since a
-   Reserve of the bad frame is gone, and a fresh number comes from above them. A record
-   that names a segment that the state does not hold takes the segment from its place
-   check (the table above). Repair places only such a named orphan (a segment file that
-   the state does not hold) and the copy of a lost rewrite (below). Every other orphan
-   is set aside (step 4), unless it is empty, as a spare is (§5.8), or a record that the
-   replay applied deletes its segment or key: the next open removes that file, and
-   repair lists nothing for it. A Tombstone or a data Commit against stored stamps that
-   names a rebuilt range takes its cuts or its alignment again from its time range or
-   its first stamp. A record that still breaks a rule of §5.2 only because a record of
-   the bad frame is gone is skipped and listed. A Commit is taken slot by slot, as a
-   rebuilt commit is: a slot that breaks a rule is left out, and so is every slot when
-   the clock's slot breaks one. When a Commit names a segment that the state does not
-   hold and no segment of its clock, the unknown segment can be the clock's, so the
-   other slots apply only when pointers of the clock hold the alignment of the Commit
-   for all its samples. A slot left out still moves its open segment to its length and
-   tail checksum, with no pointer, so the next Commit takes none of its bytes, and those
-   bytes are listed unplaced. A valid Replace whose old segment has no file takes that
-   segment out of the state. Its copy takes the pointers that the Replace states when
-   they pass the checks of a Commit's pointers: the blocks pass, the pointers rise
-   inside the copy's length, and none overlaps a live pointer of the key. If not, the
-   copy's bytes are listed unplaced. Any other segment whose file is gone, sealed or
-   open, leaves the state and is listed: the bad frame can hold the records that sealed
-   it and then replaced or deleted it. A missing segment file never fails a repair, as
-   it never fails an open (§6, row 4). Once each rebuilt range and each copy has its
-   place, a data sample whose alignment no clock pointer holds leaves the state too, and
-   is listed, since nothing can read it. With both heads bad, the records of a log older
-   than a part's switch are skipped for that part's segments, which already hold them. A
-   part's live segments were live at its switch, and a commit never overlaps a live
-   pointer (§5.8). So when a pointer of one overlaps a pointer of an older segment of
-   its key in time, the older segment had left the state or lost that range. Only
-   pointers count, never the span of a segment, so a backfill into a gap overlaps
-   nothing. When the older segment holds each sample of the newer one at the same
-   alignment, the newer one is a rewrite, and the older one leaves the state, as it does
-   when its file is gone. When the newer one lacks some of those samples, nothing shows
-   if a delete took them, so the older segment is set aside. Else the record of a delete
-   is lost, and repair makes that delete again: the older segments of the key lose their
-   samples in the time range of the newer pointer, and each key that a clock times loses
-   its samples at the same alignments. An orphan segment whose samples a live segment of
-   its key already holds (equal bytes in version 1, equal stamps in version 2) is the
-   output of a lost rewrite: it is set aside, not placed. When the state holds the old
-   segment of a lost rewrite but its file is gone, the orphan takes the old segment's
-   pointers, with their alignments and time ranges, on an exact fit only. When two
-   orphans fit one segment, neither takes it.
+   whose header passes. A log whose two headers fail and that holds a good frame is read
+   from that frame on. The check of a frame covers the database, the generation, and the
+   offset, so no other frame can pass there, and its sequence shows whether an entry is
+   lost. Repair lists that log too, and says that it read the entries. Both heads bad:
+   every part whose header sector and chunks pass (a segment in two parts takes the
+   record of the newer switch), then each log from the oldest generation whose header
+   passes, with the same rule for its bad frames. Before it applies the frames after the
+   damage, repair raises the segment identity limit above every identity that those
+   frames and the files use, and the alignment count limit by 2^20 past the last durable
+   one, more than 1,024 lost Reserves hold, since a Reserve of the bad frame is gone,
+   and a fresh number comes from above them. A record that names a segment that the
+   state does not hold takes the segment from its place check (the table above). Repair
+   places only such a named orphan (a segment file that the state does not hold) and the
+   copy of a lost rewrite (below). Every other orphan is set aside (step 4), unless it
+   is empty, as a spare is (§5.8), or a record that the replay applied deletes its
+   segment or key: the next open removes that file, and repair lists nothing for it. A
+   Tombstone or a data Commit against stored stamps that names a rebuilt range takes its
+   cuts or its alignment again from its time range or its first stamp. A record that
+   still breaks a rule of §5.2 only because a record of the bad frame is gone is skipped
+   and listed. A Commit is taken slot by slot, as a rebuilt commit is: a slot that
+   breaks a rule is left out, and so is every slot when the clock's slot breaks one.
+   When a Commit names a segment that the state does not hold and no segment of its
+   clock, the unknown segment can be the clock's, so the other slots apply only when
+   pointers of the clock hold the alignment of the Commit for all its samples. A slot
+   left out still moves its open segment to its length and tail checksum, with no
+   pointer, so the next Commit takes none of its bytes, and those bytes are listed
+   unplaced. A valid Replace whose old segment has no file takes that segment out of the
+   state. Its copy takes the pointers that the Replace states when they pass the checks
+   of a Commit's pointers: the blocks pass, the pointers rise inside the copy's length,
+   and none overlaps a live pointer of the key. If not, the copy's bytes are listed
+   unplaced. Any other segment whose file is gone, sealed or open, leaves the state and
+   is listed: the bad frame can hold the records that sealed it and then replaced or
+   deleted it. A missing segment file never fails a repair, as it never fails an open
+   (§6, row 4). Once each rebuilt range and each copy has its place, a data sample whose
+   alignment no clock pointer holds leaves the state too, and is listed, since nothing
+   can read it. With both heads bad, the records of a log older than a part's switch are
+   skipped for that part's segments, which already hold them. A part's live segments
+   were live at its switch, and a commit never overlaps a live pointer (§5.8). So when a
+   pointer of one overlaps a pointer of an older segment of its key in time, the older
+   segment had left the state or lost that range. Only pointers count, never the span of
+   a segment, so a backfill into a gap overlaps nothing. When the older segment holds
+   each sample of the newer one at the same alignment, the newer one is a rewrite, and
+   the older one leaves the state, as it does when its file is gone. When the newer one
+   lacks some of those samples, nothing shows if a delete took them, so the older
+   segment is set aside. Else the record of a delete is lost, and repair makes that
+   delete again: the older segments of the key lose their samples in the time range of
+   the newer pointer, and each key that a clock times loses its samples at the same
+   alignments. For a clock, no overlap is needed to show such a delete: when an older
+   part holds a sample that the newer records of the clock lack, each key that the clock
+   times loses its sample at that alignment, since a delete of a clock is refused while
+   another key has data there. An orphan segment whose samples a live segment of its key
+   already holds (equal bytes in version 1, equal stamps in version 2) is the output of
+   a lost rewrite: it is set aside, not placed. When the state holds the old segment of
+   a lost rewrite but its file is gone, the orphan takes the old segment's pointers,
+   with their alignments and time ranges, on an exact fit only. When two orphans fit one
+   segment, neither takes it.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of the first Commit after it that
    names the segment, skipped or not, are one range, from the full blocks that pass
@@ -1375,9 +1413,10 @@ since a lost record can be all that named it.
    the generations again, it adds the next free `.<k>`. A crash before the commit point
    leaves the old heads and logs, and repair runs again and reads a file that it renamed
    under its new name; the orphan pass keeps `.damaged`, `.undone`, and `.unrecovered`
-   files. The Core's repair at start asks nobody, and its status names the same files.
-   The orphan pass removes a `<S>.seg` that a person puts back after a repair, so the
-   status says to keep a copy.
+   files. The Core's repair at start asks nobody. Its status names at most 20 of the
+   files, and each channel whose deleted samples can be back. The Core's log holds the
+   whole list, written before the first write of the repair. The orphan pass removes a
+   `<S>.seg` that a person puts back after a repair, so the status says to keep a copy.
 
 So repair loses the commit boundaries and the alignments of one frame, the unchecked
 tail block of a segment whose last commit was in it, and the deletes and compactions in
@@ -1472,11 +1511,11 @@ of them. A drive on which `F_files(32)` itself passes 10% needs struct storage (
 The conversion runs at the first open by the new binary, with the Core down, after the
 update backup of RFC 0102.
 
-1. Detect: a `<key>/meta.json` exists, and the root holds no head name or an undone
-   layout (§9.0). Remove the root files that an earlier attempt left, and draw the
-   database identity. Read only numbered `<N>.domain` files and the metadata files. Skip
-   a directory whose name is not a key, and a `<key>-DELETE-<n>` directory that an old
-   delete left.
+1. Detect: a `<key>/meta.json` exists, and the root is new by §5.5 step 3 or holds an
+   undone layout (§9.0). Remove the root files that an earlier attempt left, and draw
+   the database identity. Read only numbered `<N>.domain` files and the metadata files.
+   Skip a directory whose name is not a key, and a `<key>-DELETE-<n>` directory that an
+   old delete left.
 2. Read the `meta.json` and `index.domain` of each key, and `Stat` each data file. Skip
    a virtual channel. The old files hold no checksum, so each is read twice and used
    only when the reads agree; with no two agreeing reads in three, the conversion leaves
@@ -1510,19 +1549,34 @@ update backup of RFC 0102.
    or drops:
    - Whole records first. Of two with the same start and offset, the longer stays. Of
      two that overlap in time over other bytes of one file, the later one in the file
-     stays, and the other keeps its samples outside the overlap. Two that claim the same
-     bytes for other times come from a file that the old compaction moved: the stamps
-     decide in a clock file, and a data file keeps neither.
+     stays, and the other keeps its samples outside the overlap. Of two that overlap in
+     time in two files, neither keeps the overlap. A file number does not tell which
+     write came last: the old layout fills a file with room before the newest one, and a
+     compacted file has room again. An overlap stops the count of a data record, since
+     the two can hold another number of samples there: the part before it counts from
+     the start of the record, the part after it from the end when the last stamp is 1 ns
+     before the end, and any other part goes. Two that claim the same bytes for other
+     times come from a file that the old compaction moved: the stamps decide in a clock
+     file, and a data file keeps neither.
+   - A delete of `core/v0.62.0` or older can store a lost bound: a start of 0, or an end
+     of 1 ns. A clock record then takes that bound from its own first or last stamp. A
+     data record with a start of 0 and more stamps than samples takes the last stamps
+     before its end. A data record with an end of 1 ns is one sample, at the first stamp
+     at or after its start, when the index lacks no stamp before that one. 0.63 places
+     such records at its open by the same rule, and keeps each that it cannot place, so
+     the conversion can meet both kinds.
    - A crossing record of a clock cut in its start has its place, size, and end from one
      write, so it keeps every stamp there that is before its end. Any other keeps the
      stamps that lie in its time range.
-   - A whole data record with fewer stamps than samples takes them from its start when a
-     stamp lies at its start, else from its end when its last stamp is 1 ns before its
-     end. Else it goes. It stops at a gap between index records, where a delete took
-     stamps of the clock and not yet the samples.
+   - A whole data record with fewer stamps than samples takes them from its start, as
+     `core/v0.62.0` reads it, when the index lacks no stamp from that start to its first
+     stamp, else from its end when its last stamp is 1 ns before its end. Else it goes.
+     It stops at a gap between index records, where a delete took stamps of the clock
+     and not yet the samples.
    - A crossing record of a data channel keeps only samples that no whole record holds,
      by where the sector edge cuts it. Cut inside its start: its end, offset, and size
-     come from one write, so its last sample takes the last stamp before its end. Cut
+     come from one write, so its last sample takes the last stamp before its end. With
+     no stamp 1 ns before its end and one at its start, it counts from its start. Cut
      inside its size: its start and offset come from one write, so its first sample
      takes the first stamp of its range, and it holds as many samples as that range has
      stamps. Both stop at a gap between index records.
@@ -1559,19 +1613,27 @@ update backup of RFC 0102.
    file systems: each bound stamp that the conversion reads (the first and last stamp of
    each index pointer and of each data piece) is compared with its index pointer's time
    range. A last stamp that does not fit cuts that pointer back, by a binary search, to
-   the last stamp that rises. The check pass (§5.1) finds stamps that do not rise inside
-   a pointer later, and lists each cut. An index pointer whose first stamp does not fit
-   has one of three outcomes, by where that stamp lies, and none drops samples with no
-   warning:
+   the last good stamp in its range. A search steps over lost stamps to the next good
+   one. The check pass (§5.1) finds stamps that do not rise inside a pointer later, and
+   lists each cut. An index pointer whose first stamp does not fit has one of three
+   outcomes, by where that stamp lies, and none drops samples with no warning:
    - In the range of the pointer before it, as when a write after a roll repeats the
      last committed stamp: the conversion cuts exactly the repeated samples, of the
      clock and of each key that it times, and keeps the earlier ones. A warning names
      the clock, the keys, the file, and the time range of the samples cut.
-   - Below that range, a torn area that reads as zeros: the pointer becomes empty, and a
-     warning names the file. Those samples were never durable.
+   - Below that range, a torn area that reads as zeros: when no later stamp in its range
+     is good, the pointer becomes empty, and a warning names the file. Those samples
+     were never durable.
    - At or past the end of its own range: the pointer becomes empty, with the data that
      it times, and `DB.Identity` returns the file and the time range for the Core's
      status. So does a pointer whose own range starts at or below the stamps before it.
+
+   The samples of lost stamps at the end of an index pointer go. When the old file gives
+   the number of those stamps, the data after them goes on at its own place. A data
+   pointer whose first stamp is lost stays only when a good stamp right before it, or
+   the data pointer that ends at its start, gives its place. Otherwise it goes, with a
+   log line.
+
 4. Build the state. The pointers of each `N.domain` make sealed version 0 segments of at
    most 4,096 pointers each, in file order, each with a new identity and the old index
    key as its clock key. Each starts at file offset 0 and ends at the end of its last
@@ -1579,12 +1641,13 @@ update backup of RFC 0102.
    and then in time order. An old data pointer is split at the start of each index
    pointer it crosses, and each piece takes the alignment of its index pointer with no
    read. A piece that starts inside an index pointer costs at most 27 reads of 8 bytes
-   of stamps.
+   of stamps, plus the lost stamps that the search steps over.
 5. Write the channel file of each key (§5.0). Sync it, every old data file, and each
    channel directory that the state names, through the sync pool. The old layout never
    synced them, and version 0 reads are not yet checked.
-6. Write log 1 and the file of log 2. Sync each. `SyncDir` the root. Then the Core
-   writes the database identity to the metadata store and syncs it (§9.0).
+6. Write log 1 as zeros, and sync it. Write no file for log 2, since a later log shows
+   that a root was used (§5.5 step 3). `SyncDir` the root. Then the Core writes the
+   database identity to the metadata store and syncs it (§9.0).
 7. Write the body of head 1 with every converted segment, and sync. Then write its
    header sector, and sync. That last sync is the commit point. The conversion writes no
    part: the first open asks one switch (§5.5 step 11), which moves the sealed segments
@@ -1656,33 +1719,35 @@ undone the update (RFC 0102), and neither way on is part of an update, so
 the `.undone` files, so a channel that reuses an undone channel's key never deletes that
 telemetry. Telemetry that the new binary wrote is lost, so the new binary's
 `synnax update undo` across the conversion warns and asks before it runs; `--yes` skips
-the question, and with no answer or no terminal the undo refuses. The old binary's undo
-cannot ask: `Open` reports that it converted (`DB.Identity`), and once its status
-service opens the Core raises a warning status that names the cost of an undo. The
-release notes say it too. An update that keeps the Cesium formats backs up and restores
-no Cesium file: from Phase 8, a restore accepts a backup with no Cesium files and runs
-no `RestoreMeta` for it, and it still runs `RestoreMeta` for a backup from a release
-older than the first that writes segments. Its undo leaves the live state, and the start
-check of §4.1 handles the keys that the restored channel table does not hold. No
-background work rewrites or unlinks a version 0 file while a backup from a release older
-than the first that writes segments exists (§5.1), so an undo finds every old file that
-the user did not delete. A user delete may unlink one. The old binary then fails a read
-over that range, and the next conversion drops the samples of each pointer whose file is
-gone, with a warning that names it. An index pointer stays as a mark with no stamps, so
-the data of another key in its range is cut too, and no sample takes the stamps of a
-later pointer. No delete and no start removes `.undone` files: a person deletes them by
-hand once their telemetry is not needed. A first start that fails or is stopped again
-and again would leave up to 1.5 GB of `.undone` files each time, from a conversion that
-no client used. So the undo of the new binary removes the new files in place of the
-rename, in the same order, when two things hold. First, the update marker of RFC 0102 is
-still there, and it names the backup that the undo puts back. The commit removes the
-marker and syncs before the Core serves a client, so no client wrote to these files. The
-undo reads the marker, not who started it: a `synnax update undo` by hand that finishes
-an undo cut short by a crash ends in the same state. Second, one of these cases holds:
+the question, and with no answer or no terminal the undo refuses. It asks nothing when
+the update marker of RFC 0102 names the backup that it puts back, since that update did
+not commit. The old binary's undo cannot ask: `Open` reports that it converted
+(`DB.Identity`), and once its status service opens the Core raises a warning status that
+names the cost of an undo. The release notes say it too. An update that keeps the Cesium
+formats backs up and restores no Cesium file: from Phase 8, a restore accepts a backup
+with no Cesium files and runs no `RestoreMeta` for it, and it still runs `RestoreMeta`
+for a backup from a release older than the first that writes segments. Its undo leaves
+the live state, and the start check of §4.1 handles the keys that the restored channel
+table does not hold. No background work rewrites or unlinks a version 0 file while a
+backup from a release older than the first that writes segments exists (§5.1), so an
+undo finds every old file that the user did not delete. A user delete may unlink one.
+The old binary then fails a read over that range, and the next conversion drops the
+samples of each pointer whose file is gone, with a warning that names it. An index
+pointer stays as a mark with no stamps, so the data of another key in its range is cut
+too, and no sample takes the stamps of a later pointer. No delete and no start removes
+`.undone` files: a person deletes them by hand once their telemetry is not needed. A
+first start that fails or is stopped again and again would leave up to 1.5 GB of
+`.undone` files each time, from a conversion that no client used. So the undo of the new
+binary removes the new files in place of the rename, in the same order, when two things
+hold. First, the update marker of RFC 0102 is still there, and it names the backup that
+the undo puts back. The commit removes the marker and syncs before the Core serves a
+client, so no client wrote to these files. Only the Core's own metrics did. The undo
+reads the marker, not who started it: a `synnax update undo` by hand that finishes an
+undo cut short by a crash ends in the same state. Second, one of these cases holds:
 
-- The conversion did not write its identity. The root holds no head and no log but 1 and
-  2, neither with a frame, and no channel directory holds a segment file. Steps 5 and 6
-  of §9 leave exactly that, and it holds no acked byte.
+- The conversion did not write its identity. The root holds no head, no log but log 1,
+  with no frame, and no channel directory holds a segment file. Steps 5 and 6 of §9
+  leave exactly that, and it holds no acked byte.
 - The conversion wrote its identity. The metadata backup holds no identity, the live
   metadata store holds one, and the newest head that passes its checks carries that
   identity, or no head passes. The conversion writes the identity only after it removed
