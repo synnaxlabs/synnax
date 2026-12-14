@@ -483,6 +483,52 @@ var _ = Describe("Format", func() {
 			))
 		})
 
+		DescribeTable("should keep a comment inside a list",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry("type parameters", "A struct<\n    // k\n    K,\n    V\n> {}\n"),
+			Entry(
+				"type parameters before the closing bracket",
+				"A struct<\n    K,\n    V\n    // v\n> {}\n",
+			),
+			Entry("struct extends", "A struct extends B,\n    // c\n    C {}\n"),
+			Entry("enum extends", "A enum extends B,\n    // c\n    C {}\n"),
+			Entry(
+				"union extends",
+				"A union on type extends B,\n    // c\n    C {\n    b B\n}\n",
+			),
+			Entry(
+				"action extends",
+				"A struct {\n    action Run extends B,\n        // c\n        C {}\n}\n",
+			),
+			Entry(
+				"inline variant extends",
+				"A union on type {\n    b extends B,\n        // c\n        C {}\n}\n",
+			),
+			Entry(
+				"array default",
+				"A struct {\n    x int32[] = [\n        1,\n        // two\n        2\n    ]\n}\n",
+			),
+			Entry(
+				"array default before the closing bracket",
+				"A struct {\n    x int32[] = [\n        1\n        // end\n    ]\n}\n",
+			),
+			Entry(
+				"struct default",
+				"A struct {\n    p P = {\n        // x\n        x = 1,\n        y = 2\n    }\n}\n",
+			),
+			Entry(
+				"struct default before the closing brace",
+				"A struct {\n    p P = {\n        x = 1\n        // end\n    }\n}\n",
+			),
+			Entry(
+				"nested default",
+				"A struct {\n    p P[] = [\n        {\n            // x\n            x = 1\n"+
+					"        }\n    ]\n}\n",
+			),
+		)
+
 		DescribeTable("should keep a comment before a closing brace",
 			func(source string) {
 				Expect(format(source)).To(Equal(source))
