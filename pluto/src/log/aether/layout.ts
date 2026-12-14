@@ -282,6 +282,15 @@ const layoutEntry = (lines: Lines, entry: number): EntryLayout => {
   };
 };
 
+/** @returns whether the rows of every entry fit in the view with rows to spare. */
+export const unfilled = (lines: Lines): boolean => {
+  const capacity = rowCapacity(lines);
+  let rows = 0;
+  for (let i = 0; i < lines.entries.length && rows < capacity; i++)
+    rows += layoutEntry(lines, i).rows + (startsDay(lines, i) ? 1 : 0);
+  return rows < capacity;
+};
+
 /** @returns the count of rows the entry takes, less its day row. */
 export const rowsOf = (lines: Lines, entry: number): number =>
   layoutEntry(lines, entry).rows;
