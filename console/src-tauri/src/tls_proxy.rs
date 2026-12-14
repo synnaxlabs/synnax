@@ -490,6 +490,9 @@ mod tests {
     const CERT: &[u8] = include_bytes!("../testdata/test_cert.pem");
     const KEY: &[u8] = include_bytes!("../testdata/test_key.pem");
     const CONSOLE: &str = "tauri://localhost";
+    /// The address of each test Core. "localhost" also resolves to ::1, where another
+    /// process can listen on the same port and take the connection.
+    const CORE_HOST: &str = "127.0.0.1";
 
     /// A test Core: HTTP/1.1 over TLS. It answers with the body it received and the TLS
     /// parameters of the connection, and echoes five bytes after an upgrade. It refuses
@@ -659,7 +662,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/api/v1/auth/login?a=1", core.port);
+        let path = format!("/{CORE_HOST}/{}/api/v1/auth/login?a=1", core.port);
         let res = sender
             .send_request(request(&base, &path, Some(CONSOLE), "hello"))
             .await
@@ -668,7 +671,7 @@ mod tests {
         let header = |name: &str| res.headers()[name].to_str().unwrap().to_string();
         assert_eq!(header("x-group"), "MLKEM1024");
         assert_eq!(header("x-suite"), "TLS13_AES_256_GCM_SHA384");
-        assert_eq!(header("x-host"), format!("localhost:{}", core.port));
+        assert_eq!(header("x-host"), format!("{CORE_HOST}:{}", core.port));
         assert_eq!(header("x-path"), "/api/v1/auth/login?a=1");
         assert_eq!(text(res).await, "hello");
     }
@@ -678,7 +681,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         for body in ["one", "two", "three"] {
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), body))
@@ -695,7 +698,7 @@ mod tests {
         let (base, shared) = start_proxy_with(CA, None);
         let mut closed = shared.closed.subscribe();
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         for (n, body) in ["one", "two"].into_iter().enumerate() {
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), body))
@@ -718,13 +721,13 @@ mod tests {
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
         for core in [&first, &second, &first] {
-            let path = format!("/localhost/{}/a", core.port);
+            let path = format!("/{CORE_HOST}/{}/a", core.port);
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), ""))
                 .await
                 .unwrap();
             let host = res.headers()["x-host"].to_str().unwrap().to_string();
-            assert_eq!(host, format!("localhost:{}", core.port));
+            assert_eq!(host, format!("{CORE_HOST}:{}", core.port));
         }
         assert_eq!(first.connections.load(Ordering::SeqCst), 2);
         assert_eq!(second.connections.load(Ordering::SeqCst), 1);
@@ -735,7 +738,7 @@ mod tests {
         let core = start_core(provider()).await;
         let dev = "http://localhost:1420";
         let (base, _) = start_proxy_with(CA, Some(dev));
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         for origin in [dev, CONSOLE] {
             let mut sender = connect(&base).await;
             let res = sender
@@ -751,7 +754,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/api/v1/frame/stream", core.port);
+        let path = format!("/{CORE_HOST}/{}/api/v1/frame/stream", core.port);
         let mut req = request(&base, &path, Some(CONSOLE), "");
         *req.method_mut() = hyper::Method::GET;
         req.headers_mut()
@@ -767,7 +770,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/localhost/{}/api/v1/frame/stream", core.port);
+        let path = format!("/{CORE_HOST}/{}/api/v1/frame/stream", core.port);
         let mut req = request(&base, &path, Some(CONSOLE), "");
         *req.method_mut() = hyper::Method::GET;
         req.headers_mut()
@@ -788,7 +791,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let req = Request::post(format!("/wrong/localhost/{}/a", core.port))
+        let req = Request::post(format!("/wrong/{CORE_HOST}/{}/a", core.port))
             .header(ORIGIN, CONSOLE)
             .body(String::new())
             .unwrap();
@@ -801,7 +804,7 @@ mod tests {
     async fn refuses_a_request_from_another_origin_or_none() {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         for origin in [Some("https://example.com"), None] {
             let mut sender = connect(&base).await;
             let res = sender
@@ -830,7 +833,7 @@ mod tests {
         };
         let core = start_core(classical).await;
         let base = start_proxy(CA);
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         assert!(closes_without_answer(&base, &path).await);
     }
 
@@ -839,7 +842,7 @@ mod tests {
         let core = start_core(provider()).await;
         // The leaf is no CA, so no chain ends at it.
         let base = start_proxy(CERT);
-        let path = format!("/localhost/{}/a", core.port);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
         assert!(closes_without_answer(&base, &path).await);
         assert_eq!(core.connections.load(Ordering::SeqCst), 0);
     }
@@ -850,7 +853,7 @@ mod tests {
         let port = free.local_addr().unwrap().port();
         drop(free);
         let base = start_proxy(CA);
-        assert!(closes_without_answer(&base, &format!("/localhost/{port}/a")).await);
+        assert!(closes_without_answer(&base, &format!("/{CORE_HOST}/{port}/a")).await);
     }
 
     #[test]
@@ -946,7 +949,10 @@ mod tests {
             .tls_backend_preconfigured(config)
             .build()
             .unwrap();
-        let url = format!("https://localhost:{}/console/update/latest.json", core.port);
+        let url = format!(
+            "https://{CORE_HOST}:{}/console/update/latest.json",
+            core.port
+        );
         let res = client.get(url).send().await.unwrap();
         assert_eq!(res.headers()["x-group"], "MLKEM1024");
         assert_eq!(res.headers()["x-suite"], "TLS13_AES_256_GCM_SHA384");
