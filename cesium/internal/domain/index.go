@@ -316,11 +316,12 @@ func (idx *index) persist() error {
 	return idx.run(write)
 }
 
-// repair rewrites the index file when a failed write left it behind the pointers. The
-// caller must not hold mu.
+// repair rewrites the index file when a failed write, or a garbage collection that
+// failed before its write, left it behind the pointers. The caller must not hold mu.
 func (idx *index) repair() error {
 	idx.mu.Lock()
-	if !idx.indexPersist.p.uncovered(idx.indexPersist.p.rewritten) {
+	if !idx.indexPersist.p.uncovered(idx.indexPersist.p.rewritten) &&
+		idx.persistHead >= len(idx.mu.pointers) {
 		idx.mu.Unlock()
 		return nil
 	}
