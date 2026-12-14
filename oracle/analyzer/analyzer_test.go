@@ -2623,7 +2623,8 @@ Node union on variant {
 				}
 			`, "e", loader)
 			Expect(diag.Ok()).To(BeTrue(), diag.Error())
-			form := table.MustGet("e.Kind").Form.(resolution.EnumForm)
+			form, ok := table.MustGet("e.Kind").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
 			Expect(form.Values).To(HaveLen(2))
 			Expect(form.Values[1].Name).To(Equal("struct"))
 			Expect(form.Values[1].IntValue()).To(BeEquivalentTo(2))

@@ -108,8 +108,8 @@ trig => main
 	) {
 		// channelsOf returns the type and the channels of each node, in order.
 		channelsOf := func(prog arc.Program) []string {
-			nodes := make([]string, 0, len(prog.IR.Nodes))
-			for _, n := range prog.IR.Nodes {
+			nodes := make([]string, 0, len(prog.Nodes))
+			for _, n := range prog.Nodes {
 				// The name of an expression has a number that depends on the program.
 				nodeType, _, _ := strings.Cut(n.Type, "_")
 				nodes = append(nodes, fmt.Sprintf(
@@ -324,8 +324,8 @@ trig => a_run
 	It("Should give the nodes of the same program with one parameter for each field",
 		func(ctx SpecContext) {
 			channelsOf := func(prog arc.Program) []string {
-				nodes := make([]string, 0, len(prog.IR.Nodes))
-				for _, n := range prog.IR.Nodes {
+				nodes := make([]string, 0, len(prog.Nodes))
+				for _, n := range prog.Nodes {
 					// The name of an expression has a number that depends on the
 					// program.
 					nodeType, _, _ := strings.Cut(n.Type, "_")
@@ -410,7 +410,7 @@ run := main(`+value.String()+`out = a_out})
 trig => run
 `, nil, resolver)
 		inputs := func(key string) []string {
-			fn, _ := lo.Find(prog.IR.Functions, func(f ir.Function) bool {
+			fn, _ := lo.Find(prog.Functions, func(f ir.Function) bool {
 				return f.Key == key
 			})
 			return lo.Map(
@@ -462,7 +462,7 @@ start_b => b_run
 			"b_vlv":   {types.Bool(), 1048595},
 		}))
 		writes := func(key uint32) bool {
-			return lo.ContainsBy(prog.IR.Nodes, func(n ir.Node) bool {
+			return lo.ContainsBy(prog.Nodes, func(n ir.Node) bool {
 				_, ok := n.Channels.Write[key]
 				return ok
 			})

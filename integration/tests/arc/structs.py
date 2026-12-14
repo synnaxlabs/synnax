@@ -41,7 +41,12 @@ sequence fill(t tank) {
 }
 
 a_run := fill(tank_a)
-b_run := fill(tank{level = st_level_b, valve = st_valve_b, echo = st_echo_b, limit = 20})
+b_run := fill(tank{
+    level = st_level_b,
+    valve = st_valve_b,
+    echo  = st_echo_b,
+    limit = 20,
+})
 
 st_start_cmd == 1 => a_run
 st_start_cmd == 1 => b_run

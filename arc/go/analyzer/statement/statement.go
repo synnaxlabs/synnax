@@ -583,26 +583,8 @@ func declareLocal[T antlr.ParserRuleContext](
 ) {
 	rejectParameterAlias(ctx, expr)
 
-	if expr != nil && typeCtx == nil {
-		childCtx := ctx.Child(expr)
-		if chanSym := getChannelSymbol(childCtx); chanSym != nil {
-			// Global channel - create a variable that holds the channel key
-			// Use KindVariable so it gets a WASM local assigned
-			sourceID := chanSym.ID
-			chanType := chanSym.Type
-			chanType.ChanDirection = types.ChanDirectionRead | types.ChanDirectionWrite
-			_, err := childCtx.Scope.Add(ctx, symbol.Symbol{
-				Name:     name,
-				Kind:     symbol.KindVariable,
-				Type:     chanType,
-				AST:      ctx.AST,
-				SourceID: &sourceID,
-			})
-			if err != nil {
-				ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			}
-			return
-		}
+	if expr != nil && typeCtx == nil && declareChannelAlias(ctx, name, expr) {
+		return
 	}
 
 	if expr != nil {
@@ -646,6 +628,35 @@ func declareLocal[T antlr.ParserRuleContext](
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 	}
+}
+
+// declareChannelAlias declares name as an alias of the channel that expr names, if any.
+func declareChannelAlias[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	name string,
+	expr parser.IExpressionContext,
+) bool {
+	childCtx := ctx.Child(expr)
+	chanSym := getChannelSymbol(childCtx)
+	if chanSym == nil {
+		return false
+	}
+	// Global channel - create a variable that holds the channel key
+	// Use KindVariable so it gets a WASM local assigned
+	sourceID := chanSym.ID
+	chanType := chanSym.Type
+	chanType.ChanDirection = types.ChanDirectionRead | types.ChanDirectionWrite
+	_, err := childCtx.Scope.Add(ctx, symbol.Symbol{
+		Name:     name,
+		Kind:     symbol.KindVariable,
+		Type:     chanType,
+		AST:      ctx.AST,
+		SourceID: &sourceID,
+	})
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+	}
+	return true
 }
 
 // rejectParameterAlias reports a declaration that aliases a channel, stage, or sequence

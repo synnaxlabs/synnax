@@ -33,29 +33,7 @@ type passedStruct struct {
 
 // narrowStructParams keeps only the fields that each function uses of a struct.
 func narrowStructParams(ctx acontext.Context[parser.IProgramContext]) {
-	var (
-		used   = make(map[*symbol.Symbol]map[string]set.Set[string])
-		passes = make(map[*symbol.Symbol][]passedStruct)
-	)
-	for _, item := range ctx.AST.AllTopLevelItem() {
-		decl := item.FunctionDeclaration()
-		if decl == nil || decl.Block() == nil {
-			continue
-		}
-		fn := ctx.Scope.FindChild(decl.IDENTIFIER().GetText())
-		if fn == nil || fn.AST != decl {
-			continue
-		}
-		fields := make(map[string]set.Set[string])
-		for _, param := range fn.Type.Inputs {
-			if param.Type.Kind == types.KindStruct {
-				fields[param.Name] = namedFields(decl.Block(), param.Name)
-			}
-		}
-		if len(fields) > 0 {
-			used[fn], passes[fn] = fields, passedStructs(decl.Block(), fields)
-		}
-	}
+	used, passes := structFieldUse(ctx)
 	for changed := true; changed; {
 		changed = false
 		for fn, calls := range passes {
@@ -79,6 +57,37 @@ func narrowStructParams(ctx acontext.Context[parser.IProgramContext]) {
 			}
 		}
 	}
+}
+
+// structFieldUse returns the fields that each function names and the structs it passes.
+func structFieldUse(ctx acontext.Context[parser.IProgramContext]) (
+	map[*symbol.Symbol]map[string]set.Set[string],
+	map[*symbol.Symbol][]passedStruct,
+) {
+	var (
+		used   = make(map[*symbol.Symbol]map[string]set.Set[string])
+		passes = make(map[*symbol.Symbol][]passedStruct)
+	)
+	for _, item := range ctx.AST.AllTopLevelItem() {
+		decl := item.FunctionDeclaration()
+		if decl == nil || decl.Block() == nil {
+			continue
+		}
+		fn := ctx.Scope.FindChild(decl.IDENTIFIER().GetText())
+		if fn == nil || fn.AST != decl {
+			continue
+		}
+		fields := make(map[string]set.Set[string])
+		for _, param := range fn.Type.Inputs {
+			if param.Type.Kind == types.KindStruct {
+				fields[param.Name] = namedFields(decl.Block(), param.Name)
+			}
+		}
+		if len(fields) > 0 {
+			used[fn], passes[fn] = fields, passedStructs(decl.Block(), fields)
+		}
+	}
+	return used, passes
 }
 
 // calleeFields returns the fields that the function that call calls uses of the struct.

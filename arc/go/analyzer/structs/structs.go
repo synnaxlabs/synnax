@@ -134,16 +134,28 @@ func Bind[T antlr.ParserRuleContext](
 			Field{Param: param, Type: typeNodes[param.Name], Value: v},
 		)
 	}
-	if len(missing) > 0 {
-		noun := "field"
-		if len(missing) > 1 {
-			noun = "fields"
-		}
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			value,
-			"struct '%s' needs a value for %s %s",
-			decl.Name, noun, strings.Join(missing, ", "),
-		))
-	}
+	reportMissing(ctx, value, decl, missing)
 	return decl, fields
+}
+
+// reportMissing reports the fields of decl, quoted in missing, that value does not
+// give.
+func reportMissing[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	value parser.IStructValueContext,
+	decl *symbol.Symbol,
+	missing []string,
+) {
+	if len(missing) == 0 {
+		return
+	}
+	noun := "field"
+	if len(missing) > 1 {
+		noun = "fields"
+	}
+	ctx.Diagnostics.Add(codes.StructValue.Atf(
+		value,
+		"struct '%s' needs a value for %s %s",
+		decl.Name, noun, strings.Join(missing, ", "),
+	))
 }

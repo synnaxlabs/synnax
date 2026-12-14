@@ -158,11 +158,7 @@ func Stage() Type { return Type{Kind: KindStage} }
 
 // Struct returns the type of the struct name with the given fields.
 func Struct(name string, fields Params) Type {
-	return Type{
-		Kind:               KindStruct,
-		Name:               name,
-		FunctionProperties: FunctionProperties{Inputs: fields},
-	}
+	return Type{Kind: KindStruct, Name: name, Inputs: fields}
 }
 
 // Function creates a function type with the given inputs and outputs.

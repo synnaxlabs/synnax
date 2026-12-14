@@ -40,13 +40,13 @@ func Align(content string, cfgs ...parser.Config) string {
 	walk(program, func(node antlr.Tree) {
 		switch n := node.(type) {
 		case parser.IStructDeclarationContext:
-			var cols []column
+			cols := make([]column, 0, len(n.AllStructField()))
 			for _, f := range n.AllStructField() {
 				cols = append(cols, columnOf(f, f.Type_().GetStart()))
 			}
 			fields = append(fields, runs(cols, lines)...)
 		case parser.IStructValueContext:
-			var cols []column
+			cols := make([]column, 0, len(n.AllStructFieldValue()))
 			for _, v := range n.AllStructFieldValue() {
 				cols = append(cols, columnOf(v, v.ASSIGN().GetSymbol()))
 			}
