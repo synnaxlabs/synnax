@@ -746,8 +746,9 @@ browser sent, for example with `proxy_set_header Host $http_host;` in nginx.
 
 The client uses Zod, which tests `new Function("")` when the client loads. Under a
 Content Security Policy whose `script-src` does not have `'unsafe-eval'`, the browser
-reports this test as a violation. The client still works. To stop the report, turn on
-the `jitless` mode of Zod in a module that you import before the client:
+reports this test as a violation. The client still works. To stop the report, add `zod`
+4.6.7 or later to the dependencies of your app. Then turn on the `jitless` mode of Zod
+in a module that you import before the client:
 
 ```typescript
 // zod-config.ts
