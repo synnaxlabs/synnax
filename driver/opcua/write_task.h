@@ -22,6 +22,7 @@
 
 #include "client/cpp/opcua/json.gen.h"
 #include "client/cpp/synnax.h"
+#include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
@@ -48,7 +49,9 @@ struct OutputChan {
     }
 };
 
-struct WriteTaskConfig : common::BaseWriteTaskConfig {
+struct WriteTaskConfig : ::synnax::task::PersistConfig {
+    /// @brief the key of the device to write to.
+    std::string device_key;
     /// @brief the enabled channels to write to the server.
     std::unordered_map<synnax::channel::Key, std::unique_ptr<OutputChan>> channels;
 
@@ -56,7 +59,10 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &parser
     ):
-        common::BaseWriteTaskConfig(parser) {
+        ::synnax::task::PersistConfig(::synnax::task::PersistConfig::parse(parser)),
+        device_key(parser.field<std::string>("device", "")) {
+        if (this->device_key.empty())
+            parser.field_err("device", "this field is required");
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::WriteChannel::parse(cp);
             if (parsed.disabled) return;
@@ -89,7 +95,8 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
             auto it = this->channels.find(sy_ch.key);
             if (it != this->channels.end()) it->second->ch = sy_ch;
         }
-        if (const auto err = device::retrieve_connection(*client, this->device).second)
+        if (const auto err = device::retrieve_connection(*client, this->device_key)
+                                 .second)
             parser.field_err("device", common::config_err_description(err));
     }
 
@@ -177,7 +184,7 @@ public:
             std::move(client),
             std::move(pool),
             std::move(reader),
-            this->cfg.device,
+            this->cfg.device_key,
             "[opc.write] "
         ),
         connection(nullptr, nullptr, "") {}

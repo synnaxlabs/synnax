@@ -122,6 +122,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	AutoIndex *bool
+	// Aligned marks a writer whose caller sets the alignment of each series of a free
+	// channel. The writer keeps those alignments, where it otherwise numbers each
+	// series in a domain of its own.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Aligned *bool
 }
 
 var _ config.Config[Config] = Config{}
@@ -139,6 +145,7 @@ func DefaultConfig() Config {
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
 		AutoIndex:                new(false),
+		Aligned:                  new(false),
 	}
 }
 
@@ -186,6 +193,7 @@ func (c Config) Validate() error {
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
 	v.NotNil("auto_index", c.AutoIndex)
+	v.NotNil("aligned", c.Aligned)
 	v.Ternaryf(
 		"mode",
 		c.Mode < ModePersistStream || c.Mode > ModeStreamOnly,
@@ -227,6 +235,7 @@ func (c Config) Override(other Config) Config {
 	)
 	c.Sync = override.Nil(c.Sync, other.Sync)
 	c.AutoIndex = override.Nil(c.AutoIndex, other.AutoIndex)
+	c.Aligned = override.Nil(c.Aligned, other.Aligned)
 	return c
 }
 
@@ -484,10 +493,12 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			}
 			s.controls.notify(transfers)
 		}
+		a := newAligner(keys, freeIndexes, alignments)
+		a.kept = *cfg.Aligned
 		w := s.newFree(
 			cfg.Mode,
 			*cfg.Sync,
-			newAligner(keys, freeIndexes, alignments),
+			a,
 			cfg.ControlSubject.Group,
 			g,
 			lo.Ternary(freeLeased, releaseLeased, nil),
@@ -532,7 +543,7 @@ func (s *Service) resolve(
 ) {
 	var (
 		unresolved channel.Keys
-		notFound   map[channel.Key]error
+		unstored   map[channel.Key]error
 	)
 	stored = make([]cesium.Channel, 0, len(keys))
 	for _, k := range keys {
@@ -541,12 +552,15 @@ func (s *Service) resolve(
 			continue
 		}
 		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(k))
-		if errors.Is(err, cesium.ErrChannelNotFound) {
-			if notFound == nil {
-				notFound = make(map[channel.Key]error)
+		// Storage reads no channel from a directory that it skipped, so the record of
+		// the key decides, as it does for a key with no directory.
+		if errors.Is(err, cesium.ErrChannelNotFound) ||
+			errors.Is(err, cesium.ErrMetaInvalid) {
+			if unstored == nil {
+				unstored = make(map[channel.Key]error)
 			}
 			unresolved = append(unresolved, k)
-			notFound[k] = err
+			unstored[k] = err
 			continue
 		}
 		if err != nil {
@@ -573,7 +587,7 @@ func (s *Service) resolve(
 		}
 		r, ok := records[k]
 		if !ok || !r.LeasedVirtual() {
-			return nil, nil, nil, notFound[k]
+			return nil, nil, nil, unstored[k]
 		}
 		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
 	}

@@ -700,6 +700,9 @@ type resolveOpts struct {
 	// excludeGlobals stops Resolve from asking the global resolver, so a channel
 	// never hides a function of the same name.
 	excludeGlobals bool
+	// channels, when not nil, finds the channel at a path in place of the resolver that
+	// NewRoot gave the root.
+	channels Resolver
 }
 
 // IncludeInternal causes Resolve to walk past the user-visibility filters:
@@ -890,6 +893,25 @@ func (s *Symbol) resolvePath(
 // channel at path is the one symbol that path names at s. It is false when a member of
 // a module that s imports also holds path, or when no channel is at path.
 func (s *Symbol) ReadsPath(ctx context.Context, path string) (bool, error) {
+	return s.readsPath(ctx, path)
+}
+
+// ReadsPathIn is ReadsPath where channels, in place of the resolver that NewRoot gave
+// the root, finds the channel at path. It reports whether a root that resolves the same
+// text with channels reads path.
+func (s *Symbol) ReadsPathIn(
+	ctx context.Context,
+	path string,
+	channels Resolver,
+) (bool, error) {
+	return s.readsPath(ctx, path, func(o *resolveOpts) { o.channels = channels })
+}
+
+func (s *Symbol) readsPath(
+	ctx context.Context,
+	path string,
+	options ...ResolveOption,
+) (bool, error) {
 	if _, unreadable := parser.UnreadableHint(path, s.Root().parserConfig); unreadable {
 		return false, nil
 	}
@@ -897,7 +919,7 @@ func (s *Symbol) ReadsPath(ctx context.Context, path string) (bool, error) {
 	sym, err := s.ResolveName(
 		ctx,
 		parser.Name{Head: head, Tail: tail},
-		WithoutUsageTracking,
+		append(options, WithoutUsageTracking)...,
 	)
 	if _, clash := errors.AsType[*pathClashError](err); clash || isUndefined(err) {
 		return false, nil
@@ -1083,6 +1105,9 @@ func (s *Symbol) findChannel(
 				return sym, err
 			}
 		default:
+			if opts.channels != nil {
+				r = opts.channels
+			}
 			sym, err := l.resolve(ctx, r)
 			if err != nil && !isUndefined(err) {
 				return nil, err

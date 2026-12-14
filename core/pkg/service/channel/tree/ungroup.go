@@ -37,8 +37,7 @@ type ungrouping struct {
 	// parents maps the key of each of folders to the parent that takes its child
 	// folders.
 	parents map[group.Key]*resource.ID
-	// text is the text part of the plan.
-	text texting
+	text    texting
 }
 
 // PlanUngroup returns the plan of the ungroup of the channel folders groups, as seen by

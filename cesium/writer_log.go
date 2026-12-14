@@ -193,7 +193,7 @@ func (db *DB) readLogChannels(
 	}
 	clock, ok := db.channelOf(cfg.Clock)
 	if !ok {
-		return state.WriterConfig{}, channel.Wrap(cfg.Clock, channel.ErrNotFound)
+		return state.WriterConfig{}, db.noChannelError(cfg.Clock)
 	}
 	if !clock.IsIndex {
 		return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
@@ -205,7 +205,7 @@ func (db *DB) readLogChannels(
 	for _, key := range cfg.Channels {
 		ch, ok := db.channelOf(key)
 		if !ok {
-			return state.WriterConfig{}, channel.Wrap(key, channel.ErrNotFound)
+			return state.WriterConfig{}, db.noChannelError(key)
 		}
 		if ch.Clock() != cfg.Clock {
 			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
@@ -1084,7 +1084,12 @@ func (w *logWriter) waitStamps(
 	}
 	var err error
 	if wait {
-		err = w.st.WaitStamps(ctx, commits...)
+		waitCtx, release := w.e.appends.bind(ctx)
+		err = w.st.WaitStamps(waitCtx, commits...)
+		release()
+		if err != nil && w.e.appends.closingStarted() {
+			err = errors.Join(err, ErrDBClosed)
+		}
 	} else {
 		err = w.st.StampsDurable(commits...)
 	}
@@ -1108,8 +1113,16 @@ func waitEnded(ctx context.Context, err error) bool {
 // clock that takes the stamps back, takes the samples that no durable record covers out
 // of view, reports their time ranges to history, and logs the Seal of each segment at
 // its durable length. A full log refuses those Seals too, and the state then holds
-// them.
-func (w *logWriter) sync(ctx context.Context) error { return w.syncWith(ctx, true) }
+// them. Once the engine starts to close, sync returns ErrDBClosed and syncs nothing. A
+// sync in progress then ends its wait for stamps with ErrDBClosed, and takes back the
+// commits that the stamps were for.
+func (w *logWriter) sync(ctx context.Context) error {
+	if !w.e.appends.enter() {
+		return ErrDBClosed
+	}
+	defer w.e.appends.exit()
+	return w.syncWith(ctx, true)
+}
 
 // syncWith syncs as sync does. When wait is false, it does not wait for those stamps:
 // when they are still not durable after syncClock, it takes back the commits that no
@@ -1199,13 +1212,14 @@ func (w *logWriter) flush() error {
 }
 
 // close seals each held segment that a delete emptied, syncs, releases the claims of w,
-// and closes its segment files. An unstored writer holds none of them. After the engine
-// closes, close only closes the files, and returns ErrDBClosed. After a sync with every
-// sample committed, the clock keeps the stretch of w for the next session.
+// and closes its segment files. An unstored writer holds none of them. Once the engine
+// starts to close, close only closes the files, and returns ErrDBClosed. After a sync
+// with every sample committed, the clock keeps the stretch of w for the next session.
 func (w *logWriter) close() error {
-	if w.e.closed.Load() {
+	if !w.e.appends.enter() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
 	}
+	defer w.e.appends.exit()
 	if w.unstored {
 		return nil
 	}

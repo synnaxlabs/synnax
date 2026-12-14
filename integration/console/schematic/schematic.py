@@ -9,6 +9,7 @@
 
 from collections.abc import Callable, Sequence
 from typing import Literal, TypeVar
+from uuid import UUID
 
 from playwright.sync_api import Locator, expect
 
@@ -62,6 +63,21 @@ def stored_node(stored: sy.Schematic, key: str) -> sy.schematic.Node:
     return node
 
 
+def _schematic_in(node: sy.panel.Node, tab: str) -> UUID | None:
+    """The key of the schematic that the tab with the key shows in a panel tree."""
+    if isinstance(node, sy.panel.SplitNode):
+        return _schematic_in(node.first, tab) or _schematic_in(node.last, tab)
+    for t in node.tabs:
+        if (
+            isinstance(t, sy.panel.ResourceTab)
+            and str(t.key) == tab
+            and t.resource.type == "schematic"
+            and t.resource.key
+        ):
+            return UUID(t.resource.key)
+    return None
+
+
 class Schematic(ConsolePage):
     """Schematic page management interface"""
 
@@ -83,13 +99,38 @@ class Schematic(ConsolePage):
             layout=layout, client=client, page_name=page_name, pane_locator=pane_locator
         )
         self.colors = Colors(self.page)
+        self._key: UUID | None = None
+
+    @property
+    def key(self) -> UUID:
+        """The key of the schematic as the Core stores it. The page finds it by the key
+        of its tab in the stored panels, so a schematic of the same name never matches.
+
+        :raises AssertionError: If no stored panel shows the tab after 5 seconds.
+        """
+        if self._key is not None:
+            return self._key
+        tab = self._get_tab().get_attribute("data-tab-key")
+        if tab is None:
+            raise AssertionError(f"The tab of {self.page_name!r} has no key")
+
+        def find() -> UUID | None:
+            for panel in self.client.panels.retrieve():
+                key = _schematic_in(panel.root, tab)
+                if key is not None:
+                    return key
+            return None
+
+        key = sy.poll(find, timeout=5, interval=0.1)
+        if key is None:
+            raise AssertionError(f"No stored panel shows the tab of {self.page_name!r}")
+        self._key = key
+        return key
 
     def select(self, symbols: list[Symbol]) -> None:
         """Replace the selection with `symbols` and show the Properties tab."""
         # A click on a node that is already selected keeps the rest of the selection,
         # so an empty spot of the canvas clears it first.
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         self.pane_locator.click(position={"x": self._empty_x(), "y": 10})
         for symbol in symbols:
             symbol.shift_click()
@@ -111,8 +152,6 @@ class Schematic(ConsolePage):
         edit mode the layers panel covers the left of the canvas, so the spot is right
         of the panel.
         """
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         layers = self.pane_locator.locator(
             "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
         ).locator(".console-schematic-layers")
@@ -125,16 +164,12 @@ class Schematic(ConsolePage):
     @property
     def _container(self) -> Locator:
         """The element of the diagram that holds the focus for its keys."""
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         return self.pane_locator.locator(
             "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
         )
 
     def empty_point(self) -> tuple[float, float]:
         """A point of empty canvas at the top of the pane, in page pixels."""
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         pane = self.pane_locator.bounding_box()
         if pane is None:
             raise RuntimeError("Could not get schematic pane bounding box")
@@ -245,8 +280,6 @@ class Schematic(ConsolePage):
         if onto is not None:
             x, y = onto.center
         else:
-            if self.pane_locator is None:
-                raise RuntimeError("Schematic pane locator not available")
             pane = self.pane_locator.bounding_box()
             if pane is None:
                 raise RuntimeError("Could not get schematic pane bounding box")
@@ -262,16 +295,10 @@ class Schematic(ConsolePage):
     def stored(self) -> sy.Schematic:
         """The schematic as the Core stores it.
 
-        :raises AssertionError: If no schematic, or more than one, has the page name.
+        :raises AssertionError: If no stored panel shows the page's tab.
+        :raises NotFoundError: If the Core holds no schematic with the page's key.
         """
-        matches = [
-            s for s in self.client.schematics.retrieve() if s.name == self.page_name
-        ]
-        if len(matches) != 1:
-            raise AssertionError(
-                f"Found {len(matches)} schematics named {self.page_name!r}"
-            )
-        return matches[0]
+        return self.client.schematics.retrieve(key=self.key)
 
     def wait_for_stored(
         self,
@@ -386,7 +413,6 @@ class Schematic(ConsolePage):
         alignment_button.wait_for(state="visible", timeout=2000)
         alignment_button.click()
 
-        # Deselect all symbols
         for symbol in symbols:
             symbol.shift_click()
 
@@ -458,7 +484,6 @@ class Schematic(ConsolePage):
         # Wait for rotation animation/processing
         self.page.wait_for_timeout(100)
 
-        # Deselect all symbols
         for symbol in symbols:
             symbol.shift_click()
 
@@ -470,7 +495,16 @@ class Schematic(ConsolePage):
         target_symbol: Symbol,
         target_handle: OuterLocation,
     ) -> None:
-        """Connect two symbols by dragging from source handle to target handle."""
+        """Connect two symbols by dragging from source handle to target handle.
+
+        :raises AssertionError: If the Core stores no new line between the symbols.
+        """
+        ends = {self.node_key(source_symbol), self.node_key(target_symbol)}
+
+        def lines(stored: sy.Schematic) -> int:
+            return sum({e.source.node, e.target.node} == ends for e in stored.edges)
+
+        before = lines(self.stored())
         source_x, source_y = self.find_symbol_handle(source_symbol, source_handle)
         target_x, target_y = self.find_symbol_handle(target_symbol, target_handle)
 
@@ -478,11 +512,21 @@ class Schematic(ConsolePage):
         self.page.mouse.down()
         self.page.mouse.move(target_x, target_y, steps=10)
         self.page.mouse.up()
+        self.wait_for_stored(
+            lambda s: lines(s) > before,
+            what=f"a line from {source_symbol.label} to {target_symbol.label}",
+        )
 
     def find_symbol_handle(
         self, symbol: Symbol, handle: OuterLocation
     ) -> tuple[float, float]:
-        """Calculate the coordinates of a symbol's connection handle."""
+        """Return the center of a symbol's connection handle on one side. A symbol can
+        draw smaller than its box, as a valve on a thin pipe does, so its handles can
+        sit inside the box. Of several handles on the side, this returns the one
+        nearest the middle of that side of the box.
+
+        :raises RuntimeError: If the symbol is not drawn, or has no handle there.
+        """
         symbol_box = symbol.locator.bounding_box()
         if not symbol_box:
             raise RuntimeError(f"Could not get bounding box for symbol {symbol.label}")
@@ -494,20 +538,31 @@ class Schematic(ConsolePage):
             symbol_box["height"],
         )
 
-        handle_positions = {
+        sides = {
             "left": (x, y + h / 2),
             "right": (x + w, y + h / 2),
             "top": (x + w / 2, y),
             "bottom": (x + w / 2, y + h),
         }
 
-        if handle not in handle_positions:
-            valid_handles = ", ".join(handle_positions.keys())
+        if handle not in sides:
+            valid_handles = ", ".join(sides.keys())
             raise ValueError(
                 f"Invalid handle: {handle}. Must be one of: {valid_handles}"
             )
 
-        return handle_positions[handle]
+        side_x, side_y = sides[handle]
+        handles = symbol.locator.locator(
+            f'.react-flow__handle[data-handlepos="{handle}"]'
+        ).all()
+        centers = [
+            (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+            for b in (h.bounding_box() for h in handles)
+            if b is not None
+        ]
+        if len(centers) == 0:
+            raise RuntimeError(f"Symbol {symbol.label} has no handle on its {handle}")
+        return min(centers, key=lambda c: (c[0] - side_x) ** 2 + (c[1] - side_y) ** 2)
 
     def select_edge(
         self,

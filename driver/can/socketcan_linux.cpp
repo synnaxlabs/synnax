@@ -38,6 +38,7 @@
 
 #include "x/cpp/telem/telem.h"
 
+#include "driver/can/frame.h"
 #include "driver/can/socketcan.h"
 #include "driver/transport/errors.h"
 
@@ -88,11 +89,14 @@ public:
     Fd(const Fd &) = delete;
     Fd &operator=(const Fd &) = delete;
     Fd &operator=(Fd &&) = delete;
-    ~Fd() {
-        if (this->fd >= 0) ::close(this->fd);
-    }
+    ~Fd() { this->reset(); }
 
     [[nodiscard]] int get() const { return this->fd; }
+
+    /// @brief closes the file descriptor.
+    void reset() {
+        if (this->fd >= 0) ::close(std::exchange(this->fd, -1));
+    }
 };
 
 /// @returns the payload of a as a T.
@@ -142,8 +146,36 @@ void parse_info(rtattr *info, Link &l) {
     }
 }
 
+/// @brief sets the CAN_RAW_FILTER of fd to filters, or to one filter that reads
+/// every frame when filters holds more than the kernel takes.
+/// @returns transport::CONFIG_ERROR naming port when the kernel refuses them.
+x::errors::Error filter_socket(
+    const Fd &fd,
+    const Calls &calls,
+    const std::string &port,
+    const std::vector<Filter> &filters
+) {
+    std::vector<can_filter> raw;
+    if (filters.size() > CAN_RAW_FILTER_MAX)
+        raw.push_back({.can_id = 0, .can_mask = 0});
+    else {
+        raw.reserve(filters.size());
+        for (const auto &f: filters)
+            raw.push_back({.can_id = f.id, .can_mask = f.mask});
+    }
+    if (calls.setsockopt(
+            fd.get(),
+            SOL_CAN_RAW,
+            CAN_RAW_FILTER,
+            raw.data(),
+            static_cast<socklen_t>(raw.size() * sizeof(can_filter))
+        ) == 0)
+        return x::errors::NIL;
+    return os(transport::CONFIG_ERROR, port + ": failed to set the filters");
+}
+
 /// @brief Socket is a raw SocketCAN socket bound to one interface.
-class Socket final : public transport::Transport {
+class Socket final : public Port {
     Fd fd;
     synnax::can::bus::Bus props;
     Calls calls;
@@ -154,7 +186,7 @@ class Socket final : public transport::Transport {
 
     /// @returns the error of the interface after a read or a write failed with code.
     [[nodiscard]] x::errors::Error failed(const std::string &op, const int code) const {
-        const auto &port = this->props.interface;
+        const auto &port = interface_name(this->props);
         if (code == ENETDOWN)
             return x::errors::Error(transport::UNREACHABLE_ERROR, port + " went down");
         if (code == ENODEV || code == ENXIO) return check(std::nullopt, this->props);
@@ -165,62 +197,73 @@ public:
     Socket(Fd fd, synnax::can::bus::Bus props, const Calls &calls):
         fd(std::move(fd)), props(std::move(props)), calls(calls) {}
 
-    std::pair<transport::Chunk, x::errors::Error>
-    read(const x::telem::TimeSpan timeout) override {
+    x::errors::Error read(Batch &batch, const x::telem::TimeSpan timeout) override {
+        batch.frames.clear();
+        batch.dropped = 0;
         const auto wait = wait_of(timeout);
         pollfd pfd{.fd = this->fd.get(), .events = POLLIN, .revents = 0};
         const int ready = ::ppoll(&pfd, 1, &wait, nullptr);
-        if (ready < 0 && errno != EINTR)
-            return {{}, this->failed("wait for a frame", errno)};
-        if (ready <= 0) return {{}, x::errors::NIL};
-        iovec iov{.iov_base = this->buf.data(), .iov_len = this->buf.size()};
-        alignas(cmsghdr) std::array<
-            char,
-            CMSG_SPACE(sizeof(timespec)) + CMSG_SPACE(sizeof(std::uint32_t))>
-            control{};
-        msghdr msg{};
-        msg.msg_iov = &iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = control.data();
-        msg.msg_controllen = control.size();
-        const auto size = ::recvmsg(this->fd.get(), &msg, MSG_DONTWAIT);
-        if (size < 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
-                return {{}, x::errors::NIL};
-            return {{}, this->failed("read a frame", errno)};
-        }
-        std::uint32_t word = 0;
-        std::memcpy(&word, this->buf.data(), sizeof(word));
-        if ((word & CAN_ERR_FLAG) != 0 && (word & CAN_ERR_BUSOFF) != 0)
-            return {{}, bus_off(this->props)};
-        transport::Chunk chunk{
-            .data = std::span(this->buf.data(), static_cast<std::size_t>(size)),
-            .time = x::telem::Timestamp::now(),
-        };
-        for (auto *c = CMSG_FIRSTHDR(&msg); c != nullptr; c = CMSG_NXTHDR(&msg, c)) {
-            if (c->cmsg_level != SOL_SOCKET) continue;
-            if (c->cmsg_type == SCM_TIMESTAMPNS) {
-                timespec ts{};
-                std::memcpy(&ts, CMSG_DATA(c), sizeof(ts));
-                chunk.time = time_of(ts);
-            } else if (c->cmsg_type == SO_RXQ_OVFL) {
-                std::uint32_t count = 0;
-                std::memcpy(&count, CMSG_DATA(c), sizeof(count));
-                chunk.overruns = count - this->dropped;
-                this->dropped = count;
+        if (ready < 0 && errno != EINTR) return this->failed("wait for a frame", errno);
+        if (ready <= 0) return x::errors::NIL;
+        while (batch.frames.size() < BATCH_SIZE) {
+            iovec iov{.iov_base = this->buf.data(), .iov_len = this->buf.size()};
+            alignas(cmsghdr) std::array<
+                char,
+                CMSG_SPACE(sizeof(timespec)) + CMSG_SPACE(sizeof(std::uint32_t))>
+                control{};
+            msghdr msg{};
+            msg.msg_iov = &iov;
+            msg.msg_iovlen = 1;
+            msg.msg_control = control.data();
+            msg.msg_controllen = control.size();
+            const auto size = ::recvmsg(this->fd.get(), &msg, MSG_DONTWAIT);
+            if (size < 0) {
+                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+                    return x::errors::NIL;
+                return this->failed("read a frame", errno);
             }
+            std::uint32_t word = 0;
+            std::memcpy(&word, this->buf.data(), sizeof(word));
+            if ((word & CAN_ERR_FLAG) != 0) {
+                if ((word & CAN_ERR_BUSOFF) != 0) return bus_off(this->props);
+                continue;
+            }
+            auto [f, err] = parse(
+                std::span(this->buf.data(), static_cast<std::size_t>(size))
+            );
+            if (err)
+                return x::errors::Error(
+                    transport::UNREACHABLE_ERROR,
+                    interface_name(this->props) + ": " + err.data()
+                );
+            f.time = x::telem::Timestamp::now();
+            for (auto *c = CMSG_FIRSTHDR(&msg); c != nullptr;
+                 c = CMSG_NXTHDR(&msg, c)) {
+                if (c->cmsg_level != SOL_SOCKET) continue;
+                if (c->cmsg_type == SCM_TIMESTAMPNS) {
+                    timespec ts{};
+                    std::memcpy(&ts, CMSG_DATA(c), sizeof(ts));
+                    f.time = time_of(ts);
+                } else if (c->cmsg_type == SO_RXQ_OVFL) {
+                    std::uint32_t count = 0;
+                    std::memcpy(&count, CMSG_DATA(c), sizeof(count));
+                    batch.dropped += count - this->dropped;
+                    this->dropped = count;
+                }
+            }
+            batch.frames.push_back(f);
         }
-        return {chunk, x::errors::NIL};
+        return x::errors::NIL;
     }
 
-    x::errors::Error write(
-        const std::span<const std::uint8_t> data,
-        const x::telem::TimeSpan timeout
-    ) override {
+    x::errors::Error
+    write(const Frame &frame, const x::telem::TimeSpan timeout) override {
+        std::array<std::uint8_t, FD_SIZE> bytes{};
+        const auto size = encode(frame, bytes);
         const auto deadline = std::chrono::steady_clock::now() + timeout.chrono();
         while (true) {
-            if (this->calls.write(this->fd.get(), data.data(), data.size()) ==
-                static_cast<ssize_t>(data.size()))
+            if (this->calls.write(this->fd.get(), bytes.data(), size) ==
+                static_cast<ssize_t>(size))
                 return x::errors::NIL;
             const int code = errno;
             if (code != EAGAIN && code != EWOULDBLOCK && code != ENOBUFS)
@@ -231,7 +274,7 @@ public:
             if (left <= std::chrono::nanoseconds::zero())
                 return x::errors::Error(
                     transport::UNREACHABLE_ERROR,
-                    this->props.interface +
+                    interface_name(this->props) +
                         " cannot queue more frames. Check that another node on the "
                         "bus acknowledges frames, and that its bitrate matches the "
                         "device."
@@ -251,6 +294,17 @@ public:
                 return this->failed("wait to send a frame", errno);
         }
     }
+
+    x::errors::Error set_filters(const std::vector<Filter> &filters) override {
+        return filter_socket(
+            this->fd,
+            this->calls,
+            interface_name(this->props),
+            filters
+        );
+    }
+
+    void close() override { this->fd.reset(); }
 };
 
 /// @brief sets the int option name of fd at level to 1.
@@ -340,12 +394,12 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name) {
     };
 }
 
-std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
-    const synnax::can::bus::Bus &props,
-    const std::vector<Filter> &filters,
-    const Calls &calls
-) {
-    const auto [l, link_err] = link(props.interface);
+Backend::Backend(const Calls &calls): calls(calls) {}
+
+std::pair<std::unique_ptr<Port>, x::errors::Error>
+Backend::open(const synnax::can::bus::Bus &props) {
+    const auto &port = interface_name(props);
+    const auto [l, link_err] = link(port);
     if (link_err) return {nullptr, link_err};
     if (!l.has_value()) return {nullptr, check(std::nullopt, props)};
     if (const auto err = check(l, props)) return {nullptr, err};
@@ -365,32 +419,24 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
     if (props.fd.has_value())
         if (const auto err = enable(
                 fd,
-                calls,
+                this->calls,
                 SOL_CAN_RAW,
                 CAN_RAW_FD_FRAMES,
-                props.interface + ": failed to turn on CAN FD frames"
+                port + ": failed to turn on CAN FD frames"
             ))
             return {nullptr, err};
-    if (filters.size() <= CAN_RAW_FILTER_MAX) {
-        std::vector<can_filter> raw;
-        raw.reserve(filters.size());
-        for (const auto &f: filters)
-            raw.push_back({.can_id = f.id, .can_mask = f.mask});
-        if (calls.setsockopt(
-                fd.get(),
-                SOL_CAN_RAW,
-                CAN_RAW_FILTER,
-                raw.data(),
-                static_cast<socklen_t>(raw.size() * sizeof(can_filter))
-            ) < 0)
-            return {
-                nullptr,
-                os(transport::CONFIG_ERROR,
-                   props.interface + ": failed to set the filters"),
-            };
-    }
-    const can_err_mask_t errors = filters.empty() ? 0 : CAN_ERR_BUSOFF;
-    if (calls.setsockopt(
+    if (const auto err = enable(
+            fd,
+            this->calls,
+            SOL_CAN_RAW,
+            CAN_RAW_RECV_OWN_MSGS,
+            port + ": failed to turn on the copies of sent frames"
+        ))
+        return {nullptr, err};
+    if (const auto err = filter_socket(fd, this->calls, port, {}))
+        return {nullptr, err};
+    const can_err_mask_t errors = CAN_ERR_BUSOFF;
+    if (this->calls.setsockopt(
             fd.get(),
             SOL_CAN_RAW,
             CAN_RAW_ERR_FILTER,
@@ -399,36 +445,36 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
         ) < 0)
         return {
             nullptr,
-            os(transport::CONFIG_ERROR,
-               props.interface + ": failed to set the error filter"),
+            os(transport::CONFIG_ERROR, port + ": failed to set the error filter"),
         };
     if (const auto err = enable(
             fd,
-            calls,
+            this->calls,
             SOL_SOCKET,
             SO_TIMESTAMPNS,
-            props.interface + ": failed to turn on receive times"
+            port + ": failed to turn on receive times"
         ))
         return {nullptr, err};
     if (const auto err = enable(
             fd,
-            calls,
+            this->calls,
             SOL_SOCKET,
             SO_RXQ_OVFL,
-            props.interface + ": failed to turn on the count of dropped frames"
+            port + ": failed to turn on the count of dropped frames"
         ))
         return {nullptr, err};
     sockaddr_can addr{};
     addr.can_family = AF_CAN;
     addr.can_ifindex = l->index;
-    if (calls.bind(fd.get(), reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) <
+    if (this->calls
+            .bind(fd.get(), reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) <
         0) {
         if (errno == ENODEV) return {nullptr, check(std::nullopt, props)};
-        return {
-            nullptr,
-            os(transport::CRITICAL_ERROR, props.interface + ": failed to bind")
-        };
+        return {nullptr, os(transport::CRITICAL_ERROR, port + ": failed to bind")};
     }
-    return {std::make_unique<Socket>(std::move(fd), props, calls), x::errors::NIL};
+    return {
+        std::make_unique<Socket>(std::move(fd), props, this->calls),
+        x::errors::NIL,
+    };
 }
 }

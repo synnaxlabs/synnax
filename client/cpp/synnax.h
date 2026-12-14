@@ -24,7 +24,6 @@
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
-#include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/ethercat/client.h"
 #include "client/cpp/framer/framer.h"
@@ -43,6 +42,7 @@
 #include "client/cpp/transport.h"
 #include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
+#include "client/cpp/websocket/client.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
@@ -247,8 +247,6 @@ public:
     framer::Client telem;
     /// @brief Client for managing racks.
     rack::Client racks;
-    /// @brief Client for managing devices.
-    device::Client devices;
     /// @brief Clients for managing LabJack devices.
     ::synnax::labjack::Client labjack;
     /// @brief Clients for managing NI devices and chassis.
@@ -269,6 +267,8 @@ public:
     ::synnax::can::Client can;
     /// @brief Clients for managing UDP sockets.
     ::synnax::udp::Client udp;
+    /// @brief Clients for managing WebSocket servers.
+    ::synnax::websocket::Client websocket;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -355,12 +355,6 @@ public:
             std::move(this->t.rack_dispatch),
             this->tasks
         ),
-        devices(
-            std::move(this->t.device_create),
-            std::move(this->t.device_retrieve),
-            std::move(this->t.device_delete),
-            std::move(this->t.device_dispatch)
-        ),
         labjack{
             .devices = ::synnax::labjack::device::Client(
                 std::move(this->t.labjack_device_create),
@@ -439,6 +433,12 @@ public:
             .sockets = ::synnax::udp::socket::Client(
                 std::move(this->t.udp_socket_create),
                 std::move(this->t.udp_socket_retrieve)
+            ),
+        },
+        websocket{
+            .servers = ::synnax::websocket::server::Client(
+                std::move(this->t.websocket_server_create),
+                std::move(this->t.websocket_server_retrieve)
             ),
         },
         statuses(

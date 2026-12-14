@@ -1388,6 +1388,24 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
     });
 
+    it("draws a valve in its color at All states, and shut at Closed", async () => {
+      // The Core's built-in valve enumeration, whose Closed entry has no color.
+      const valve = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
+      await openPainted({
+        parts: [{ ...BODY, selectors: ["#body"] }],
+        states: [createState(valve)],
+        looks: [
+          { key: "stroke", part: "body", stroke: { type: "entry", state: "active" } },
+        ],
+      });
+      // The preview takes the app theme, which is light here.
+      const { primary, gray } = Theming.themeZ.parse(Theming.SYNNAX_LIGHT).colors;
+      expect(pressed(await getStripValue("All states"))).toBe(true);
+      await waitFor(() => expect(drawnStroke()).toBe(color.hex(primary.z)));
+      await pickValue("Closed");
+      await waitFor(() => expect(drawnStroke()).toBe(color.hex(gray.l8)));
+    });
+
     it("saves a contrast paint on the state", async () => {
       const enumeration = await createEnumeration();
       const symbol = await openPainted({

@@ -643,7 +643,6 @@ func (l *loadFiles) add(f *token.File) {
 	l.files = append(l.files, f)
 }
 
-// remove removes the files of l from fset.
 func (l *loadFiles) remove(fset *token.FileSet) {
 	for _, f := range l.files {
 		fset.RemoveFile(f)

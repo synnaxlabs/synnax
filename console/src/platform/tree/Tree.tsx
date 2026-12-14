@@ -73,12 +73,16 @@ interface InternalProps extends Pick<List.ScrollProps, "ref" | "onKeyDown"> {
 
 interface ContextValue extends DragAndDrop {
   store: Store.Store;
+  root: resource.ID;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
   displayName: "Tree.Context",
   providerName: "Tree.Tree",
 });
+
+/** Returns the root of the tree that shows the calling item or menu. */
+export const useRoot = (): resource.ID => useContext("Tree.useRoot").root;
 
 // Loads the next page of its folder on a click, or on Enter, which double-clicks it.
 const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
@@ -109,6 +113,7 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
   const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
+  const drop = Item.useDrop();
   const loading = useSyncExternalStore(
     (handler) => store.subscribeKey(handler, itemKey),
     () => store.isLoading(itemKey),
@@ -132,7 +137,7 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
         id: Base.filterHaulItems(entities).map(({ key }) => resource.idZ.parse(key)),
       });
     },
-    onDrop: (props) => onDrop(itemKey, props),
+    onDrop: (props) => onDrop(itemKey, props, drop),
     onDragOver: () => setDraggingOver(true),
   });
 
@@ -325,6 +330,8 @@ const Internal = ({
     shape,
     getChildren: (key) => store.getChildren(key),
     getParent: (key) => store.getParent(key),
+    getAncestors: (key) =>
+      store.getAncestors(key).flatMap((id) => store.get(resource.idToString(id)) ?? []),
     addDraft: (draft) => store.addDraft(draft),
     getResource,
     subscribeResource: store.subscribeKey,
@@ -369,7 +376,7 @@ const Internal = ({
   const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
   return (
-    <Context value={{ store, ...dragAndDrop }}>
+    <Context value={{ store, root, ...dragAndDrop }}>
       <MenuCommandsContext value={MENU_COMMANDS}>
         <Menu.ContextMenu menu={renderMenu} {...menuProps} />
       </MenuCommandsContext>
@@ -420,7 +427,7 @@ interface NoMatchesProps {
 
 const NoMatches = ({ noun, term }: NoMatchesProps): ReactElement => (
   <Text.Text level="small" color={9} className={CSS.BE("tree-search", "message")}>
-    No {noun} match “{term}”
+    No {noun} match{term === "" ? "" : ` “${term}”`}
   </Text.Text>
 );
 
@@ -431,6 +438,7 @@ interface AnswerProps extends Pick<
   client: Client;
   root: resource.ID;
   answer: SearchAnswer;
+  emptyMatches?: ReactNode;
 }
 
 const Answer = ({
@@ -441,6 +449,7 @@ const Answer = ({
   answer,
   fieldRef,
   resultsRef,
+  emptyMatches,
 }: AnswerProps): ReactElement => {
   // A second Escape, in the field, closes the search.
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -466,11 +475,16 @@ const Answer = ({
         results={answer.results}
         ref={resultsRef}
         onKeyDown={handleKeyDown}
-        emptyContent={<NoMatches noun={noun} term={answer.match.term} />}
+        emptyContent={
+          emptyMatches ?? <NoMatches noun={noun} term={answer.match.term} />
+        }
       />
       {answer.more && (
         <Text.Text level="small" color={9} className={CSS.BE("tree-search", "more")}>
-          Showing the first {LIMIT} matches. Type more to narrow the search.
+          Showing the first {LIMIT} matches.{" "}
+          {answer.match.term === ""
+            ? "Search or add a filter to narrow them, or use the list to see them all."
+            : "Type more to narrow the search."}
         </Text.Text>
       )}
     </MatchProvider>
@@ -489,6 +503,8 @@ export interface TreeProps {
   rootContextMenu?: FC<RootContextMenuProps>;
   /** Shows the search answer in place of the tree while the search has one. */
   search?: Search;
+  /** Shows when the search finds nothing. Defaults to a line that names the term. */
+  emptyMatches?: ReactNode;
 }
 
 export const Tree = ({
@@ -497,6 +513,7 @@ export const Tree = ({
   emptyContent,
   rootContextMenu,
   search,
+  emptyMatches,
 }: TreeProps): ReactElement | null => {
   const client = Synnax.use();
   if (root == null || client == null) return null;
@@ -514,6 +531,7 @@ export const Tree = ({
           answer={search.answer}
           fieldRef={search.fieldRef}
           resultsRef={search.resultsRef}
+          emptyMatches={emptyMatches}
         />
       )}
       <Internal

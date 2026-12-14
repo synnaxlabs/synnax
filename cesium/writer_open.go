@@ -63,9 +63,11 @@ type WriterConfig struct {
 	// writer does, and write no sample to disk. It does not check the order of the
 	// clock's stamps. It stamps its series in an alignment domain of its own. On the
 	// pointer log layout it takes no claim, so it opens beside a writer of the same
-	// channels and at any start. On the old layout, a writer of channels without their
-	// clock commits even when the clock holds no stamp for its last sample: the commit
-	// then ends where the last one ended.
+	// channels and at any start. On the old layout, its commit ends the stored data of
+	// each channel at the last stored sample that the commit holds, never at its own
+	// stamps, and Commit still returns the end of its own stamps. A writer of channels
+	// without their clock commits even when the clock holds no stamp for its last
+	// sample: Commit then returns the end of the last commit.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Unstored bool
@@ -152,7 +154,7 @@ func (db *DB) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
-	idx, err := openClockWriter(ctx, dbs, cfg, db.errorHandler)
+	idx, err := openClockWriter(ctx, dbs, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -207,16 +209,13 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 	dbs := channelDBs{unary: make(map[ChannelKey]unary.DB, len(cfg.Channels)+1)}
 	clock, ok := db.mu.dbs.unary[cfg.Clock]
 	if !ok {
-		return WriterConfig{}, channelDBs{}, channel.Wrap(
-			cfg.Clock,
-			channel.ErrNotFound,
-		)
+		return WriterConfig{}, channelDBs{}, db.noChannelError(cfg.Clock)
 	}
 	dbs.unary[cfg.Clock] = clock
 	for _, key := range cfg.Channels {
 		u, ok := db.mu.dbs.unary[key]
 		if !ok {
-			return WriterConfig{}, channelDBs{}, channel.Wrap(key, channel.ErrNotFound)
+			return WriterConfig{}, channelDBs{}, db.noChannelError(key)
 		}
 		dbs.unary[key] = u
 	}
@@ -226,15 +225,13 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 // openClockWriter opens the writers of the clock of cfg and of each channel of cfg that
 // it times. Alignment is not decided here: data channels resolve it from their clock on
 // every write, so a writer that joins an existing claim cannot end up in a different
-// alignment space than the clock it writes against. The writers send each error that a
-// write survives to warn.
+// alignment space than the clock it writes against.
 func openClockWriter(
 	ctx context.Context,
 	dbs channelDBs,
 	cfg WriterConfig,
-	warn func(error),
 ) (_ *idxWriter, err error) {
-	idx, err := openDomainIdxWriter(dbs.unary[cfg.Clock], cfg, warn)
+	idx, err := openDomainIdxWriter(dbs.unary[cfg.Clock], cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +286,6 @@ func openChannelWriter(
 func openDomainIdxWriter(
 	u unary.DB,
 	cfg WriterConfig,
-	warn func(error),
 ) (*idxWriter, error) {
 	if !u.Channel().IsIndex {
 		return nil, channel.Wrap(u.Channel().Key, errors.Wrap(
@@ -297,7 +293,7 @@ func openDomainIdxWriter(
 			"writer clock is not an index",
 		))
 	}
-	w := &idxWriter{internal: make(map[ChannelKey]*unaryWriterState), warn: warn}
+	w := &idxWriter{internal: make(map[ChannelKey]*unaryWriterState)}
 	w.idx.ch = u.Channel()
 	w.idx.Domain = u.Index()
 	w.idx.db = &u

@@ -77,6 +77,7 @@ from synnax import (
     tcp,
     tls,
     udp,
+    websocket,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -92,7 +93,6 @@ from synnax.arc import (
 )
 from synnax.channel import Channel
 from synnax.control import Controller
-from synnax.device import Device
 from synnax.exceptions import (
     AccessDenied,
     AuthError,
@@ -213,7 +213,6 @@ __all__ = [
     "CrudeTimestamp",
     "DataType",
     "Density",
-    "Device",
     "Edge",
     "Error",
     "ExpiredLicense",
@@ -315,4 +314,5 @@ __all__ = [
     "tcp",
     "tls",
     "udp",
+    "websocket",
 ]

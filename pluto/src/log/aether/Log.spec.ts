@@ -10,7 +10,7 @@
 import { log as clientLog } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { log, type LogEntry } from "@/log/aether";
 import { logTest } from "@/log/aether/testutil";
@@ -18,6 +18,19 @@ import { telem } from "@/telem/aether";
 import { type Handle, renderAether } from "@/testutil/internal";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
+
+// The day formatters read the time zone when their module loads, so it is set before
+// the imports. On a host in UTC, the local and UTC day text would be the same.
+const HOST_TZ = vi.hoisted(() => {
+  const tz = process.env.TZ;
+  process.env.TZ = "America/Denver";
+  return tz;
+});
+
+afterAll(() => {
+  if (HOST_TZ == null) delete process.env.TZ;
+  else process.env.TZ = HOST_TZ;
+});
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
@@ -164,8 +177,9 @@ describe("log/aether/Log", () => {
     });
 
     // Remeasures the Log with metrics, then renders it with its first entry selected.
+    // Hidden timestamps keep a day row out of the first row.
     const measure = (m: TextMetrics) => {
-      const overrides = { selectionStart: 0, selectionEnd: 0 };
+      const overrides = { selectionStart: 0, selectionEnd: 0, timestampsHidden: true };
       const s = setup([makeEntry(0)], REGION_500, overrides);
       vi.spyOn(s.recorder.text, "metrics").mockReturnValue(m);
       s.updateState(overrides);
@@ -1688,6 +1702,23 @@ describe("log/aether/Log", () => {
       expect(Math.abs(wide - ascii)).toBeLessThanOrEqual(1);
     });
 
+    it("should wrap an emoji as two columns at every width", () => {
+      const valueRows = (value: string): string[] => {
+        const { leaf } = setup([{ ...makeEntry(0), value }]);
+        return leaf
+          .layout()
+          .rows.filter((r) => r.day !== true)
+          .map((r) => r.value);
+      };
+      for (let n = 40; n <= 120; n++) {
+        const value = `${"a".repeat(n)}😀`;
+        const rows = valueRows(value);
+        expect(rows.join("")).toBe(value);
+        for (const row of rows) expect(row).not.toBe("");
+        expect(rows).toHaveLength(valueRows("a".repeat(n + 2)).length);
+      }
+    });
+
     it("should keep every character of a wide value", () => {
       const value = "日本語a".repeat(60);
       const { leaf, recorder } = setup([{ ...makeEntry(0), value }], REGION_500);
@@ -2301,6 +2332,35 @@ describe("log/aether/Log", () => {
       recorder.clear();
       leaf.render();
       expect(bands(recorder)).toHaveLength(1);
+    });
+
+    it("should not highlight the day row above a selected entry", () => {
+      const bandOf = (timestampsHidden: boolean) => {
+        const overrides = { selectionStart: 0, selectionEnd: 0, timestampsHidden };
+        const { leaf, recorder, updateState } = setup(
+          [makeEntry(0)],
+          REGION_500,
+          overrides,
+        );
+        const metrics = {
+          width: 8,
+          actualBoundingBoxAscent: 8,
+          actualBoundingBoxDescent: 2,
+          fontBoundingBoxAscent: 10,
+        } as TextMetrics;
+        vi.spyOn(recorder.text, "metrics").mockReturnValue(metrics);
+        updateState(overrides);
+        recorder.clear();
+        leaf.render();
+        const [band] = bands(recorder);
+        assert(band != null);
+        const [, y, , height] = band.args as number[];
+        return { y, height, lineHeight: leaf.lineHeight };
+      };
+      const withoutDay = bandOf(true);
+      const { y, height, lineHeight } = bandOf(false);
+      expect(height).toBeCloseTo(lineHeight);
+      expect(y).toBeCloseTo(withoutDay.y + lineHeight);
     });
   });
 

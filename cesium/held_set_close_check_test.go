@@ -10,10 +10,11 @@
 package cesium_test
 
 import (
+	"sync"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -49,19 +50,32 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 	func() {
 		for fsName, openFS := range FileSystems {
 			Context("FS: "+fsName, func() {
-				var db *cesium.DB
+				var (
+					db *cesium.DB
+					// mu guards reports, the errors that the DB reported.
+					mu      sync.Mutex
+					reports []error
+				)
 				BeforeEach(func(ctx SpecContext) {
-					db = openDBOnFS(ctx, openFS())
+					reports = nil
+					db = openDBOnFS(ctx, openFS(), cesium.WithErrorHandler(
+						func(err error) {
+							mu.Lock()
+							defer mu.Unlock()
+							reports = append(reports, err)
+						},
+					))
 					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 				})
 				DescribeTable(
-					"Should store every sample that the held commit promised at Close, "+
-						"or none of them with the held error",
+					"Should store at Close the samples that a held commit asked for and "+
+						"the clock stamped, with no error, and report once the samples "+
+						"that it asked for and the clock never stamped",
 					func(
 						ctx SpecContext,
 						steps []string,
 						stamps int,
-						held bool,
+						reportCount int,
 						want1, want2 []int64,
 					) {
 						idx := GenerateChannelKey()
@@ -145,17 +159,11 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 								Fail("unknown step " + step)
 							}
 						}
-						if held {
-							Expect(dw.Close()).To(SatisfyAll(
-								MatchError(index.ErrDiscontinuous),
-								MatchError(
-									ContainSubstring((10 * telem.SecondTS).String()),
-								),
-							))
-						} else {
-							Expect(dw.Close()).To(Succeed())
-						}
+						Expect(dw.Close()).To(Succeed())
 						Expect(iw.Close()).To(Succeed())
+						mu.Lock()
+						Expect(reports).To(HaveLen(reportCount), "the reports")
+						mu.Unlock()
 						stored := func(key cesium.ChannelKey) []int64 {
 							GinkgoHelper()
 							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
@@ -178,7 +186,7 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							heldClockCommits,
 						},
 						4,
-						false,
+						0,
 						[]int64{1, 2, 3, 4},
 						[]int64{1, 2},
 					),
@@ -192,9 +200,9 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							heldClockCommits,
 						},
 						2,
-						true,
-						[]int64{},
-						[]int64{},
+						1,
+						[]int64{1, 2},
+						[]int64{1, 2},
 					),
 					Entry(
 						"when a write lands in d2 and skips d1 after the held commit, and "+
@@ -206,9 +214,9 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							heldClockCommits,
 						},
 						4,
-						true,
-						[]int64{},
-						[]int64{},
+						0,
+						[]int64{1, 2},
+						[]int64{1, 2},
 					),
 					Entry(
 						"when a write skips d2 before the held commit, and a commit after "+
@@ -221,7 +229,7 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							heldStampedCommit,
 						},
 						4,
-						false,
+						0,
 						[]int64{1, 2, 3, 4},
 						[]int64{1, 2},
 					),
@@ -230,7 +238,7 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							"every sample",
 						[]string{heldWriteBoth, heldCommitSkipD2, heldClockCommits},
 						4,
-						false,
+						0,
 						[]int64{1, 2},
 						[]int64{},
 					),
@@ -245,7 +253,7 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							heldClockCommits,
 						},
 						4,
-						false,
+						0,
 						[]int64{1, 2},
 						[]int64{1, 2, 3, 4},
 					),
@@ -258,7 +266,7 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							heldClockCommits,
 						},
 						4,
-						false,
+						0,
 						[]int64{1, 2},
 						[]int64{1, 2},
 					),
@@ -273,9 +281,9 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 							heldStampedCommitSkipD2,
 						},
 						4,
-						true,
+						0,
 						[]int64{1, 2},
-						[]int64{},
+						[]int64{1, 2},
 					),
 				)
 			})
