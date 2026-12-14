@@ -168,14 +168,14 @@ describe("queries", () => {
 
   describe("useMultiple", () => {
     it("should retrieve only the racks with the integration", async () => {
-      const integration = id.create();
-      const match = await client.racks.create({
-        name: "match",
-        integrations: [integration],
-      });
-      await client.racks.create({ name: "other" });
+      const name = id.create();
+      const match = await client.racks.create({ name, integrations: ["ni"] });
+      await client.racks.create({ name });
       const { result } = await renderHookSuspended(
-        () => Rack.useMultiple({ where: { integrations: { any: [integration] } } }),
+        () =>
+          Rack.useMultiple({
+            where: { name: { eq: name }, integrations: { any: ["ni"] } },
+          }),
         { wrapper },
       );
       await waitFor(() =>
@@ -184,20 +184,17 @@ describe("queries", () => {
     });
 
     it("should add a matching rack created after the query resolves", async () => {
-      const integration = id.create();
-      const first = await client.racks.create({
-        name: "first",
-        integrations: [integration],
-      });
+      const name = id.create();
+      const first = await client.racks.create({ name, integrations: ["ni"] });
       const { result } = await renderHookSuspended(
-        () => Rack.useMultiple({ where: { integrations: { any: [integration] } } }),
+        () =>
+          Rack.useMultiple({
+            where: { name: { eq: name }, integrations: { any: ["ni"] } },
+          }),
         { wrapper },
       );
       await waitFor(() => expect(result.current).toHaveLength(1));
-      const second = await client.racks.create({
-        name: "second",
-        integrations: [integration],
-      });
+      const second = await client.racks.create({ name, integrations: ["ni"] });
       await waitFor(() =>
         expect(result.current?.map((r) => r.key).sort()).toEqual(
           [first.key, second.key].sort(),

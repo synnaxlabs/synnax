@@ -223,7 +223,7 @@ class TestRackClient:
         with pytest.raises(
             sy.NotFoundError, match="No embedded rack runs the missing integration"
         ):
-            client.racks.retrieve_embedded_rack("missing")
+            untyped(client.racks.retrieve_embedded_rack)("missing")
 
     def test_retrieve_with_status(self, client: sy.Synnax) -> None:
         """Should attach the rack status when asked for it."""

@@ -75,6 +75,10 @@ const (
 	IntegrationWebsocket Integration = versions.IntegrationWebsocket
 )
 
+// IntegrationValues returns each Integration member. A reader drops a value that the
+// list does not hold.
+func IntegrationValues() []Integration { return versions.IntegrationValues() }
+
 // Where is a filter that selects racks.
 type Where struct {
 	// And matches when every child matches.

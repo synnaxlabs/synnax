@@ -70,3 +70,7 @@ const (
 	// IntegrationWebsocket reads and writes WebSocket servers.
 	IntegrationWebsocket Integration = v3.IntegrationWebsocket
 )
+
+// IntegrationValues returns each Integration member. A reader drops a value that the
+// list does not hold.
+func IntegrationValues() []Integration { return v3.IntegrationValues() }
