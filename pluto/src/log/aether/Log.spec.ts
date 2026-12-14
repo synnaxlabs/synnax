@@ -744,6 +744,22 @@ describe("log/aether/Log", () => {
       });
     });
 
+    it("should hand the source the name column each channel draws", () => {
+      const { source, updateState } = setup();
+      const channels = [1, 2].map((channel) =>
+        clientLog.channelEntryZ.parse({ channel }),
+      );
+      const channelNames = { "1": "Tank pressure", "2": "Press valve" };
+      const search = { text: "Tank pressure", filtered: true };
+      updateState({ channels, channelNames, channelNamesHidden: false, search });
+      expect(source.filter.names).toEqual({
+        "1": "Tank pressure",
+        "2": "Press valve  ",
+      });
+      updateState({ channels, channelNames, channelNamesHidden: true, search });
+      expect(source.filter.names).toEqual({});
+    });
+
     it("should filter nothing with an invalid regex", () => {
       const { source, updateState } = setup();
       updateState({ search: { text: "(", mode: "regex", filtered: true } });
@@ -912,6 +928,23 @@ describe("log/aether/Log", () => {
       );
       // The prefix is the channel's name and three spaces.
       expect(drawn.column).toBe("1   ".length + 1);
+    });
+
+    it("should highlight a match in the channel name and across into the value", () => {
+      const named = {
+        timestampsHidden: true,
+        channelNamesHidden: false,
+        channels: [1, 2].map((channel) => clientLog.channelEntryZ.parse({ channel })),
+        channelNames: { "1": "Tank pressure", "2": "Vent" },
+      };
+      const name = highlights("0.0", { text: "tank pressure" }, named);
+      expect(name.map(({ column, columns }) => [column, columns])).toEqual([[0, 13]]);
+      const across = highlights("0.0", { text: "pressure\\s+0", mode: "regex" }, named);
+      // The name column is the name and three spaces.
+      expect(across.map(({ column, columns }) => [column, columns])).toEqual([
+        [5, 11],
+        [16, 1],
+      ]);
     });
 
     it("should give a wide character two columns", () => {

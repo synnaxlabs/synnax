@@ -17,7 +17,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
 import { box, strings, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
@@ -39,6 +38,14 @@ const [NewLinesContext, useNewLines] = context.create({
   displayName: "Log.NewLines",
 });
 export { useNewLines };
+
+// Holds the oldest time a filtered log has read back to, in the log's time zone. Empty
+// when no filter runs or the reads hold every stored sample.
+const [SearchedToContext, useSearchedTo] = context.create({
+  defaultValue: "",
+  displayName: "Log.SearchedTo",
+});
+export { useSearchedTo };
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
@@ -292,15 +299,17 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        {searchedTo !== "" && (
-          <Text.Text level="small" color={9} className={CSS.BE("log", "searched")}>
-            Searched back to{" "}
-            {new TimeStamp(BigInt(searchedTo)).toString("dateTime", timeZone)}
-          </Text.Text>
-        )}
         <NewLinesContext value={newLines}>
-          {empty && emptyContent}
-          {children}
+          <SearchedToContext
+            value={
+              searchedTo === ""
+                ? ""
+                : new TimeStamp(BigInt(searchedTo)).toString("dateTime", timeZone)
+            }
+          >
+            {empty && emptyContent}
+            {children}
+          </SearchedToContext>
         </NewLinesContext>
       </div>
     </Menu.ContextMenu>
