@@ -610,10 +610,10 @@ export class StreamMultiChannelLog
       lines += items[--start].group.length;
     items.splice(0, start);
     const shown = this.keepAll(items.map(({ group }) => group));
-    // A page the filter keeps no lines of reads a larger page next, up to the half of
-    // the kept lines that stays whole.
+    // A page the filter keeps no lines of reads a larger page next, up to an even share
+    // of the lines that stay whole.
     const dropped = items.length > 0 && shown.length === 0;
-    const largest = Math.max(OLDER_PAGE_SIZE, limit);
+    const largest = Math.max(OLDER_PAGE_SIZE, Math.floor(limit / metas.length));
     metas.forEach(([, meta], i) => {
       const { samples, full, missed } = read[i];
       const own = items.filter((item) => item.meta === meta);

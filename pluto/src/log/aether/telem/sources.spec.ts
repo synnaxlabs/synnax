@@ -961,6 +961,38 @@ describe("StreamMultiChannelLog", () => {
       expect(core.reads - reads).toBeLessThan(30);
     });
 
+    it("should share the larger pages among the channels it reads", async () => {
+      const stored = 60_000;
+      const core = createCore({
+        now: START.add(TimeSpan.seconds(stored / 10)),
+        channels: 4,
+        text: (i) => (i === 0 ? "ERROR" : `ok ${i}`),
+      });
+      const keys = core.data.map((c) => c.key);
+      keys.forEach((k) => core.retype(k, DataType.STRING));
+      let read = 0;
+      const client = connect(core, {
+        readLatest: async (k, count, tr) => {
+          const frame = core.readLatest(k, count, tr);
+          keys.forEach((key) =>
+            frame.get(key).series.forEach((s) => (read += s.length)),
+          );
+          return frame;
+        },
+      });
+      const log = open(core, client, { channels: keys });
+      log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
+      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
+      const opened = read;
+      await until(
+        () => log.loadOlder(),
+        () => log.exhausted,
+      );
+      expect(entriesOf(log)).toHaveLength(keys.length);
+      // Pages larger than their share read the samples the page leaves out again.
+      expect(read - opened).toBeLessThan(keys.length * stored);
+    });
+
     it("should page back past the lines that do not match", async () => {
       const core = createCore({
         now: START.add(TimeSpan.seconds(STORED / 10)),
