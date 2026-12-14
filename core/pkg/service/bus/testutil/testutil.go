@@ -44,6 +44,8 @@ type Services struct {
 	Enumeration *enumeration.Service
 	// ICD stores the ICDs whose messages task configs read and send.
 	ICD *icd.Service
+	// Group stores the groups that channels and legacy devices sit in.
+	Group *group.Service
 }
 
 // OpenServices opens Services on node. Each service closes when the spec or suite that
@@ -55,7 +57,7 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 	s.Status = testutil.MustOpen(
 		status.OpenService(ctx, status.ServiceConfig{DB: s.DB}),
 	)
-	groups := testutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
+	s.Group = testutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        s.DB,
 		NameRules: channeltestutil.NameRules(),
 	}))
@@ -66,7 +68,7 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		DB:      s.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  s.Status,
-		Group:   groups,
+		Group:   s.Group,
 	}))
 	s.Enumeration = testutil.MustOpen(enumeration.OpenService(
 		ctx,

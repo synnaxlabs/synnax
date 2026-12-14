@@ -15,7 +15,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Status } from "@synnaxlabs/pluto";
-import type { FC, ReactElement } from "react";
+import type { FC } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/http/server/Connect";
 import { use, useMultiple } from "@/feature/http/server/queries";
@@ -66,46 +66,17 @@ const SOURCE: Device.SelectSource = {
   },
 };
 
-const useConnect = (): Device.SelectConnect => {
-  const openConnect = useConnectModal();
-  return {
-    title: NETWORK.title,
-    open: () => openConnect(),
-    resource: http.server.TYPE_RESOURCE_ID,
-  };
-};
-
-const Any = ({ children }: Device.AnyProps): ReactElement =>
-  children(useMultiple({ limit: 1 }).length > 0);
-
-const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
-  retrieve: SOURCE.retrieve,
-  Any,
-};
-
-const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
+const select = Device.createSelect({
+  source: SOURCE,
+  integration: NETWORK,
   emptyContent: EMPTY_CONTENT,
-  connect: useConnect(),
-  source: NONE_SELECTED_SOURCE,
+  resource: http.server.TYPE_RESOURCE_ID,
+  useConnectModal,
+  useMultiple,
 });
 
 /** Selects the HTTP server of a task form. */
-export const Select = () => {
-  const openConnect = useConnectModal();
-  const connect = useConnect();
-  return (
-    <Device.Select
-      source={SOURCE}
-      onConfigure={(key) => void openConnect({ deviceKey: key })}
-      emptyContent={EMPTY_CONTENT}
-      label="HTTP server"
-      make={NETWORK.make}
-      icon={NETWORK.icon}
-      connect={connect}
-    />
-  );
-};
+export const { Select } = select;
 
 const useServer = (query: { key: http.server.Key }) => ({
   ...use(query),
@@ -121,7 +92,8 @@ export const wrapTaskForm = (
 ): FC<{}> =>
   Device.wrapTaskForm({
     use: useServer,
+    resourceID: http.server.resourceID,
     useConfigure: useConnectModal,
-    useNoneSelected,
+    useNoneSelected: select.useNoneSelected,
     Content,
   });

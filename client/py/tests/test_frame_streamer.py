@@ -275,7 +275,8 @@ class TestStreamer:
                             assert d[0] == (ts if channel == idx.name else value)
 
     # The upper bound only catches a read that ignores its timeout. A loaded CI runner
-    # can wake a 0.1 s wait 0.15 s late, so a tight bound tests the scheduler.
+    # can wake a 0.1 s wait 0.15 s late, so a tight bound tests the scheduler. Windows
+    # can end a timed wait up to one 15.6 ms timer tick early.
     def test_timeout_seconds(self, client: sy.Synnax) -> None:
         """Should return None once the timeout elapses"""
         with client.open_streamer([]) as s:
@@ -283,7 +284,7 @@ class TestStreamer:
             f = s.read(timeout=0.1)
             elapsed = time.monotonic() - start
             assert f is None
-            assert 0.1 <= elapsed < 1
+            assert 0.1 - 0.016 <= elapsed < 1
 
     def test_timeout_timespan(self, client: sy.Synnax) -> None:
         """Should return None once a TimeSpan timeout elapses"""
@@ -292,7 +293,7 @@ class TestStreamer:
             f = s.read(timeout=100 * sy.TimeSpan.MILLISECOND)
             elapsed = time.monotonic() - start
             assert f is None
-            assert 0.1 <= elapsed < 1
+            assert 0.1 - 0.016 <= elapsed < 1
 
     @pytest.mark.parametrize(
         ("downsample_factor", "expected"),
@@ -360,52 +361,44 @@ class TestStreamer:
     @pytest.mark.multi_node
     def test_multi_node_stream_case_1(self) -> None:
         client = sy.Synnax()
-        idx = client.channels.create(
-            name="idx", data_type=sy.DataType.TIMESTAMP, is_index=True, leaseholder=2
-        )
-        data = client.channels.create(
-            name="data", data_type=sy.DataType.FLOAT64, index=idx.key, leaseholder=2
-        )
-        assert_eventually_channels_are_found(client, [idx.key, data.key])
-        with client.open_streamer(data.key) as s:
-            with client.open_writer(sy.Timestamp.now(), [idx.key, data.key]) as w:
-                w.write({idx.key: [sy.Timestamp.now()], data.key: [1]})
-                f = s.read(timeout=1)
-                assert f is not None
-                assert f[data.key][0] == 1
+        _assert_streams_across_nodes(reader=client, writer=client)
 
     @pytest.mark.multi_node
     def test_multi_node_stream_case_2(self) -> None:
-        node_1_client = sy.Synnax(
-            host="localhost",
-            port=9090,
-            username="synnax",
-            password="seldon",
-            insecure=True,
+        _assert_streams_across_nodes(
+            reader=_connect_to_node(9090), writer=_connect_to_node(9091)
         )
-        node_2_client = sy.Synnax(
-            host="localhost",
-            port=9091,
-            username="synnax",
-            password="seldon",
-            insecure=True,
-        )
-        idx = node_2_client.channels.create(
-            name="idx", data_type=sy.DataType.TIMESTAMP, is_index=True, leaseholder=2
-        )
-        data = node_2_client.channels.create(
-            name="data", data_type=sy.DataType.FLOAT64, index=idx.key, leaseholder=2
-        )
-        assert_eventually_channels_are_found(node_1_client, [idx.key, data.key])
-        assert_eventually_channels_are_found(node_2_client, [idx.key, data.key])
-        with node_1_client.open_streamer(data.key) as s:
-            with node_2_client.open_writer(
-                sy.Timestamp.now(), [idx.key, data.key]
-            ) as w:
-                w.write({idx.key: [sy.Timestamp.now()], data.key: [1]})
-                f = s.read(timeout=1)
-                assert f is not None
-                assert f[data.key][0] == 1
+
+
+def _connect_to_node(port: int) -> sy.Synnax:
+    return sy.Synnax(
+        host="localhost",
+        port=port,
+        username="synnax",
+        password="seldon",
+        insecure=True,
+    )
+
+
+def _assert_streams_across_nodes(reader: sy.Synnax, writer: sy.Synnax) -> None:
+    """Creates channels that node 2 leases, writes a sample to them through writer,
+    and checks that a streamer that reader opens receives it."""
+    idx = writer.channels.create(
+        name="idx", data_type=sy.DataType.TIMESTAMP, is_index=True, leaseholder=2
+    )
+    data = writer.channels.create(
+        name="data", data_type=sy.DataType.FLOAT64, index=idx.key, leaseholder=2
+    )
+    assert_eventually_channels_are_found(reader, [idx.key, data.key])
+    assert_eventually_channels_are_found(writer, [idx.key, data.key])
+    with (
+        reader.open_streamer(data.key) as s,
+        writer.open_writer(sy.Timestamp.now(), [idx.key, data.key]) as w,
+    ):
+        w.write({idx.key: [sy.Timestamp.now()], data.key: [1]})
+        f = s.read(timeout=1)
+        assert f is not None
+        assert f[data.key][0] == 1
 
 
 @pytest.mark.framer

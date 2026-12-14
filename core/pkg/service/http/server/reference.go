@@ -12,6 +12,7 @@ package server
 import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -19,22 +20,9 @@ import (
 
 func authReference(secrets *secret.Service) gorp.Reference[Key, Server] {
 	return secret.NewReference(secrets, secret.ReferenceConfig[Key, Server]{
-		Name: "auth",
-		Targets: func(s *Server) []secret.Key {
-			switch a := s.Auth.Variant.(type) {
-			case BearerAuth:
-				return []secret.Key{a.Token}
-			case BasicAuth:
-				return []secret.Key{a.Password}
-			case APIKeyHeaderAuth:
-				return []secret.Key{a.Key}
-			case APIKeyQueryParamAuth:
-				return []secret.Key{a.Key}
-			default:
-				return nil
-			}
-		},
-		Rack: func(s *Server) rack.Key { return s.Rack },
+		Name:    "auth",
+		Targets: func(s *Server) []secret.Key { return auth.Secrets(s.Auth) },
+		Rack:    func(s *Server) rack.Key { return s.Rack },
 	})
 }
 

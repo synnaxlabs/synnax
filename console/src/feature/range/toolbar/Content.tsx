@@ -597,7 +597,7 @@ const FavoriteLine = memo(({ range }: { range: ranger.Range }): ReactElement => 
             <Elapsed start={startOf(range)} />
           </>
         ) : (
-          Time.formatStart(startOf(range), now)
+          Range.scheduled(range.timeRange) && Time.formatStart(startOf(range), now)
         )
       }
       actions={<Star range={range} />}

@@ -26,14 +26,12 @@ import (
 // tries `git rev-parse --show-toplevel`, then falls back to walking up the directory
 // tree looking for a .git directory. Returns an error if not within a git repository.
 func RepoRoot() (string, error) {
-	// Try git rev-parse first (most reliable)
 	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
 	output, err := cmd.Output()
 	if err == nil {
 		return strings.TrimSpace(string(output)), nil
 	}
 
-	// Fallback: walk up looking for .git directory
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", errors.Wrap(err, "failed to get working directory")
@@ -80,7 +78,6 @@ func Normalize(path, repoRoot string) (string, error) {
 		return "", err
 	}
 
-	// Make relative to repo root
 	relPath, err := filepath.Rel(repoRoot, absPath)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to compute relative path")
@@ -185,12 +182,10 @@ func ValidateOutput(path, repoRoot string) error {
 		)
 	}
 
-	// Check for absolute paths (should be repo-relative)
 	if filepath.IsAbs(path) {
 		return errors.Newf("output path %q must be repo-relative, not absolute", path)
 	}
 
-	// Check for invalid prefixes
 	if strings.HasPrefix(path, "/") || strings.HasPrefix(path, "\\") {
 		return errors.Newf("output path %q must be repo-relative", path)
 	}

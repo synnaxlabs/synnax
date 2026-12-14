@@ -60,9 +60,15 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
   return result;
 };
 
-/** @returns whether the channel computes its samples from an expression. */
-export const isCalculated = ({ virtual, expression }: Payload): boolean =>
-  virtual && expression !== "";
+/** @returns whether a calculation writes the channel. */
+export const isCalculated = ({ calculated }: Payload): boolean => calculated;
+
+/**
+ * @returns whether the caller can retrieve the calculation that writes the channel. The
+ * Core sends the key of the calculation only to such a caller.
+ */
+export const isCalculationReadable = ({ calculation }: Payload): boolean =>
+  calculation != null;
 
 /** A channel as a caller names it: a key, or a path that the Core reads. */
 export type Lookup = Key | Name;

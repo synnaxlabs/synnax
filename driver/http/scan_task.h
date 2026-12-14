@@ -13,7 +13,6 @@
 #include <memory>
 #include <vector>
 
-#include "client/cpp/device/device.h"
 #include "client/cpp/http/server/types.gen.h"
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/task/task.h"
@@ -86,8 +85,7 @@ public:
     [[nodiscard]] common::ScannerConfig config() const override;
 
     /// @brief checks the health of each HTTP server on the rack and sets its status.
-    /// Returns no devices.
-    [[nodiscard]] std::pair<std::vector<synnax::device::Device>, x::errors::Error>
+    [[nodiscard]] x::errors::Error
     scan(const common::ScannerContext &scan_ctx) override;
 
     /// @brief handles the sample command.

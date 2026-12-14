@@ -95,9 +95,10 @@ while the last 3 polls all failed), runner_controller_log (every line logged her
 Reads the GH_APP_ID, GH_APP_KEY, GH_WEBHOOK_SECRET, and SYNNAX_PASSWORD secrets (see
 common.secret).
 Needs AWS credentials from the boto3 chain that may DescribeInstances, DescribeVolumes,
-StartInstances and tag the seats, cloudwatch:GetMetricData, ce:GetCostAndUsage,
-ce:GetCostForecast, pricing:GetProducts, ssm:GetParameter on /runners/*,
-iam:GetRole on the seat role, and list and tag the logins in Secrets Manager.
+DescribeSpotPriceHistory, StartInstances and tag the seats, cloudwatch:GetMetricData,
+ce:GetCostAndUsage, ce:GetCostForecast, pricing:GetProducts, ssm:GetParameter on
+/runners/*, iam:GetRole on the seat role, and list and tag the logins in Secrets
+Manager.
 """
 
 import argparse

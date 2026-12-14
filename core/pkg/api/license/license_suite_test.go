@@ -105,7 +105,6 @@ func freshUser(ctx SpecContext) user.User {
 	)
 }
 
-// grantOn grants the actions on the objects to the subject.
 func grantOn(
 	ctx SpecContext,
 	subject resource.ID,

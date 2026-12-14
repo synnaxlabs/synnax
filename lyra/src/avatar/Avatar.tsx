@@ -24,17 +24,23 @@ const hueOf = (name: string): number => {
   return HUES[hash % HUES.length];
 };
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /* "Hot Fire" -> "HF"; "Primary" -> "PR"; "Test Stand 2" -> "T2", so numbered
    siblings do not collapse onto the same two letters. */
 const initialsOf = (name: string): string => {
   const trimmed = name.trim();
-  const words = trimmed.split(/[\s\-_]+/).filter(Boolean);
+  // Split by grapheme, so an emoji of several code points stays whole.
+  const words = trimmed
+    .split(/[\s\-_]+/)
+    .filter(Boolean)
+    .map((w) => Array.from(GRAPHEMES.segment(w), (s) => s.segment));
   if (words.length === 0) return "?";
-  const first = words[0].charAt(0);
+  const first = words[0][0];
   const digit = trimmed.match(/(\d)$/)?.[1];
   if (digit != null && digit !== first) return (first + digit).toUpperCase();
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (first + words[1].charAt(0)).toUpperCase();
+  if (words.length === 1) return words[0].slice(0, 2).join("").toUpperCase();
+  return (first + words[1][0]).toUpperCase();
 };
 
 export interface AvatarProps {

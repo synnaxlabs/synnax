@@ -15,7 +15,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -66,7 +66,7 @@ const DIALOG_PROPS = { className: CSS.BE("ethercat-slave-select", "dialog") };
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = ethercat.slave.slaveZ.safeParse(entry);
   return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
+    <Status.ConnectionBadge status={parsed.data.status} />
   ) : undefined;
 };
 

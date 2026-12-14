@@ -52,6 +52,13 @@ from x.telem.time_span import TimeSpan
 from x.telem.timestamp import Timestamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
+# NumPy wraps a datetime64 of these units that overflows nanoseconds instead of raising:
+# years and months in every release, and each unit coarser than nanoseconds before 2.5.
+_WRAPPING_UNITS = (
+    {"Y", "M"}
+    if np.lib.NumpyVersion(np.__version__) >= "2.5.0"
+    else {"Y", "M", "W", "D", "h", "m", "s", "ms", "us"}
+)
 
 SampleValue: TypeAlias = (
     np.number | np.bool_ | uuid.UUID | Timestamp | bytes | JsonValue
@@ -372,7 +379,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             else:
                 data_type = data_type or DataType(arr.dtype)
                 if arr.dtype.kind == "M":
-                    arr = arr.astype("datetime64[ns]")
+                    arr = _to_nanoseconds(arr)
                 if data_type.has_np:
                     data_ = arr.astype(data_type.np).tobytes()
                 else:
@@ -617,6 +624,15 @@ def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
     return data.to_numpy(dtype=object), None
 
 
+def _to_nanoseconds(arr: np.ndarray) -> np.ndarray:
+    out = arr.astype("datetime64[ns]")
+    if np.datetime_data(arr.dtype)[0] in _WRAPPING_UNITS:
+        present = ~np.isnat(arr)
+        if (out[present].astype(arr.dtype) != arr[present]).any():
+            raise OverflowError("Overflow when converting between datetime64 units")
+    return out
+
+
 def _missing_values(data: object) -> ValueError:
     if not _is_pandas_series(data):
         return ValueError("[Series] - array has missing values")
@@ -676,6 +692,20 @@ _CrudeSampleList: TypeAlias = (
     | list[uuid.UUID]
     | list[Timestamp]
     | list[np.datetime64]
+    # list is invariant, so each NumPy scalar type that DataType supports needs its
+    # own member. list[np.number] takes a typed list that mixes them.
+    | list[np.float64]
+    | list[np.float32]
+    | list[np.int64]
+    | list[np.int32]
+    | list[np.int16]
+    | list[np.int8]
+    | list[np.uint64]
+    | list[np.uint32]
+    | list[np.uint16]
+    | list[np.uint8]
+    | list[np.bool_]
+    | list[np.number[Any]]
 )
 
 type CrudeSeries = (
@@ -752,7 +782,7 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
             end = start + len(s)
             pre_alloc[start:end] = s.__array__(dtype=target_dtype)
             start = end
-        # copy is implicitly handled since we're creating a new array
+        # The result is a new array, so it is always a copy.
         return pre_alloc
 
     @deprecate_positional("copy")

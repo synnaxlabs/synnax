@@ -103,24 +103,30 @@ var _ = Describe("Folder after a user change", func() {
 		return roots
 	}
 
-	It("Should make a top-level folder after a user moves the folder under another",
-		func(ctx SpecContext) {
-			f := folder(ctx)
-			parent := MustSucceed(
-				groups.CreateOrRetrieve(ctx, "Plant", resource.TypeChannel),
-			)
-			id := parent.ResourceID()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groups.NewWriter(tx).SetParent(ctx, &id, f.Key)
-			})).To(Succeed())
-			Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
-			// The channels stay in the folder that the user moved.
-			Expect(folder(ctx).Key).To(Equal(f.Key))
-			roots := topLevel(ctx)
-			Expect(roots).To(HaveLen(1))
-			Expect(roots[0].Key).ToNot(Equal(f.Key))
-		},
-	)
+	It("Should make a top-level folder and its channels after a user moves the folder "+
+		"under another", func(ctx SpecContext) {
+		f := folder(ctx)
+		parent := MustSucceed(
+			groups.CreateOrRetrieve(ctx, "Plant", resource.TypeChannel),
+		)
+		id := parent.ResourceID()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).SetParent(ctx, &id, f.Key)
+		})).To(Succeed())
+		Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+		roots := topLevel(ctx)
+		Expect(roots).To(HaveLen(1))
+		Expect(roots[0].Key).ToNot(Equal(f.Key))
+		var indexes []channel.Channel
+		Expect(channels.NewRetrieve().
+			Where(channel.MatchNames("sy_node_1_metrics_time")).
+			Entries(&indexes).
+			Exec(ctx, db)).To(Succeed())
+		Expect(indexes).To(ConsistOf(
+			HaveField("Group", HaveValue(Equal(f.Key))),
+			HaveField("Group", HaveValue(Equal(roots[0].Key))),
+		))
+	})
 
 	It("Should make a folder named Metrics after a user renames the folder", func(
 		ctx SpecContext,

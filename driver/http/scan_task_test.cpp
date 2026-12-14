@@ -27,6 +27,7 @@
 
 namespace driver::http {
 namespace srv = ::synnax::http::server;
+namespace http_auth = ::synnax::http::auth;
 
 namespace {
 /// @returns a plain text server at the host and port of base_url whose health check
@@ -401,7 +402,6 @@ TEST(HTTPScanTask, ScannerConfig) {
         std::make_shared<secret::Reader>(offline_reader())
     );
     const auto cfg = scanner.config();
-    EXPECT_FALSE(cfg.make.has_value());
     EXPECT_EQ(cfg.log_prefix, SCAN_LOG_PREFIX);
 }
 
@@ -440,8 +440,7 @@ TEST(HTTPScanTask, ScanSetsStatusesOfRackServers) {
         std::make_shared<Processor>(),
         std::make_shared<secret::Reader>(client, secret::Config{})
     );
-    const auto devices = ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
-    EXPECT_TRUE(devices.empty());
+    ASSERT_NIL(scanner.scan(common::ScannerContext{}));
     const auto healthy_status = status_of(healthy);
     ASSERT_TRUE(healthy_status.has_value());
     EXPECT_EQ(healthy_status.value().variant, synnax::status::VARIANT_SUCCESS);
@@ -493,8 +492,7 @@ TEST(HTTPScanTask, ScanReportsFailedStatusWrite) {
     while (mock->received_requests().empty())
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     pipe.pause();
-    const auto devices = ASSERT_OCCURRED_AS_P(scan.get(), common::PARTIAL_SCAN_ERROR);
-    EXPECT_TRUE(devices.empty());
+    ASSERT_OCCURRED_AS(scan.get(), common::PARTIAL_SCAN_ERROR);
     pipe.resume();
     mock->stop();
 }
@@ -503,7 +501,7 @@ TEST(HTTPScanTask, ScanReportsFailedStatusWrite) {
 TEST(HTTPScanTask, CheckUnreadableSecret) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto server = make_server("http://127.0.0.1:1");
-    server.auth = srv::BearerAuth{.token = x::uuid::create()};
+    server.auth = http_auth::BearerAuth{.token = x::uuid::create()};
     Processor processor;
     const auto status = check_health(
                             processor,

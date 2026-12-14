@@ -111,7 +111,11 @@ A script or a Driver can log in with an API key instead of a password.
 1. In the **Sign-in** dialog, under **API keys**, click **Create key**.
 2. Enter a **Key name**.
 3. Under **Expiry**, pick when the key stops working: 30 days, 90 days (the default), 1
-   year, a custom date, or no expiry.
+   year, a custom date, or no expiry. When the Core sets
+   [`--api-key-max-lifetime`](/reference/enterprise/cli-reference#api-key-max-lifetime),
+   the dialog hides the presets past the limit, and **No expiry** becomes **As long as
+   allowed**. Under a limit shorter than 90 days, the dialog picks the longest preset
+   that fits, or **As long as allowed**.
 4. Click **Create**.
 5. Copy the key. The Core does not show it again.
 
@@ -169,7 +173,7 @@ To set a password in TypeScript, call
 `client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
 the Core allows unless you pass an expiry: a lifetime, such as
 `expiry=sy.TimeSpan.DAY * 30` in Python or `expiry: TimeSpan.days(30)` in TypeScript, or
-a time, as a `TimeStamp`.
+a time, as a `Timestamp` in Python or a `TimeStamp` in TypeScript.
 
 You cannot delete a role that a user holds. First give its users a different role.
 

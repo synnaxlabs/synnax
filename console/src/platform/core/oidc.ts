@@ -138,13 +138,14 @@ export const authorizeDesktop = async (
  * Core refuses the invite code or the proof, which it reports as one error.
  */
 export const redeemInvite = async (
-  core: auth.TokenlessParams,
+  core: Session.Core.Reach,
   invite: string,
   credentials: auth.OIDCCredentials,
   cookie = false,
 ): Promise<string> => {
   try {
-    const { token } = await auth.redeemInvite(auth.createTokenlessClient(core), {
+    const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
+    const { token } = await auth.redeemInvite(client, {
       token: invite,
       credentials,
       cookie,
@@ -215,21 +216,17 @@ export const redeemInviteWithPassword = async (
  * returns another error, or the Core rejects the code.
  */
 export const logInDesktop = async (
-  core: Pick<Session.Core.Core, "key" | "host" | "port" | "insecure">,
+  core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
   login: auth.OIDCLogin,
   invite?: string,
   signal?: AbortSignal,
 ): Promise<void> => {
   const credentials = await authorizeDesktop(login);
   signal?.throwIfAborted();
+  const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
   const token =
     invite == null
-      ? (
-          await auth.createSession(auth.createTokenlessClient(core), {
-            method: "oidc",
-            ...credentials,
-          })
-        ).token
+      ? (await auth.createSession(client, { method: "oidc", ...credentials })).token
       : await redeemInvite(core, invite, credentials);
   signal?.throwIfAborted();
   // recordLogin clears the username, so the session is saved under the account the

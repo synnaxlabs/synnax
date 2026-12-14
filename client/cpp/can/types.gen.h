@@ -11,40 +11,24 @@
 
 #pragma once
 
-#include <cstdint>
 #include <optional>
-#include <string>
 #include <vector>
 
 #include "client/cpp/bus/types.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 
 namespace synnax::can {
 
-struct FD;
 struct ReadConfig;
 struct WriteConfig;
-struct Properties;
-
-constexpr const char *BACKEND_SOCKETCAN = "socketcan";
-
-/// @brief FD configures the CAN FD data phase of a bus.
-struct FD {
-    /// @brief data_bitrate is the bitrate of the data phase of a CAN FD frame, in
-    /// bits/s.
-    std::uint32_t data_bitrate = 2000000;
-
-    static FD parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
 
 /// @brief ReadConfig configures a CAN read task, which reads the frames of a CAN bus as
 /// ICD messages and writes their fields to channels.
 struct ReadConfig : public ::synnax::task::PersistConfig {
-    /// @brief device is the key of the CAN device to read from.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the CAN bus to read from, if any.
+    std::optional<::synnax::can::bus::Key> device;
     /// @brief entries contains the devices on the bus and the messages each one sends.
     std::vector<::synnax::bus::ReadEntry> entries;
 
@@ -55,30 +39,12 @@ struct ReadConfig : public ::synnax::task::PersistConfig {
 /// @brief WriteConfig configures a CAN write task, which sends ICD messages on a CAN
 /// bus from the commands of channels.
 struct WriteConfig : public ::synnax::task::StartConfig {
-    /// @brief device is the key of the CAN device to write to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the CAN bus to write to, if any.
+    std::optional<::synnax::can::bus::Key> device;
     /// @brief targets contains the messages the task sends on the bus.
     std::vector<::synnax::bus::WriteTarget> targets;
 
     static WriteConfig parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Properties configures the bus of a CAN device.
-struct Properties {
-    /// @brief backend is the driver library that the Driver reaches the bus through.
-    std::string backend = BACKEND_SOCKETCAN;
-    /// @brief port is the name of the interface of the bus, such as can0.
-    std::string port;
-    /// @brief bitrate is the nominal bitrate of the bus, in bits/s.
-    std::uint32_t bitrate = 500000;
-    /// @brief fd configures CAN FD. Absent when the bus carries only classic frames.
-    std::optional<FD> fd;
-    /// @brief listen_only is true when the device never sends or acknowledges a frame.
-    /// Only read tasks can use the device.
-    bool listen_only = false;
-
-    static Properties parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

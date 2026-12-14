@@ -11,6 +11,7 @@ package parser
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -478,6 +479,31 @@ type Name struct {
 	// text is the source of a qualified name that holds no space, which Head and Tail
 	// slice. String returns it without joining them.
 	text string
+	// start is the first token of a qualified name.
+	start antlr.Token
+}
+
+// Before returns the source on the line of n before n, or "" when n is not a qualified
+// name of a parse tree. It reads no wrapper that ParseBody adds to the source.
+func (n Name) Before() string {
+	if n.start == nil {
+		return ""
+	}
+	in, start := n.start.GetInputStream(), n.start.GetStart()
+	from := 0
+	if s, ok := in.(*configuredStream); ok {
+		from = s.bodyStart
+	}
+	// A token of ParseExpressionAt has the column of an enclosing source.
+	if from = max(from, start-n.start.GetColumn()); from >= start {
+		return ""
+	}
+	before := in.GetText(from, start-1)
+	// The lexer starts a line only after a line feed.
+	if _, after, found := strings.CutLast(before, "\r"); found {
+		return after
+	}
+	return before
 }
 
 // KeywordSegment reports whether n is a dotted name with a keyword segment, which only
@@ -513,6 +539,19 @@ func unreadableHint(segment string, folder bool) string {
 	)
 }
 
+// ChannelText returns the text that names the channel at path in Arc that cfg lexes,
+// and true. It returns false when cfg does not lex each segment of path as one
+// identifier, or when taken holds the text, as a symbol that is not a channel does.
+func ChannelText(path string, cfg Config, taken func(string) bool) (string, bool) {
+	if slices.ContainsFunc(
+		strings.Split(path, "."),
+		func(segment string) bool { return !readable(segment, cfg) },
+	) || taken(path) {
+		return "", false
+	}
+	return path, true
+}
+
 // readable reports whether cfg lexes segment as one identifier.
 func readable(segment string, cfg Config) bool {
 	lexer := NewLexer(segment, cfg)
@@ -538,10 +577,10 @@ func qualifiedName(qid IQualifiedIdentifierContext) Name {
 	text := start.GetInputStream().GetText(start.GetStart(), stop.GetStop())
 	if strings.ContainsAny(text, " \t\r\n/") {
 		head, tail := QualifiedNameParts(qid)
-		return Name{Head: head, Tail: tail}
+		return Name{Head: head, Tail: tail, start: start}
 	}
 	dot := strings.IndexByte(text, '.')
-	return Name{Head: text[:dot], Tail: text[dot+1:], text: text}
+	return Name{Head: text[:dot], Tail: text[dot+1:], text: text, start: start}
 }
 
 // IdentifierName returns the name of a flow identifier. A bare identifier returns its

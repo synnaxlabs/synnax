@@ -95,7 +95,6 @@ public:
     NISysCfgStatus FreeDetailedStringW(wchar_t str[]) override;
 
 private:
-    // Function pointer typedefs
     using InitializeSessionPtr = decltype(&NISysCfgInitializeSession);
     using CreateFilterPtr = decltype(&NISysCfgCreateFilter);
     using SetFilterPropertyVPtr = decltype(&NISysCfgSetFilterPropertyV);
@@ -108,7 +107,6 @@ private:
     using GetStatusDescriptionWPtr = decltype(&NISysCfgGetStatusDescriptionW);
     using FreeDetailedStringWPtr = decltype(&NISysCfgFreeDetailedStringW);
 
-    // Function pointers struct
     using FunctionPointers = struct FunctionPointers {
         InitializeSessionPtr InitializeSession;
         CreateFilterPtr CreateFilter;

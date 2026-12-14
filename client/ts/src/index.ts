@@ -9,11 +9,10 @@
 
 import type { access } from "@/access";
 import type { arc } from "@/arc";
-import { channel } from "@/channel";
-import { framer } from "@/framer";
 
 export { access } from "@/access";
 export { actions } from "@/actions";
+export { Channel, Frame, isCalculated } from "@/aliases";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
@@ -31,7 +30,6 @@ export {
 export { color } from "@/color";
 export * from "@/connection";
 export { control } from "@/control";
-export { device } from "@/device";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
@@ -43,6 +41,7 @@ export {
   DisconnectedError,
   ExpiredLicenseError,
   ExpiredTokenError,
+  InProgressError,
   InternalError,
   InvalidCredentialsError,
   InvalidLicenseError,
@@ -67,6 +66,7 @@ export {
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
+  UnsupportedRuntimeError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
@@ -106,6 +106,7 @@ export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
+export { websocket } from "@/websocket";
 export {
   type CrudeDataType,
   type CrudeDensity,
@@ -130,8 +131,3 @@ export {
 export type Policy = access.policy.Policy;
 export type Role = access.role.Role;
 export type Param = arc.types.Param;
-export const Channel = channel.Channel;
-export type Channel = channel.Channel;
-export const isCalculated = channel.isCalculated;
-export const Frame = framer.Frame;
-export type Frame = framer.Frame;

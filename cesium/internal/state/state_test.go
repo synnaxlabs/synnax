@@ -120,6 +120,17 @@ var _ = Describe("Channel", func() {
 		ch := state.NewChannel(5)
 		Expect(ch.Len()).To(BeZero())
 		Expect(segments(ch)).To(BeEmpty())
+		Expect(ch.Clocks()).To(BeEmpty())
+	})
+
+	It("Should give each clock that its segments name once, in rising order", func() {
+		ch := state.NewChannel(
+			5,
+			state.Segment{ID: 1, Clock: 8, Sealed: true},
+			state.Segment{ID: 2, Clock: 3, Sealed: true},
+			state.Segment{ID: 3, Clock: 8},
+		)
+		Expect(ch.Clocks()).To(Equal([]uint32{3, 8}))
 	})
 
 	DescribeTable("Should give the stamp of the last sample of its pointers", func(

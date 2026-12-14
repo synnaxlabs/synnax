@@ -145,15 +145,16 @@ class TestSlackMessage:
     """Tests for the one Slack message of the run."""
 
     def test_should_group_prs_by_tier(self) -> None:
-        """Should list the human tier first, then no tier, then the bot tier."""
+        """Should list the human tier first, then no tier, then count the bot tier."""
         prs = [
             pr(1, tier="review/bot"),
             pr(2, theme="flake-hunt", tier="review/human"),
             pr(3, tier=""),
+            pr(4, tier="review/bot"),
         ]
         results = dict.fromkeys(THEMES, "success")
         assert slack_message(prs, THEMES, results, RUN, "success").split("\n") == [
-            f"*Nightly agents*: 3 PRs opened. <{RUN}|Run>",
+            f"*Nightly agents*: 4 PRs opened. <{RUN}|Run>",
             "",
             "*Needs your review*",
             "• <https://github.com/o/r/pull/2|#2> [core] Fix 2 — flake-hunt",
@@ -161,8 +162,7 @@ class TestSlackMessage:
             "*No tier label*",
             "• <https://github.com/o/r/pull/3|#3> [core] Fix 3 — slop",
             "",
-            "*review/bot, merging on their own*",
-            "• <https://github.com/o/r/pull/1|#1> [core] Fix 1 — slop",
+            "2 review/bot PRs merge on their own.",
             "",
             "duplication-go: no PR",
             "duplication-cpp: no PR",
@@ -196,9 +196,14 @@ class TestSlackMessage:
         text = slack_message([item], ["slop"], {"slop": "success"}, RUN, "success")
         assert "a &lt; b &amp; c &gt; d" in text
 
+    def test_should_count_one_bot_pr_in_the_singular(self) -> None:
+        text = slack_message([pr(1)], ["slop"], {"slop": "success"}, RUN, "success")
+        assert "1 review/bot PR merges on its own." in text.split("\n")
+        assert "#1>" not in text
+
     def test_should_drop_the_lowest_tier_prs_past_the_limit(self) -> None:
         """Should keep the message short, the human tier, and the theme lines."""
-        prs = [pr(1, tier="review/human")] + [pr(n) for n in range(100, 200)]
+        prs = [pr(1, tier="review/human")] + [pr(n, tier="") for n in range(100, 200)]
         text = slack_message(prs, ["slop", "x"], {"slop": "success"}, RUN, "success")
         lines = text.split("\n")
         assert len(text) <= nightly_report.MAX_LENGTH + 100
@@ -208,6 +213,15 @@ class TestSlackMessage:
         assert lines[-3].endswith(" more PRs, listed in the run summary.")
         kept = sum(line.startswith("• ") for line in lines)
         assert lines[-3] == f"…and {101 - kept} more PRs, listed in the run summary."
+
+    def test_should_put_the_dropped_count_above_the_bot_count(self) -> None:
+        """Should not let the dropped PRs read as more review/bot PRs."""
+        prs = [pr(n, tier="") for n in range(100, 200)] + [pr(1), pr(2)]
+        text = slack_message(prs, ["slop"], {"slop": "success"}, RUN, "success")
+        lines = text.split("\n")
+        bot = lines.index("2 review/bot PRs merge on their own.")
+        assert lines[bot - 2].startswith("…and ")
+        assert lines[bot - 3].startswith("• ")
 
     def test_should_stop_when_no_pr_is_left_to_drop(self) -> None:
         """Should keep every theme line even past the limit."""

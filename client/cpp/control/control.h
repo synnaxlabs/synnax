@@ -29,7 +29,7 @@ const std::string CHANNEL_NAME = "sy_control";
 /// @brief the control state of a single channel.
 using State = x::control::State<synnax::channel::Key>;
 
-/// @brief Type alias for the transport used to retrieve control state.
+/// @brief the transport used to retrieve control state.
 using RetrieveClient = freighter::
     UnaryClient<grpc::control::RetrieveRequest, grpc::control::RetrieveResponse>;
 

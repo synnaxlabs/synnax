@@ -121,10 +121,12 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				release: make(chan struct{}),
 			}
 			DeferCleanup(hold.Free)
+			reports := make(chan error, 16)
 			db := MustOpen(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(heldWriteFS{FS: xfs.NewMem(), hold: hold}),
+				cesium.WithErrorHandler(func(err error) { reports <- err }),
 			))
 			DeferCleanup(StartRun(db.Run))
 			Expect(db.CreateChannel(
@@ -175,7 +177,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				))
 				lowWrote <- err
 			}()
-			Eventually(hold.held).Should(BeClosed())
+			Eventually(ctx, hold.held).Should(BeClosed())
 			type opened struct {
 				w   *writer.Writer
 				err error
@@ -201,12 +203,25 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				lowWrote,
 			).ShouldNot(Receive(), "the hold did not catch the write")
 			hold.Free()
-			Eventually(lowWrote).Should(Receive(Not(HaveOccurred())))
+			Expect(receive(ctx, lowWrote)).To(Succeed())
 			var high opened
-			Eventually(highs).Should(Receive(&high))
+			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())
 			Expect(low.Close()).To(Succeed())
 			Expect(high.w.Close()).To(Succeed())
+			By("Storing no sample of high, and reporting its write once")
+			stored := MustSucceed(db.Read(
+				ctx,
+				telem.TimeRangeMax,
+				cesium.ChannelKey(data),
+			)).Get(cesium.ChannelKey(data))
+			for _, s := range stored.Series {
+				Expect(s.Unmarshal[int64]()).ToNot(ContainElement(int64(2)))
+			}
+			Eventually(ctx, reports).Should(
+				Receive(MatchError(ContainSubstring("discontinuous"))),
+			)
+			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())
 			var order []string
 			for len(writes.Outlet()) > 0 {
 				var res relay.Response
