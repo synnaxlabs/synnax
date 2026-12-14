@@ -161,8 +161,10 @@ var _ = Describe("Service", func() {
 						Interface: "eth0",
 					}
 					e.Group = g
-					err := svc.NewWriter(tx).Create(ctx, &e)
-					return e.Key, e.Rack, err
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return master.Key{}, 0, err
+					}
+					return e.Key, e.Rack, nil
 				},
 				Apply: svc.NewWriter(tx).Apply,
 				Set: func(path string, value any) master.Action {
