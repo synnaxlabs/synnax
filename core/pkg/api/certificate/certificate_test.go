@@ -457,13 +457,18 @@ var _ = Describe("Service", func() {
 			})
 			It("Should return the resources that use each certificate",
 				func(ctx SpecContext) {
-					grant(ctx, u.ResourceID(), retrieves, device.ResourceID(dev.Key))
+					grant(
+						ctx,
+						u.ResourceID(),
+						retrieves,
+						device.Device{Key: dev.Key}.ResourceID(),
+					)
 					res := MustSucceed(
 						retrieve(AuthedCtx(ctx, u), whereKeysWithUses(c.Base().Key)),
 					)
 					Expect(res.Certificates).To(HaveLen(1))
 					Expect(res.Certificates[0].Base().Uses).
-						To(Equal([]resource.ID{device.ResourceID(dev.Key)}))
+						To(Equal([]resource.ID{device.Device{Key: dev.Key}.ResourceID()}))
 				},
 			)
 			It("Should leave out the uses that the caller cannot read",
@@ -477,7 +482,12 @@ var _ = Describe("Service", func() {
 			)
 			It("Should leave uses nil when the request does not ask for them",
 				func(ctx SpecContext) {
-					grant(ctx, u.ResourceID(), retrieves, device.ResourceID(dev.Key))
+					grant(
+						ctx,
+						u.ResourceID(),
+						retrieves,
+						device.Device{Key: dev.Key}.ResourceID(),
+					)
 					res := MustSucceed(
 						retrieve(AuthedCtx(ctx, u), whereKeys(c.Base().Key)),
 					)

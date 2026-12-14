@@ -64,7 +64,11 @@ var _ = Describe("Modbus cut", func() {
 	It("Should point a policy on a legacy Modbus device at the moved server", func(
 		ctx SpecContext,
 	) {
-		key := storeRetrievePolicy(ctx, node.DB, device.ResourceID("pump-plc"))
+		key := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "pump-plc"}.ResourceID(),
+		)
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, key)).To(Equal([]resource.ID{
 			server.ResourceID(device.TypedKey("pump-plc")),

@@ -156,7 +156,8 @@ var _ = Describe("DeviceMigration", func() {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		run(ctx)
 		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
