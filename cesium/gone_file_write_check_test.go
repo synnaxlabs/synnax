@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"encoding/binary"
+	"io/fs"
 	"path"
 	"slices"
 	"strconv"
@@ -20,8 +21,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -80,7 +83,9 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 			Expect(b).To(HaveLen(3 * pointerSize))
 			binary.LittleEndian.PutUint64(b[pointerSize:], uint64(c.start*sec))
 			if c.end == 1 {
+				// An open finds a lost end only of a domain with one sample.
 				binary.LittleEndian.PutUint64(b[pointerSize+8:], 1)
+				binary.LittleEndian.PutUint32(b[pointerSize+22:], 8)
 			}
 			Expect(xfs.WriteFile(disk, index, b)).To(Succeed())
 			gone := int(binary.LittleEndian.Uint16(b[16:]))
@@ -100,7 +105,23 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 				}
 				return found
 			}
-			db, _ = openReporting(ctx, disk, opt)
+			db, errs := openReporting(ctx, disk, opt)
+			// expectReport expects one report of the file that is gone since the open.
+			expectReport := func() {
+				GinkgoHelper()
+				var err error
+				Expect(errs).To(Receive(&err))
+				Expect(err).To(beMarked(cesium.ErrFileMissing))
+				Expect(
+					MustBeOk(errors.AsType[cesium.ChannelError](err)).Key,
+				).To(Equal(key))
+				Expect(errs).ToNot(Receive())
+			}
+			// An open that finds a lost bound writes the whole index.
+			placed := c.start == 0 || c.end == 1
+			if placed {
+				expectReport()
+			}
 			// kept holds the samples of each domain with a file and no lost bound.
 			kept := []int64{30, 31, 32}
 			if !c.deleted.IsZero() {
@@ -115,9 +136,20 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 				Expect(store(ctx, db, c.backfill)).To(Succeed())
 				Expect(read(db, 1, 8)).To(Equal([]int64{2, 3, 4}))
 			}
-			// A live writer commits at each write.
+			changed := c.backfill > 0 || !c.deleted.IsZero()
+			if changed {
+				expectReport()
+			}
+			if c.backfill > 0 {
+				// The next write of the whole index does not report the file again.
+				Expect(store(ctx, db, c.backfill+4)).To(Succeed())
+				Expect(read(db, 1, 10)).To(Equal([]int64{2, 3, 4, 6, 7, 8}))
+			}
 			for _, from := range []int64{40, 50} {
 				Expect(store(ctx, db, from)).To(Succeed())
+			}
+			if placed || changed {
+				Expect(errs).ToNot(Receive())
 			}
 			want := slices.Concat(kept, []int64{40, 41, 42, 50, 51, 52})
 			Expect(read(db, 28, 60)).To(Equal(want))
@@ -141,5 +173,58 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 			"after an open that finds a lost start of the clock",
 			change{ofClock: true},
 		),
+	)
+
+	DescribeTable("Should delete whole text samples whose file is gone, and no part",
+		func(ctx SpecContext, from, to int, whole bool) {
+			disk := xfs.NewMem()
+			clock, text := GenerateChannelKey(), GenerateChannelKey()
+			opt := cesium.WithFileSizeCap(telem.Byte)
+			db := openDBOnFS(ctx, disk, opt)
+			createWithIndex(ctx, db, clock, text, telem.StringT)
+			for _, s := range []telem.TimeStamp{10, 20, 30} {
+				Expect(write(ctx, db, s*sec, telem.MultiFrame(
+					[]cesium.ChannelKey{clock, text},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(s, s+1, s+2),
+						telem.NewSeriesV("a", "bb", "ccc"),
+					},
+				))).To(Succeed())
+			}
+			Expect(db.Close()).To(Succeed())
+			index := path.Join(channelKeyToPath(text), "index.domain")
+			b := MustSucceed(xfs.ReadFile(disk, index))
+			Expect(b).To(HaveLen(3 * pointerSize))
+			Expect(disk.Remove(path.Join(
+				channelKeyToPath(text),
+				strconv.Itoa(int(binary.LittleEndian.Uint16(b[pointerSize+16:])))+
+					".domain",
+			))).To(Succeed())
+
+			db, errs := openReporting(ctx, disk, opt)
+			tr := (telem.TimeStamp(from) * sec).Range(telem.TimeStamp(to) * sec)
+			if !whole {
+				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, tr)).
+					To(MatchError(fs.ErrNotExist))
+				Expect(db.Close()).To(Succeed())
+				Expect(xfs.ReadFile(disk, index)).To(Equal(b))
+				return
+			}
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, tr)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(errs).ToNot(Receive())
+			db, errs = openReporting(ctx, disk, opt)
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, text))
+			Expect(fr.Count()).To(Equal(2))
+			for _, series := range fr.Get(text).Series {
+				Expect(series).To(MatchSeriesDataV("a", "bb", "ccc"))
+			}
+			Expect(db.Close()).To(Succeed())
+			Expect(errs).ToNot(Receive())
+		},
+		Entry("from its start to its end", 20, 23, true),
+		Entry("from before it to after it", 15, 25, true),
+		Entry("from its start into it", 20, 21, false),
+		Entry("from inside it", 21, 25, false),
 	)
 })
