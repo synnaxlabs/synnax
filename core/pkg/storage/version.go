@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	"go.uber.org/zap"
 )
 
@@ -72,13 +73,6 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	hasMetadata, err := b.fs.Exists(kvDir)
 	if err != nil {
 		return nil, err
-	}
-	if !hasMetadata {
-		// The metadata can also be on a disk that is not mounted. To record the version
-		// then would skip the backup of the update.
-		if _, err = b.openStore(kvDir); err != nil {
-			return nil, err
-		}
 	}
 	var update *Update
 	if hasMetadata && *cfg.UpdateBackupDisabled {
@@ -141,17 +135,49 @@ func (b *Backups) clearDeletes() error {
 
 // openStore returns the directory of a store, and makes it when there is none. It fails
 // when name is a link to a directory that is missing, such as one on a disk that is not
-// mounted. A start can get past the error once the directory is back.
+// mounted.
 func (b *Backups) openStore(name string) (xfs.FS, error) {
 	dir, err := b.fs.Sub(name)
 	if errors.Is(err, os.ErrExist) {
-		return nil, errors.Wrapf(
-			err,
-			"no data at %s: mount the disk that it links to, or put the directory back",
-			path.Join(b.cfg.Dirname, name),
-		)
+		return nil, errors.Combine(b.noDataError(name), err)
 	}
 	return dir, err
+}
+
+// noDataError is the error for a store whose disk is not mounted. An open can get past
+// it once the disk is back.
+func (b *Backups) noDataError(name string) error {
+	return errors.Newf(
+		"no data at %s: mount its disk, or put the directory back. To start with no "+
+			"data, move the data directory away",
+		path.Join(b.cfg.Dirname, name),
+	)
+}
+
+// checkKV fails when the data directory has lost its key-value store, such as while the
+// disk of the store is not mounted. There is then no database in the store, although
+// the time-series engine holds a channel, which a Core makes only after the store.
+func (b *Backups) checkKV() error {
+	exists, err := pebblekv.Exists(
+		b.cfg.LockFS.PathJoin(b.cfg.Dirname, kvDir),
+		b.cfg.LockFS,
+	)
+	if err != nil || exists {
+		return err
+	}
+	ts, err := b.openStore(cesiumDir)
+	if err != nil {
+		return err
+	}
+	holdsChannels, err := cesium.HoldsChannels(ts)
+	if err != nil {
+		return err
+	}
+	if holdsChannels {
+		return b.noDataError(kvDir)
+	}
+	_, err = b.openStore(kvDir)
+	return err
 }
 
 // readVersion returns the recorded version, or UnknownVersion when there is none.

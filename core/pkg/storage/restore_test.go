@@ -165,19 +165,49 @@ var _ = Describe("Restore", func() {
 		openAt(ctx, dir, "0.59.0")
 	})
 
-	It("Should restore after a try at which the time-series disk was missing", func(
+	DescribeTable(
+		"Should change nothing while the disk of a store is missing, then restore",
+		func(ctx SpecContext, store, other string, mountPoint bool) {
+			openAt(ctx, dir, "0.59.0")
+			l := openLayer(ctx, dir, "0.60.0")
+			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			name := onlyBackup(dir)
+			target := filepath.Join(linkToDisk(dir, store), store)
+			Expect(os.Rename(target, target+".unmounted")).To(Succeed())
+			if mountPoint {
+				Expect(os.Mkdir(target, 0o700)).To(Succeed())
+			}
+			names, data := entries(dir), files(filepath.Join(dir, other))
+			Expect(newBackups(dir).Restore(name)).Error().To(MatchError(
+				ContainSubstring("no data at %s: mount its", path.Join(dir, store)),
+			))
+			Expect(entries(dir)).To(Equal(names))
+			Expect(files(filepath.Join(dir, other))).To(Equal(data))
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(os.RemoveAll(target)).To(Succeed())
+			Expect(os.Rename(target+".unmounted", target)).To(Succeed())
+			MustSucceed(newBackups(dir).Restore(name))
+			openAt(ctx, dir, "0.59.0")
+		},
+		Entry("the key-value store, with no mount point", "kv", "cesium", false),
+		Entry("the key-value store, with an empty mount point", "kv", "cesium", true),
+		Entry("the time-series engine, with no mount point", "cesium", "kv", false),
+	)
+
+	It("Should make the key-value store again when a person removed it", func(
 		ctx SpecContext,
 	) {
-		openAt(ctx, dir, "0.59.0")
+		l := openLayer(ctx, dir, "0.59.0")
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		openAt(ctx, dir, "0.60.0")
-		name := onlyBackup(dir)
-		disk := linkToDisk(dir, "cesium")
-		Expect(os.Rename(disk, disk+".unmounted")).To(Succeed())
-		Expect(newBackups(dir).Restore(name)).Error().
-			To(MatchError(ContainSubstring("no data at %s", path.Join(dir, "cesium"))))
-		Expect(os.Rename(disk+".unmounted", disk)).To(Succeed())
-		MustSucceed(newBackups(dir).Restore(name))
-		openAt(ctx, dir, "0.59.0")
+		Expect(os.RemoveAll(filepath.Join(dir, "kv"))).To(Succeed())
+		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
+		l = openLayer(ctx, dir, "0.59.0")
+		Expect(readValue(l)).To(Equal("before"))
+		Expect(l.Close(ctx)).To(Succeed())
 	})
 
 	DescribeTable(

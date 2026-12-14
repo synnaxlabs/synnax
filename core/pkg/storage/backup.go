@@ -66,8 +66,8 @@ type BackupsConfig struct {
 	//
 	// [OPTIONAL] - Defaults to xfs.Default.
 	FS xfs.FS
-	// LockFS is the file system that locks Dirname, so that a restore and a Core never
-	// run on the data at once.
+	// LockFS is the file system of the key-value store. It also locks Dirname, so that
+	// a restore and a Core never run on the data at once.
 	//
 	// [OPTIONAL] - Defaults to vfs.Default.
 	LockFS vfs.FS

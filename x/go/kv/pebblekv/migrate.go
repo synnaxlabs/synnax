@@ -20,18 +20,31 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// RequiresMigration reports whether the Pebble database in dirname has a format that
-// Pebble v2 cannot open. It returns false when dirname holds no database.
-func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
+// Exists reports whether dirname holds a Pebble database in any format. It returns
+// false when there is no directory at dirname.
+func Exists(dirname string, fs vfs.FS) (bool, error) {
 	dbDesc, err := pebble.Peek(dirname, fs)
 	if err != nil {
 		return false, errors.Skip(err, os.ErrNotExist)
 	}
-	// Peek reports the default format for the oldest databases and for a directory that
-	// holds no database. Only the oldest databases have a CURRENT file.
-	if dbDesc.FormatMajorVersion == pebble.FormatDefault {
-		_, err = fs.Stat(fs.PathJoin(dirname, "CURRENT"))
-		return err == nil, errors.Skip(err, os.ErrNotExist)
+	if dbDesc.Exists {
+		return true, nil
+	}
+	// Peek does not see the oldest databases, which name their manifest in CURRENT.
+	_, err = fs.Stat(fs.PathJoin(dirname, "CURRENT"))
+	return err == nil, errors.Skip(err, os.ErrNotExist)
+}
+
+// RequiresMigration reports whether the Pebble database in dirname has a format that
+// Pebble v2 cannot open. It returns false when dirname holds no database.
+func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
+	// Peek gives a directory without a database the oldest format.
+	if exists, err := Exists(dirname, fs); err != nil || !exists {
+		return false, err
+	}
+	dbDesc, err := pebble.Peek(dirname, fs)
+	if err != nil {
+		return false, err
 	}
 	return !dbDesc.FormatMajorVersion.IsSupported() &&
 		uint64(dbDesc.FormatMajorVersion) < uint64(pebble.FormatNewest), nil

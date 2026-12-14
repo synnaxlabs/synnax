@@ -79,6 +79,39 @@ var _ = Describe("Migrate", func() {
 		})
 	})
 
+	Describe("Exists", func() {
+		It("Should find a database in the newest format", func() {
+			db := MustSucceed(pebble.Open(tempDir, &pebble.Options{
+				FormatMajorVersion: pebble.FormatNewest,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			Expect(db.Close()).To(Succeed())
+			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
+		})
+
+		DescribeTable("Should find a database of Pebble v1",
+			func(format pebblev1.FormatMajorVersion) {
+				db := MustSucceed(pebblev1.Open(tempDir, &pebblev1.Options{
+					FormatMajorVersion: format,
+					Logger:             pebblekv.NewNoopLogger(),
+				}))
+				Expect(db.Close()).To(Succeed())
+				Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
+			},
+			Entry("in the oldest format", pebblev1.FormatMostCompatible),
+			Entry("in the newest format", pebblev1.FormatNewest),
+		)
+
+		It("Should find none in an empty directory", func() {
+			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeFalse())
+		})
+
+		It("Should find none where there is no directory", func() {
+			Expect(pebblekv.Exists(filepath.Join(tempDir, "missing"), vfs.Default)).
+				To(BeFalse())
+		})
+	})
+
 	Context("Migrate", func() {
 		It("should successfully migrate an old database", func() {
 			dbPath := filepath.Join(tempDir, "migrate-db")

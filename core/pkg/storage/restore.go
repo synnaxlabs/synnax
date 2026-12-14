@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/samber/lo"
@@ -84,6 +85,9 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	backup, ok := lo.Find(backups, func(bk Backup) bool { return bk.Name == name })
 	if !ok {
 		return Restored{}, errors.Wrapf(query.ErrNotFound, "backup %s", name)
+	}
+	if err = b.checkStores(); err != nil {
+		return Restored{}, err
 	}
 	src, err := b.extract(name)
 	defer func() { err = errors.Combine(err, b.fs.Remove(extractedDir(name))) }()
@@ -194,6 +198,20 @@ func (b *Backups) extract(name string) (xfs.FS, error) {
 		return nil, err
 	}
 	return dst, nil
+}
+
+// checkStores fails when the disk of a store is not mounted, which leaves a link or an
+// empty directory. With no entry for the key-value store, a person removed it, or an
+// earlier Restore moved it aside and stopped, so a Restore makes it again.
+func (b *Backups) checkStores() error {
+	if _, err := b.openStore(cesiumDir); err != nil {
+		return err
+	}
+	entries, err := b.cfg.LockFS.List(b.cfg.Dirname)
+	if err != nil || !slices.Contains(entries, kvDir) {
+		return err
+	}
+	return b.checkKV()
 }
 
 // extractedDir returns the directory that extract unpacks the named backup into.

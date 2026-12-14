@@ -277,8 +277,7 @@ var _ = Describe("Recorded version", func() {
 				storage.LayerConfig{Dirname: dir, Version: "0.61.0"},
 			)).Error().To(And(
 				MatchError(ContainSubstring(
-					"no data at %s: mount the disk that it links to, or put the "+
-						"directory back",
+					"no data at %s: mount its disk, or put the directory back",
 					path.Join(dir, missing),
 				)),
 				// A service does not start again after a refusal, and the disk can
@@ -293,7 +292,68 @@ var _ = Describe("Recorded version", func() {
 		},
 		Entry("the key-value store", "kv", "kv"),
 		Entry("the time-series engine", "cesium", "cesium"),
-		Entry("both stores", "cesium", "kv", "cesium"),
+		Entry("both stores", "kv", "kv", "cesium"),
+	)
+
+	DescribeTable(
+		"Should refuse to start while the key-value store is missing",
+		func(ctx SpecContext, version string, linked, mountPoint bool) {
+			l := openLayer(ctx, dir, "0.60.0")
+			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			store := filepath.Join(dir, "kv")
+			if linked {
+				store = filepath.Join(linkToDisk(dir, "kv"), "kv")
+			}
+			Expect(os.Rename(store, store+".unmounted")).To(Succeed())
+			if mountPoint {
+				Expect(os.Mkdir(store, 0o700)).To(Succeed())
+			}
+			names, channels := entries(dir), files(filepath.Join(dir, "cesium"))
+			Expect(storage.OpenLayer(
+				ctx,
+				storage.LayerConfig{Dirname: dir, Version: version},
+			)).Error().To(And(
+				MatchError(ContainSubstring(
+					"no data at %s: mount its disk, or put the directory back. To "+
+						"start with no data, move the data directory away",
+					path.Join(dir, "kv"),
+				)),
+				Not(beRefused()),
+			))
+			Expect(entries(dir)).To(Equal(names))
+			Expect(files(filepath.Join(dir, "cesium"))).To(Equal(channels))
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(os.RemoveAll(store)).To(Succeed())
+			Expect(os.Rename(store+".unmounted", store)).To(Succeed())
+			l = openLayer(ctx, dir, version)
+			Expect(readValue(l)).To(Equal("before"))
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+		Entry("behind a link, with no mount point", "0.61.0", true, false),
+		Entry("behind a link, with an empty mount point", "0.61.0", true, true),
+		Entry("with an empty mount point in its place", "0.61.0", false, true),
+		Entry("with nothing in its place", "0.61.0", false, false),
+		Entry("at the version of the data", "0.60.0", true, true),
+		Entry("in a dev build", "0.0.0-dev.abc1234", true, true),
+	)
+
+	DescribeTable(
+		"Should start on a store with no database while there is no channel",
+		func(ctx SpecContext, before string, stores ...string) {
+			Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
+			// A first start records its version before it opens the stores.
+			writeFile(filepath.Join(dir, "VERSION"), before)
+			for _, store := range stores {
+				Expect(os.Mkdir(filepath.Join(dir, store), 0o700)).To(Succeed())
+			}
+			openAt(ctx, dir, "0.60.0")
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+		},
+		Entry("after a first start that stopped before the stores", "0.60.0"),
+		Entry("after a first start that stopped in the store", "0.60.0", "kv"),
+		Entry("at the first start of a new version", "0.59.0", "kv", "cesium"),
 	)
 
 	It("Should not open data with an invalid recorded version", func(ctx SpecContext) {

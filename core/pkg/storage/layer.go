@@ -512,8 +512,9 @@ Is there another Synnax node using the same directory?
 `
 
 // checkData refuses data that a Restore did not finish, that a newer Core opened or
-// wrote, or that cfg.Version failed to update. It undoes an update that did not commit,
-// and starts an update of data that an older Core opened.
+// wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
+// disk that is not mounted. It undoes an update that did not commit, and starts an
+// update of data that an older Core opened.
 func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
@@ -525,6 +526,11 @@ func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 		return nil, err
 	}
 	if err = backups.checkRestore(); err != nil {
+		return nil, err
+	}
+	// Without its metadata, all the data would look new, or like data that no channel
+	// names.
+	if err = backups.checkKV(); err != nil {
 		return nil, err
 	}
 	if *cfg.UpdateDisabled {
