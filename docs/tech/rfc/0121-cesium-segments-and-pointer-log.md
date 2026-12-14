@@ -670,27 +670,26 @@ file depend on the state alone. A count is the index of the next record minus it
 | 8 Clocks          | 4           | The distinct clock keys that data segments in the file name, in rising order. `Delete`, `Keys`, and the delete guard read it                                                                                                                                           |
 | 9 Intents (head)  | 4           | The key of each live delete intent (§4.1), in rising order                                                                                                                                                                                                             |
 
-- **Head**: Every open segment, every segment sealed since the last part, every segment
-  that waits for a rewrite, and the dead marks that parts still need. Pointers in the
-  head are cut in memory, so they are exact. A segment that waits for a rewrite stays
-  through switches until the compactor rewrites it, so a head grows with pending work,
-  not with history.
+- **Head**: Every open segment, every sealed segment whose live record no part holds,
+  and the dead marks that parts still need. Pointers in the head are cut in memory, so
+  they are exact. A segment of the head that waits for a rewrite stays through switches
+  until the compactor rewrites it, so a head grows with pending work, not with history.
 - **Part**: Sections 4, 5, 6, and 8: sealed segments and their pointers as they were at
   the switch, written once. A kill in the head hides records in parts of its generation
   or older. Each record that changes or ends a sealed segment makes that kill itself: a
-  Tombstone, a Replace for its old segment, a Check for the segment that it marks, and a
-  Drop for every segment of its key. A Kept makes none, since no part holds its segment
-  (§5.6). A replay then makes the same kills under any threshold of the open. The
-  checkpointer writes a part again, under a new identity, only when half of its segments
-  are dead, and those marks then leave the head. A kill names no part. So a switch that
-  cannot read the records of a key in a part (§6, row 5c) folds everything else, and
-  keeps in section 3 of the head the kills of that key from the part's generation on.
-  They still hide its records at each read and outlive a restart, and each later delete
-  or rewrite of such a key adds 24 bytes to the head. Each later switch tries that fold
-  again, the Core raises a status that names the part, and `synnax repair` puts back the
-  records that it can read (§6.0 step 1). A delete over old history loads its cut
-  segments' records from their parts, puts them back in the head, and cuts them there;
-  they stay in memory until the next switch.
+  Tombstone, a Replace for its old segment, a Check for the segment that it marks,
+  unless the part is bad (§5.5 step 5), and a Drop for every segment of its key. A Kept
+  makes none, since no part holds its segment (§5.6). A replay then makes the same kills
+  under any threshold of the open. The checkpointer writes a part again, under a new
+  identity, only when half of its segments are dead, and those marks then leave the
+  head. A kill names no part. So a switch that cannot read the records of a key in a
+  part (§6, row 5c) folds everything else, and keeps in section 3 of the head the kills
+  of that key from the part's generation on. They still hide its records at each read
+  and outlive a restart, and each later delete or rewrite of such a key adds 24 bytes to
+  the head. Each later switch tries that fold again, the Core raises a status that names
+  the part, and `synnax repair` puts back the records that it can read (§6.0 step 1). A
+  delete over old history loads its cut segments' records from their parts, puts them
+  back in the head, and cuts them there; they stay in memory until the next switch.
 - **Lazy history**: The engine holds only the state of the head in memory. Reads, the
   claim check of a writer on old time, deletes, and compaction load part chunks through
   a cache. The state keeps the last stamp of each channel in parts, from its record in
@@ -852,15 +851,16 @@ to a writer, and the Core and its other writers go on.
    orphan pass, every segment.
 4. Check that each part that the head names exists with its length, and read no part
    byte. A part that is missing or has another length is a bad part (§6, row 5c): the
-   open goes on. Then check the logs after the head. Both header copies of a log are
-   synced before its head or the next log exists. So the log of each generation from the
-   head in use to the newest head in the root must be there with a header that passes,
-   and so must each log below the newest log. The newest log can be a file of zeros that
-   no switch used yet. Log 1 never started, and lost nothing, when neither of its header
-   copies passes, each byte after them is zero, and no later head or log is there. It
-   then needs no header. If a needed log is not there, synced entries are lost: refuse
-   to open with `ErrCorrupt`. Step 2 removes a head only after this check, since that
-   head can be all that shows the lost log.
+   open goes on, unless a Tombstone needs its records (step 5). Then check the logs
+   after the head. Both header copies of a log are synced before its head or the next
+   log exists. So the log of each generation from the head in use to the newest head in
+   the root must be there with a header that passes, and so must each log below the
+   newest log. The newest log can be a file of zeros that no switch used yet. Log 1
+   never started, and lost nothing, when neither of its header copies passes, each byte
+   after them is zero, and no later head or log is there. It then needs no header. If a
+   needed log is not there, synced entries are lost: refuse to open with `ErrCorrupt`.
+   Step 2 removes a head only after this check, since that head can be all that shows
+   the lost log.
 5. Replay the logs from the generation of the head, in order. A header copy must pass
    and hold the generation, the next sequence, and the `crc` of the last valid frame
    before it. A frame is valid when its magic, bounds, sequence, link, and `crc` pass. A
@@ -869,7 +869,8 @@ to a writer, and the Core and its other writers go on.
    continues at the next 4 KiB boundary: the writer starts each frame at one offset, so
    no other frame can continue there. A record in a valid frame that breaks a rule of
    §5.2 refuses the open. Replay checks no Commit against a part: its writer made that
-   check before it logged. A Replace or a Drop makes its kill with no read of a part. A
+   check before it logged. A Replace or a Drop makes its kill with no read of a part: a
+   Drop holds the key, and the Create of the new segment of a Replace holds it too. A
    Kept names no segment that a part holds (§5.6). On a bad part, a Check does nothing:
    it ends no record, so a kill would lose the samples of its segment, and the check
    pass of a later open logs it again. A Tombstone names a time range, so it needs the
@@ -909,9 +910,11 @@ to a writer, and the Core and its other writers go on.
    after that.
 10. Open. The orphan pass runs once, on the listing taken at open. It removes every
     `.seg` and `.chk` file in that listing that neither the state nor a live record of a
-    part names, at any identity, and no old file (§5.1). It removes no file of a key
-    that a part it cannot read can hold. A writer that would create a name from the
-    listing waits for the pass. In the root it keeps what the switch keeps: the live
+    part names, at any identity, and no old file (§5.1). It reads each record of the
+    parts once for this, and gives each version 0 segment that it finds to the check
+    pass or, when it has its check file, to the compactor (§5.1). It removes no file of
+    a key that a part it cannot read can hold. A writer that would create a name from
+    the listing waits for the pass. In the root it keeps what the switch keeps: the live
     head, the older head, each log from the older generation on, each part that either
     head names, the next log, and every `.damaged` and `.undone` file. After it reads a
     clean mark, open writes and syncs a plain mark before the pass cuts a segment or any
@@ -976,15 +979,17 @@ to a writer, and the Core and its other writers go on.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
   a Replace, or in a Kept record when the result is more than half the size. The head
-  keeps the mark, so the segment can go to a part and is never tried again. A version 1
-  segment whose live record a part holds is no candidate of any rewrite, also when a
-  later open has other limits or a delete puts the record back uncut. So the head, or
-  the log after it, always holds the segment that a Kept names. A pass does the rewrites
-  that free space first, then one try at a time, and looks for new space to free between
-  two tries. So a delete on a full disk does not wait while the compactor encodes old
-  segments, such as each clock segment that the conversion wrote. The tries go on after
-  the last segment that the pass before tried, and wrap around, so a clock that deletes
-  keep changing holds up no other.
+  keeps the mark, so the segment can go to a part and is never tried again. A segment
+  whose live record a part holds is no candidate of any rewrite, also when a later open
+  has other limits or a delete puts the record back uncut. The one exception is a
+  version 0 segment that §5.1 makes rewritable: its copy always goes in, so a Kept names
+  that copy, which is new, and never the old segment. So the head, or the log after it,
+  always holds the segment that a Kept names. A pass does the rewrites that free space
+  first, then one try or one copy of a version 0 segment at a time, and looks for new
+  space to free between two of them. So a delete on a full disk does not wait while the
+  compactor encodes old segments, such as each clock segment that the conversion made.
+  The tries go on after the last segment that the pass before tried, and wrap around, so
+  a clock that deletes keep changing holds up no other.
 
 ### 5.7 Alignment
 
@@ -1260,7 +1265,7 @@ Core never repairs past it. Cesium does not panic.
 | 4 Lost directory entry                                                                        | A named file is never lost: `SyncDir` comes before the record. A removed file can come back                       | The orphan pass removes it, unless it is an old file (§5.1). A log that a head names and that is missing is damage of that head, which the Core repairs at start. A missing part is as a bad part (row 5c). A missing segment fails its reads with `ErrCorrupt`                                                                                                                                                                                                               |
 | 5a One-time read fault                                                                        | The second read passes                                                                                            | No loss and no refusal                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 5b Lasting corruption before the confirmed offset of the log, or of a head                    | A bad frame with a valid frame or a linked header after it, or a bad chunk of a head                              | Log: `Open` returns `ErrCorrupt` and drops nothing, and the Core repairs (§6.0) and opens. Newest head: opens from the head before it and replays its logs. Both heads: as a bad log                                                                                                                                                                                                                                                                                          |
-| 5c Lasting corruption of a data block, a part, or a check file                                | A check that fails on two reads                                                                                   | That read returns `ErrCorrupt` with key, segment, and offset, as does a backfill or a delete that reaches the records of a bad part. The orphan pass removes no file of a channel that the bad part can hold. The engine opens and goes on, and the Core raises a status. `synnax repair` puts back what it can read of a bad part (§6.0 step 1). A part that the disk cannot read is the same to the engine, and a repair leaves it as it is                                 |
+| 5c Lasting corruption of a data block, a part, or a check file                                | A check that fails on two reads                                                                                   | That read returns `ErrCorrupt` with key, segment, and offset, as does a backfill or a delete that reaches the records of a bad part. The orphan pass removes no file of a channel that the bad part can hold. The engine opens (one exception: §5.5 step 5) and goes on, and the Core raises a status. `synnax repair` puts back what it can read of a bad part (§6.0 step 1). A part that the disk cannot read is the same to the engine, and a repair leaves it as it is    |
 | 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                   |
 | 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again |
@@ -1635,8 +1640,10 @@ update backup of RFC 0102.
    end is safe. A delete that starts on a stamp ends a record there, not 1 ns after its
    last stamp, and can leave no stamp and no index record at that time. So such a test
    would drop good samples of a database with no tear. The third is a crossing record
-   that is the first of its data file: the third sign needs a record before it, so the
-   conversion keeps it also when the two other signs meet.
+   with no record before it in its data file, and with enough unused bytes there for the
+   first sign. The third sign needs the record before it, so the conversion keeps this
+   one also when the two other signs meet. With fewer unused bytes there, it looks for
+   that record in the data file before.
 
 3. Apply the rule of `TruncateToIndex` once, in memory: a data pointer keeps the samples
    that its clock has stamps for. Log each cut. The cut of step 2 runs first, so a
@@ -1664,9 +1671,13 @@ update backup of RFC 0102.
 
    The samples of lost stamps at the end of an index pointer go. When the old file gives
    the number of those stamps, the data after them goes on at its own place. A data
-   pointer whose first stamp is lost stays only when a good stamp right before it, or
-   the data pointer that ends at its start, gives its place. Otherwise it goes, with a
-   log line.
+   pointer whose first stamp is lost stays only with a proof of its place. An old delete
+   can store a bound one stamp off, but never leaves two pointers that join, so a join
+   proves a bound. The proofs, in order: a good stamp 1 ns before its start; the count
+   of the pointer that ends at its start, when that one starts where another ends, or
+   when its count leads to the first good stamp; and a good stamp 1 ns before its end,
+   when the next pointer starts there. No count crosses a gap between index records.
+   Otherwise it goes, with a log line.
 
 4. Build the state. The pointers of each `N.domain` make sealed version 0 segments of at
    most 4,096 pointers each, in file order, each with a new identity and the old index
