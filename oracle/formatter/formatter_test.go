@@ -533,6 +533,47 @@ var _ = Describe("Format", func() {
 			Entry("empty filter", "A filter B {\n    // c\n}\n"),
 		)
 
+		DescribeTable(
+			"should keep a comment inside a domain block",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry(
+				"before an expression",
+				"A struct {\n    @go {\n        output \"x\"\n        // c\n"+
+					"        omit\n    }\n}\n",
+			),
+			Entry(
+				"before the closing brace",
+				"A struct {\n    @go {\n        output \"x\"\n        omit\n"+
+					"        // c\n    }\n}\n",
+			),
+			Entry(
+				"of one expression",
+				"A struct {\n    @go {\n        // c\n        output \"x\"\n    }\n}\n",
+			),
+			Entry(
+				"with no expressions",
+				"A struct {\n    @go {\n        // c\n    }\n}\n",
+			),
+			Entry("of a file domain", "@go {\n    // c\n    output \"x\"\n}\n"),
+			Entry(
+				"of an inline field domain",
+				"A struct {\n    x int32 {\n        @validate {\n            // c\n"+
+					"            required\n        }\n    }\n}\n",
+			),
+		)
+
+		It("should keep a comment in an inline field domain block", func() {
+			Expect(format(
+				"A struct {\n    x int32 @validate {\n        // c\n" +
+					"        required\n    }\n}\n",
+			)).To(Equal(
+				"A struct {\n    x int32 {\n        @validate {\n            // c\n" +
+					"            required\n        }\n    }\n}\n",
+			))
+		})
+
 		It("should keep a comment at the end of the file", func() {
 			source := "A struct {}\n\n// c\n"
 			Expect(format(source)).To(Equal(source))

@@ -751,7 +751,7 @@ func (f *formatter) formatFieldDefAligned(
 		inlineStr := f.formatInlineDomainsToString(inlineDomains) +
 			f.formatDomainOmitsToString(domainOmits)
 
-		if ctx.FieldBody() != nil || !fitsOnFieldLine(inlineDomains) ||
+		if ctx.FieldBody() != nil || !f.fitsOnFieldLine(inlineDomains) ||
 			f.currentLineLen()+len(inlineStr) > maxLineLen {
 			f.formatFieldWithBraces(inlineDomains, domainOmits, ctx.FieldBody())
 		} else {
@@ -810,12 +810,16 @@ func (f *formatter) formatTypeRefToString(ctx parser.ITypeRefContext) string {
 }
 
 // fitsOnFieldLine reports whether the inline domains can render on the field's line: no
-// domain is a block of several expressions or carries a triple-quoted string value.
-func fitsOnFieldLine(domains []parser.IInlineDomainContext) bool {
+// domain is a block of several expressions or of comments, or carries a triple-quoted
+// string value.
+func (f *formatter) fitsOnFieldLine(domains []parser.IInlineDomainContext) bool {
 	for _, dom := range domains {
 		content := dom.DomainContent()
 		if content == nil {
 			continue
+		}
+		if blk := content.DomainBlock(); blk != nil && f.hasBlockComments(blk) {
+			return false
 		}
 		exprs := domainExpressions(content)
 		if len(exprs) > 1 {
@@ -1281,7 +1285,7 @@ func (f *formatter) formatDomainBlock(ctx parser.IDomainBlockContext) {
 	exprs := ctx.AllExpression()
 
 	// Single expression - convert to inline (remove braces)
-	if len(exprs) == 1 {
+	if len(exprs) == 1 && !f.hasBlockComments(ctx) {
 		f.formatExpression(exprs[0])
 		return
 	}
@@ -1290,13 +1294,29 @@ func (f *formatter) formatDomainBlock(ctx parser.IDomainBlockContext) {
 	f.writeLine("{")
 	f.currentIndent++
 	for _, expr := range exprs {
+		f.emitCommentsBefore(expr.GetStart().GetTokenIndex())
 		f.writeIndent()
 		f.formatExpression(expr)
 		f.newline()
 	}
+	f.emitClosingComments(ctx.RBRACE())
 	f.currentIndent--
 	f.writeIndent()
 	f.write("}")
+}
+
+// hasBlockComments reports whether comments on their own lines sit inside the domain
+// block ctx, which then keeps its braces.
+func (f *formatter) hasBlockComments(ctx parser.IDomainBlockContext) bool {
+	if f.hasClosingComments(ctx.RBRACE()) {
+		return true
+	}
+	return slices.ContainsFunc(
+		ctx.AllExpression(),
+		func(e parser.IExpressionContext) bool {
+			return len(f.commentsBefore(e.GetStart().GetTokenIndex())) > 0
+		},
+	)
 }
 
 func (f *formatter) formatExpression(ctx parser.IExpressionContext) {
