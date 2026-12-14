@@ -171,25 +171,11 @@ var _ = Describe("Arguments", func() {
 		local := items[len(items)-1].VariableDeclaration().LocalVariable()
 		_, call := parser.ExpressionCall(local.Expression())
 		fnType := types.Function(types.FunctionProperties{Inputs: types.Params{
-			{Name: "t", Type: structs.Type(decl)},
+			{Name: "t", Type: types.Struct("tank", decl.Type.Inputs)},
 			{Name: "gain", Type: types.F32()},
 		}})
 		return aCtx, fnType, symbol.CallArguments(call)
 	}
-
-	Describe("Type", func() {
-		It("Should give the struct type with the name and the fields of the struct",
-			func(ctx SpecContext) {
-				aCtx := program(ctx, tank)
-				structs.CollectDeclarations(aCtx)
-				decl := MustSucceed(aCtx.Scope.Resolve(ctx, "tank"))
-				t := structs.Type(decl)
-				Expect(t.Kind).To(Equal(types.KindStruct))
-				Expect(t.Name).To(Equal("tank"))
-				Expect(t.Inputs).To(Equal(decl.Type.Inputs))
-			},
-		)
-	})
 
 	Describe("ParamType", func() {
 		paramType := func(
@@ -208,6 +194,8 @@ var _ = Describe("Arguments", func() {
 			aCtx, t, decl := paramType(ctx, "tank")
 			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
 			Expect(t.Kind).To(Equal(types.KindStruct))
+			Expect(t.Name).To(Equal("tank"))
+			Expect(t.Inputs).To(Equal(decl.Type.Inputs))
 			Expect(decl.Name).To(Equal("tank"))
 		})
 

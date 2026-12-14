@@ -22,8 +22,8 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 )
 
-// Type returns the type of a parameter that takes the struct decl.
-func Type(decl *symbol.Symbol) types.Type {
+// typeOf returns the type of a parameter that takes the struct decl.
+func typeOf(decl *symbol.Symbol) types.Type {
 	return types.Struct(decl.QualifiedName(), decl.Type.Inputs)
 }
 
@@ -42,7 +42,7 @@ func ParamType[T antlr.ParserRuleContext](
 		ctx.Diagnostics.Add(codes.StructValue.Atf(node, "'%s' is not a struct", n))
 		return types.Type{}, nil
 	}
-	return Type(decl), decl
+	return typeOf(decl), decl
 }
 
 // Holder returns the struct variable or struct parameter that expr names, or nil.
@@ -184,7 +184,7 @@ func fieldArguments[T antlr.ParserRuleContext](
 	value := parser.StructValueOf(arg.Expr)
 	if value == nil {
 		if holder := Holder(ctx, arg.Expr); holder == nil ||
-			Type(holder.Struct).Name != param.Type.Name {
+			typeOf(holder.Struct).Name != param.Type.Name {
 			mismatch()
 		}
 		return nil, nil
@@ -193,7 +193,7 @@ func fieldArguments[T antlr.ParserRuleContext](
 	if decl == nil {
 		return nil, nil
 	}
-	if Type(decl).Name != param.Type.Name {
+	if typeOf(decl).Name != param.Type.Name {
 		mismatch()
 		return nil, nil
 	}

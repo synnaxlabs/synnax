@@ -1761,7 +1761,8 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		))
 		return
 	}
-	if target.Tail != "" && varScope.Kind != symbol.KindChannel && !varScope.IsField() {
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
+		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
 			ctx.AST, "cannot assign to module member '%s'", name,
 		))

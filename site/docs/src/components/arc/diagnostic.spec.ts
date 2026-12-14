@@ -23,8 +23,8 @@ describe("kinds", () => {
       "W2001",
       "W2002",
     ]);
-    const from = codes.indexOf("E3011");
-    expect(codes.slice(from, from + 4)).toEqual(["E3011", "W4000", "W4001", "E4000"]);
+    const from = codes.indexOf("E3012");
+    expect(codes.slice(from, from + 4)).toEqual(["E3012", "W4000", "W4001", "E4000"]);
     expect(codes.at(-1)).toEqual("E5019");
   });
 

@@ -346,7 +346,7 @@
               "name": "keyword.other.arc"
             },
             "3": {
-              "name": "support.type.composite.arc entity.name.type.struct.arc"
+              "name": "support.type.composite.arc"
             }
           },
           "end": "\\}",

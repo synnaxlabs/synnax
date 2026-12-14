@@ -192,6 +192,12 @@ export tank_a := tank{pt = a_pt, out = a_out, limit = 2 * 150}
 				"cannot write to 'lib.tank_a.out'",
 			),
 			Entry(
+				"an assignment to a field of the struct variable of a module",
+				"import lib\n\nfunc f() {\n    lib.tank_a.out = 1\n}",
+				tank+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
+				"cannot assign to module member 'lib.tank_a.out'",
+			),
+			Entry(
 				"a name that is no field of the struct variable of a module",
 				"import lib\n\nlib.tank_a.size -> a_out",
 				tank+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",

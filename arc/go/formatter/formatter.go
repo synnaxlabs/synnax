@@ -51,7 +51,7 @@ func Format(content string, cfgs ...parser.Config) string {
 	p := newPrinter()
 	p.markStructValues(tokens)
 	// The printer puts each body item on its own line, which the hoist needs.
-	return Align(HoistDeclarations(p.print(tokens), cfgs...), cfgs...)
+	return align(HoistDeclarations(p.print(tokens), cfgs...), cfgs...)
 }
 
 func FormatRange(

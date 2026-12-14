@@ -26,8 +26,8 @@ type column struct {
 	split int
 }
 
-// Align lines up the fields of each struct and each run of consecutive declarations.
-func Align(content string, cfgs ...parser.Config) string {
+// align lines up the fields of each struct and each run of consecutive declarations.
+func align(content string, cfgs ...parser.Config) string {
 	program, diags := parser.Parse(content, cfgs...)
 	if program == nil || (diags != nil && !diags.Ok()) {
 		return content
@@ -55,13 +55,18 @@ func Align(content string, cfgs ...parser.Config) string {
 			if n.GetStart().GetLine() != n.GetStop().GetLine() {
 				return
 			}
+			// An exported declaration starts at the export keyword of its item.
+			var item antlr.ParserRuleContext = n
+			if parent, ok := n.GetParent().(parser.ITopLevelItemContext); ok {
+				item = parent
+			}
 			if local := n.LocalVariable(); local != nil {
 				declarations = append(
-					declarations, columnOf(n, local.DECLARE().GetSymbol()),
+					declarations, columnOf(item, local.DECLARE().GetSymbol()),
 				)
 			} else if stateful := n.StatefulVariable(); stateful != nil {
 				declarations = append(
-					declarations, columnOf(n, stateful.STATE_DECLARE().GetSymbol()),
+					declarations, columnOf(item, stateful.STATE_DECLARE().GetSymbol()),
 				)
 			}
 		}

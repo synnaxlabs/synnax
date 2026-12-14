@@ -20,11 +20,11 @@ import (
 // lines joins the lines of a program, so a spec shows each line at its column.
 func lines(l ...string) string { return strings.Join(l, "\n") }
 
-var _ = Describe("Align", func() {
+var _ = Describe("Alignment", func() {
 	DescribeTable("Should align",
 		func(input, expected string) {
-			Expect(formatter.Align(input)).To(Equal(expected))
-			Expect(formatter.Align(expected)).To(Equal(expected))
+			Expect(formatter.Format(input)).To(Equal(expected + "\n"))
+			Expect(formatter.Format(expected + "\n")).To(Equal(expected + "\n"))
 		},
 		Entry("the types of the fields of a struct declaration",
 			lines(
@@ -96,6 +96,14 @@ var _ = Describe("Align", func() {
 				"count i64  $= 0",
 			),
 		),
+		Entry("consecutive exported declarations",
+			lines("export a := 1", "export total := 2"),
+			lines("export a     := 1", "export total := 2"),
+		),
+		Entry("an exported declaration and a declaration with no export",
+			lines("export a := 1", "total := 2"),
+			lines("export a := 1", "total    := 2"),
+		),
 		Entry("the declarations of a function and not the block below them",
 			lines(
 				"func f() {",
@@ -120,7 +128,7 @@ var _ = Describe("Align", func() {
 
 	DescribeTable("Should end a group at",
 		func(input string) {
-			Expect(formatter.Align(input)).To(Equal(input))
+			Expect(formatter.Format(input)).To(Equal(input + "\n"))
 		},
 		Entry("a blank line", lines("a := 1", "", "total := 2")),
 		Entry("a comment line", lines("a := 1", "// the total", "total := 2")),
@@ -141,12 +149,12 @@ var _ = Describe("Align", func() {
 
 	It("Should not change a struct value on one line", func() {
 		input := "tank_a := tank{pt = a_pt, limit = 300}"
-		Expect(formatter.Align(input)).To(Equal(input))
+		Expect(formatter.Format(input)).To(Equal(input + "\n"))
 	})
 
 	It("Should not change content that does not parse", func() {
 		input := lines("a := := 1", "total := 2")
-		Expect(formatter.Align(input)).To(Equal(input))
+		Expect(formatter.Format(input)).To(Equal(input + "\n"))
 	})
 })
 
