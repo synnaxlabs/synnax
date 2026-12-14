@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Declarations of the exports below name the color schema types of the client.
+import type { color as _color } from "@synnaxlabs/client";
 import { type bounds, box, deep, type destructor, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 

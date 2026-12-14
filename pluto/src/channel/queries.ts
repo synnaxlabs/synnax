@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, channel, DataType, query } from "@synnaxlabs/client";
+// Declarations of the exports below name the status schema types of the client.
+import {
+  actions,
+  channel,
+  DataType,
+  query,
+  type status as _status,
+} from "@synnaxlabs/client";
 import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
 import * as z from "zod";
