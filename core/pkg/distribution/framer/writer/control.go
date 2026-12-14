@@ -11,6 +11,7 @@ package writer
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -536,20 +537,20 @@ func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) e
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
+	verb := "access"
 	if errors.Is(err, validate.ErrValidation) {
-		return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
-			validate.ErrValidation,
-			"cannot write to time range %v because %s holds it",
+		verb = "write to"
+	}
+	return channel.Error{Key: channel.Key(chErr.Key), Err: control.HeldError{
+		Message: fmt.Sprintf(
+			"cannot %s time range %v because %s holds it: %v",
+			verb,
 			tr,
 			holder,
-		)}
-	}
-	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
-		control.ErrUnauthorized,
-		"cannot access time range %v because %s holds it",
-		tr,
-		holder,
-	)}
+			control.ErrHeld,
+		),
+		Cause: err,
+	}}
 }
 
 // holder returns the subject among holders that controls key, or else the only holder.

@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ErrorProvider", func() {
@@ -32,7 +33,27 @@ var _ = Describe("ErrorProvider", func() {
 		},
 		Entry("unauthorized", control.ErrUnauthorized, "sy.control.unauthorized"),
 		Entry("subject taken", control.ErrSubjectTaken, "sy.control.subject_taken"),
+		Entry("held", control.ErrHeld, "sy.control.unauthorized.held"),
 	)
+	It("Should encode a held error with a validation cause as held", func() {
+		err := control.HeldError{
+			Message: "cannot write to time range",
+			Cause:   validate.ErrValidation,
+		}
+		Expect(err).To(SatisfyAll(
+			MatchError(control.ErrHeld),
+			MatchError(control.ErrUnauthorized),
+			MatchError(validate.ErrValidation),
+		))
+		codec := errors.NewCodec(control.ErrorProvider(), validate.ErrorProvider())
+		pld := codec.Encode(err, false)
+		Expect(pld.Type).To(Equal("sy.control.unauthorized.held"))
+		Expect(codec.Decode(pld)).To(SatisfyAll(
+			MatchError(control.ErrHeld),
+			MatchError(control.ErrUnauthorized),
+			MatchError(ContainSubstring("cannot write to time range")),
+		))
+	})
 	DescribeTable("Should not repeat the sentinel message on each hop",
 		func(sentinel error) {
 			err := errors.Wrap(sentinel, "ch 5")
@@ -42,6 +63,7 @@ var _ = Describe("ErrorProvider", func() {
 		},
 		Entry("unauthorized", control.ErrUnauthorized),
 		Entry("subject taken", control.ErrSubjectTaken),
+		Entry("held", control.ErrHeld),
 	)
 	DescribeTable("Should round-trip the bare sentinel", func(sentinel error) {
 		pld := codec.Encode(sentinel, false)
@@ -52,6 +74,7 @@ var _ = Describe("ErrorProvider", func() {
 	},
 		Entry("unauthorized", control.ErrUnauthorized),
 		Entry("subject taken", control.ErrSubjectTaken),
+		Entry("held", control.ErrHeld),
 	)
 	It("Should decode another control subtype as a control error", func() {
 		err := codec.Decode(errors.Payload{Type: "sy.control.other", Data: "x"})

@@ -20,6 +20,7 @@ const (
 	errorPrefix  = "sy.control"
 	unauthorized = errorPrefix + ".unauthorized"
 	subjectTaken = errorPrefix + ".subject_taken"
+	held         = unauthorized + ".held"
 	// AuthorityAbsolute control authority is the higher control authority possible.
 	AuthorityAbsolute Authority = math.MaxUint8
 )
@@ -33,9 +34,35 @@ var (
 	// ErrSubjectTaken is returned when a writer opens with a control subject that
 	// another writer in the same region already holds.
 	ErrSubjectTaken = errors.Wrap(ErrControl, "subject taken")
+	// ErrHeld is returned when a writer's open or commit reaches a time range that
+	// another writer holds. It is an ErrUnauthorized.
+	ErrHeld = errors.Wrap(ErrUnauthorized, "held")
 )
 
+// HeldError refuses an open or a commit that reaches a time range that another writer
+// holds. It matches ErrHeld, and unwraps to the refusal that caused it.
+type HeldError struct {
+	// Message describes the refusal.
+	Message string
+	// Cause is the refusal of the storage layer.
+	Cause error
+}
+
+// Error implements error.
+func (e HeldError) Error() string { return e.Message }
+
+// Is reports whether target is ErrHeld or an error that ErrHeld matches.
+func (HeldError) Is(target error) bool {
+	return target == ErrHeld || target == ErrUnauthorized || target == ErrControl
+}
+
+// Unwrap returns the cause of the refusal.
+func (e HeldError) Unwrap() error { return e.Cause }
+
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
+	if errors.CheapIs(err, ErrHeld) {
+		return errors.Payload{Type: held, Data: err.Error()}, true
+	}
 	if errors.CheapIs(err, ErrUnauthorized) {
 		return errors.Payload{Type: unauthorized, Data: err.Error()}, true
 	}
@@ -50,6 +77,8 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 		return nil, false
 	}
 	switch p.Type {
+	case held:
+		return decodeAs(ErrHeld, p.Data), true
 	case unauthorized:
 		return decodeAs(ErrUnauthorized, p.Data), true
 	case subjectTaken:

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -77,8 +78,7 @@ var _ = Describe("Backlog writer", func() {
 
 	commit := func(w *writer.Writer) {
 		GinkgoHelper()
-		_, ok, err := w.Commit()
-		Expect(err).ToNot(HaveOccurred())
+		_, ok := MustSucceed2(w.Commit())
 		Expect(ok).To(BeTrue())
 	}
 
@@ -123,4 +123,42 @@ var _ = Describe("Backlog writer", func() {
 		}
 		Expect(streamed).To(Equal([]int64{20, 21, 22}))
 	})
+
+	It("Should refuse a backlog commit that reaches the live writer's time range as "+
+		"held, keeping the storage refusal as its cause", func(ctx SpecContext) {
+		backlog := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(10*telem.SecondTS, writer.ModePersistOnly),
+		))
+		live := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(20*telem.SecondTS, writer.ModePersistStream),
+		))
+		Expect(backlog.Write(samples(10, 21))).To(BeTrue())
+		_, _, err := backlog.Commit()
+		Expect(err).To(SatisfyAll(
+			MatchError(control.ErrHeld),
+			MatchError(control.ErrUnauthorized),
+		))
+		_, stored := errors.AsType[cesium.HeldError](err)
+		Expect(stored).To(BeTrue())
+		Expect(backlog.Close()).To(MatchError(control.ErrHeld))
+		Expect(live.Close()).To(Succeed())
+	})
+
+	It("Should refuse a backlog open in the live writer's time range as held",
+		func(ctx SpecContext) {
+			live := MustSucceed(svc.Open(
+				context.WithoutCancel(ctx),
+				config(20*telem.SecondTS, writer.ModePersistStream),
+			))
+			_, err := svc.Open(
+				context.WithoutCancel(ctx),
+				config(25*telem.SecondTS, writer.ModePersistOnly),
+			)
+			Expect(err).To(MatchError(control.ErrHeld))
+			_, stored := errors.AsType[cesium.HeldError](err)
+			Expect(stored).To(BeTrue())
+			Expect(live.Close()).To(Succeed())
+		})
 })
