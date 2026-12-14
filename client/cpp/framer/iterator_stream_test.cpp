@@ -71,6 +71,8 @@ public:
     }
 
     void close_send() override {}
+
+    void cancel() override {}
 };
 
 class ScriptedClient final : public IteratorClient {
