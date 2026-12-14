@@ -408,8 +408,8 @@ var _ = Describe("Migrate", func() {
 			key := func(i int) []byte { return fmt.Appendf(nil, "key-%03d", i) }
 			const keys = 100
 			// old returns a strict file system that holds a database of the first
-			// format
-			// of Pebble v1 in db, with half of its keys in a table and half in the WAL.
+			// format of Pebble v1 in db, with half of its keys in a table and half in
+			// the WAL.
 			old := func() *vfsv1.MemFS {
 				GinkgoHelper()
 				mem := vfsv1.NewStrictMem()
