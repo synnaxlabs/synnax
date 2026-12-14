@@ -102,9 +102,14 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 
 // Serve implements Branch.
 func (g *GRPCBranch) Serve(ctx BranchContext) error {
+	lis := ctx.Lis
+	if *ctx.Security.Insecure {
+		// The secure credentials need the connection of the multiplexer itself.
+		lis = handshakeDrainListener{Listener: lis}
+	}
 	// Stop can land before this routine reaches Serve. gRPC then refuses to start and
 	// closes the listener itself, which is a clean stop rather than a failure.
-	return errors.Skip(g.server.Serve(ctx.Lis), grpc.ErrServerStopped)
+	return errors.Skip(g.server.Serve(lis), grpc.ErrServerStopped)
 }
 
 // Stop implements Branch.
