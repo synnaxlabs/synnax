@@ -45,7 +45,6 @@ _LEVEL_TOLERANCE = 0.01
 _HEATER_C = (10.0, 90.0)
 _HEAT_RISE_C = 5.0
 _HEAT_TIMEOUT = 60 * sy.TimeSpan.SECOND
-_OFF_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
 def _create_outputs(
@@ -220,21 +219,17 @@ class CDAQHeater(CDAQThermocoupleRead):
         assert self.tsk is not None
         tc0 = self._channel_keys(self.tsk)[0]
         heater = _create_outputs(self.client, self.devices[LOCATION], [0])
-        state = heater[0].state_channel
         write = sy.ni.DigitalWriteTask(
             name="HITL cDAQ Heater Write",
             state_rate=10 * sy.Rate.HZ,
             channels=heater,
         )
+        # open_loopback turns DO0 off and waits for its state on every path.
         with open_loopback(
-            self.client, self.tsk, write, heater, [tc0, state], self.COMMAND_TIMEOUT
+            self.client, self.tsk, write, heater, [tc0], self.COMMAND_TIMEOUT
         ) as (streamer, command):
-            try:
-                command([1])
-                self._wait_for_rise(streamer, tc0)
-            finally:
-                command([0])
-                self._wait_for_off(streamer, state)
+            command([1])
+            self._wait_for_rise(streamer, tc0)
 
     def _wait_for_rise(self, streamer: sy.Streamer, tc0: int) -> None:
         first: float | None = None
@@ -252,13 +247,3 @@ class CDAQHeater(CDAQThermocoupleRead):
                 self.log(f"TC0 rose from {first} °C to {last} °C")
                 return
         self.fail(f"TC0 went from {first} °C to {last} °C in {_HEAT_TIMEOUT}")
-
-    def _wait_for_off(self, streamer: sy.Streamer, state: int) -> None:
-        timer = sy.Timer()
-        while timer.elapsed() < _OFF_TIMEOUT:
-            frame = streamer.read(timeout=_OFF_TIMEOUT)
-            if frame is None or len(frame[state]) == 0:
-                continue
-            if frame[state].to_numpy()[-1] == 0:
-                return
-        self.fail(f"DO0 did not report the heater off in {_OFF_TIMEOUT}")
