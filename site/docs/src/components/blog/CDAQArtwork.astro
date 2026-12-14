@@ -344,6 +344,7 @@ const STIPPLE = [
         />
     ))}
     <circle class="tip" cx={jx} cy={jy} r="2.4" />
+    <path class="pulse" d={open(outputs[0])} pathLength="100" />
 </svg>
 
 <style>
@@ -359,22 +360,16 @@ const STIPPLE = [
         --cdaq-art-ink: var(--pluto-gray-l10);
         --cdaq-art-black: light-dark(var(--pluto-gray-l10), var(--pluto-gray-l5));
 
-        /* NI's logo green (the mask-icon color on ni.com) and Synnax blue, each mixed
-        into the ink so the lines stay quiet. */
-        --cdaq-art-green: color-mix(in oklab, #03b585 55%, var(--cdaq-art-ink));
-        --cdaq-art-blue: color-mix(
-            in oklab,
-            var(--pluto-primary-z) 55%,
-            var(--cdaq-art-ink)
-        );
+        --cdaq-art-violet: light-dark(#6a3fd1, #a58bff);
+        --cdaq-art-cyan: light-dark(#0b8ea6, #52d4ea);
     }
 
     .blend-from {
-        stop-color: var(--cdaq-art-green);
+        stop-color: var(--cdaq-art-violet);
     }
 
     .blend-to {
-        stop-color: var(--cdaq-art-blue);
+        stop-color: var(--cdaq-art-cyan);
     }
 
     .stipple-ground {
@@ -414,7 +409,7 @@ const STIPPLE = [
 
     .print {
         fill: none;
-        stroke: color-mix(in oklab, var(--cdaq-art-green) 50%, var(--cdaq-art-blue));
+        stroke: color-mix(in oklab, var(--cdaq-art-violet) 50%, var(--cdaq-art-cyan));
         stroke-width: 0.8;
         vector-effect: non-scaling-stroke;
         font-family: var(--pluto-font-family);
@@ -456,5 +451,31 @@ const STIPPLE = [
 
     .tip {
         fill: var(--pluto-gray-l9);
+    }
+
+    .pulse {
+        stroke: light-dark(#3b1f8f, #fff);
+        stroke-width: 1.8;
+        stroke-dasharray: 10 200;
+        stroke-dashoffset: 10;
+        opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .pulse {
+            opacity: 1;
+            animation: cdaq-art-flow 4.8s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+        }
+    }
+
+    @keyframes cdaq-art-flow {
+        0% {
+            stroke-dashoffset: 10;
+        }
+
+        40%,
+        100% {
+            stroke-dashoffset: -100;
+        }
     }
 </style>
