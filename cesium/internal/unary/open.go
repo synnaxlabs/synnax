@@ -116,8 +116,15 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 		FileSize:        cfg.FileSize,
 		GCThreshold:     cfg.GCThreshold,
 		OnHistoryChange: cfg.OnHistoryChange,
-		ErrorHandler:    cfg.ErrorHandler,
-		Clock:           cfg.Clock,
+		OnFileMissing: func(name string) {
+			cfg.L.Warn(
+				"wrote the index of a channel with a data file that does not exist",
+				zap.Stringer("channel", cfg.Channel),
+				zap.String("file", name),
+			)
+		},
+		ErrorHandler: cfg.ErrorHandler,
+		Clock:        cfg.Clock,
 	})
 	if err != nil {
 		return nil, err

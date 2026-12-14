@@ -96,6 +96,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
+	// OnFileMissing receives the name of each data file that does not exist, once, when
+	// a write of the whole index goes on without it. It must not call the DB.
+	//
+	// [OPTIONAL]
+	OnFileMissing func(name string)
 	// ErrorHandler receives each error that Open survives and does not return.
 	//
 	// [OPTIONAL] Default: logs the error as a warning.
@@ -135,6 +140,7 @@ func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.GCThreshold = override.Numeric(c.GCThreshold, other.GCThreshold)
 	c.OnHistoryChange = override.Nil(c.OnHistoryChange, other.OnHistoryChange)
+	c.OnFileMissing = override.Nil(c.OnFileMissing, other.OnFileMissing)
 	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	// Store 80% of the desired maximum file size as file size since we must leave some
@@ -162,7 +168,7 @@ func Open(configs ...Config) (*DB, error) {
 	}
 	idx := &index{onHistoryChange: cfg.OnHistoryChange}
 	idx.mu.rewrites = make(map[uint16]uint64)
-	idxPst, err := openIndexPersist(idx, cfg.FS)
+	idxPst, err := openIndexPersist(idx, cfg)
 	if err != nil {
 		return nil, err
 	}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -32,11 +33,12 @@ type indexPersist struct {
 	Config
 }
 
-func openIndexPersist(idx *index, fs fs.FS) (*indexPersist, error) {
-	p, err := openPointerPersist(fs)
+func openIndexPersist(idx *index, cfg Config) (*indexPersist, error) {
+	p, err := openPointerPersist(cfg.FS)
 	if err != nil {
 		return nil, err
 	}
+	p.onFileMissing = cfg.OnFileMissing
 	return &indexPersist{p: p, idx: idx}, nil
 }
 
@@ -132,7 +134,7 @@ type preparedWrite struct {
 	// full is true when the write replaces the whole file.
 	full bool
 	// files holds the key of each data file that a pointer of a full write names. It
-	// leaves out those of the unplaced entries, which can be gone.
+	// leaves out those of the unplaced entries, which no write adds to.
 	files  []uint16
 	ticket uint64
 	// rewritten is pointerPersist.rewritten when the write prepared.
@@ -199,6 +201,10 @@ type pointerPersist struct {
 	held     int
 	heldLast telem.TimeStamp
 	fs       fs.FS
+	// missing holds the key of each data file that onFileMissing received. Guarded by
+	// Mutex.
+	missing       set.Set[uint16]
+	onFileMissing func(name string)
 }
 
 // inPlace reports whether a write of entries from position start of the file can run in
@@ -248,11 +254,18 @@ func (p *pointerPersist) hold(start int, entries []pointer) {
 
 // replace syncs each data file of files, then writes b as the whole index file through
 // a synced temporary file and a rename, and opens the new file in place of the old. The
-// data syncs come first, since the rename makes every pointer of b durable. It holds no
-// handle from the close of the old file until the open of the new one succeeds.
+// data syncs come first, since the rename makes every pointer of b durable. A data file
+// that does not exist has nothing to sync, and must not stop the writes of the channel.
+// replace holds no handle from the close of the old file until the open of the new one
+// succeeds.
 func (p *pointerPersist) replace(b []byte, files []uint16) error {
 	for _, key := range files {
-		if err := p.syncData(key); err != nil {
+		err := p.syncData(key)
+		if errors.Is(err, os.ErrNotExist) {
+			p.reportMissing(key)
+			continue
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -263,6 +276,14 @@ func (p *pointerPersist) replace(b []byte, files []uint16) error {
 		return err
 	}
 	return p.open()
+}
+
+func (p *pointerPersist) reportMissing(key uint16) {
+	if p.onFileMissing == nil || p.missing.Contains(key) {
+		return
+	}
+	p.missing.Add(key)
+	p.onFileMissing(fileKeyToName(key))
 }
 
 // open opens the index file when a replace left no handle.
@@ -301,7 +322,7 @@ func openPointerPersist(fsys fs.FS) (*pointerPersist, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &pointerPersist{File: f, fs: fsys}
+	p := &pointerPersist{File: f, fs: fsys, missing: make(set.Set[uint16])}
 	p.ticketDone.L = &p.Mutex
 	return p, nil
 }

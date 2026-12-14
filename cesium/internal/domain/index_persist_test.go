@@ -1026,4 +1026,78 @@ var _ = Describe("Index replace", func() {
 			Expect(hooked.FS.Stat("index.domain")).To(HaveField("Size()", int64(78)))
 		},
 	)
+
+	Describe("A data file that does not exist", func() {
+		// Each domain fills a data file of its own.
+		var (
+			fs      *FaultyFS
+			missing []string
+		)
+		openFull := func() *domain.DB {
+			GinkgoHelper()
+			return MustSucceed(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        telem.Byte,
+				Instrumentation: PanicLogger(),
+				OnFileMissing:   func(name string) { missing = append(missing, name) },
+			}))
+		}
+		BeforeEach(func(ctx SpecContext) {
+			fs, missing = WrapFaultyFS(xfs.NewMem()), nil
+			db := openFull()
+			for _, start := range []telem.TimeStamp{10, 20, 30} {
+				write(ctx, db, start*telem.SecondTS)
+			}
+			Expect(db.Close()).To(Succeed())
+			Expect(missing).To(BeEmpty())
+		})
+
+		It("Should not stop the writes of the whole index, and report it once", func(
+			ctx SpecContext,
+		) {
+			Expect(fs.Remove("2.domain")).To(Succeed())
+			db := openFull()
+			write(ctx, db, 15*telem.SecondTS)
+			write(ctx, db, 25*telem.SecondTS)
+			write(ctx, db, 40*telem.SecondTS)
+			Expect(missing).To(Equal([]string{"2.domain"}))
+			Expect(db.Close()).To(Succeed())
+
+			db = DeferClose(openFull())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				15 * telem.SecondTS,
+				20 * telem.SecondTS,
+				25 * telem.SecondTS,
+				30 * telem.SecondTS,
+				40 * telem.SecondTS,
+			}))
+		})
+
+		It("Should not need a handler", func(ctx SpecContext) {
+			Expect(fs.Remove("2.domain")).To(Succeed())
+			db := DeferClose(MustSucceed(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        telem.Byte,
+				Instrumentation: PanicLogger(),
+			})))
+			write(ctx, db, 15*telem.SecondTS)
+			Expect(starts(ctx, db)).To(HaveLen(4))
+		})
+
+		It("Should still fail the write when a data file that exists fails", func(
+			ctx SpecContext,
+		) {
+			db := DeferClose(openFull())
+			fs.SetOptions(WithFailOpen("2.domain"))
+			Expect(testutil.WriteDomain(
+				ctx,
+				db,
+				(15 * telem.SecondTS).SpanRange(telem.Second),
+				[]byte{1},
+			)).To(MatchError(ErrFault))
+			Expect(missing).To(BeEmpty())
+			fs.SetOptions()
+		})
+	})
 })

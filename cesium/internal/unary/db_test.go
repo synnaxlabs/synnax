@@ -12,6 +12,7 @@ package unary_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap/zapcore"
 )
 
 var _ = Describe("DB Metadata Operations", func() {
@@ -129,6 +131,52 @@ var _ = Describe("DB Metadata Operations", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel: must not be virtual")),
 			))
+		})
+		It("Should log a data file that does not exist, with its channel", func(
+			ctx SpecContext,
+		) {
+			fs := xfs.NewMem()
+			ch := channel.Channel{
+				Key:      GenerateChannelKey(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+			// Each write fills a data file of its own.
+			open := func() *unary.DB {
+				GinkgoHelper()
+				return MustSucceed(unary.Open(ctx, unary.Config{
+					FS:              fs,
+					Channel:         ch,
+					FileSize:        telem.Byte,
+					Instrumentation: ins,
+				}))
+			}
+			write := func(db *unary.DB, s telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(unary.Write(
+					ctx,
+					db,
+					s*telem.SecondTS,
+					telem.NewSeriesSecondsTSV(s),
+				)).To(Succeed())
+			}
+			db := open()
+			for _, s := range []telem.TimeStamp{10, 20, 30} {
+				write(db, s)
+			}
+			Expect(db.Close()).To(Succeed())
+			Expect(fs.Remove("2.domain")).To(Succeed())
+
+			db = DeferClose(open())
+			write(db, 15)
+			Expect(logs.All()).To(ConsistOf(SatisfyAll(
+				HaveField("Level", zapcore.WarnLevel),
+				HaveField("ContextMap()", SatisfyAll(
+					HaveKeyWithValue("channel", ch.String()),
+					HaveKeyWithValue("file", "2.domain"),
+				)),
+			)))
 		})
 	})
 
