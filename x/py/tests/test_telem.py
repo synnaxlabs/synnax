@@ -593,6 +593,9 @@ class TestTimeSpan:
             (np.float64(0.5), 500 * sy.TimeSpan.MILLISECOND),
             (sy.Rate(2), 500 * sy.TimeSpan.MILLISECOND),
             (timedelta(seconds=3), 3 * sy.TimeSpan.SECOND),
+            (np.timedelta64(3, "s"), 3 * sy.TimeSpan.SECOND),
+            (np.timedelta64(250, "ms"), 250 * sy.TimeSpan.MILLISECOND),
+            (np.timedelta64(250, "ns"), 250 * sy.TimeSpan.NANOSECOND),
             (sy.Timestamp(1000), sy.TimeSpan.MICROSECOND),
         ],
     )
