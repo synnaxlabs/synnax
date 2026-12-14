@@ -370,14 +370,14 @@ func (s *State) checkStored(key uint32, start telem.TimeStamp) error {
 	if ch == nil {
 		return nil
 	}
-	if p, ok := ch.occupied(start, start); ok {
+	if r, ok := ch.occupied(start, start); ok {
 		return errors.Wrapf(
 			errConflict,
 			"writer of key %d starts at %d, inside its stored data from %d to %d",
 			key,
 			start,
-			p.First,
-			p.Last,
+			r.Start,
+			r.Pointer.Last,
 		)
 	}
 	return nil
@@ -827,7 +827,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		// A stretch of the clock that goes on in a new segment keeps the time since its
 		// last stamp, as a pointer of data on it spans that time.
 		if seg.key == w.cfg.Clock && g.ptrs.Len() == 0 {
-			if p, ok := ch.before(telem.Alignment(c.Alignment), first); ok {
+			if p, ok := ch.endingAt(telem.Alignment(c.Alignment), first); ok {
 				first = min(first, p.Last+1)
 			}
 		}
@@ -846,9 +846,10 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 				)
 			}
 		}
-		if p, ok := ch.occupied(first, last); ok {
+		if r, ok := ch.occupied(first, last); ok {
 			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
-				"its stored data from %d to %d", seg.key, first, last, p.First, p.Last)
+				"its stored data from %d to %d", seg.key, first, last, r.Start,
+				r.Pointer.Last)
 		}
 		if g.changed {
 			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
@@ -1363,7 +1364,7 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 		if ch == nil {
 			continue
 		}
-		if _, ok := ch.occupied(first, last); ok {
+		if _, ok := ch.overlaps(first, last, false); ok {
 			return false
 		}
 		for _, o := range ch.claims {
