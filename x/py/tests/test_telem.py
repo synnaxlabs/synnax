@@ -906,6 +906,18 @@ class TestRate:
         assert type(total) is sy.Rate
         assert total == 1001.0
 
+    @pytest.mark.parametrize(
+        ("hz", "expected"),
+        [
+            (0, "0.0 Hz"),
+            (0.5, "2s per cycle"),
+            (10, "10.0 Hz"),
+        ],
+    )
+    def test_str(self, hz: float, expected: str) -> None:
+        """Should format a rate, including a zero rate, which has no period"""
+        assert str(sy.Rate(hz)) == expected
+
 
 @pytest.mark.telem
 class TestDensity:
