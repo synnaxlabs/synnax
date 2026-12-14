@@ -153,10 +153,15 @@ class Control:
         self.sink: Sink | None = None
         self.ticks = 0
         self.listening = False
+        self.held: str | None = None
 
     def apply(self, enabled: bool, why: str) -> None:
         self.applied.append((enabled, why))
         self.state = enabled
+
+    def hold(self, why: str) -> None:
+        self.held = why
+        self.apply(False, why)
 
     def listen(self, client: object, name: str, state: str, sink: Sink) -> None:
         self.listened.append((name, state))
@@ -649,23 +654,18 @@ class TestNotices:
         notices(Metadata()).step(c)
         assert c.applied == []
 
-    def test_should_stop_the_runner_once_while_it_runs_a_job(self) -> None:
+    def test_should_hold_the_runner_stopped(self) -> None:
+        c = running()
+        notices(Metadata(INTERRUPTION)).step(c)
+        assert c.held == NOTICES[INTERRUPTION]
+
+    def test_should_hold_the_runner_once(self) -> None:
         c = running()
         n = notices(Metadata(INTERRUPTION))
         n.step(c)
-        # The stop waits for the job, so the runner still counts as started.
         c.state = True
         n.step(c)
         assert c.applied == [(False, NOTICES[INTERRUPTION])]
-
-    def test_should_stop_the_runner_again_after_a_start(self) -> None:
-        c = running()
-        n = notices(Metadata(REBALANCE))
-        n.step(c)
-        n.step(c)
-        c.state = True
-        n.step(c)
-        assert c.applied == [(False, NOTICES[REBALANCE])] * 2
 
     def test_should_read_the_metadata_once_per_interval(self) -> None:
         metadata = Metadata()
@@ -681,13 +681,11 @@ class TestNotices:
         n.step(c)
         assert c.applied == [(False, NOTICES[REBALANCE])]
 
-    def test_should_not_read_the_metadata_for_a_stopped_runner(self) -> None:
-        metadata = Metadata(INTERRUPTION)
+    def test_should_hold_a_stopped_runner(self) -> None:
         c = Control()
         c.state = False
-        notices(metadata).step(c)
-        assert metadata.reads == 0
-        assert c.applied == []
+        notices(Metadata(INTERRUPTION)).step(c)
+        assert c.held == NOTICES[INTERRUPTION]
 
     def test_should_warn_once_on_a_machine_without_metadata(
         self, capsys: pytest.CaptureFixture[str]

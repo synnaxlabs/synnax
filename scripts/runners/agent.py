@@ -29,8 +29,9 @@ CPU and IO priority and exits if another copy is already running.
 
 The GitHub runner is started and stopped by <runner>_gh_cmd. A stop waits for the
 running job to finish. One minute without Synnax at boot starts the runner anyway. A
-spot interruption notice or a rebalance recommendation in the instance metadata also
-stops the runner, so no new job starts on an instance that EC2 is about to reclaim.
+spot interruption notice or a rebalance recommendation in the instance metadata stops
+the runner after its job and keeps it stopped, whatever gh_cmd says, so no new job
+starts on an instance that EC2 is about to reclaim.
 
 Logs in with the API key in the Parameter Store parameter /runner-agents/api-key, read
 with the role of the instance.
@@ -106,8 +107,11 @@ class Control(Protocol):
 
     state: bool | None
     sink: Sink | None
+    held: str | None
 
     def apply(self, enabled: bool, why: str) -> None: ...
+
+    def hold(self, why: str) -> None: ...
 
     def listen(self, client: Core, name: str, state: str, sink: Sink) -> None: ...
 
@@ -144,9 +148,8 @@ def posted(path: str) -> bool:
 
 
 class Notices:
-    """Stops the runner once the instance metadata holds a notice that EC2 will
-    reclaim this spot instance. The stop waits for the running job, and is sent again
-    if the runner is started after it.
+    """Holds the runner stopped once the instance metadata holds a notice that EC2
+    will reclaim this spot instance (see Runner.hold).
 
     :param posted: Whether the instance metadata holds a path.
     :param clock: Monotonic seconds.
@@ -162,7 +165,6 @@ class Notices:
         self.clock = clock
         self.notice: str | None = None
         self.checked: float | None = None
-        self.stopped = False
         self.warned = False
 
     def read(self) -> str | None:
@@ -183,13 +185,8 @@ class Notices:
         return self.notice
 
     def step(self, control: Control) -> None:
-        if control.state is False:
-            self.stopped = False
-            return
-        if self.stopped or (notice := self.read()) is None:
-            return
-        control.apply(False, notice)
-        self.stopped = True
+        if control.held is None and (notice := self.read()) is not None:
+            control.hold(notice)
 
 
 def runner_name() -> str | None:
