@@ -114,7 +114,7 @@ const REMOVE_LABEL = "Remove";
 const REMOVE: Toggle = { label: REMOVE_LABEL, checked: "drop", cleared: "keep" };
 
 /** Reports whether toggle switches e. A blocker takes its pick from its own control. */
-const toggles = (toggle: Toggle | undefined, e: impact.Entry): toggle is Toggle =>
+const toggles = (toggle: Toggle | undefined, e: impact.Entry): boolean =>
   toggle != null &&
   e.effect !== "restrict" &&
   e.choices.includes(toggle.checked) &&
@@ -173,8 +173,8 @@ interface ChangeSpec {
   /** toggle is the check on each entry that offers both of its effects. */
   toggle?: Toggle;
   /**
-   * outcome names the place where the user sees whether an apply with no answer
-   * landed. Absent, it is the Channels list.
+   * outcome names what the user checks to see whether an apply with no answer landed.
+   * Absent, it is the Channels list.
    */
   outcome?: string;
 }
@@ -480,7 +480,10 @@ const CHANGE_SPECS: Record<impact.ChangeType, ChangeSpec> = {
     verb: "Import",
     destructive: false,
     message: (names) => `Import ${names[0]}`,
-    description: () => "Check the channels below before you import the file.",
+    description: (_, empty) =>
+      empty
+        ? "Imports the file."
+        : "Check the channels below before you import the file.",
     failure: (names) => `Failed to import ${names[0]}`,
     denied: (names) => `Cannot import ${names[0]}`,
     groups: (_, countOf, toggledOf) => {
@@ -526,7 +529,7 @@ const CHANGE_SPECS: Record<impact.ChangeType, ChangeSpec> = {
     kept: keptOf,
     applyEmpty: true,
     toggle: REMOVE,
-    outcome: "the project",
+    outcome: "whether the file imported",
   },
 };
 
@@ -1169,7 +1172,7 @@ const Entry = ({
           </Text.Text>
         );
     }
-  else if (toggles(toggle, entry))
+  else if (toggle != null && toggles(toggle, entry))
     control = (
       <Check
         label={toggle.label}

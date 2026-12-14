@@ -18,7 +18,7 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { findImportDialog, pickFiles, waitForImport } from "@/platform/import/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
@@ -98,6 +98,28 @@ describe("import through the change dialog", () => {
     ]);
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("should say what the import does while an import with no dialog is slow", async () => {
+    const proj = await createProject();
+    const folder = await createFolder();
+    const ch = await createChannel(folder);
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const apply = client.impact.apply.bind(client.impact);
+    const slow = vi
+      .spyOn(client.impact, "apply")
+      .mockImplementation(async (...args) => {
+        await held;
+        return await apply(...args);
+      });
+    onTestFinished(() => slow.mockRestore());
+    await pickFiles(client, proj, [
+      { name: "Paths.json", text: logFile([pathOf(folder, ch)]) },
+    ]);
+    await screen.findByRole("heading", { name: "Import Paths.json" });
+    screen.getByText("Imports the file.");
+    release();
+    await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
   });
 
   it("should show the channel that a key links to, and import the link", async () => {
