@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	siftv0 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -44,7 +45,7 @@ var _ = Describe("Sift cut", func() {
 			Make:       "sift",
 			Model:      "Sift",
 			Name:       "Production",
-			Properties: map[string]any{"uri": "https://api.siftstack.com"},
+			Properties: map[string]any{"uri": "ftp://api.siftstack.com/path"},
 		})
 	})
 
@@ -150,7 +151,38 @@ var _ = Describe("Sift cut", func() {
 		)
 	})
 
-	It("Should drop a legacy Sift device with no API key on open", func(
+	It("Should keep a legacy Sift device with no API key on open", func(
+		ctx SpecContext,
+	) {
+		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
+			ctx,
+			device.Device{
+				Key:        "keyless-sift",
+				Rack:       coreRack.Key,
+				Location:   "Sift",
+				Make:       "sift",
+				Model:      "Sift",
+				Name:       "Keyless",
+				Properties: map[string]any{"uri": "https://api.siftstack.com"},
+			},
+		)).To(Succeed())
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		var e environment.Environment
+		Expect(layer.Sift.Environments.NewRetrieve().
+			Where(environment.MatchKeys(device.TypedKey("keyless-sift"))).
+			Entry(&e).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(e.APIKey).To(BeNil())
+		var st environment.Status
+		Expect(layer.Status.NewRetrieve[environment.StatusDetails]().
+			Where(status.MatchOwners[environment.StatusDetails](e.ResourceID())).
+			Entry(&st).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(st.Variant).To(Equal(status.VariantError))
+		Expect(st.Message).To(Equal("API key not set"))
+	})
+
+	It("Should drop a legacy Sift device whose URI does not parse on open", func(
 		ctx SpecContext,
 	) {
 		layer := MustOpenContext(svclayer.Open(ctx, node))
@@ -169,7 +201,11 @@ var _ = Describe("Sift cut", func() {
 		ctx SpecContext,
 	) {
 		storeStaging(ctx)
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("staging-sift"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "staging-sift"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,
@@ -188,7 +224,11 @@ var _ = Describe("Sift cut", func() {
 	It("Should remove the policy objects of a dropped Sift device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-sift"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "plant-sift"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

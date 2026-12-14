@@ -438,165 +438,105 @@ class TestNITask:
         }
         sy.ni.AnalogWriteConfig.model_validate(data)
 
-    def test_parse_counter_read_task(self) -> None:
-        data = {
-            "sample_rate": 1000,
-            "stream_rate": 500,
-            "channels": [
-                {
-                    "key": "CounterFreq1",
-                    "type": "ci_frequency",
-                    "disabled": False,
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "channel": 1048630,
-                    "port": 0,
-                    "range": {"lower": 0.0, "upper": 1000.0},
-                    "units": "Hz",
-                    "edge": "Rising",
-                    "meas_method": "LowFreq1Ctr",
-                    "meas_time": 1_000_000,
-                    "divisor": 4,
-                    "custom_scale": {"type": "none"},
-                }
-            ],
-            "data_saving_disabled": False,
-            "auto_start": False,
-        }
-        sy.ni.CounterReadConfig.model_validate(data)
-
-    def test_parse_counter_read_linear_velocity_task(self) -> None:
-        data = {
-            "sample_rate": 1000,
-            "stream_rate": 500,
-            "channels": [
-                {
-                    "key": "LinearVel1",
-                    "type": "ci_velocity_linear",
-                    "disabled": False,
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "channel": 1048631,
-                    "port": 0,
-                    "range": {"lower": 0.0, "upper": 100.0},
-                    "units": "m/s",
-                    "decoding_type": "X4",
-                    "dist_per_pulse": 0.001,
-                    "terminal_a": "",
-                    "terminal_b": "",
-                    "custom_scale": {"type": "none"},
-                }
-            ],
-            "data_saving_disabled": False,
-            "auto_start": False,
-        }
-        sy.ni.CounterReadConfig.model_validate(data)
-
-    def test_parse_counter_read_angular_velocity_task(self) -> None:
-        data = {
-            "sample_rate": 1000,
-            "stream_rate": 500,
-            "channels": [
-                {
-                    "key": "AngularVel1",
-                    "type": "ci_velocity_angular",
-                    "disabled": False,
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "channel": 1048632,
-                    "port": 1,
-                    "range": {"lower": 0.0, "upper": 10000.0},
-                    "units": "RPM",
-                    "decoding_type": "X4",
-                    "pulses_per_rev": 1024,
-                    "terminal_a": "",
-                    "terminal_b": "",
-                    "custom_scale": {"type": "none"},
-                }
-            ],
-            "data_saving_disabled": False,
-            "auto_start": False,
-        }
-        sy.ni.CounterReadConfig.model_validate(data)
-
-    def test_parse_counter_read_linear_position_task(self) -> None:
-        data = {
-            "sample_rate": 1000,
-            "stream_rate": 500,
-            "channels": [
-                {
-                    "key": "LinearPos1",
-                    "type": "ci_position_linear",
-                    "disabled": False,
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "channel": 1048633,
-                    "port": 2,
-                    "units": "Meters",
-                    "decoding_type": "X4",
-                    "dist_per_pulse": 0.001,
-                    "initial_pos": 0.0,
-                    "z_index_enabled": False,
-                    "z_index_val": 0.0,
-                    "z_index_phase": "AHighBHigh",
-                    "terminal_a": "",
-                    "terminal_b": "",
-                    "terminal_z": "",
-                    "custom_scale": {"type": "none"},
-                }
-            ],
-            "data_saving_disabled": False,
-            "auto_start": False,
-        }
-        sy.ni.CounterReadConfig.model_validate(data)
-
-    def test_parse_counter_read_angular_position_task(self) -> None:
-        data = {
-            "sample_rate": 1000,
-            "stream_rate": 500,
-            "channels": [
-                {
-                    "key": "AngularPos1",
-                    "type": "ci_position_angular",
-                    "disabled": False,
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "channel": 1048634,
-                    "port": 3,
-                    "units": "Degrees",
-                    "decoding_type": "X4",
-                    "pulses_per_rev": 1024,
-                    "initial_angle": 0.0,
-                    "z_index_enabled": False,
-                    "z_index_val": 0.0,
-                    "z_index_phase": "AHighBHigh",
-                    "terminal_a": "",
-                    "terminal_b": "",
-                    "terminal_z": "",
-                    "custom_scale": {"type": "none"},
-                }
-            ],
-            "data_saving_disabled": False,
-            "auto_start": False,
-        }
-        sy.ni.CounterReadConfig.model_validate(data)
-
-    def test_parse_counter_read_duty_cycle_task(self) -> None:
-        data = {
-            "sample_rate": 1000,
-            "stream_rate": 500,
-            "channels": [
-                {
-                    "key": "DutyCycle1",
-                    "type": "ci_duty_cycle",
-                    "disabled": False,
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "channel": 1048635,
-                    "port": 4,
-                    "range": {"lower": 0.0, "upper": 1.0},
-                    "active_edge": "Rising",
-                    "custom_scale": {"type": "none"},
-                }
-            ],
-            "data_saving_disabled": False,
-            "auto_start": False,
-        }
-        sy.ni.CounterReadConfig.model_validate(data)
+    @pytest.mark.parametrize(
+        "channel",
+        [
+            {
+                "key": "CounterFreq1",
+                "type": "ci_frequency",
+                "channel": 1048630,
+                "port": 0,
+                "range": {"lower": 0.0, "upper": 1000.0},
+                "units": "Hz",
+                "edge": "Rising",
+                "meas_method": "LowFreq1Ctr",
+                "meas_time": 1_000_000,
+                "divisor": 4,
+            },
+            {
+                "key": "LinearVel1",
+                "type": "ci_velocity_linear",
+                "channel": 1048631,
+                "port": 0,
+                "range": {"lower": 0.0, "upper": 100.0},
+                "units": "m/s",
+                "decoding_type": "X4",
+                "dist_per_pulse": 0.001,
+                "terminal_a": "",
+                "terminal_b": "",
+            },
+            {
+                "key": "AngularVel1",
+                "type": "ci_velocity_angular",
+                "channel": 1048632,
+                "port": 1,
+                "range": {"lower": 0.0, "upper": 10000.0},
+                "units": "RPM",
+                "decoding_type": "X4",
+                "pulses_per_rev": 1024,
+                "terminal_a": "",
+                "terminal_b": "",
+            },
+            {
+                "key": "LinearPos1",
+                "type": "ci_position_linear",
+                "channel": 1048633,
+                "port": 2,
+                "units": "Meters",
+                "decoding_type": "X4",
+                "dist_per_pulse": 0.001,
+                "initial_pos": 0.0,
+                "z_index_enabled": False,
+                "z_index_val": 0.0,
+                "z_index_phase": "AHighBHigh",
+                "terminal_a": "",
+                "terminal_b": "",
+                "terminal_z": "",
+            },
+            {
+                "key": "AngularPos1",
+                "type": "ci_position_angular",
+                "channel": 1048634,
+                "port": 3,
+                "units": "Degrees",
+                "decoding_type": "X4",
+                "pulses_per_rev": 1024,
+                "initial_angle": 0.0,
+                "z_index_enabled": False,
+                "z_index_val": 0.0,
+                "z_index_phase": "AHighBHigh",
+                "terminal_a": "",
+                "terminal_b": "",
+                "terminal_z": "",
+            },
+            {
+                "key": "DutyCycle1",
+                "type": "ci_duty_cycle",
+                "channel": 1048635,
+                "port": 4,
+                "range": {"lower": 0.0, "upper": 1.0},
+                "active_edge": "Rising",
+            },
+        ],
+        ids=lambda channel: channel["type"],
+    )
+    def test_parse_counter_read_task(self, channel: dict[str, Any]) -> None:
+        sy.ni.CounterReadConfig.model_validate(
+            {
+                "sample_rate": 1000,
+                "stream_rate": 500,
+                "channels": [
+                    {
+                        "disabled": False,
+                        "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                        "custom_scale": {"type": "none"},
+                        **channel,
+                    }
+                ],
+                "data_saving_disabled": False,
+                "auto_start": False,
+            }
+        )
 
     def test_parse_digital_read_task(self) -> None:
         data = {

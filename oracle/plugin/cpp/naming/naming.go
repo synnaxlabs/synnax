@@ -132,3 +132,9 @@ func screamingSnake(s string) string { return strings.ToUpper(lo.SnakeCase(s)) }
 func EnumConstant(enum, value string) string {
 	return keywords.Escape(screamingSnake(enum) + "_" + screamingSnake(value))
 }
+
+// EnumValues returns the name of the set that holds the value of each member of the
+// string enum enum, such as INTEGRATION_VALUES for Integration.
+func EnumValues(enum string) string {
+	return keywords.Escape(screamingSnake(enum) + "_VALUES")
+}

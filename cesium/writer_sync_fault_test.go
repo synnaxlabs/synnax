@@ -26,6 +26,7 @@ import (
 	"github.com/samber/lo"
 	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
@@ -41,6 +42,10 @@ var (
 	errRemoveFault = xerrors.New("remove fault")
 )
 
+func syncWriter(ctx context.Context, w *cesium.Writer) error { return w.Sync(ctx) }
+
+func closeWriter(_ context.Context, w *cesium.Writer) error { return w.Close() }
+
 var _ = Describe("Writer storage faults on the pointer log", func() {
 	var (
 		faults    syncFaults
@@ -53,18 +58,16 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		logs      *observer.ObservedLogs
 	)
 	BeforeEach(func() { DeferCleanup(func() { mem, db = nil, nil }) })
-	open := func(ctx context.Context) {
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		ins, observed := alamostestutil.ObservedInstrumentation(zapcore.ErrorLevel)
 		logs = observed
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
+		db = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(syncFaultFS{FS: mem, faults: &faults}),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
-		))
+		}, opts...)...))
 		var runCtx context.Context
 		runCtx, cancel = context.WithCancel(context.Background())
 		ran = make(chan error, 1)
@@ -200,6 +203,46 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			return w.Close()
 		}),
 	)
+
+	It("Should finish the sync of a commit that fills a segment before Run closes the "+
+		"log, so the Seals of the commit never reach a closed log", func(ctx SpecContext) {
+		Expect(shut()).To(Succeed())
+		open(ctx, cesium.WithFileSizeCap(32*telem.Byte))
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+			telem.NewSeriesV[int64](10, 11, 12, 13),
+		}), nil))
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		DeferCleanup(release)
+		hold.armed.Store(true)
+		faults.segmentHold.Store(hold)
+		committed := make(chan error, 1)
+		go func() {
+			_, _, err := w.Commit(ctx, nil)
+			committed <- err
+		}()
+		Eventually(hold.held).Should(BeClosed())
+		cancel()
+		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
+		release()
+		// The sync ends before the state closes, so the seal of the full segments after
+		// it can find the state closed.
+		Eventually(committed).Should(Receive(SatisfyAny(
+			Succeed(),
+			MatchError(ContainSubstring("state is closed")),
+		)))
+		Expect(shut()).To(Succeed())
+		Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+		faults.segmentHold.Store(nil)
+		open(ctx)
+		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 13}))
+	})
 
 	It("Should refuse a writer on a handoff when its close fails, and let the next "+
 		"writer open", func(ctx SpecContext) {
@@ -349,6 +392,71 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("of a segment", &faults.segmentSyncs, errSyncFault, false),
 		Entry("of the log", &faults.logSyncs, errSyncFault, true),
 		Entry("that a full log disk refuses", &faults.logFull, syscall.ENOSPC, false),
+	)
+
+	DescribeTable(
+		"Should fail without a call of SyncClock once the clock took back the "+
+			"stamps of its commits",
+		func(
+			ctx SpecContext,
+			take bool,
+			call func(ctx context.Context, w *cesium.Writer) error,
+		) {
+			openOn := func(
+				key cesium.ChannelKey,
+				syncClock func(context.Context) error,
+			) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels:  []cesium.ChannelKey{key},
+					Clock:     idx,
+					Start:     10 * telem.SecondTS,
+					Bounded:   true,
+					SyncClock: syncClock,
+				}))
+			}
+			calls := 0
+			clock := openOn(idx, nil)
+			w := openOn(data, func(context.Context) error {
+				calls++
+				return nil
+			})
+			MustSucceed2(clock.Write(
+				ctx,
+				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(10, 11)),
+				nil,
+			))
+			MustSucceed2(clock.Commit(ctx, nil))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.UnaryFrame(data, telem.NewSeriesV[int64](10, 11)),
+				nil,
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(stored(ctx)).To(Equal([]int64{10, 11}))
+			faults.segmentSyncs.Store(true)
+			Expect(clock.Close()).To(MatchError(errSyncFault))
+			faults.segmentSyncs.Store(false)
+			Expect(stored(ctx)).To(BeEmpty())
+			if take {
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(12),
+					telem.NewSeriesV[int64](12),
+				}), nil))
+			}
+			tookBack := SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				MatchError(ContainSubstring("clock %d took back the stamps", idx)),
+			)
+			Expect(call(ctx, w)).To(tookBack)
+			Expect(w.Close()).To(tookBack)
+			Expect(calls).To(BeZero())
+			Expect(stored(ctx)).To(BeEmpty())
+		},
+		Entry("in Sync", false, syncWriter),
+		Entry("in Close", false, closeWriter),
+		Entry("in Sync, after it took the clock", true, syncWriter),
+		Entry("in Close, after it took the clock", true, closeWriter),
 	)
 
 	It("Should report to history the data of another writer that a failed sync of "+

@@ -11,14 +11,14 @@ import "@/feature/range/explorer/Explorer.css";
 
 import { ranger, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { useDebouncedCallback, useNow } from "@synnaxlabs/lyra/hooks";
+import { useClock, useDebouncedCallback, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Ranger } from "@synnaxlabs/pluto";
-import { binary, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { binary, location, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { TAB_TYPE } from "@/feature/range/explorer/external";
@@ -125,7 +125,8 @@ const Internal = (): ReactElement => {
   const [where, setWhere] = useState(initial.where);
   // The Core reads stages and recent spans at the time of a read, so the list reads at
   // a held instant and reads again when a range it holds could cross the filter.
-  const [at, setAt] = useState(() => TimeStamp.now());
+  const clock = useClock();
+  const [at, setAt] = useState(clock);
   const pinned = where == null ? undefined : Time.pin(where, at);
   // The term that the list reads. The query follows it, so the list never reads a
   // search page without the term, or the term without a search page.
@@ -222,7 +223,7 @@ const Internal = (): ReactElement => {
       search={handleSearch}
       onWhereChange={(next: ranger.Where | undefined) => {
         setWhere(next);
-        setAt(TimeStamp.now());
+        setAt(clock());
       }}
       itemHeight={Tree.itemHeight(layout)}
     >
