@@ -12,6 +12,7 @@ import "fake-indexeddb/auto";
 
 import {
   installDragEvent,
+  createElementError,
   installInnerText,
   preloadTimeLanguage,
 } from "@synnaxlabs/lyra/testutil";
@@ -23,7 +24,7 @@ import { installTestWebSocket } from "@/testutil/websocket";
 
 // Live-core round-trips share the single test Core with the rest of the suite, so allow
 // more than the 1s waitFor default.
-configure({ asyncUtilTimeout: 5000 });
+configure({ asyncUtilTimeout: 5000, getElementError: createElementError() });
 
 failOnConsoleOutput();
 
