@@ -746,6 +746,10 @@ When a page from a public address connects to a Core on a private address or on
 `localhost`, Chrome asks the user for permission. When the user blocks it, the client
 cannot connect.
 
+Vite, webpack, esbuild, and Next.js bundle the client with no extra settings. Rollup
+needs two. See
+[process is not defined](/reference/client/troubleshooting#process-is-not-defined).
+
 For a page on the same origin as the Core, such as a page behind a reverse proxy that
 also forwards the routes of the Core, set `sessionCookie` to `true`. The Core then keeps
 the session token in a cookie that page scripts cannot read. The cookie works only for
