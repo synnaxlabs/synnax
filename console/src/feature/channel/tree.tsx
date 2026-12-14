@@ -18,7 +18,12 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Channel as PChannel, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Channel as PChannel,
+  Synnax as PSynnax,
+  Telem,
+} from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
@@ -80,6 +85,7 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
   const params = { key: Number(resource.id.key) };
   const { data: chStatus } = PChannel.useResultStatus(params);
   const { data: kind } = PChannel.useResultKind(params);
+  const { data: dataType } = PChannel.useResultDataType(params);
   const DataTypeIcon = kind?.icon ?? Icon.Channel;
   const statusVariant = status.keepVariants(chStatus?.variant, ["error", "warning"]);
   const highlight = Tree.useHighlight();
@@ -107,6 +113,15 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
         </Tooltip.Dialog>
       )}
       {kind?.virtual === true && <Icon.Virtual color={9} />}
+      {dataType != null && (
+        <Text.Text
+          level="small"
+          color={9}
+          className={CSS.BE("channel-tree-item", "data-type")}
+        >
+          {Telem.resolveDataTypeName(dataType)}
+        </Text.Text>
+      )}
     </PTree.Item>
   );
 };

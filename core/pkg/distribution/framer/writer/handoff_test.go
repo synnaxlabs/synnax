@@ -210,12 +210,12 @@ var _ = Describe("Writes across a handoff", func() {
 		return values
 	}
 	// streamedFrames returns the next n frames that r streams.
-	streamedFrames := func(r *testRelay, n int) []frame.Frame {
+	streamedFrames := func(ctx SpecContext, r *testRelay, n int) []frame.Frame {
 		GinkgoHelper()
 		frames := make([]frame.Frame, n)
 		for i := range frames {
 			var res relay.Response
-			Eventually(r.Outlet()).Should(Receive(&res))
+			Eventually(ctx, r.Outlet()).Should(Receive(&res))
 			frames[i] = res.Frame
 		}
 		return frames
@@ -241,23 +241,23 @@ var _ = Describe("Writes across a handoff", func() {
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, keys)))
 			held, release := holdSend(ctx, r)
 			lowWrites := write(low, frameOf(keys, 10, 1))
-			Eventually(held).Should(BeClosed())
+			Eventually(ctx, held).Should(BeClosed())
 			opened := make(chan *writer.Writer, 1)
 			go func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(open(ctx, db, "high", 2, keys))
 			}()
 			var high *writer.Writer
-			Eventually(opened).Should(Receive(&high))
+			Eventually(ctx, opened).Should(Receive(&high))
 			DeferClose(high)
 			highWrites := write(high, frameOf(keys, 11, 2))
 			Consistently(highWrites).ShouldNot(Receive())
 			release()
-			Eventually(lowWrites).Should(Receive(BeTrue()))
-			Eventually(highWrites).Should(Receive(BeTrue()))
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			Expect(receive(ctx, highWrites)).To(BeTrue())
 			var first, second relay.Response
-			Eventually(r.Outlet()).Should(Receive(&first))
-			Eventually(r.Outlet()).Should(Receive(&second))
+			Eventually(ctx, r.Outlet()).Should(Receive(&first))
+			Eventually(ctx, r.Outlet()).Should(Receive(&second))
 			Expect([]int64{written(first), written(second)}).To(Equal([]int64{1, 2}))
 		},
 		Entry("on a leased virtual channel", layout{virtual: true}),
@@ -356,13 +356,13 @@ var _ = Describe("Writes across a handoff", func() {
 				defer close(lowEnded)
 				check(low, frameOf(keys, 10, 1))
 			}()
-			Eventually(sending).Should(BeClosed())
+			Eventually(ctx, sending).Should(BeClosed())
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 2, keys)))
 			end(r, cancel)
-			Eventually(lowEnded).Should(BeClosed())
+			Eventually(ctx, lowEnded).Should(BeClosed())
 			Expect(low.Close()).To(Succeed())
-			Eventually(r.Outlet()).Should(Receive())
-			Eventually(write(high, frameOf(keys, 11, 2))).Should(Receive(BeTrue()))
+			Eventually(ctx, r.Outlet()).Should(Receive())
+			Eventually(ctx, write(high, frameOf(keys, 11, 2))).Should(Receive(BeTrue()))
 		},
 		Entry(
 			"when the writer's context ends, on a stored channel",
@@ -406,7 +406,7 @@ var _ = Describe("Writes across a handoff", func() {
 			low := MustSucceed(open(ctx, db, "low", 1, keys))
 			fail(ctx, db, low, keys)
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, keys)))
-			Eventually(write(high, frameOf(keys, 11, 3))).Should(Receive(BeTrue()))
+			Eventually(ctx, write(high, frameOf(keys, 11, 3))).Should(Receive(BeTrue()))
 		},
 		Entry(
 			"when Cesium refuses the frame",
@@ -441,10 +441,13 @@ var _ = Describe("Writes across a handoff", func() {
 			second := DeferClose(MustSucceed(open(ctx, db, "second", 1, keys)))
 			held, release := holdSend(ctx, r)
 			firstWrites := write(first, frameOf(keys, 10, 1))
-			Eventually(held).Should(BeClosed())
-			Eventually(write(second, frameOf(keys, 11, 2))).Should(Receive(BeTrue()))
+			Eventually(ctx, held).Should(BeClosed())
+			Eventually(
+				ctx,
+				write(second, frameOf(keys, 11, 2)),
+			).Should(Receive(BeTrue()))
 			release()
-			Eventually(firstWrites).Should(Receive(BeTrue()))
+			Expect(receive(ctx, firstWrites)).To(BeTrue())
 		},
 		Entry("on a leased virtual channel", layout{virtual: true}),
 		Entry("on a shared stored channel", layout{shared: true}),
@@ -477,20 +480,23 @@ var _ = Describe("Writes across a handoff", func() {
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, vKeys)))
 			held, release := holdSend(ctx, r)
 			lowWrites := write(low, frameOf(vKeys, 10, 1))
-			Eventually(held).Should(BeClosed())
+			Eventually(ctx, held).Should(BeClosed())
 			// mid takes v from the held write, so its write waits for that write.
 			mid := DeferClose(MustSucceed(open(ctx, db, "mid", 2, midKeys)))
 			midWrites := write(mid, frame.NewMulti(midKeys, series))
 			Consistently(midWrites).ShouldNot(Receive())
 			// high takes u from mid while mid waits.
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, uKeys)))
-			Eventually(write(high, frameOf(uKeys, 11, 3))).Should(Receive(BeTrue()))
+			Eventually(
+				ctx,
+				write(high, frameOf(uKeys, 11, 3)),
+			).Should(Receive(BeTrue()))
 			release()
-			Eventually(lowWrites).Should(Receive(BeTrue()))
-			Eventually(midWrites).Should(Receive(BeFalse()))
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			Expect(receive(ctx, midWrites)).To(BeFalse())
 			var res relay.Response
 			for range 3 {
-				Eventually(r.Outlet()).Should(Receive(&res))
+				Eventually(ctx, r.Outlet()).Should(Receive(&res))
 			}
 			Expect(res.Frame.Get(channel.Key(v)).Series).To(HaveLen(1))
 			Expect(res.Frame.Get(channel.Key(u)).Series).To(BeEmpty())
@@ -511,7 +517,7 @@ var _ = Describe("Writes across a handoff", func() {
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, vKeys)))
 			held, release := holdSend(ctx, r)
 			lowWrites := write(low, frameOf(vKeys, 10, 1))
-			Eventually(held).Should(BeClosed())
+			Eventually(ctx, held).Should(BeClosed())
 			// mid takes v from the held write, so its write waits for that write.
 			midKeys := append(channel.Keys{channel.Key(v)}, stored...)
 			mid := DeferClose(MustSucceed(open(ctx, db, "mid", 2, midKeys)))
@@ -523,12 +529,15 @@ var _ = Describe("Writes across a handoff", func() {
 			Consistently(midWrites).ShouldNot(Receive())
 			// high takes the stored channels from mid while mid waits.
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, stored)))
-			Eventually(write(high, frameOf(stored, 11, 3))).Should(Receive(BeTrue()))
+			Eventually(
+				ctx,
+				write(high, frameOf(stored, 11, 3)),
+			).Should(Receive(BeTrue()))
 			_, committed := MustSucceed2(high.Commit())
 			Expect(committed).To(BeTrue())
 			release()
-			Eventually(lowWrites).Should(Receive(BeTrue()))
-			Eventually(midWrites).Should(Receive(BeFalse()))
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			Expect(receive(ctx, midWrites)).To(BeFalse())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(
 				fr.Get(data).Series,
@@ -557,7 +566,7 @@ var _ = Describe("Writes across a handoff", func() {
 				held, release = holdSend(ctx, r)
 			}
 			zWrites := write(z, frameOf(y, 10, 1))
-			Eventually(held).Should(BeClosed())
+			Eventually(ctx, held).Should(BeClosed())
 			// a takes y from the held write, so a stores x, then waits before y.
 			a := openAutoCommit(ctx, db, "a", xy, 2, 2, 2, 2)
 			aWrites := write(a, frameOf(xy, 11, 2))
@@ -567,10 +576,10 @@ var _ = Describe("Writes across a handoff", func() {
 			cWrites := write(c, frameOf(x, 12, 3))
 			Consistently(cWrites).ShouldNot(Receive())
 			release()
-			Eventually(zWrites).Should(Receive(BeTrue()))
-			Eventually(aWrites).Should(Receive(BeTrue()))
-			Eventually(cWrites).Should(Receive(BeTrue()))
-			Expect(valuesIn(streamedFrames(r, 3), x[1])).To(Equal([]int64{2, 3}))
+			Expect(receive(ctx, zWrites)).To(BeTrue())
+			Expect(receive(ctx, aWrites)).To(BeTrue())
+			Expect(receive(ctx, cWrites)).To(BeTrue())
+			Expect(valuesIn(streamedFrames(ctx, r, 3), x[1])).To(Equal([]int64{2, 3}))
 			Expect(storedValues(ctx, db, x[1])).To(Equal([]int64{2, 3}))
 		},
 		Entry("on the old layout, with the old write held in Cesium", false, true),
@@ -593,7 +602,7 @@ var _ = Describe("Writes across a handoff", func() {
 			b := openAutoCommit(ctx, db, "b", yx, 1, 1, 1, 1)
 			fs.armed.Store(true)
 			bWrites := write(b, frameOf(yx, 10, 1))
-			Eventually(fs.entered).Should(BeClosed())
+			Eventually(ctx, fs.entered).Should(BeClosed())
 			// b loses y while Cesium holds its write of y.
 			takeover(ctx, db, y)
 			aWrites := write(a, frameOf(xy, 11, 2))
@@ -601,9 +610,9 @@ var _ = Describe("Writes across a handoff", func() {
 			Consistently(aWrites).ShouldNot(Receive())
 			takeover(ctx, db, x)
 			fs.free()
-			Eventually(bWrites).Should(Receive(BeTrue()))
-			Eventually(aWrites).Should(Receive(BeTrue()))
-			frames := streamedFrames(r, 2)
+			Expect(receive(ctx, bWrites)).To(BeTrue())
+			Expect(receive(ctx, aWrites)).To(BeTrue())
+			frames := streamedFrames(ctx, r, 2)
 			for _, key := range []channel.Key{x[1], y[1]} {
 				Expect(valuesIn(frames, key)).To(Equal([]int64{1, 2}))
 				Expect(storedValues(ctx, db, key)).To(Equal([]int64{1, 2}))
@@ -630,16 +639,16 @@ var _ = Describe("Writes across a handoff", func() {
 			fs.armed.Store(true)
 			bWrites := write(b, frameOf(pmq, 11, 1))
 			// b stores p, then Cesium holds its call on m.
-			Eventually(fs.entered).Should(BeClosed())
+			Eventually(ctx, fs.entered).Should(BeClosed())
 			raise(a, p, 3)
 			aWrites := write(a, frameOf(pq, 12, 2))
 			Consistently(aWrites).ShouldNot(Receive())
 			// If a read q before its wait at p, b and a would wait for each other.
 			takeover(ctx, db, q)
 			fs.free()
-			Eventually(bWrites).Should(Receive(BeTrue()))
-			Eventually(aWrites).Should(Receive(BeFalse()))
-			frames := streamedFrames(r, 2)
+			Expect(receive(ctx, bWrites)).To(BeTrue())
+			Expect(receive(ctx, aWrites)).To(BeFalse())
+			frames := streamedFrames(ctx, r, 2)
 			for key, values := range map[channel.Key][]int64{
 				p[1]: {1, 2},
 				m[1]: {1},
@@ -695,7 +704,7 @@ var _ = Describe("Writes across a handoff", func() {
 				telem.NewSeriesV[int64](1),
 			}))
 			// Cesium holds the first write while its sample of v is in flight.
-			Eventually(fs.entered).Should(BeClosed())
+			Eventually(ctx, fs.entered).Should(BeClosed())
 			// v changes hands and comes back, so the second write waits for the first.
 			takeover(ctx, db, channel.Keys{channel.Key(v)})
 			secondWrites := write(second, frame.NewMulti(secondKeys, []telem.Series{
@@ -709,8 +718,8 @@ var _ = Describe("Writes across a handoff", func() {
 			fs.free()
 			// Whether each write keeps all its channels depends on when it reads
 			// control against the takeovers, so only the end of both writes is fixed.
-			Eventually(firstWrites).Should(Receive())
-			Eventually(secondWrites).Should(Receive())
+			Eventually(ctx, firstWrites).Should(Receive())
+			Eventually(ctx, secondWrites).Should(Receive())
 		},
 	)
 
@@ -737,7 +746,10 @@ var _ = Describe("Writes across a handoff", func() {
 			MustSucceed2(stored.Commit(ctx, nil))
 			Expect(stored.Close()).To(Succeed())
 			first := MustSucceed(open(ctx, db, "first", 1, keys))
-			Eventually(write(first, frameOf(keys, 10, 1))).Should(Receive(BeTrue()))
+			Eventually(
+				ctx,
+				write(first, frameOf(keys, 10, 1)),
+			).Should(Receive(BeTrue()))
 			second := MustSucceed(db.svc.Open(ctx, writer.Config{
 				ControlSubject:   control.Subject{Key: "second", Name: "second"},
 				Keys:             keys,

@@ -167,7 +167,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 		writes.armed.Store(true)
 		MustSucceed(low.Write(frame.NewUnary(key, lowSample)))
 		var high opened
-		Eventually(highs).Should(Receive(&high))
+		Eventually(ctx, highs).Should(Receive(&high))
 		Expect(high.err).ToNot(HaveOccurred())
 		Expect(low.Close()).To(Succeed())
 		Expect(high.w.Close()).To(Succeed())

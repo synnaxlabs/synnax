@@ -11,6 +11,11 @@ import { auth } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { useState } from "react";
 
+import { Session } from "@/session";
+
+/** The address of a Core, which may name the CNSA 2.0 proxy or ask for it. */
+type Target = auth.TokenlessParams & { cnsa2?: boolean };
+
 export interface AcceptedMethods {
   /** Whether the Core accepts a username and password. */
   password: boolean;
@@ -32,16 +37,17 @@ interface Read {
  * endpoint, reports passwords only: a connection status reports the first, and the
  * second accepts passwords.
  */
-export const useAcceptedMethods = (core?: auth.TokenlessParams): AcceptedMethods => {
+export const useAcceptedMethods = (core?: Target): AcceptedMethods => {
   const host = core?.host;
   const port = core?.port;
   const insecure = core?.insecure;
-  const address = `${host}:${port}:${insecure}`;
+  const tlsProxy = core?.tlsProxy ?? Session.Core.tlsProxyOf(core?.cnsa2);
+  const address = `${host}:${port}:${insecure}:${tlsProxy}`;
   const [read, setRead] = useState<Read | null>(null);
   useAsyncEffect(
     async (signal) => {
       if (host == null || port == null) return;
-      const tokenless = auth.createTokenlessClient({ host, port, insecure });
+      const tokenless = auth.createTokenlessClient({ host, port, insecure, tlsProxy });
       const methods = await auth.retrieveMethods(tokenless).catch(() => null);
       if (methods == null || signal.aborted) return;
       setRead({
@@ -52,7 +58,7 @@ export const useAcceptedMethods = (core?: auth.TokenlessParams): AcceptedMethods
         },
       });
     },
-    [host, port, insecure],
+    [host, port, insecure, tlsProxy],
   );
   return read?.address === address ? read.methods : DEFAULT_ACCEPTED;
 };

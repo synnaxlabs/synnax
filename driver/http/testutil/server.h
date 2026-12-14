@@ -40,9 +40,12 @@ struct Route {
     /// configured body. status_code should be 301, 302, 307, etc.
     std::string redirect_to;
     /// @brief when greater than zero, the route returns the configured status_code for
-    /// this many requests, then switches to 200 for subsequent requests. Zero (default)
+    /// this many requests, then switches to recovered_status_code for subsequent
+    /// requests. Zero (default)
     /// means the route always uses status_code.
     int remaining_failures = 0;
+    /// @brief the status code the route returns once remaining_failures runs out.
+    int recovered_status_code = 200;
 };
 
 /// @brief a received request logged by the mock server.

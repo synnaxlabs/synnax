@@ -9,9 +9,9 @@
 
 """Builds the Slack message and the step summary of an Agent - Nightly run.
 
-The Slack message has one line per PR the run opened, grouped by review tier, and one
-line per theme that opened no PR or did not finish. The step summary holds the full
-report of each theme.
+The Slack message has one line per PR the run opened that needs a person, grouped by
+review tier, one line that counts the review/bot PRs, and one line per theme that
+opened no PR or did not finish. The step summary holds the full report of each theme.
 
 Usage: nightly_report.py --run-id <id> --run-url <url> --themes <json> --prs <json>
        --reports <dir> --prompt-result <result> [--since <time>] [--summary <file>]
@@ -33,11 +33,19 @@ from typing import Any
 
 # Slack splits a message of more than about 4,000 characters into several posts.
 MAX_LENGTH = 3_500
+_BOT = "review/bot"
+# The tiers the message lists PR by PR. It counts the review/bot PRs on one line.
 _TIERS = (
     ("review/human", "*Needs your review*"),
     ("", "*No tier label*"),
-    ("review/bot", "*review/bot, merging on their own*"),
 )
+
+
+def bot_line(count: int) -> str:
+    """Returns the one line that counts the review/bot PRs."""
+    if count == 1:
+        return f"1 {_BOT} PR merges on its own."
+    return f"{count} {_BOT} PRs merge on their own."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,7 +81,7 @@ def _theme(
 
 def _tier(pr: dict[str, Any]) -> str:
     names = {label["name"] for label in pr["labels"]}
-    return next((t for t, _ in _TIERS if t and t in names), "")
+    return next((t for t in ("review/human", _BOT) if t in names), "")
 
 
 def parse_prs(
@@ -129,6 +137,8 @@ def slack_message(
         lines = [_line(p) for p in prs if p.tier == tier]
         if lines:
             groups.append(["", title, *lines])
+    bots = sum(p.tier == _BOT for p in prs)
+    bot_group = ["", bot_line(bots)] if bots else []
     statuses = [
         s
         for t in themes
@@ -137,7 +147,7 @@ def slack_message(
     if not themes:
         statuses = [_no_agent(prompt_result)]
     tail = ["", *statuses] if statuses else []
-    lines = [head, *(line for g in groups for line in g), *tail]
+    lines = [head, *(line for g in groups for line in g), *bot_group, *tail]
     dropped = 0
     # Drops PRs from the end of the lowest tier first, so the PRs that need a person
     # stay in the message.
@@ -149,7 +159,7 @@ def slack_message(
         dropped += 1
     if dropped:
         more = f"…and {dropped} more PRs, listed in the run summary."
-        lines.insert(len(lines) - len(tail), more)
+        lines.insert(len(lines) - len(bot_group) - len(tail), more)
     return "\n".join(lines)
 
 
